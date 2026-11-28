@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react"
 import { useTranslation } from "react-i18next"
+import { Button } from "@/components/ui/Button"
 import useFocusTrap from "@/hooks/useFocusTrap"
 
 const shortcuts = [
@@ -13,7 +14,7 @@ const shortcuts = [
 
 export function EventsShortcutsOverlay() {
   const [open, setOpen] = useState(false)
-  const { t } = useTranslation(["events"])
+  const { t } = useTranslation(["events", "common"])
   const titleId = useId()
   const descriptionId = useId()
   const dialogRef = useFocusTrap<HTMLDivElement>({
@@ -64,9 +65,20 @@ export function EventsShortcutsOverlay() {
         role="document"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 id={titleId} className="text-lg font-bold text-text-primary mb-4">
-          {t("events:keyboard.overlayTitle")}
-        </h2>
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <h2 id={titleId} className="text-lg font-bold text-text-primary">
+            {t("events:keyboard.overlayTitle")}
+          </h2>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="shrink-0"
+            onClick={() => setOpen(false)}
+          >
+            {t("common:buttons.close")}
+          </Button>
+        </div>
         <dl className="space-y-2.5">
           {shortcuts.map(({ key, action }) => (
             <div key={key} className="flex items-center justify-between">
