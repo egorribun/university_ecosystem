@@ -294,6 +294,17 @@ _PLAYWRIGHT_PUSH_OBSERVATION_LINE = re.compile(
 )
 _PLAYWRIGHT_PUSH_OBSERVATION_LIMIT = 4
 
+_PLAYWRIGHT_PUSH_PROBE_LINE = re.compile(
+    r"UE_LIVE_PUSH_PROBE_V1 project=(?P<project>desktop|mobile) "
+    r"retry=(?P<retry>[01]) case=(?P<case>topics|chat|reply) "
+    r"attempt=(?P<attempt>[1-3]) step=(?P<step>request1|request2|poll) "
+    r"outcome=(?P<outcome>started|sent|gone|failed|unavailable|rate-limited|"
+    r"zero-results|unexpected-total|invalid-accounting|"
+    r"error|shown|ended-empty|ended-pending|ended-unknown) "
+    r"http=(?P<http>none|csrf-missing|200|401|403|429|other|invalid)"
+)
+_PLAYWRIGHT_PUSH_PROBE_LIMIT = 192
+
 _PLAYWRIGHT_PUSH_RECIPIENT_LINE = re.compile(
     r"UE_LIVE_PUSH_RECIPIENT_V1 project=(?P<project>desktop|mobile) "
     r"retry=(?P<retry>[01]) "
@@ -2651,6 +2662,67 @@ def _live_playwright_push_observations(
             break
         observations.append(record)
     return observations
+
+
+def _live_playwright_push_probe_observations(
+    output: str,
+) -> list[tuple[str, int, str, int, str, str, str]]:
+    """Retain only bounded readiness transitions and closed HTTP classes."""
+    records: list[tuple[str, int, str, int, str, str, str]] = []
+    for line in output.split("\n")[:-1]:
+        line = line.removesuffix("\r")
+        if len(line) > 180 or not line.isprintable():
+            continue
+        match = _PLAYWRIGHT_PUSH_PROBE_LINE.fullmatch(line)
+        if match is None:
+            continue
+        step, outcome, http = match["step"], match["outcome"], match["http"]
+        if step == "poll":
+            if http != "none" or outcome not in {
+                "started",
+                "shown",
+                "error",
+                "ended-empty",
+                "ended-pending",
+                "ended-unknown",
+            }:
+                continue
+        elif not (
+            (outcome == "started" and http == "none")
+            or (
+                outcome
+                in {
+                    "sent",
+                    "gone",
+                    "failed",
+                    "zero-results",
+                    "unexpected-total",
+                    "invalid-accounting",
+                }
+                and http == "200"
+            )
+            or (outcome == "rate-limited" and http == "429")
+            or (
+                outcome == "unavailable"
+                and http in {"csrf-missing", "401", "403", "other", "invalid"}
+            )
+            or outcome == "error"
+        ):
+            continue
+        record = (
+            match["project"],
+            int(match["retry"]),
+            match["case"],
+            int(match["attempt"]),
+            step,
+            outcome,
+            http,
+        )
+        if record not in records:
+            records.append(record)
+            if len(records) == _PLAYWRIGHT_PUSH_PROBE_LIMIT:
+                break
+    return records
 
 
 def _live_playwright_push_recipient_observations(
