@@ -195,4 +195,9 @@ describe("MapShortcutsOverlay", () => {
     expect(backdrop).toBeInTheDocument()
     expect(backdrop).toHaveClass("absolute", "inset-0")
   })
+
+  it("keeps the shortcuts panel at an explicit responsive maximum width", () => {
+    render(<MapShortcutsOverlay {...baseProps} />)
+    expect(screen.getByRole("dialog")).toHaveClass("w-full", "max-w-[24rem]")
+  })
 })

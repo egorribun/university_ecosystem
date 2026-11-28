@@ -49,7 +49,7 @@ export function NewsShortcutsOverlay() {
       tabIndex={-1}
     >
       <div
-        className="glass-layer-elevated glass-noise rounded-2xl p-6 sm:p-8 max-w-sm w-full mx-4 shadow-premium-lift"
+        className="glass-layer-elevated glass-noise rounded-2xl p-6 sm:p-8 max-w-[24rem] w-full mx-4 shadow-premium-lift"
         role="document"
       >
         <h2 className="text-lg font-bold text-text-primary mb-4">

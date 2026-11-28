@@ -79,7 +79,7 @@ export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps)
             role="dialog"
             aria-modal="true"
             aria-label={t("shortcuts.title")}
-            className="map-card-matte relative w-full max-w-sm overflow-hidden rounded-2xl p-6"
+            className="map-card-matte relative w-full max-w-[24rem] overflow-hidden rounded-2xl p-6"
             initial={prefersReduced ? false : { scale: 0.95, y: 8 }}
             animate={{ scale: 1, y: 0 }}
             exit={prefersReduced ? { opacity: 0 } : { scale: 0.95, y: 8 }}
