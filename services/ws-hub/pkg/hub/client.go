@@ -1920,14 +1920,14 @@ func (c *Client) closeTransportWithControlFrame(closeCode int, reason string) {
 		}
 		closeMsg := websocket.FormatCloseMessage(closeCode, reason)
 		if err := c.Conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil && c.Hub != nil && c.Hub.Logger != nil {
-			c.Hub.Logger.DebugContext(c.ctx, "Failed to set write deadline on disconnect", "err", err)
+			c.Hub.Logger.DebugContext(c.ctx, "Failed to set write deadline on disconnect", "error_type", fmt.Sprintf("%T", err))
 		}
 		if err := c.Conn.WriteMessage(websocket.CloseMessage, closeMsg); err != nil && c.Hub != nil && c.Hub.Logger != nil {
 			c.Hub.Logger.WarnContext(c.ctx, "Failed to write close control frame to client",
-				"client_id", c.ID, "user_id", c.UserID, "err", err)
+				"error_type", fmt.Sprintf("%T", err))
 		}
 		if err := c.Conn.Close(); err != nil && c.Hub != nil && c.Hub.Logger != nil {
-			c.Hub.Logger.ErrorContext(c.ctx, "Failed to close session connection", "client_id", c.ID, "err", err)
+			c.Hub.Logger.ErrorContext(c.ctx, "Failed to close session connection", "error_type", fmt.Sprintf("%T", err))
 		}
 	})
 }
@@ -1950,7 +1950,7 @@ func (c *Client) closeTransport(logMessage string) {
 			return
 		}
 		if err := c.Conn.Close(); err != nil && c.Hub != nil && c.Hub.Logger != nil {
-			c.Hub.Logger.ErrorContext(c.ctx, logMessage, "client_id", c.ID, "err", err)
+			c.Hub.Logger.ErrorContext(c.ctx, logMessage, "error_type", fmt.Sprintf("%T", err))
 		}
 	})
 }
