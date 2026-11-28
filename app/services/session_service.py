@@ -239,10 +239,7 @@ class SessionService:
             from fastapi import HTTPException, status
 
             logger.warning(
-                "Concurrent session limit reached for user %s (%d/%d)",
-                user_id,
-                active_count,
-                limit,
+                "Concurrent session limit reached (%d/%d)", active_count, limit
             )
             # detail must match the test expectation: "too_many_sessions"
             raise HTTPException(
