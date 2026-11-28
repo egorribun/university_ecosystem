@@ -127,10 +127,16 @@ export function ScheduleMobileView({
   )
 
   /* ── Scroll to day section ───────────────────────────── */
-  const scrollToDay = useCallback((idx: number) => {
-    setActiveDayIdx(idx)
-    dayCardRefs.current[idx]?.scrollIntoView({ behavior: "smooth", block: "start" })
-  }, [])
+  const scrollToDay = useCallback(
+    (idx: number) => {
+      setActiveDayIdx(idx)
+      dayCardRefs.current[idx]?.scrollIntoView({
+        behavior: prefersReduced ? "instant" : "smooth",
+        block: "start",
+      })
+    },
+    [prefersReduced]
+  )
 
   // Arrow key navigation between day tabs
   const handleTabKeyDown = useCallback(

@@ -248,25 +248,32 @@ describe("ScheduleMobileView", () => {
     expect(document.activeElement).toBe(tabs[0])
   })
 
-  it("uses day-label and current-lesson fallbacks and scrolls the active panel", () => {
-    renderView({
-      ...baseProps,
-      weekdayBackend: ["monday"],
-      weekdayLabels: [],
-      weekdayShort: [],
-      currentLesson: LESSONS[0]!,
-      hasToday: false,
-      todayIdx: -1,
-    })
+  it.each([
+    { prefersReduced: true, behavior: "instant" },
+    { prefersReduced: false, behavior: "smooth" },
+  ])(
+    "uses fallbacks and scrolls the selected day with $behavior behavior",
+    ({ prefersReduced, behavior }) => {
+      prefersReducedMock.mockReturnValue(prefersReduced)
+      renderView({
+        ...baseProps,
+        weekdayBackend: ["monday"],
+        weekdayLabels: [],
+        weekdayShort: [],
+        currentLesson: LESSONS[0]!,
+        hasToday: false,
+        todayIdx: -1,
+      })
 
-    const panel = screen.getByRole("tabpanel")
-    const scrollIntoView = vi.fn()
-    Object.defineProperty(panel, "scrollIntoView", { value: scrollIntoView, configurable: true })
-    fireEvent.click(screen.getByRole("tab"))
+      const panel = screen.getByRole("tabpanel")
+      const scrollIntoView = vi.fn()
+      Object.defineProperty(panel, "scrollIntoView", { value: scrollIntoView, configurable: true })
+      fireEvent.click(screen.getByRole("tab", { selected: true }))
 
-    expect(screen.getByRole("heading", { name: "monday" })).toBeInTheDocument()
-    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" })
-  })
+      expect(screen.getByRole("heading", { name: "monday" })).toBeInTheDocument()
+      expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ behavior, block: "start" })
+    }
+  )
 
   it("renders an empty backend safely when no day map entry exists", () => {
     renderView({
