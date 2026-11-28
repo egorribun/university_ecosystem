@@ -1,5 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { setImmediate } from "node:timers"
+import { runInNewContext } from "node:vm"
+import { expect } from "@playwright/test"
 
 import {
   classifyProbeResponse,
@@ -78,7 +81,7 @@ test("a resubscribe record carries only closed project, retry and scenario class
   assert.equal(formatResubscribeLine({ project: "mobile", retry: 0, probeCase: "toString" }), null)
 })
 
-test("an accepted subscription is kept and nothing is reported", async () => {
+test("an accepted subscription records the request and observed notification", async () => {
   const run = fakeRun([{ status: 200, body: summary(1, 0) }])
   const lines = []
   let resubscribes = 0
@@ -93,7 +96,12 @@ test("an accepted subscription is kept and nothing is reported", async () => {
   )
   assert.deepEqual(result, { endpoint: "first-endpoint", resubscribed: false })
   assert.equal(resubscribes, 0)
-  assert.deepEqual(lines, [])
+  assert.deepEqual(lines, [
+    "UE_LIVE_PUSH_PROBE_V1 project=mobile retry=0 case=topics attempt=1 step=request1 outcome=started http=none\n",
+    "UE_LIVE_PUSH_PROBE_V1 project=mobile retry=0 case=topics attempt=1 step=request1 outcome=sent http=200\n",
+    "UE_LIVE_PUSH_PROBE_V1 project=mobile retry=0 case=topics attempt=1 step=poll outcome=started http=none\n",
+    "UE_LIVE_PUSH_PROBE_V1 project=mobile retry=0 case=topics attempt=1 step=poll outcome=shown http=none\n",
+  ])
   assert.deepEqual(run.waits, [15_000], "a new subscription settles before its first probe")
   assert.equal(run.requests[0].userId, "00000000-0000-4000-8000-000000000001")
   assert.match(run.requests[0].probeTag, /^live-push-provider-probe-[0-9a-f-]{36}$/u)
@@ -123,8 +131,9 @@ test("a provider rejection resubscribes once, is reported, and the new endpoint 
     [15_000, "resubscribe", 15_000],
     "the replacement subscription also settles before it is probed"
   )
-  assert.equal(lines.length, 1)
-  assert.match(lines[0], /scenario=setup check=provider-gone subscription=changed\n$/u)
+  const resubscriptions = lines.filter((line) => line.startsWith("UE_LIVE_PUSH_RECIPIENT_V1 "))
+  assert.equal(resubscriptions.length, 1)
+  assert.match(resubscriptions[0], /scenario=setup check=provider-gone subscription=changed\n$/u)
   assert.notEqual(run.requests[0].probeTag, run.requests[1].probeTag)
 })
 
@@ -147,7 +156,11 @@ test("a second provider rejection resubscribes again and uses the third endpoint
   )
   assert.deepEqual(result, { endpoint: "third-endpoint", resubscribed: true })
   assert.equal(resubscribes, 2)
-  assert.equal(lines.length, 2, "each resubscribe is reported")
+  assert.equal(
+    lines.filter((line) => line.startsWith("UE_LIVE_PUSH_RECIPIENT_V1 ")).length,
+    2,
+    "each resubscribe is reported"
+  )
   assert.deepEqual(run.waits, [15_000, 15_000, 15_000], "every probe follows a settle")
   assert.equal(new Set(run.requests.map((request) => request.probeTag)).size, 3)
 })
@@ -222,4 +235,176 @@ test("a diagnostic sink failure cannot change the acceptance result", async () =
     })
   )
   assert.equal(result.endpoint, "second-endpoint")
+})
+
+test("probe response diagnostics distinguish HTTP and invalid accounting without private data", async () => {
+  for (const [response, outcome, http] of [
+    [{ status: 0, body: null, csrfMissing: true }, "unavailable", "csrf-missing"],
+    [{ status: 401, body: { detail: "private" } }, "unavailable", "401"],
+    [{ status: 403, body: { detail: "private" } }, "unavailable", "403"],
+    [{ status: 503, body: { detail: "private" } }, "unavailable", "other"],
+    [
+      { status: 200, body: { total: 2, sent: 1, removed: 0, failed: 0 } },
+      "invalid-accounting",
+      "200",
+    ],
+    [
+      { status: 200, body: { total: 2, sent: 2, removed: 0, failed: 0 } },
+      "unexpected-total",
+      "200",
+    ],
+    [{ status: 200, body: { total: 0, sent: 0, removed: 0, failed: 0 } }, "zero-results", "200"],
+    [{ status: 200, body: null }, "invalid-accounting", "200"],
+    [
+      { status: 200, body: { total: 1, sent: -1, removed: 0, failed: 2 } },
+      "invalid-accounting",
+      "200",
+    ],
+    [{ status: 200, body: summary(0, 0, 1) }, "failed", "200"],
+  ]) {
+    const run = fakeRun([response])
+    const lines = []
+    await assert.rejects(
+      requireProviderAcceptedSubscription(options(run, { emit: (line) => lines.push(line) }))
+    )
+    assert.match(lines[1], new RegExp(` step=request1 outcome=${outcome} http=${http}\\n$`, "u"))
+    assert.doesNotMatch(lines.join(""), /private|endpoint|00000000|probe-/u)
+  }
+})
+
+test("contradictory successful accounting is diagnosed without changing acceptance", async () => {
+  const run = fakeRun([{ status: 200, body: { total: 1, sent: 1, removed: 1, failed: 0 } }])
+  const lines = []
+  const result = await requireProviderAcceptedSubscription(
+    options(run, { emit: (line) => lines.push(line) })
+  )
+  assert.equal(result.endpoint, "first-endpoint")
+  assert.match(lines[1], / step=request1 outcome=invalid-accounting http=200\n$/u)
+  assert.match(lines.at(-1), / step=poll outcome=shown http=none\n$/u)
+})
+
+test("missing CSRF produces its own closed HTTP class before any fetch", async () => {
+  const run = fakeRun([])
+  let fetches = 0
+  run.adminPage.evaluate = (callback, argument) =>
+    runInNewContext(`(${callback.toString()})(${JSON.stringify(argument)})`, {
+      document: { cookie: "other=value" },
+      fetch: () => {
+        fetches += 1
+        throw new Error("unexpected fetch")
+      },
+    })
+  const lines = []
+  await assert.rejects(
+    requireProviderAcceptedSubscription(options(run, { emit: (line) => lines.push(line) }))
+  )
+  assert.equal(fetches, 0)
+  assert.match(lines[1], / step=request1 outcome=unavailable http=csrf-missing\n$/u)
+})
+
+test("rate-limited requests report the first response and the existing second request separately", async () => {
+  const run = fakeRun([
+    { status: 429, body: { retry_after: 3 } },
+    { status: 200, body: summary(1, 0) },
+  ])
+  const lines = []
+  await requireProviderAcceptedSubscription(options(run, { emit: (line) => lines.push(line) }))
+  assert.match(lines[1], / step=request1 outcome=rate-limited http=429\n$/u)
+  assert.match(lines[2], / step=request2 outcome=started http=none\n$/u)
+  assert.match(lines[3], / step=request2 outcome=sent http=200\n$/u)
+  assert.deepEqual(run.waits, [15_000, 4_000])
+})
+
+test("a pending or rejected request reports its stage and rethrows the original error", async () => {
+  const run = fakeRun([])
+  const original = new Error("private request detail")
+  let rejectRequest
+  run.adminPage.evaluate = () =>
+    new Promise((_resolve, reject) => {
+      rejectRequest = reject
+    })
+  const lines = []
+  const pending = requireProviderAcceptedSubscription(
+    options(run, { emit: (line) => lines.push(line) })
+  )
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.match(lines[0], / step=request1 outcome=started http=none\n$/u)
+  assert.equal(lines.length, 1)
+  rejectRequest(original)
+  await assert.rejects(pending, (error) => error === original)
+  assert.match(lines[1], / step=request1 outcome=error http=none\n$/u)
+  assert.doesNotMatch(lines.join(""), /private|endpoint|00000000/u)
+})
+
+test("probe diagnostics distinguish a browser read error from an empty or pending poll", async () => {
+  const originalPoll = expect.poll
+  const pollError = new Error("private poll failure")
+  let completeRead = false
+  expect.poll = (callback, pollOptions) => {
+    assert.equal(pollOptions.timeout, 60_000)
+    return {
+      toBeGreaterThan: async (expected) => {
+        assert.equal(expected, 0)
+        const read = callback()
+        if (completeRead) await read
+        throw pollError
+      },
+    }
+  }
+  try {
+    for (const [read, expected] of [
+      [async () => 0, "ended-empty"],
+      [() => new Promise(() => {}), "ended-pending"],
+      [async () => undefined, "ended-unknown"],
+    ]) {
+      completeRead = expected !== "ended-pending"
+      const run = fakeRun([{ status: 200, body: summary(1, 0) }])
+      run.recipientPage.evaluate = read
+      const lines = []
+      await assert.rejects(
+        requireProviderAcceptedSubscription(options(run, { emit: (line) => lines.push(line) })),
+        (error) => error === pollError
+      )
+      assert.match(lines.at(-1), new RegExp(` step=poll outcome=${expected} http=none\\n$`, "u"))
+      assert.doesNotMatch(lines.join(""), /endpoint|00000000|probe-/u)
+    }
+  } finally {
+    expect.poll = originalPoll
+  }
+
+  const run = fakeRun([{ status: 200, body: summary(1, 0) }])
+  const original = new Error("private-read-error")
+  run.recipientPage.evaluate = async () => {
+    throw original
+  }
+  const lines = []
+  await assert.rejects(
+    requireProviderAcceptedSubscription(options(run, { emit: (line) => lines.push(line) })),
+    (error) => error === original
+  )
+  assert.match(lines.at(-1), / step=poll outcome=error http=none\n$/u)
+  assert.doesNotMatch(lines.join(""), /private|endpoint|00000000/u)
+})
+
+test("invalid diagnostic context cannot be included in a probe record", async () => {
+  for (const invalid of [
+    { project: "private-project" },
+    { retry: 2 },
+    { probeCase: "private-case" },
+    {
+      probeCase: {
+        toString: () => {
+          throw new Error("private-coercion")
+        },
+      },
+    },
+  ]) {
+    const run = fakeRun([{ status: 200, body: summary(1, 0) }])
+    const lines = []
+    const result = await requireProviderAcceptedSubscription(
+      options(run, { ...invalid, emit: (line) => lines.push(line) })
+    )
+    assert.equal(result.endpoint, "first-endpoint")
+    assert.deepEqual(lines, [])
+  }
 })

@@ -18,6 +18,84 @@ const MAX_RATE_LIMIT_WAIT_MS = 65_000
 // One probe plus up to two resubscribes, each followed by a fresh probe.
 const MAX_ATTEMPTS = 3
 const PROVIDER_SETTLE_MS = 15_000
+const REQUEST_OUTCOMES = new Set([
+  "started",
+  "sent",
+  "gone",
+  "failed",
+  "unavailable",
+  "rate-limited",
+  "error",
+  "zero-results",
+  "unexpected-total",
+  "invalid-accounting",
+])
+const POLL_OUTCOMES = new Set([
+  "started",
+  "shown",
+  "error",
+  "ended-empty",
+  "ended-pending",
+  "ended-unknown",
+])
+const HTTP_CLASSES = new Set([
+  "none",
+  "csrf-missing",
+  "200",
+  "401",
+  "403",
+  "429",
+  "other",
+  "invalid",
+])
+
+function reportProbe(emit, { project, retry, probeCase, attempt, step, outcome, http }) {
+  try {
+    if (
+      !PROJECTS.has(project) ||
+      (retry !== 0 && retry !== 1) ||
+      typeof probeCase !== "string" ||
+      !Object.hasOwn(SCENARIOS, probeCase) ||
+      !Number.isInteger(attempt) ||
+      attempt < 1 ||
+      attempt > MAX_ATTEMPTS ||
+      !HTTP_CLASSES.has(http) ||
+      !(step === "poll"
+        ? POLL_OUTCOMES.has(outcome) && http === "none"
+        : (step === "request1" || step === "request2") && REQUEST_OUTCOMES.has(outcome))
+    )
+      return
+    emit(
+      `UE_LIVE_PUSH_PROBE_V1 project=${project} retry=${retry} case=${probeCase} attempt=${attempt} step=${step} outcome=${outcome} http=${http}\n`
+    )
+  } catch {
+    // Diagnostic formatting and sink failures must not affect the probe.
+  }
+}
+
+function classifyProbeHttp(response) {
+  const status = response?.status
+  if (status === 0 && response?.csrfMissing === true) return "csrf-missing"
+  if (status === 200 || status === 401 || status === 403 || status === 429) return String(status)
+  return Number.isInteger(status) && status >= 100 && status <= 599 ? "other" : "invalid"
+}
+
+function classifyProbeEvidence(body, result, http) {
+  if (http !== "200") return result
+  try {
+    const { total, sent, removed, failed } = body
+    const counts = [total, sent, removed, failed]
+    if (!counts.every(Number.isSafeInteger) || counts.some((count) => count < 0)) {
+      return "invalid-accounting"
+    }
+    if (sent + removed + failed !== total) return "invalid-accounting"
+    if (total === 0) return "zero-results"
+    if (total !== 1) return "unexpected-total"
+    return result
+  } catch {
+    return "invalid-accounting"
+  }
+}
 
 /** Map a `/api/v1/push/test` response for one subscription to a closed class. */
 export function classifyProbeResponse(status, body) {
@@ -56,7 +134,7 @@ const sendProbe = (adminPage, recipientId, tag) =>
         .split(";")
         .map((part) => part.trim())
         .find((part) => part.startsWith("csrf_token="))
-      if (!csrfCookie) return { status: 0, body: null }
+      if (!csrfCookie) return { status: 0, body: null, csrfMissing: true }
       const response = await globalThis.fetch("/api/v1/push/test", {
         method: "POST",
         credentials: "same-origin",
@@ -78,22 +156,49 @@ const sendProbe = (adminPage, recipientId, tag) =>
     { userId: recipientId, probeTag: tag }
   )
 
-const closeProbeNotification = (recipientPage, tag) =>
-  expect
-    .poll(
-      () =>
-        recipientPage.evaluate(async (probeTag) => {
-          const registration = await globalThis.navigator.serviceWorker.ready
-          const shown = await registration.getNotifications({ tag: probeTag })
-          for (const notification of shown) notification.close()
-          return shown.length
-        }, tag),
-      {
-        timeout: NOTIFICATION_WAIT_MS,
-        message: "the provider probe reaches the recipient service worker",
-      }
-    )
-    .toBeGreaterThan(0)
+const closeProbeNotification = async (recipientPage, tag, report) => {
+  let lastRead = "none"
+  report("poll", "started", "none")
+  try {
+    await expect
+      .poll(
+        async () => {
+          lastRead = "pending"
+          try {
+            const count = await recipientPage.evaluate(async (probeTag) => {
+              const registration = await globalThis.navigator.serviceWorker.ready
+              const shown = await registration.getNotifications({ tag: probeTag })
+              for (const notification of shown) notification.close()
+              return shown.length
+            }, tag)
+            lastRead =
+              count === 0 ? "empty" : typeof count === "number" && count > 0 ? "shown" : "unknown"
+            return count
+          } catch (error) {
+            lastRead = "error"
+            throw error
+          }
+        },
+        {
+          timeout: NOTIFICATION_WAIT_MS,
+          message: "the provider probe reaches the recipient service worker",
+        }
+      )
+      .toBeGreaterThan(0)
+    report("poll", "shown", "none")
+  } catch (error) {
+    const outcome =
+      lastRead === "error"
+        ? "error"
+        : lastRead === "empty"
+          ? "ended-empty"
+          : lastRead === "pending"
+            ? "ended-pending"
+            : "ended-unknown"
+    report("poll", outcome, "none")
+    throw error
+  }
+}
 
 /**
  * Require the push provider to accept the recipient's only subscription.
@@ -125,15 +230,31 @@ export async function requireProviderAcceptedSubscription({
     // The subscription (or its replacement) was created just before this point.
     await adminPage.waitForTimeout(PROVIDER_SETTLE_MS)
     const tag = `${PROBE_TAG_PREFIX}${randomUUID()}`
-    let response = await sendProbe(adminPage, recipientId, tag)
-    let result = classifyProbeResponse(response.status, response.body)
+    const report = (step, outcome, http) =>
+      reportProbe(emit, { project, retry, probeCase, attempt, step, outcome, http })
+    const sendObserved = async (step) => {
+      report(step, "started", "none")
+      let http = "none"
+      try {
+        const response = await sendProbe(adminPage, recipientId, tag)
+        http = classifyProbeHttp(response)
+        const result = classifyProbeResponse(response.status, response.body)
+        report(step, classifyProbeEvidence(response.body, result, http), http)
+        return { response, result }
+      } catch (error) {
+        report(step, "error", http)
+        throw error
+      }
+    }
+    const initial = await sendObserved("request1")
+    let result = initial.result
     if (result === "rate-limited") {
-      await adminPage.waitForTimeout(rateLimitWaitMs(response.body))
-      response = await sendProbe(adminPage, recipientId, tag)
-      result = classifyProbeResponse(response.status, response.body)
+      await adminPage.waitForTimeout(rateLimitWaitMs(initial.response.body))
+      const second = await sendObserved("request2")
+      result = second.result
     }
     if (result === "sent") {
-      await closeProbeNotification(recipientPage, tag)
+      await closeProbeNotification(recipientPage, tag, report)
       return { endpoint: currentEndpoint, resubscribed: attempt > 1 }
     }
     if (result !== "gone" || attempt === MAX_ATTEMPTS) {

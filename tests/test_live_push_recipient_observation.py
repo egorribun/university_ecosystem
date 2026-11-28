@@ -10,6 +10,127 @@ from scripts import live_stand_playwright_evidence as evidence
 from tests import test_live_stand as stand_tests
 
 
+def test_push_probe_records_are_closed_bounded_and_keep_http_distinctions() -> None:
+    parse = getattr(evidence, "_live_playwright_push_probe_observations", None)
+    assert callable(parse)
+    sent = (
+        "UE_LIVE_PUSH_PROBE_V1 project=mobile retry=0 case=reply attempt=1 "
+        "step=request1 outcome=sent http=200\n"
+    )
+    ended = (
+        "UE_LIVE_PUSH_PROBE_V1 project=mobile retry=0 case=reply attempt=1 "
+        "step=poll outcome=ended-empty http=none\n"
+    )
+    assert parse(sent + sent + ended) == [
+        ("mobile", 0, "reply", 1, "request1", "sent", "200"),
+        ("mobile", 0, "reply", 1, "poll", "ended-empty", "none"),
+    ]
+    for invalid in (
+        sent[:-1],
+        sent.rstrip() + " private-token\n",
+        sent.replace("case=reply", "case=private"),
+        sent.replace("retry=0", "retry=2"),
+        sent.replace("attempt=1", "attempt=0"),
+        sent.replace("attempt=1", "attempt=4"),
+        sent.replace("http=200", "http=403"),
+        sent.replace("outcome=sent", "outcome=private"),
+        sent.replace("outcome=sent", "outcome=ended-empty"),
+        sent.replace("outcome=sent", "outcome=unavailable"),
+        ended.replace("http=none", "http=200"),
+        ended.replace("outcome=ended-empty", "outcome=sent"),
+        sent.rstrip() + "x" * 181 + "\n",
+        "private " + sent,
+    ):
+        assert parse(invalid) == []
+
+
+@pytest.mark.parametrize(
+    ("step", "outcome", "http"),
+    [
+        ("request1", "started", "none"),
+        ("request1", "sent", "200"),
+        ("request1", "gone", "200"),
+        ("request1", "failed", "200"),
+        ("request1", "rate-limited", "429"),
+        ("request1", "zero-results", "200"),
+        ("request1", "unexpected-total", "200"),
+        ("request1", "invalid-accounting", "200"),
+        ("request2", "error", "none"),
+        *(
+            ("request1", "unavailable", http)
+            for http in ("csrf-missing", "401", "403", "other", "invalid")
+        ),
+        *(
+            ("poll", outcome, "none")
+            for outcome in (
+                "started",
+                "shown",
+                "error",
+                "ended-empty",
+                "ended-pending",
+                "ended-unknown",
+            )
+        ),
+    ],
+)
+def test_push_probe_accepts_only_closed_transition_classes(
+    step: str, outcome: str, http: str
+) -> None:
+    row = (
+        "UE_LIVE_PUSH_PROBE_V1 project=desktop retry=1 case=chat attempt=2 "
+        f"step={step} outcome={outcome} http={http}\r\n"
+    )
+    assert evidence._live_playwright_push_probe_observations(row) == [
+        ("desktop", 1, "chat", 2, step, outcome, http)
+    ]
+
+
+def test_push_probe_records_have_a_run_wide_cap() -> None:
+    rows = [
+        "UE_LIVE_PUSH_PROBE_V1 "
+        f"project={project} retry={retry} case={case} attempt={attempt} "
+        f"step={step} outcome={outcome} http={http}\n"
+        for project, retry, case, attempt, step, (outcome, http) in product(
+            ("desktop", "mobile"),
+            (0, 1),
+            ("topics", "chat", "reply"),
+            (1, 2, 3),
+            ("request1", "request2"),
+            (("started", "none"), ("sent", "200"), ("gone", "200"), ("error", "none")),
+        )
+    ]
+    assert len(evidence._live_playwright_push_probe_observations("".join(rows))) == 192
+
+
+def test_live_runner_relays_only_closed_push_probe_stdout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    sent = (
+        "UE_LIVE_PUSH_PROBE_V1 project=mobile retry=0 case=reply attempt=1 "
+        "step=request1 outcome=sent http=200\n"
+    )
+    ended = sent.replace(
+        "step=request1 outcome=sent http=200", "step=poll outcome=ended-empty http=none"
+    )
+    private = "private endpoint user payload token"
+    stand = stand_tests.live_stand
+    result = subprocess.CompletedProcess(
+        stand._live_e2e_command(mode="smoke"),
+        1,
+        stdout=(sent + ended + sent.rstrip() + " " + private + "\n").encode(),
+        stderr=(sent + private + "\n").encode(),
+    )
+    stand_tests._patch_live_playwright_result(monkeypatch, result)
+    with pytest.raises(stand.StandError, match="exit code 1"):
+        stand._run_live_playwright(cwd=tmp_path, environment={}, mode="smoke")
+    captured = capsys.readouterr()
+    assert captured.out.count("live E2E push probe project=mobile") == 2
+    assert "step=request1 outcome=sent http=200" in captured.out
+    assert "step=poll outcome=ended-empty http=none" in captured.out
+    assert private not in captured.out + captured.err
+    assert captured.err == ""
+
+
 def test_push_recipient_records_are_closed_bounded_and_deduplicated() -> None:
     parse = getattr(evidence, "_live_playwright_push_recipient_observations", None)
     assert callable(parse)
