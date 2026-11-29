@@ -201,6 +201,49 @@ describe("ExportDropdown — branches", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
   })
 
+  it("restores focus after keyboard export settles without hiding its progress", async () => {
+    const user = userEvent.setup()
+    let resolveExport!: (result: ExportResult) => void
+    exportMocks.pdf.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveExport = resolve))
+    )
+    render(<ExportDropdown gridRef={gridRefWithEl()} />)
+    await user.tab()
+    await user.keyboard("{Enter}")
+    const pdf = screen.getByRole("menuitem", { name: "schedule:export.pdf" })
+    expect(pdf).toHaveFocus()
+    await user.keyboard("{Enter}")
+    expect(pdf).toBeDisabled()
+    expect(pdf.querySelector(".animate-spin")).toBeInTheDocument()
+
+    resolveExport({ success: true })
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
+    expect(trigger()).toHaveFocus()
+  })
+
+  it("does not steal focus after the user leaves during a pending export", async () => {
+    const user = userEvent.setup()
+    let resolveExport!: (result: ExportResult) => void
+    exportMocks.pdf.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveExport = resolve))
+    )
+    render(
+      <>
+        <ExportDropdown gridRef={gridRefWithEl()} />
+        <button type="button">Next control</button>
+      </>
+    )
+    await user.click(trigger())
+    await user.keyboard("{Enter}")
+    const next = screen.getByRole("button", { name: "Next control" })
+    await user.click(next)
+    expect(next).toHaveFocus()
+
+    resolveExport({ success: true })
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
+    expect(next).toHaveFocus()
+  })
+
   it("logs when PDF export returns a non-success result", async () => {
     const user = userEvent.setup()
     exportMocks.pdf.mockResolvedValueOnce({ success: false, error: "pdf-fail" })

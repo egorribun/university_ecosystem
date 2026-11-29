@@ -123,6 +123,19 @@ export function ExportDropdown({
     return () => dropdown.removeEventListener("keydown", handleKey)
   }, [open])
 
+  const finishExport = useCallback(() => {
+    const dropdown = dropdownRef.current
+    const focused = document.activeElement
+    if (
+      dropdown?.querySelector('[role="menu"]') &&
+      (focused === document.body || dropdown.contains(focused))
+    ) {
+      triggerRef.current?.focus()
+    }
+    setExporting(null)
+    setOpen(false)
+  }, [])
+
   const handleExportPng = useCallback(async () => {
     const grid = gridRef!.current!
     setExporting("png")
@@ -135,10 +148,9 @@ export function ExportDropdown({
     } catch (err) {
       logError("[schedule:export:png]", err)
     } finally {
-      setExporting(null)
-      setOpen(false)
+      finishExport()
     }
-  }, [gridRef])
+  }, [finishExport, gridRef])
 
   const handleExportPdf = useCallback(async () => {
     const grid = gridRef!.current!
@@ -152,10 +164,9 @@ export function ExportDropdown({
     } catch (err) {
       logError("[schedule:export:pdf]", err)
     } finally {
-      setExporting(null)
-      setOpen(false)
+      finishExport()
     }
-  }, [gridRef, t])
+  }, [finishExport, gridRef, t])
 
   const hasGrid = Boolean(gridRef?.current)
   const menuMotion = getExportMenuMotion()
@@ -182,6 +193,7 @@ export function ExportDropdown({
         ? () => {
             // Prepare a draft for the first eligible lesson of the filtered selected week.
             window.open(googleCalendarUrl, "_blank", "noopener")
+            triggerRef.current?.focus()
             setOpen(false)
           }
         : undefined,
@@ -195,7 +207,13 @@ export function ExportDropdown({
       <button
         ref={triggerRef}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onPointerDown={(event) => {
+          if (open) event.preventDefault()
+        }}
+        onClick={() => {
+          if (open) triggerRef.current?.focus()
+          setOpen(!open)
+        }}
         aria-expanded={open}
         aria-haspopup="menu"
         className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-semibold text-text-secondary transition-colors hover:bg-surface-elevated/[calc(var(--opacity-dim)*100%)] hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
@@ -214,7 +232,15 @@ export function ExportDropdown({
 
       <AnimatePresence>
         {open && (
-          <m.div role="menu" {...menuMotion} className="sched-export-dropdown sched-matte-card">
+          <m.div
+            role="menu"
+            {...menuMotion}
+            className="sched-export-dropdown sched-matte-card"
+            onBlur={(event) => {
+              if (event.relatedTarget === null && exporting !== null) return
+              if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+            }}
+          >
             {items.map(({ id, icon: Icon, label, onClick, disabled }) => (
               <button
                 key={id}
