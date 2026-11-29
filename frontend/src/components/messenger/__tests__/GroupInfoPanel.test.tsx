@@ -321,6 +321,75 @@ describe("GroupInfoPanel (W211 G4)", () => {
     }
   )
 
+  it("keeps newer invite results when the earlier request resolves last", async () => {
+    let finishOld!: (value: { data: { id: string; full_name: string; avatar_url: null }[] }) => void
+    const oldResponse = new Promise<{
+      data: { id: string; full_name: string; avatar_url: null }[]
+    }>((resolve) => {
+      finishOld = resolve
+    })
+    mocks.apiGet.mockImplementation((url: string) =>
+      url.endsWith("Nina")
+        ? oldResponse
+        : Promise.resolve({ data: [{ id: "new-user", full_name: "Alice New", avatar_url: null }] })
+    )
+    const onAddMember = vi.fn()
+    render(
+      <GroupInfoPanel
+        {...baseProps}
+        onAddMember={onAddMember}
+        chat={groupChat(OWNER)}
+        currentUserId={OWNER}
+      />,
+      { wrapper }
+    )
+    fireEvent.click(screen.getByRole("button", { name: "messenger:addMember" }))
+    const search = screen.getByRole("textbox", { name: "messenger:searchUsers" })
+    fireEvent.change(search, { target: { value: "Nina" } })
+    await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith("/users?limit=10&full_name=Nina"))
+    fireEvent.change(search, { target: { value: "Alice" } })
+    expect(await screen.findByRole("button", { name: "Alice New" })).toBeInTheDocument()
+    await act(async () => {
+      finishOld({ data: [{ id: "old-user", full_name: "Nina New", avatar_url: null }] })
+      await oldResponse
+    })
+    expect(screen.queryByRole("button", { name: "Nina New" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Alice New" }))
+    expect(onAddMember).toHaveBeenCalledExactlyOnceWith("new-user")
+  })
+
+  it("keeps cleared invite results hidden when a pending search resolves", async () => {
+    let finish!: (value: { data: { id: string; full_name: string; avatar_url: null }[] }) => void
+    const response = new Promise<{ data: { id: string; full_name: string; avatar_url: null }[] }>(
+      (resolve) => {
+        finish = resolve
+      }
+    )
+    mocks.apiGet.mockReturnValue(response)
+    const onAddMember = vi.fn()
+    render(
+      <GroupInfoPanel
+        {...baseProps}
+        onAddMember={onAddMember}
+        chat={groupChat(OWNER)}
+        currentUserId={OWNER}
+      />,
+      { wrapper }
+    )
+    fireEvent.click(screen.getByRole("button", { name: "messenger:addMember" }))
+    const search = screen.getByRole("textbox", { name: "messenger:searchUsers" })
+    fireEvent.change(search, { target: { value: "Nina" } })
+    await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith("/users?limit=10&full_name=Nina"))
+    fireEvent.change(search, { target: { value: "" } })
+    await act(async () => {
+      finish({ data: [{ id: "old-user", full_name: "Nina New", avatar_url: null }] })
+      await response
+    })
+    expect(screen.queryByRole("button", { name: "Nina New" })).not.toBeInTheDocument()
+    expect(screen.queryByText("messenger:noUsersFound")).not.toBeInTheDocument()
+    expect(onAddMember).not.toHaveBeenCalled()
+  })
+
   it("does not keep a search error after changing the member query", async () => {
     mocks.apiGet.mockRejectedValueOnce(new Error("Search unavailable"))
     render(<GroupInfoPanel {...baseProps} chat={groupChat(OWNER)} currentUserId={OWNER} />, {
