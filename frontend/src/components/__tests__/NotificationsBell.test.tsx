@@ -163,6 +163,86 @@ describe("NotificationsBell", () => {
     mediaQueryState.queries.length = 0
   })
 
+  it.each([false, true])(
+    "keeps directional tab order when a focused notification becomes read (reverse: %s)",
+    async (reverse) => {
+      const state = baseState()
+      state.data = [
+        { id: "first", title: "First unread", body: "Body", created_at: "2024-01-01", read: false },
+        {
+          id: "next",
+          title: "Next article",
+          body: "Body",
+          created_at: "2024-01-01",
+          read: true,
+          link: "/news",
+        },
+      ]
+      useNotificationsMock.mockReturnValue(state)
+      const user = userEvent.setup()
+      const view = render(<NotificationsBell />)
+      await user.click(screen.getByRole("button", { name: "Open notifications" }))
+      const first = screen.getByRole("link", { name: /First unread/ })
+      const next = screen.getByRole("link", { name: /Next article/ })
+      first.focus()
+      await user.keyboard("{Enter}")
+      expect(state.markRead).toHaveBeenCalledWith("first")
+
+      state.data = state.data.map((entry) =>
+        entry.id === "first" ? { ...entry, read: true } : entry
+      )
+      view.rerender(<NotificationsBell />)
+      expect(first).toHaveFocus()
+      expect(first).not.toHaveAttribute("href")
+      await user.tab({ shift: reverse })
+      expect(reverse ? screen.getByRole("button", { name: "Clear" }) : next).toHaveFocus()
+    }
+  )
+
+  it("does not move focus when a notification is marked read after the user leaves it", async () => {
+    const state = baseState()
+    let finishMarkRead: (() => void) | undefined
+    state.markRead = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishMarkRead = resolve
+        })
+    )
+    state.data = [
+      { id: "first", title: "First unread", body: "Body", created_at: "2024-01-01", read: false },
+      {
+        id: "next",
+        title: "Next article",
+        body: "Body",
+        created_at: "2024-01-01",
+        read: true,
+        link: "/news",
+      },
+    ]
+    useNotificationsMock.mockReturnValue(state)
+    const user = userEvent.setup()
+    const view = render(<NotificationsBell />)
+    await user.click(screen.getByRole("button", { name: "Open notifications" }))
+    const first = screen.getByRole("link", { name: /First unread/ })
+    const next = screen.getByRole("link", { name: /Next article/ })
+    first.focus()
+    await user.keyboard("{Enter}")
+    next.focus()
+    expect(finishMarkRead).toBeDefined()
+    await act(async () => {
+      finishMarkRead?.()
+      await Promise.resolve()
+    })
+    state.data = state.data.map((entry) =>
+      entry.id === "first" ? { ...entry, read: true } : entry
+    )
+    view.rerender(<NotificationsBell />)
+    expect(next).toHaveFocus()
+    screen.getByRole("button", { name: "Clear" }).focus()
+    await user.tab()
+    expect(next).toHaveFocus()
+  })
+
   it("starts closed and loads notification strings from the system namespace", () => {
     useNotificationsMock.mockReturnValue(baseState())
     const addEventListener = vi.spyOn(window, "addEventListener")

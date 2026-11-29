@@ -357,6 +357,7 @@ export default function NotificationsBell() {
                             )}
                           >
                             <a
+                              tabIndex={!n.link ? (n.read ? -1 : 0) : undefined}
                               href={n.link || (n.read ? undefined : "#")}
                               aria-disabled={!n.read && isLoading}
                               onClick={(e) => {
