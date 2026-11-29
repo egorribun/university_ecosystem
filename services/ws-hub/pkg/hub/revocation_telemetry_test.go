@@ -38,7 +38,11 @@ func TestRoomRevocationRetryOmitsIdentifiersFromTelemetry(t *testing.T) {
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()), sdktrace.WithSpanProcessor(recorder))
 	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
-	ctx, span := provider.Tracer("hub-test").Start(t.Context(), "room revocation")
+	tracer := provider.Tracer("hub-test")
+	if tracer == nil {
+		t.Fatal("recording tracer provider returned a nil tracer")
+	}
+	ctx, span := tracer.Start(t.Context(), "room revocation")
 	var payload cacheInvalidationPayload
 	payload.Data.EvictRoom = true
 	payload.Data.UserID = user
