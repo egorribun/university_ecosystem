@@ -20,6 +20,7 @@ from app.auth.relationships import (
     sync_event_attendee,
     sync_event_creator,
 )
+from app.core.log_reference import log_reference
 from scripts import backfill_event_relationships as backfill
 
 
@@ -203,6 +204,7 @@ async def test_empty_write_sends_nothing():
 async def test_sync_event_attendee_is_best_effort_and_logs_warning(
     attending: bool, operation: str
 ) -> None:
+    event_id, user_id = uuid4(), uuid4()
     write = AsyncMock(side_effect=RelationshipWriteError("down"))
     channel = MagicMock()
     with (
@@ -217,13 +219,16 @@ async def test_sync_event_attendee_is_best_effort_and_logs_warning(
         patch.object(relationships.logger, "warning") as warning,
     ):
         # Must not raise: the attendance commit has already succeeded.
-        await sync_event_attendee(uuid4(), uuid4(), attending=attending)
+        await sync_event_attendee(event_id, user_id, attending=attending)
 
     warning.assert_called_once_with(
         "event_attendee_relationship_sync_failed",
         operation=operation,
+        relationship_ref=log_reference("event-attendee", event_id, user_id),
         error_type="RelationshipWriteError",
     )
+    assert str(event_id) not in str(warning.call_args)
+    assert str(user_id) not in str(warning.call_args)
 
 
 # ---------------------------------------------------------------------------
@@ -258,16 +263,19 @@ async def test_sync_event_creator_is_best_effort_and_logs_warning(
     mock_spicedb_relationship_writes.WriteRelationships.side_effect = (
         RelationshipWriteError("down")
     )
-    event_id = uuid4()
+    event_id, user_id = uuid4(), uuid4()
     with patch.object(relationships.logger, "warning") as warning:
         # Must not raise: the event commit has already succeeded.
-        await sync_event_creator(event_id, uuid4())
+        await sync_event_creator(event_id, user_id)
 
     warning.assert_called_once_with(
         "event_creator_relationship_sync_failed",
         operation="touch",
+        relationship_ref=log_reference("event-creator", event_id, user_id),
         error_type="RelationshipWriteError",
     )
+    assert str(event_id) not in str(warning.call_args)
+    assert str(user_id) not in str(warning.call_args)
 
 
 # ---------------------------------------------------------------------------

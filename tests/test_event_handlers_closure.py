@@ -13,6 +13,7 @@ from app.core.events import (
     MessageSent,
     NewsCreated,
 )
+from app.core.log_reference import log_reference
 from app.services.event_handlers import (
     generate_news_embedding,
     handle_attachment_cleanup_requested,
@@ -201,3 +202,4 @@ async def test_message_notification_failure_logs_only_its_reason(
         assert str(identifier) not in caplog.text
     assert "chat_message_notify_failed" in caplog.text
     assert reason in caplog.text
+    assert log_reference("chat-message", message_id) in caplog.text

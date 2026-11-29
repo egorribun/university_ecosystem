@@ -18,6 +18,7 @@ from app.auth.relationships import (
     build_group_participant_update,
     sync_group_participant,
 )
+from app.core.log_reference import log_reference
 from app.services.user.profile_service import UserProfileService
 from scripts import backfill_group_participants as group_backfill
 
@@ -184,13 +185,41 @@ async def test_sync_group_participant_is_best_effort_and_logs_warning(
     mock_spicedb_relationship_writes.WriteRelationships.side_effect = (
         RelationshipWriteError("down")
     )
+    user_id, old_group, new_group = uuid4(), uuid4(), uuid4()
     with patch.object(relationships.logger, "warning") as warning:
         # Must not raise: the user commit has already succeeded.
-        await sync_group_participant(uuid4(), uuid4(), uuid4())
+        await sync_group_participant(user_id, old_group, new_group)
 
     warning.assert_called_once_with(
         "group_participant_relationship_sync_failed",
         update_count=2,
+        delete_ref=log_reference("group-participant", old_group, user_id),
+        touch_ref=log_reference("group-participant", new_group, user_id),
+        error_type="RelationshipWriteError",
+    )
+    for identifier in (user_id, old_group, new_group):
+        assert str(identifier) not in str(warning.call_args)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing", ["old", "new"])
+async def test_sync_group_participant_failure_references_only_present_updates(
+    mock_spicedb_relationship_writes, missing: str
+):
+    mock_spicedb_relationship_writes.WriteRelationships.side_effect = (
+        RelationshipWriteError("down")
+    )
+    user_id, group_id = uuid4(), uuid4()
+    old_group, new_group = (None, group_id) if missing == "old" else (group_id, None)
+    with patch.object(relationships.logger, "warning") as warning:
+        await sync_group_participant(user_id, old_group, new_group)
+
+    expected = log_reference("group-participant", group_id, user_id)
+    warning.assert_called_once_with(
+        "group_participant_relationship_sync_failed",
+        update_count=1,
+        delete_ref=None if missing == "old" else expected,
+        touch_ref=expected if missing == "old" else None,
         error_type="RelationshipWriteError",
     )
 

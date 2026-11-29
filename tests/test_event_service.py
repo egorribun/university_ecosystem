@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 import app.models as models
+from app.core.log_reference import log_reference
 from app.schemas import schemas
 from app.schemas.dtos.event import (
     EventAttendanceDTO,
@@ -538,6 +539,7 @@ async def test_delete_event_swallows_file_cleanup_errors(
     assert caplog.text.count("Failed to delete event file") == 2
     for file_url in private_file_urls:
         assert file_url not in caplog.text
+        assert log_reference("event-file", file_url) in caplog.text
     assert "OSError" in caplog.text
 
 
@@ -805,9 +807,10 @@ async def test_create_event_swallows_creator_sync_failure(
         )
     )
 
+    creator_id = uuid4()
     with patch("app.auth.relationships.logger.warning") as warning:
         result = await event_service.create_event(
-            _create_event_payload(datetime.now(UTC)), uuid4()
+            _create_event_payload(datetime.now(UTC)), creator_id
         )
 
     # The event is committed, so the request must still succeed.
@@ -815,6 +818,7 @@ async def test_create_event_swallows_creator_sync_failure(
     warning.assert_called_once_with(
         "event_creator_relationship_sync_failed",
         operation="touch",
+        relationship_ref=log_reference("event-creator", mock_event.id, creator_id),
         error_type="RelationshipWriteError",
     )
 

@@ -15,6 +15,7 @@ from app.core.cache_versioning import events_cache_version
 from app.core.config import settings
 from app.core.exceptions.domain import EntityNotFound
 from app.core.localization import normalize_locale, translate
+from app.core.log_reference import log_reference
 from app.core.logging import get_logger
 from app.core.metrics import record_event_registration
 from app.models import Event
@@ -613,6 +614,7 @@ class EventService:
                 # RZ-20-04: Retain the object if post-commit cleanup cannot proceed.
                 logger.warning(
                     "Failed to safely clean event image",
+                    object_ref=log_reference("event-image", image_url),
                     exception_type=type(exc).__name__,
                 )
 
@@ -622,7 +624,9 @@ class EventService:
             except (FileNotFoundError, OSError) as exc:
                 # RZ-20-04: Narrowed — file deletion is best-effort.
                 logger.warning(
-                    "Failed to delete event file", exception_type=type(exc).__name__
+                    "Failed to delete event file",
+                    object_ref=log_reference("event-file", url),
+                    exception_type=type(exc).__name__,
                 )
 
         return True

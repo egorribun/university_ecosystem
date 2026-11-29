@@ -40,6 +40,7 @@ from authzed.api.v1 import (
 )
 from authzed.api.v1.permission_service_pb2_grpc import PermissionsServiceStub
 
+from app.core.log_reference import log_reference
 from app.core.logging import get_logger
 from app.core.spicedb import acquire_shared_spicedb_channel
 
@@ -251,6 +252,7 @@ async def sync_event_creator(event_id: UUID | int, user_id: UUID | int | None) -
         logger.warning(
             "event_creator_relationship_sync_failed",
             operation="touch",
+            relationship_ref=log_reference("event-creator", event_id, user_id),
             error_type=type(err).__name__,
         )
 
@@ -275,6 +277,7 @@ async def sync_event_attendee(
         logger.warning(
             "event_attendee_relationship_sync_failed",
             operation=operation,
+            relationship_ref=log_reference("event-attendee", event_id, user_id),
             error_type=type(err).__name__,
         )
 
@@ -313,8 +316,17 @@ async def sync_group_participant(
         logger.warning(
             "group_participant_relationship_sync_failed",
             update_count=len(updates),
+            delete_ref=_participant_ref(old_group_id, user_id),
+            touch_ref=_participant_ref(new_group_id, user_id),
             error_type=type(err).__name__,
         )
+
+
+def _participant_ref(group_id: UUID | int | None, user_id: UUID | int) -> str | None:
+    """Reference one ``group#participant`` update, or ``None`` when it is absent."""
+    if group_id is None:
+        return None
+    return log_reference("group-participant", group_id, user_id)
 
 
 __all__ = [

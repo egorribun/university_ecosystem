@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.exc import IntegrityError
 
+from app.core.log_reference import log_reference
 from app.schemas import schemas
 from app.schemas.dtos.event import (
     EventAttendanceDTO,
@@ -292,5 +293,6 @@ async def test_delete_event_keeps_committed_deletion_when_image_storage_fails(
     repo.delete.assert_awaited_once_with(event.id)
     assert "Failed to safely clean event image" in caplog.text
     assert private_image_url not in caplog.text
+    assert log_reference("event-image", private_image_url) in caplog.text
     assert "OSError" in caplog.text
     assert "private storage detail" not in caplog.text
