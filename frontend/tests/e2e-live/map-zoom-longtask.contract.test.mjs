@@ -240,3 +240,318 @@ test("stopping an absent map observer returns no samples", () => {
   assert.equal(result.status, 0)
   assert.equal(result.stderr, "")
 })
+
+test("post-failure map attribution starts separately after the original measurement stops", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
+    import assert from 'node:assert/strict';
+    import {stopLongTaskMeasurement,readMapZoomAttribution} from ${JSON.stringify(measurementUrl.href)};
+    const base=performance.now()-10000;
+    const marks=Array.from({length:9},(_,i)=>({step:Math.floor(i/3)+1,phase:i%3+1,at:base+i*100}));
+    const samples=[{startTime:base+120,duration:60},{startTime:base+220,duration:60},{startTime:base+390,duration:60}];
+    let originalStopped=false, observed=false, drained=false, closed=false;
+    globalThis.requestAnimationFrame=callback=>callback();
+    globalThis.location=new URL('https://fixture.invalid/');
+    globalThis.window={__mapZoomMeasurementStartedAt:base-10,__mapZoomPhaseMarks:marks,__mapZoomLongTaskSamples:samples,
+      __mapZoomLongTaskObserver:{takeRecords:()=>[],disconnect:()=>{originalStopped=true}}};
+    globalThis.PerformanceObserver=class {
+      static supportedEntryTypes=['long-animation-frame'];
+      constructor(){assert.equal(originalStopped,true)}
+      observe(options){assert.deepEqual(options,{type:'long-animation-frame',buffered:true});observed=true}
+      takeRecords(){drained=true;return [{entryType:'long-animation-frame',startTime:base-20,duration:480,scripts:[
+        {startTime:base+121,sourceURL:'https://fixture.invalid/assets/vendor-map-ABC.js',forcedStyleAndLayoutDuration:2},
+        {startTime:base+221,sourceURL:'https://fixture.invalid/assets/vendor-map-ABC.js?private=1',forcedStyleAndLayoutDuration:0},
+        {startTime:base+391,sourceURL:'https://fixture.invalid/assets/vendor-map-ABC.js',forcedStyleAndLayoutDuration:0},
+      ]}]}
+      disconnect(){closed=true}
+    };
+    const page={evaluate:(fn,arg)=>fn(arg)};
+    const original=await stopLongTaskMeasurement(page,50);
+    assert.deepEqual(original,[{duration:60,step:1,phase:2},{duration:60,step:1,phase:3},{duration:60,step:2,phase:1}]);
+    assert.equal(observed,false);
+    const attribution=await readMapZoomAttribution(page);
+    assert.deepEqual(attribution,[['map','rendering'],[],[]]);
+    assert.equal(observed&&drained&&closed,true);
+    assert.deepEqual(Object.keys(window),[]);
+    assert.doesNotMatch(JSON.stringify(attribution),/fixture|private|https|startTime/u);
+  `,
+    ],
+    { encoding: "utf8" }
+  )
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stderr, "")
+})
+
+test("post-failure attribution is best effort and never starts for passing measurements", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
+    import assert from 'node:assert/strict';
+    import {stopLongTaskMeasurement,readMapZoomAttribution} from ${JSON.stringify(measurementUrl.href)};
+    const base=performance.now()-10000;
+    globalThis.requestAnimationFrame=callback=>callback();
+    for(const failing of [false,true]){
+      const marks=Array.from({length:9},(_,i)=>({step:Math.floor(i/3)+1,phase:i%3+1,at:base+i*100}));
+      let closed=false,constructed=false;
+      globalThis.window={__mapZoomMeasurementStartedAt:base-10,__mapZoomPhaseMarks:marks,__mapZoomLongTaskSamples:[{startTime:base+120,duration:failing?60:49}],__mapZoomLongTaskObserver:{takeRecords:()=>[],disconnect:()=>{closed=true}}};
+      globalThis.PerformanceObserver=class{static supportedEntryTypes=['long-animation-frame'];constructor(){constructed=true;assert.equal(closed,true);throw Error('private')}};
+      const page={evaluate:(fn,arg)=>fn(arg)};
+      const result=await stopLongTaskMeasurement(page,50);
+      assert.equal(constructed,false);
+      assert.deepEqual(result,[{duration:failing?60:49,step:1,phase:2}]);
+      assert.deepEqual(await readMapZoomAttribution(page),failing?[[]]:[]);
+      assert.equal(constructed,failing);
+      assert.deepEqual(Object.keys(window),[]);
+    }
+  `,
+    ],
+    { encoding: "utf8" }
+  )
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stderr, "")
+})
+
+test("post-failure attribution rejects ambiguous tasks and unsupported or unavailable records", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
+    import assert from 'node:assert/strict';
+    import {stopLongTaskMeasurement,readMapZoomAttribution} from ${JSON.stringify(measurementUrl.href)};
+    const base=performance.now()-10000;
+    globalThis.requestAnimationFrame=callback=>callback();
+    globalThis.location=new URL('https://fixture.invalid/');
+    for(const kind of ['overlap','foreign','mixed','invalid','unsupported','empty','disconnect']){
+      const marks=Array.from({length:9},(_,i)=>({step:Math.floor(i/3)+1,phase:i%3+1,at:base+i*100}));
+      const samples=[{startTime:base+120,duration:60}];
+      if(kind==='overlap')samples.push({startTime:base+121,duration:59});
+      globalThis.window={__mapZoomMeasurementStartedAt:base-10,__mapZoomPhaseMarks:marks,__mapZoomLongTaskSamples:samples,__mapZoomLongTaskObserver:{takeRecords:()=>[],disconnect:()=>{}}};
+      globalThis.PerformanceObserver=class{
+        static supportedEntryTypes=kind==='unsupported'?[]:['long-animation-frame'];
+        observe(){} disconnect(){if(kind==='disconnect')throw Error('private')}
+        takeRecords(){
+          if(kind==='empty'||kind==='disconnect')return [];
+          const sourceURL=kind==='foreign'?'https://foreign.invalid/assets/vendor-map-ABC.js':kind==='mixed'?'https://fixture.invalid/assets/MapLibreMap-ABC.js':kind==='invalid'?'not a valid source':'https://fixture.invalid/assets/vendor-map-ABC.js';
+          return [{entryType:'long-animation-frame',startTime:base+100,duration:100,scripts:[{startTime:base+122,sourceURL}]}];
+        }
+      };
+      const page={evaluate:(fn,arg)=>fn(arg)};
+      await stopLongTaskMeasurement(page,50);
+      const result=await readMapZoomAttribution(page);
+      assert.deepEqual(result[0],[],kind);
+      assert.doesNotMatch(JSON.stringify(result),/fixture|foreign|sourceURL|startTime/u);
+    }
+  `,
+    ],
+    { encoding: "utf8" }
+  )
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stderr, "")
+})
+
+test("post-failure attribution reports bounded closed categories only", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
+    import {reportMapZoomAttribution} from ${JSON.stringify(diagnosticUrl.href)};
+    reportMapZoomAttribution('mobile',1,[{attribution:['map','rendering','private','map']},{attribution:['weather']},{attribution:[]},{}]);
+    reportMapZoomAttribution('mobile\\nprivate',0,[{attribution:['map']}]);
+  `,
+    ],
+    { encoding: "utf8" }
+  )
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stderr, "")
+  assert.equal(
+    result.stdout,
+    "UE_LIVE_MAP_ZOOM_ATTRIBUTION_V1 project=mobile attempt=1 sample=1 category=map completeness=partial\n" +
+      "UE_LIVE_MAP_ZOOM_ATTRIBUTION_V1 project=mobile attempt=1 sample=1 category=rendering completeness=partial\n"
+  )
+})
+
+test("post-failure attribution cannot replace a failed acceptance when output is unavailable", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
+    import assert from 'node:assert/strict';
+    import {reportMapZoomAttribution} from ${JSON.stringify(diagnosticUrl.href)};
+    const write=process.stdout.write;
+    process.stdout.write=()=>{throw Error('private')};
+    assert.doesNotThrow(()=>reportMapZoomAttribution('desktop',0,[{attribution:['map']}]));
+    assert.doesNotThrow(()=>reportMapZoomAttribution('desktop',0,[null]));
+    assert.doesNotThrow(()=>reportMapZoomAttribution('desktop',0,[{get attribution(){throw Error('private')}}]));
+    process.stdout.write=write;
+  `,
+    ],
+    { encoding: "utf8" }
+  )
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stderr, "")
+})
+
+test("post-failure attribution caps the output and never accepts arbitrary categories", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
+    import {reportMapZoomAttribution} from ${JSON.stringify(diagnosticUrl.href)};
+    reportMapZoomAttribution('desktop',0,Array.from({length:20},()=>({attribution:['map','rendering','other','private']})));
+  `,
+    ],
+    { encoding: "utf8" }
+  )
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stderr, "")
+  const lines = result.stdout.trimEnd().split("\n")
+  assert.equal(lines.length, 16)
+  assert.ok(
+    lines.every((line) =>
+      /^UE_LIVE_MAP_ZOOM_ATTRIBUTION_V1 project=desktop attempt=0 sample=[1-8] category=(map|rendering) completeness=partial$/u.test(
+        line
+      )
+    )
+  )
+})
+
+test("post-failure attribution is bounded when its read fails or never returns", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
+    import {reportMapZoomAttributionBounded} from ${JSON.stringify(diagnosticUrl.href)};
+    await reportMapZoomAttributionBounded('mobile',0,1,()=>Promise.resolve([['map']]));
+    await reportMapZoomAttributionBounded('mobile',0,1,()=>{throw Error('private')});
+    const timeout=globalThis.setTimeout, clear=globalThis.clearTimeout;
+    globalThis.setTimeout=(callback)=>{queueMicrotask(callback);return 1};
+    globalThis.clearTimeout=()=>{};
+    await reportMapZoomAttributionBounded('mobile',0,1,()=>new Promise(()=>{}));
+    globalThis.setTimeout=timeout;globalThis.clearTimeout=clear;
+    await reportMapZoomAttributionBounded('mobile',0,1,()=>Promise.resolve(null));
+    await reportMapZoomAttributionBounded('mobile',0,0,()=>{throw Error('must not read')});
+    await reportMapZoomAttributionBounded('mobile',0,NaN,()=>{throw Error('must not read')});
+  `,
+    ],
+    { encoding: "utf8" }
+  )
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stderr, "")
+  assert.equal(
+    result.stdout,
+    "UE_LIVE_MAP_ZOOM_ATTRIBUTION_V1 project=mobile attempt=0 sample=1 category=map completeness=partial\n"
+  )
+})
+
+test("afterEach diagnostics require the same explicitly failed attempt and a safe teardown reserve", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
+    import assert from 'node:assert/strict';
+    import {markMapZoomFailure,reportMapZoomAfterEach} from ${JSON.stringify(diagnosticUrl.href)};
+    let reads=0,deadlines=0;
+    const read=()=>{reads++;return Promise.resolve([['map']])};
+    const deadline=()=>{deadlines++;return performance.now()+1200};
+    const info=()=>({project:{name:'mobile'},retry:1,status:'failed',expectedStatus:'passed',timeout:1200});
+    const pass=info();pass.status='passed';await reportMapZoomAfterEach(pass,deadline);assert.equal(reads,0);assert.equal(deadlines,0);
+    const timed=info();markMapZoomFailure(timed,1,read);timed.status='timedOut';await reportMapZoomAfterEach(timed,deadline);
+    const changed=info();markMapZoomFailure(changed,1,read);changed.retry=0;await reportMapZoomAfterEach(changed,deadline);
+    const project=info();markMapZoomFailure(project,1,read);project.project.name='desktop';await reportMapZoomAfterEach(project,deadline);
+    const expected=info();markMapZoomFailure(expected,1,read);expected.expectedStatus='failed';await reportMapZoomAfterEach(expected,deadline);
+    const timeout=info();markMapZoomFailure(timeout,1,read);timeout.timeout=1201;await reportMapZoomAfterEach(timeout,deadline);
+    const short=info();markMapZoomFailure(short,1,read);await reportMapZoomAfterEach(short,()=>performance.now()+300);
+    const unavailable=info();markMapZoomFailure(unavailable,1,read);await reportMapZoomAfterEach(unavailable,()=>null);
+    const broken=info();markMapZoomFailure(broken,1,read);await reportMapZoomAfterEach(broken,()=>{throw Error('private')});
+    const production=info();production.timeout=60000;markMapZoomFailure(production,1,read);await reportMapZoomAfterEach(production,()=>performance.now()+59300);
+    for(const bad of [0,NaN,-1]) {const invalid=info();markMapZoomFailure(invalid,bad,read);await reportMapZoomAfterEach(invalid,deadline)}
+    for(const field of ['project','retry','timeout','read']) {
+      const invalid=info();
+      if(field==='project')invalid.project.name='private';
+      if(field==='retry')invalid.retry=2;
+      if(field==='timeout')invalid.timeout=0;
+      markMapZoomFailure(invalid,1,field==='read'?null:read);
+      await reportMapZoomAfterEach(invalid,deadline);
+    }
+    const badInfo={get project(){throw Error('private')}};markMapZoomFailure(badInfo,1,read);
+    assert.equal(reads,0);
+    const eligible=info();markMapZoomFailure(eligible,1,read);await reportMapZoomAfterEach(eligible,deadline);await reportMapZoomAfterEach(eligible,deadline);
+    assert.equal(reads,1);
+  `,
+    ],
+    { encoding: "utf8" }
+  )
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stderr, "")
+  assert.equal(
+    result.stdout,
+    "UE_LIVE_MAP_ZOOM_ATTRIBUTION_V1 project=mobile attempt=1 sample=1 category=map completeness=partial\n"
+  )
+})
+
+test("map zoom login scope uses the exact literal declaration for both retries", async () => {
+  const spec = await readFile(specUrl, "utf8")
+  const line =
+    spec
+      .split(/\r?\n/u)
+      .findIndex((row) => row.startsWith('test("live MapLibre zoom has no main-thread long task')) +
+    1
+  assert.ok(line > 0)
+  const helper = new URL("./http-status-diagnostic.ts", import.meta.url)
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
+    import assert from 'node:assert/strict';
+    import {createLiveOperationScope} from ${JSON.stringify(helper.href)};
+    for(const [project,retry] of [['desktop',0],['mobile',1]]){
+      const lines=[];
+      const scope=createLiveOperationScope({project,source:'map-zoom-longtask.live.spec.ts',line:${line},retry},line=>lines.push(line));
+      scope.begin('auth-login','setup').finish(200,1,1,12);
+      assert.equal(lines.length,1);
+      assert.match(lines[0],new RegExp('^UE_LIVE_HTTP_OPERATION_V2 project='+project+' source=map-zoom-longtask\\.live\\.spec\\.ts line=${line} retry='+retry+' '));
+    }
+  `,
+    ],
+    { encoding: "utf8" }
+  )
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stderr, "")
+})
+
+test("only the original failed zoom assertion arms the afterEach diagnostic", async () => {
+  const spec = await readFile(specUrl, "utf8")
+  const assertion = spec.indexOf(
+    'expect(blockingTasks, "zoom must not create a main-thread long task'
+  )
+  const arm = spec.indexOf("markMapZoomFailure(test.info()")
+  const rethrow = spec.indexOf("throw error", arm)
+  const hook = spec.indexOf("test.afterEach(")
+  assert.ok(assertion >= 0 && assertion < arm && arm < rethrow && rethrow < hook)
+  assert.match(
+    spec.slice(assertion, arm),
+    /\}\s*catch \(error\)\s*\{\s*if \(blockingTasks\.length > 0\)/u
+  )
+  assert.doesNotMatch(spec.slice(assertion, hook), /await reportMapZoomAfterEach/u)
+})

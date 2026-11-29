@@ -1,6 +1,10 @@
-import { expect, loginAs, test } from "./fixtures"
-import { reportMapZoomLongTasks } from "./map-zoom-longtask-diagnostic"
-import { stopLongTaskMeasurement } from "./map-zoom-longtask-measurement"
+import { expect, liveTestSlotDeadlineAtMs, loginAs, test } from "./fixtures"
+import {
+  markMapZoomFailure,
+  reportMapZoomAfterEach,
+  reportMapZoomLongTasks,
+} from "./map-zoom-longtask-diagnostic"
+import { readMapZoomAttribution, stopLongTaskMeasurement } from "./map-zoom-longtask-measurement"
 import type {
   LongTaskSample,
   MeasuredLongTaskSample,
@@ -212,7 +216,7 @@ test("live MapLibre zoom has no main-thread long task at or above 50 ms", async 
       )
     }
   } finally {
-    longTaskSamples.push(...(await stopLongTaskMeasurement(page)))
+    longTaskSamples.push(...(await stopLongTaskMeasurement(page, LONG_TASK_THRESHOLD_MS)))
   }
 
   expect((await readCamera(page)).zoom).toBeGreaterThan(initialCamera.zoom)
@@ -226,5 +230,19 @@ test("live MapLibre zoom has no main-thread long task at or above 50 ms", async 
       blockingTasks.map(({ step, phase, duration }) => ({ step, phase, duration }))
     )
   }
-  expect(blockingTasks, "zoom must not create a main-thread long task of 50 ms or more").toEqual([])
+  try {
+    expect(blockingTasks, "zoom must not create a main-thread long task of 50 ms or more").toEqual(
+      []
+    )
+  } catch (error) {
+    if (blockingTasks.length > 0) {
+      markMapZoomFailure(test.info(), blockingTasks.length, () => readMapZoomAttribution(page))
+    }
+    throw error
+  }
+})
+
+test.afterEach(async ({ browserName }, info) => {
+  if (browserName !== "chromium") return
+  await reportMapZoomAfterEach(info, liveTestSlotDeadlineAtMs)
 })

@@ -4,13 +4,16 @@
 в истории файла: `git log -- docs/superpowers/plans/STATUS.md`. Покрытие строк ТЗ — в
 [матрице трассируемости](../../testing/mvp-traceability-matrix.md).
 
-## Текущий срез — 2026-11-26
+## Текущий срез — 2026-11-29
 
 ### `main`
 
-- `main` = `0cc886f4477e4d4a3fbd7b1c35853c7859c3e337` после обычного merge
-  [#1615](https://github.com/egorribun/university_ecosystem/pull/1615) 2026-11-26 в 00:38:49 UTC.
-  Все 78 required checks и CodeQL прошли на head `67725f224`.
+- Проверенная база кандидата — `main` `136da0f8735afa9e3aa3ce2c4eda24e1ab427672` после
+  [#1727](https://github.com/egorribun/university_ecosystem/pull/1727) (восстановление пароля и диагностика Core).
+  [Main-push CI 46248767274](https://github.com/egorribun/university_ecosystem/actions/runs/46248767274) — success; в эту базу
+  входят [#1724](https://github.com/egorribun/university_ecosystem/pull/1724) и [#1706](https://github.com/egorribun/university_ecosystem/pull/1706).
+- Ранее #1697 (ожидания FCM), #1699 (повтор записи SpiceDB, WebSocket 60 с) и #1704 (диагностика 403
+  в topics) прошли 78 required checks и CodeQL на каждом head.
 - После `7e54feee` влиты:
   - [#1578](https://github.com/egorribun/university_ecosystem/pull/1578): Caddy с `libcrypto3`/`libssl3`
     `3.5.9-r1` (исключение из cooldown, [DEPENDENCY_COOLDOWN_EMERGENCY.md](../../DEPENDENCY_COOLDOWN_EMERGENCY.md),
@@ -27,9 +30,8 @@
     [#1606](https://github.com/egorribun/university_ecosystem/pull/1606): проба Web Push ждёт 15 секунд
     после подписки и переподписывается до двух раз; закрытая HTTP-диагностика `topics-status`.
   - #1615: удаления в cleanup сценария тем тоже сообщают свой статус через `topics-status`.
-- Черновик [#1611](https://github.com/egorribun/university_ecosystem/pull/1611) в `egorribun` собирает то, что
-  вливается после закрытия AUD-154: исправление service worker (#1604), проверенные черновики облачного
-  агента #1601–#1610, R59 и R02 (Core вырастает с 232 до 244 кейсов).
+- Черновик [#1611](https://github.com/egorribun/university_ecosystem/pull/1611) ждёт закрытия AUD-154:
+  оставшиеся черновики облачного агента #1601–#1610, R59 и R02 (Core вырастает с 232 до 244 кейсов).
 
 ### Полный Core на `main`
 
@@ -37,17 +39,16 @@
 стартов Core-job не менее 7200 секунд, только с 8 утверждёнными skip и всеми шестью кейсами AUD-154 с
 retry 0. Во время серии ничего не сливать в `main`.
 
-- Core №1 на `0cc886f44` ([45730228762](https://github.com/egorribun/university_ecosystem/actions/runs/45730228762))
-  не зачтён: `map-zoom-longtask` упал на обоих проектах (long task 50–76 мс при пороге 50 мс), два push-кейса
-  flaky в пробе провайдера (задержка доставки FCM, воркер получил 201). Серия сброшена.
+- Core на `136da0f87` ([46248830919](https://github.com/egorribun/university_ecosystem/actions/runs/46248830919)):
+  223 passed, 1 failed, 8 skipped, 0 flaky; именной учёт skipped недоступен. Все шесть кейсов AUD-154 — retry 0.
+  Mobile topics: cleanup мероприятия — 403, повтор DELETE — 200; отдельно native news poll не дождался
+  уведомления. Общая причина этих наблюдений не установлена.
+- Scheduled Core на `5ebbeeb19` ([46139810381](https://github.com/egorribun/university_ecosystem/actions/runs/46139810381)):
+  222 passed, 0 failed, 8 skipped, 2 flaky (provider probe mobile chat; desktop topics).
+- На `5ebbeeb19` ([46113141231](https://github.com/egorribun/university_ecosystem/actions/runs/46113141231)):
+  0 failed, 2 flaky (mobile footer; mobile push news — уведомления не было за 120 с).
 - Серии на `7e54feee`, `a2d295bc7`, `15d7cadf4`, `dd7296b8d`, `91c414a75`, `29ae8dd63`, `e45e5520f`,
   `99867d9b1` и `1d5294bf` срывались на flaky. Все шесть кейсов AUD-154 каждый раз проходили с retry 0.
-  - Web Push 410 у свежей подписки: снято выдержкой 15 секунд и переподпиской.
-  - Гонка допуска в комнату при переподключении: исправлена в #1596.
-  - footer, задержка доставки FCM → Chrome.
-  - Desktop `notification-topics-delivery`: на `1d5294bf`
-    ([45710907331](https://github.com/egorribun/university_ecosystem/actions/runs/45710907331)) cleanup не удалил
-    событие учителя; проверяется гипотеза о пропущенной best-effort записи SpiceDB `event#creator` (403).
 
 ### DAST на тогдашнем `main` `4e9246c99`: AUD-381 закрыт (scoped)
 
@@ -79,7 +80,7 @@ The current policy-file inventory is **524 dispositions / 242 baseline identitie
 | --- | --- |
 | 1. Решение и документы | Выполнен. |
 | 2. Q1 и Q4 в CI | Интегрированы. Каждый новый SHA требует свежих required-check results. |
-| 3. Core и продукт | Сценарии и матрица готовы. Пара полных Core для AUD-154 идёт (выше). Локальные проверки R23, R29, R40, R59, R67 и R83 прошли (см. ниже); приёмка на подписанном стенде не проведена. |
+| 3. Core и продукт | Сценарии и матрица готовы. Пара полных Core для AUD-154 не зачтена (выше). Локальные проверки R23, R29, R40, R59, R67 и R83 прошли (см. ниже); приёмка на подписанном стенде не проведена. |
 | 4. Визуал и performance | Пакет 96 PNG на `7e54feee` устарел: найденный в нём `color-contrast` исправлен в #1578. Нужен новый пакет на текущем `main`; утверждён только Home12. |
 | 5. Security, ledger, данные | Scoped restore DB/S3 подтверждён (ниже). Браузерная проверка avatar на кандидате ожидается. |
 | 6. Выпуск | Предварительные проверки собраны на `7e54feee`. Freeze и публикация v1.0.0 ожидаются. |
@@ -134,16 +135,16 @@ dump `59ff0a8e259be2b5b34edd4bdf132655ebdcf3cf75c72b039561c7d48d77fddc`.
 - Email участников чата скрыт; блокировка входа по email принята для MVP (ADR-056); CSRF привязывается
   к сессии (2026-11-23).
 - OpenSSL 3.5.9-r1 в Caddy принят досрочно; fence статистики не поддерживает NATS KV (2026-11-24).
-- Live-проба Web Push: выдержка 15 секунд перед каждой пробой и до двух переподписок (2026-11-25).
-  Service worker не обрывает чтения страницы при восстановлении той же сессии; исправление (#1604)
-  вливается после зачёта пары (2026-11-25).
+- Live Web Push: выдержка 15 с и до двух переподписок (2026-11-25); ожидания: нативное 120 с, проба 60 с (2026-11-26).
+- Ожидание WebSocket-сообщения в `messenger-membership-revocation` — 60 с (2026-11-28).
+  Service worker не обрывает чтения страницы при восстановлении той же сессии;
+  исправление #1604 влито в #1706.
 
 ## Следующие шаги
 
-1. Довести пару Core на `0cc886f44` и закрыть AUD-154 (512/512) одним коммитом шести файлов счёта по
-   hosted-доказательствам.
-2. Влить #1611: исправление service worker, черновики облачного агента, R59 и R02; затем проверить, ушёл ли
-   flaky footer.
+1. Подготовить только точечную диагностику provider readiness для mobile reply; после проверок на новом
+   SHA — пара Core и закрытие AUD-154 (512/512) одним коммитом шести файлов счёта.
+2. После закрытия AUD-154 влить остаток #1611: черновики облачного агента, R59 и R02.
 3. Стенд этапа 4 на новом `main`: пакет 96 PNG, restore и avatar в браузере; пакет утверждает владелец.
 4. Приёмка строк этапа 3 на подписанном стенде.
 5. Freeze кандидата, независимое review auth, сессий и данных, публикация v1.0.0.

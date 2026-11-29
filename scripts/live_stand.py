@@ -136,6 +136,9 @@ from scripts.live_stand_playwright_evidence import (
     _live_playwright_login_failures as _live_playwright_login_failures,
 )
 from scripts.live_stand_playwright_evidence import (
+    _live_playwright_map_zoom_attributions as _live_playwright_map_zoom_attributions,
+)
+from scripts.live_stand_playwright_evidence import (
     _live_playwright_map_zoom_tasks as _live_playwright_map_zoom_tasks,
 )
 from scripts.live_stand_playwright_evidence import (
@@ -164,6 +167,9 @@ from scripts.live_stand_playwright_evidence import (
 )
 from scripts.live_stand_playwright_evidence import (
     _live_playwright_push_observations as _live_playwright_push_observations,
+)
+from scripts.live_stand_playwright_evidence import (
+    _live_playwright_push_probe_observations as _live_playwright_push_probe_observations,
 )
 from scripts.live_stand_playwright_evidence import (
     _live_playwright_push_recipient_observations as _live_playwright_push_recipient_observations,
@@ -5837,6 +5843,7 @@ def _run_live_playwright(
     http_statuses = _live_playwright_http_statuses(stdout)
     http_operations = _live_playwright_http_operations(stdout)
     push_observations = _live_playwright_push_observations(stdout)
+    push_probe_observations = _live_playwright_push_probe_observations(stdout)
     push_cleanup_observations = _live_playwright_push_cleanup_observations(stdout)
     push_recipient_observations = _live_playwright_push_recipient_observations(stdout)
     push_rotation_observations = _live_playwright_push_rotation_observations(stdout)
@@ -5895,6 +5902,11 @@ def _run_live_playwright(
     a11y_paint_states = _live_playwright_a11y_paint_states(stdout)
     a11y_phase_states = _live_playwright_a11y_phase_states(stdout)
     map_zoom_tasks = _live_playwright_map_zoom_tasks(stdout) if return_code != 0 else []
+    map_zoom_attributions = (
+        _live_playwright_map_zoom_attributions(stdout, map_zoom_tasks)
+        if return_code != 0
+        else []
+    )
     footer_console_diagnostics = _live_playwright_footer_console_diagnostics(stdout)
     footer_geometries = _live_playwright_footer_geometries(stdout)
     events_geometries = _live_playwright_events_geometries(stdout)
@@ -5991,6 +6003,12 @@ def _run_live_playwright(
             f"total={total} step={step} phase={phase} duration_ms={duration}",
             flush=True,
         )
+    for project, attempt, sample, category in map_zoom_attributions:
+        print(
+            f"live E2E map zoom attribution project={project} attempt={attempt} "
+            f"sample={sample} category={category} completeness=partial",
+            flush=True,
+        )
     for (
         console_project,
         console_phase,
@@ -6024,6 +6042,12 @@ def _run_live_playwright(
             f"state={state} controller={str(controller).lower()} "
             f"subscription={str(subscription).lower()} matches={matches} "
             f"shown={shown} untagged={str(untagged).lower()} probe={probe}",
+            flush=True,
+        )
+    for project, retry, case, attempt, step, outcome, http in push_probe_observations:
+        print(
+            f"live E2E push probe project={project} retry={retry} case={case} "
+            f"attempt={attempt} step={step} outcome={outcome} http={http}",
             flush=True,
         )
     for project, retry, scenario, check, subscription in push_recipient_observations:
