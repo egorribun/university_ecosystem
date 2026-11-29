@@ -1,10 +1,7 @@
 import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import postcss, { type Root } from "postcss"
 import { describe, expect, it } from "vitest"
-
-function readTokens(file: string) {
-  return postcss.parse(readFileSync(`src/styles/tokens/${file}.css`, "utf8"))
-}
 
 function declarations(sheet: Root, selector: string | RegExp) {
   const values = new Map<string, string>()
@@ -58,14 +55,20 @@ function luminance([red, green, blue]: Rgb): number {
   return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
 }
 
-const primitives = readTokens("primitives")
-const semantics = readTokens("semantics")
-const map = readTokens("map")
+const primitives = postcss.parse(
+  readFileSync(resolve(process.cwd(), "src/styles/tokens/primitives.css"), "utf8")
+)
+const semantics = postcss.parse(
+  readFileSync(resolve(process.cwd(), "src/styles/tokens/semantics.css"), "utf8")
+)
+const map = postcss.parse(readFileSync(resolve(process.cwd(), "src/styles/tokens/map.css"), "utf8"))
 const link = declarations(map, ".map-popup-link")
 const hover = declarations(map, ".map-popup-link:hover")
 const content = declarations(map, /^\.(?:map-theme|map-popup-premium) \.maplibregl-popup-content$/)
 
-const tailwind = postcss.parse(readFileSync("src/styles/tailwind.css", "utf8"))
+const tailwind = postcss.parse(
+  readFileSync(resolve(process.cwd(), "src/styles/tailwind.css"), "utf8")
+)
 const aliases = new Map<string, string>()
 tailwind.walkAtRules("theme", (theme) => {
   theme.walkDecls((declaration) => {
