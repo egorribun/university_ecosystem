@@ -1,6 +1,14 @@
 # Audit trail
 
-## Current reconciliation — 2026-11-22
+## Current reconciliation — 2026-11-29
+
+The formal total is **512/512 (100.0%) accepted or resolved, 0 open**: **0S / 0P / 0U / 0N**.
+[Scoped AUD-154 evidence](AUDIT-2026-11-06-full-reassessment.md#scoped-aud-154-acceptance--2026-11-29) and [current complement](AUDIT-2026-10-30-reconciliation.md#current-0-finding-reconciliation--2026-11-29).
+This scoped decision does not imply full scan coverage, general CI or release acceptance.
+
+<a id="current-reconciliation--2026-11-22"></a>
+
+## Dated reconciliation — 2026-11-22 (511/1; superseded)
 
 The formal total is **511/512 (99.8%) accepted or resolved, 1 open**:
 **1S / 0P / 0U / 0N**. AUD-381 is resolved for the
@@ -122,6 +130,8 @@ files or authorize routine backup, copying, publication, or distribution. AUD-42
 
 ## Current quality-closure roadmap
 
+- [Current scoped AUD-154 acceptance](AUDIT-2026-11-06-full-reassessment.md#scoped-aud-154-acceptance--2026-11-29); [current complement](AUDIT-2026-10-30-reconciliation.md#current-0-finding-reconciliation--2026-11-29).
+- [Dated AUD-381 checkpoint](AUDIT-2026-11-06-full-reassessment.md#scoped-aud-381-acceptance--2026-11-22).
 - [Dated accepted audit lower bound: 510 / 512 (99.6%)](AUDIT-2026-11-06-full-reassessment.md#current-scoped-supplement--2026-11-17) — preserves the prior 452 decisions, adds 57 scoped acceptances and retains the AUD-384 false-positive retraction. [Dated 2-ID complement](AUDIT-2026-10-30-reconciliation.md#current-2-finding-reconciliation--2026-11-17): 1S / 1P / 0U / 0N.
 - [Dated accepted audit checkpoint: 506 / 512 (98.8%)](AUDIT-2026-11-06-full-reassessment.md#current-scoped-supplement--2026-11-13) — 6 open (4S / 2P / 0U / 0N), retained as history.
 - [Dated accepted audit checkpoint: 502 / 512 (98.0%)](AUDIT-2026-11-06-full-reassessment.md#current-scoped-supplement--2026-11-12) — 10 open (4S / 6P / 0U / 0N), retained as history. Evidence is bound to its source snapshots, not the later current index; overall CI and release readiness are not accepted.

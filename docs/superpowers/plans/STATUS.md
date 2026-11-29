@@ -8,10 +8,11 @@
 
 ### `main`
 
-- Проверенная база кандидата — `main` `136da0f8735afa9e3aa3ce2c4eda24e1ab427672` после
-  [#1727](https://github.com/egorribun/university_ecosystem/pull/1727) (восстановление пароля и диагностика Core).
-  [Main-push CI 46248767274](https://github.com/egorribun/university_ecosystem/actions/runs/46248767274) — success; в эту базу
-  входят [#1724](https://github.com/egorribun/university_ecosystem/pull/1724) и [#1706](https://github.com/egorribun/university_ecosystem/pull/1706).
+- Проверенная база кандидата — `main` `b2d90a8bba63a70ccaade3211e7f50f6ac020bb8` после
+  [#1733](https://github.com/egorribun/university_ecosystem/pull/1733) (повторная проба готовности Web Push в том же окне 60 с).
+  [Main-push CI 46287236964](https://github.com/egorribun/university_ecosystem/actions/runs/46287236964) — success; в эту базу входят
+  [#1728](https://github.com/egorribun/university_ecosystem/pull/1728) (DELETE мероприятия на свежем snapshot SpiceDB), [#1727](https://github.com/egorribun/university_ecosystem/pull/1727)
+  (восстановление пароля и диагностика Core), [#1724](https://github.com/egorribun/university_ecosystem/pull/1724) и [#1706](https://github.com/egorribun/university_ecosystem/pull/1706).
 - Ранее #1697 (ожидания FCM), #1699 (повтор записи SpiceDB, WebSocket 60 с) и #1704 (диагностика 403
   в topics) прошли 78 required checks и CodeQL на каждом head.
 - После `7e54feee` влиты:
@@ -30,25 +31,23 @@
     [#1606](https://github.com/egorribun/university_ecosystem/pull/1606): проба Web Push ждёт 15 секунд
     после подписки и переподписывается до двух раз; закрытая HTTP-диагностика `topics-status`.
   - #1615: удаления в cleanup сценария тем тоже сообщают свой статус через `topics-status`.
-- Черновик [#1611](https://github.com/egorribun/university_ecosystem/pull/1611) ждёт закрытия AUD-154:
+- Черновик [#1611](https://github.com/egorribun/university_ecosystem/pull/1611) — следующий после закрытия AUD-154:
   оставшиеся черновики облачного агента #1601–#1610, R59 и R02 (Core вырастает с 232 до 244 кейсов).
 
 ### Полный Core на `main`
 
-Зачтённой пары нет. Нужны два последовательных green на неизменном `main` с интервалом фактических
-стартов Core-job не менее 7200 секунд, только с 8 утверждёнными skip и всеми шестью кейсами AUD-154 с
-retry 0. Во время серии ничего не сливать в `main`.
+Пара зачтена: два последовательных green полных Core на неизменном `main` `b2d90a8bb`, старты
+Core-job через 7268 с, в каждом 224 passed / 0 failed / 0 flaky, ровно 8 утверждённых skip и все
+шесть кейсов AUD-154 с retry 0. Между ними других Core на `main` не было, в `main` ничего не вливалось.
 
-- Core на `136da0f87` ([46248830919](https://github.com/egorribun/university_ecosystem/actions/runs/46248830919)):
-  223 passed, 1 failed, 8 skipped, 0 flaky; именной учёт skipped недоступен. Все шесть кейсов AUD-154 — retry 0.
-  Mobile topics: cleanup мероприятия — 403, повтор DELETE — 200; отдельно native news poll не дождался
-  уведомления. Общая причина этих наблюдений не установлена.
-- Scheduled Core на `5ebbeeb19` ([46139810381](https://github.com/egorribun/university_ecosystem/actions/runs/46139810381)):
-  222 passed, 0 failed, 8 skipped, 2 flaky (provider probe mobile chat; desktop topics).
-- На `5ebbeeb19` ([46113141231](https://github.com/egorribun/university_ecosystem/actions/runs/46113141231)):
-  0 failed, 2 flaky (mobile footer; mobile push news — уведомления не было за 120 с).
-- Серии на `7e54feee`, `a2d295bc7`, `15d7cadf4`, `dd7296b8d`, `91c414a75`, `29ae8dd63`, `e45e5520f`,
-  `99867d9b1` и `1d5294bf` срывались на flaky. Все шесть кейсов AUD-154 каждый раз проходили с retry 0.
+| Core | Событие | Старт Core-job (UTC) | Receipt и SHA-256 |
+| --- | --- | --- | --- |
+| [46287267579](https://github.com/egorribun/university_ecosystem/actions/runs/46287267579/job/141422633985) | `workflow_dispatch` | 2026-11-29 17:02:31 | [15322057823](https://github.com/egorribun/university_ecosystem/actions/runs/46287267579/artifacts/15322057823) `5336b3e3f3391e33c7909c5c5f3a5262af4184bc53e006952c26144095101e10` |
+| [46298706305](https://github.com/egorribun/university_ecosystem/actions/runs/46298706305/job/141458447863) | `workflow_dispatch` | 2026-11-29 19:03:39 | [15326428312](https://github.com/egorribun/university_ecosystem/actions/runs/46298706305/artifacts/15326428312) `0b01c96a64d620fb664a00fdf4453719fef6b59a78bc149e4e80d1123599475f` |
+
+- Прежние серии на `8b92e516b`, `136da0f87`, `a02601d1b`, `a84d7dd1a`, `5ebbeeb19` и более ранних SHA срывались на
+  flaky или единичном failed: provider readiness Web Push, map zoom, footer, 403 на cleanup в topics.
+  Все шесть кейсов AUD-154 каждый раз проходили с retry 0. Подробности — в истории этого файла.
 
 ### DAST на тогдашнем `main` `4e9246c99`: AUD-381 закрыт (scoped)
 
@@ -57,10 +56,11 @@ retry 0. Во время серии ничего не сливать в `main`.
   [Артефакт 14767843952](https://github.com/egorribun/university_ecosystem/actions/runs/45056164123/artifacts/14767843952)
   `3501574ad371dd943148d0431f261a0ba55676f2843e2783b2105ea31be6d8be`. Nuclei прошёл с пустым отчётом.
 
-## Аудит: текущий итог — 511/512
+## Аудит: текущий итог — 512/512
 
-Формальный итог: **511/512 (99.8%) accepted or resolved, 1 open**, **1S / 0P / 0U / 0N**.
-Границы решений: [Scoped AUD-381 acceptance — 2026-11-22](../../audits/AUDIT-2026-11-06-full-reassessment.md#scoped-aud-381-acceptance--2026-11-22).
+Формальный итог: **512/512 (100.0%) accepted or resolved, 0 open**, **0S / 0P / 0U / 0N**.
+Границы решений: [Scoped AUD-154 acceptance — 2026-11-29](../../audits/AUDIT-2026-11-06-full-reassessment.md#scoped-aud-154-acceptance--2026-11-29) и
+[Scoped AUD-381 acceptance — 2026-11-22](../../audits/AUDIT-2026-11-06-full-reassessment.md#scoped-aud-381-acceptance--2026-11-22).
 
 Счёт поддерживается в шести файлах: `docs/audits/INDEX.md`, reassessment, reconciliation,
 `AUDIT-2026-10.md`, этот файл и `docs/README.md`. `docs/audits/*` меняются только по hosted-доказательствам
@@ -68,11 +68,7 @@ retry 0. Во время серии ничего не сливать в `main`.
 
 The current policy-file inventory is **524 dispositions / 242 baseline identities / 27 Gitleaks fingerprints / 15 Semgrep rows**. This is inventory only, not evidence of a passing scan or required checks.
 
-| ID | Статус | Что нужно для закрытия |
-| --- | --- | --- |
-| AUD-154 | S | Два последовательных green полных Owned Live Acceptance run на неизменном source `main` (эквивалентность принята владельцем), включая read-receipt live spec. Для текущего `main` нужны новые доказательства. |
-
-Состав — из [current 1-finding complement](../../audits/AUDIT-2026-10-30-reconciliation.md#current-1-finding-reconciliation--2026-11-22).
+Открытых находок нет: [current complement](../../audits/AUDIT-2026-10-30-reconciliation.md#current-0-finding-reconciliation--2026-11-29).
 
 ## MVP-этапы (ссылка: [MVP_MASTER_PLAN.md](MVP_MASTER_PLAN.md))
 
@@ -80,9 +76,9 @@ The current policy-file inventory is **524 dispositions / 242 baseline identitie
 | --- | --- |
 | 1. Решение и документы | Выполнен. |
 | 2. Q1 и Q4 в CI | Интегрированы. Каждый новый SHA требует свежих required-check results. |
-| 3. Core и продукт | Сценарии и матрица готовы. Пара полных Core для AUD-154 не зачтена (выше). Локальные проверки R23, R29, R40, R59, R67 и R83 прошли (см. ниже); приёмка на подписанном стенде не проведена. |
+| 3. Core и продукт | Сценарии и матрица готовы. Пара полных Core для AUD-154 зачтена (выше). Локальные проверки R23, R29, R40, R59, R67 и R83 прошли (см. ниже); приёмка на подписанном стенде не проведена. |
 | 4. Визуал и performance | Пакет 96 PNG на `7e54feee` устарел: найденный в нём `color-contrast` исправлен в #1578. Нужен новый пакет на текущем `main`; утверждён только Home12. |
-| 5. Security, ledger, данные | Scoped restore DB/S3 подтверждён (ниже). Браузерная проверка avatar на кандидате ожидается. |
+| 5. Security, ledger, данные | Аудит 512/512. Scoped restore DB/S3 подтверждён (ниже). Браузерная проверка avatar на кандидате ожидается. |
 | 6. Выпуск | Предварительные проверки собраны на `7e54feee`. Freeze и публикация v1.0.0 ожидаются. |
 
 Бюджеты сборки на `1d5294bf` (#1615 меняет только live-тест): main JS 199,16 KiB raw, начальный JS
@@ -130,21 +126,22 @@ dump `59ff0a8e259be2b5b34edd4bdf132655ebdcf3cf75c72b039561c7d48d77fddc`.
   разницы `quality/frozen-rc.json`.
 - Для R83 обязательны mocked-сценарии Messenger в desktop Firefox и WebKit. Физический Safari проверяется
   отдельно. PR Owned Live остаётся advisory, Chromatic выключен.
-- Независимое review auth, сессий и данных — на финальном кандидате до freeze. Риск шифртекста
-  reset-ссылок в JetStream допускается для синтетического демо; условия — в release notes.
+- Независимое review auth, сессий и данных — на финальном кандидате до freeze. Шифртекст
+  reset-ссылок в JetStream и DLQ убирается до релиза (#1736; решение 2026-11-29 заменяет принятие риска).
 - Email участников чата скрыт; блокировка входа по email принята для MVP (ADR-056); CSRF привязывается
   к сессии (2026-11-23).
 - OpenSSL 3.5.9-r1 в Caddy принят досрочно; fence статистики не поддерживает NATS KV (2026-11-24).
-- Live Web Push: выдержка 15 с и до двух переподписок (2026-11-25); ожидания: нативное 120 с, проба 60 с (2026-11-26).
+- Live Web Push: выдержка 15 с и до двух переподписок (2026-11-25); ожидания: нативное 120 с, проба 60 с (2026-11-26);
+  непоказанная проба повторяется один раз через 25 с в том же окне 60 с (2026-11-29).
 - Ожидание WebSocket-сообщения в `messenger-membership-revocation` — 60 с (2026-11-28).
   Service worker не обрывает чтения страницы при восстановлении той же сессии;
   исправление #1604 влито в #1706.
 
 ## Следующие шаги
 
-1. Подготовить только точечную диагностику provider readiness для mobile reply; после проверок на новом
-   SHA — пара Core и закрытие AUD-154 (512/512) одним коммитом шести файлов счёта.
-2. После закрытия AUD-154 влить остаток #1611: черновики облачного агента, R59 и R02.
-3. Стенд этапа 4 на новом `main`: пакет 96 PNG, restore и avatar в браузере; пакет утверждает владелец.
-4. Приёмка строк этапа 3 на подписанном стенде.
-5. Freeze кандидата, независимое review auth, сессий и данных, публикация v1.0.0.
+1. Влить остаток #1611 (черновики облачного агента, R59 и R02), затем второй пакет облака
+   [#1734](https://github.com/egorribun/university_ecosystem/pull/1734) и исправление шифртекста reset-ссылок
+   в JetStream и DLQ [#1736](https://github.com/egorribun/university_ecosystem/pull/1736) (решение владельца 2026-11-29: исправить до релиза).
+2. Стенд этапа 4 на новом `main`: пакет 96 PNG, restore и avatar в браузере; пакет утверждает владелец.
+3. Приёмка строк этапа 3 на подписанном стенде.
+4. Freeze кандидата, независимое review auth, сессий и данных, публикация v1.0.0.
