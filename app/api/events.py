@@ -797,6 +797,8 @@ async def delete_event(
         resource_id=str(event_id),
         permission="delete",
         user_id=str(user.id),
+        # A creator's committed grant must be visible to this destructive check.
+        fully_consistent=True,
     ):
         raise_forbidden(locale)
 

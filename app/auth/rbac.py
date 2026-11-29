@@ -223,10 +223,15 @@ class PermissionChecker:
         user_id: str,
         tenant_id: str | None = None,
         campus_id: str | None = None,
+        *,
+        fully_consistent: bool = False,
     ) -> bool:
         """Check a permission against SpiceDB via async gRPC.
 
         Returns True if SpiceDB confirms the permission, False if explicitly denied.
+
+        A fully consistent live check uses the current graph snapshot; the
+        existing grace-period fallback still applies when SpiceDB is unavailable.
 
         Raises:
             SpiceDBUnavailableError: on any connectivity or unexpected error so that
@@ -247,6 +252,7 @@ class PermissionChecker:
             from authzed.api.v1 import (  # type: ignore[attr-defined]
                 CheckPermissionRequest,
                 CheckPermissionResponse,
+                Consistency,
                 ObjectReference,
                 PermissionsServiceStub,
                 SubjectReference,
@@ -267,6 +273,11 @@ class PermissionChecker:
                 async with asyncio.timeout(_SPICEDB_CALL_TIMEOUT_SECONDS):
                     resp: CheckPermissionResponse = await client.CheckPermission(
                         CheckPermissionRequest(
+                            consistency=(
+                                Consistency(fully_consistent=True)
+                                if fully_consistent
+                                else None
+                            ),
                             resource=ObjectReference(
                                 object_type=resource_type,
                                 object_id=resource_id,
