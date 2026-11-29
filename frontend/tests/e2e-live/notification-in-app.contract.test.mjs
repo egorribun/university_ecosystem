@@ -146,6 +146,13 @@ test("topics requests report their first unexpected status before the hard asser
   assert.match(reporter, /reportLiveHttpStatus\(topicsStatusProject, "topics-status", status\)/u)
   // Only the first unexpected status of an attempt is reported.
   assert.match(reporter, /topicsStatusProject = null/u)
+  // A cleanup 403 reports only the CSRF marker and one delayed repeat status,
+  // and the original denial still reaches the strict cleanup assertion.
+  assert.match(spec, /topicsCleanupProject = testInfo\.project\.name/u)
+  assert.match(spec, /if \(denial\.status !== 403 \|\| project === null\) return denial/u)
+  assert.match(spec, /reportLiveHttpStatus\(project, "topics-cleanup-csrf", 403\)/u)
+  assert.match(spec, /reportLiveHttpStatus\(project, "topics-cleanup-retry", repeat\.status\)/u)
+  assert.match(spec, /\n {2}return denial\n\}/u)
   for (const hardAssertion of [
     /reportTopicsStatus\(response\.status\(\)\)\s+expect\(response\.status\(\), description\)\.toBe\(200\)/u,
     /reportTopicsStatus\(response\.status\(\)\)\s+expect\(response\.status\(\), "admin can enumerate every recipient page"\)\.toBe\(200\)/u,
@@ -205,7 +212,7 @@ test("native delivery failures report bounded redacted observations before clean
     /await Promise\.all\(\[\s*reportLivePushDeliveryObservation\(primary\.page, testInfo\.project\.name, expectedTag\),\s*onCapture\?\.\(\),?\s*\]\)/u
   )
   assert.equal((observation.match(/reportLivePushDeliveryObservation\(/gu) ?? []).length, 1)
-  assert.match(wait, /timeout: 60_000/u)
+  assert.match(wait, /timeout: NATIVE_PUSH_NOTIFICATION_WAIT_MS/u)
   assert.match(wait, /\.toBe\(1\)/u)
   assert.doesNotMatch(wait, /probeSubscribe|console\.|JSON\.stringify/u)
 })

@@ -160,6 +160,13 @@ _PLAYWRIGHT_MAP_ZOOM_LINE = re.compile(
 )
 _PLAYWRIGHT_MAP_ZOOM_LIMIT = 32
 _PlaywrightMapZoomTask = tuple[str, int, int, int, int, int, int]
+_PLAYWRIGHT_MAP_ZOOM_ATTRIBUTION_LINE = re.compile(
+    r"UE_LIVE_MAP_ZOOM_ATTRIBUTION_V1 project=(?P<project>desktop|mobile) "
+    r"attempt=(?P<attempt>[01]) sample=(?P<sample>[1-8]) "
+    r"category=(?P<category>map|rendering) completeness=partial"
+)
+_PLAYWRIGHT_MAP_ZOOM_ATTRIBUTION_LIMIT = 64
+_PlaywrightMapZoomAttribution = tuple[str, int, int, str]
 
 _PLAYWRIGHT_FOOTER_CONSOLE_LINE = re.compile(
     r"UE_LIVE_FOOTER_CONSOLE_V1 project=(?P<project>desktop|mobile) "
@@ -294,6 +301,27 @@ _PLAYWRIGHT_PUSH_OBSERVATION_LINE = re.compile(
     r"invalid-state|not-supported|other|timeout)"
 )
 _PLAYWRIGHT_PUSH_OBSERVATION_LIMIT = 4
+
+_PLAYWRIGHT_PUSH_PROBE_LINE = re.compile(
+    r"UE_LIVE_PUSH_PROBE_V1 project=(?P<project>desktop|mobile) "
+    r"retry=(?P<retry>[01]) case=(?P<case>topics|chat|reply) "
+    r"attempt=(?P<attempt>[1-3]) step=(?P<step>request1|request2|resend|poll) "
+    r"outcome=(?P<outcome>started|sent|gone|failed|unavailable|rate-limited|"
+    r"zero-results|unexpected-total|invalid-accounting|"
+    r"error|shown|ended-empty|ended-pending|ended-unknown) "
+    r"http=(?P<http>none|csrf-missing|200|401|403|429|other|invalid)"
+)
+_PLAYWRIGHT_PUSH_PROBE_TIMING_LINE = re.compile(
+    r"UE_LIVE_PUSH_PROBE_TIMING_V1 project=(?P<project>desktop|mobile) "
+    r"retry=(?P<retry>[01]) case=(?P<case>topics|chat|reply) "
+    r"attempt=(?P<attempt>[1-3]) measurement=(?P<measurement>elapsed|slot) "
+    r"value=(?P<value>lt55s|55to60s|ge60s|55to65s|ge65s|unknown)"
+)
+_PLAYWRIGHT_PUSH_PROBE_TIMING_VALUES = {
+    "elapsed": frozenset(("lt55s", "55to60s", "ge60s", "unknown")),
+    "slot": frozenset(("lt55s", "55to65s", "ge65s", "unknown")),
+}
+_PLAYWRIGHT_PUSH_PROBE_LIMIT = 192
 
 _PLAYWRIGHT_PUSH_RECIPIENT_LINE = re.compile(
     r"UE_LIVE_PUSH_RECIPIENT_V1 project=(?P<project>desktop|mobile) "
@@ -2124,7 +2152,7 @@ _PLAYWRIGHT_HTTP_STATUS_LINE = re.compile(
     r"email-mfa-sibling-login|email-mfa-verification-start|"
     r"email-mfa-verification-accept|email-mfa-enable-start|email-mfa-enable-accept|"
     r"email-mfa-enabled-login|email-mfa-login-resend-early|email-mfa-login-accept|"
-    r"topics-status) "
+    r"topics-status|topics-cleanup-csrf|topics-cleanup-retry) "
     r"status=(?P<status>[1-5][0-9]{2})"
 )
 _PLAYWRIGHT_HTTP_STATUS_CHECKS = {
@@ -2161,6 +2189,8 @@ _PLAYWRIGHT_HTTP_STATUS_CHECKS = {
         "email-mfa-login-resend-early",
         "email-mfa-login-accept",
         "topics-status",
+        "topics-cleanup-csrf",
+        "topics-cleanup-retry",
     )
 }
 # Keep the existing hard output bound as the closed check set grows.
@@ -2338,6 +2368,33 @@ def _live_playwright_map_zoom_tasks(output: str) -> list[_PlaywrightMapZoomTask]
         seen.add(identity)
         totals[attempt_id] = total
         if len(records) == _PLAYWRIGHT_MAP_ZOOM_LIMIT:
+            break
+    return records
+
+
+def _live_playwright_map_zoom_attributions(
+    output: str, tasks: list[_PlaywrightMapZoomTask]
+) -> list[_PlaywrightMapZoomAttribution]:
+    """Accept closed partial invoker categories only for recorded zoom tasks."""
+    allowed = {(task[0], task[1], task[2]) for task in tasks}
+    records: list[_PlaywrightMapZoomAttribution] = []
+    seen: set[_PlaywrightMapZoomAttribution] = set()
+    for line in output.split("\n")[:-1]:
+        line = line.removesuffix("\r")
+        if len(line) > 160 or not line.isprintable():
+            continue
+        match = _PLAYWRIGHT_MAP_ZOOM_ATTRIBUTION_LINE.fullmatch(line)
+        if match is None:
+            continue
+        project = _PLAYWRIGHT_FAILURE_PROJECTS[match["project"]]
+        attempt = int(match["attempt"])
+        sample = int(match["sample"])
+        record = (project, attempt, sample, match["category"])
+        if (project, attempt, sample) not in allowed or record in seen:
+            continue
+        records.append(record)
+        seen.add(record)
+        if len(records) == _PLAYWRIGHT_MAP_ZOOM_ATTRIBUTION_LIMIT:
             break
     return records
 
@@ -2650,6 +2707,122 @@ def _live_playwright_push_observations(
             break
         observations.append(record)
     return observations
+
+
+def _live_playwright_push_probe_observations(
+    output: str,
+) -> list[tuple[str, int, str, int, str, str, str]]:
+    """Retain only bounded readiness transitions and closed HTTP classes."""
+    records: list[tuple[str, int, str, int, str, str, str]] = []
+    terminal: dict[tuple[str, int, str, int], str | None] = {}
+    for line in output.split("\n")[:-1]:
+        line = line.removesuffix("\r")
+        if len(line) > 180 or not line.isprintable():
+            continue
+        match = _PLAYWRIGHT_PUSH_PROBE_LINE.fullmatch(line)
+        if match is None:
+            continue
+        step, outcome, http = match["step"], match["outcome"], match["http"]
+        if step == "poll":
+            if http != "none" or outcome not in {
+                "started",
+                "shown",
+                "error",
+                "ended-empty",
+                "ended-pending",
+                "ended-unknown",
+            }:
+                continue
+        elif not (
+            (outcome == "started" and http == "none")
+            or (
+                outcome
+                in {
+                    "sent",
+                    "gone",
+                    "failed",
+                    "zero-results",
+                    "unexpected-total",
+                    "invalid-accounting",
+                }
+                and http == "200"
+            )
+            or (outcome == "rate-limited" and http == "429")
+            or (
+                outcome == "unavailable"
+                and http in {"csrf-missing", "401", "403", "other", "invalid"}
+            )
+            or outcome == "error"
+        ):
+            continue
+        record = (
+            match["project"],
+            int(match["retry"]),
+            match["case"],
+            int(match["attempt"]),
+            step,
+            outcome,
+            http,
+        )
+        # Count valid terminal occurrences before the existing V1 deduplication.
+        if step == "poll" and outcome != "started":
+            terminal_key = (
+                match["project"],
+                int(match["retry"]),
+                match["case"],
+                int(match["attempt"]),
+            )
+            if terminal_key in terminal:
+                terminal[terminal_key] = None
+            else:
+                terminal[terminal_key] = outcome
+        if record not in records:
+            records.append(record)
+            if len(records) == _PLAYWRIGHT_PUSH_PROBE_LIMIT:
+                break
+
+    # Preserve existing V1 records and their order before appending timing.
+    if len(records) == _PLAYWRIGHT_PUSH_PROBE_LIMIT:
+        return records
+    timings: dict[
+        tuple[str, int, str, int, str], tuple[str, int, str, int, str, str, str] | None
+    ] = {}
+    for line in output.split("\n")[:-1]:
+        line = line.removesuffix("\r")
+        if len(line) > 180 or not line.isprintable():
+            continue
+        match = _PLAYWRIGHT_PUSH_PROBE_TIMING_LINE.fullmatch(line)
+        if match is None:
+            continue
+        measurement, value = match["measurement"], match["value"]
+        if value not in _PLAYWRIGHT_PUSH_PROBE_TIMING_VALUES[measurement]:
+            continue
+        key = (
+            match["project"],
+            int(match["retry"]),
+            match["case"],
+            int(match["attempt"]),
+        )
+        if terminal.get(key) not in {
+            "error",
+            "ended-empty",
+            "ended-pending",
+            "ended-unknown",
+        }:
+            continue
+        timing_key = (*key, measurement)
+        record = (*key, "timing", f"{measurement}-{value}", "none")
+        if timing_key in timings:
+            timings[timing_key] = None
+        else:
+            timings[timing_key] = record
+
+    for record in timings.values():
+        if record is not None:
+            records.append(record)
+            if len(records) == _PLAYWRIGHT_PUSH_PROBE_LIMIT:
+                break
+    return records
 
 
 def _live_playwright_push_recipient_observations(
@@ -3889,7 +4062,7 @@ _HTTP_OPERATION_CASE_LINES = {
     "events-tab-keyboard.live.spec.ts": (3,),
     "footer-bottom-navigation.live.spec.ts": (98, 282),
     "map-gesture-isolation.live.spec.ts": (178, 209, 248),
-    "map-zoom-longtask.live.spec.ts": (102,),
+    "map-zoom-longtask.live.spec.ts": (106,),
     "messenger-a11y.live.spec.ts": (5,),
     "messenger-focus-trap.live.spec.ts": (3,),
     "messenger-group-isolation.live.spec.ts": (275,),
@@ -3906,11 +4079,11 @@ _HTTP_OPERATION_CASE_LINES = {
     "not-found-i18n.live.spec.ts": (11, 65),
     "notification-in-app.live.spec.ts": (293,),
     "notification-preferences.live.spec.ts": (217,),
-    "notification-topics-delivery.live.spec.ts": (1130,),
+    "notification-topics-delivery.live.spec.ts": (1153,),
     "password-reset.live.spec.ts": (129,),
     "profile-csrf.live.spec.ts": (99,),
     "profile-persistence.live.spec.ts": (102, 302),
-    "push-delivery.live.spec.ts": (492, 590, 935),
+    "push-delivery.live.spec.ts": (493, 591, 936),
     "push-permission-default.live.spec.ts": (17,),
     "push-permission-denied.live.spec.ts": (44,),
     "push-subscription.live.spec.ts": (115,),
