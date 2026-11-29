@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   createMemoryHistory,
@@ -508,6 +509,106 @@ describe("SearchDialog user behavior", () => {
       expect(JSON.parse(localStorage.getItem(RECENT_SEARCHES_KEY) ?? "[]")).toEqual(["chemistry"])
     }
   )
+
+  it("keeps a late old response out of the current keyboard selection", async () => {
+    let resolveOld!: (value: { data: typeof response }) => void
+    const oldResponse = new Promise<{ data: typeof response }>((resolve) => {
+      resolveOld = resolve
+    })
+    const nextResponse = {
+      ...response,
+      query: "chemistry",
+      results: {
+        news: [
+          {
+            ...response.results.news[0],
+            id: "303",
+            title: "Chemistry workshop",
+            summary: "",
+            url: "/news/303",
+          },
+        ],
+        events: [],
+      },
+    }
+    apiGet.mockImplementation((_path: string, config: { params: { q: string } }) =>
+      config.params.q === "physics" ? oldResponse : Promise.resolve({ data: nextResponse })
+    )
+    const { client, router } = await renderSearch()
+    const input = openSearch()
+    fireEvent.change(input, { target: { value: "physics" } })
+    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(1))
+    fireEvent.change(input, { target: { value: "chemistry" } })
+    const clear = screen.getByRole("button", { name: "Clear search" })
+    clear.focus()
+    expect(clear).toHaveFocus()
+    expect(screen.queryByRole("button", { name: "Physics seminar" })).not.toBeInTheDocument()
+    await screen.findByRole("button", { name: "Chemistry workshop" })
+    await act(async () => resolveOld({ data: response }))
+    await waitFor(() => expect(client.getQueryData(["search", "physics"])).toEqual(response))
+    expect(screen.getByRole("button", { name: "Chemistry workshop" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Physics seminar" })).not.toBeInTheDocument()
+    input.focus()
+    press(input, "ArrowDown")
+    expect(press(input, "Enter").defaultPrevented).toBe(true)
+    await waitFor(() => expect(router.state.location.pathname).toBe("/news/303"))
+  })
+
+  it("reuses cached results only when they match the visible query and clears them immediately", async () => {
+    const nextResponse = {
+      ...response,
+      query: "chemistry",
+      results: {
+        news: [
+          {
+            ...response.results.news[0],
+            id: "303",
+            title: "Chemistry workshop",
+            summary: "",
+            url: "/news/303",
+          },
+        ],
+        events: [],
+      },
+    }
+    apiGet.mockImplementation((_path: string, config: { params: { q: string } }) =>
+      Promise.resolve({ data: config.params.q === "physics" ? response : nextResponse })
+    )
+    await renderSearch()
+    const input = await showResults()
+    fireEvent.change(input, { target: { value: "chemistry" } })
+    await screen.findByRole("button", { name: "Chemistry workshop" })
+    fireEvent.change(input, { target: { value: "physics" } })
+    expect(screen.queryByRole("button", { name: "Chemistry workshop" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Physics seminar" })).not.toBeInTheDocument()
+    await screen.findByRole("button", { name: "Physics seminar" })
+    expect(apiGet.mock.calls.filter(([, config]) => config.params.q === "physics")).toHaveLength(1)
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }))
+    expect(input).toHaveValue("")
+    expect(screen.queryByRole("button", { name: "Physics seminar" })).not.toBeInTheDocument()
+    expect(press(input, "Enter").defaultPrevented).toBe(false)
+  })
+
+  it("clears an in-flight search without rendering its late response and keeps input focus", async () => {
+    let resolveOld!: (value: { data: typeof response }) => void
+    apiGet.mockReturnValue(
+      new Promise((resolve) => {
+        resolveOld = resolve
+      })
+    )
+    await renderSearch()
+    const input = openSearch()
+    fireEvent.change(input, { target: { value: "physics" } })
+    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(1))
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: "Clear search" }))
+    expect(input).toHaveValue("")
+    expect(input).toHaveFocus()
+    await act(async () => resolveOld({ data: response }))
+    expect(screen.queryByRole("button", { name: "Physics seminar" })).not.toBeInTheDocument()
+    expect(screen.getByRole("status")).toBeEmptyDOMElement()
+    expect(press(input, "Enter").defaultPrevented).toBe(false)
+  })
 
   it("starts a recent search without restoring the selection from before Clear", async () => {
     localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(["physics"]))
