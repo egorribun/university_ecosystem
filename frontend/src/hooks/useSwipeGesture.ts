@@ -52,6 +52,16 @@ export function useSwipeGesture({
     }
   }, [enabled, onTouchCancel])
 
+  // A second contact may start outside the drawer and never reach its handlers.
+  useEffect(() => {
+    if (!enabled) return
+    const onDocumentTouchStart = (event: TouchEvent) => {
+      if (event.touches.length > 1) onTouchCancel()
+    }
+    document.addEventListener("touchstart", onDocumentTouchStart, { capture: true, passive: true })
+    return () => document.removeEventListener("touchstart", onDocumentTouchStart, true)
+  }, [enabled, onTouchCancel])
+
   const onTouchStart = useCallback(
     (e: React.TouchEvent) => {
       if (!enabled) return

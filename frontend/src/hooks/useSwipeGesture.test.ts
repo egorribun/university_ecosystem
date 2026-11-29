@@ -399,3 +399,82 @@ describe("useSwipeGesture — multi-touch", () => {
     }
   )
 })
+
+it("cancels a drag when another contact starts and ends on the backdrop", () => {
+  const onSwipeClose = vi.fn()
+  function Drawer() {
+    const { handlers, dragOffset, isDragging } = useSwipeGesture({
+      direction: "right",
+      onSwipeClose,
+      enabled: true,
+    })
+    return createElement(
+      "div",
+      null,
+      createElement("button", { "data-testid": "backdrop" }),
+      createElement("div", {
+        ...handlers,
+        "data-testid": "drawer",
+        "data-offset": dragOffset,
+        "data-dragging": String(isDragging),
+      })
+    )
+  }
+
+  render(createElement(Drawer))
+  const drawer = screen.getByTestId("drawer")
+  const backdrop = screen.getByTestId("backdrop")
+  const first = { identifier: 1, target: drawer, clientX: 100 }
+  const moved = { ...first, clientX: 220 }
+  const second = { identifier: 2, target: backdrop, clientX: 20 }
+  const movedSecond = { ...second, clientX: 60 }
+
+  fireEvent.touchStart(drawer, { touches: [first], changedTouches: [first] })
+  fireEvent.touchMove(drawer, { touches: [moved], changedTouches: [moved] })
+  expect(drawer.dataset.offset).toBe("120")
+
+  fireEvent.touchStart(backdrop, { touches: [moved, second], changedTouches: [second] })
+  expect(drawer.dataset.offset).toBe("0")
+  expect(drawer.dataset.dragging).toBe("false")
+  fireEvent.touchMove(backdrop, { touches: [moved, movedSecond], changedTouches: [movedSecond] })
+  fireEvent.touchEnd(backdrop, { touches: [moved], changedTouches: [movedSecond] })
+  const movedAgain = { ...moved, clientX: 340 }
+  fireEvent.touchMove(drawer, { touches: [movedAgain], changedTouches: [movedAgain] })
+  fireEvent.touchEnd(drawer, { touches: [], changedTouches: [movedAgain] })
+
+  expect(onSwipeClose).not.toHaveBeenCalled()
+  expect(drawer.dataset.offset).toBe("0")
+  expect(drawer.dataset.dragging).toBe("false")
+
+  fireEvent.touchStart(drawer, { touches: [first], changedTouches: [first] })
+  fireEvent.touchMove(drawer, { touches: [moved], changedTouches: [moved] })
+  fireEvent.touchEnd(drawer, { touches: [], changedTouches: [moved] })
+  expect(onSwipeClose).toHaveBeenCalledOnce()
+})
+
+it("removes the document contact listener when disabled and unmounted", () => {
+  const add = vi.spyOn(document, "addEventListener")
+  const remove = vi.spyOn(document, "removeEventListener")
+  try {
+    const { rerender, unmount } = renderHook(
+      ({ enabled }) => useSwipeGesture({ direction: "right", onSwipeClose: vi.fn(), enabled }),
+      { initialProps: { enabled: true } }
+    )
+    const first = add.mock.calls.find(([type]) => type === "touchstart")
+    expect(first).toBeDefined()
+    expect(first?.[2]).toEqual({ capture: true, passive: true })
+
+    rerender({ enabled: false })
+    expect(remove).toHaveBeenCalledWith("touchstart", first?.[1], true)
+
+    add.mockClear()
+    rerender({ enabled: true })
+    const second = add.mock.calls.find(([type]) => type === "touchstart")
+    expect(second).toBeDefined()
+    unmount()
+    expect(remove).toHaveBeenCalledWith("touchstart", second?.[1], true)
+  } finally {
+    add.mockRestore()
+    remove.mockRestore()
+  }
+})
