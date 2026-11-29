@@ -59,6 +59,7 @@ The formal total is **511/512 (99.8%) accepted or resolved, 1 open**: **1S / 0P 
 
 - [MVP master plan (Russian)](superpowers/plans/MVP_MASTER_PLAN.md): the single release plan, with
   stages 3–6, acceptance criteria, owner decisions and the `v1.1` backlog.
+- [v1.0.0 release notes (Russian, draft)](releases/v1.0.0.md): release SHA, evidence and image manifest are filled at freeze.
 - [Current status (Russian)](superpowers/plans/STATUS.md): the single operational snapshot.
 - [MVP traceability matrix (ТЗ §2–13)](testing/mvp-traceability-matrix.md)
 - [ADR-047: risk-based quality policy](adr/ADR-047-risk-based-quality-policy.md)
