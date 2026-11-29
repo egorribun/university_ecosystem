@@ -444,10 +444,14 @@ async def ensure_partitions_exist(*, strict: bool = False) -> bool:
                 ConnectionError,
                 SAOperationalError,
                 SAProgrammingError,
-            ) as e:
+            ) as exc:
                 await conn.rollback()
                 failed_creations += 1
-                logger.error("Failed to ensure default partition for %s: %s", table, e)
+                logger.error(
+                    "Failed to ensure default partition",
+                    table=table,
+                    exception_type=type(exc).__name__,
+                )
 
         # 1b. Ensure future partitions exist
         import rust_ext
@@ -524,14 +528,17 @@ async def ensure_partitions_exist(*, strict: bool = False) -> bool:
                     SAProgrammingError,
                     RuntimeError,
                     ImportError,
-                ) as e:
+                ) as exc:
                     await conn.rollback()
                     failed_creations += 1
                     # RZ-20-04 + RZ-33-03: Broadened — DDL errors, rust_ext import,
                     # and asyncpg interface errors.
                     logger.error(
-                        "Failed to create partition: %s", e
-                    )  # LOW-W19: lazy logging
+                        "Failed to create partition",
+                        table=table,
+                        month_offset=i,
+                        exception_type=type(exc).__name__,
+                    )
 
         # 2. Prune old partitions
         retention_days = settings.partition_retention_days
