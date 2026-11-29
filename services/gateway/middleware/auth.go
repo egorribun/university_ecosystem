@@ -672,7 +672,7 @@ func (m *JWTMiddleware) WarmL1Cache(ctx context.Context) {
 		keys, nextCursor, err := m.redis.Scan(warmCtx, cursor, "revoked:jti:*", 500).Result()
 		if err != nil {
 			slog.WarnContext(ctx, "L1 cache warmup: Redis scan failed, skipping",
-				"err", err, "warmed", count)
+				"error_type", fmt.Sprintf("%T", err), "warmed", count)
 			return
 		}
 		for _, key := range keys {
@@ -766,7 +766,7 @@ func (m *JWTMiddleware) listenOnce(ctx context.Context) {
 	defer func() {
 		if err := closePubSubFunc(pubsub); err != nil {
 			slog.WarnContext(ctx, "failed to close Redis pubsub in revocation listener",
-				"err", err, "event", "pubsub_close_error")
+				"error_type", fmt.Sprintf("%T", err), "event", "pubsub_close_error")
 		}
 	}()
 
