@@ -31,6 +31,7 @@ P = ParamSpec("P")
 R_co = TypeVar("R_co", covariant=True)
 
 _SEVEN_DAYS_SECONDS = 7 * 24 * 3600  # 604,800 seconds
+_AUTH_EMAIL_TASK = "app.tasks.email.send_auth_email"
 
 
 class Task(Protocol[P, R_co]):
@@ -593,6 +594,35 @@ class NatsTaskBroker:
         except (AttributeError, TypeError, ValueError, nats.errors.Error):
             return 1
 
+    async def _erase_auth_email_message(self, msg: Any) -> None:
+        """Overwrite a settled auth-email message so its link ciphertext leaves the stream.
+
+        Erasure is best effort: it never changes the ack/nak/term outcome and never raises.
+        """
+        if (
+            getattr(msg, "subject", None)
+            != f"{self._subject_prefix}.{_AUTH_EMAIL_TASK}"
+        ):
+            return
+        js = self._js
+        if js is None:
+            _logger.warning(
+                "auth_email_message_erase_failed: error_type=%s", "JetStreamUnavailable"
+            )
+            return
+        try:
+            await js.delete_msg(self._stream_name, msg.metadata.sequence.stream)
+        except (
+            nats.errors.Error,
+            TimeoutError,
+            KeyError,
+            AttributeError,
+            ValueError,
+        ) as exc:
+            _logger.warning(
+                "auth_email_message_erase_failed: error_type=%s", type(exc).__name__
+            )
+
     async def _retry_or_dead_letter(
         self, msg: Any, payload: _NatsTaskPayload, error: str
     ) -> None:
@@ -601,6 +631,7 @@ class NatsTaskBroker:
         if delivered >= _MAX_DELIVERIES:
             if await self._dead_letter(payload, error, delivered):
                 await msg.term()
+                await self._erase_auth_email_message(msg)
                 return
             # Persisting failed: keep the message alive rather than lose the task.
         if math.isfinite(_RETRY_BASE_DELAY_S) and _RETRY_BASE_DELAY_S >= 0:
@@ -756,12 +787,13 @@ class NatsTaskBroker:
                         UnicodeDecodeError,
                     ) as exc:
                         _logger.error(
-                            "nats_invalid_payload: %s — raw=%s",
-                            exc,
-                            msg.data[:200],
+                            "nats_invalid_payload: %s bytes=%d",
+                            type(exc).__name__,
+                            len(msg.data),
                         )
                         # ACK to prevent infinite re-delivery of permanently invalid messages.
                         await msg.ack()
+                        await self._erase_auth_email_message(msg)
                         continue
 
                     task_name = payload.name
@@ -868,6 +900,7 @@ class NatsTaskBroker:
                                 continue
 
                         await msg.ack()
+                        await self._erase_auth_email_message(msg)
                     except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — NAKs message for JetStream retry (reviewed TD-27-04)
                         _log_worker_task_failure(task_name, exc)
                         await self._retry_or_dead_letter(msg, payload, str(exc))
