@@ -15,6 +15,9 @@ const SCENARIOS = { topics: "setup", chat: "chat", reply: "reply" }
 const PROBE_TAG_PREFIX = "live-push-provider-probe-"
 // FCM can take longer than 30 s to deliver an accepted push (owner decision, 2026-11-26).
 const NOTIFICATION_WAIT_MS = 60_000
+// If the first probe is not shown by then, one more probe with the same tag is sent;
+// both share the single NOTIFICATION_WAIT_MS window (owner decision, 2026-11-29).
+const PROBE_RESEND_AFTER_MS = 25_000
 const MAX_RATE_LIMIT_WAIT_MS = 65_000
 // One probe plus up to two resubscribes, each followed by a fresh probe.
 const MAX_ATTEMPTS = 3
@@ -63,7 +66,8 @@ function reportProbe(emit, { project, retry, probeCase, attempt, step, outcome, 
       !HTTP_CLASSES.has(http) ||
       !(step === "poll"
         ? POLL_OUTCOMES.has(outcome) && http === "none"
-        : (step === "request1" || step === "request2") && REQUEST_OUTCOMES.has(outcome))
+        : (step === "request1" || step === "request2" || step === "resend") &&
+          REQUEST_OUTCOMES.has(outcome))
     )
       return
     emit(
@@ -231,12 +235,10 @@ const sendProbe = (adminPage, recipientId, tag) =>
     { userId: recipientId, probeTag: tag }
   )
 
-const closeProbeNotification = async (recipientPage, tag, report, reportTiming) => {
+const closeProbeNotification = async (recipientPage, tag, report, reportTiming, resend) => {
   let lastRead = "none"
-  report("poll", "started", "none")
-  const timing = readProbePollTiming()
-  try {
-    await expect
+  const expectShown = (timeout) =>
+    expect
       .poll(
         async () => {
           lastRead = "pending"
@@ -256,11 +258,21 @@ const closeProbeNotification = async (recipientPage, tag, report, reportTiming) 
           }
         },
         {
-          timeout: NOTIFICATION_WAIT_MS,
+          timeout,
           message: "the provider probe reaches the recipient service worker",
         }
       )
       .toBeGreaterThan(0)
+  report("poll", "started", "none")
+  const timing = readProbePollTiming()
+  try {
+    try {
+      await expectShown(PROBE_RESEND_AFTER_MS)
+    } catch (error) {
+      if (lastRead === "error") throw error
+      await resend()
+      await expectShown(NOTIFICATION_WAIT_MS - PROBE_RESEND_AFTER_MS)
+    }
     report("poll", "shown", "none")
   } catch (error) {
     const outcome =
@@ -326,6 +338,14 @@ export async function requireProviderAcceptedSubscription({
         throw error
       }
     }
+    // Same tag, same poll window: the outcome is still decided by the notification poll alone.
+    const resend = async () => {
+      try {
+        await sendObserved("resend")
+      } catch {
+        // sendObserved already reported the error; polling continues regardless.
+      }
+    }
     const initial = await sendObserved("request1")
     let result = initial.result
     if (result === "rate-limited") {
@@ -334,7 +354,7 @@ export async function requireProviderAcceptedSubscription({
       result = second.result
     }
     if (result === "sent") {
-      await closeProbeNotification(recipientPage, tag, report, reportTiming)
+      await closeProbeNotification(recipientPage, tag, report, reportTiming, resend)
       return { endpoint: currentEndpoint, resubscribed: attempt > 1 }
     }
     if (result !== "gone" || attempt === MAX_ATTEMPTS) {
