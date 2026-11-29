@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import process from "node:process"
-import { expect } from "@playwright/test"
+import { expect, test } from "@playwright/test"
+import { readPlaywrightTestSlotDeadlineAtMs } from "../../scripts/live-registration-admission.mjs"
 
 // A push provider can report a just-created endpoint as gone (HTTP 410)
 // within seconds, while the browser still holds it, and a gone answer deletes
@@ -70,6 +71,80 @@ function reportProbe(emit, { project, retry, probeCase, attempt, step, outcome, 
     )
   } catch {
     // Diagnostic formatting and sink failures must not affect the probe.
+  }
+}
+
+// Timing is diagnostic only: it never changes the poll or infers its termination cause.
+const TIMING_CLASSES = {
+  elapsed: new Set(["lt55s", "55to60s", "ge60s", "unknown"]),
+  slot: new Set(["lt55s", "55to65s", "ge65s", "unknown"]),
+}
+
+function reportProbeTiming(emit, { project, retry, probeCase, attempt, measurement, value }) {
+  try {
+    if (
+      !PROJECTS.has(project) ||
+      (retry !== 0 && retry !== 1) ||
+      typeof probeCase !== "string" ||
+      !Object.hasOwn(SCENARIOS, probeCase) ||
+      !Number.isInteger(attempt) ||
+      attempt < 1 ||
+      attempt > MAX_ATTEMPTS ||
+      typeof measurement !== "string" ||
+      !Object.hasOwn(TIMING_CLASSES, measurement) ||
+      !TIMING_CLASSES[measurement].has(value)
+    )
+      return
+    emit(
+      `UE_LIVE_PUSH_PROBE_TIMING_V1 project=${project} retry=${retry} case=${probeCase} attempt=${attempt} measurement=${measurement} value=${value}\n`
+    )
+  } catch {
+    // Diagnostic formatting and sink failures must not affect the probe.
+  }
+}
+
+function readProbePollTiming() {
+  let deadlineAtMs = null
+  let sampleStartedAtMs = null
+  let startedAtMs = null
+  try {
+    const before = globalThis.performance.now()
+    if (Number.isFinite(before) && before >= 0) sampleStartedAtMs = before
+    deadlineAtMs = readPlaywrightTestSlotDeadlineAtMs(test.info())
+  } catch {
+    // The test slot is diagnostic only and may be unavailable.
+  }
+  try {
+    const now = globalThis.performance.now()
+    if (Number.isFinite(now) && now >= 0) startedAtMs = now
+  } catch {
+    // Monotonic timing is diagnostic only and may be unavailable.
+  }
+  let slot = "unknown"
+  if (
+    Number.isFinite(deadlineAtMs) &&
+    sampleStartedAtMs !== null &&
+    startedAtMs !== null &&
+    startedAtMs >= sampleStartedAtMs &&
+    startedAtMs - sampleStartedAtMs <= 1_000
+  ) {
+    // Playwright reserves 250 ms from the test slot for its matcher deadline.
+    const remainingMs = deadlineAtMs - startedAtMs - 250
+    if (remainingMs >= 0) {
+      slot = remainingMs < 55_000 ? "lt55s" : remainingMs < 65_000 ? "55to65s" : "ge65s"
+    }
+  }
+  return { startedAtMs, slot }
+}
+
+function probePollElapsed(startedAtMs) {
+  try {
+    if (startedAtMs === null) return "unknown"
+    const elapsed = globalThis.performance.now() - startedAtMs
+    if (!Number.isFinite(elapsed) || elapsed < 0) return "unknown"
+    return elapsed < 55_000 ? "lt55s" : elapsed < 60_000 ? "55to60s" : "ge60s"
+  } catch {
+    return "unknown"
   }
 }
 
@@ -156,9 +231,10 @@ const sendProbe = (adminPage, recipientId, tag) =>
     { userId: recipientId, probeTag: tag }
   )
 
-const closeProbeNotification = async (recipientPage, tag, report) => {
+const closeProbeNotification = async (recipientPage, tag, report, reportTiming) => {
   let lastRead = "none"
   report("poll", "started", "none")
+  const timing = readProbePollTiming()
   try {
     await expect
       .poll(
@@ -195,6 +271,8 @@ const closeProbeNotification = async (recipientPage, tag, report) => {
           : lastRead === "pending"
             ? "ended-pending"
             : "ended-unknown"
+    reportTiming("elapsed", probePollElapsed(timing.startedAtMs))
+    reportTiming("slot", timing.slot)
     report("poll", outcome, "none")
     throw error
   }
@@ -232,6 +310,8 @@ export async function requireProviderAcceptedSubscription({
     const tag = `${PROBE_TAG_PREFIX}${randomUUID()}`
     const report = (step, outcome, http) =>
       reportProbe(emit, { project, retry, probeCase, attempt, step, outcome, http })
+    const reportTiming = (measurement, value) =>
+      reportProbeTiming(emit, { project, retry, probeCase, attempt, measurement, value })
     const sendObserved = async (step) => {
       report(step, "started", "none")
       let http = "none"
@@ -254,7 +334,7 @@ export async function requireProviderAcceptedSubscription({
       result = second.result
     }
     if (result === "sent") {
-      await closeProbeNotification(recipientPage, tag, report)
+      await closeProbeNotification(recipientPage, tag, report, reportTiming)
       return { endpoint: currentEndpoint, resubscribed: attempt > 1 }
     }
     if (result !== "gone" || attempt === MAX_ATTEMPTS) {

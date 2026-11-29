@@ -38868,7 +38868,227 @@ _PUSH_PROBE_INSERTIONS = (
 )
 
 
+# The bounded map attribution rebinds the existing row 7 companion and record
+# 495 identity. Restore the exact predecessor before the push-probe layer.
+_MAP_LOAF_SOURCE = _PUSH_PROBE_SOURCE
+_MAP_LOAF_LEDGER = _PUSH_PROBE_LEDGER
+_MAP_LOAF_ROW = _PUSH_PROBE_ROW
+_MAP_LOAF_PINS = {
+    _MAP_LOAF_SOURCE: (
+        _PUSH_PROBE_PINS[_PUSH_PROBE_SOURCE][1],
+        bytes.fromhex(
+            "93 07 0c 92 5c 6c 7e 91 25 5c 47 01 7c 53 b3 ab"
+            " c0 70 64 7c 21 bd b2 c8 a6 c5 2e b7 b1 da 40 50"
+        ),
+    ),
+    _MAP_LOAF_LEDGER: (
+        _PUSH_PROBE_PINS[_PUSH_PROBE_LEDGER][1],
+        bytes.fromhex(
+            "5f 6f 35 69 73 7a 77 5a 2b e5 6e 43 45 9e b6 1f"
+            " 55 23 23 d9 13 11 2a 79 95 87 a0 79 71 32 16 9a"
+        ),
+    ),
+}
+_MAP_LOAF_ROW_AFTER = bytes.fromhex(
+    "08 fb 4c 53 1b 77 74 38 8a bc 6c 50 79 86 60 12"
+    " bf 06 22 6c 7b 8a 75 04 29 f9 4d c0 bf 6a e0 18"
+)
+_MAP_LOAF_POLICY_BEFORE = bytes.fromhex(
+    "48 9d eb 6f 6f 8f 21 f3 b9 e9 5b 69 aa 0b 0c 46"
+    " 29 c4 61 46 e8 5a ac 90 0d 9d fe 9f ec af 22 bd"
+)
+_MAP_LOAF_INSERTIONS = (
+    b"from scripts.live_stand_playwright_evidence import (\n"
+    b"    _live_playwright_map_zoom_attributions as _live_playwright_map_zoom_attributions,\n"
+    b")\n",
+    b"    map_zoom_attributions = (\n"
+    b"        _live_playwright_map_zoom_attributions(stdout, map_zoom_tasks)\n"
+    b"        if return_code != 0\n"
+    b"        else []\n"
+    b"    )\n",
+    b"    for project, attempt, sample, category in map_zoom_attributions:\n"
+    b"        print(\n"
+    b'            f"live E2E map zoom attribution project={project} attempt={attempt} "\n'
+    b'            f"sample={sample} category={category} completeness=partial",\n'
+    b"            flush=True,\n"
+    b"        )\n",
+)
+
+
+def _map_loaf_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _MAP_LOAF_PINS.get(path)
+    if pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _MAP_LOAF_LEDGER:
+        old_source, new_source = _MAP_LOAF_PINS[_MAP_LOAF_SOURCE]
+        reversals = (
+            (new_source.hex().encode("ascii"), old_source.hex().encode("ascii")),
+        )
+    else:
+        reversals = tuple((fragment, b"") for fragment in _MAP_LOAF_INSERTIONS)
+    restored = actual
+    for current_fragment, predecessor_fragment in reversals:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _map_loaf_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _MAP_LOAF_PINS.get(path)
+    if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
+        return _map_loaf_source_predecessor(path, actual)
+    return actual
+
+
+def _map_loaf_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    restored = copy.deepcopy(policy)
+    records = restored["records"]
+    if len(records) <= _MAP_LOAF_ROW:
+        return restored
+    row = records[_MAP_LOAF_ROW]
+    identity = row["identity"]
+    previous, current = _MAP_LOAF_PINS[_MAP_LOAF_SOURCE]
+    if identity["hashed_secret_bytes"] != _nov15_identity(current.hex()):
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "map attribution disposition count changed"
+    canonical = json.dumps(
+        row, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    assert hashlib.sha256(canonical).digest() == _MAP_LOAF_ROW_AFTER, (
+        "map attribution disposition approval metadata changed"
+    )
+    assert identity["path"] == _MAP_LOAF_LEDGER
+    assert identity["type"] == "Hex High Entropy String"
+    assert row["category"] == "public_integrity_digest"
+    identity["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+    canonical = json.dumps(
+        row, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    assert hashlib.sha256(canonical).digest() == _PUSH_PROBE_ROW_AFTER, (
+        "map attribution predecessor approval metadata changed"
+    )
+    return restored
+
+
+def test_map_loaf_rebind_restores_exact_source_and_ledger() -> None:
+    root = Path(__file__).resolve().parents[1]
+    for path, (previous, current) in _MAP_LOAF_PINS.items():
+        actual = (root / path).read_bytes()
+        assert hashlib.sha256(actual).digest() == current
+        restored = _map_loaf_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _map_loaf_source_predecessor(path, restored) == restored
+    ledger = json.loads((root / _MAP_LOAF_LEDGER).read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    assert [
+        item
+        for item in ledger["dispositions"][6]["companions"]
+        if item["path"] == _MAP_LOAF_SOURCE
+    ] == [
+        {"path": _MAP_LOAF_SOURCE, "sha256": _MAP_LOAF_PINS[_MAP_LOAF_SOURCE][1].hex()}
+    ]
+    assert _map_loaf_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_map_loaf_rebind_changes_only_existing_policy_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(
+        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    )
+    previous = _map_loaf_policy_predecessor(policy)
+    assert len(policy["records"]) == 524
+    assert [
+        index
+        for index, (current, old) in enumerate(
+            zip(policy["records"], previous["records"], strict=True)
+        )
+        if current != old
+    ] == [_MAP_LOAF_ROW]
+    expected = copy.deepcopy(previous["records"][_MAP_LOAF_ROW])
+    expected["identity"]["hashed_secret_bytes"] = _nov15_identity(
+        _MAP_LOAF_PINS[_MAP_LOAF_SOURCE][1].hex()
+    )
+    assert expected == policy["records"][_MAP_LOAF_ROW]
+    canonical = json.dumps(
+        previous, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    assert hashlib.sha256(canonical).digest() == _MAP_LOAF_POLICY_BEFORE
+    assert _map_loaf_policy_predecessor(previous) == previous
+    _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize("fragment_index", range(len(_MAP_LOAF_INSERTIONS) + 1))
+@pytest.mark.parametrize("mutation", ["missing", "duplicate", "changed"])
+def test_map_loaf_rebind_rejects_spoofed_source_drift(
+    fragment_index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = (
+        _MAP_LOAF_SOURCE
+        if fragment_index < len(_MAP_LOAF_INSERTIONS)
+        else _MAP_LOAF_LEDGER
+    )
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    fragment = (
+        _MAP_LOAF_INSERTIONS[fragment_index]
+        if path == _MAP_LOAF_SOURCE
+        else _MAP_LOAF_PINS[_MAP_LOAF_SOURCE][1].hex().encode("ascii")
+    )
+    assert actual.count(fragment) == 1
+    replacement = b"" if mutation == "missing" else fragment + fragment
+    if mutation == "changed":
+        replacement = fragment[:-1] + b"!"
+    changed = actual.replace(fragment, replacement, 1)
+    previous, _ = _MAP_LOAF_PINS[path]
+    monkeypatch.setitem(
+        _MAP_LOAF_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _map_loaf_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_MAP_LOAF_PINS))
+def test_map_loaf_rebind_rejects_unrecognized_source(path: str) -> None:
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _map_loaf_source_predecessor(path, actual + b"\n")
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["path", "type", "category", "owner", "evidence", "expiry", "approval", "reviewed"],
+)
+def test_map_loaf_rebind_rejects_approval_drift(field: str) -> None:
+    policy = json.loads(
+        (
+            Path(__file__).resolve().parents[1]
+            / "quality/security-false-positive-dispositions.json"
+        ).read_bytes()
+    )
+    row = policy["records"][_MAP_LOAF_ROW]
+    if field in {"path", "type"}:
+        row["identity"][field] += " changed"
+    elif field == "expiry":
+        row["expires_on"] += " changed"
+    elif field == "approval":
+        row["approval_status"] = "pending"
+    elif field == "reviewed":
+        row["reviewed_on"] += " changed"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _map_loaf_policy_predecessor(policy)
+
+
 def _push_probe_source_predecessor(path: str, actual: bytes) -> bytes:
+    actual = _map_loaf_source_if_current(path, actual)
     pins = _PUSH_PROBE_PINS.get(path)
     if pins is None:
         return actual
@@ -38894,6 +39114,7 @@ def _push_probe_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _push_probe_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _map_loaf_source_if_current(path, actual)
     pins = _PUSH_PROBE_PINS.get(path)
     if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
         return _push_probe_source_predecessor(path, actual)
@@ -38901,7 +39122,7 @@ def _push_probe_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _push_probe_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = copy.deepcopy(policy)
+    restored = _map_loaf_policy_predecessor(policy)
     records = restored["records"]
     if len(records) <= _PUSH_PROBE_ROW:
         return restored
@@ -38934,12 +39155,16 @@ def _push_probe_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 def test_push_probe_rebind_restores_exact_source_and_ledger() -> None:
     root = Path(__file__).resolve().parents[1]
     for path, (previous, current) in _PUSH_PROBE_PINS.items():
-        actual = (root / path).read_bytes()
+        actual = _map_loaf_source_if_current(path, (root / path).read_bytes())
         assert hashlib.sha256(actual).digest() == current
         restored = _push_probe_source_predecessor(path, actual)
         assert hashlib.sha256(restored).digest() == previous
         assert _push_probe_source_predecessor(path, restored) == restored
-    ledger = json.loads((root / _PUSH_PROBE_LEDGER).read_bytes())
+    ledger = json.loads(
+        _map_loaf_source_if_current(
+            _PUSH_PROBE_LEDGER, (root / _PUSH_PROBE_LEDGER).read_bytes()
+        )
+    )
     assert len(ledger["dispositions"]) == 15
     companions = ledger["dispositions"][6]["companions"]
     assert [item for item in companions if item["path"] == _PUSH_PROBE_SOURCE] == [
@@ -38953,8 +39178,10 @@ def test_push_probe_rebind_restores_exact_source_and_ledger() -> None:
 
 def test_push_probe_rebind_changes_only_existing_policy_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    policy = _map_loaf_policy_predecessor(
+        json.loads(
+            (root / "quality/security-false-positive-dispositions.json").read_bytes()
+        )
     )
     previous = _push_probe_policy_predecessor(policy)
     assert len(policy["records"]) == 524
@@ -38983,7 +39210,9 @@ def test_push_probe_rebind_changes_only_existing_policy_identity() -> None:
 def test_push_probe_rebind_rejects_source_drift(
     path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    actual = _map_loaf_source_if_current(
+        path, (Path(__file__).resolve().parents[1] / path).read_bytes()
+    )
     fragment = (
         _PUSH_PROBE_INSERTIONS[0]
         if path == _PUSH_PROBE_SOURCE

@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { setImmediate } from "node:timers"
 import { runInNewContext } from "node:vm"
-import { expect } from "@playwright/test"
+import { expect, test as playwrightTest } from "@playwright/test"
 
 import {
   classifyProbeResponse,
@@ -406,5 +406,207 @@ test("invalid diagnostic context cannot be included in a probe record", async ()
     )
     assert.equal(result.endpoint, "first-endpoint")
     assert.deepEqual(lines, [])
+  }
+})
+
+test("failed readiness polls report only closed elapsed and slot buckets", async () => {
+  const oldPoll = expect.poll
+  const oldInfo = playwrightTest.info
+  const oldPerformance = globalThis.performance
+  const original = new Error("private poll failure")
+  let now = 1_000
+  let slot = 0
+  let elapsed = 0
+  let samplePause = 0
+  globalThis.performance = { now: () => now, timeOrigin: oldPerformance.timeOrigin }
+  playwrightTest.info = () => {
+    now += samplePause
+    return {
+      timeout: 240_000,
+      _deadline: () => ({ timeout: 240_000, deadline: now + slot + 250 }),
+    }
+  }
+  expect.poll = (callback, pollOptions) => {
+    assert.equal(pollOptions.timeout, 60_000)
+    return {
+      toBeGreaterThan: async (expected) => {
+        assert.equal(expected, 0)
+        assert.equal(await callback(), 0)
+        now += elapsed
+        throw original
+      },
+    }
+  }
+  try {
+    for (const [remaining, duration, expectedSlot, expectedElapsed, pause = 0] of [
+      [25_000, 12_000, "lt55s", "lt55s"],
+      [54_999, 54_999, "lt55s", "lt55s"],
+      [55_000, 55_000, "55to65s", "55to60s"],
+      [64_999, 59_999, "55to65s", "55to60s"],
+      [65_000, 60_000, "ge65s", "ge60s"],
+      [75_000, 61_000, "ge65s", "ge60s"],
+      [30_000, 10_000, "unknown", "lt55s", 1_500],
+    ]) {
+      now = 1_000
+      slot = remaining
+      elapsed = duration
+      samplePause = pause
+      const run = fakeRun([{ status: 200, body: summary(1, 0) }])
+      run.recipientPage.evaluate = async () => 0
+      const lines = []
+      await assert.rejects(
+        requireProviderAcceptedSubscription(
+          options(run, { probeCase: "reply", emit: (line) => lines.push(line) })
+        ),
+        (error) => error === original
+      )
+      assert.equal(run.requests.length, 1)
+      assert.deepEqual(run.waits, [15_000])
+      assert.ok(
+        lines.includes(
+          `UE_LIVE_PUSH_PROBE_TIMING_V1 project=mobile retry=0 case=reply attempt=1 measurement=elapsed value=${expectedElapsed}\n`
+        )
+      )
+      assert.ok(
+        lines.includes(
+          `UE_LIVE_PUSH_PROBE_TIMING_V1 project=mobile retry=0 case=reply attempt=1 measurement=slot value=${expectedSlot}\n`
+        )
+      )
+      assert.match(lines.at(-1), / step=poll outcome=ended-empty http=none\n$/u)
+      assert.doesNotMatch(lines.join(""), /private|endpoint|00000000|probe-/u)
+    }
+  } finally {
+    globalThis.performance = oldPerformance
+    playwrightTest.info = oldInfo
+    expect.poll = oldPoll
+  }
+})
+
+test("unavailable clocks and failing diagnostic sinks preserve the original poll error", async () => {
+  const oldPoll = expect.poll
+  const oldInfo = playwrightTest.info
+  const oldPerformance = globalThis.performance
+  const original = new Error("private poll failure")
+  globalThis.performance = {
+    now: () => {
+      throw new Error("private clock failure")
+    },
+  }
+  playwrightTest.info = () => {
+    throw new Error("private slot failure")
+  }
+  expect.poll = (callback) => ({
+    toBeGreaterThan: async () => {
+      await callback()
+      throw original
+    },
+  })
+  try {
+    const run = fakeRun([{ status: 200, body: summary(1, 0) }])
+    run.recipientPage.evaluate = async () => 0
+    const lines = []
+    await assert.rejects(
+      requireProviderAcceptedSubscription(
+        options(run, {
+          emit: (line) => {
+            lines.push(line)
+            if (line.includes("PROBE_TIMING")) throw new Error("private sink failure")
+          },
+        })
+      ),
+      (error) => error === original
+    )
+    assert.ok(lines.some((line) => line.includes("measurement=elapsed value=unknown")))
+    assert.ok(lines.some((line) => line.includes("measurement=slot value=unknown")))
+    assert.match(lines.at(-1), / step=poll outcome=ended-empty http=none\n$/u)
+    assert.doesNotMatch(lines.join(""), /private|endpoint|00000000/u)
+  } finally {
+    globalThis.performance = oldPerformance
+    playwrightTest.info = oldInfo
+    expect.poll = oldPoll
+  }
+})
+
+test("clock failure after poll start produces unknown elapsed without changing the error", async () => {
+  const oldPoll = expect.poll
+  const oldInfo = playwrightTest.info
+  const oldPerformance = globalThis.performance
+  const original = new Error("private poll failure")
+  let mode = "valid"
+  globalThis.performance = {
+    now: () => {
+      if (mode === "throw") throw new Error("private clock failure")
+      if (mode === "not-finite") return Number.NaN
+      if (mode === "backward") return 500
+      return 1_000
+    },
+  }
+  playwrightTest.info = () => {
+    throw new Error("private slot failure")
+  }
+  expect.poll = (callback) => ({
+    toBeGreaterThan: async () => {
+      await callback()
+      mode = nextMode
+      throw original
+    },
+  })
+  let nextMode = ""
+  try {
+    for (nextMode of ["throw", "not-finite", "backward"]) {
+      mode = "valid"
+      const run = fakeRun([{ status: 200, body: summary(1, 0) }])
+      run.recipientPage.evaluate = async () => 0
+      const lines = []
+      await assert.rejects(
+        requireProviderAcceptedSubscription(options(run, { emit: (line) => lines.push(line) })),
+        (error) => error === original
+      )
+      assert.ok(lines.some((line) => line.includes("measurement=elapsed value=unknown")))
+      assert.match(lines.at(-1), / step=poll outcome=ended-empty http=none\n$/u)
+      assert.doesNotMatch(lines.join(""), /private|endpoint|00000000/u)
+    }
+  } finally {
+    globalThis.performance = oldPerformance
+    playwrightTest.info = oldInfo
+    expect.poll = oldPoll
+  }
+})
+
+test("invalid context cannot emit a failed poll timing marker", async () => {
+  const oldPoll = expect.poll
+  const original = new Error("private poll failure")
+  expect.poll = (callback) => ({
+    toBeGreaterThan: async () => {
+      await callback()
+      throw original
+    },
+  })
+  try {
+    for (const invalid of [
+      { project: "private-project" },
+      { retry: 2 },
+      { probeCase: "private-case" },
+      {
+        probeCase: {
+          toString: () => {
+            throw new Error("private coercion")
+          },
+        },
+      },
+    ]) {
+      const run = fakeRun([{ status: 200, body: summary(1, 0) }])
+      run.recipientPage.evaluate = async () => 0
+      const lines = []
+      await assert.rejects(
+        requireProviderAcceptedSubscription(
+          options(run, { ...invalid, emit: (line) => lines.push(line) })
+        ),
+        (error) => error === original
+      )
+      assert.deepEqual(lines, [])
+    }
+  } finally {
+    expect.poll = oldPoll
   }
 })
