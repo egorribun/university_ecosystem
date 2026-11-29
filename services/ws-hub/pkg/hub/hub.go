@@ -1839,13 +1839,12 @@ func (h *Hub) processChatDelivery(ctx context.Context, msg *nats.Msg, requireSeq
 	var wsMsg Message
 	if err := hubJSONUnmarshalFunc(msg.Data, &wsMsg); err != nil {
 		h.Logger.WarnContext(ctx, "ws-hub: malformed NATS chat message dropped",
-			"subject", msg.Subject, "size", len(msg.Data), "err", err)
+			"size", len(msg.Data), "error_type", fmt.Sprintf("%T", err))
 		safeAck(msg)
 		return
 	}
 	if !validateLiveChatBinding(msg.Subject, &wsMsg) {
-		h.Logger.WarnContext(ctx, "ws-hub: chat subject/envelope/payload room mismatch",
-			"subject", msg.Subject, "room", wsMsg.Room)
+		h.Logger.WarnContext(ctx, "ws-hub: chat subject/envelope/payload room mismatch")
 		h.terminateChatMessage(ctx, msg, "room binding mismatch")
 		return
 	}
@@ -1855,7 +1854,7 @@ func (h *Hub) processChatDelivery(ctx context.Context, msg *nats.Msg, requireSeq
 	audienceUserIDs, audiencePresent, audienceErr := decodeChatAudience(msg.Data)
 	if audienceErr != nil {
 		h.Logger.WarnContext(ctx, "ws-hub: malformed NATS chat audience dropped",
-			"subject", msg.Subject, "room", wsMsg.Room, "err", audienceErr)
+			"size", len(msg.Data), "error_type", fmt.Sprintf("%T", audienceErr))
 		if requireSequence {
 			h.rejectUndeliverableSequencedChat(ctx, msg, &wsMsg, "invalid audience")
 		} else {
@@ -1922,7 +1921,7 @@ func (h *Hub) applyChatSequence(ctx context.Context, msg *nats.Msg, wsMsg *Messa
 		return true
 	}
 	h.Logger.WarnContext(ctx, "ws-hub: unsequenced JetStream chat message rejected",
-		"subject", msg.Subject, "err", err)
+		"error_type", fmt.Sprintf("%T", err))
 	h.terminateChatMessage(ctx, msg, "missing JetStream sequence")
 	return false
 }
@@ -1933,7 +1932,7 @@ func (h *Hub) terminateChatMessage(ctx context.Context, msg *nats.Msg, reason st
 			return
 		}
 		h.Logger.WarnContext(ctx, "Failed to terminate rejected NATS chat message",
-			"subject", msg.Subject, "reason", reason, "err", err)
+			"reason", reason, "error_type", fmt.Sprintf("%T", err))
 		safeNakWithDelay(msg, 5*time.Second)
 	}
 }
@@ -1959,7 +1958,7 @@ func sequencedChatUndeliverableReason(wsMsg *Message) string {
 func (h *Hub) rejectUndeliverableSequencedChat(ctx context.Context, msg *nats.Msg, wsMsg *Message, reason string) {
 	BroadcastDropsTotal.Inc()
 	h.Logger.WarnContext(ctx, "ws-hub: sequenced chat message cannot be broadcast; resynchronizing room",
-		"subject", msg.Subject, "room", wsMsg.Room, "sequence", wsMsg.replaySequence(), "reason", reason)
+		"sequence", wsMsg.replaySequence(), "reason", reason)
 	h.failRoomClients(wsMsg.Room)
 	h.terminateChatMessage(ctx, msg, reason)
 }
@@ -1989,7 +1988,7 @@ func (h *Hub) enqueueChatDelivery(
 			h.failRoomClients(wsMsg.Room)
 		}
 		h.Logger.WarnContext(ctx, "Broadcast channel full, dropping NATS chat message",
-			"subject", msg.Subject)
+			"queue_capacity", cap(h.Broadcast))
 		safeNakWithDelay(msg, 5*time.Second)
 	}
 }
@@ -2054,8 +2053,7 @@ func (h *Hub) handleNotificationsCallback(appCtx context.Context, msg *nats.Msg)
 		safeAck(msg)
 	default:
 		BroadcastDropsTotal.Inc()
-		h.Logger.WarnContext(msgCtx, "Broadcast channel full, dropping NATS notification",
-			"subject", msg.Subject)
+		h.Logger.WarnContext(msgCtx, "Broadcast channel full, dropping NATS notification")
 		safeNakWithDelay(msg, 5*time.Second)
 	}
 }
@@ -2064,14 +2062,14 @@ func (h *Hub) decodeNotification(msgCtx context.Context, msg *nats.Msg) (*Messag
 	var wsMsg Message
 	if err := hubJSONUnmarshalFunc(msg.Data, &wsMsg); err != nil {
 		h.Logger.WarnContext(msgCtx, "ws-hub: malformed NATS notification dropped",
-			"subject", msg.Subject, "size", len(msg.Data), "err", err)
+			"size", len(msg.Data), "error_type", fmt.Sprintf("%T", err))
 		safeAck(msg)
 		return nil, false
 	}
 	subjectUserID, validSubject := notificationUserIDFromSubject(msg.Subject)
 	if !validSubject || wsMsg.To == "" || wsMsg.To != subjectUserID || wsMsg.Room != "" {
 		h.Logger.WarnContext(msgCtx, "ws-hub: NATS notification destination rejected",
-			"subject", msg.Subject, "has_to", wsMsg.To != "", "has_room", wsMsg.Room != "")
+			"valid_subject", validSubject, "has_to", wsMsg.To != "", "has_room", wsMsg.Room != "")
 		safeAck(msg)
 		return nil, false
 	}
@@ -2203,8 +2201,7 @@ func (h *Hub) verifyCacheInvalidationSignature(
 
 	payloadSigBytes, decodeErr := hex.DecodeString(payload.Signature)
 	if decodeErr != nil || !hmac.Equal(payloadSigBytes, expectedSigBytes) {
-		h.Logger.WarnContext(ctx, "Invalid internal NATS signature — dropping event",
-			"room_id", payload.Data.RoomID, "user_id", payload.Data.UserID)
+		h.Logger.WarnContext(ctx, "Invalid internal NATS signature — dropping event")
 		h.rejectCacheInvalidation(ctx, msg)
 		return false
 	}
@@ -2241,9 +2238,13 @@ func (h *Hub) applyCacheInvalidation(
 	if payload.Data.EvictRoom {
 		publication := roomRevocationPublicationFromMessage(msg)
 		if err := h.evictRoomMembershipAt(ctx, payload.Data.UserID, payload.Data.RoomID, publication); err != nil {
+			errorType := fmt.Sprintf("%T", err)
 			h.Logger.ErrorContext(ctx, "Room membership revocation could not be confirmed; retrying",
-				"room_id", payload.Data.RoomID, "user_id", payload.Data.UserID, "err", err)
-			span.RecordError(err)
+				"error_type", errorType)
+			span.AddEvent(semconv.ExceptionEventName, trace.WithAttributes(
+				semconv.ExceptionType(errorType),
+				semconv.ExceptionMessage("room membership revocation could not be confirmed"),
+			))
 			safeNakWithDelay(msg, 5*time.Second)
 			return false
 		}
@@ -2665,8 +2666,7 @@ func (h *Hub) handleControlMessageCallback(appCtx context.Context, msg *nats.Msg
 	}
 
 	if h.internalSecret == "" {
-		h.Logger.WarnContext(msgCtx, "ws-hub: internalSecret empty, dropping control event",
-			"user_id", payload.Data.UserID)
+		h.Logger.WarnContext(msgCtx, "ws-hub: internalSecret empty, dropping control event")
 		return
 	}
 
@@ -2685,13 +2685,12 @@ func (h *Hub) handleControlMessageCallback(appCtx context.Context, msg *nats.Msg
 
 	payloadSigBytes, decodeErr := hex.DecodeString(payload.Signature)
 	if decodeErr != nil || !hmac.Equal(payloadSigBytes, expectedSigBytes) {
-		h.Logger.WarnContext(msgCtx, "Invalid internal NATS control signature — dropping event",
-			"action", payload.Data.Action, "user_id", payload.Data.UserID)
+		h.Logger.WarnContext(msgCtx, "Invalid internal NATS control signature — dropping event")
 		return
 	}
 
 	h.Logger.InfoContext(msgCtx, "Received valid NATS control event",
-		"action", payload.Data.Action, "user_id", payload.Data.UserID, "reason", payload.Data.Reason)
+		"action", payload.Data.Action, "reason", payload.Data.Reason)
 
 	if h.authClient != nil {
 		h.authClient.Invalidate(payload.Data.UserID, "")
@@ -2728,12 +2727,12 @@ func (h *Hub) DisconnectUser(userID string, closeCode int, reason string) {
 	h.mu.RUnlock()
 
 	if len(targets) == 0 {
-		h.Logger.DebugContext(context.Background(), "DisconnectUser: no active connections found", "user_id", userID)
+		h.Logger.DebugContext(context.Background(), "DisconnectUser: no active connections found")
 		return
 	}
 
 	h.Logger.InfoContext(context.Background(), "Disconnecting active user sessions",
-		"user_id", userID, "count", len(targets), "code", closeCode, "reason", reason)
+		"count", len(targets), "code", closeCode, "reason", reason)
 
 	closeClientTransportsInParallelWithAfterDispatch(targets, closeCode, reason, func(client *Client) {
 		client.closeTransportWithControlFrame(closeCode, reason)

@@ -9,6 +9,8 @@ import { Download, ChevronDown, FileText, Image, FileDown } from "lucide-react"
 import { logError } from "@/app/logger"
 import { cn } from "@/utils/cn"
 
+const ENABLED_MENU_ITEM = '[role="menuitem"]:not([disabled])'
+
 interface ExportDropdownProps {
   isExporting?: boolean
   /** Ref to the grid element for canvas-based export */
@@ -74,6 +76,7 @@ export function ExportDropdown({
   const [open, setOpen] = useState(false)
   const [exporting, setExporting] = useState<string | null>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const googleCalendarReasonId = useId()
   const googleCalendarReason =
     googleCalendarDisabledReason ?? t("schedule:export.googleCalendarUnavailable")
@@ -90,21 +93,22 @@ export function ExportDropdown({
     return () => document.removeEventListener("mousedown", handleClick)
   }, [open])
 
-  // Close on Escape + arrow-key navigation (FIX-67-05: menu a11y)
+  // Focus the menu on open and keep its keyboard navigation local.
   useEffect(() => {
     if (!shouldListenForExportMenu(open)) return
+    const dropdown = dropdownRef.current!
+    dropdown.querySelector<HTMLElement>(ENABLED_MENU_ITEM)?.focus()
     const handleKey = (e: KeyboardEvent) => {
+      const focused = document.activeElement as HTMLElement
       if (e.key === "Escape") {
+        e.stopPropagation()
         setOpen(false)
+        triggerRef.current?.focus()
         return
       }
       if (shouldHandleExportMenuKey(e.key)) {
         e.preventDefault()
-        const menu = dropdownRef.current!.querySelector('[role="menu"]')!
-        const items = Array.from(
-          menu.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])')
-        )
-        const focused = document.activeElement as HTMLElement
+        const items = Array.from(dropdown.querySelectorAll<HTMLElement>(ENABLED_MENU_ITEM))
         const idx = items.indexOf(focused)
         const nextIndex = getExportMenuNextIndex(
           idx,
@@ -115,9 +119,22 @@ export function ExportDropdown({
         next?.focus()
       }
     }
-    document.addEventListener("keydown", handleKey)
-    return () => document.removeEventListener("keydown", handleKey)
+    dropdown.addEventListener("keydown", handleKey)
+    return () => dropdown.removeEventListener("keydown", handleKey)
   }, [open])
+
+  const finishExport = useCallback(() => {
+    const dropdown = dropdownRef.current
+    const focused = document.activeElement
+    if (
+      dropdown?.querySelector('[role="menu"]') &&
+      (focused === document.body || dropdown.contains(focused))
+    ) {
+      triggerRef.current?.focus()
+    }
+    setExporting(null)
+    setOpen(false)
+  }, [])
 
   const handleExportPng = useCallback(async () => {
     const grid = gridRef!.current!
@@ -131,10 +148,9 @@ export function ExportDropdown({
     } catch (err) {
       logError("[schedule:export:png]", err)
     } finally {
-      setExporting(null)
-      setOpen(false)
+      finishExport()
     }
-  }, [gridRef])
+  }, [finishExport, gridRef])
 
   const handleExportPdf = useCallback(async () => {
     const grid = gridRef!.current!
@@ -148,10 +164,9 @@ export function ExportDropdown({
     } catch (err) {
       logError("[schedule:export:pdf]", err)
     } finally {
-      setExporting(null)
-      setOpen(false)
+      finishExport()
     }
-  }, [gridRef, t])
+  }, [finishExport, gridRef, t])
 
   const hasGrid = Boolean(gridRef?.current)
   const menuMotion = getExportMenuMotion()
@@ -178,6 +193,7 @@ export function ExportDropdown({
         ? () => {
             // Prepare a draft for the first eligible lesson of the filtered selected week.
             window.open(googleCalendarUrl, "_blank", "noopener")
+            triggerRef.current?.focus()
             setOpen(false)
           }
         : undefined,
@@ -189,8 +205,15 @@ export function ExportDropdown({
     <div ref={dropdownRef} className={cn("relative z-30", className)}>
       {/* FIX-68-27: plain button — no Button wrapper to avoid gap/wrap issues */}
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onPointerDown={(event) => {
+          if (open) event.preventDefault()
+        }}
+        onClick={() => {
+          if (open) triggerRef.current?.focus()
+          setOpen(!open)
+        }}
         aria-expanded={open}
         aria-haspopup="menu"
         className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-semibold text-text-secondary transition-colors hover:bg-surface-elevated/[calc(var(--opacity-dim)*100%)] hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
@@ -209,7 +232,15 @@ export function ExportDropdown({
 
       <AnimatePresence>
         {open && (
-          <m.div role="menu" {...menuMotion} className="sched-export-dropdown sched-matte-card">
+          <m.div
+            role="menu"
+            {...menuMotion}
+            className="sched-export-dropdown sched-matte-card"
+            onBlur={(event) => {
+              if (event.relatedTarget === null && exporting !== null) return
+              if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+            }}
+          >
             {items.map(({ id, icon: Icon, label, onClick, disabled }) => (
               <button
                 key={id}

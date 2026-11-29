@@ -26,7 +26,8 @@ describe("ScheduleShortcutsOverlay", () => {
 
   it("renders the dialog with title and shortcut rows when open", () => {
     render(<ScheduleShortcutsOverlay {...baseProps} />)
-    expect(screen.getByRole("dialog", { name: "schedule:shortcuts.title" })).toBeInTheDocument()
+    const dialog = screen.getByRole("dialog", { name: "schedule:shortcuts.title" })
+    expect(dialog).toHaveClass("w-full", "max-w-[24rem]")
     expect(screen.getByRole("heading", { name: "schedule:shortcuts.title" })).toBeInTheDocument()
     expect(screen.getByText("schedule:shortcuts.arrowNav")).toBeInTheDocument()
     expect(screen.getByText("schedule:shortcuts.today")).toBeInTheDocument()
@@ -44,12 +45,14 @@ describe("ScheduleShortcutsOverlay", () => {
     }
   })
 
-  it("fires onClose from the close button", async () => {
+  it("provides a 44px close target that dismisses the dialog", async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
     render(<ScheduleShortcutsOverlay {...baseProps} onClose={onClose} />)
-    await user.click(screen.getByRole("button", { name: "common:buttons.close" }))
-    expect(onClose).toHaveBeenCalled()
+    const close = screen.getByRole("button", { name: "common:buttons.close" })
+    expect(close).toHaveClass("min-h-[44px]", "min-w-[44px]", "shrink-0")
+    await user.click(close)
+    expect(onClose).toHaveBeenCalledOnce()
   })
 
   it("fires onClose when the backdrop is clicked", () => {

@@ -178,7 +178,7 @@ export default function NotificationsBell() {
         aria-label={t("system:notificationsBell.open")}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
-        aria-controls="notifications-center"
+        aria-controls={isOpen ? "notifications-center" : undefined}
       >
         <Bell
           className={cn("nav-action-icon bell-wiggle", isOpen && "rotate-[-10deg]")}
@@ -357,7 +357,8 @@ export default function NotificationsBell() {
                             )}
                           >
                             <a
-                              href={n.link || "#"}
+                              tabIndex={!n.link ? (n.read ? -1 : 0) : undefined}
+                              href={n.link || (n.read ? undefined : "#")}
                               aria-disabled={!n.read && isLoading}
                               onClick={(e) => {
                                 if (!n.read && isLoading) {

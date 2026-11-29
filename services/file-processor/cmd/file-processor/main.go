@@ -1310,7 +1310,6 @@ func checkJWTAlgHeader(tokenStr string, rsaPub *rsa.PublicKey, log *slog.Logger,
 			}
 			if jsonErr := json.Unmarshal(headerBytes, &hdr); jsonErr == nil && hdr.Alg != "RS256" {
 				log.WarnContext(r.Context(), "GraphQL HTTP JWT algorithm downgrade attempt rejected",
-					"alg", hdr.Alg, "remote", r.RemoteAddr,
 					"event", "jwt_alg_downgrade",
 				)
 				return false
@@ -1328,9 +1327,7 @@ func httpJWTMiddlewareWithOptions(secret string, rsaPub *rsa.PublicKey, log *slo
 		authHeader := r.Header.Get("Authorization")
 		const prefix = "Bearer "
 		if len(authHeader) <= len(prefix) || authHeader[:len(prefix)] != prefix {
-			log.WarnContext(r.Context(), "GraphQL HTTP request missing or malformed Authorization header",
-				"remote", r.RemoteAddr,
-			)
+			log.WarnContext(r.Context(), "GraphQL HTTP request missing or malformed Authorization header")
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -1344,8 +1341,8 @@ func httpJWTMiddlewareWithOptions(secret string, rsaPub *rsa.PublicKey, log *slo
 		claims, err := parseAndValidateJWT(r.Context(), tokenStr, secret, rsaPub, options)
 		if err != nil {
 			log.WarnContext(r.Context(), "GraphQL HTTP JWT validation failed",
-				"remote", r.RemoteAddr,
-				"err", err,
+				"error_type", fmt.Sprintf("%T", err),
+				"error_reason", authFailureReason(err),
 			)
 			if errors.Is(err, errRevocationStoreUnavailable) {
 				http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
@@ -1390,7 +1387,7 @@ func authFuncWithOptions(secret string, rsaPub *rsa.PublicKey, logger *slog.Logg
 		claims, err := parseAndValidateJWT(ctx, tokenStr, secret, rsaPub, options)
 
 		if err != nil {
-			logger.WarnContext(ctx, "gRPC auth failed", "err", err)
+			logger.WarnContext(ctx, "gRPC auth failed", "error_type", fmt.Sprintf("%T", err), "error_reason", authFailureReason(err))
 			if errors.Is(err, errRevocationStoreUnavailable) {
 				return nil, status.Error(codes.Unavailable, "session verification temporarily unavailable")
 			}

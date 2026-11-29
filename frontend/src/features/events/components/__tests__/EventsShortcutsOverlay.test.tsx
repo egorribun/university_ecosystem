@@ -38,6 +38,7 @@ describe("EventsShortcutsOverlay", () => {
     renderOverlay()
     pressKey("?")
     expect(screen.getByRole("dialog")).toBeInTheDocument()
+    expect(screen.getByRole("document")).toHaveClass("w-full", "max-w-[24rem]")
   })
 
   it("does NOT open when '?' is pressed with Ctrl modifier", () => {

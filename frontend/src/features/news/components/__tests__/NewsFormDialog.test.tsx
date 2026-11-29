@@ -98,7 +98,7 @@ describe("NewsFormDialog", () => {
 
   it("renders correctly when open", () => {
     renderWithProviders(<NewsFormDialog {...defaultProps} />)
-    expect(screen.getByRole("dialog")).toBeInTheDocument()
+    expect(screen.getByRole("dialog", { name: "Add news" })).toBeInTheDocument()
     expect(screen.getByLabelText(/^Title(?! \()/i)).toBeInTheDocument()
     expect(screen.getByLabelText(/^News text(?! \()/i)).toBeInTheDocument()
   })

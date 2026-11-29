@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef, type FormEvent } from "react"
+import { useState, useCallback, useEffect, useId, useRef, type FormEvent } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
 import { isAxiosError } from "axios"
@@ -54,6 +54,7 @@ interface NewsFormDialogProps {
 
 export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps) => {
   const { t } = useTranslation(["news", "common"])
+  const titleId = useId()
   const queryClient = useQueryClient()
   const imageInputRef = useRef<HTMLInputElement>(null)
 
@@ -163,8 +164,8 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
   }
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth>
-      <DialogTitle>{t("news:dialogs.create.title")}</DialogTitle>
+    <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth ariaLabelledBy={titleId}>
+      <DialogTitle id={titleId}>{t("news:dialogs.create.title")}</DialogTitle>
       <DialogContent className="space-y-6 pt-4">
         <form
           id="news-form"
