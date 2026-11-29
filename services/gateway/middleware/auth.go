@@ -1092,7 +1092,7 @@ func (m *JWTMiddleware) Validate(ctx context.Context) gin.HandlerFunc { //nolint
 			if alg != "RS256" {
 				// TD-W17-01: Structured logging for SOC/SIEM algorithm downgrade detection.
 				slog.WarnContext(ctx, "algorithm downgrade attempt rejected",
-					"alg", alg, "remote", c.ClientIP(), "event", "jwt_alg_downgrade")
+					"event", "jwt_alg_downgrade")
 				AbortWithProblem(c, http.StatusUnauthorized, "Unauthorized", "invalid token algorithm", "https://api.university.edu/probs/invalid-token")
 				return
 			}
@@ -1211,7 +1211,7 @@ func (m *JWTMiddleware) Optional(ctx context.Context) gin.HandlerFunc { //nolint
 				// Malformed header or downgrade attempt — treat as unauthenticated.
 				if algErr == nil {
 					slog.WarnContext(ctx, "algorithm downgrade attempt rejected (optional)",
-						"alg", alg, "remote", c.ClientIP(), "event", "jwt_alg_downgrade")
+						"event", "jwt_alg_downgrade")
 				}
 				c.Next()
 				return
