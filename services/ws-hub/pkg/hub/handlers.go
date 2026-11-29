@@ -165,7 +165,7 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, cfg *confi
 	// RZ-2: per-IP token-bucket check BEFORE any cryptographic work.
 	clientIP := RealIP(r, cfg.TrustedProxiesSet, cfg.TrustedCIDRs)
 	if !h.UpgradeLimiter.Allow(clientIP) {
-		h.Logger.WarnContext(setupCtx, "WebSocket upgrade rate limit exceeded", "ip", clientIP)
+		h.Logger.WarnContext(setupCtx, "WebSocket upgrade rate limit exceeded")
 		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
 		return
 	}
@@ -194,7 +194,7 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, cfg *confi
 	// Reject requests that can never be upgraded before consuming the one-time
 	// ticket. Otherwise a blocked origin or a full hub can burn a valid ticket.
 	if upgrader.CheckOrigin != nil && !upgrader.CheckOrigin(r) {
-		h.Logger.WarnContext(setupCtx, "WebSocket connection rejected: origin not allowed", "origin", r.Header.Get("Origin"))
+		h.Logger.WarnContext(setupCtx, "WebSocket connection rejected: origin not allowed")
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -278,7 +278,7 @@ func (h *Hub) HandleWebTransport(w http.ResponseWriter, r *http.Request, cfg *co
 
 	clientIP := RealIP(r, cfg.TrustedProxiesSet, cfg.TrustedCIDRs)
 	if !h.UpgradeLimiter.Allow(clientIP) {
-		h.Logger.WarnContext(setupCtx, "WebTransport upgrade rate limit exceeded", "ip", clientIP)
+		h.Logger.WarnContext(setupCtx, "WebTransport upgrade rate limit exceeded")
 		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
 		return
 	}
@@ -292,7 +292,7 @@ func (h *Hub) HandleWebTransport(w http.ResponseWriter, r *http.Request, cfg *co
 
 	// Reject impossible upgrades before consuming the one-time ticket.
 	if h.webTransportServer.CheckOrigin != nil && !h.webTransportServer.CheckOrigin(r) {
-		h.Logger.WarnContext(setupCtx, "WebTransport connection rejected: origin not allowed", "origin", r.Header.Get("Origin"))
+		h.Logger.WarnContext(setupCtx, "WebTransport connection rejected: origin not allowed")
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
