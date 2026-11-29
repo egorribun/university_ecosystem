@@ -48,6 +48,18 @@ export function ActivityExportButton({ contentRef }: ActivityExportButtonProps) 
   }, [open])
 
   const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (
+      event.key === "Tab" &&
+      event.shiftKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
+      event.preventDefault()
+      setOpen(false)
+      triggerRef.current?.focus()
+      return
+    }
     if (event.key === "Escape") {
       event.preventDefault()
       event.stopPropagation()

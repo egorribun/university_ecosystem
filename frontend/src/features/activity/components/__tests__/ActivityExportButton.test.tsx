@@ -101,6 +101,63 @@ describe("ActivityExportButton", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
   })
 
+  it.each(["pdf", "png"])(
+    "closes from %s when Shift+Tab returns to the trigger",
+    async (format) => {
+      const user = userEvent.setup()
+      render(
+        <>
+          <button type="button">Previous control</button>
+          <ActivityExportButton contentRef={{ current: document.createElement("div") }} />
+          <button type="button">Next control</button>
+        </>
+      )
+      const trigger = screen.getByRole("button", { name: "activity:export.title" })
+      await user.click(trigger)
+      if (format === "png") await user.keyboard("{ArrowDown}")
+      expect(screen.getByRole("menuitem", { name: `activity:export.${format}` })).toHaveFocus()
+      await user.tab({ shift: true })
+      expect(trigger).toHaveFocus()
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+      expect(trigger).toHaveAttribute("aria-expanded", "false")
+      await user.tab({ shift: true })
+      expect(screen.getByRole("button", { name: "Previous control" })).toHaveFocus()
+    }
+  )
+
+  it.each(["ctrlKey", "metaKey", "altKey"])(
+    "does not intercept Shift+Tab with an additional %s modifier",
+    async (modifier) => {
+      const user = userEvent.setup()
+      renderButton()
+      await user.click(screen.getByRole("button", { name: "activity:export.title" }))
+      const pdf = screen.getByRole("menuitem", { name: "activity:export.pdf" })
+      const event = new KeyboardEvent("keydown", {
+        key: "Tab",
+        shiftKey: true,
+        [modifier]: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      expect(pdf.dispatchEvent(event)).toBe(true)
+      expect(event.defaultPrevented).toBe(false)
+      expect(pdf).toHaveFocus()
+      expect(screen.getByRole("menu")).toBeInTheDocument()
+    }
+  )
+
+  it("closes the menu when its trigger is clicked a second time", async () => {
+    const user = userEvent.setup()
+    renderButton()
+    const trigger = screen.getByRole("button", { name: "activity:export.title" })
+    await user.click(trigger)
+    expect(screen.getByRole("menuitem", { name: "activity:export.pdf" })).toHaveFocus()
+    await user.click(trigger)
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+  })
+
   it("exports as PDF and shows success feedback", async () => {
     const user = userEvent.setup()
     renderButton()
