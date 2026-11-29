@@ -1,6 +1,6 @@
 import { useRef, useMemo, useCallback, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { AnimatePresence, m } from "framer-motion"
+import { m } from "framer-motion"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { Badge } from "@/components/ui/Badge"
 import { DayColumn } from "@/components/schedule/DayColumn"
@@ -157,15 +157,8 @@ export function ScheduleMobileView({
     [scrollToDay, visibleDayIndices]
   )
 
-  /* ── Animation variants for week/day transitions ── */
-  const slideX = 100 // px — wide enough to clearly show direction
-  const panelVariants = {
-    enter: (d: number) =>
-      prefersReduced ? { opacity: 0 } : { opacity: 0, x: d * slideX, scale: 0.97 },
-    center: { opacity: 1, x: 0, scale: 1 },
-    exit: (d: number) =>
-      prefersReduced ? { opacity: 0 } : { opacity: 0, x: d * -slideX, scale: 0.97 },
-  }
+  // Keep the selected panel visible throughout the short directional entrance.
+  const slideX = 16
 
   return (
     <div className="mt-2 flex w-full flex-col gap-4" {...swipeHandlers}>
@@ -230,36 +223,30 @@ export function ScheduleMobileView({
         </div>
       )}
 
-      {/* ── Active day panel — directional horizontal slide on week/day switch ──
-           PERF-71-01: AnimatePresence with key-swap is acceptable here (unlike desktop PERF-70-01)
-           because mobile shows only 1 DayColumn at a time — single remount is cheap. ──── */}
-      <AnimatePresence mode="wait" initial={false} custom={swipeDir}>
-        {activeDayIdx >= 0 && (
+      {/* Only the selected day mounts its expensive DayColumn. */}
+      {activeDayIdx >= 0 && (
+        <>
+          {weekdayBackend.map((day, i) =>
+            i === activeDayIdx ? null : (
+              <div
+                key={day}
+                id={`day-panel-${day}`}
+                role="tabpanel"
+                aria-labelledby={visibleDayIndices.includes(i) ? `day-tab-${day}` : undefined}
+                hidden
+              />
+            )
+          )}
           <m.div
             key={`${weekOffset}-${weekdayBackend[activeDayIdx]!}`}
-            custom={swipeDir}
-            variants={panelVariants}
-            initial="enter"
-            animate="center"
-            exit="exit"
+            initial={prefersReduced ? false : { x: swipeDir * slideX }}
+            animate={{ x: 0 }}
             transition={
               prefersReduced
                 ? { duration: 0 }
                 : { type: "spring", stiffness: 260, damping: 26, mass: 0.9 }
             }
           >
-            {/* Keep targets together during exit, including days that may be unhidden. */}
-            {weekdayBackend.map((day, i) =>
-              i === activeDayIdx ? null : (
-                <div
-                  key={day}
-                  id={`day-panel-${day}`}
-                  role="tabpanel"
-                  aria-labelledby={visibleDayIndices.includes(i) ? `day-tab-${day}` : undefined}
-                  hidden
-                />
-              )
-            )}
             {(() => {
               const activeDay = weekdayBackend[activeDayIdx]!
               const activeLabel = weekdayLabels[activeDayIdx] ?? activeDay
@@ -293,8 +280,8 @@ export function ScheduleMobileView({
               )
             })()}
           </m.div>
-        )}
-      </AnimatePresence>
+        </>
+      )}
       {visibleDayIndices.length === 0 && weekdayBackend.length > 0 && (
         <p role="status" className="text-center text-text-secondary">
           {t("schedule:empty.allFiltered")}
