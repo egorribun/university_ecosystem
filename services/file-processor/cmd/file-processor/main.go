@@ -1342,6 +1342,7 @@ func httpJWTMiddlewareWithOptions(secret string, rsaPub *rsa.PublicKey, log *slo
 		if err != nil {
 			log.WarnContext(r.Context(), "GraphQL HTTP JWT validation failed",
 				"error_type", fmt.Sprintf("%T", err),
+				"error_reason", authFailureReason(err),
 			)
 			if errors.Is(err, errRevocationStoreUnavailable) {
 				http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
@@ -1386,7 +1387,7 @@ func authFuncWithOptions(secret string, rsaPub *rsa.PublicKey, logger *slog.Logg
 		claims, err := parseAndValidateJWT(ctx, tokenStr, secret, rsaPub, options)
 
 		if err != nil {
-			logger.WarnContext(ctx, "gRPC auth failed", "error_type", fmt.Sprintf("%T", err))
+			logger.WarnContext(ctx, "gRPC auth failed", "error_type", fmt.Sprintf("%T", err), "error_reason", authFailureReason(err))
 			if errors.Is(err, errRevocationStoreUnavailable) {
 				return nil, status.Error(codes.Unavailable, "session verification temporarily unavailable")
 			}
