@@ -880,7 +880,12 @@ def mock_spicedb_permissions():
         return True  # Default fallback for legacy calls
 
     async def mock_check_permission(
-        resource_type, resource_id, permission, user_id
+        resource_type,
+        resource_id,
+        permission,
+        user_id,
+        *,
+        fully_consistent: bool = False,
     ) -> bool:
         return True
 

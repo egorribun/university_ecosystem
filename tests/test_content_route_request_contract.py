@@ -154,6 +154,7 @@ async def test_mutations_keep_localization_and_canonical_cache_contract(
             resource_id=str(record.id),
             permission="edit" if handler is events.update_event else "delete",
             user_id=str(user.id),
+            **({"fully_consistent": True} if handler is events.delete_event else {}),
         )
 
 

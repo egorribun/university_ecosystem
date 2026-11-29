@@ -8,10 +8,10 @@
 
 ### `main`
 
-- Проверенная база кандидата — `main` `a02601d1b0aed59d509baee3936b85b1f3065f5e` после
-  [#1724](https://github.com/egorribun/university_ecosystem/pull/1724) (диагностика готовности Web Push).
-  [Main-push CI 46202152053](https://github.com/egorribun/university_ecosystem/actions/runs/46202152053) — success;
-  [#1706](https://github.com/egorribun/university_ecosystem/pull/1706) (SW-исправление #1604) входит в эту базу.
+- Проверенная база кандидата — `main` `136da0f8735afa9e3aa3ce2c4eda24e1ab427672` после
+  [#1727](https://github.com/egorribun/university_ecosystem/pull/1727) (восстановление пароля и диагностика Core).
+  [Main-push CI 46248767274](https://github.com/egorribun/university_ecosystem/actions/runs/46248767274) — success; в эту базу
+  входят [#1724](https://github.com/egorribun/university_ecosystem/pull/1724) и [#1706](https://github.com/egorribun/university_ecosystem/pull/1706).
 - Ранее #1697 (ожидания FCM), #1699 (повтор записи SpiceDB, WebSocket 60 с) и #1704 (диагностика 403
   в topics) прошли 78 required checks и CodeQL на каждом head.
 - После `7e54feee` влиты:
@@ -39,10 +39,10 @@
 стартов Core-job не менее 7200 секунд, только с 8 утверждёнными skip и всеми шестью кейсами AUD-154 с
 retry 0. Во время серии ничего не сливать в `main`.
 
-- Core на `a02601d1b` ([46237610219](https://github.com/egorribun/university_ecosystem/actions/runs/46237610219)):
-  219 passed, 2 failed, 8 skipped, 3 flaky; именной учёт skipped недоступен. Все шесть кейсов AUD-154 — retry 0.
-  Оба failed — desktop: map zoom, phase 2, 51–56 мс в обеих попытках; chat push на проверке готовности
-  подписки — poll ended-empty при retry 0 и 1. Причины этих сбоев не установлены.
+- Core на `136da0f87` ([46248830919](https://github.com/egorribun/university_ecosystem/actions/runs/46248830919)):
+  223 passed, 1 failed, 8 skipped, 0 flaky; именной учёт skipped недоступен. Все шесть кейсов AUD-154 — retry 0.
+  Mobile topics: cleanup мероприятия — 403, повтор DELETE — 200; отдельно native news poll не дождался
+  уведомления. Общая причина этих наблюдений не установлена.
 - Scheduled Core на `5ebbeeb19` ([46139810381](https://github.com/egorribun/university_ecosystem/actions/runs/46139810381)):
   222 passed, 0 failed, 8 skipped, 2 flaky (provider probe mobile chat; desktop topics).
 - На `5ebbeeb19` ([46113141231](https://github.com/egorribun/university_ecosystem/actions/runs/46113141231)):
