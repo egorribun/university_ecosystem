@@ -28,7 +28,6 @@ from app.core.config import settings
 _PURPOSE: Final = b"ue-log-reference-v1"
 _SEPARATOR: Final = "\x1f"
 REFERENCE_LENGTH: Final = 16
-_LETTERS: Final = str.maketrans("0123456789abcdef", "abcdefghijklmnop")
 
 
 def _key() -> bytes:
@@ -41,7 +40,10 @@ def log_reference(kind: str, *identifiers: object) -> str:
     """Return ``"<kind>:<16 letters a-p>"`` for one record's identifiers."""
     message = _SEPARATOR.join([kind, *(str(value) for value in identifiers)])
     digest = hmac.new(_key(), message.encode(), hashlib.sha256).hexdigest()
-    return f"{kind}:{digest[:REFERENCE_LENGTH].translate(_LETTERS)}"
+    letters = "".join(
+        chr(ord("a") + int(digit, 16)) for digit in digest[:REFERENCE_LENGTH]
+    )
+    return f"{kind}:{letters}"
 
 
 __all__ = ["REFERENCE_LENGTH", "log_reference"]
