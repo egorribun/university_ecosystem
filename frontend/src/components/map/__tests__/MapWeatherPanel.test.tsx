@@ -71,6 +71,8 @@ describe("MapWeatherPanel", () => {
       expect(badge).toHaveAttribute("aria-expanded", "true")
       act(() => vi.runOnlyPendingTimers())
 
+      fireEvent.pointerDown(screen.getByRole("dialog"))
+      expect(badge).toHaveAttribute("aria-expanded", "true")
       fireEvent.pointerDown(badge)
       expect(badge).toHaveAttribute("aria-expanded", "true")
       fireEvent.click(badge)
@@ -81,6 +83,26 @@ describe("MapWeatherPanel", () => {
       act(() => vi.runOnlyPendingTimers())
       fireEvent.pointerDown(document.body)
       expect(badge).toHaveAttribute("aria-expanded", "false")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("dismisses when the empty weather row outside the badge is pressed", () => {
+    vi.useFakeTimers()
+    try {
+      render(<MapWeatherBadge />)
+      const badge = screen.getByRole("button", { name: "weather.ariaLabel" })
+      fireEvent.click(badge)
+      act(() => vi.runOnlyPendingTimers())
+      expect(screen.getByRole("dialog")).toBeInTheDocument()
+      const row = badge.parentElement
+      expect(row).not.toBeNull()
+
+      fireEvent.pointerDown(row!)
+
+      expect(badge).toHaveAttribute("aria-expanded", "false")
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }

@@ -32,7 +32,7 @@ export function MapWeatherBadge() {
   const { t } = useTranslation("map")
   const { data, isLoading } = useMapWeather()
   const [isExpanded, setIsExpanded] = useState(false)
-  const dismissBoundaryRef = useRef<HTMLDivElement>(null)
+  const dismissBoundaryRef = useRef<HTMLButtonElement>(null)
 
   if (isLoading || !data) return null
 
@@ -42,8 +42,9 @@ export function MapWeatherBadge() {
   const temperatureText = `${data.temperature > 0 ? "+" : ""}${data.temperature}°`
 
   return (
-    <div ref={dismissBoundaryRef} className="relative mb-4">
+    <div className="relative mb-4">
       <button
+        ref={dismissBoundaryRef}
         type="button"
         aria-expanded={isExpanded}
         aria-label={t("weather.ariaLabel", { condition: conditionText, temp: temperatureText })}

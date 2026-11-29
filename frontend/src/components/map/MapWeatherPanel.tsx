@@ -54,8 +54,8 @@ interface MapWeatherPanelProps {
   data: MapWeatherData
   open: boolean
   onClose: () => void
-  /** Optional boundary that also includes the panel toggle. */
-  dismissBoundaryRef?: RefObject<HTMLDivElement | null>
+  /** Optional toggle excluded from outside dismissal. */
+  dismissBoundaryRef?: RefObject<HTMLElement | null>
 }
 
 export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: MapWeatherPanelProps) {
@@ -71,8 +71,13 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
     if (!open) return
     const handle = (e: PointerEvent) => {
       const target = e.target as Node | null
-      const boundary = dismissBoundaryRef?.current ?? panelRef.current
-      if (target && boundary && !boundary.contains(target)) {
+      const boundary = dismissBoundaryRef?.current
+      if (
+        target &&
+        panelRef.current &&
+        !panelRef.current.contains(target) &&
+        !boundary?.contains(target)
+      ) {
         onClose()
       }
     }
