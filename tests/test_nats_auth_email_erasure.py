@@ -144,22 +144,21 @@ async def test_auth_email_kept_for_redelivery_is_not_erased(
     [nats.errors.Error(MARKER), TimeoutError(MARKER), KeyError(MARKER)],
     ids=["nats", "timeout", "missing_success"],
 )
-async def test_erase_failure_is_logged_by_type_only(
-    caplog: pytest.LogCaptureFixture, failure: Exception
-) -> None:
+async def test_erase_failure_is_logged_by_type_only(failure: Exception) -> None:
     broker = NatsTaskBroker()
     js = AsyncMock()
     js.delete_msg.side_effect = failure
     broker._js = js
     message = _message(_subject(broker, AUTH_TASK), _payload(AUTH_TASK))
 
-    with caplog.at_level(logging.WARNING):
+    # The exact call proves that neither the error text nor the stream sequence
+    # is logged; a rendered-text search would also match the log timestamp.
+    with patch.object(nats_broker_module._logger, "warning") as warning:
         await broker._erase_auth_email_message(message)
 
-    assert "auth_email_message_erase_failed" in caplog.text
-    assert type(failure).__name__ in caplog.text
-    assert MARKER not in caplog.text
-    assert str(SEQUENCE) not in caplog.text
+    warning.assert_called_once_with(
+        "auth_email_message_erase_failed: error_type=%s", type(failure).__name__
+    )
 
 
 async def test_erase_without_jetstream_is_logged_and_skipped(
