@@ -62,6 +62,55 @@ describe("useNewsKeyboardNav", () => {
     expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "center" })
   })
 
+  it("honors reduced motion for J and K and updates when the preference changes", () => {
+    const query = "(prefers-reduced-motion: reduce)"
+    const media = Object.assign(new EventTarget(), {
+      media: query,
+      matches: true,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+    })
+    const matchMedia = vi.spyOn(window, "matchMedia").mockReturnValue(media)
+
+    try {
+      const { result } = renderHook(() => useNewsKeyboardNav(ITEMS))
+      const first = document.createElement("div")
+      const second = document.createElement("div")
+      first.scrollIntoView = vi.fn()
+      second.scrollIntoView = vi.fn()
+      act(() => {
+        result.current.registerRef(0, first)
+        result.current.registerRef(1, second)
+      })
+
+      dispatchKey("j")
+      dispatchKey("j")
+      expect(second.scrollIntoView).toHaveBeenLastCalledWith({
+        behavior: "instant",
+        block: "center",
+      })
+      dispatchKey("k")
+      expect(first.scrollIntoView).toHaveBeenLastCalledWith({
+        behavior: "instant",
+        block: "center",
+      })
+
+      act(() => {
+        media.matches = false
+        media.dispatchEvent(Object.assign(new Event("change"), { matches: false }))
+      })
+      dispatchKey("j")
+      expect(second.scrollIntoView).toHaveBeenLastCalledWith({
+        behavior: "smooth",
+        block: "center",
+      })
+      expect(matchMedia).toHaveBeenCalledWith(query)
+    } finally {
+      matchMedia.mockRestore()
+    }
+  })
+
   it("registerRef(null) removes the element; scrollToCard then no-ops (lines 21-28)", () => {
     const { result } = renderHook(() => useNewsKeyboardNav(ITEMS))
 
@@ -80,6 +129,35 @@ describe("useNewsKeyboardNav", () => {
 
     expect(result.current.activeIndex).toBe(0)
     expect(scrollSpy).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { name: "Ctrl", init: { ctrlKey: true } },
+    { name: "Meta", init: { metaKey: true } },
+    { name: "Alt", init: { altKey: true } },
+    { name: "IME composition", init: { isComposing: true } },
+    { name: "an event already handled by a descendant", init: {}, consumed: true },
+  ])("leaves J to $name without moving the active news card", ({ init, consumed }) => {
+    const { result } = renderHook(() => useNewsKeyboardNav(ITEMS))
+    const card = document.body.appendChild(document.createElement("div"))
+    const scroll = vi.fn()
+    card.scrollIntoView = scroll
+    act(() => result.current.registerRef(0, card))
+
+    if (consumed) card.addEventListener("keydown", (event) => event.preventDefault())
+    const event = new KeyboardEvent("keydown", {
+      key: "j",
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    })
+    act(() => {
+      card.dispatchEvent(event)
+    })
+
+    expect(event.defaultPrevented).toBe(Boolean(consumed))
+    expect(result.current.activeIndex).toBe(-1)
+    expect(scroll).not.toHaveBeenCalled()
   })
 
   // -------------------------------------------------------------------------

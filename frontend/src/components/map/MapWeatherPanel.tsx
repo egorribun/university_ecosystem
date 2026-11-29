@@ -4,7 +4,7 @@
  * Opened by clicking MapWeatherBadge. Wave 108.
  */
 
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, type RefObject } from "react"
 import { AnimatePresence, m } from "framer-motion"
 import { useTranslation } from "react-i18next"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -54,9 +54,11 @@ interface MapWeatherPanelProps {
   data: MapWeatherData
   open: boolean
   onClose: () => void
+  /** Optional toggle excluded from outside dismissal. */
+  dismissBoundaryRef?: RefObject<HTMLElement | null>
 }
 
-export function MapWeatherPanel({ data, open, onClose }: MapWeatherPanelProps) {
+export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: MapWeatherPanelProps) {
   const { t } = useTranslation("map")
   // Wave 189 SW3 — migrated from framer-motion's `useReducedMotion()` (jsdom-
   // incompat per W184 SW6 Gotcha) to project's `useMediaQuery` DEFAULT export.
@@ -69,7 +71,13 @@ export function MapWeatherPanel({ data, open, onClose }: MapWeatherPanelProps) {
     if (!open) return
     const handle = (e: PointerEvent) => {
       const target = e.target as Node | null
-      if (target && panelRef.current && !panelRef.current.contains(target)) {
+      const boundary = dismissBoundaryRef?.current
+      if (
+        target &&
+        panelRef.current &&
+        !panelRef.current.contains(target) &&
+        !boundary?.contains(target)
+      ) {
         onClose()
       }
     }
@@ -79,16 +87,31 @@ export function MapWeatherPanel({ data, open, onClose }: MapWeatherPanelProps) {
       clearTimeout(id)
       document.removeEventListener("pointerdown", handle)
     }
-  }, [open, onClose])
+  }, [open, onClose, dismissBoundaryRef])
 
   /* ── Close on Escape ── */
   useEffect(() => {
     if (!open) return
     const handle = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose()
+      if (e.key !== "Escape" || e.defaultPrevented) return
+      const target = e.target
+      if (target instanceof Element) {
+        const dialog = target.closest('dialog, [role="dialog"], [role="alertdialog"]')
+        if (dialog && dialog !== panelRef.current) return
+      }
+      e.preventDefault()
+      onClose()
     }
-    window.addEventListener("keydown", handle)
-    return () => window.removeEventListener("keydown", handle)
+    // A focused element's event reaches document before the map's window listener.
+    const handleWindow = (e: KeyboardEvent) => {
+      if (e.target === e.currentTarget) handle(e)
+    }
+    document.addEventListener("keydown", handle)
+    window.addEventListener("keydown", handleWindow)
+    return () => {
+      document.removeEventListener("keydown", handle)
+      window.removeEventListener("keydown", handleWindow)
+    }
   }, [open, onClose])
 
   const motionProps = prefersReduced

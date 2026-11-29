@@ -398,7 +398,9 @@ def _serialize_notification(
         return NotificationOut.model_validate(data)
     except ValidationError as exc:
         logger.warning(
-            "Failed to validate notification payload for id=%s: %s", identifier, exc
+            "Failed to validate notification payload",
+            error_type=type(exc).__name__,
+            error_count=exc.error_count(),
         )
         return NotificationOut.model_construct(**data)
 
@@ -458,9 +460,10 @@ async def _collect_notifications(
         except SQLAlchemyError as exc:
             if not _is_missing_column_error(exc):
                 raise
+            # The class is enough to triage; the message can carry SQL and request data.
             logger.warning(
                 "Falling back to row-based unread count due to schema mismatch",
-                extra={"error": str(exc), "user_id": str(user.id)},
+                extra={"error_type": type(exc).__name__},
             )
             unread = sum(1 for row in rows if not _coerce_bool(row.get("read", False)))
     else:
@@ -472,7 +475,7 @@ async def _collect_notifications(
         except SQLAlchemyError as exc:
             logger.warning(
                 "Falling back to row-based total count due to SQLAlchemy error",
-                extra={"error": str(exc), "user_id": str(user.id)},
+                extra={"error_type": type(exc).__name__},
             )
             unread = sum(1 for row in rows if not _coerce_bool(row.get("read", False)))
 

@@ -12,6 +12,7 @@ the real-DB recipe from tests/test_active_session_repository.py (explicit
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
@@ -158,17 +159,32 @@ async def test_enforce_limit_noop_when_limit_nonpositive(
 
 
 @pytest.mark.asyncio
-async def test_enforce_limit_raises_403_when_at_capacity(db_session, user_factory):
+async def test_enforce_limit_raises_403_when_at_capacity(
+    db_session, user_factory, caplog
+):
     """ENVIRONMENT=testing caps at 2 sessions; the third login is rejected."""
     user = await user_factory()
     await _add_session(db_session, user.id)
     await _add_session(db_session, user.id)
     svc = _make_session_service(db_session)
 
-    with pytest.raises(HTTPException) as exc_info:
-        await svc._enforce_concurrent_limit(user.id, "jti-new", datetime.now(UTC))
+    with (
+        caplog.at_level(logging.WARNING, logger=session_service_module.__name__),
+        pytest.raises(HTTPException) as exc_info,
+    ):
+        await svc.create_access_token(str(user.id))
     assert exc_info.value.status_code == 403
     assert exc_info.value.detail == "too_many_sessions"
+
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == session_service_module.__name__
+        and "Concurrent session limit reached" in record.getMessage()
+    ]
+    assert len(warnings) == 1
+    assert str(user.id) not in warnings[0]
+    assert "(2/2)" in warnings[0]
 
 
 # ---------------------------------------------------------------------------

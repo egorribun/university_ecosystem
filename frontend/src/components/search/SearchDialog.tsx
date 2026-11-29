@@ -161,10 +161,10 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
     ...(data?.results.news ?? []),
     ...(data?.results.events ?? []),
   ].sort((a, b) => b.score - a.score)
-  const showResults = query.length >= 2 && debouncedQuery.length >= 2
+  const showResults = query.length >= 2 && query === debouncedQuery
   const activeResult = showResults && !isLoading && !isError ? allResults[activeIndex] : undefined
   let searchStatus = ""
-  if (showResults && query === debouncedQuery && !isError) {
+  if (showResults && !isError) {
     if (isLoading) {
       searchStatus = t("common:search.loading")
     } else if (activeResult) {
@@ -263,6 +263,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
                 onClick={() => {
                   setQuery("")
                   setActiveIndex(-1)
+                  inputRef.current?.focus()
                 }}
                 className="p-1 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md hover:bg-(--bg-surface-hover) transition-colors"
                 aria-label={t("common:search.clear")}

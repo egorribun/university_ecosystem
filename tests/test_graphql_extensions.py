@@ -22,6 +22,7 @@ Comprehensive test suite verifying Vector 12 requirements and acceptance criteri
 from __future__ import annotations
 
 import hashlib
+import logging
 import time
 import uuid
 from pathlib import Path
@@ -51,6 +52,18 @@ from app.graphql.extensions import (
     _increment_user_cost,
     _load_manifest,
 )
+
+
+def _quota_warning(caplog: pytest.LogCaptureFixture, message: str) -> str:
+    matching = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == ext_module.__name__
+        and record.levelno == logging.WARNING
+        and message in record.getMessage()
+    ]
+    assert len(matching) == 1
+    return matching[0]
 
 
 async def _assert_validation_completes(
@@ -564,19 +577,29 @@ class TestTokenBucketRateLimiting:
             assert args[3] == 10  # cost
 
     @pytest.mark.asyncio
-    async def test_insufficient_tokens_aborts_pre_validation_with_429(self) -> None:
+    @pytest.mark.parametrize("authenticated", [False, True])
+    async def test_insufficient_tokens_aborts_pre_validation_with_429(
+        self, caplog: pytest.LogCaptureFixture, authenticated: bool
+    ) -> None:
         """When token balance is insufficient, execution aborts pre-validation with 429 GraphQLError."""
         ext = QueryCostExtension()
         ext.execution_context = MagicMock()
         ext.execution_context.pre_execution_errors = None
         ext.execution_context.graphql_document = parse("{ users { id name } }")
         ext.execution_context.context = MagicMock()
-        ext.execution_context.context.current_user = None
+        identity = str(uuid.uuid4()) if authenticated else "2001:db8::2"
+        ext.execution_context.context.current_user = (
+            MagicMock(id=identity) if authenticated else None
+        )
+        ext.execution_context.context.request.client.host = identity
 
         # Simulate token bucket rejection (allowed=False, remaining=2)
         mock_consume = AsyncMock(return_value=(False, 2))
 
-        with patch.object(ext_module, "_consume_token_bucket", mock_consume):
+        with (
+            patch.object(ext_module, "_consume_token_bucket", mock_consume),
+            patch.object(ext_module, "_increment_user_cost", AsyncMock(return_value=7)),
+        ):
             with pytest.raises(GraphQLError) as exc_info:
                 async for _ in ext.on_validate():
                     pass
@@ -584,6 +607,7 @@ class TestTokenBucketRateLimiting:
             err = exc_info.value
             assert "GraphQL rate limit exceeded" in str(err)
             assert "exceeds available token bucket balance" in str(err)
+            assert err.extensions is not None
             assert err.extensions.get("status_code") == 429
             assert err.extensions.get("http", {}).get("status_code") == 429
             assert err.extensions.get("code") == "RATE_LIMITED"
@@ -591,6 +615,19 @@ class TestTokenBucketRateLimiting:
                 err.extensions.get("required_cost") == 7
             )  # users(5) + id(1) + name(1) = 7
             assert err.extensions.get("available_tokens") == 2
+        prefix = "gql:token_bucket:" if authenticated else "gql:token_bucket:ip:"
+        mock_consume.assert_awaited_once_with(
+            key=f"{prefix}{identity}",
+            cost=7,
+            capacity=_TOKEN_BUCKET_CAPACITY,
+            refill_rate=_TOKEN_BUCKET_REFILL_RATE,
+        )
+        warning = _quota_warning(caplog, "GraphQL quota exceeded")
+        assert identity not in warning
+        assert prefix not in warning
+        assert "query_cost=7" in warning
+        assert "remaining_balance=2" in warning
+        assert f"max_capacity={_TOKEN_BUCKET_CAPACITY}" in warning
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -602,18 +639,16 @@ class TestTokenBucketRateLimiting:
         ],
     )
     async def test_redis_error_triggers_in_memory_fallback(
-        self, redis_error: Exception
+        self, redis_error: Exception, caplog: pytest.LogCaptureFixture
     ) -> None:
         """When Redis raises ConnectionError/TimeoutError/OSError, fallback to process-local token bucket."""
-        with (
-            patch(
-                "app.deps.cache.get_cache_client",
-                AsyncMock(side_effect=redis_error),
-            ),
-            patch.object(ext_module.logger, "warning") as mock_log,
+        with patch(
+            "app.deps.cache.get_cache_client",
+            AsyncMock(side_effect=redis_error),
         ):
             ext_module._memory_token_buckets.clear()
-            key = f"gql:token_bucket:fallback_{uuid.uuid4()}"
+            identity = str(uuid.uuid4())
+            key = f"gql:token_bucket:{identity}"
 
             allowed, remaining = await _consume_token_bucket(
                 key=key,
@@ -624,10 +659,12 @@ class TestTokenBucketRateLimiting:
 
             assert allowed is True
             assert remaining == 75
-            mock_log.assert_called_once()
-            assert (
-                "falling back to process-local token bucket" in mock_log.call_args[0][0]
-            )
+            assert key in ext_module._memory_token_buckets
+
+        warning = _quota_warning(caplog, "falling back to process-local token bucket")
+        assert identity not in warning
+        assert key not in warning
+        assert "'cost': 25" in warning
 
     @pytest.mark.asyncio
     async def test_in_memory_token_bucket_refill_and_exhaustion(self) -> None:
@@ -686,7 +723,9 @@ class TestAdditionalExtensionSafeguards:
                 pass
 
     @pytest.mark.asyncio
-    async def test_per_user_minute_budget_exceeded_raises(self) -> None:
+    async def test_per_user_minute_budget_exceeded_raises(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
         """Authenticated user exceeding per-minute cost budget (1000) raises GraphQLError."""
         user_id = str(uuid.uuid4())
         mock_user = MagicMock()
@@ -708,25 +747,31 @@ class TestAdditionalExtensionSafeguards:
             ):
                 async for _ in ext.on_validate():
                     pass
+        warning = _quota_warning(caplog, "GraphQL per-user rate limit hit")
+        assert user_id not in warning
+        assert "cost=2" in warning
+        assert "total_this_minute=1050" in warning
 
     @pytest.mark.asyncio
-    async def test_increment_user_cost_redis_fallback_to_memory(self) -> None:
+    async def test_increment_user_cost_redis_fallback_to_memory(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
         """_increment_user_cost falls back to memory dict when Redis raises connection error."""
-        user_id = f"user_{uuid.uuid4()}"
+        user_id = str(uuid.uuid4())
         window = int(time.time() // 60)
 
-        with (
-            patch(
-                "app.deps.cache.get_cache_client",
-                AsyncMock(side_effect=ConnectionError("Redis down")),
-            ),
-            patch.object(ext_module.logger, "warning") as mock_log,
+        with patch(
+            "app.deps.cache.get_cache_client",
+            AsyncMock(side_effect=ConnectionError("Redis down")),
         ):
             ext_module._user_cost_memory.clear()
             total = await _increment_user_cost(user_id, 50, window)
             assert total == 50
-            mock_log.assert_called_once()
-            assert "falling back to per-process counter" in mock_log.call_args[0][0]
+            assert ext_module._user_cost_memory[user_id] == (50, window)
+
+        warning = _quota_warning(caplog, "falling back to per-process counter")
+        assert user_id not in warning
+        assert "'cost': 50" in warning
 
     @pytest.mark.asyncio
     async def test_request_timeout_extension_execution_timeout(self) -> None:

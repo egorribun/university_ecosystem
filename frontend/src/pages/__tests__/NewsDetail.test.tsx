@@ -1,8 +1,9 @@
 type _MockedModuleType1 = typeof import("@/hooks/useShare")
 type NewsApiModule = typeof import("@/api/news")
+type SettingsModule = typeof import("@/components/settings")
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import NewsDetail from "../NewsDetail"
 
@@ -33,7 +34,7 @@ const mocks = vi.hoisted(() => ({
   setNewsHeroId: vi.fn(),
   articleNavigation: {} as Record<string, unknown>,
   swipe: {} as Record<string, unknown>,
-  share: {} as Record<string, unknown>,
+  share: undefined as Record<string, unknown> | undefined,
   shareNotify: (_message: string): void => undefined,
   shareUrl: undefined as string | undefined,
   routeId: "news-1",
@@ -92,14 +93,19 @@ vi.mock("@/hooks/useNewsInteraction", () => ({
   }),
 }))
 
-vi.mock("@/hooks/useShare", async (importOriginal) => ({
-  ...(await importOriginal<_MockedModuleType1>()),
-  useShare: (options: { onNotify: (message: string) => void; url?: string }) => {
-    mocks.shareNotify = options.onNotify
-    mocks.shareUrl = options.url
-    return mocks.share
-  },
-}))
+vi.mock("@/hooks/useShare", async (importOriginal) => {
+  const actual = await importOriginal<_MockedModuleType1>()
+  const useRealShare = actual.useShare
+  return {
+    ...actual,
+    useShare: (options: Parameters<typeof useRealShare>[0]) => {
+      const liveShare = useRealShare(options)
+      mocks.shareNotify = options.onNotify ?? (() => undefined)
+      mocks.shareUrl = options.url
+      return mocks.share ?? liveShare
+    },
+  }
+})
 
 vi.mock("@/hooks/useBookmarks", () => ({
   useBookmarks: () => ({
@@ -170,7 +176,8 @@ vi.mock("@/components/ui/SEO", async () =>
   vi.importActual<typeof import("@/components/ui/SEO")>("@/components/ui/SEO")
 )
 
-vi.mock("@/components/settings", () => ({
+vi.mock("@/components/settings", async (importOriginal) => ({
+  ...(await importOriginal<SettingsModule>()),
   Alert: ({
     children,
     onClose,
@@ -185,24 +192,6 @@ vi.mock("@/components/settings", () => ({
       {onClose ? <button aria-label="alert-close" onClick={onClose} /> : null}
     </div>
   ),
-  Dialog: ({
-    open,
-    children,
-    onClose,
-  }: {
-    open: boolean
-    children: ReactNode
-    onClose?: () => void
-  }) =>
-    open ? (
-      <div role="dialog">
-        {onClose ? <button aria-label="dialog-close" onClick={onClose} /> : null}
-        {children}
-      </div>
-    ) : null,
-  DialogActions: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DialogContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
   Snackbar: ({ children, onClose }: { children: ReactNode; onClose?: () => void }) => (
     <div>
       {children}
@@ -704,8 +693,26 @@ describe("NewsDetail", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "news:shareDialog.copy" }))
     expect(handleCopyLink).toHaveBeenCalledOnce()
-    fireEvent.click(screen.getByRole("button", { name: "dialog-close" }))
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
     expect(setShareDialogOpen).toHaveBeenCalledWith(false)
+  })
+
+  it("names the web share fallback with its visible title", async () => {
+    mocks.share = undefined
+    const nativeShare = Object.getOwnPropertyDescriptor(navigator, "share")
+    Object.defineProperty(navigator, "share", { value: undefined, configurable: true })
+    try {
+      render(<NewsDetail />)
+      fireEvent.click(screen.getByRole("button", { name: "share" }))
+
+      const dialog = await screen.findByRole("dialog")
+      expect(dialog).toHaveAccessibleName("news:shareDialog.title")
+      const heading = within(dialog).getByRole("heading", { name: "news:shareDialog.title" })
+      expect(dialog).toHaveAttribute("aria-labelledby", heading.id)
+    } finally {
+      if (nativeShare) Object.defineProperty(navigator, "share", nativeShare)
+      else Reflect.deleteProperty(navigator, "share")
+    }
   })
 
   it("renders related articles, shows copied-link state, and ignores missing neighbors", () => {

@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 import app.models as models
+from app.core.log_reference import log_reference
 from app.schemas import schemas
 from app.schemas.dtos.event import (
     EventAttendanceDTO,
@@ -516,20 +517,30 @@ async def test_delete_event_not_found_returns_false(event_service, mock_repo):
 
 @pytest.mark.asyncio
 async def test_delete_event_swallows_file_cleanup_errors(
-    event_service, mock_uow, mock_repo
-):
+    event_service, mock_uow, mock_repo, caplog: pytest.LogCaptureFixture
+) -> None:
     event_id = uuid4()
     mock_repo.get.return_value = create_mock_event(event_id)  # has image_url
-    mock_repo.get_event_file_urls.return_value = ["file1.png", "file2.png"]
+    private_file_urls = [f"/storage/event_files/{uuid4()}.png" for _ in range(2)]
+    mock_repo.get_event_file_urls.return_value = private_file_urls
 
     # Storage deletion failing is non-fatal — the commit already succeeded.
-    with patch(
-        "app.utils.files.delete_static_file",
-        new=AsyncMock(side_effect=OSError("storage down")),
+    with (
+        patch("app.services.search_indexer.remove_document", new=AsyncMock()),
+        patch(
+            "app.utils.files.delete_static_file",
+            new=AsyncMock(side_effect=OSError("storage down")),
+        ) as delete_static_file,
     ):
         assert await event_service.delete_event(event_id) is True
 
     mock_uow.commit.assert_awaited_once()
+    assert delete_static_file.await_count == 2
+    assert caplog.text.count("Failed to delete event file") == 2
+    for file_url in private_file_urls:
+        assert file_url not in caplog.text
+        assert log_reference("event-file", file_url) in caplog.text
+    assert "OSError" in caplog.text
 
 
 # --------------------------------------------------------------------------- #
@@ -796,16 +807,20 @@ async def test_create_event_swallows_creator_sync_failure(
         )
     )
 
+    creator_id = uuid4()
     with patch("app.auth.relationships.logger.warning") as warning:
         result = await event_service.create_event(
-            _create_event_payload(datetime.now(UTC)), uuid4()
+            _create_event_payload(datetime.now(UTC)), creator_id
         )
 
     # The event is committed, so the request must still succeed.
     assert result == mock_event
-    warning.assert_called_once()
-    assert warning.call_args.args[0] == "event_creator_relationship_sync_failed"
-    assert warning.call_args.kwargs["event_id"] == str(mock_event.id)
+    warning.assert_called_once_with(
+        "event_creator_relationship_sync_failed",
+        operation="touch",
+        relationship_ref=log_reference("event-creator", mock_event.id, creator_id),
+        error_type="RelationshipWriteError",
+    )
 
 
 @pytest.mark.asyncio

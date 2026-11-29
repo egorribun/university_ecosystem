@@ -1,4 +1,5 @@
 import { useEffect, useCallback, useRef, useState } from "react"
+import useMediaQuery from "@/hooks/useMediaQuery"
 
 interface UseScheduleKeyboardNavOptions {
   /** Number of visible columns (days) */
@@ -39,6 +40,7 @@ export function useScheduleKeyboardNav({
 }: UseScheduleKeyboardNavOptions) {
   const [activeCell, setActiveCell] = useState<CellPosition | null>(null)
   const gridRef = useRef<HTMLDivElement | null>(null)
+  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   const moveTo = useCallback(
     (row: number, col: number) => {
@@ -54,10 +56,14 @@ export function useScheduleKeyboardNav({
       const el = document.getElementById(cellId)
       if (el) {
         el.focus({ preventScroll: false })
-        el.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" })
+        el.scrollIntoView({
+          behavior: prefersReducedMotion ? "instant" : "smooth",
+          block: "nearest",
+          inline: "nearest",
+        })
       }
     },
-    [colCount, rowCount, onSelect]
+    [colCount, rowCount, onSelect, prefersReducedMotion]
   )
 
   const handleKeyDown = useCallback(
@@ -65,8 +71,15 @@ export function useScheduleKeyboardNav({
       if (!enabled || rowCount === 0 || colCount === 0) return
       if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
 
-      // Skip if user is typing in an input/textarea
+      // Other dialogs (including the notification center) own their keystrokes.
       const target = e.target as HTMLElement
+      if (
+        target instanceof Element &&
+        target.closest("dialog, [role='dialog'], [role='alertdialog']")
+      ) {
+        return
+      }
+      // Do not consume keys from form controls.
       if (
         target.tagName === "INPUT" ||
         target.tagName === "TEXTAREA" ||

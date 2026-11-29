@@ -341,7 +341,7 @@ test("probe diagnostics distinguish a browser read error from an empty or pendin
   const pollError = new Error("private poll failure")
   let completeRead = false
   expect.poll = (callback, pollOptions) => {
-    assert.equal(pollOptions.timeout, 60_000)
+    assert.ok([25_000, 35_000].includes(pollOptions.timeout))
     return {
       toBeGreaterThan: async (expected) => {
         assert.equal(expected, 0)
@@ -427,12 +427,13 @@ test("failed readiness polls report only closed elapsed and slot buckets", async
     }
   }
   expect.poll = (callback, pollOptions) => {
-    assert.equal(pollOptions.timeout, 60_000)
+    assert.ok([25_000, 35_000].includes(pollOptions.timeout))
     return {
       toBeGreaterThan: async (expected) => {
         assert.equal(expected, 0)
         assert.equal(await callback(), 0)
-        now += elapsed
+        // The whole poll window elapses in the final phase; the first phase ends at the resend point.
+        if (pollOptions.timeout === 35_000) now += elapsed
         throw original
       },
     }
@@ -451,7 +452,11 @@ test("failed readiness polls report only closed elapsed and slot buckets", async
       slot = remaining
       elapsed = duration
       samplePause = pause
-      const run = fakeRun([{ status: 200, body: summary(1, 0) }])
+      // The first response is the probe; the second is consumed by the resend probe.
+      const run = fakeRun([
+        { status: 200, body: summary(1, 0) },
+        { status: 200, body: summary(0, 0, 1) },
+      ])
       run.recipientPage.evaluate = async () => 0
       const lines = []
       await assert.rejects(
@@ -460,7 +465,7 @@ test("failed readiness polls report only closed elapsed and slot buckets", async
         ),
         (error) => error === original
       )
-      assert.equal(run.requests.length, 1)
+      assert.equal(run.requests.length, 2, "a failed first poll sends one resend probe")
       assert.deepEqual(run.waits, [15_000])
       assert.ok(
         lines.includes(
@@ -609,4 +614,141 @@ test("invalid context cannot emit a failed poll timing marker", async () => {
   } finally {
     expect.poll = oldPoll
   }
+})
+
+// Each expect.poll phase reads the page once: a number is the count it sees, an Error is a read failure.
+const scriptedPoll = (recipientPage, phases) => {
+  const timeouts = []
+  const originalPoll = expect.poll
+  expect.poll = (callback, pollOptions) => ({
+    toBeGreaterThan: async (expected) => {
+      assert.equal(expected, 0)
+      timeouts.push(pollOptions.timeout)
+      const phase = phases.shift()
+      assert.notEqual(phase, undefined, "no unexpected poll phase")
+      recipientPage.evaluate = async () => {
+        if (phase instanceof Error) throw phase
+        return phase
+      }
+      if ((await callback()) > 0) return
+      throw new Error("the probe is not shown yet")
+    },
+  })
+  return { timeouts, restore: () => (expect.poll = originalPoll) }
+}
+
+const isPollLine = (outcome) => (line) => line.includes(` step=poll outcome=${outcome} http=none\n`)
+
+test("a probe shown in the first poll phase is not resent", async () => {
+  const run = fakeRun([{ status: 200, body: summary(1, 0) }])
+  const poll = scriptedPoll(run.recipientPage, [1])
+  const lines = []
+  let result
+  try {
+    result = await requireProviderAcceptedSubscription(
+      options(run, { emit: (line) => lines.push(line) })
+    )
+  } finally {
+    poll.restore()
+  }
+  assert.equal(result.endpoint, "first-endpoint")
+  assert.deepEqual(poll.timeouts, [25_000])
+  assert.equal(run.requests.length, 1)
+  assert.equal(lines.filter((line) => line.includes(" step=resend ")).length, 0)
+  assert.equal(lines.filter(isPollLine("shown")).length, 1)
+})
+
+test("a probe not shown in the first phase is resent with the same tag and shown in the second", async () => {
+  const run = fakeRun([
+    { status: 200, body: summary(1, 0) },
+    { status: 200, body: summary(1, 0) },
+  ])
+  const poll = scriptedPoll(run.recipientPage, [0, 1])
+  const lines = []
+  let result
+  try {
+    result = await requireProviderAcceptedSubscription(
+      options(run, { emit: (line) => lines.push(line) })
+    )
+  } finally {
+    poll.restore()
+  }
+  assert.equal(result.endpoint, "first-endpoint")
+  assert.equal(result.resubscribed, false)
+  assert.deepEqual(poll.timeouts, [25_000, 35_000])
+  assert.equal(
+    poll.timeouts.reduce((sum, ms) => sum + ms, 0),
+    60_000
+  )
+  assert.equal(run.requests.length, 2)
+  assert.equal(run.requests[1].probeTag, run.requests[0].probeTag)
+  assert.deepEqual(run.waits, [15_000])
+  assert.deepEqual(lines, [
+    "UE_LIVE_PUSH_PROBE_V1 project=mobile retry=0 case=topics attempt=1 step=request1 outcome=started http=none\n",
+    "UE_LIVE_PUSH_PROBE_V1 project=mobile retry=0 case=topics attempt=1 step=request1 outcome=sent http=200\n",
+    "UE_LIVE_PUSH_PROBE_V1 project=mobile retry=0 case=topics attempt=1 step=poll outcome=started http=none\n",
+    "UE_LIVE_PUSH_PROBE_V1 project=mobile retry=0 case=topics attempt=1 step=resend outcome=started http=none\n",
+    "UE_LIVE_PUSH_PROBE_V1 project=mobile retry=0 case=topics attempt=1 step=resend outcome=sent http=200\n",
+    "UE_LIVE_PUSH_PROBE_V1 project=mobile retry=0 case=topics attempt=1 step=poll outcome=shown http=none\n",
+  ])
+})
+
+test("a failed resend never decides the outcome; the poll alone does", async () => {
+  // The resend throws (no response left): the second phase still decides success.
+  {
+    const run = fakeRun([{ status: 200, body: summary(1, 0) }])
+    const poll = scriptedPoll(run.recipientPage, [0, 1])
+    const lines = []
+    try {
+      await requireProviderAcceptedSubscription(options(run, { emit: (line) => lines.push(line) }))
+    } finally {
+      poll.restore()
+    }
+    assert.ok(
+      lines.includes(
+        "UE_LIVE_PUSH_PROBE_V1 project=mobile retry=0 case=topics attempt=1 step=resend outcome=error http=none\n"
+      )
+    )
+    assert.equal(lines.filter(isPollLine("shown")).length, 1)
+  }
+  // The resend is rate-limited and the second phase ends empty: the poll decides failure.
+  {
+    const run = fakeRun([
+      { status: 200, body: summary(1, 0) },
+      { status: 429, body: { retry_after: 3 } },
+    ])
+    const poll = scriptedPoll(run.recipientPage, [0, 0])
+    const lines = []
+    try {
+      await assert.rejects(
+        requireProviderAcceptedSubscription(options(run, { emit: (line) => lines.push(line) })),
+        /the probe is not shown yet/u
+      )
+    } finally {
+      poll.restore()
+    }
+    assert.deepEqual(poll.timeouts, [25_000, 35_000])
+    assert.match(lines.at(-1), / step=poll outcome=ended-empty http=none\n$/u)
+    assert.ok(lines.some((line) => line.includes(" step=resend outcome=rate-limited http=429\n")))
+  }
+})
+
+test("a read error in the first poll phase is not resent and is rethrown", async () => {
+  const run = fakeRun([{ status: 200, body: summary(1, 0) }])
+  const original = new Error("private-read-error")
+  const poll = scriptedPoll(run.recipientPage, [original])
+  const lines = []
+  try {
+    await assert.rejects(
+      requireProviderAcceptedSubscription(options(run, { emit: (line) => lines.push(line) })),
+      (error) => error === original
+    )
+  } finally {
+    poll.restore()
+  }
+  assert.deepEqual(poll.timeouts, [25_000])
+  assert.equal(run.requests.length, 1)
+  assert.equal(lines.filter((line) => line.includes(" step=resend ")).length, 0)
+  assert.match(lines.at(-1), / step=poll outcome=error http=none\n$/u)
+  assert.doesNotMatch(lines.join(""), /private|endpoint|00000000/u)
 })

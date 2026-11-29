@@ -55,7 +55,7 @@ export function ScheduleShortcutsOverlay({ open, onClose }: ScheduleShortcutsOve
             role="dialog"
             aria-modal="true"
             aria-labelledby="sched-shortcuts-title"
-            className="sched-settings-dialog relative w-full max-w-sm overflow-hidden rounded-2xl p-6"
+            className="sched-settings-dialog relative w-full max-w-[24rem] overflow-hidden rounded-2xl p-6"
             initial={prefersReduced ? false : { scale: 0.95, y: 8 }}
             animate={{ scale: 1, y: 0 }}
             exit={prefersReduced ? { opacity: 0 } : { scale: 0.95, y: 8 }}
@@ -75,7 +75,7 @@ export function ScheduleShortcutsOverlay({ open, onClose }: ScheduleShortcutsOve
                 type="button"
                 onClick={onClose}
                 aria-label={t("common:buttons.close")}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-elevated/[calc(var(--opacity-dim)*100%)] hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand"
+                className="flex h-8 w-8 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-elevated/[calc(var(--opacity-dim)*100%)] hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand"
               >
                 <CloseIcon size={16} aria-hidden="true" />
               </button>
