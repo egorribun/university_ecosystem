@@ -304,7 +304,7 @@ _PLAYWRIGHT_PUSH_OBSERVATION_LIMIT = 4
 _PLAYWRIGHT_PUSH_PROBE_LINE = re.compile(
     r"UE_LIVE_PUSH_PROBE_V1 project=(?P<project>desktop|mobile) "
     r"retry=(?P<retry>[01]) case=(?P<case>topics|chat|reply) "
-    r"attempt=(?P<attempt>[1-3]) step=(?P<step>request1|request2|poll) "
+    r"attempt=(?P<attempt>[1-3]) step=(?P<step>request1|request2|resend|poll) "
     r"outcome=(?P<outcome>started|sent|gone|failed|unavailable|rate-limited|"
     r"zero-results|unexpected-total|invalid-accounting|"
     r"error|shown|ended-empty|ended-pending|ended-unknown) "
