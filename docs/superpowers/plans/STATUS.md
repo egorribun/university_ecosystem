@@ -8,9 +8,10 @@
 
 ### `main`
 
-- `main` = `a84d7dd1a574792c4b6e74bc404349a76bfc0d6e` после merge
-  [#1706](https://github.com/egorribun/university_ecosystem/pull/1706) (SW-исправление #1604).
-  [Main-push CI 46192064519](https://github.com/egorribun/university_ecosystem/actions/runs/46192064519) — success.
+- Проверенная база кандидата — `main` `a02601d1b0aed59d509baee3936b85b1f3065f5e` после
+  [#1724](https://github.com/egorribun/university_ecosystem/pull/1724) (диагностика готовности Web Push).
+  [Main-push CI 46202152053](https://github.com/egorribun/university_ecosystem/actions/runs/46202152053) — success;
+  [#1706](https://github.com/egorribun/university_ecosystem/pull/1706) (SW-исправление #1604) входит в эту базу.
 - Ранее #1697 (ожидания FCM), #1699 (повтор записи SpiceDB, WebSocket 60 с) и #1704 (диагностика 403
   в topics) прошли 78 required checks и CodeQL на каждом head.
 - После `7e54feee` влиты:
@@ -38,10 +39,10 @@
 стартов Core-job не менее 7200 секунд, только с 8 утверждёнными skip и всеми шестью кейсами AUD-154 с
 retry 0. Во время серии ничего не сливать в `main`.
 
-- Core на `a84d7dd1a` ([46192166272](https://github.com/egorribun/university_ecosystem/actions/runs/46192166272)):
-  223 passed, 1 failed, 8 skipped, 0 flaky; именной учёт skipped недоступен. Все шесть кейсов AUD-154 — retry 0.
-  Единственный failed — mobile reply на проверке готовности провайдера, кадр `push-delivery.live.spec.ts:1100`;
-  до проверки нативного уведомления в самом сценарии прогон не дошёл.
+- Core на `a02601d1b` ([46237610219](https://github.com/egorribun/university_ecosystem/actions/runs/46237610219)):
+  219 passed, 2 failed, 8 skipped, 3 flaky; именной учёт skipped недоступен. Все шесть кейсов AUD-154 — retry 0.
+  Оба failed — desktop: map zoom, phase 2, 51–56 мс в обеих попытках; chat push на проверке готовности
+  подписки — poll ended-empty при retry 0 и 1. Причины этих сбоев не установлены.
 - Scheduled Core на `5ebbeeb19` ([46139810381](https://github.com/egorribun/university_ecosystem/actions/runs/46139810381)):
   222 passed, 0 failed, 8 skipped, 2 flaky (provider probe mobile chat; desktop topics).
 - На `5ebbeeb19` ([46113141231](https://github.com/egorribun/university_ecosystem/actions/runs/46113141231)):

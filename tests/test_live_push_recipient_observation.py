@@ -403,3 +403,227 @@ def test_live_runner_relays_rotation_prefix_only_from_closed_stdout_records(
     )
     assert private not in captured.out + captured.err
     assert captured.err == ""
+
+
+def _timing_marker(measurement: str, value: str) -> str:
+    return (
+        "UE_LIVE_PUSH_PROBE_TIMING_V1 project=mobile retry=0 case=reply attempt=1 "
+        f"measurement={measurement} value={value}\n"
+    )
+
+
+def _failed_probe_marker() -> str:
+    return (
+        "UE_LIVE_PUSH_PROBE_V1 project=mobile retry=0 case=reply attempt=1 "
+        "step=poll outcome=ended-empty http=none\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("measurement", "value"),
+    [
+        ("elapsed", "lt55s"),
+        ("elapsed", "55to60s"),
+        ("elapsed", "ge60s"),
+        ("elapsed", "unknown"),
+        ("slot", "lt55s"),
+        ("slot", "55to65s"),
+        ("slot", "ge65s"),
+        ("slot", "unknown"),
+    ],
+)
+def test_push_probe_timing_is_closed_and_preserves_existing_records(
+    measurement: str, value: str
+) -> None:
+    timing = _timing_marker(measurement, value)
+    ended = _failed_probe_marker()
+    expected = [
+        ("mobile", 0, "reply", 1, "poll", "ended-empty", "none"),
+        ("mobile", 0, "reply", 1, "timing", f"{measurement}-{value}", "none"),
+    ]
+    assert evidence._live_playwright_push_probe_observations(timing + ended) == expected
+
+
+def test_push_probe_timing_rejects_private_malformed_and_ambiguous_records() -> None:
+    parse = evidence._live_playwright_push_probe_observations
+    ended = _failed_probe_marker()
+    elapsed = _timing_marker("elapsed", "lt55s")
+    for invalid in (
+        elapsed[:-1],
+        elapsed.rstrip() + " private-token\n",
+        elapsed.replace("project=mobile", "project=private"),
+        elapsed.replace("case=reply", "case=chat"),
+        elapsed.replace("retry=0", "retry=1"),
+        elapsed.replace("attempt=1", "attempt=2"),
+        elapsed.replace("measurement=elapsed", "measurement=private"),
+        elapsed.replace("value=lt55s", "value=private"),
+        elapsed.replace("value=lt55s", "value=55to65s"),
+        elapsed.rstrip() + "x" * 181 + "\n",
+        "private " + elapsed,
+    ):
+        assert parse(ended + invalid) == parse(ended)
+    assert parse(elapsed) == []
+    assert parse(ended.replace("ended-empty", "shown") + elapsed) == [
+        ("mobile", 0, "reply", 1, "poll", "shown", "none")
+    ]
+    assert parse(ended + ended.replace("ended-empty", "error") + elapsed) == parse(
+        ended + ended.replace("ended-empty", "error")
+    )
+    conflicting = _timing_marker("elapsed", "ge60s")
+    assert parse(ended + elapsed + conflicting) == parse(ended)
+    assert parse(ended + _timing_marker("slot", "ge60s")) == parse(ended)
+
+
+def test_push_probe_timing_cannot_displace_capped_v1_records() -> None:
+    rows = [
+        "UE_LIVE_PUSH_PROBE_V1 "
+        f"project={project} retry={retry} case={case} attempt={attempt} "
+        f"step={step} outcome={outcome} http={http}\n"
+        for project, retry, case, attempt, step, (outcome, http) in product(
+            ("desktop", "mobile"),
+            (0, 1),
+            ("topics", "chat", "reply"),
+            (1, 2, 3),
+            ("request1", "request2"),
+            (("started", "none"), ("sent", "200"), ("gone", "200"), ("error", "none")),
+        )
+    ]
+    before = evidence._live_playwright_push_probe_observations("".join(rows))
+    after = evidence._live_playwright_push_probe_observations(
+        _timing_marker("elapsed", "lt55s") + _failed_probe_marker() + "".join(rows)
+    )
+    v1_with_end = evidence._live_playwright_push_probe_observations(
+        _failed_probe_marker() + "".join(rows)
+    )
+    assert len(before) == len(after) == 192
+    assert after == v1_with_end
+    assert all(row[4] != "timing" for row in after)
+
+
+def test_live_runner_relays_only_valid_push_probe_timing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    stand = stand_tests.live_stand
+    private = "private endpoint user payload token"
+    result = subprocess.CompletedProcess(
+        stand._live_e2e_command(mode="smoke"),
+        1,
+        stdout=(
+            _timing_marker("slot", "lt55s")
+            + _failed_probe_marker()
+            + _timing_marker("elapsed", "lt55s").rstrip()
+            + " "
+            + private
+            + "\n"
+        ).encode(),
+        stderr=private.encode(),
+    )
+    stand_tests._patch_live_playwright_result(monkeypatch, result)
+    with pytest.raises(stand.StandError, match="exit code 1"):
+        stand._run_live_playwright(cwd=tmp_path, environment={}, mode="smoke")
+    captured = capsys.readouterr()
+    assert "step=poll outcome=ended-empty http=none" in captured.out
+    assert "step=timing outcome=slot-lt55s http=none" in captured.out
+    assert "step=timing outcome=elapsed-" not in captured.out
+    assert private not in captured.out + captured.err
+    assert captured.err == ""
+
+
+def test_push_probe_timing_stops_at_the_shared_record_cap() -> None:
+    rows = [
+        "UE_LIVE_PUSH_PROBE_V1 "
+        f"project={project} retry={retry} case={case} attempt={attempt} "
+        f"step={step} outcome={outcome} http={http}\n"
+        for project, retry, case, attempt, step, (outcome, http) in product(
+            ("desktop", "mobile"),
+            (0, 1),
+            ("topics", "chat", "reply"),
+            (1, 2, 3),
+            ("request1", "request2"),
+            (("started", "none"), ("sent", "200"), ("gone", "200"), ("error", "none")),
+        )
+    ]
+    output = (
+        _failed_probe_marker()
+        + "".join(rows[:190])
+        + _timing_marker("elapsed", "lt55s")
+        + _timing_marker("slot", "ge65s")
+    )
+    records = evidence._live_playwright_push_probe_observations(output)
+    assert len(records) == 192
+    assert records[-1] == ("mobile", 0, "reply", 1, "timing", "elapsed-lt55s", "none")
+    assert not any(record[5] == "slot-ge65s" for record in records)
+
+
+@pytest.mark.parametrize(
+    "outcome", ("error", "ended-empty", "ended-pending", "ended-unknown")
+)
+def test_push_probe_timing_rejects_duplicate_identical_terminal_before_v1_dedup(
+    outcome: str,
+) -> None:
+    parse = evidence._live_playwright_push_probe_observations
+    ended = _failed_probe_marker().replace("ended-empty", outcome)
+    elapsed = _timing_marker("elapsed", "lt55s")
+    # Both valid terminal occurrences count, even with mixed LF and CRLF.
+    duplicate = ended.replace("\n", "\r\n")
+    assert parse(ended + elapsed + duplicate) == parse(ended + duplicate)
+
+
+@pytest.mark.parametrize("measurement", ("elapsed", "slot"))
+def test_push_probe_timing_rejects_duplicate_identical_measurement(
+    measurement: str,
+) -> None:
+    parse = evidence._live_playwright_push_probe_observations
+    ended = _failed_probe_marker()
+    timing = _timing_marker(measurement, "lt55s")
+    assert parse(ended + timing + timing) == parse(ended)
+    assert parse(timing + ended + timing + timing) == parse(ended)
+
+
+def test_push_probe_timing_duplicate_suppression_is_scoped_and_ignores_invalid_lines() -> (
+    None
+):
+    parse = evidence._live_playwright_push_probe_observations
+    ended = _failed_probe_marker()
+    other = ended.replace("case=reply", "case=chat")
+    elapsed = _timing_marker("elapsed", "lt55s")
+    slot = _timing_marker("slot", "ge65s")
+    invalid_terminal = ended.replace("http=none", "http=200")
+    invalid_timing = elapsed.rstrip() + " private-token\n"
+    assert parse(
+        other
+        + other
+        + ended
+        + invalid_terminal
+        + elapsed
+        + invalid_timing
+        + slot
+        + slot
+    ) == [
+        ("mobile", 0, "chat", 1, "poll", "ended-empty", "none"),
+        ("mobile", 0, "reply", 1, "poll", "ended-empty", "none"),
+        ("mobile", 0, "reply", 1, "timing", "elapsed-lt55s", "none"),
+    ]
+
+
+def test_push_probe_timing_checks_duplicate_terminal_after_191_distinct_v1_records() -> (
+    None
+):
+    parse = evidence._live_playwright_push_probe_observations
+    rows = [
+        "UE_LIVE_PUSH_PROBE_V1 "
+        f"project={project} retry={retry} case={case} attempt={attempt} "
+        f"step={step} outcome={outcome} http={http}\n"
+        for project, retry, case, attempt, step, (outcome, http) in product(
+            ("desktop", "mobile"),
+            (0, 1),
+            ("topics", "chat", "reply"),
+            (1, 2, 3),
+            ("request1", "request2"),
+            (("started", "none"), ("sent", "200"), ("gone", "200"), ("error", "none")),
+        )
+    ]
+    ended = _failed_probe_marker()
+    v1 = ended + "".join(rows[:190]) + ended
+    assert len(parse(v1)) == 191
+    assert parse(v1 + _timing_marker("slot", "ge65s")) == parse(v1)

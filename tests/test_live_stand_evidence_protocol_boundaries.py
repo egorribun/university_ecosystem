@@ -483,3 +483,93 @@ def test_pwa_update_lifecycle_diagnostics_deduplicate_and_cap_records() -> None:
     parsed = evidence._live_playwright_pwa_update_lifecycle_diagnostics(output)
     assert parsed == records[:4]
     assert len(parsed) == 4
+
+
+def test_map_zoom_attribution_accepts_only_matching_closed_partial_records() -> None:
+    tasks = [("mobile", 1, 1, 1, 1, 2, 55)]
+    valid = (
+        "UE_LIVE_MAP_ZOOM_ATTRIBUTION_V1 project=mobile attempt=1 sample=1 "
+        "category=map completeness=partial\n"
+    )
+    rendering = valid.replace("category=map", "category=rendering")
+    bad = (
+        valid.replace("category=map", "category=other")
+        + valid.replace("category=map", "category=weather")
+        + valid.replace("category=map", "category=router")
+        + valid.replace("category=map", "category=private")
+        + valid.replace("sample=1", "sample=2")
+        + valid.replace("attempt=1", "attempt=0")
+        + valid.replace("project=mobile", "project=desktop")
+        + valid.replace("completeness=partial", "completeness=complete")
+        + valid.replace("\n", " private\n")
+        + valid.replace("\n", " " + "x" * 200 + "\n")
+        + valid.replace("\n", "\x00\n")
+        + valid.rstrip("\n")
+    )
+    assert evidence._live_playwright_map_zoom_attributions(
+        valid + valid + rendering + bad, tasks
+    ) == [
+        ("mobile", 1, 1, "map"),
+        ("mobile", 1, 1, "rendering"),
+    ]
+    assert evidence._live_playwright_map_zoom_attributions(valid, []) == []
+
+
+def test_map_zoom_attribution_transport_is_failure_only_and_drops_private_fields(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    base = (
+        "UE_LIVE_MAP_ZOOM_V1 project=mobile attempt=1 sample=1 total=1 "
+        "step=1 phase=2 duration_ms=55\n"
+    )
+    attribution = (
+        "UE_LIVE_MAP_ZOOM_ATTRIBUTION_V1 project=mobile attempt=1 sample=1 "
+        "category=map completeness=partial\n"
+    )
+    private = "private-value"
+    for code in (0, 1):
+        result = subprocess.CompletedProcess(
+            contracts.live_stand._live_e2e_command(mode="smoke"),
+            code,
+            stdout=(
+                base + attribution + attribution.rstrip("\n") + " " + private + "\n"
+            ).encode(),
+            stderr=(attribution + private + "\n").encode(),
+        )
+        contracts._patch_live_playwright_result(monkeypatch, result)
+        if code:
+            with pytest.raises(contracts.live_stand.StandError, match="exit code 1"):
+                contracts.live_stand._run_live_playwright(
+                    cwd=tmp_path, environment={}, mode="smoke"
+                )
+        else:
+            contracts.live_stand._run_live_playwright(
+                cwd=tmp_path, environment={}, mode="smoke"
+            )
+        captured = capsys.readouterr()
+        expected = "live E2E map zoom attribution project=mobile attempt=1 sample=1 category=map completeness=partial"
+        assert (expected in captured.out) is bool(code)
+        assert private not in captured.out + captured.err
+        assert captured.err == ""
+
+
+def test_map_zoom_attribution_deduplicates_and_caps_each_valid_attempt_sample() -> None:
+    tasks = [
+        (project, attempt, sample, 8, 1, 2, 55)
+        for project in ("desktop", "mobile")
+        for attempt in (0, 1)
+        for sample in range(1, 9)
+    ]
+    rows = [
+        f"UE_LIVE_MAP_ZOOM_ATTRIBUTION_V1 project={project} attempt={attempt} "
+        f"sample={sample} category={category} completeness=partial\n"
+        for project, attempt, sample, *_ in tasks
+        for category in ("map", "rendering")
+    ]
+    parsed = evidence._live_playwright_map_zoom_attributions(
+        "".join(rows + rows), tasks
+    )
+    assert len(parsed) == 64
+    assert len(set(parsed)) == 64

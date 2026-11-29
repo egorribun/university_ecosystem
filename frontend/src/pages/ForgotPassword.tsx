@@ -1,5 +1,10 @@
-import { useState, useEffect, type FormEvent } from "react"
+import { useState, useEffect, useContext, type FormEvent } from "react"
 import axios from "@/api/client"
+import { useAuthStore } from "@/stores/useAuthStore"
+import {
+  CommittedAuthBootstrapContext,
+  useAuthBootstrapPending,
+} from "@/contexts/AuthBootstrapContext"
 import { Link } from "@tanstack/react-router"
 import { useTranslation, Trans } from "react-i18next"
 import "@/styles/tokens/auth.css"
@@ -24,6 +29,9 @@ const RESEND_COOLDOWN_SEC = 30
 export default function ForgotPassword() {
   // Every key names its namespace explicitly ("auth:…").
   const { t } = useTranslation()
+  const bootstrapPending = useAuthBootstrapPending()
+  const user = useAuthStore((state) => state.user)
+  const committedBootstrap = useContext(CommittedAuthBootstrapContext)
   const [hydrated, setHydrated] = useState(false)
   useEffect(() => {
     setHydrated(true)
@@ -76,6 +84,13 @@ export default function ForgotPassword() {
     data: ResetPasswordValues,
     telemetryContext: CapturedTelemetryContext
   ) => {
+    // Validation is asynchronous; the owning bootstrap or identity may have changed.
+    if (
+      useAuthStore.getState().user !== null ||
+      (committedBootstrap &&
+        (!committedBootstrap.current.active || committedBootstrap.current.pending))
+    )
+      return
     setRequestFailed(false)
     try {
       await telemetryContext.run(() => axios.post(FORGOT_URL, { email: data.email }))
@@ -89,6 +104,10 @@ export default function ForgotPassword() {
   }
 
   const handleTelemetrySubmit = (event: FormEvent<HTMLFormElement>) => {
+    if (bootstrapPending || useAuthStore.getState().user !== null) {
+      event.preventDefault()
+      return
+    }
     const telemetryContext = captureActiveTelemetryContext()
     return handleSubmit((data) => onSubmit(data, telemetryContext))(event)
   }
@@ -234,8 +253,8 @@ export default function ForgotPassword() {
                         variant="solid"
                         className="w-full h-14 rounded-lg text-base font-black shadow-premium hover:shadow-glass hover:-translate-y-0.5 active:translate-y-0"
                         // Keep validation enforced after hydration and during submission.
-                        disabled={controlsDisabled || !isValid}
-                        loading={isSubmitting}
+                        disabled={controlsDisabled || !isValid || bootstrapPending || user !== null}
+                        loading={isSubmitting || bootstrapPending}
                         startIcon={<SendIcon className="h-5 w-5" />}
                       >
                         {t("auth:forgot.sendLink")}
