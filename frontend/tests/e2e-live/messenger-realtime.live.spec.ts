@@ -1765,7 +1765,7 @@ test.describe("live messenger delivery", () => {
       await sourceRow.getByRole("button", { name: "Переслать", exact: true }).click()
       const forwardDialog = page.getByRole("dialog")
       await expect(forwardDialog).toBeVisible()
-      const currentChatOption = forwardDialog.getByRole("option").filter({ hasText: "Текущий" })
+      const currentChatOption = forwardDialog.getByRole("button").filter({ hasText: "Текущий" })
       await expect(currentChatOption).toHaveCount(1)
       const forwardResponsePromise = page.waitForResponse((response) => {
         const request = response.request()
