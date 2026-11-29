@@ -151,7 +151,7 @@ def test_list_feature_flags_reports_evaluation_and_gitops_ownership():
 
 @pytest.mark.usefixtures("registered_flags")
 def test_list_feature_flags_reports_unavailable_provider_with_fallbacks():
-    provider_error = RuntimeError("provider down")
+    provider_error = RuntimeError("provider at 192.0.2.25 unavailable")
     with (
         patch(
             "openfeature.api.get_provider_metadata",
@@ -165,7 +165,7 @@ def test_list_feature_flags_reports_unavailable_provider_with_fallbacks():
         flags = list_feature_flags()
 
     warning.assert_called_once_with(
-        "Feature flag diagnostics unavailable: %s", provider_error
+        "Feature flag diagnostics unavailable: %s", "RuntimeError"
     )
     assert [flag["enabled"] for flag in flags] == [False, False, True, False]
     assert {flag["provider"] for flag in flags} == {"unavailable"}
@@ -230,6 +230,21 @@ def test_list_feature_flags_isolates_an_individual_evaluation_failure():
         FLAG_ALPHA,
         evaluation_error,
     )
+
+
+@pytest.mark.asyncio
+async def test_feature_flag_initialization_warning_omits_provider_details(caplog):
+    provider = MagicMock(side_effect=ValueError("resolver at 192.0.2.26 unavailable"))
+    with (
+        patch("openfeature.contrib.provider.flagd.FlagdProvider", provider),
+        patch.object(feature_flags_module, "_provider_initialized", False),
+    ):
+        await initialize_feature_flags()
+        await initialize_feature_flags()
+        provider.assert_called_once()
+
+    assert "Failed to initialize flagd provider: ValueError" in caplog.text
+    assert "192.0.2.26" not in caplog.text
 
 
 @pytest.mark.asyncio
@@ -316,14 +331,20 @@ def test_real_flagd_provider_shutdown_releases_background_resources():
 
 @pytest.mark.asyncio
 async def test_shutdown_feature_flags_is_best_effort_and_resets_lifecycle():
-    from app.core import feature_flags as feature_flags_module
-
     with (
         patch.object(feature_flags_module, "_provider_initialized", True),
-        patch("openfeature.api.shutdown", side_effect=RuntimeError("shutdown failed")),
+        patch(
+            "openfeature.api.shutdown",
+            side_effect=RuntimeError("resolver at 192.0.2.27 failed to stop"),
+        ),
+        patch.object(feature_flags_module.logger, "warning") as warning,
     ):
         await shutdown_feature_flags()
         assert feature_flags_module._provider_initialized is False
+
+    warning.assert_called_once_with(
+        "Failed to shut down OpenFeature provider: %s", "RuntimeError"
+    )
 
 
 @pytest.mark.asyncio
