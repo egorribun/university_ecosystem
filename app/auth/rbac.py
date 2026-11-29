@@ -343,9 +343,9 @@ class PermissionChecker:
                     )
                     _PERM_CACHE_STALE.inc()  # PERF-14-02: grace-period stale hit
                     return cached_result
-            raise SpiceDBUnavailableError(
-                f"SpiceDB unreachable: {resource_type}:{resource_id}#{permission}"
-            ) from exc
+            # The error can reach the ASGI server and telemetry outside this logger.
+            # Preserve the failure type without exporting resource or RPC details.
+            raise SpiceDBUnavailableError("SpiceDB unreachable") from None
 
 
 # ---------------------------------------------------------------------------

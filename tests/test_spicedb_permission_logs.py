@@ -1,3 +1,4 @@
+import traceback
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
@@ -59,3 +60,38 @@ async def test_spicedb_outage_logs_omit_permission_identifiers(
         permission="view",
         error_type="ConnectionError",
     )
+
+
+@pytest.mark.parametrize(
+    ("permission", "stale_admin_allow"), [("view", False), ("admin", True)]
+)
+async def test_permission_outage_traceback_excludes_identifiers(
+    permission: str,
+    stale_admin_allow: bool,
+) -> None:
+    resource_id, user_id = str(uuid4()), str(uuid4())
+    private_detail = f"private transport detail for {user_id} {resource_id}"
+    cache = rbac._make_fresh_cache()
+    if stale_admin_allow:
+        cache[(user_id, "event", resource_id, permission, "", "")] = (True, 98.0)
+    stub = MagicMock(
+        CheckPermission=AsyncMock(side_effect=ConnectionError(private_detail))
+    )
+    checker = rbac.PermissionChecker(MagicMock())
+    with (
+        patch.object(v1, "PermissionsServiceStub", return_value=stub),
+        patch.object(rbac, "_spicedb_breaker", AsyncMock()),
+        patch.object(rbac, "_permission_cache", cache),
+        patch.object(rbac, "time", SimpleNamespace(monotonic=lambda: 100.0)),
+        patch.object(rbac.logger, "error"),
+        pytest.raises(rbac.SpiceDBUnavailableError) as raised,
+    ):
+        await checker.check_permission("event", resource_id, permission, user_id)
+
+    assert str(raised.value) == "SpiceDB unreachable"
+    assert raised.value.__cause__ is None
+    assert raised.value.__suppress_context__
+    rendered = "".join(traceback.format_exception(raised.value))
+    assert resource_id not in rendered
+    assert user_id not in rendered
+    assert private_detail not in rendered
