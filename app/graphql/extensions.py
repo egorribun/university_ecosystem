@@ -195,7 +195,7 @@ async def _consume_token_bucket(
     ):  # RZ-22-01-JUSTIFIED: Fall back to process-local token bucket on Redis error
         logger.warning(
             "GraphQL token bucket falling back to process-local token bucket",
-            extra={"key": key, "cost": cost},
+            extra={"cost": cost},
         )
         return await _consume_token_bucket_memory(key, cost, capacity, refill_rate, now)
 
@@ -223,7 +223,7 @@ async def _increment_user_cost(user_id: str, cost: int, window_minute: int) -> i
         # PERF-25-01: Structured log so operators detect degraded cost tracking.
         logger.warning(
             "GraphQL cost tracking falling back to per-process counter",
-            extra={"user_id": user_id, "cost": cost},
+            extra={"cost": cost},
         )
 
     async with _user_cost_lock:
@@ -311,8 +311,7 @@ class QueryCostExtension(SchemaExtension):
             new_total = await _increment_user_cost(user_id, cost, window_minute)
             if new_total > _MAX_USER_COST_PER_MINUTE:
                 logger.warning(
-                    "GraphQL per-user rate limit hit: user=%s cost=%d total_this_minute=%d",
-                    user_id,
+                    "GraphQL per-user rate limit hit: cost=%d total_this_minute=%d",
                     cost,
                     new_total,
                 )
@@ -339,8 +338,7 @@ class QueryCostExtension(SchemaExtension):
 
         if not allowed:
             logger.warning(
-                "GraphQL quota exceeded for key=%s query_cost=%d remaining_balance=%d max_capacity=%d",  # pragma: allowlist secret
-                bucket_key,
+                "GraphQL quota exceeded: query_cost=%d remaining_balance=%d max_capacity=%d",
                 cost,
                 remaining_tokens,
                 _TOKEN_BUCKET_CAPACITY,

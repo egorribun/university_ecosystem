@@ -1,5 +1,6 @@
 type _MockedModuleType1 = typeof import("@/api/client")
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ReactNode } from "react"
@@ -557,6 +558,156 @@ describe("NewChatModal", () => {
       expect(screen.getByText("messenger:error.minMembers")).toBeInTheDocument()
       expect(await screen.findByRole("option", { name: /Reduced User/ })).toBeDisabled()
     })
+  })
+
+  it("does not leave a previous match selectable as the search input changes", async () => {
+    const onSelect = vi.fn()
+    mocks.apiGet.mockImplementation(async (path: string) => ({
+      data: path.endsWith("full_name=first")
+        ? [{ id: "first", full_name: "First Match" }]
+        : [{ id: "next", full_name: "Next Match" }],
+    }))
+    render(<NewChatModal open onClose={() => {}} onSelect={onSelect} />, { wrapper })
+    const input = screen.getByRole("textbox", { name: "messenger:searchUsers" })
+    fireEvent.change(input, { target: { value: "first" } })
+    expect(await screen.findByRole("option", { name: "First Match" })).toBeInTheDocument()
+
+    input.focus()
+    fireEvent.change(input, { target: { value: "next" } })
+    expect(screen.queryByRole("option", { name: "First Match" })).not.toBeInTheDocument()
+    expect(fireEvent.keyDown(input, { key: "ArrowDown" })).toBe(true)
+    expect(input).toHaveFocus()
+    expect(onSelect).not.toHaveBeenCalled()
+
+    const current = await screen.findByRole("option", { name: "Next Match" })
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+    expect(current).toHaveFocus()
+    fireEvent.click(current)
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith("next")
+
+    fireEvent.change(input, { target: { value: "" } })
+    expect(screen.queryByRole("option")).not.toBeInTheDocument()
+  })
+
+  it("keeps late old responses out of the visible keyboard choice after blur", async () => {
+    let resolveOld!: (value: { data: Array<{ id: string; full_name: string }> }) => void
+    const oldResponse = new Promise<{ data: Array<{ id: string; full_name: string }> }>(
+      (resolve) => {
+        resolveOld = resolve
+      }
+    )
+    mocks.apiGet.mockImplementation((path: string) =>
+      path.endsWith("full_name=first")
+        ? oldResponse
+        : Promise.resolve({ data: [{ id: "next", full_name: "Next Match" }] })
+    )
+    const onSelect = vi.fn()
+    const user = userEvent.setup()
+    render(<NewChatModal open onClose={() => {}} onSelect={onSelect} />, { wrapper })
+    const input = screen.getByRole("textbox", { name: "messenger:searchUsers" })
+    fireEvent.change(input, { target: { value: "first" } })
+    await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledTimes(1))
+    fireEvent.change(input, { target: { value: "next" } })
+    const close = screen.getByRole("button", { name: "common:buttons.close" })
+    close.focus()
+    expect(close).toHaveFocus()
+    expect(screen.queryByRole("option", { name: "First Match" })).not.toBeInTheDocument()
+    const next = await screen.findByRole("option", { name: "Next Match" })
+    await act(async () => resolveOld({ data: [{ id: "first", full_name: "First Match" }] }))
+    expect(screen.queryByRole("option", { name: "First Match" })).not.toBeInTheDocument()
+    expect(next).toBeInTheDocument()
+    expect(close).toHaveFocus()
+    input.focus()
+    await user.keyboard("{ArrowDown}")
+    expect(next).toHaveFocus()
+    await user.keyboard("{Enter}")
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith("next")
+  })
+
+  it("keeps an in-flight old response hidden after clearing the search", async () => {
+    let resolveOld!: (value: { data: Array<{ id: string; full_name: string }> }) => void
+    mocks.apiGet.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveOld = resolve
+      })
+    )
+    const onSelect = vi.fn()
+    render(<NewChatModal open onClose={() => {}} onSelect={onSelect} />, { wrapper })
+    const input = screen.getByRole("textbox", { name: "messenger:searchUsers" })
+    fireEvent.change(input, { target: { value: "first" } })
+    await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledTimes(1))
+    fireEvent.change(input, { target: { value: "" } })
+    expect(screen.getByRole("listbox")).toHaveAttribute("aria-busy", "false")
+    await act(async () => resolveOld({ data: [{ id: "first", full_name: "First Match" }] }))
+    expect(screen.queryByRole("option")).not.toBeInTheDocument()
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it("reuses cached matches only after the visible query matches again", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 300_000 } },
+    })
+    const withCache = ({ children }: { children: ReactNode }) => (
+      <AppShellProvider>
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      </AppShellProvider>
+    )
+    mocks.apiGet.mockImplementation((path: string) =>
+      Promise.resolve({
+        data: path.endsWith("full_name=first")
+          ? [{ id: "first", full_name: "First Match" }]
+          : [{ id: "next", full_name: "Next Match" }],
+      })
+    )
+    const onSelect = vi.fn()
+    const view = render(<NewChatModal open onClose={() => {}} onSelect={onSelect} />, {
+      wrapper: withCache,
+    })
+    try {
+      const input = screen.getByRole("textbox", { name: "messenger:searchUsers" })
+      fireEvent.change(input, { target: { value: "first" } })
+      await screen.findByRole("option", { name: "First Match" })
+      fireEvent.change(input, { target: { value: "next" } })
+      expect(screen.queryByRole("option", { name: "First Match" })).not.toBeInTheDocument()
+      await screen.findByRole("option", { name: "Next Match" })
+      fireEvent.change(input, { target: { value: "first" } })
+      expect(screen.queryByRole("option", { name: "Next Match" })).not.toBeInTheDocument()
+      expect(screen.queryByRole("option", { name: "First Match" })).not.toBeInTheDocument()
+      await screen.findByRole("option", { name: "First Match" })
+      expect(
+        mocks.apiGet.mock.calls.filter(([path]) => path.endsWith("full_name=first"))
+      ).toHaveLength(1)
+      input.focus()
+      const user = userEvent.setup()
+      await user.keyboard("{ArrowDown}{Enter}")
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith("first")
+    } finally {
+      view.unmount()
+      client.clear()
+    }
+  })
+
+  it("does not announce an empty result before the visible query is sent", async () => {
+    render(<NewChatModal open onClose={() => {}} onSelect={() => {}} />, { wrapper })
+    const input = screen.getByRole("textbox", { name: "messenger:searchUsers" })
+
+    fireEvent.change(input, { target: { value: "nobody" } })
+    expect(screen.queryByText("messenger:noUsersFound")).not.toBeInTheDocument()
+    expect(screen.getByRole("status", { name: "messenger:loading.users" })).toBeInTheDocument()
+    expect(await screen.findByText("messenger:noUsersFound")).toBeInTheDocument()
+    expect(mocks.apiGet).toHaveBeenCalledExactlyOnceWith("/users?limit=10&full_name=nobody")
+  })
+
+  it("hides an earlier query's retry action as the search input changes", async () => {
+    mocks.apiGet.mockRejectedValueOnce(new Error("offline"))
+    render(<NewChatModal open onClose={() => {}} onSelect={() => {}} />, { wrapper })
+    const input = screen.getByRole("textbox", { name: "messenger:searchUsers" })
+    fireEvent.change(input, { target: { value: "failed" } })
+    expect(await screen.findByRole("button", { name: "messenger:error.retry" })).toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: "valid" } })
+    expect(screen.queryByRole("button", { name: "messenger:error.retry" })).not.toBeInTheDocument()
+    expect(await screen.findByText("messenger:noUsersFound")).toBeInTheDocument()
   })
 
   it("consumes the Escape key it handles", () => {

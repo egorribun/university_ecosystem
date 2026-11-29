@@ -44,6 +44,7 @@ from app.core.events import (
     UserLoggedIn,
     event_bus,
 )
+from app.core.log_reference import log_reference
 from app.core.logging import get_logger
 from app.models.chat import chat_participants
 from app.services import search_indexer
@@ -372,11 +373,17 @@ async def handle_message_sent(event: MessageSent) -> None:
         # 1. Fetch the message.
         message = await db.get(models.Message, event.message_id)
         if not message:
-            logger.error("Message %s not found for notification", event.message_id)
+            logger.error(
+                "chat_message_notify_failed",
+                reason="message_missing",
+                message_ref=log_reference("chat-message", event.message_id),
+            )
             return
         if message.chat_id != event.chat_id:
             logger.error(
-                "Message %s does not belong to its event chat", event.message_id
+                "chat_message_notify_failed",
+                reason="chat_mismatch",
+                message_ref=log_reference("chat-message", event.message_id),
             )
             return
 
@@ -392,9 +399,9 @@ async def handle_message_sent(event: MessageSent) -> None:
         )
         if sender is None:
             logger.error(
-                "Sender %s not found for message %s",
-                message.sender_id,
-                event.message_id,
+                "chat_message_notify_failed",
+                reason="sender_missing",
+                message_ref=log_reference("chat-message", event.message_id),
             )
             return
         # Attach the loaded sender so serialize_message includes the sender record
@@ -406,7 +413,11 @@ async def handle_message_sent(event: MessageSent) -> None:
         # 2. Fetch chat with participants.
         chat = await repo.get_by_id(event.chat_id)
         if not chat:
-            logger.error("Chat %s not found for notification", event.chat_id)
+            logger.error(
+                "chat_message_notify_failed",
+                reason="chat_missing",
+                message_ref=log_reference("chat-message", event.message_id),
+            )
             return
 
         # 2b. Wave 207 — if this message is a reply, load the replied-to message

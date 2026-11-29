@@ -15,6 +15,7 @@ const hoisted = vi.hoisted(() => ({ reducedMotion: true }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({ default: () => hoisted.reducedMotion }))
 
+import { MapWeatherBadge } from "@/components/map/MapWeatherBadge"
 import { MapWeatherPanel } from "@/components/map/MapWeatherPanel"
 import type { MapWeatherData } from "@/hooks/useMapWeather"
 
@@ -32,6 +33,10 @@ const WEATHER: MapWeatherData = {
     { hour: 10, temperature: 6, condition: "cloudy" },
   ],
 }
+
+vi.mock("@/hooks/useMapWeather", () => ({
+  useMapWeather: () => ({ data: WEATHER, isLoading: false }),
+}))
 
 const baseProps = { data: WEATHER, open: true, onClose: vi.fn() }
 
@@ -55,6 +60,52 @@ describe("MapWeatherPanel", () => {
     expect(screen.getByText("weather.hourlyForecast")).toBeInTheDocument()
     expect(screen.getByText("09")).toBeInTheDocument()
     expect(screen.getByText("10")).toBeInTheDocument()
+  })
+
+  it("lets the weather badge toggle the panel closed without an early outside dismissal", () => {
+    vi.useFakeTimers()
+    try {
+      render(<MapWeatherBadge />)
+      const badge = screen.getByRole("button", { name: "weather.ariaLabel" })
+      fireEvent.click(badge)
+      expect(badge).toHaveAttribute("aria-expanded", "true")
+      act(() => vi.runOnlyPendingTimers())
+
+      fireEvent.pointerDown(screen.getByRole("dialog"))
+      expect(badge).toHaveAttribute("aria-expanded", "true")
+      fireEvent.pointerDown(badge)
+      expect(badge).toHaveAttribute("aria-expanded", "true")
+      fireEvent.click(badge)
+      expect(badge).toHaveAttribute("aria-expanded", "false")
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+
+      fireEvent.click(badge)
+      act(() => vi.runOnlyPendingTimers())
+      fireEvent.pointerDown(document.body)
+      expect(badge).toHaveAttribute("aria-expanded", "false")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("dismisses when the empty weather row outside the badge is pressed", () => {
+    vi.useFakeTimers()
+    try {
+      render(<MapWeatherBadge />)
+      const badge = screen.getByRole("button", { name: "weather.ariaLabel" })
+      fireEvent.click(badge)
+      act(() => vi.runOnlyPendingTimers())
+      expect(screen.getByRole("dialog")).toBeInTheDocument()
+      const row = badge.parentElement
+      expect(row).not.toBeNull()
+
+      fireEvent.pointerDown(row!)
+
+      expect(badge).toHaveAttribute("aria-expanded", "false")
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("fires onClose from the close button", async () => {
@@ -86,6 +137,23 @@ describe("MapWeatherPanel", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("ignores an already-handled Escape and consumes an unhandled one only once", () => {
+    const onClose = vi.fn()
+    const { unmount } = render(<MapWeatherPanel {...baseProps} onClose={onClose} />)
+    const close = screen.getByRole("button", { name: "common:buttons.close" })
+    const handled = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+    handled.preventDefault()
+    fireEvent(close, handled)
+    expect(onClose).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(close, { key: "Escape" })
+    expect(onClose).toHaveBeenCalledOnce()
+    unmount()
+    fireEvent.keyDown(document, { key: "Escape" })
+    fireEvent.keyDown(window, { key: "Escape" })
+    expect(onClose).toHaveBeenCalledOnce()
   })
 
   it("renders motion, negative values, night clear, unknown conditions, and an empty forecast", () => {

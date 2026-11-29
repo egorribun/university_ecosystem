@@ -19,7 +19,7 @@ from app.models import PushSubscription
 from app.services.push_topics import subscription_supports_topic
 from app.services.webpush import WebPushResult, send_web_push
 
-# LOW-W19: Sentinel UUID for unknown subscription/user in error paths
+# Sentinel keeps an unknown error result from exposing an owner identity.
 _UNKNOWN_UUID = uuid.UUID(int=0)
 
 if TYPE_CHECKING:
@@ -77,11 +77,10 @@ async def deliver_push_to_subscriptions(
             prepared = prepare_push_payload_for_user(payload, user)
             return await _deliver_to_subscription(sub, prepared)
 
-    tasks = [
-        _deliver_one(sub)
-        for sub in subscriptions
-        if subscription_supports_topic(sub, topic)
+    selected_subscriptions = [
+        sub for sub in subscriptions if subscription_supports_topic(sub, topic)
     ]
+    tasks = [_deliver_one(sub) for sub in selected_subscriptions]
 
     if not tasks:
         return []
@@ -89,20 +88,18 @@ async def deliver_push_to_subscriptions(
     raw_results = await asyncio.gather(*tasks, return_exceptions=True)
 
     results: list[WebPushResult] = []
-    for r in raw_results:
+    for subscription, r in zip(selected_subscriptions, raw_results, strict=True):
         if isinstance(r, WebPushResult):
             results.append(r)
         else:
-            logger.warning("push delivery exception: %s", r)
-            # Find the original sub for ID/endpoint
-            # Note: This is a fallback, ideally we'd pass sub to _deliver_one
+            logger.warning("push delivery exception", exception_type=type(r).__name__)
             results.append(
                 WebPushResult(
-                    subscription_id=_UNKNOWN_UUID,  # LOW-W19: sentinel, not random
+                    subscription_id=subscription.id,
                     endpoint="unknown",
-                    user_id=_UNKNOWN_UUID,  # LOW-W19: sentinel, not random
+                    user_id=_UNKNOWN_UUID,
                     status="error",
-                    error=str(r),
+                    error="push delivery failed",
                 )
             )
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { isAxiosError } from "axios"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -62,6 +62,7 @@ function NewsDetailArticle({ id }: { id: string }) {
   const { user } = useAuth()
   const { anonymous } = useAnonymousReadMode()
   const { t } = useTranslation(["news", "common"])
+  const shareTitleId = useId()
   const { language } = useLanguage()
   const queryClient = useQueryClient()
   const isNarrow = useMediaQuery("(max-width: 768px)")
@@ -439,8 +440,9 @@ function NewsDetailArticle({ id }: { id: string }) {
         onClose={() => setShareDialogOpen(false)}
         maxWidth="md"
         fullWidth
+        ariaLabelledBy={shareTitleId}
       >
-        <DialogTitle>{t("news:shareDialog.title")}</DialogTitle>
+        <DialogTitle id={shareTitleId}>{t("news:shareDialog.title")}</DialogTitle>
         <DialogContent className="space-y-6 pt-4">
           <p className="text-base leading-relaxed text-(--text-secondary)">
             {t("news:shareDialog.description")}

@@ -190,6 +190,7 @@ async def test_deliver_push_handles_exception_result() -> None:
     from app.services.push_service import deliver_push_to_subscriptions
 
     mock_sub = MagicMock()
+    mock_sub.id = uuid.uuid4()
     mock_sub.user = None
 
     with (
@@ -210,11 +211,11 @@ async def test_deliver_push_handles_exception_result() -> None:
         )
 
     assert len(results) == 1
-    assert results[0].subscription_id == uuid.UUID(int=0)
+    assert results[0].subscription_id == mock_sub.id
     assert results[0].user_id == uuid.UUID(int=0)
     assert results[0].endpoint == "unknown"
     assert results[0].status == "error"
-    assert results[0].error == "push failed"
+    assert results[0].error == "push delivery failed"
     deliver.assert_awaited_once()
 
 

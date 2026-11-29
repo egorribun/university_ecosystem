@@ -2,9 +2,11 @@ package hub
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"strconv"
 	"strings"
@@ -19,6 +21,7 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/university-ecosystem/services/pkg/logging"
 )
 
 // revocationTestSession is deliberately synchronized so `go test -race` can
@@ -226,6 +229,64 @@ func TestCloseTransportWithControlFrameSerializesErrorsAndPhysicalClose(t *testi
 		withoutTransport.closeTransportWithControlFrame(websocket.ClosePolicyViolation, "Session revoked")
 		withoutTransport.closeTransport("unused")
 	})
+}
+
+func TestTransportCloseFailuresLogOnlySafeContext(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		close      func(*Client)
+		messages   []string
+		wantWrites int
+	}{
+		{
+			name: "with control frame",
+			close: func(client *Client) {
+				client.closeTransportWithControlFrame(websocket.ClosePolicyViolation, "Session revoked")
+			},
+			messages: []string{
+				"Failed to set write deadline on disconnect",
+				"Failed to write close control frame to client",
+				"Failed to close session connection",
+			},
+			wantWrites: 1,
+		},
+		{
+			name: "plain close",
+			close: func(client *Client) {
+				client.closeTransport("Failed to close replay session")
+			},
+			messages: []string{"Failed to close replay session"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			h := setupTestHub()
+			h.Logger = logging.NewJSONLogger(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})
+			client, session := newRevocationTestClient(h, "synthetic-client-id", "synthetic-account-id", uuid.NewString(), "websocket")
+			failure := &net.OpError{
+				Op:   "write",
+				Net:  "tcp",
+				Addr: &net.TCPAddr{IP: net.ParseIP("2001:db8::1"), Port: 443},
+				Err:  errors.New("synthetic transport detail"),
+			}
+			session.deadlineErr = failure
+			session.writeErr = failure
+			session.closeErr = failure
+
+			tc.close(client)
+
+			require.Equal(t, 1, session.closeCount())
+			require.Len(t, session.writes, tc.wantWrites)
+			output := logs.String()
+			for _, message := range tc.messages {
+				require.Contains(t, output, message)
+			}
+			for _, private := range []string{client.ID, client.UserID, "2001:db8::1", "synthetic transport detail"} {
+				assert.NotContains(t, output, private)
+			}
+			assert.Equal(t, len(tc.messages), strings.Count(output, `"error_type":"*net.OpError"`))
+		})
+	}
 }
 
 func TestDisconnectSessionRejectsEmptyMissingAndLoggerlessTargets(t *testing.T) {

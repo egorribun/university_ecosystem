@@ -3,7 +3,15 @@
 This directory holds the durable documentation for University Ecosystem: operations, architecture, API
 and quality. Temporary execution notes and handoffs are not part of this index.
 
-## Current audit status — 2026-11-22
+## Current audit status — 2026-11-29
+
+The formal total is **512/512 (100.0%) accepted or resolved, 0 open**: **0S / 0P / 0U / 0N**.
+[Scoped AUD-154 evidence](audits/AUDIT-2026-11-06-full-reassessment.md#scoped-aud-154-acceptance--2026-11-29) and [current complement](audits/AUDIT-2026-10-30-reconciliation.md#current-0-finding-reconciliation--2026-11-29).
+This scoped decision does not imply full scan coverage, general CI or release acceptance.
+
+<a id="current-audit-status--2026-11-22"></a>
+
+## Dated audit status — 2026-11-22 (511/1; superseded)
 
 The formal total is **511/512 (99.8%) accepted or resolved, 1 open**: **1S / 0P / 0U / 0N**.
 - AUD-381 is resolved for the
@@ -12,6 +20,8 @@ The formal total is **511/512 (99.8%) accepted or resolved, 1 open**: **1S / 0P 
   is AUD-154.
 - Full scan coverage, general CI and release acceptance are not implied.
 - Every dated checkpoint, from 476/512 to 510/512, is listed in the [audit index](audits/INDEX.md).
+
+## Current secret-scanning inventory
 
 **Secret-scanning inventory.**
 - The current baseline contains 242 identities, after the
@@ -101,7 +111,7 @@ history. The audit index records the private rescue bundle and its recovery proc
 | Enforced quality and check inventory | [Quality contract](../quality/quality-contract.json), [testing guide](../TESTING.md) and [CI catalog](../quality/ci-check-catalog.json) |
 | Operator procedures | Deployment ([RU](DEPLOY.md), [EN](DEPLOY.en.md)) and [runbooks](runbooks/) |
 | Finding traceability and historical retention | [Audit index](audits/INDEX.md) |
-| Current open findings | [Current 1-finding complement, 2026-11-22](audits/AUDIT-2026-10-30-reconciliation.md#current-1-finding-reconciliation--2026-11-22) |
+| Current open findings | [Current complement](audits/AUDIT-2026-10-30-reconciliation.md#current-0-finding-reconciliation--2026-11-29) |
 
 Update the canonical source before you adjust summaries or translations. Keep commands, versions and
 configuration descriptions aligned with the executable configuration. Change a generated document

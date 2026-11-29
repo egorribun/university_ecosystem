@@ -163,6 +163,86 @@ describe("NotificationsBell", () => {
     mediaQueryState.queries.length = 0
   })
 
+  it.each([false, true])(
+    "keeps directional tab order when a focused notification becomes read (reverse: %s)",
+    async (reverse) => {
+      const state = baseState()
+      state.data = [
+        { id: "first", title: "First unread", body: "Body", created_at: "2024-01-01", read: false },
+        {
+          id: "next",
+          title: "Next article",
+          body: "Body",
+          created_at: "2024-01-01",
+          read: true,
+          link: "/news",
+        },
+      ]
+      useNotificationsMock.mockReturnValue(state)
+      const user = userEvent.setup()
+      const view = render(<NotificationsBell />)
+      await user.click(screen.getByRole("button", { name: "Open notifications" }))
+      const first = screen.getByRole("link", { name: /First unread/ })
+      const next = screen.getByRole("link", { name: /Next article/ })
+      first.focus()
+      await user.keyboard("{Enter}")
+      expect(state.markRead).toHaveBeenCalledWith("first")
+
+      state.data = state.data.map((entry) =>
+        entry.id === "first" ? { ...entry, read: true } : entry
+      )
+      view.rerender(<NotificationsBell />)
+      expect(first).toHaveFocus()
+      expect(first).not.toHaveAttribute("href")
+      await user.tab({ shift: reverse })
+      expect(reverse ? screen.getByRole("button", { name: "Clear" }) : next).toHaveFocus()
+    }
+  )
+
+  it("does not move focus when a notification is marked read after the user leaves it", async () => {
+    const state = baseState()
+    let finishMarkRead: (() => void) | undefined
+    state.markRead = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishMarkRead = resolve
+        })
+    )
+    state.data = [
+      { id: "first", title: "First unread", body: "Body", created_at: "2024-01-01", read: false },
+      {
+        id: "next",
+        title: "Next article",
+        body: "Body",
+        created_at: "2024-01-01",
+        read: true,
+        link: "/news",
+      },
+    ]
+    useNotificationsMock.mockReturnValue(state)
+    const user = userEvent.setup()
+    const view = render(<NotificationsBell />)
+    await user.click(screen.getByRole("button", { name: "Open notifications" }))
+    const first = screen.getByRole("link", { name: /First unread/ })
+    const next = screen.getByRole("link", { name: /Next article/ })
+    first.focus()
+    await user.keyboard("{Enter}")
+    next.focus()
+    expect(finishMarkRead).toBeDefined()
+    await act(async () => {
+      finishMarkRead?.()
+      await Promise.resolve()
+    })
+    state.data = state.data.map((entry) =>
+      entry.id === "first" ? { ...entry, read: true } : entry
+    )
+    view.rerender(<NotificationsBell />)
+    expect(next).toHaveFocus()
+    screen.getByRole("button", { name: "Clear" }).focus()
+    await user.tab()
+    expect(next).toHaveFocus()
+  })
+
   it("starts closed and loads notification strings from the system namespace", () => {
     useNotificationsMock.mockReturnValue(baseState())
     const addEventListener = vi.spyOn(window, "addEventListener")
@@ -171,6 +251,7 @@ describe("NotificationsBell", () => {
     const trigger = screen.getByRole("button", { name: "Open notifications" })
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).not.toHaveAttribute("aria-controls")
     expect(trigger).not.toHaveAttribute("data-unread")
     expect(document.querySelector(".animate-ping")).not.toBeInTheDocument()
     expect(translationState.namespaces).toContainEqual(["system"])
@@ -308,7 +389,9 @@ describe("NotificationsBell", () => {
 
     await user.click(trigger)
     expect(trigger).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByRole("dialog", { name: "Notifications" })).toBeInTheDocument()
+    const dialog = screen.getByRole("dialog", { name: "Notifications" })
+    expect(dialog.id).not.toBe("")
+    expect(trigger).toHaveAttribute("aria-controls", dialog.id)
     expect(screen.getByRole("button", { name: "Mark all as read" })).toHaveAttribute(
       "aria-label",
       "Mark all as read"
@@ -322,6 +405,7 @@ describe("NotificationsBell", () => {
 
     await user.keyboard("{Escape}")
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(trigger).not.toHaveAttribute("aria-controls")
     expect(trigger).toHaveFocus()
   })
 
@@ -569,6 +653,8 @@ describe("NotificationsBell", () => {
     const state = baseState()
     const markRead = vi.fn(() => new Promise<void>(() => undefined))
     state.markRead = markRead
+    state.hasMore = true
+    state.nextCursor = "next-page"
     state.data = [
       {
         id: "chat-1",
@@ -604,11 +690,17 @@ describe("NotificationsBell", () => {
     const chatLink = screen.getByText("Unread chat").closest("a")!
     const scheduleLink = screen.getByText("Unread reminder").closest("a")!
     const readLink = screen.getByText("Read update").closest("a")!
+    const markButtons = screen.getAllByTitle("Mark as read")
+    expect(markButtons).toHaveLength(2)
+    markButtons[1]!.focus()
+    await user.tab()
+    expect(screen.getByRole("button", { name: "Load more" })).toHaveFocus()
     expect(chatLink).toHaveAttribute("href", "#")
     expect(chatLink).toHaveClass("flex", "gap-3", "cursor-default", "[@media(hover:none)]:pr-10")
     expect(scheduleLink).toHaveAttribute("href", "/schedule")
     expect(scheduleLink).toHaveClass("cursor-pointer")
-    expect(readLink).toHaveAttribute("href", "#")
+    expect(readLink).not.toHaveAttribute("href")
+    expect(screen.queryByRole("link", { name: /Read update/ })).not.toBeInTheDocument()
     expect(readLink).toHaveClass("cursor-default")
     expect(readLink).not.toHaveClass("[@media(hover:none)]:pr-10")
 
@@ -671,8 +763,6 @@ describe("NotificationsBell", () => {
     fireEvent.click(screen.getByText("Read update"))
     expect(markRead).toHaveBeenCalledTimes(3)
 
-    const markButtons = screen.getAllByTitle("Mark as read")
-    expect(markButtons).toHaveLength(2)
     expect(markButtons[0]).toHaveClass(
       "absolute",
       "top-2",

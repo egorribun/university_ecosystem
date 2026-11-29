@@ -56,6 +56,10 @@ def test_push_probe_records_are_closed_bounded_and_keep_http_distinctions() -> N
         ("request1", "unexpected-total", "200"),
         ("request1", "invalid-accounting", "200"),
         ("request2", "error", "none"),
+        ("resend", "started", "none"),
+        ("resend", "sent", "200"),
+        ("resend", "rate-limited", "429"),
+        ("resend", "error", "none"),
         *(
             ("request1", "unavailable", http)
             for http in ("csrf-missing", "401", "403", "other", "invalid")
@@ -83,6 +87,27 @@ def test_push_probe_accepts_only_closed_transition_classes(
     assert evidence._live_playwright_push_probe_observations(row) == [
         ("desktop", 1, "chat", 2, step, outcome, http)
     ]
+
+
+@pytest.mark.parametrize(
+    ("step", "outcome", "http"),
+    [
+        ("resend", "shown", "none"),
+        ("resend", "ended-empty", "none"),
+        ("resend", "sent", "none"),
+        ("resend", "sent", "429"),
+        ("resend", "started", "200"),
+        ("resend-private", "started", "none"),
+    ],
+)
+def test_push_probe_resend_rejects_poll_outcomes_and_unknown_steps(
+    step: str, outcome: str, http: str
+) -> None:
+    row = (
+        "UE_LIVE_PUSH_PROBE_V1 project=mobile retry=0 case=topics attempt=1 "
+        f"step={step} outcome={outcome} http={http}\n"
+    )
+    assert evidence._live_playwright_push_probe_observations(row) == []
 
 
 def test_push_probe_records_have_a_run_wide_cap() -> None:
