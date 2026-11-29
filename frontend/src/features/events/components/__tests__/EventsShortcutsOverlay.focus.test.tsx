@@ -1,5 +1,5 @@
 import { StrictMode } from "react"
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Dialog } from "@/components/ui/Dialog"
@@ -29,6 +29,34 @@ function renderOverlay() {
 }
 
 describe("EventsShortcutsOverlay keyboard focus", () => {
+  it("closes with the named button and returns focus to the opener", async () => {
+    // jsdom has no layout; give the real focus trap a visible button to find.
+    const rect = new DOMRect(0, 0, 44, 44)
+    const layout = vi
+      .spyOn(HTMLButtonElement.prototype, "getClientRects")
+      .mockReturnValue(
+        Object.assign([rect], { item: (index: number) => (index === 0 ? rect : null) })
+      )
+    try {
+      const { trigger, user } = renderOverlay()
+      await user.keyboard("?")
+      const close = within(screen.getByRole("dialog")).getByRole("button", { name: "Close" })
+      expect(close).toBeVisible()
+      await waitFor(() => expect(close).toHaveFocus())
+      await user.tab()
+      expect(close).toHaveFocus()
+      await user.tab({ shift: true })
+      expect(close).toHaveFocus()
+
+      await user.keyboard("{Enter}")
+
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      await waitFor(() => expect(trigger).toHaveFocus())
+    } finally {
+      layout.mockRestore()
+    }
+  })
+
   it("moves focus into its modal and contains forward and backward Tab", async () => {
     const { user } = renderOverlay()
     await user.keyboard("?")
