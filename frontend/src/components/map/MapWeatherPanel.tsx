@@ -93,10 +93,25 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
   useEffect(() => {
     if (!open) return
     const handle = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose()
+      if (e.key !== "Escape" || e.defaultPrevented) return
+      const target = e.target
+      if (target instanceof Element) {
+        const dialog = target.closest('dialog, [role="dialog"], [role="alertdialog"]')
+        if (dialog && dialog !== panelRef.current) return
+      }
+      e.preventDefault()
+      onClose()
     }
-    window.addEventListener("keydown", handle)
-    return () => window.removeEventListener("keydown", handle)
+    // A focused element's event reaches document before the map's window listener.
+    const handleWindow = (e: KeyboardEvent) => {
+      if (e.target === e.currentTarget) handle(e)
+    }
+    document.addEventListener("keydown", handle)
+    window.addEventListener("keydown", handleWindow)
+    return () => {
+      document.removeEventListener("keydown", handle)
+      window.removeEventListener("keydown", handleWindow)
+    }
   }, [open, onClose])
 
   const motionProps = prefersReduced

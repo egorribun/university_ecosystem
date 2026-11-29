@@ -566,6 +566,109 @@ describe("MapFeature — Escape key + locale fallback", () => {
     expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
   })
 
+  it("uses the next unhandled Escape to close the selected building", async () => {
+    searchProps.renderActual = true
+    renderFeature()
+    await whenMapMounted()
+    act(() => getSelectBuilding()("ГУК"))
+    const search = screen.getByRole("combobox", { name: "search.ariaLabel" })
+    search.focus()
+    expect(search).toHaveFocus()
+    fireEvent.change(search, { target: { value: "ГУК" } })
+    fireEvent.keyDown(search, { key: "Escape" })
+    expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
+    fireEvent.keyDown(search, { key: "Escape" })
+    expect(screen.queryByRole("button", { name: "sidebar.close" })).not.toBeInTheDocument()
+  })
+
+  it("dismisses weather without also clearing the selected building", async () => {
+    weather.value = Object.assign(
+      { condition: "clear" },
+      {
+        isDay: true,
+        temperature: 20,
+        feelsLike: 19,
+        windSpeed: 1,
+        humidity: 40,
+        uvIndex: 2,
+        hourlyForecast: [],
+      }
+    )
+    renderFeature()
+    await whenMapMounted()
+    act(() => getSelectBuilding()("ГУК"))
+    fireEvent.click(screen.getByRole("button", { name: "weather.ariaLabel" }))
+    const panel = screen.getByRole("dialog", { name: "weather.hourlyForecast" })
+    const close = within(panel).getByRole("button", { name: "common:buttons.close" })
+    close.focus()
+    expect(close).toHaveFocus()
+    fireEvent.keyDown(close, { key: "Escape" })
+    expect(screen.queryByRole("dialog", { name: "weather.hourlyForecast" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
+  })
+
+  it("dismisses search, weather, and selected building one Escape at a time", async () => {
+    searchProps.renderActual = true
+    weather.value = Object.assign(
+      { condition: "clear" },
+      {
+        isDay: true,
+        temperature: 20,
+        feelsLike: 19,
+        windSpeed: 1,
+        humidity: 40,
+        uvIndex: 2,
+        hourlyForecast: [],
+      }
+    )
+    renderFeature()
+    await whenMapMounted()
+    act(() => getSelectBuilding()("ГУК"))
+    fireEvent.click(screen.getByRole("button", { name: "weather.ariaLabel" }))
+    const search = screen.getByRole("combobox", { name: "search.ariaLabel" })
+    search.focus()
+    expect(search).toHaveFocus()
+    fireEvent.change(search, { target: { value: "ГУК" } })
+    expect(screen.getByRole("listbox")).toBeInTheDocument()
+    fireEvent.keyDown(search, { key: "Escape" })
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
+    expect(screen.getByRole("dialog", { name: "weather.hourlyForecast" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
+    fireEvent.keyDown(search, { key: "Escape" })
+    expect(screen.queryByRole("dialog", { name: "weather.hourlyForecast" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
+    fireEvent.keyDown(search, { key: "Escape" })
+    expect(screen.queryByRole("button", { name: "sidebar.close" })).not.toBeInTheDocument()
+  })
+
+  it("does not dismiss weather or the building while the shortcut dialog handles Escape", async () => {
+    weather.value = Object.assign(
+      { condition: "clear" },
+      {
+        isDay: true,
+        temperature: 20,
+        feelsLike: 19,
+        windSpeed: 1,
+        humidity: 40,
+        uvIndex: 2,
+        hourlyForecast: [],
+      }
+    )
+    renderFeature()
+    await whenMapMounted()
+    act(() => getSelectBuilding()("ГУК"))
+    fireEvent.click(screen.getByRole("button", { name: "weather.ariaLabel" }))
+    act(() => ksOptions.current!.onToggleShortcuts())
+    const help = screen.getByRole("dialog", { name: "shortcuts.title" })
+    const close = within(help).getByRole("button", { name: "sidebar.close" })
+    close.focus()
+    expect(close).toHaveFocus()
+    fireEvent.keyDown(close, { key: "Escape" })
+    expect(screen.queryByRole("dialog", { name: "shortcuts.title" })).not.toBeInTheDocument()
+    expect(screen.getByRole("dialog", { name: "weather.hourlyForecast" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
+  })
+
   it("does nothing on Escape when no building is selected (guard false side)", async () => {
     renderFeature()
     await whenMapMounted()

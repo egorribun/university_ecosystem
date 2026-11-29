@@ -139,6 +139,23 @@ describe("MapWeatherPanel", () => {
     }
   })
 
+  it("ignores an already-handled Escape and consumes an unhandled one only once", () => {
+    const onClose = vi.fn()
+    const { unmount } = render(<MapWeatherPanel {...baseProps} onClose={onClose} />)
+    const close = screen.getByRole("button", { name: "common:buttons.close" })
+    const handled = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+    handled.preventDefault()
+    fireEvent(close, handled)
+    expect(onClose).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(close, { key: "Escape" })
+    expect(onClose).toHaveBeenCalledOnce()
+    unmount()
+    fireEvent.keyDown(document, { key: "Escape" })
+    fireEvent.keyDown(window, { key: "Escape" })
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
   it("renders motion, negative values, night clear, unknown conditions, and an empty forecast", () => {
     hoisted.reducedMotion = false
     const data: MapWeatherData = {
