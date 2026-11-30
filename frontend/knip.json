@@ -6,7 +6,7 @@
   "ignoreIssues": {
     "src/theme/tokens.ts": ["exports"]
   },
-  "ignoreBinaries": ["taskkill.exe", "mkfifo"],
+  "ignoreBinaries": ["taskkill.exe"],
   "workspaces": {
     ".": {
       "entry": [
