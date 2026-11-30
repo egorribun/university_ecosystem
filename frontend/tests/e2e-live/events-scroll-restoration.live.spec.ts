@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test"
 import { sampleEventsGeometry } from "./events-geometry"
+import { expectCategorySwitchPreservesScroll } from "./category-scroll"
 import { isStaggerRowSettled } from "../e2e/utils/eventsPosition"
 import { liveDeadlineBoundedTimeoutMs, liveTestSlotDeadlineAtMs, loginAs, test } from "./fixtures"
 
@@ -10,6 +11,8 @@ const EVENT_LOCALES = [
     languageOption: /Русский|Russian/u,
     listHeading: "Мероприятия",
     archiveTab: /Прошедшие|Past events/u,
+    categoryOption: /^Лекция$/u,
+    allCategories: /^Все$/u,
     eventTitle: /^Архив: Открытая лекция: «Будущее ИИ в образовании»$/u,
   },
   {
@@ -17,6 +20,8 @@ const EVENT_LOCALES = [
     languageOption: /Английский|English/u,
     listHeading: "Events",
     archiveTab: /Прошедшие|Past events/u,
+    categoryOption: /^Lecture$/u,
+    allCategories: /^All$/u,
     eventTitle: /^Archive: Open lecture: The future of AI in education$/u,
   },
 ] as const
@@ -149,6 +154,21 @@ async function verifyEventsHistoryForLanguage(page: Page, locale: EventLocale) {
   await expect(page).toHaveURL(/\/events\?tab=archive$/u)
   const archiveUrl = page.url()
 
+  const categories = page.locator(".events-sticky-categories")
+  const lecture = categories.getByRole("button", { name: locale.categoryOption })
+  const allCategories = categories.getByRole("button", { name: locale.allCategories })
+  await expectCategorySwitchPreservesScroll(page, {
+    all: allCategories,
+    category: lecture,
+    categoryKey: "lecture",
+    filteredItem: page.getByRole("link", { name: locale.eventTitle }),
+    language: locale.code,
+  })
+  // Restore the archive for the original history scenario.
+  await allCategories.click()
+  await expect(page).toHaveURL(archiveUrl)
+  await expect(allCategories).toHaveAttribute("aria-current", "page")
+
   // The archive grid is newest-first, so the oldest seeded row is the last card.
   // Its position below the 1440x900 fold makes the scroll restoration observable.
   // The test reads its details and history without changing or registering it.
@@ -247,7 +267,7 @@ for (const locale of EVENT_LOCALES) {
   test(`browser history restores the Events archive position in ${locale.code}`, async ({
     page,
   }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" })
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
     await loginAs(page, "student")
 
     await selectLanguageThroughSettings(page, locale)

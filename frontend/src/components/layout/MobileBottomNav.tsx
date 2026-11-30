@@ -227,7 +227,7 @@ export default function MobileBottomNav() {
                   smoothToTop(getScrollRoot(), navScrollBehavior(prefersReducedMotion))
                 }
               }}
-              className="group relative flex h-full min-h-11 w-full flex-col items-center justify-center text-text-primary outline-none select-none focus-visible:shadow-focus"
+              className="group relative flex h-full min-h-11 w-full flex-col items-center justify-center text-text-primary outline-none select-none active:bg-(--bg-surface-active) focus-visible:shadow-focus"
               aria-label={it.label}
               aria-current={mobileNavAriaCurrent(isActive)}
             >

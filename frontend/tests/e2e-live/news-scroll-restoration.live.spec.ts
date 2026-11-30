@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test"
 import { loginAs, test } from "./fixtures"
+import { expectCategorySwitchPreservesScroll } from "./category-scroll"
 
 const NEWS_LOCALIZATIONS = {
   en: {
@@ -7,6 +8,7 @@ const NEWS_LOCALIZATIONS = {
     language: "en",
     listHeading: /^(?:University news|University news ?[0-9]+)$/u,
     categoryOption: /Science/u,
+    allCategories: /^All$/u,
     articleTitle: "GUU ranks among the country's top 20 universities",
   },
   ru: {
@@ -14,6 +16,7 @@ const NEWS_LOCALIZATIONS = {
     language: "ru",
     listHeading: /^(?:Новости университета|Новости университета ?[0-9]+)$/u,
     categoryOption: /Наука/u,
+    allCategories: /^Все$/u,
     articleTitle: "ГУУ вошёл в топ-20 лучших университетов страны",
   },
 } as const
@@ -144,13 +147,16 @@ async function verifyNewsHistoryForLanguage(page: Page, language: "en" | "ru") {
   await expect(listHeading).toBeVisible()
 
   const scienceFilter = page.getByRole("button", { name: locale.categoryOption })
-  await expect(page.getByRole("link", { name: locale.articleTitle })).toBeVisible()
-  await scienceFilter.scrollIntoViewIfNeeded()
-  await expect(scienceFilter).toBeVisible()
-  await expect(scienceFilter).toBeInViewport()
-  await waitForStablePosition(scienceFilter, language, "Science filter click")
-  const beforeFilterScrollY = await page.evaluate(() => Math.round(window.scrollY))
-  await scienceFilter.click()
+  const allCategories = page.locator(".news-sticky-categories").getByRole("button", {
+    name: locale.allCategories,
+  })
+  const beforeFilterScrollY = await expectCategorySwitchPreservesScroll(page, {
+    all: allCategories,
+    category: scienceFilter,
+    categoryKey: "science",
+    filteredItem: page.getByRole("link", { name: locale.articleTitle }),
+    language,
+  })
   await expect.poll(() => new URL(page.url()).searchParams.get("cat")).toBe("science")
   await expect(scienceFilter).toHaveAttribute("aria-current", "page")
   await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(beforeFilterScrollY)
@@ -304,7 +310,7 @@ async function verifyNewsHistoryForLanguage(page: Page, language: "en" | "ru") {
 test("News feed Back/Forward restores the seeded article position in Russian and English", async ({
   page,
 }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" })
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
   await loginAs(page, "student")
 
   await switchLanguageThroughSettings(page, "en")

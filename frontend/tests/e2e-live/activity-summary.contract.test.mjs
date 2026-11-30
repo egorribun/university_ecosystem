@@ -9,6 +9,7 @@ import test from "node:test"
 const requireFromFrontend = createRequire(join(process.cwd(), "package.json"))
 const typescript = requireFromFrontend("typescript")
 const specUrl = new URL("./activity-summary.live.spec.ts", import.meta.url)
+const geometryUrl = new URL("../indicator-geometry.ts", import.meta.url)
 const configUrl = new URL("../../playwright.live.config.ts", import.meta.url)
 const masterPlanUrl = new URL("../../../docs/superpowers/plans/MVP_MASTER_PLAN.md", import.meta.url)
 const seedUrl = new URL("../../../scripts/seed_demo_data.py", import.meta.url)
@@ -84,6 +85,7 @@ test("Activity live acceptance uses the seeded student and actual summary payloa
     readFile(enActivityUrl, "utf8"),
     readFile(ruActivityUrl, "utf8"),
   ])
+  const geometry = await readFile(geometryUrl, "utf8")
   const enLabels = JSON.parse(enActivity).a11y
   const ruLabels = JSON.parse(ruActivity).a11y
 
@@ -151,7 +153,11 @@ test("Activity live acceptance uses the seeded student and actual summary payloa
   assert.match(spec, /async function expectPeriodIndicatorToMatchRadio\(/u)
   assert.match(spec, /indicator\.boundingBox\(\)/u)
   assert.match(spec, /selectedRadio\.boundingBox\(\)/u)
-  assert.match(spec, /Math\.abs\(indicatorBox\.x - radioBox\.x\) <= 1/u)
+  assert.match(spec, /expectIndicatorToMatchControl\(\s*indicator,\s*selectedRadio,\s*"bounds"/u)
+  assert.match(geometry, /Math\.abs\(indicatorBox\.x - controlBox\.x\) <= 1/u)
+  assert.match(geometry, /Math\.abs\(indicatorBox\.y - controlBox\.y\) <= 1/u)
+  assert.match(geometry, /Math\.abs\(indicatorBox\.width - controlBox\.width\) <= 1/u)
+  assert.match(geometry, /Math\.abs\(indicatorBox\.height - controlBox\.height\) <= 1/u)
   assert.match(
     spec,
     /catch \(error\) \{[\s\S]*?reportLiveActivityGeometry\([\s\S]*?periodLabel,[\s\S]*?throw error/u

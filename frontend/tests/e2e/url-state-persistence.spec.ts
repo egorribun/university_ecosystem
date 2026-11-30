@@ -1,4 +1,6 @@
 import { expect, test } from "./test"
+import { useMockApi } from "./utils/mockApi"
+import { expectIndicatorToMatchControl } from "../indicator-geometry"
 
 /**
  * URL-state persistence smoke spec — Wave 120 SW7 (Item #9).
@@ -147,30 +149,62 @@ test.describe("URL-state persistence (Wave 120 SW7)", () => {
     await expect(page).toHaveURL(/[?&]sort=popular/)
   })
 
-  test("/activity period persists across reload", async ({ page }) => {
-    // W147 SW5 — TWO fixes:
-    //   1. Was "?p=month" but activitySearchSchema's picklist is
-    //      ["30d", "90d", "180d"] (PERIOD_VALUES at src/features/activity/types.ts:3).
-    //      "month" was rejected by Valibot → SSR 500 error boundary. Test
-    //      passed only because URL bar showed "?p=month" regardless of
-    //      page state. Using "90d" (valid picklist member) for actual
-    //      end-to-end coverage.
-    //
-    //   2. Removed `page.locator("h1").first().waitFor({state: "visible"})`
-    //      which timed out at 15s — /activity page mounts inside a Suspense
-    //      boundary that doesn't resolve under VITE_LHCI=true preview
-    //      because the backend's /activity/summary endpoint is unreachable
-    //      and useActivitySummaryQuery sits in loading-skeleton state. The
-    //      h1 is inside the Suspense fallback OR gated on data resolution.
-    //      The test's actual goal (per Wave 120 SW7 origin) is URL
-    //      persistence — `?p=90d` survives navigation + reload. The h1
-    //      wait was an unrelated stability check, removed for honest
-    //      scope alignment.
-    await page.goto("/activity?p=90d")
-    await expect(page).toHaveURL(/[?&]p=90d/, { timeout: 15_000 })
+  test.describe("Activity period indicator", () => {
+    test.use({
+      locale: "ru-RU",
+      viewport: { width: 1280, height: 720 },
+      colorScheme: "light",
+    })
 
-    await page.reload()
-    await expect(page).toHaveURL(/[?&]p=90d/)
+    test("/activity period persists across reload", async ({ page }) => {
+      await useMockApi(page, { language: "ru" })
+      await page.route("**/stats/summary**", async (route) => {
+        const url = new URL(route.request().url())
+        if (url.origin !== new URL(BASE).origin || route.request().method() !== "GET") {
+          await route.fallback()
+          return
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            attendance: { percent: 0, present: 0, total: 0, recent: [] },
+            grades: { average: 0, scale: "5", recent: [] },
+            participation: { events: 0, recent: [] },
+          }),
+        })
+      })
+      await page.goto("/activity?p=90d")
+      await expect(page.locator("html")).toHaveAttribute("lang", "ru")
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light")
+
+      const selector = page.getByRole("radiogroup", {
+        name: "Выберите период для статистики активности",
+      })
+      const indicator = selector.locator(":scope > span[aria-hidden='true']")
+      const period90Days = selector.getByRole("radio", { name: "90 дней" })
+      const period30Days = selector.getByRole("radio", { name: "30 дней" })
+      const expectIndicator = (radio: typeof period90Days) =>
+        expectIndicatorToMatchControl(
+          indicator,
+          radio,
+          "centre",
+          "Activity indicator centre matches selected period"
+        )
+
+      await expect(page).toHaveURL(/[?&]p=90d/, { timeout: 15_000 })
+      await expect(period90Days).toHaveAttribute("aria-checked", "true")
+      await expectIndicator(period90Days)
+      await period30Days.click()
+      await expect(period30Days).toHaveAttribute("aria-checked", "true")
+      await expect(page).toHaveURL(/[?&]p=30d/)
+      await expectIndicator(period30Days)
+
+      await page.reload()
+      await expect(page).toHaveURL(/[?&]p=30d/)
+      await expect(period30Days).toHaveAttribute("aria-checked", "true")
+      await expectIndicator(period30Days)
+    })
   })
 
   // W148 SW1 + SW3 polish — Scope B-/schedule closure via page.route abort
