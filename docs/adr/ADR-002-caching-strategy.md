@@ -25,7 +25,7 @@ We chose **Redis** as our distributed caching layer.
 ## Implementation Notes
 - L1 in-memory cache (`CACHE_L1_TTL_SECONDS`, default 60s) + L2 Redis/Valkey
   (`CACHE_DEFAULT_TTL_SECONDS`, default 300s) behind `TieredCache` in
-  `app/deps/cache.py`; the runtime store is Valkey 8.1 (Redis-compatible)
+  `app/deps/cache.py`; the runtime store is Valkey 9.1 (`valkey/valkey:9.1.2-alpine`, Redis-compatible)
 - Cache settings live in `app/core/config/cache.py`
 - Graceful fallback when Redis unavailable
 

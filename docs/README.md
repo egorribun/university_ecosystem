@@ -9,18 +9,6 @@ The formal total is **512/512 (100.0%) accepted or resolved, 0 open**: **0S / 0P
 [Scoped AUD-154 evidence](audits/AUDIT-2026-11-06-full-reassessment.md#scoped-aud-154-acceptance--2026-11-29) and [current complement](audits/AUDIT-2026-10-30-reconciliation.md#current-0-finding-reconciliation--2026-11-29).
 This scoped decision does not imply full scan coverage, general CI or release acceptance.
 
-<a id="current-audit-status--2026-11-22"></a>
-
-## Dated audit status — 2026-11-22 (511/1; superseded)
-
-The formal total is **511/512 (99.8%) accepted or resolved, 1 open**: **1S / 0P / 0U / 0N**.
-- AUD-381 is resolved for the
-  [exact-main ephemeral Compose DAST criterion](audits/AUDIT-2026-11-06-full-reassessment.md#scoped-aud-381-acceptance--2026-11-22).
-- The [remaining finding](audits/AUDIT-2026-10-30-reconciliation.md#current-1-finding-reconciliation--2026-11-22)
-  is AUD-154.
-- Full scan coverage, general CI and release acceptance are not implied.
-- Every dated checkpoint, from 476/512 to 510/512, is listed in the [audit index](audits/INDEX.md).
-
 ## Current secret-scanning inventory
 
 **Secret-scanning inventory.**

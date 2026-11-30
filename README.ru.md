@@ -74,6 +74,10 @@ university_ecosystem/
 └── docs/              # 📖 Архитектура и ADR (см. docs/adr/)
 ```
 
+MVP v1.0.0 разворачивается через Docker Compose на одном хосте; Helm остаётся каноничным артефактом
+развёртывания приложения в Kubernetes вне пути развёртывания MVP.
+См. [ADR-054](docs/adr/ADR-054-mvp-docker-compose-deployment-target.md).
+
 ## 🧠 Архитектурная философия
 
 Почему полиглотный стек?
