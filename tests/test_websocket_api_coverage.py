@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 from uuid import uuid4
 
 import pytest
@@ -12,6 +12,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from app.api.websocket import websocket_chat
 from app.core.config.storage import CHAT_MAX_WEBSOCKET_FRAME_BYTES
+from app.core.log_reference import log_reference
 
 
 def _manager() -> MagicMock:
@@ -99,3 +100,55 @@ async def test_malformed_json_sends_error_then_cleans_up_on_disconnect() -> None
     )
     dispatcher.dispatch.assert_not_awaited()
     manager.disconnect.assert_awaited_once_with(websocket)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "receive_error",
+    [
+        pytest.param(WebSocketDisconnect(code=1000), id="peer-disconnect"),
+        pytest.param(
+            RuntimeError("Transport diagnostic contains caller data"),
+            id="receive-failure",
+        ),
+    ],
+)
+async def test_fallback_lifecycle_logs_keep_only_keyed_correlation(
+    receive_error: Exception,
+) -> None:
+    websocket = AsyncMock()
+    websocket.receive_text = AsyncMock(side_effect=receive_error)
+    user = _authenticated_user()
+    manager = _manager()
+    last_seen = datetime(2026, 10, 1, tzinfo=UTC)
+    user_ref = log_reference("ws-user", user.id)
+
+    with (
+        patch(
+            "app.api.ws.authenticator.authenticator.authenticate_upgrade",
+            new=AsyncMock(return_value=(user, "session", None)),
+        ),
+        patch("app.api.websocket.logger") as log,
+        patch("app.api.websocket.manager", manager),
+        patch("app.api.websocket.metrics.inc_ws_connections"),
+        patch("app.api.websocket.metrics.dec_ws_connections"),
+        patch(
+            "app.api.websocket._update_last_seen", new=AsyncMock(return_value=last_seen)
+        ),
+    ):
+        await websocket_chat(websocket)
+
+    manager.disconnect.assert_awaited_once_with(websocket)
+    termination = (
+        call.info("WebSocket disconnected", user_ref=user_ref)
+        if isinstance(receive_error, WebSocketDisconnect)
+        else call.error(
+            "WebSocket unexpectedly closed",
+            user_ref=user_ref,
+            exception_type=type(receive_error).__name__,
+        )
+    )
+    assert log.method_calls == [
+        termination,
+        call.info("WebSocket cleanup", user_ref=user_ref),
+    ]
