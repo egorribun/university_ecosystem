@@ -79,7 +79,7 @@ test("runner verifies exact per-project rows in complete, bounded windows from t
     /^from scripts\.live_stand_playwright_evidence import \(\s+_live_playwright_skipped_identities as _live_playwright_skipped_identities,\s*\)$/mu
   )
   runnerHas(/_live_playwright_skipped_identities\(stdout, cwd=cwd\)/u)
-  assert.match(evidence, /^_PLAYWRIGHT_SKIP_IDENTITY_LIMIT = 220$/mu)
+  assert.match(evidence, /^_PLAYWRIGHT_SKIP_IDENTITY_LIMIT = _PLAYWRIGHT_FULL_COLLECTION_COUNT$/mu)
   assert.match(evidence, /index > _PLAYWRIGHT_SKIP_IDENTITY_LIMIT/u)
   assert.match(spec, /test\.describe\.configure\(\{\s*retries:\s*0\s*\}\)/u)
 })
