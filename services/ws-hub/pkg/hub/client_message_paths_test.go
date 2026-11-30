@@ -2,10 +2,12 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +20,7 @@ import (
 	"github.com/quic-go/webtransport-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/university-ecosystem/services/pkg/logging"
 	"golang.org/x/time/rate"
 )
 
@@ -1197,14 +1200,37 @@ func TestClientCleanupReadPump_QueuesUnregisterAndLogsCloseError(t *testing.T) {
 	}
 }
 
-func TestClientProcessNextMessage_LogsNonNormalReadError(t *testing.T) {
+func TestClientProcessNextMessage_LogsNonNormalReadErrorWithoutPeerDetails(t *testing.T) {
+	const clientID = "connection-marker"
+	const peerIP = "2001:db8::17"
+	const detail = "synthetic read failure"
+	var logs bytes.Buffer
 	h := setupTestHub()
+	h.Logger = logging.NewJSONLogger(&logs, nil)
+	readErr := &net.OpError{
+		Op:   "read",
+		Net:  "tcp",
+		Addr: &net.TCPAddr{IP: net.ParseIP(peerIP), Port: 443},
+		Err:  errors.New(detail),
+	}
 	client := &Client{
+		ID:   clientID,
 		Hub:  h,
-		Conn: &readErrorSession{err: errors.New("transport failed")},
+		Conn: &readErrorSession{err: readErr},
 		ctx:  context.Background(),
 	}
+
 	assert.False(t, client.processNextMessage(client.ctx))
+
+	var record map[string]any
+	require.NoError(t, json.Unmarshal(logs.Bytes(), &record))
+	assert.Equal(t, "WARN", record["level"])
+	assert.Equal(t, "Session read error", record["msg"])
+	assert.Equal(t, "test", record["transport"])
+	assert.Equal(t, "*net.OpError", record["error_type"])
+	assert.Equal(t, clientID, record["client_id"])
+	assert.NotContains(t, logs.String(), peerIP)
+	assert.NotContains(t, logs.String(), detail)
 }
 
 func TestClientHandleJoin_MalformedPayloadAndReplayTrigger(t *testing.T) {

@@ -133,9 +133,14 @@ async def test_presence_pubsub_initialize_from_shared_redis_and_fallback() -> No
     fallback_redis = AsyncMock()
     with (
         patch.object(presence, "settings", settings),
+        patch.object(presence, "logger") as logger,
         patch(
             "app.deps.cache.get_cache_client",
-            new=AsyncMock(side_effect=ConnectionError("redis unavailable")),
+            new=AsyncMock(
+                side_effect=ConnectionError(
+                    "Redis peer [2001:db8::17]:6379 unavailable"
+                )
+            ),
         ),
         patch.object(
             presence.Redis, "from_url", return_value=fallback_redis
@@ -151,6 +156,10 @@ async def test_presence_pubsub_initialize_from_shared_redis_and_fallback() -> No
     assert fallback._redis is fallback_redis
     from_url.assert_called_once_with(
         "redis://presence", decode_responses=True, max_connections=4
+    )
+    logger.warning.assert_called_once_with(
+        "Failed to share Redis client for presence pub/sub: %s",
+        "ConnectionError",
     )
 
 
@@ -333,7 +342,9 @@ async def test_presence_listener_accepts_synchronous_close_after_subscribe_failu
     from app.api.ws import presence
 
     pubsub = MagicMock()
-    pubsub.subscribe = AsyncMock(side_effect=ConnectionError("subscription failed"))
+    pubsub.subscribe = AsyncMock(
+        side_effect=ConnectionError("Redis peer [2001:db8::18]:6379 disconnected")
+    )
     pubsub.close = MagicMock(return_value=None)
     redis = MagicMock()
     redis.pubsub.return_value = pubsub
@@ -353,4 +364,6 @@ async def test_presence_listener_accepts_synchronous_close_after_subscribe_failu
     pubsub.listen.assert_not_called()
     pubsub.unsubscribe.assert_not_called()
     handler.assert_not_awaited()
-    logger.error.assert_called_once()
+    logger.error.assert_called_once_with(
+        "Presence Pub/Sub listener error: %s", "ConnectionError"
+    )

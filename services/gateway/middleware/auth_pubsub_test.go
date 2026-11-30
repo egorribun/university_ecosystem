@@ -8,8 +8,10 @@ package middleware
 // can exercise the listener end-to-end without Docker.
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -196,6 +198,11 @@ func TestListenForRevocations_NilRedisIsNoOp(t *testing.T) {
 }
 
 func TestListenOnce_ReportsPubSubCloseFailure(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
 	mr := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{
 		Addr:                     mr.Addr(),
@@ -239,6 +246,9 @@ func TestListenOnce_ReportsPubSubCloseFailure(t *testing.T) {
 			return false
 		}
 	}, time.Second, 10*time.Millisecond)
+	require.Contains(t, logs.String(), `"event":"pubsub_close_error"`)
+	require.Contains(t, logs.String(), `"error_type":"*errors.errorString"`)
+	require.NotContains(t, logs.String(), "synthetic pubsub close failure")
 }
 
 func TestListenForRevocations_ProcessesThenReconnectsOnDisconnect(t *testing.T) {

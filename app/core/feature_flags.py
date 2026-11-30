@@ -82,7 +82,9 @@ def _ensure_provider() -> None:
             )
             _provider_initialized = True  # Don't retry
         except Exception as exc:  # RZ-22-01-JUSTIFIED: external flagd control-plane failure degrades to defaults (reviewed TD-27-04)
-            logger.warning("Failed to initialize flagd provider: %s", exc)
+            logger.warning(
+                "Failed to initialize flagd provider: %s", type(exc).__name__
+            )
             _provider_initialized = True  # Don't retry on every call
 
 
@@ -191,7 +193,7 @@ def list_feature_flags() -> list[FeatureFlagSnapshot]:
         client = of_api.get_client()
         provider_name = provider_metadata.name
     except Exception as exc:  # RZ-22-01-JUSTIFIED: read-only diagnostics must remain available when the optional flag control plane is down
-        logger.warning("Feature flag diagnostics unavailable: %s", exc)
+        logger.warning("Feature flag diagnostics unavailable: %s", type(exc).__name__)
         return _unavailable_snapshots()
 
     snapshots: list[FeatureFlagSnapshot] = []
@@ -234,7 +236,9 @@ async def shutdown_feature_flags() -> None:
 
         of_api.shutdown()
     except Exception as exc:  # RZ-22-01-JUSTIFIED: best-effort shutdown must not prevent the rest of application teardown
-        logger.warning("Failed to shut down OpenFeature provider: %s", exc)
+        logger.warning(
+            "Failed to shut down OpenFeature provider: %s", type(exc).__name__
+        )
     finally:
         with _provider_lock:
             _provider_initialized = False

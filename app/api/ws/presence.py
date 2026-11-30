@@ -143,7 +143,8 @@ class PresencePubSub:
                 RedisTimeoutError,
             ) as exc:  # RZ-22-01: narrowed — Redis connection errors
                 logger.warning(
-                    "Failed to share Redis client for presence pub/sub: %s", exc
+                    "Failed to share Redis client for presence pub/sub: %s",
+                    type(exc).__name__,
                 )
                 self._redis = Redis.from_url(
                     settings.cache_redis_url,
@@ -204,7 +205,7 @@ class PresencePubSub:
             RedisConnectionError,
             RedisTimeoutError,
         ) as exc:  # RZ-22-01: narrowed — Redis pub/sub errors
-            logger.error("Presence Pub/Sub listener error: %s", exc)
+            logger.error("Presence Pub/Sub listener error: %s", type(exc).__name__)
             if ps:
                 close_result = ps.close()
                 if inspect.isawaitable(close_result):

@@ -312,7 +312,8 @@ func (c *Client) processNextMessage(ctx context.Context) bool {
 		} else {
 			c.Hub.Logger.WarnContext(ctx, "Session read error",
 				"client_id", c.ID,
-				"err", err)
+				"transport", c.Conn.TransportType(),
+				"error_type", fmt.Sprintf("%T", err))
 		}
 		return false
 	}
