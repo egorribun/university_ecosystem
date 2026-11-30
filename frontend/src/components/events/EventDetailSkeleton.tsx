@@ -15,7 +15,7 @@ export function EventDetailSkeleton({
   prefersReducedMotion = false,
 }: EventDetailSkeletonProps) {
   return (
-    <div className="events-theme aurora-mesh relative min-h-screen overflow-clip">
+    <div className="events-theme aurora-mesh relative min-h-screen overflow-clip" aria-busy="true">
       <EventsBackdrop isNarrow={isNarrow} prefersReducedMotion={prefersReducedMotion} />
 
       <div className="relative z-[1] px-4 sm:px-6 md:px-10 lg:px-14 pb-20 pt-6 sm:pt-8">

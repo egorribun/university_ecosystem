@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { isAxiosError } from "axios"
 import { useNavigate, useParams } from "@tanstack/react-router"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useIsRestoring, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowLeft as ArrowBackIcon, Copy as CopyIcon } from "lucide-react"
 import "@/styles/tokens/news.css"
 import {
@@ -65,6 +65,7 @@ function NewsDetailArticle({ id }: { id: string }) {
   const shareTitleId = useId()
   const { language } = useLanguage()
   const queryClient = useQueryClient()
+  const isRestoring = useIsRestoring()
   const isNarrow = useMediaQuery("(max-width: 768px)")
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
@@ -272,7 +273,10 @@ function NewsDetailArticle({ id }: { id: string }) {
   )
 
   /* ══════════════ LOADING ══════════════ */
-  if (query.isLoading) {
+  // During cache restoration an uncached query is pending but not fetching.
+  // Keep the server skeleton until restoration finishes, rather than treating
+  // the missing data as an error during the first hydration render.
+  if (query.isLoading || (isRestoring && query.isPending && !!id)) {
     return (
       <>
         <SEO title={t("news:pageTitle")} description={t("news:pageDescription")} />

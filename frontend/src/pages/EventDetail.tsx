@@ -26,7 +26,7 @@ import { useEventRegistration } from "@/hooks/useEventRegistration"
 import { inferEventCategory } from "@/features/events/categories"
 import { setEventsHeroId } from "@/utils/eventsTransition"
 import type { ResolvedLang } from "@/ssrTheme"
-import { useQueryClient } from "@tanstack/react-query"
+import { useIsRestoring, useQueryClient } from "@tanstack/react-query"
 import api from "@/api/client"
 import { logError } from "@/app/logger"
 
@@ -46,13 +46,14 @@ export default function EventDetail() {
   const router = useRouter()
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const isRestoring = useIsRestoring()
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const isNarrow = useMediaQuery(`(max-width: ${breakpoints.content})`)
   const { t, i18n } = useTranslation(["events", "common"])
   const language: ResolvedLang = i18n.language?.startsWith("en") ? "en" : "ru"
 
   /* ── Data fetching ── */
-  const { data: event, isLoading, error } = useEventDetailQuery(id, language)
+  const { data: event, isLoading, isPending, error } = useEventDetailQuery(id, language)
   const { prevId, nextId, prevTitle, nextTitle } = useEventNavigation(id)
 
   /* ── Swipe gesture for prev/next navigation ── */
@@ -160,7 +161,9 @@ export default function EventDetail() {
   }, [id, queryClient, navigate, t])
 
   /* ── Loading state ── */
-  if (isLoading) {
+  // Restoring keeps an uncached query pending but idle. Match the server's
+  // loading skeleton until the browser has finished restoring its cache.
+  if (isLoading || (isRestoring && isPending && !!id)) {
     return (
       <>
         <SEO title={t("events:pageTitle")} description={t("events:pageDescription")} />
