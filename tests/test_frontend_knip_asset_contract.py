@@ -217,7 +217,10 @@ def test_dependency_ignores_are_limited_to_known_required_dependencies() -> None
 def test_ignored_binaries_are_exact_and_have_authored_call_sites() -> None:
     knip = json.loads((FRONTEND / "knip.json").read_text(encoding="utf-8"))
 
-    assert knip["ignoreBinaries"] == ["taskkill.exe", "mkfifo"]
+    # Knip 6.48 recognizes mkfifo as a global binary; retain its default
+    # handling and keep explicit ignores exact so unknown binaries are reported.
+    assert knip["ignoreBinaries"] == ["taskkill.exe"]
+    assert knip.get("ignoreGlobalBinaries", True) is True
     assert 'spawn("taskkill.exe"' in _read_frontend("scripts/build-orchestrated.mjs")
     assert 'execFileSync("mkfifo"' in _read_frontend(
         "scripts/stryker-progress-monitor.test.mjs"
