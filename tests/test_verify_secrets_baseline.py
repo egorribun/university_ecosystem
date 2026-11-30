@@ -38948,7 +38948,7 @@ def _map_loaf_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _map_loaf_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = copy.deepcopy(policy)
+    restored = _charset213_policy_predecessor(policy)
     records = restored["records"]
     if len(records) <= _MAP_LOAF_ROW:
         return restored
@@ -39000,8 +39000,10 @@ def test_map_loaf_rebind_restores_exact_source_and_ledger() -> None:
 
 def test_map_loaf_rebind_changes_only_existing_policy_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    policy = _charset213_policy_predecessor(
+        json.loads(
+            (root / "quality/security-false-positive-dispositions.json").read_bytes()
+        )
     )
     previous = _map_loaf_policy_predecessor(policy)
     assert len(policy["records"]) == 524
@@ -41594,3 +41596,117 @@ def test_lifecycle_policy_chain_rejects_identity_and_approval_drift(
         policy["records"][0]["evidence"] += " changed"
     with pytest.raises(AssertionError):
         _aud154_historical_policy(policy)
+
+
+# Dependabot #1748/#1749 move the detect-secrets runner to charset-normalizer
+# 3.5.3. On 2026-11-30 the owner approved rebinding existing row 213 to the
+# official 3.5.3 wheel digest in the same category and with the same expiry.
+# Reconstruct the exact predecessor row only in these tests; the production
+# scanner continues to verify the live row.
+_CHARSET213_ROW = 213
+_CHARSET213_POLICY = "quality/security-false-positive-dispositions.json"
+_CHARSET213_SOURCE = "tests/test_security_hardening_workflow_contract.py"
+_CHARSET213_IDENTITY_BEFORE = bytes.fromhex(
+    "e1 2f aa 8b 5b b6 25 56 09 cb b6 48 4c 98 4a bb 90 54 c2 3b"
+)
+_CHARSET213_IDENTITY_AFTER = bytes.fromhex(
+    "45 1a 74 85 5f 84 43 15 10 89 a5 95 69 1b 9b fc 88 bd a7 aa"
+)
+_CHARSET213_ROW_BEFORE = bytes.fromhex(
+    "23 b3 ea 90 67 e5 27 03 7e 0a 7f bc b6 df ce a8"
+    " 3e f9 ba f3 35 dc 26 cd a2 2b 53 98 21 6b 04 0e"
+)
+_CHARSET213_ROW_AFTER = bytes.fromhex(
+    "3a 9d a5 4e a0 82 ce 16 23 57 4f 45 50 79 4b e5"
+    " 19 dc 9b 11 3a 73 00 bf 10 ea 3f 8d bc 27 50 06"
+)
+_CHARSET213_EVIDENCE_BEFORE = (
+    "Official PyPI JSON source https://pypi.org/pypi/charset-normalizer/3.5.2/json;"
+    " source identity at tests/test_security_hardening_workflow_contract.py:159;"
+    " packet proof pypi-charset-normalizer-3.5.2. Supplemental public receipt"
+    " reconciliation is pending before owner application."
+)
+
+
+def _charset213_row_digest(row: dict[str, Any]) -> bytes:
+    return hashlib.sha256(
+        json.dumps(
+            row, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+    ).digest()
+
+
+def _charset213_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    restored = copy.deepcopy(policy)
+    records = restored["records"]
+    if len(records) <= _CHARSET213_ROW:
+        return restored
+    row = records[_CHARSET213_ROW]
+    if bytes(row["identity"]["hashed_secret_bytes"]) != _CHARSET213_IDENTITY_AFTER:
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "charset disposition count changed"
+    assert _charset213_row_digest(row) == _CHARSET213_ROW_AFTER, (
+        "charset disposition approval metadata changed"
+    )
+    row["identity"]["hashed_secret_bytes"] = list(_CHARSET213_IDENTITY_BEFORE)
+    row["evidence"] = _CHARSET213_EVIDENCE_BEFORE
+    assert _charset213_row_digest(row) == _CHARSET213_ROW_BEFORE, (
+        "charset predecessor approval metadata changed"
+    )
+    return restored
+
+
+def _charset213_live_policy() -> dict[str, Any]:
+    root = Path(__file__).resolve().parents[1]
+    return json.loads((root / _CHARSET213_POLICY).read_text(encoding="utf-8"))
+
+
+def test_charset213_rebind_changes_only_one_existing_identity() -> None:
+    policy = _charset213_live_policy()
+    row = policy["records"][_CHARSET213_ROW]
+    assert row["identity"]["path"] == _CHARSET213_SOURCE
+    assert row["identity"]["type"] == "Hex High Entropy String"
+    assert row["category"] == "public_integrity_digest"
+    assert row["approval_status"] == "approved"
+    assert row["expires_on"] == "2027-01-10"
+    assert row["reviewed_on"] == "2026-10-15"
+    restored = _charset213_policy_predecessor(policy)
+    assert len(restored["records"]) == len(policy["records"]) == 524
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == [_CHARSET213_ROW]
+    assert _charset213_policy_predecessor(restored) == restored
+
+
+def test_charset213_identity_matches_the_runner_contract_literal() -> None:
+    root = Path(__file__).resolve().parents[1]
+    source = (root / _CHARSET213_SOURCE).read_text(encoding="utf-8")
+    literals = re.findall(r'"charset-normalizer==3\.5\.3": "([0-9a-f]{64})"', source)
+    assert len(literals) == 1
+    assert (
+        hashlib.sha1(literals[0].encode("ascii"), usedforsecurity=False).digest()
+        == _CHARSET213_IDENTITY_AFTER
+    )
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["path", "type", "category", "evidence", "owner", "expires_on", "approval"],
+)
+def test_charset213_projection_rejects_drift(field: str) -> None:
+    policy = _charset213_live_policy()
+    row = policy["records"][_CHARSET213_ROW]
+    if field in {"path", "type"}:
+        row["identity"][field] += " changed"
+    elif field == "approval":
+        row["approval_status"] = "pending"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError):
+        _charset213_policy_predecessor(policy)

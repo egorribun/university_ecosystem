@@ -311,7 +311,7 @@ def test_cooldown_lock_metadata_and_emergency_runbook_are_auditable() -> None:
     ]
     packages = [package for package in lock["package"] if package["name"] == "certifi"]
     assert len(packages) == 1
-    assert packages[0]["version"] == "2026.10.23"
+    assert packages[0]["version"] == "2026.11.20"
     assert {"name": "certifi", "specifier": ">=2026.10.19"} in lock["manifest"][
         "constraints"
     ]
