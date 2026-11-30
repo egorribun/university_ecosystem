@@ -41634,8 +41634,8 @@ _CHARSET213_ROW_BEFORE = bytes.fromhex(
     " 3e f9 ba f3 35 dc 26 cd a2 2b 53 98 21 6b 04 0e"
 )
 _CHARSET213_ROW_AFTER = bytes.fromhex(
-    "3a 9d a5 4e a0 82 ce 16 23 57 4f 45 50 79 4b e5"
-    " 19 dc 9b 11 3a 73 00 bf 10 ea 3f 8d bc 27 50 06"
+    "91 12 65 69 7a 32 c6 71 9a 4f 25 b1 1e 5d 96 ae"
+    " 56 2f cd e7 da a4 0d c4 4a 6c c2 5a 6e 9c 4b 82"
 )
 _CHARSET213_EVIDENCE_BEFORE = (
     "Official PyPI JSON source https://pypi.org/pypi/charset-normalizer/3.5.2/json;"
