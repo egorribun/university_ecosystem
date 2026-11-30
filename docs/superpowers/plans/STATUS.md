@@ -4,17 +4,22 @@
 в истории файла: `git log -- docs/superpowers/plans/STATUS.md`. Покрытие строк ТЗ — в
 [матрице трассируемости](../../testing/mvp-traceability-matrix.md).
 
-## Текущий срез — 2026-11-29
+## Текущий срез — 2026-11-30
 
 ### `main`
 
-- Проверенная база кандидата — `main` `b2d90a8bba63a70ccaade3211e7f50f6ac020bb8` после
-  [#1733](https://github.com/egorribun/university_ecosystem/pull/1733) (повторная проба готовности Web Push в том же окне 60 с).
-  [Main-push CI 46287236964](https://github.com/egorribun/university_ecosystem/actions/runs/46287236964) — success; в эту базу входят
-  [#1728](https://github.com/egorribun/university_ecosystem/pull/1728) (DELETE мероприятия на свежем snapshot SpiceDB), [#1727](https://github.com/egorribun/university_ecosystem/pull/1727)
-  (восстановление пароля и диагностика Core), [#1724](https://github.com/egorribun/university_ecosystem/pull/1724) и [#1706](https://github.com/egorribun/university_ecosystem/pull/1706).
-- Ранее #1697 (ожидания FCM), #1699 (повтор записи SpiceDB, WebSocket 60 с) и #1704 (диагностика 403
-  в topics) прошли 78 required checks и CodeQL на каждом head.
+- Текущий `main` — `371a44162bc2e06e4bf367259975cd9e163ad2bf` после [#1741](https://github.com/egorribun/university_ecosystem/pull/1741)
+  (пакет 3 облака: в логах ws-hub, gateway, presence, feature flags и резервного WebSocket нет IP,
+  origin, текста ошибок и сырого user id). До него влиты [#1611](https://github.com/egorribun/university_ecosystem/pull/1611) (черновики
+  #1601–#1610, R59 и R02; Core — 244 кейса), [#1734](https://github.com/egorribun/university_ecosystem/pull/1734) (пакет 2 облака, ключевые ссылки
+  корреляции в логах) и [#1736](https://github.com/egorribun/university_ecosystem/pull/1736) (шифртекст reset-ссылок не остаётся в JetStream и DLQ).
+  [Main-push CI 46334895898](https://github.com/egorribun/university_ecosystem/actions/runs/46334895898) — success. Полный [Core 46347293815](https://github.com/egorribun/university_ecosystem/actions/runs/46347293815)
+  на этом SHA: 234 passed, 8 утверждённых skip, 2 flaky на desktop (`messenger-group-isolation` —
+  ожидание ACK допуска в комнату; `story-viewer-memory` — на 6 слушателей меньше baseline); шесть кейсов
+  AUD-154 — retry 0.
+- Пара AUD-154 зачтена на `main` `b2d90a8bba63a70ccaade3211e7f50f6ac020bb8` после
+  [#1733](https://github.com/egorribun/university_ecosystem/pull/1733) (повторная проба Web Push в том же окне 60 с); в эту базу входят #1728,
+  #1727, #1724 и #1706.
 - После `7e54feee` влиты:
   - [#1578](https://github.com/egorribun/university_ecosystem/pull/1578): Caddy с `libcrypto3`/`libssl3`
     `3.5.9-r1` (исключение из cooldown, [DEPENDENCY_COOLDOWN_EMERGENCY.md](../../DEPENDENCY_COOLDOWN_EMERGENCY.md),
@@ -31,8 +36,6 @@
     [#1606](https://github.com/egorribun/university_ecosystem/pull/1606): проба Web Push ждёт 15 секунд
     после подписки и переподписывается до двух раз; закрытая HTTP-диагностика `topics-status`.
   - #1615: удаления в cleanup сценария тем тоже сообщают свой статус через `topics-status`.
-- Черновик [#1611](https://github.com/egorribun/university_ecosystem/pull/1611) — следующий после закрытия AUD-154:
-  оставшиеся черновики облачного агента #1601–#1610, R59 и R02 (Core вырастает с 232 до 244 кейсов).
 
 ### Полный Core на `main`
 
@@ -94,9 +97,9 @@ SHA-256 receipts — в версии этого файла на `7d7125330`.
 | --- | --- | --- |
 | R23 | Go-хаб с ACK допуска: 671 тест с race, Chromium r1255 на обоих хабах; полный путь Caddy/auth/NATS проходит в hosted Core | — |
 | R29 | Матрица прав групп на ASGI и на реальном HTTP + PostgreSQL с RLS (`alembic upgrade head`) | Подписанный браузерный стенд |
-| R40 | `/stats/summary` в пределах 5 SQL на PostgreSQL + Valkey, свежие данные после инвалидации | Заполненный браузерный сценарий на PostgreSQL/Caddy |
+| R40 | `/stats/summary` в пределах 5 SQL на PostgreSQL + Valkey, свежие данные после инвалидации | Заполненный браузерный сценарий — после MVP (решение 2026-11-29) |
 | R59 | Drawer и быстрые нажатия 390×844, максимум кадра около 16,8 мс | Штатный сценарий на полном стенде |
-| R67 | Production SSR 500 и восстановление в изолированном Chromium | Hosted production-wrapper preflight |
+| R67 | Production SSR 500 и восстановление в изолированном Chromium; hosted wrapper 5/5 в паре Core | Реальный 500 NewsDetail от backend — вне scoped-приёмки 2026-11-29 |
 | R83 | Messenger smoke в Firefox r1572 и WebKit r2388 (mocked) | Hosted nightly, физический Safari |
 | Avatar/S3 | S3 put/head/get/delete, ASGI avatar PNG → WebP в S3 | Браузер и Caddy |
 
@@ -127,7 +130,7 @@ dump `59ff0a8e259be2b5b34edd4bdf132655ebdcf3cf75c72b039561c7d48d77fddc`.
 - Для R83 обязательны mocked-сценарии Messenger в desktop Firefox и WebKit. Физический Safari проверяется
   отдельно. PR Owned Live остаётся advisory, Chromatic выключен.
 - Независимое review auth, сессий и данных — на финальном кандидате до freeze. Шифртекст
-  reset-ссылок в JetStream и DLQ убирается до релиза (#1736; решение 2026-11-29 заменяет принятие риска).
+  reset-ссылок в JetStream и DLQ убран в #1736 (решение 2026-11-29 заменило принятие риска).
 - Email участников чата скрыт; блокировка входа по email принята для MVP (ADR-056); CSRF привязывается
   к сессии (2026-11-23).
 - OpenSSL 3.5.9-r1 в Caddy принят досрочно; fence статистики не поддерживает NATS KV (2026-11-24).
@@ -139,9 +142,8 @@ dump `59ff0a8e259be2b5b34edd4bdf132655ebdcf3cf75c72b039561c7d48d77fddc`.
 
 ## Следующие шаги
 
-1. Влить остаток #1611 (черновики облачного агента, R59 и R02), затем второй пакет облака
-   [#1734](https://github.com/egorribun/university_ecosystem/pull/1734) и исправление шифртекста reset-ссылок
-   в JetStream и DLQ [#1736](https://github.com/egorribun/university_ecosystem/pull/1736) (решение владельца 2026-11-29: исправить до релиза).
-2. Стенд этапа 4 на новом `main`: пакет 96 PNG, restore и avatar в браузере; пакет утверждает владелец.
+1. Стенд этапов 4–5 на текущем `main` (поднят 2026-11-30): пакет 96 PNG, restore (pg_dump/pg_restore
+   из контейнера стенда) и avatar в браузере; пакет утверждает владелец.
+2. До freeze разобрать два flaky полного Core на текущем `main` (выше).
 3. Приёмка строк этапа 3 на подписанном стенде.
 4. Freeze кандидата, независимое review auth, сессий и данных, публикация v1.0.0.
