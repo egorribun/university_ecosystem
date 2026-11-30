@@ -2142,10 +2142,10 @@ def test_live_playwright_full_count_matches_collected_inventory(
 @pytest.mark.parametrize(
     ("index", "accepted"),
     [
-        pytest.param(198, True, id="previous-boundary"),
-        pytest.param(199, True, id="above-previous-boundary"),
-        pytest.param(220, True, id="current-boundary"),
-        pytest.param(221, False, id="above-current-boundary"),
+        pytest.param(220, True, id="previous-boundary"),
+        pytest.param(224, True, id="late-approved-case"),
+        pytest.param(244, True, id="current-boundary"),
+        pytest.param(245, False, id="above-current-boundary"),
     ],
 )
 def test_live_playwright_skip_index_matches_collected_inventory(
@@ -16751,3 +16751,34 @@ def test_stage_a_operation_case_table_has_cross_language_parity():
     # The checked-in literal is JSON except for its final trailing comma.
     typescript_table = json.loads(re.sub(r",\s*}", "}", match[1]))
     assert typescript_table == {key: list(value) for key, value in python_table.items()}
+
+
+def test_live_playwright_accepts_approved_skip_rows_at_late_reporter_indexes(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    identities = _source_derived_live_skip_identities()
+    assert identities == sorted(live_stand._PLAYWRIGHT_EXPECTED_SKIP_IDENTITIES)
+    indexes = (25, 40, 146, 160, 161, 224, 229, 230)
+    assert len(identities) == len(indexes) == 8
+    private_title = "private skip title withheld"
+    source_rows = _live_skip_reporter_rows(identities, title=private_title).splitlines()
+    prefix = re.compile(r"^  - {2,4}[1-9][0-9]{0,2} ")
+    assert all(prefix.match(row) for row in source_rows)
+    rows = [
+        prefix.sub(f"  -  {index:>3} ", row, count=1)
+        for index, row in zip(indexes, source_rows, strict=True)
+    ]
+    stdout = ("\n".join(rows) + "\n236 passed (3m)\n8 skipped\n").encode("utf-8")
+    completed = subprocess.CompletedProcess(
+        live_stand._live_e2e_command(), 0, stdout=stdout, stderr=b""
+    )
+    _patch_live_playwright_result(monkeypatch, completed)
+
+    live_stand._run_live_playwright(cwd=ROOT / "frontend", environment={})
+
+    printed = capsys.readouterr()
+    assert "live E2E skip accounting=verified count=8" in printed.out
+    assert "live E2E outcome=passed exit_code=0" in printed.out
+    assert private_title not in printed.out + printed.err
+    assert printed.err == ""
