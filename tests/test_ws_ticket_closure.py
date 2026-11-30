@@ -10,6 +10,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.api.ws.ticket import issue_ws_upgrade_ticket
+from app.core.log_reference import log_reference
 from app.models import User
 
 
@@ -39,14 +40,22 @@ def _ticket_identity(
 async def test_issue_ws_upgrade_ticket_fails_closed_when_cache_is_unavailable() -> None:
     request, user, _session = _ticket_identity()
 
-    with patch(
-        "app.api.ws.ticket.get_cache_client",
-        new=AsyncMock(side_effect=RuntimeError("NullCache active")),
+    with (
+        patch(
+            "app.api.ws.ticket.get_cache_client",
+            new=AsyncMock(side_effect=RuntimeError("NullCache active")),
+        ),
+        patch("app.api.ws.ticket.logger") as log,
     ):
         with pytest.raises(HTTPException) as exc_info:
             await issue_ws_upgrade_ticket(request=request, current_user=user)
 
     assert exc_info.value.status_code == 503
+    log.warning.assert_called_once_with(
+        "WS upgrade ticket storage unavailable",
+        user_ref=log_reference("ws-user", user.id),
+        exception_type="RuntimeError",
+    )
 
 
 @pytest.mark.asyncio
@@ -66,7 +75,7 @@ async def test_issue_ws_upgrade_ticket_normalizes_naive_session_expiry() -> None
 
 
 @pytest.mark.asyncio
-async def test_issue_ws_upgrade_ticket_does_not_log_session_identifier() -> None:
+async def test_issue_ws_upgrade_ticket_logs_only_keyed_user_reference() -> None:
     request, user, session = _ticket_identity()
     session.jti = "fixture-session-identifier"
     cache_client = AsyncMock()
@@ -80,10 +89,10 @@ async def test_issue_ws_upgrade_ticket_does_not_log_session_identifier() -> None
     ):
         await issue_ws_upgrade_ticket(request=request, current_user=user)
 
-    log.debug.assert_called_once()
-    template, *args = log.debug.call_args.args
-    rendered_message = template % tuple(args)
-    assert session.jti[:8] not in rendered_message
+    log.debug.assert_called_once_with(
+        "Issued WS upgrade ticket",
+        user_ref=log_reference("ws-user", user.id),
+    )
 
 
 @pytest.mark.asyncio
