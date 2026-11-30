@@ -64,11 +64,14 @@ const NewsCardHero = ({
     () => (created_at ? new Date(created_at).toISOString() : ""),
     [created_at]
   )
-  const label = useMemo(() => (created_at ? getMoscowDate(created_at) : ""), [created_at])
+  const dateLocale = i18n.language === "ru" ? "ru-RU" : "en-US"
+  const label = useMemo(
+    () => (created_at ? getMoscowDate(created_at, dateLocale) : ""),
+    [created_at, dateLocale]
+  )
   const relativeLabel = useMemo(
-    () =>
-      created_at ? formatRelativeTime(created_at, i18n.language === "ru" ? "ru-RU" : "en-US") : "",
-    [created_at, i18n.language]
+    () => (created_at ? formatRelativeTime(created_at, dateLocale) : ""),
+    [created_at, dateLocale]
   )
 
   /* ── Parallax on scroll — image shifts 15% vertically ── */

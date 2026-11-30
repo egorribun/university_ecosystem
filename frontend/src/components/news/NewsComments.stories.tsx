@@ -19,7 +19,8 @@ import { NewsComments } from "./NewsComments"
 type HarnessProps = Pick<ComponentProps<typeof NewsComments>, "comments" | "user" | "isCommenting">
 
 function CommentsHarness({ comments, user, isCommenting }: HarnessProps) {
-  const { t } = useTranslation(["news", "common"])
+  const { t, i18n } = useTranslation(["news", "common"])
+  const dateLocale = i18n.language === "ru" ? "ru-RU" : "en-US"
   return (
     <NewsComments
       comments={comments}
@@ -29,7 +30,7 @@ function CommentsHarness({ comments, user, isCommenting }: HarnessProps) {
       updateComment={() => {}}
       deleteComment={() => {}}
       t={t}
-      getMoscowDate={getMoscowDate}
+      getMoscowDate={(date) => getMoscowDate(date, dateLocale)}
     />
   )
 }
