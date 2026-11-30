@@ -22,6 +22,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import unquote
 
+from cryptography.fernet import InvalidToken
 from sqlalchemy import (
     delete,
     func,
@@ -154,6 +155,21 @@ class DeadLetterQuarantineContentionError(RuntimeError):
         )
 
 
+def _bound_auth_link(stored_payload: str) -> tuple[Any, bool]:
+    """Return a stored auth task's link argument and whether that link is sealed.
+
+    Binding uses ``send_auth_email``'s own signature, as delivery does. When the
+    flag is true, the returned link is still the sealed envelope.
+    """
+    from app.tasks.email import send_auth_email
+
+    payload = json.loads(stored_payload)
+    bound = inspect.signature(send_auth_email).bind(
+        *payload["args"], **payload["kwargs"]
+    )
+    return bound.arguments["link"], bound.arguments.get("encrypted_link", False) is True
+
+
 def _auth_link_tokens(job_type: str, stored_payload: str) -> tuple[str | None, ...]:
     """Return the token values carried by a stored auth payload's link.
 
@@ -165,14 +181,10 @@ def _auth_link_tokens(job_type: str, stored_payload: str) -> tuple[str | None, .
         return ()
     try:
         from app.services.auth_service import _token_hmac_secret
-        from app.tasks.email import _read_auth_email_link, send_auth_email
+        from app.tasks.email import _read_auth_email_link
 
-        payload = json.loads(stored_payload)
-        bound = inspect.signature(send_auth_email).bind(
-            *payload["args"], **payload["kwargs"]
-        )
-        link = bound.arguments["link"]
-        if bound.arguments.get("encrypted_link", False) is True:
+        link, sealed = _bound_auth_link(stored_payload)
+        if sealed:
             link = _read_auth_email_link(link, _token_hmac_secret())[0]
     except Exception:  # RZ-22-01-JUSTIFIED: unreadable row yields no extra scrub values
         return (None,)
@@ -205,6 +217,41 @@ def _scrub_error_text(error: str, tokens: tuple[str | None, ...] = ()) -> str:
         if normalized_token and normalized_token in normalized_error:
             return _QUARANTINED_AUTH_PAYLOAD
     return error
+
+
+# Errors that mean a stored auth envelope or link cannot be read or decrypted.
+_UNREADABLE_AUTH_ERRORS = (
+    ValueError,
+    TypeError,
+    KeyError,
+    AttributeError,
+    InvalidToken,
+)
+
+
+def _expired_or_unreadable_auth_payload(
+    now: datetime, secret: str
+) -> Callable[[str], bool]:
+    """Return a predicate that is true when a stored auth payload must be quarantined.
+
+    True for an expired sealed link, a legacy envelope without expiry, an unsealed
+    link, or an envelope that cannot be read or decrypted. An unexpired envelope is
+    False, so it stays available for an admin retry.
+    """
+
+    def should_quarantine(stored_payload: str) -> bool:
+        from app.tasks.email import _read_auth_email_link
+
+        try:
+            envelope, sealed = _bound_auth_link(stored_payload)
+            if not sealed:
+                return True
+            expires_at = _read_auth_email_link(envelope, secret)[1]
+        except _UNREADABLE_AUTH_ERRORS:
+            return True
+        return expires_at is None or expires_at <= now
+
+    return should_quarantine
 
 
 def _reject_plaintext_link(stored_payload: str) -> None:
@@ -438,22 +485,65 @@ class DeadLetterQueue:
         The row keeps its id, hash, status, retry budget and schedule; only its
         payload and error are tombstoned, with the model updating ``updated_at``.
         """
-        for _ in range(_AUTH_QUARANTINE_CAS_ATTEMPTS):
-            row = (
-                await self.session.execute(
-                    select(
-                        DeadLetterJob.job_type,
-                        DeadLetterJob.job_hash,
-                        DeadLetterJob.payload,
-                    ).where(DeadLetterJob.job_hash == job_hash)
-                )
-            ).one_or_none()
-            if row is None or row.job_type != _AUTH_EMAIL_JOB_TYPE:
-                return False
-            if (
-                _protected_auth_payload_bytes(row.job_type, row.job_hash, row.payload)
-                is not None
+        return await self._compare_and_quarantine(
+            job_hash,
+            lambda payload: (
+                _protected_auth_payload_bytes(_AUTH_EMAIL_JOB_TYPE, job_hash, payload)
+                is None
+            ),
+        )
+
+    async def quarantine_expired_auth_payloads(
+        self, *, now: datetime, limit: int = 500
+    ) -> int:
+        """Quarantine retained auth rows whose link has expired or cannot be read.
+
+        Scans at most ``limit`` auth rows that are not already quarantined. A row is
+        replaced only when its sealed link expired at or before ``now``, when it is a
+        legacy envelope without an expiry, or when it cannot be read or decrypted.
+        Unexpired rows are left untouched so an admin can still retry them. Returns
+        the number of rows quarantined; only that count is logged.
+        """
+        from app.services.auth_service import _token_hmac_secret
+
+        due = _expired_or_unreadable_auth_payload(now, _token_hmac_secret())
+        result = await self.session.execute(
+            select(DeadLetterJob.job_hash, DeadLetterJob.payload)
+            .where(
+                DeadLetterJob.job_type == _AUTH_EMAIL_JOB_TYPE,
+                DeadLetterJob.payload != _QUARANTINED_AUTH_PAYLOAD,
+            )
+            # Oldest first: expired links are the oldest rows, so a backlog of
+            # unexpired rows cannot push them out of the window.
+            .order_by(DeadLetterJob.created_at, DeadLetterJob.id)
+            .limit(limit)
+        )
+        quarantined = 0
+        for row in result.all():
+            if due(row.payload) and await self._compare_and_quarantine(
+                row.job_hash, due
             ):
+                quarantined += 1
+        if quarantined:
+            logger.info(
+                "Quarantined %d expired or unreadable auth payloads", quarantined
+            )
+        return quarantined
+
+    async def _compare_and_quarantine(
+        self, job_hash: str, should_quarantine: Callable[[str], bool]
+    ) -> bool:
+        """Replace an auth row's payload while ``should_quarantine`` accepts its bytes.
+
+        Each attempt re-reads the row and judges the bytes it observed. The write
+        matches only those bytes (compare-and-set), so a concurrent change is retried
+        and never overwritten from stale state. Returns whether this call replaced
+        the bytes. A row that disappears or stops qualifying returns False. Bounded
+        attempts that leave a qualifying auth row raise a generic contention error.
+        """
+        for _ in range(_AUTH_QUARANTINE_CAS_ATTEMPTS):
+            row = await self._read_auth_row(job_hash)
+            if row is None or not should_quarantine(row.payload):
                 return False
 
             values: dict[str, str] = {
@@ -472,9 +562,16 @@ class DeadLetterQueue:
             if getattr(result, "rowcount", 0):
                 return True
 
-        # A lost compare-and-set is benign when the row disappeared or became
-        # protectable. If it remains auth work with invalid bytes, expose a
-        # generic bounded-contention failure so callers can retry and report it.
+        # A lost compare-and-set is benign when the row disappeared or stopped
+        # qualifying. If it still qualifies, expose a generic bounded-contention
+        # failure so callers can retry and report it.
+        row = await self._read_auth_row(job_hash)
+        if row is None or not should_quarantine(row.payload):
+            return False
+        raise DeadLetterQuarantineContentionError() from None
+
+    async def _read_auth_row(self, job_hash: str) -> Any | None:
+        """Return the job type and payload of an auth row, or None for other rows."""
         row = (
             await self.session.execute(
                 select(
@@ -485,13 +582,8 @@ class DeadLetterQueue:
             )
         ).one_or_none()
         if row is None or row.job_type != _AUTH_EMAIL_JOB_TYPE:
-            return False
-        if (
-            _protected_auth_payload_bytes(row.job_type, row.job_hash, row.payload)
-            is not None
-        ):
-            return False
-        raise DeadLetterQuarantineContentionError() from None
+            return None
+        return row
 
     async def auto_replay_jobs(
         self,
