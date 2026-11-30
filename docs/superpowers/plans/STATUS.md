@@ -8,22 +8,16 @@
 
 ### `main`
 
-- Текущий `main` — `91fdb1bb28c756a2d94483d2d6e5189804f4999a` после [#1743](https://github.com/egorribun/university_ecosystem/pull/1743) (черновик release
-  notes и STATUS). Код не менялся с `371a44162`, где влит [#1741](https://github.com/egorribun/university_ecosystem/pull/1741)
-  (пакет 3 облака: в логах ws-hub, gateway, presence, feature flags и резервного WebSocket нет IP,
-  origin, текста ошибок и сырого user id). До него влиты [#1611](https://github.com/egorribun/university_ecosystem/pull/1611) (черновики
-  #1601–#1610, R59 и R02; Core — 244 кейса), [#1734](https://github.com/egorribun/university_ecosystem/pull/1734) (пакет 2 облака, ключевые ссылки
-  корреляции в логах) и [#1736](https://github.com/egorribun/university_ecosystem/pull/1736) (шифртекст reset-ссылок не остаётся в JetStream и DLQ).
-  [Main-push CI 46334895898](https://github.com/egorribun/university_ecosystem/actions/runs/46334895898) на `371a44162` — success. Полный [Core 46347293815](https://github.com/egorribun/university_ecosystem/actions/runs/46347293815)
-  на нём же: 234 passed, 8 утверждённых skip, 2 flaky на desktop (`messenger-group-isolation` —
-  ожидание ACK допуска в комнату; `story-viewer-memory` — на 6 слушателей меньше baseline); шесть кейсов
-  AUD-154 — retry 0.
-- Пара AUD-154 зачтена на `main` `b2d90a8bba63a70ccaade3211e7f50f6ac020bb8` после
-  [#1733](https://github.com/egorribun/university_ecosystem/pull/1733) (повторная проба Web Push в том же окне 60 с); в эту базу входят #1728,
-  #1727, #1724 и #1706.
-- Открыты PR [#1745](https://github.com/egorribun/university_ecosystem/pull/1745) (ожидания двух flaky, этот срез и сверка документации),
-  [#1746](https://github.com/egorribun/university_ecosystem/pull/1746) (React #418 на детальных страницах), [#1747](https://github.com/egorribun/university_ecosystem/pull/1747) (даты новостей на
-  языке интерфейса) и Dependabot [#1742](https://github.com/egorribun/university_ecosystem/pull/1742). Прежние merge — в `git log` этого файла.
+- Результаты push CI и release-проверок ниже относятся к `52bd1ee19193d11d8b60fb5007f07d8ff5888bcf`. [Коммит](https://github.com/egorribun/university_ecosystem/commit/52bd1ee19193d11d8b60fb5007f07d8ff5888bcf)
+  - На `c07892d19` влиты правки ожиданий Core и замера памяти Stories. На `d21d17147` прошли Matrix, PR Core smoke и CodeQL. [#1745](https://github.com/egorribun/university_ecosystem/pull/1745) · [Matrix](https://github.com/egorribun/university_ecosystem/actions/runs/46369549413) · [PR Core](https://github.com/egorribun/university_ecosystem/actions/runs/46369549086) · [CodeQL](https://github.com/egorribun/university_ecosystem/actions/runs/46369549072)
+  - На `4a8a07007` влита правка гидратации детальных страниц. На `b01ed1248` прошли Matrix, PR Core smoke и CodeQL. [#1753](https://github.com/egorribun/university_ecosystem/pull/1753) · [#1746](https://github.com/egorribun/university_ecosystem/pull/1746) · [Matrix](https://github.com/egorribun/university_ecosystem/actions/runs/46377469674) · [PR Core](https://github.com/egorribun/university_ecosystem/actions/runs/46377469504) · [CodeQL](https://github.com/egorribun/university_ecosystem/actions/runs/46377469584)
+  - На `e2c6ceea5` влита локализация дат новостей. На `869ba0969` прошли Matrix, PR Core smoke и CodeQL. [#1754](https://github.com/egorribun/university_ecosystem/pull/1754) · [#1747](https://github.com/egorribun/university_ecosystem/pull/1747) · [Matrix](https://github.com/egorribun/university_ecosystem/actions/runs/46383063186) · [PR Core](https://github.com/egorribun/university_ecosystem/actions/runs/46383063047) · [CodeQL](https://github.com/egorribun/university_ecosystem/actions/runs/46383062955)
+  - На `52bd1ee19` предел нумерации отчёта приведён к канонической коллекции из 244 тестов. На `bac339856` прошли 78 обязательных пар контекстов и приложений, CodeQL, PR Core smoke и visual. [#1755](https://github.com/egorribun/university_ecosystem/pull/1755) · [Matrix](https://github.com/egorribun/university_ecosystem/actions/runs/46403426505) · [PR Core](https://github.com/egorribun/university_ecosystem/actions/runs/46403426305) · [CodeQL](https://github.com/egorribun/university_ecosystem/actions/runs/46403426469)
+- Push CI прошёл на `52bd1ee19` и на предыдущем `e2c6ceea5`. Канонический сборщик подтвердил происхождение и успех всех 12 обязательных release-проверок для `52bd1ee19`. [Push CI 46409152032](https://github.com/egorribun/university_ecosystem/actions/runs/46409152032) · [Push CI 46388024175](https://github.com/egorribun/university_ecosystem/actions/runs/46388024175)
+- На `52bd1ee19` ожидается полный Core.
+- Полный Core на `e2c6ceea5` получил `failure` при `passed=236 skipped=8 exit_code=0`. Все шесть кейсов AUD-154 прошли с retry 0. Проверка учёта пропусков подтвердила пять и отклонила три (`overflow=false`). SHA-256 receipt `ca382948e396a5b080873b0a54838806562b05b2bef456edd44571f58a9e10d6`. [Core 46392846078](https://github.com/egorribun/university_ecosystem/actions/runs/46392846078/job/141759336634) · [Receipt 15368598539](https://github.com/egorribun/university_ecosystem/actions/runs/46392846078/artifacts/15368598539)
+- На `371a44162` push CI прошёл. Полный Core дал 234 passed, 8 утверждённых skip и 2 flaky на desktop. Причинами были ожидание ACK допуска в комнату и число слушателей на 6 ниже baseline. Шесть кейсов AUD-154 прошли с retry 0. [Push CI 46334895898](https://github.com/egorribun/university_ecosystem/actions/runs/46334895898) · [Core 46347293815](https://github.com/egorribun/university_ecosystem/actions/runs/46347293815)
+- Открыты четыре Dependabot PR. Облачные #1744, #1750 и #1751 остаются черновиками. [#1742](https://github.com/egorribun/university_ecosystem/pull/1742) · [#1748](https://github.com/egorribun/university_ecosystem/pull/1748) · [#1749](https://github.com/egorribun/university_ecosystem/pull/1749) · [#1752](https://github.com/egorribun/university_ecosystem/pull/1752)
 
 ### Полный Core на `main`
 
@@ -68,9 +62,9 @@ The current policy-file inventory is **524 dispositions / 242 baseline identitie
 | 1. Решение и документы | Выполнен. |
 | 2. Q1 и Q4 в CI | Интегрированы. Каждый новый SHA требует свежих required-check results. |
 | 3. Core и продукт | Сценарии и матрица готовы. Пара полных Core для AUD-154 зачтена (выше). Локальные проверки R23, R29, R40, R59, R67 и R83 прошли (см. ниже); приёмка на подписанном стенде не проведена. |
-| 4. Визуал и performance | Пакет 96 PNG снят на `371a44162` (локальный HTML вне репозитория) и ждёт утверждения владельца; axe — 0 нарушений во всех ячейках. На `/news/<id>` и `/events/<id>` — React #418 (расхождение SSR и hydration), исправление — #1746. Утверждён только Home12. |
+| 4. Визуал и performance | Пакет 96 PNG снят на `371a44162` и ждёт утверждения владельца. Axe показал 0 нарушений во всех ячейках. Правка React #418 на детальных страницах влита через #1753. Финальная визуальная проверка ожидается. Пока утверждён Home12. |
 | 5. Security, ledger, данные | Аудит 512/512. Restore DB/S3 повторён на стенде пакета экранов (ниже). Avatar в браузере через Caddy и S3 — `avatar-persistence` в полном Core 46347293815. |
-| 6. Выпуск | Предварительные проверки на `7e54feee` устарели и повторяются на финальном RC. Freeze и публикация v1.0.0 ожидаются. |
+| 6. Выпуск | Предварительные проверки на `7e54feee` нужно повторить на финальном RC. Приёмка кандидата, freeze и публикация v1.0.0 ожидаются. |
 
 Бюджеты сборки на `1d5294bf` (перемеряются на финальном RC): main JS 199,16 KiB raw, начальный JS
 417,25 KiB gzip, MapLibre 6.19.0 291,95 KiB gzip при отдельном потолке 292 KiB
@@ -132,8 +126,9 @@ Snapshot снят под владельцем схемы: роль прилож�
 
 ## Следующие шаги
 
-1. Слить #1745, #1746 и #1747, затем Dependabot #1742 и удаление адаптера micromatch.
-2. Полный Core на итоговом `main` после правки ожиданий двух flaky (решение владельца 2026-11-30).
-3. Утвердить пакет 96 PNG (владелец), затем `approval.json` и Linux-эталоны.
-4. Приёмка строк этапа 3 на подписанном стенде.
-5. Freeze кандидата, независимое review auth, сессий и данных, публикация v1.0.0.
+1. Получить полный Core на `52bd1ee19` и зафиксировать его итог и receipt.
+2. Разобрать Dependabot #1742, затем #1748 и #1749 одним PR. Удаление адаптера micromatch провести отдельным PR. #1752 отложен. Для каждого нового SHA нужны собственные проверки и затронутая приёмка.
+3. После утверждения пакета 96 PNG владельцем подготовить `approval.json` и Linux-эталоны по его решению.
+4. Провести приёмку строк этапа 3 на подписанном стенде и оставшиеся проверки визуала и производительности.
+5. Провести независимое review auth, сессий и данных на финальном кандидате. Затем согласовать freeze и публикацию v1.0.0.
+6. После 2026-11-30 20:51:08 UTC проверить созревание OpenSSL и затем обновить запись об исключении.

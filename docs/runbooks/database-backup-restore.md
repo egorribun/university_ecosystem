@@ -280,8 +280,9 @@ by the CLI.
 
 The Helm CronJob still has its separate direct pg_dump/rclone implementation
 and is not yet wired to this manifest/restore CLI. Mocked S3 integration checks
-and a local ephemeral PostgreSQL schema/remap/rollback proof have run. No paired
-restore has been run against a deployed Docker/kind stack, and this
-implementation does not certify RPO ≤24
-hours or RTO ≤30 minutes. Those require an isolated end-to-end restore,
-freshness monitoring, concurrent-write controls, and measured recovery evidence.
+and a local ephemeral PostgreSQL schema/remap/rollback proof have run. During a
+paired database/S3 restore on the local Core Compose stand on 2026-11-30 at
+`371a44162bc2e06e4bf367259975cd9e163ad2bf`, the source database and bucket remained
+unchanged. The operator attested source quiescence. See [MVP status](../superpowers/plans/STATUS.md).
+Certification of RPO ≤24 hours and RTO ≤30 minutes requires an isolated end-to-end
+restore, freshness monitoring, concurrent-write controls, and measured recovery evidence.
