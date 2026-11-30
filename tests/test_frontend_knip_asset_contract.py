@@ -67,23 +67,16 @@ def test_vitest_source_tests_and_setup_keep_fixture_handlers_discoverable() -> N
     )
 
 
-def test_boundary_adapter_uses_its_own_manifest_without_disabling_checks() -> None:
+def test_knip_workspaces_keep_configuration_scoped() -> None:
     knip = json.loads((FRONTEND / "knip.json").read_text(encoding="utf-8"))
-    adapter = "scripts/boundary-micromatch-compat"
 
-    # Root-level patterns are ignored once workspaces are enabled. The local
-    # package must own its imports, rather than ignoring its picomatch usage.
+    # Root-level patterns are ignored once workspaces are enabled.
     assert "entry" not in knip
     assert "project" not in knip
     assert set(knip["workspaces"]) == {
         ".",
-        adapter,
         "scripts/react-compiler-zod-compat",
     }
-    assert knip["workspaces"][adapter] == {}
-    manifest = json.loads(_read_frontend(f"{adapter}/package.json"))
-    assert manifest["dependencies"] == {"picomatch": "2.3.2"}
-    assert (FRONTEND / adapter / manifest["main"]).is_file()
 
 
 def test_compiler_adapter_uses_its_own_manifest_without_disabling_checks() -> None:
