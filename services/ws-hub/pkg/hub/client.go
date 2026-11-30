@@ -311,6 +311,7 @@ func (c *Client) processNextMessage(ctx context.Context) bool {
 			c.Hub.Logger.DebugContext(ctx, "Session closed normally", "client_id", c.ID)
 		} else {
 			c.Hub.Logger.WarnContext(ctx, "Session read error",
+				"client_id", c.ID,
 				"transport", c.Conn.TransportType(),
 				"error_type", fmt.Sprintf("%T", err))
 		}

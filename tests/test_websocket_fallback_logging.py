@@ -15,6 +15,7 @@ from structlog.testing import CapturingLogger
 from structlog.typing import EventDict
 
 from app.api.websocket import websocket_chat
+from app.core.log_reference import log_reference
 from app.core.logging import _format_safe_positional_args, _redact_pii
 
 
@@ -116,3 +117,4 @@ async def test_fallback_ingress_warnings_omit_user_and_payload(
     warning = json.loads(warnings[0])
     assert warning["event"].startswith(event_prefix)
     assert {key: warning.get(key) for key in diagnostics} == diagnostics
+    assert warning["user_ref"] == log_reference("ws-user", user.id)
