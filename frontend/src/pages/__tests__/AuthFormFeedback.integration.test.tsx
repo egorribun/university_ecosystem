@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 import type { ComponentType } from "react"
+import { CanceledError } from "axios"
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query"
@@ -12,9 +13,10 @@ import {
   RouterProvider,
 } from "@tanstack/react-router"
 import { http, HttpResponse } from "msw"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AppProviders } from "@/AppProviders"
+import api from "@/api/client"
 import i18n from "@/i18n/config"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
@@ -121,6 +123,69 @@ describe("public form feedback with production providers", () => {
       expect(useAuthStore.getState().user).toBeNull()
     }
   )
+
+  it.each([
+    ["ru", "Слишком много запросов"],
+    ["en", "Too many requests"],
+  ])("shows the returned login rate-limit message in %s", async (language, detail) => {
+    localStorage.setItem("ue:language", language)
+    await i18n.changeLanguage(language)
+    const statuses: number[] = []
+    const unexpectedRequests: string[] = []
+    let loginRequests = 0
+    document.cookie = "csrf_token=fixture; Path=/; SameSite=Lax"
+    // Isolate this login response; cancel the unrelated profile bootstrap before dispatch.
+    const originalGet = api.get.bind(api)
+    const profileBootstrap = vi
+      .spyOn(api, "get")
+      .mockImplementation((url, ...args) =>
+        url === "/users/me"
+          ? Promise.reject(new CanceledError("profile bootstrap canceled for login feedback"))
+          : originalGet(url, ...args)
+      )
+    const observeResponse = ({ request, response }: { request: Request; response: Response }) => {
+      if (request.method === "POST" && new URL(request.url).pathname.endsWith("/auth/login")) {
+        statuses.push(response.status)
+      }
+    }
+    server.events.on("response:mocked", observeResponse)
+    server.use(
+      http.post("*/auth/login", () => {
+        loginRequests += 1
+        return HttpResponse.json({ detail }, { status: 429, headers: { "Retry-After": "30" } })
+      }),
+      http.all("*", ({ request }) => {
+        unexpectedRequests.push(new URL(request.url).pathname)
+        return HttpResponse.error()
+      })
+    )
+    try {
+      const router = await renderPublicForm(Login, "/login")
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText(i18n.t("auth:fields.email")), "student@example.invalid")
+      await user.type(
+        screen.getByLabelText(i18n.t("auth:fields.password"), { exact: true }),
+        freshPassword()
+      )
+      const submit = screen.getByRole("button", { name: i18n.t("auth:actions.signIn") })
+      await user.click(submit)
+      const feedback = await within(submit.closest("form")!).findByRole("alert")
+      await waitFor(() => expect(submit).toBeEnabled())
+
+      expect(statuses).toEqual([429])
+      expect(loginRequests).toBe(1)
+      expect(unexpectedRequests).toEqual([])
+      expect(profileBootstrap.mock.calls.filter(([url]) => url === "/users/me")).toHaveLength(1)
+      expect(feedback).toBeVisible()
+      expect(feedback).toHaveTextContent(detail)
+      expect(router.state.location.pathname).toBe("/login")
+      expect(useAuthStore.getState().user).toBeNull()
+    } finally {
+      server.events.removeListener("response:mocked", observeResponse)
+      profileBootstrap.mockRestore()
+      document.cookie = "csrf_token=; Max-Age=0; Path=/"
+    }
+  })
 
   it("shows the rejected reset error inside its form without exposing the consumed token", async () => {
     localStorage.setItem("ue:language", "en")

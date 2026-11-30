@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import type { Response } from "@playwright/test"
+import type { Page, Response } from "@playwright/test"
 import { expect, loginAs, ROLES, test, type Role } from "./fixtures"
 import { reportLiveHttpStatus } from "./http-status-diagnostic"
 
@@ -22,11 +22,11 @@ const WRONG_PASSWORD_CASES = [
 for (const role of ROLE_NAMES) {
   test(`${role} signs in against the real backend and reaches the dashboard`, async ({ page }) => {
     await loginAs(page, role)
-
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
     const me = await page.request.get("/api/v1/users/me")
     expect(me.ok()).toBe(true)
     expect((await me.json()).email).toBe(ROLES[role].email)
+    if (role === "student") await test.step("MFA factor options", () => assertMfaFactors(page))
   })
 }
 
@@ -287,4 +287,43 @@ for (const role of ["student", "teacher"] as const) {
     )
     expect(featureFlags.status(), `${role} GET /api/v1/admin/feature-flags status`).toBe(403)
   })
+}
+
+async function assertMfaFactors(page: Page): Promise<void> {
+  const baseURL = process.env.LIVE_BASE_URL
+  if (!baseURL) throw new Error("The live security check requires a configured baseURL")
+  await page.context().addCookies([
+    { name: "ue:language", value: "ru", url: baseURL },
+    { name: "ue-mode", value: "light", url: baseURL },
+  ])
+  await page.addInitScript(() => {
+    window.localStorage.setItem("ue:language", "ru")
+    window.localStorage.setItem("ue-mode", "light")
+  })
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
+  await page.goto("/settings?tab=2")
+  await page.waitForFunction(() => window.__APP_HYDRATED === true)
+
+  const project = test.info().project.name
+  expect(["desktop", "mobile"]).toContain(project)
+  expect(await page.evaluate(() => window.innerWidth)).toBe(project === "desktop" ? 1440 : 390)
+  await expect(page.locator("html")).toHaveAttribute("lang", "ru")
+  await expect(page.locator("html")).toHaveClass(/\blight\b/u)
+  const panel = page.getByRole("tabpanel")
+  const factors = panel.locator("section").filter({
+    has: page.getByRole("heading", { name: "Безопасность и MFA", exact: true }),
+  })
+  await expect(factors).toHaveCount(1)
+  const authenticator = factors.getByRole("button", { name: /^Приложение-аутентификатор/u })
+  const email = factors.getByRole("button", { name: /^Коды по электронной почте/u })
+  await expect(authenticator).toBeVisible()
+  await expect(email).toBeVisible()
+  await expect(authenticator).toBeEnabled()
+  await expect(email).toBeEnabled()
+  await expect(authenticator).toHaveAttribute("aria-expanded", "false")
+  await expect(email).toHaveAttribute("aria-expanded", "false")
+  await expect(factors.getByRole("button")).toHaveCount(2)
+  await expect(panel).not.toContainText(
+    /security\s*keys?|webauthn|passkeys?|ключ(?:и|ей|ами|ом|а|у)?\s+безопасност[ьи]/iu
+  )
 }

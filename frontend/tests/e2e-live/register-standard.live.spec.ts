@@ -58,13 +58,13 @@ async function runRegistration(
 
   const height = width === 390 ? 844 : width === 768 ? 1024 : 900
   await page.setViewportSize({ width, height })
-  await page.emulateMedia({ reducedMotion: "reduce" })
-  await context.addCookies([{ name: "ue:language", value: language, url: liveBaseUrl }])
-  await page.addInitScript((locale) => window.localStorage.setItem("ue:language", locale), language)
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
+  await setRegistrationLocaleAndTheme(page, context, liveBaseUrl, language)
   await stubBreachedPasswordLookup(page)
   await page.goto("/register", { waitUntil: "domcontentloaded" })
   await page.waitForFunction(() => window.__APP_HYDRATED === true)
   await expect(page.locator("html")).toHaveAttribute("lang", language)
+  await expect(page.locator("html")).toHaveClass(/\blight\b/u)
   await expect(
     page.getByRole("heading", { name: COPY[language].heading, exact: true })
   ).toBeVisible()
@@ -257,3 +257,19 @@ test("ordinary registration at 768px in EN", async ({ page, context }, testInfo)
 test("ordinary registration at 1440px in EN", async ({ page, context }, testInfo) => {
   await runRegistration(page, context, testInfo, 1440, "en")
 })
+
+async function setRegistrationLocaleAndTheme(
+  page: Page,
+  context: BrowserContext,
+  baseURL: string,
+  language: RegistrationLanguage
+): Promise<void> {
+  await context.addCookies([
+    { name: "ue:language", value: language, url: baseURL },
+    { name: "ue-mode", value: "light", url: baseURL },
+  ])
+  await page.addInitScript((locale) => {
+    window.localStorage.setItem("ue:language", locale)
+    window.localStorage.setItem("ue-mode", "light")
+  }, language)
+}
