@@ -257,3 +257,75 @@ test("live fixtures stub no image host because seeded media is served by the sta
   assert.doesNotMatch(fixtures, /picsum|externalImageStub|EXTERNAL_IMAGE/u)
   assert.doesNotMatch(spec, /picsum/u)
 })
+
+test("the factor-options step runs only after seeded student identity is verified", async () => {
+  const { default: typescript } = await import("typescript")
+  const { runInNewContext } = await import("node:vm")
+  const source = await readFile(specUrl, "utf8")
+  const compiled = typescript.transpileModule(source, {
+    compilerOptions: {
+      module: typescript.ModuleKind.CommonJS,
+      target: typescript.ScriptTarget.ES2022,
+    },
+  }).outputText
+  const declarations = new Map()
+  const events = []
+  const roles = Object.fromEntries(
+    ["student", "teacher", "admin"].map((role) => [role, { email: `${role}@example.invalid` }])
+  )
+  let activeRole
+  const testCase = (title, callback) => declarations.set(title, callback)
+  testCase.describe = Object.assign((_title, callback) => callback(), { configure: () => {} })
+  testCase.step = async (title) => events.push(`step:${title}`)
+  const fixture = {
+    ROLES: roles,
+    test: testCase,
+    loginAs: async (_page, role) => {
+      activeRole = role
+      events.push(`login:${role}`)
+    },
+    expect: (actual) => ({
+      toBeVisible: async () => events.push("dashboard"),
+      toBe: (expected) => {
+        assert.equal(actual, expected)
+        events.push("identity-asserted")
+      },
+    }),
+  }
+  const modules = {
+    "node:crypto": { randomBytes: () => {} },
+    "./fixtures": fixture,
+    "./http-status-diagnostic": { reportLiveHttpStatus: () => {} },
+  }
+  runInNewContext(compiled, {
+    exports: {},
+    require: (name) => {
+      assert.ok(Object.hasOwn(modules, name), `unexpected module ${name}`)
+      return modules[name]
+    },
+  })
+  const page = {
+    getByRole: () => ({}),
+    request: {
+      get: async (path) => {
+        assert.equal(path, "/api/v1/users/me")
+        return { ok: () => true, json: async () => ({ email: roles[activeRole].email }) }
+      },
+    },
+  }
+  for (const role of ["student", "teacher", "admin"]) {
+    events.length = 0
+    const scenario = declarations.get(
+      `${role} signs in against the real backend and reaches the dashboard`
+    )
+    assert.equal(typeof scenario, "function")
+    await scenario({ page })
+    assert.deepEqual(events, [
+      `login:${role}`,
+      "dashboard",
+      "identity-asserted",
+      "identity-asserted",
+      ...(role === "student" ? ["step:MFA factor options"] : []),
+    ])
+  }
+})

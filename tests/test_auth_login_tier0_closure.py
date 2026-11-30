@@ -363,3 +363,41 @@ def test_lockout_database_dialect_detection_uses_url_driver(monkeypatch) -> None
     monkeypatch.setattr(settings, "database_url", "postgresql+asyncpg://localhost/test")
     postgres_service = LockoutService(MagicMock())
     assert postgres_service._is_postgresql is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("locale", ["ru", "en"])
+async def test_login_route_returns_429_for_a_denied_rate_limit(monkeypatch, locale):
+    """Exercise the real route's limiter in process, with one simulated denial."""
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from app.core.config import settings
+    from app.core.ratelimit import RateLimitExceeded, RateLimitInfo
+
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    monkeypatch.setattr(settings, "rate_limit_storage_backend", "memory")
+    application = FastAPI()
+    application.include_router(login_api.router, prefix="/api/v1/auth")
+    denied = RateLimitExceeded(
+        RateLimitInfo(allowed=False, remaining=0, retry_after=30)
+    )
+    with patch(
+        "app.core.ratelimit.fastapi.enforce_rate_limit",
+        new=AsyncMock(side_effect=denied),
+    ) as enforce:
+        async with AsyncClient(
+            transport=ASGITransport(app=application), base_url="http://testserver"
+        ) as client:
+            response = await client.post(
+                "/api/v1/auth/login",
+                data={"username": "student@example.invalid", "password": uuid4().hex},
+                headers={"Accept-Language": locale},
+            )
+
+    assert response.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+    assert response.json()["detail"] == translate(
+        "errors.rate_limit.generic", locale=locale
+    )
+    assert response.headers["retry-after"] == "30"
+    enforce.assert_awaited_once()

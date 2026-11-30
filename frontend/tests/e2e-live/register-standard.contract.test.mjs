@@ -34,6 +34,7 @@ async function scenario(options = {}) {
   const declarations = new Map()
   const events = []
   const fields = new Map()
+  const localStorage = new Map()
   const account = { email: "owned@example.invalid", fullName: "Owned Student" }
   let cleanup
   let onRequest
@@ -59,9 +60,14 @@ async function scenario(options = {}) {
       viewportWidth = width
       events.push("viewport")
     },
-    emulateMedia: async () => {},
-    addInitScript: async (_fn, locale) => {
+    emulateMedia: async ({ colorScheme, reducedMotion }) => {
+      assert.equal(colorScheme, "light")
+      assert.equal(reducedMotion, "reduce")
+      events.push("light-media")
+    },
+    addInitScript: async (fn, locale) => {
       assert.equal(locale, language)
+      fn(locale)
     },
     goto: async () => {},
     waitForFunction: async () => {},
@@ -105,9 +111,16 @@ async function scenario(options = {}) {
     close: async () => events.push("identity-page-closed"),
   }
   const context = {
-    addCookies: async ([cookie]) => {
-      language = cookie.value
+    addCookies: async (cookies) => {
+      const languageCookie = cookies.find((cookie) => cookie.name === "ue:language")
+      assert.ok(languageCookie)
+      language = languageCookie.value
       events.push(`locale:${language}`)
+      const themeCookie = cookies.find((cookie) => cookie.name === "ue-mode")
+      if (themeCookie) {
+        assert.equal(themeCookie.value, "light")
+        events.push("light-cookie")
+      }
     },
     newPage: async () => identityPage,
   }
@@ -136,6 +149,12 @@ async function scenario(options = {}) {
       },
       toHaveText: async (expected) =>
         assert.equal(expected, language === "ru" ? "Студент" : "Student"),
+      toHaveClass: async (expected) => {
+        assert.equal(actual.selector, "html")
+        assert.equal(localStorage.get("ue-mode"), "light")
+        assert.match("light", expected)
+        events.push("light-class")
+      },
       toBeVisible: async () => {},
       toBeEnabled: async () => {},
       toHaveURL: async (pattern) => assert.match(actual.url, pattern),
@@ -196,6 +215,7 @@ async function scenario(options = {}) {
       return modules[name]
     },
     process: { env: { LIVE_BASE_URL: origin } },
+    window: { localStorage: { setItem: (key, value) => localStorage.set(key, value) } },
     URL,
   })
   const invoke = async (title) =>
@@ -215,6 +235,9 @@ test("six literal scenarios use the owned single-submit path", async () => {
     assert.ok(run.events.indexOf("cleanup-registered") < run.events.indexOf("click"))
     assert.ok(run.events.indexOf("breach-stub") < run.events.indexOf("click"))
     assert.ok(run.events.includes(`locale:${locale}`))
+    assert.ok(run.events.includes("light-media"))
+    assert.ok(run.events.includes("light-cookie"))
+    assert.ok(run.events.includes("light-class"))
     assert.deepEqual(run.events.filter(Array.isArray), [
       ["admission", 1],
       ["delete", ownedId],
