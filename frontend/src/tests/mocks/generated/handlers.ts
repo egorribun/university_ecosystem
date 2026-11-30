@@ -3904,6 +3904,10 @@ export const handlers = [
         { status: 200 },
       ],
       [
+        await getUpdateScheduleApiV1ScheduleIdPatch409Response(),
+        { status: 409 },
+      ],
+      [
         await getUpdateScheduleApiV1ScheduleIdPatch422Response(),
         { status: 422 },
       ],
@@ -10580,6 +10584,10 @@ export function getUpdateScheduleApiV1ScheduleIdPatch200Response() {
     teacher: faker.helpers.arrayElement([faker.lorem.words(), null]),
     weekday: faker.lorem.words(),
   };
+}
+
+export function getUpdateScheduleApiV1ScheduleIdPatch409Response() {
+  return null;
 }
 
 export function getUpdateScheduleApiV1ScheduleIdPatch422Response() {

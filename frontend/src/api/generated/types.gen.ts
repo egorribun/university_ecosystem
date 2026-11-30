@@ -7265,6 +7265,17 @@ export type UpdateScheduleApiV1ScheduleIdPatchData = {
 
 export type UpdateScheduleApiV1ScheduleIdPatchErrors = {
   /**
+   * The schedule update conflicts with an existing event; detail is localized.
+   */
+  409: {
+    detail: string
+    instance: string
+    status: 409
+    title: string
+    trace_id: string | null
+    type: string
+  }
+  /**
    * Validation Error
    */
   422: HttpValidationError

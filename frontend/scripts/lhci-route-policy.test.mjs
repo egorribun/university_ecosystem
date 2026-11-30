@@ -383,3 +383,163 @@ test("the CLI reader rejects empty and malformed report directories", async () =
     await rm(reportsDir, { recursive: true, force: true })
   }
 })
+
+// The sidecar describes configuration only; it is not a Lighthouse result.
+test("Lighthouse evidence safely identifies the checkout and actual configuration", async () => {
+  const { existsSync } = await import("node:fs")
+  const { readFile } = await import("node:fs/promises")
+  const { execFileSync } = await import("node:child_process")
+  const moduleUrl = new URL("./lhci-run-evidence.mjs", import.meta.url)
+  assert.ok(existsSync(moduleUrl), "Lighthouse evidence writer must exist")
+  const { writeLhciRunEvidence } = await import(moduleUrl)
+  const dir = await mkdtemp(path.join(tmpdir(), "lhci-run-evidence-test-"))
+  try {
+    execFileSync("git", ["init", "--quiet", dir])
+    execFileSync("git", ["-C", dir, "config", "core.autocrlf", "false"])
+    await writeFile(path.join(dir, "tracked.txt"), "checked-in\n")
+    execFileSync("git", ["-C", dir, "add", "tracked.txt"])
+    const tree = execFileSync("git", ["-C", dir, "write-tree"], { encoding: "utf8" }).trim()
+    const sha = execFileSync(
+      "git",
+      [
+        "-C",
+        dir,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit-tree",
+        tree,
+        "-m",
+        "fixture",
+      ],
+      { encoding: "utf8" }
+    ).trim()
+    execFileSync("git", ["-C", dir, "update-ref", "HEAD", sha])
+    const reportsDir = path.join(dir, "reports")
+    const config = {
+      ci: {
+        collect: {
+          numberOfRuns: 3,
+          url: [
+            `https://${["user", "name"].join("")}:${["pass", "word"].join("")}@example.invalid/profile?token=private#hidden`,
+            "/settings/",
+            "/news/private-record",
+          ],
+          chromePath: "/private/browser/path",
+          settings: {
+            chromeFlags: "--no-sandbox --secret=secret-flag",
+            throttlingMethod: "devtools",
+            emulatedFormFactor: "mobile",
+            ignoreStatusCode: true,
+            maxWaitForFcp: 45000,
+            maxWaitForLoad: 60000,
+            budgetPath: "/private/budget/path",
+          },
+        },
+        assert: {
+          assertMatrix: [
+            {
+              matchingUrlPattern: ".*",
+              assertions: { "categories:performance": ["error", { minScore: 0.95 }] },
+            },
+            {
+              matchingUrlPattern: "secret-pattern",
+              assertions: { "secret-assertion": ["error", { minScore: 0.9 }] },
+            },
+          ],
+        },
+      },
+    }
+    await writeLhciRunEvidence({
+      reportsDir,
+      checkoutDir: dir,
+      config,
+      previewKind: "remote",
+      githubSha: sha,
+    })
+    const raw = await readFile(path.join(reportsDir, "lhci-run-evidence.json"), "utf8")
+    const evidence = JSON.parse(raw)
+    assert.equal(evidence.kind, "configuration-only")
+    assert.equal(evidence.collect.settings.ignoreStatusCode, true)
+    assert.deepEqual(evidence.source, {
+      checkout_sha: sha,
+      tracked_files_clean: true,
+      github_event_matches_checkout: true,
+    })
+    assert.equal(evidence.preview_mode, "remote")
+    assert.deepEqual(evidence.routes, ["/profile", "/settings", "[redacted]"])
+    assert.equal(evidence.collect.number_of_runs, 3)
+    assert.equal(evidence.collect.settings.emulatedFormFactor, "mobile")
+    assert.deepEqual(evidence.collect.settings.chromeFlags, ["--no-sandbox"])
+    assert.equal(evidence.collect.settings.other_chrome_flags, 1)
+    assert.equal(evidence.collect.settings.budget_file, null)
+    assert.deepEqual(evidence.assertions[0].rules["categories:performance"], [
+      "error",
+      { minScore: 0.95 },
+    ])
+    assert.equal("metrics" in evidence, false)
+    assert.equal("success" in evidence, false)
+    await assert.rejects(
+      assertLhciRoutePolicy({
+        reportsDir,
+        robotsText: ROBOTS,
+        expectedPaths: ["/profile"],
+        expectedRuns: 3,
+      }),
+      /No Lighthouse LHR reports found/u
+    )
+    assert.doesNotMatch(raw, /password|username|private|secret|example\.invalid/u)
+    config.ci.collect.settings.budgetPath = path.resolve(dir, "..", "budget.json")
+    await writeLhciRunEvidence({
+      reportsDir,
+      checkoutDir: dir,
+      config,
+      previewKind: "remote",
+      githubSha: sha,
+    })
+    const withBudget = JSON.parse(
+      await readFile(path.join(reportsDir, "lhci-run-evidence.json"), "utf8")
+    )
+    assert.equal(withBudget.collect.settings.budget_file, "budget.json")
+    await writeFile(path.join(dir, "tracked.txt"), "modified\n")
+    await writeLhciRunEvidence({
+      reportsDir,
+      checkoutDir: dir,
+      config,
+      previewKind: "static",
+      githubSha: "0000000000000000000000000000000000000000",
+    })
+    const dirty = JSON.parse(
+      await readFile(path.join(reportsDir, "lhci-run-evidence.json"), "utf8")
+    )
+    assert.equal(dirty.source.tracked_files_clean, false)
+    assert.equal(dirty.source.github_event_matches_checkout, false)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test("Lighthouse evidence leaves missing checkout identity unknown", async () => {
+  const { readFile } = await import("node:fs/promises")
+  const { writeLhciRunEvidence } = await import("./lhci-run-evidence.mjs")
+  const dir = await mkdtemp(path.join(tmpdir(), "lhci-evidence-no-repository-"))
+  try {
+    const config = {
+      ci: {
+        collect: { numberOfRuns: 3, url: ["/login"], settings: { chromeFlags: "" } },
+        assert: { assertMatrix: [] },
+      },
+    }
+    await writeLhciRunEvidence({ reportsDir: dir, checkoutDir: dir, config, previewKind: "static" })
+    const evidence = JSON.parse(await readFile(path.join(dir, "lhci-run-evidence.json"), "utf8"))
+    assert.equal(evidence.collect.settings.ignoreStatusCode, null)
+    assert.deepEqual(evidence.source, {
+      checkout_sha: null,
+      tracked_files_clean: null,
+      github_event_matches_checkout: null,
+    })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

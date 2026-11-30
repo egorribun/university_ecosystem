@@ -489,6 +489,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
           autoHideDuration={4000}
           onClose={hideSnackbar}
           anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+          className="bottom-[calc(var(--bottom-nav-h)+var(--safe-area-bottom)+1rem)] md:bottom-8"
         >
           <Alert severity={snackbarSeverity} onClose={hideSnackbar}>
             {snackbarMessage}

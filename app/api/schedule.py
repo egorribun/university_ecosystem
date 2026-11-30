@@ -118,7 +118,40 @@ async def get_schedule(
     return cast(list[schemas.ScheduleOut], result.payload)
 
 
-@router.patch("/{id}", response_model=schemas.ScheduleOut)
+@router.patch(
+    "/{id}",
+    response_model=schemas.ScheduleOut,
+    responses={
+        409: {
+            "description": "The schedule update conflicts with an existing event; detail is localized.",
+            "content": {
+                "application/problem+json": {
+                    "schema": {
+                        "type": "object",
+                        "required": [
+                            "type",
+                            "title",
+                            "status",
+                            "detail",
+                            "instance",
+                            "trace_id",
+                        ],
+                        "properties": {
+                            "type": {"type": "string"},
+                            "title": {"type": "string"},
+                            "status": {"type": "integer", "const": 409},
+                            "detail": {"type": "string"},
+                            "instance": {"type": "string"},
+                            "trace_id": {
+                                "anyOf": [{"type": "string"}, {"type": "null"}]
+                            },
+                        },
+                    }
+                }
+            },
+        }
+    },
+)
 @inject
 async def update_schedule(
     id: uuid.UUID,
@@ -133,6 +166,9 @@ async def update_schedule(
     if user.role == UserRole.ADMIN:
         await ensure_admin(checker, user, request)
 
+    from app.api.validation import raise_conflict
+    from app.core.exceptions.domain import BusinessRuleViolation
+
     try:
         command = UpdateScheduleCommand(
             schedule_id=id,
@@ -141,6 +177,8 @@ async def update_schedule(
             actor_role=UserRole(user.role) if user.role else UserRole.STUDENT,
         )
         updated = await command_bus.execute(command)
+    except BusinessRuleViolation:
+        raise_conflict("errors.schedule.conflict", locale)
     except PermissionError:
         # SEC-BE-01: teacher tried to update another teacher's schedule
         raise_forbidden(locale)

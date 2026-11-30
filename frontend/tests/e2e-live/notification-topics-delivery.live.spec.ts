@@ -1156,6 +1156,8 @@ test("news, events, schedule changes and system releases reach the opted-in Chro
   nativePushProfiles,
 }, testInfo) => {
   test.setTimeout(360_000)
+  const { observeEventCreation } = await import("./event-create-settlement")
+  let eventCreateObservation: ReturnType<typeof observeEventCreation> | null = null
   topicsStatusProject = testInfo.project.name
   topicsCleanupProject = testInfo.project.name
   const liveBaseUrl = process.env.LIVE_BASE_URL
@@ -1195,6 +1197,7 @@ test("news, events, schedule changes and system releases reach the opted-in Chro
   let newsId: string | null = null
   let newsMayExist = false
   let eventId: string | null = null
+  let teacherOwnerId: string | null = null
   let eventMayExist = false
   let scheduleId: string | null = null
   let scheduleMayExist = false
@@ -1221,15 +1224,21 @@ test("news, events, schedule changes and system releases reach the opted-in Chro
     const adminPage = await adminContext.newPage()
     await loginAs(adminPage, "admin")
 
+    const teacherViewport = page.viewportSize()
+    if (!teacherViewport) throw new Error("the live project has no viewport")
+    expect(teacherViewport.width, "teacher uses the live project viewport").toBe(
+      testInfo.project.name === "desktop" ? 1440 : 390
+    )
     const teacherContext = await browser.newContext({
       baseURL: liveBaseUrl,
       ignoreHTTPSErrors: true,
       locale: "ru-RU",
+      viewport: teacherViewport,
     })
     contexts.push(teacherContext)
     const teacherPage = await teacherContext.newPage()
     await loginAs(teacherPage, "teacher")
-    const teacherOwnerId = await readCurrentUserId(teacherPage, "teacher")
+    teacherOwnerId = await readCurrentUserId(teacherPage, "teacher")
 
     // Producers that target every active user must not reach unrelated accounts.
     // Accounts without a saved preference are first set to an explicit opt-out
@@ -1348,37 +1357,96 @@ test("news, events, schedule changes and system releases reach the opted-in Chro
       nativePushProfiles
     )
 
-    // Events producer: POST /api/v1/events -> real notification queue/outbox.
-    await requireProducerIsolation(adminPage, recipientId)
-    const startsAt = new Date(Date.now() + 48 * 60 * 60 * 1000)
-    startsAt.setUTCMinutes(0, 0, 0)
-    const endsAt = new Date(startsAt.getTime() + 60 * 60 * 1000)
+    // Use the existing isolated events producer for the teacher's real UI lifecycle.
+    const campusConfig = await readJson<{ campus_timezone: unknown }>(
+      teacherPage,
+      "/api/v1/campus/config",
+      "the campus timezone is available for the event form"
+    )
+    if (typeof campusConfig.campus_timezone !== "string") {
+      throw new Error("the campus timezone is malformed")
+    }
+    const campusDateParts = Object.fromEntries(
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: campusConfig.campus_timezone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      })
+        .formatToParts(new Date(Date.now() + 10 * 24 * 60 * 60 * 1000))
+        .map(({ type, value }) => [type, value])
+    )
+    if (!campusDateParts.year || !campusDateParts.month || !campusDateParts.day) {
+      throw new Error("the campus date is unavailable")
+    }
+    const campusDate = `${campusDateParts.year}-${campusDateParts.month}-${campusDateParts.day}`
+    const startInput = `${campusDate}T12:00`
+    const endInput = `${campusDate}T13:00`
+    const { resolveCampusWallTime } = await import("../../src/utils/eventDateTime")
+    const start = resolveCampusWallTime(startInput, campusConfig.campus_timezone)
+    const end = resolveCampusWallTime(endInput, campusConfig.campus_timezone)
+    if (start.status !== "valid" || end.status !== "valid") {
+      throw new Error("the chosen campus event times are not unique")
+    }
     const eventLocation = `Live room ${uniqueMarker}`
     eventRecoveryExpectation = {
       title: eventTitle,
       descriptionMarker: eventDescription,
       location: eventLocation,
       eventType: "acceptance",
-      startsAt: startsAt.toISOString(),
-      endsAt: endsAt.toISOString(),
+      startsAt: start.iso,
+      endsAt: end.iso,
       ownerId: teacherOwnerId,
     }
+    await teacherPage.goto("/events")
+    await teacherPage.locator("#events-header-add-btn").click()
+    const createDialog = teacherPage.getByRole("dialog", { name: "Создать мероприятие" })
+    await createDialog.getByLabel("Название", { exact: true }).fill(eventTitle)
+    await createDialog.getByLabel("Описание", { exact: true }).fill(eventDescription)
+    await createDialog.getByLabel("Тип", { exact: true }).fill("acceptance")
+    await createDialog.getByLabel("Место", { exact: true }).fill(eventLocation)
+    await createDialog.getByLabel("Начало", { exact: true }).fill(startInput)
+    await createDialog.getByLabel("Окончание", { exact: true }).fill(endInput)
+    // Recheck immediately before the global producer; never broaden the audience.
+    await requireProducerIsolation(adminPage, recipientId)
+    eventCreateObservation = observeEventCreation(teacherPage, liveBaseUrl)
     eventMayExist = true
     recipientObservation.arm("events", recipientId)
     rotationObservation.arm("events")
+    const [createResponse] = await Promise.all([
+      teacherPage.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === "/api/v1/events"
+      ),
+      createDialog.getByRole("button", { name: "Создать", exact: true }).click(),
+    ])
     const createdEvent = assertMutationStatus(
-      await mutate(teacherPage, "/api/v1/events", "POST", {
-        title: eventTitle,
-        description: eventDescription,
-        location: eventLocation,
-        event_type: "acceptance",
-        starts_at: eventRecoveryExpectation.startsAt,
-        ends_at: eventRecoveryExpectation.endsAt,
-      }),
+      { status: createResponse.status(), body: await createResponse.json().catch(() => null) },
       200,
-      "teacher creates the unique owned event"
+      "teacher creates the unique owned event through the form"
     )
     eventId = expectUuid(createdEvent.id, "created event resource")
+    const eventPath = `/api/v1/events/${encodeURIComponent(eventId)}`
+    const persistedEvent = await readJson<Record<string, unknown>>(
+      teacherPage,
+      eventPath,
+      "created event persists"
+    )
+    expect(persistedEvent).toMatchObject({
+      id: eventId,
+      title: eventTitle,
+      description: eventDescription,
+      location: eventLocation,
+      created_by: teacherOwnerId,
+    })
+    expect(sameInstant(persistedEvent.starts_at, start.iso)).toBe(true)
+    expect(sameInstant(persistedEvent.ends_at, end.iso)).toBe(true)
+    await teacherPage.getByLabel("Поиск мероприятий").fill(eventTitle)
+    const eventCard = teacherPage.getByTestId("event-card").filter({
+      has: teacherPage.getByRole("link", { name: eventTitle, exact: true }),
+    })
+    await expect(eventCard, "teacher sees the created event").toBeVisible()
     const eventNotification = await waitForOnePersistedNotification(
       page,
       (row) =>
@@ -1401,6 +1469,54 @@ test("news, events, schedule changes and system releases reach the opted-in Chro
       rotationObservation,
       nativePushProfiles
     )
+
+    const editedLocation = `Updated live room ${uniqueMarker}`
+    await eventCard.getByRole("button", { name: "Действия с мероприятием" }).click()
+    await teacherPage.getByRole("menuitem", { name: "Редактировать" }).click()
+    const editDialog = teacherPage.getByRole("dialog", { name: "Редактировать мероприятие" })
+    await editDialog.getByLabel("Место", { exact: true }).fill(editedLocation)
+    const [editResponse] = await Promise.all([
+      teacherPage.waitForResponse(
+        (response) =>
+          response.request().method() === "PATCH" && new URL(response.url()).pathname === eventPath
+      ),
+      editDialog.getByRole("button", { name: "Сохранить", exact: true }).click(),
+    ])
+    const editedEvent = assertMutationStatus(
+      { status: editResponse.status(), body: await editResponse.json().catch(() => null) },
+      200,
+      "teacher edits the owned event through the form"
+    )
+    expect(editedEvent.location).toBe(editedLocation)
+    expect(
+      await readJson<Record<string, unknown>>(teacherPage, eventPath, "edited event persists")
+    ).toMatchObject({
+      id: eventId,
+      title: eventTitle,
+      location: editedLocation,
+      created_by: teacherOwnerId,
+    })
+    await expect(eventCard.getByText(editedLocation, { exact: true })).toBeVisible()
+
+    await eventCard.getByRole("button", { name: "Действия с мероприятием" }).click()
+    await teacherPage.getByRole("menuitem", { name: "Удалить" }).click()
+    const deleteDialog = teacherPage.getByRole("alertdialog", { name: "Удалить мероприятие?" })
+    const [deleteResponse] = await Promise.all([
+      teacherPage.waitForResponse(
+        (response) =>
+          response.request().method() === "DELETE" && new URL(response.url()).pathname === eventPath
+      ),
+      deleteDialog.getByRole("button", { name: "Удалить", exact: true }).click(),
+    ])
+    const deletedEvent = assertMutationStatus(
+      { status: deleteResponse.status(), body: await deleteResponse.json().catch(() => null) },
+      200,
+      "teacher deletes the owned event through the confirmation"
+    )
+    expect(deletedEvent.ok).toBe(true)
+    await expect(eventCard, "deleted event disappears from the feed").toHaveCount(0)
+    const deletedRead = await teacherPage.request.get(eventPath)
+    expect(deletedRead.status(), "deleted event is absent from the backend").toBe(404)
 
     // Schedule creation is audit-only; the following real room change emits the topic.
     await requireProducerIsolation(adminPage, recipientId)
@@ -1553,7 +1669,7 @@ test("news, events, schedule changes and system releases reach the opted-in Chro
   recipientObservation.dispose()
 
   const adminPage = contexts[0]?.pages()[0] ?? null
-  const teacherPage = contexts[1]?.pages()[0] ?? null
+  let cleanupTeacherPage = contexts[1]?.pages()[0] ?? null
   const cleanupErrors: unknown[] = []
   const attemptCleanup = async (action: () => Promise<void>): Promise<void> => {
     try {
@@ -1562,6 +1678,41 @@ test("news, events, schedule changes and system releases reach the opted-in Chro
       cleanupErrors.push(error)
     }
   }
+
+  if (eventCreateObservation && cleanupTeacherPage) {
+    await attemptCleanup(async () => {
+      const { readPlaywrightTestSlotDeadlineAtMs } =
+        await import("../../scripts/live-registration-admission.mjs")
+      const { liveDeadlineBoundedTimeoutMs } = await import("./fixtures")
+      const remaining = () => {
+        try {
+          const deadline = readPlaywrightTestSlotDeadlineAtMs(testInfo, 360_000)
+          return deadline === null
+            ? 0
+            : (liveDeadlineBoundedTimeoutMs(deadline - SCHEDULE_CLEANUP_WAIT_TIMEOUT_MS, 15_000) ??
+                0)
+        } catch {
+          return 0
+        }
+      }
+      const observation = eventCreateObservation!
+      let settled: boolean
+      try {
+        settled = await observation.settledOnce(remaining())
+        if (testFailed || !settled) {
+          // Stop a failed form from dispatching a later create while recovering.
+          await cleanupTeacherPage!.close()
+          settled = (await observation.settledOnce(remaining())) && settled
+          cleanupTeacherPage = await contexts[1]!.newPage()
+          await cleanupTeacherPage.goto("/events", { waitUntil: "domcontentloaded" })
+        }
+      } finally {
+        observation.stop()
+      }
+      if (!settled) throw new Error("event creation request completion could not be verified")
+    })
+  }
+  const teacherPage = cleanupTeacherPage
 
   // A producer may commit before its response is lost or malformed. Recover
   // only from a bounded GET that matches the scenario's random marker and its
@@ -1782,6 +1933,18 @@ test("news, events, schedule changes and system releases reach the opted-in Chro
   if (eventId && teacherPage) {
     await attemptCleanup(async () => {
       const eventPath = `/api/v1/events/${encodeURIComponent(eventId!)}`
+      // A response can be lost after the UI delete committed. A verified 404 is
+      // already clean; otherwise delete only the exact owned marker we created.
+      const current = await teacherPage.request.get(eventPath)
+      if (current.status() === 404) return
+      expect(current.status(), "cleanup reads the recorded event").toBe(200)
+      const currentEvent = (await current.json()) as Record<string, unknown>
+      expect(currentEvent).toMatchObject({
+        id: eventId,
+        title: eventTitle,
+        description: eventDescription,
+        created_by: teacherOwnerId,
+      })
       const deletion = await diagnoseEventDeleteDenial(
         teacherPage,
         eventPath,
