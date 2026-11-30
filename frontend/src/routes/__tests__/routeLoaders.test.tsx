@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { eventDetailQueryOptions } from "@/api/hooks/events"
+import { newsDetailQueryOptions } from "@/api/hooks/news"
 import { Route as EventsDetailRoute } from "../_auth/events.$id"
+import { Route as NewsDetailRoute } from "../_auth/news.$id"
 import { Route as EventsIndexRoute } from "../_auth/events.index"
 import { Route as NewsIndexRoute } from "../_auth/news.index"
 import { Route as LoginRoute } from "../_public/login"
@@ -19,6 +21,10 @@ vi.mock("@/api/hooks/events", () => ({
 }))
 
 vi.mock("@/api/hooks/news", () => ({
+  newsDetailQueryOptions: vi.fn().mockImplementation((id: string, language: string) => ({
+    queryKey: ["news", id, language],
+    queryFn: () => Promise.resolve({ id, language }),
+  })),
   prefetchNewsListQuery: vi.fn().mockResolvedValue(undefined),
   NEWS_PAGE_SIZE: 10,
 }))
@@ -73,8 +79,51 @@ describe("Route Loaders & validateSearch validation", () => {
     }
   })
 
-  describe("events.$id.tsx Route", () => {
+  describe.each([
+    ["events.$id.tsx", EventsDetailRoute, eventDetailQueryOptions],
+    ["news.$id.tsx", NewsDetailRoute, newsDetailQueryOptions],
+  ] as const)("%s Route on the server", (_name, route, detailQueryOptions) => {
     afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it("keeps SSR pending without prefetching a detail excluded from client hydration", async () => {
+      // The router transfers only dashboard queries, so server-prefetched detail data
+      // made the first browser render differ from the SSR HTML (React #418).
+      vi.stubEnv("SSR", true)
+      const loader = route.options.loader as (args: unknown) => Promise<void>
+
+      await loader({ context: { queryClient: mockQueryClient }, params: { id: "detail-uuid" } })
+
+      expect(detailQueryOptions).not.toHaveBeenCalled()
+      expect(mockQueryClient.ensureQueryData).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("news.$id.tsx Route", () => {
+    beforeEach(() => vi.stubEnv("SSR", false))
+    afterEach(() => {
+      vi.unstubAllEnvs()
+      window.localStorage.clear()
+    })
+
+    it("warms the detail cache in the browser with the saved language", async () => {
+      window.localStorage.setItem("ue:language", "en")
+      const loader = NewsDetailRoute.options.loader as (args: unknown) => Promise<void>
+
+      await loader({ context: { queryClient: mockQueryClient }, params: { id: "news-uuid" } })
+
+      expect(newsDetailQueryOptions).toHaveBeenCalledWith("news-uuid", "en")
+      expect(mockQueryClient.ensureQueryData).toHaveBeenCalledWith(
+        expect.objectContaining({ queryKey: ["news", "news-uuid", "en"] })
+      )
+    })
+  })
+
+  describe("events.$id.tsx Route", () => {
+    beforeEach(() => vi.stubEnv("SSR", false))
+    afterEach(() => {
+      vi.unstubAllEnvs()
       globalThis.__ssrLangGetter__ = originalSsrLangGetter
       window.localStorage.clear()
     })
