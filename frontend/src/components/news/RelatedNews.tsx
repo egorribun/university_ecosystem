@@ -41,7 +41,9 @@ function RelatedCard({ item, language }: { item: NewsItem; language: string }) {
 
   const title = localizeField(item.title, item.title_en, language)
   const category = inferNewsCategory(item)
-  const dateLabel = item.created_at ? getMoscowDate(item.created_at) : ""
+  const dateLabel = item.created_at
+    ? getMoscowDate(item.created_at, language === "ru" ? "ru-RU" : "en-US")
+    : ""
 
   return (
     <Link
