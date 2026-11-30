@@ -90,9 +90,10 @@ async def get_user_from_token(token: str) -> tuple[User | UserDTO | None, str | 
     except _JWT_DECODE_ERRORS as exc:
         logger.debug("websocket.jwt_rejected", error_type=type(exc).__name__)
         return None, None
-    except Exception:  # RZ-22-01-JUSTIFIED: fail-closed auth — returns None on unexpected failure (reviewed TD-27-04)
-        logger.exception(
-            "WebSocket token validation: unexpected infrastructure failure"
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — returns None on unexpected failure (reviewed TD-27-04)
+        logger.error(
+            "WebSocket token validation: unexpected infrastructure failure",
+            exception_type=type(exc).__name__,
         )
         return None, None
 
@@ -215,8 +216,11 @@ async def _resolve_user_from_ids(
 
             return cast("User | None", user), jti
 
-    except Exception:  # RZ-22-01-JUSTIFIED: fail-closed auth — user resolution failure returns None (reviewed TD-27-04)
-        logger.exception("WS ticket: unexpected error resolving user")
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — user resolution failure returns None (reviewed TD-27-04)
+        logger.error(
+            "WS ticket: unexpected error resolving user",
+            exception_type=type(exc).__name__,
+        )
         return None, None
 
 
