@@ -201,6 +201,27 @@ describe("ExportDropdown — branches", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
   })
 
+  it("keeps the menu open when focus is dropped during a pending export", async () => {
+    const user = userEvent.setup()
+    let resolveExport!: (result: ExportResult) => void
+    exportMocks.pdf.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveExport = resolve))
+    )
+    render(<ExportDropdown gridRef={gridRefWithEl()} />)
+    await user.click(trigger())
+    await user.click(screen.getByRole("menuitem", { name: "schedule:export.pdf" }))
+    await waitFor(() =>
+      expect(screen.getByRole("menuitem", { name: "schedule:export.pdf" })).toBeDisabled()
+    )
+
+    // The busy item is disabled, so the browser drops focus without a related target.
+    fireEvent.focusOut(screen.getByRole("menu"), { relatedTarget: null })
+    expect(screen.getByRole("menu")).toBeInTheDocument()
+
+    resolveExport({ success: true })
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
+  })
+
   it("restores focus after keyboard export settles without hiding its progress", async () => {
     const user = userEvent.setup()
     let resolveExport!: (result: ExportResult) => void
