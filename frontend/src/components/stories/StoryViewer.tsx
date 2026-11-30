@@ -176,7 +176,7 @@ export const StoryViewer = ({
         {/* Wave 54: Tailwind-only sizing, no conflicting inline styles (FIX-54-05) */}
         <div
           className={cn(
-            "relative z-decor flex aspect-9/16 max-h-[92vh] w-[min(96%,960px)] flex-col items-stretch justify-center overflow-hidden text-white landscape:aspect-video landscape:max-h-[94vh] sm:aspect-video sm:w-[min(96%,60rem)]",
+            "relative z-decor flex aspect-9/16 max-h-[92vh] w-[min(96%,960px)] flex-col items-stretch justify-center overflow-hidden text-white touch-pan-y touch-pinch-zoom landscape:aspect-video landscape:max-h-[94vh] sm:aspect-video sm:w-[min(96%,60rem)]",
             viewerStory.cover_url
               ? "bg-black"
               : "bg-(image:--story-stage-fallback) shadow-premium-lift",

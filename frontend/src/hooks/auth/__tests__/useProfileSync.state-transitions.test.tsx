@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import { createQueryClient } from "@/app/queryClient"
 import { resetEtagCache } from "@/api/client"
+import { currentUserQueryOptions } from "@/api/hooks/users"
 import { useAuthApi } from "@/hooks/auth/useAuthApi"
 import { currentUserQueryKey, useProfileSync } from "@/hooks/auth/useProfileSync"
 import { useSessionCrypto } from "@/hooks/auth/useSessionCrypto"
@@ -253,6 +254,7 @@ const renderProfile = async (authenticated = true, holdKey = false) =>
     return {
       ...view,
       queryClient,
+      getProfileRequestCount: () => profileRequestCount,
       track,
       releases,
       dispose,
@@ -304,6 +306,24 @@ describe("profile state transitions", () => {
     expect(view.result.current.user?.full_name).toBe("Refreshed profile")
     expect(view.queryClient.getQueryData(currentUserQueryKey)).toEqual(view.result.current.user)
     expect(view.queryClient.getQueryData(["events", "saved"])).toEqual(events)
+  })
+
+  it("reuses the committed same-owner profile for the route loader without another profile GET", async () => {
+    const view = await renderProfile()
+    expect(view.getProfileRequestCount()).toBe(1)
+    const updatedProfile = { ...testUser, full_name: "Updated profile" }
+
+    await withCacheClearDiagnostic(() => act(() => view.result.current.setUser(updatedProfile)))
+    await waitFor(() =>
+      expect(view.queryClient.getQueryData(currentUserQueryKey)).toEqual(updatedProfile)
+    )
+
+    // The profile route loader calls ensureQueryData with these same options.
+    const loaderProfile = await view.track(
+      view.queryClient.ensureQueryData(currentUserQueryOptions())
+    )
+    expect(loaderProfile).toEqual(updatedProfile)
+    expect(view.getProfileRequestCount()).toBe(1)
   })
 
   it("clears cached data when unauthorized handling repeats with no profile or signing key", async () => {

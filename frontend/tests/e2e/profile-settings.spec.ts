@@ -7,8 +7,33 @@
  * regressions that would otherwise only surface in production.
  */
 import { test, expect } from "./test"
+import { useMockApi } from "./utils/mockApi"
 
 test.describe("Profile Settings — Wave 11", () => {
+  test("opens an achievement detail dialog", async ({ page }) => {
+    const mock = await useMockApi(page, { language: "ru" })
+    mock.state.profile.profile_detail = {
+      ...mock.state.profile.profile_detail,
+      achievements: "Научная награда | Университет | 2026 | https://example.org/award",
+    }
+    await mock.login(page)
+    await page.goto("/profile")
+
+    const profile = page.getByRole("region", { name: "Профиль", exact: true })
+    await expect(profile.getByRole("heading", { name: "Достижения", exact: true })).toBeVisible()
+    await profile.getByRole("button", { name: "Научная награда", exact: true }).click()
+
+    const dialog = page.getByRole("dialog", { name: "Научная награда", exact: true })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByText("Университет", { exact: true })).toBeVisible()
+    await expect(dialog.getByRole("link", { name: "Открыть ссылку", exact: true })).toHaveAttribute(
+      "href",
+      "https://example.org/award"
+    )
+    await dialog.getByRole("button", { name: "Закрыть", exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+  })
+
   test("settings route resolves to settings or login (no crash)", async ({ page }) => {
     const errors: string[] = []
     page.on("pageerror", (err) => {

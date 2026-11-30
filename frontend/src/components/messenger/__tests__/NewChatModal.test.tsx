@@ -105,6 +105,26 @@ describe("NewChatModal", () => {
     expect(document.getElementById(descriptionId!)).toHaveTextContent("messenger:searchUsers")
   })
 
+  it("keeps group controls in the bounded dialog's scrollable content", () => {
+    render(<NewChatModal open onClose={() => {}} onSelect={() => {}} onCreateGroup={() => {}} />, {
+      wrapper,
+    })
+    fireEvent.click(screen.getByRole("tab", { name: "messenger:modeGroup" }))
+
+    const dialog = screen.getByRole("dialog")
+    const search = screen.getByRole("textbox", { name: "messenger:searchUsers" })
+    const content = search.closest(".overflow-y-auto")
+    expect(dialog).toHaveClass("flex", "flex-col", "max-h-[calc(100dvh-2rem)]")
+    expect(content).not.toBeNull()
+    expect(content).toHaveClass("min-h-0", "overflow-y-auto")
+    expect(content?.parentElement).toBe(dialog)
+    expect(content).toContainElement(screen.getByRole("textbox", { name: "messenger:groupName" }))
+    expect(content).toContainElement(screen.getByRole("button", { name: "messenger:createGroup" }))
+    expect(dialog.firstElementChild).toContainElement(
+      screen.getByRole("button", { name: "common:buttons.close" })
+    )
+  })
+
   it("locks page scrolling while open and restores the previous overflow on close", async () => {
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = "auto"

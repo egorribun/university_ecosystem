@@ -47,7 +47,7 @@ export const AchievementsSection = ({
                 </button>
               </h3>
               <p className="text-label-md text-(--text-secondary) opacity-strong mt-0.5 line-clamp-1">
-                {ach.issuer || "Academic Board"}
+                {ach.issuer || t("profile:fields.achievementIssuerFallback")}
               </p>
             </div>
           </m.div>

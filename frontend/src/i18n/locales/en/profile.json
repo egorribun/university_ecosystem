@@ -46,6 +46,7 @@
     "scanToSave": "Scan with your camera to save the contact"
   },
   "fields": {
+    "achievementIssuerFallback": "Academic Board",
     "organizer": "Organizer"
   },
   "snackbar": {

@@ -64,7 +64,8 @@ describe("AchievementsSection mutation contracts", () => {
     expect(
       screen.getByRole("heading", { name: "profile:sections.achievements" })
     ).toBeInTheDocument()
-    expect(screen.getAllByText("Academic Board")).toHaveLength(2)
+    expect(screen.getByText("Academic Board")).toBeInTheDocument()
+    expect(screen.getByText("profile:fields.achievementIssuerFallback")).toBeInTheDocument()
     expect(screen.getByText("Research award")).toBeInTheDocument()
 
     const cards = screen

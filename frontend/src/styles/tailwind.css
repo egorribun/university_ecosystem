@@ -1190,7 +1190,7 @@
       0 2px 6px color-mix(in srgb, black 10%, transparent),
       0 8px 28px color-mix(in srgb, black 8%, transparent),
       inset 0 1px 0 color-mix(in srgb, white 6%, transparent);
-    transform: translateY(-3px);
+    transform: scale(var(--scale-hover-subtle));
   }
 
   .dash-panel-schedule:hover::after,

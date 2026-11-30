@@ -113,6 +113,44 @@ test("Messenger dialog supports keyboard access, restores scroll, and meets hit-
     "visible controls must be at least 44x44px and text links at least 24px high"
   ).toEqual([])
 
+  if (!mobile) {
+    // A 720x450 CSS viewport is the desktop 200%-equivalent reflow case.
+    // Keep this inside the existing desktop case so the live inventory is unchanged.
+    await page.setViewportSize({ width: 720, height: 450 })
+    const viewport = await page.evaluate(() => ({
+      width: window.innerWidth,
+      height: window.innerHeight,
+      scrollWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+    }))
+    expect(viewport.width).toBe(720)
+    expect(viewport.height).toBe(450)
+    expect(viewport.scrollWidth).toBeLessThanOrEqual(viewport.width + 1)
+    const bounds = await dialog.boundingBox()
+    expect(bounds).not.toBeNull()
+    if (!bounds) throw new Error("Expected visible new-chat dialog bounds")
+    expect(bounds.x).toBeGreaterThanOrEqual(0)
+    expect(bounds.y).toBeGreaterThanOrEqual(0)
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(720)
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(450)
+
+    const content = dialog
+      .locator(".overflow-y-auto")
+      .filter({ has: page.getByRole("button", { name: "Создать группу", exact: true }) })
+    await expect(content).toHaveCount(1)
+    const dimensions = await content.evaluate((element) => ({
+      client: element.clientHeight,
+      scroll: element.scrollHeight,
+    }))
+    expect(dimensions.scroll).toBeGreaterThan(dimensions.client)
+    await groupCreate.scrollIntoViewIfNeeded()
+    await expect(groupCreate).toBeInViewport({ ratio: 1 })
+    await expect.poll(() => content.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+    await member.focus()
+    await expect(member).toBeFocused()
+    await expect(member).toBeInViewport({ ratio: 1 })
+    await expect(close).toBeInViewport({ ratio: 1 })
+  }
+
   await close.click()
   await expect(dialog).toBeHidden()
   await expect

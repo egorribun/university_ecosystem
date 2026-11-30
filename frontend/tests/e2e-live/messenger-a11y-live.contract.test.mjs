@@ -86,6 +86,24 @@ test("hit-target audit measures rendered browser geometry without creating a cha
   assert.doesNotMatch(spec, /groupCreate\.click\(/u)
 })
 
+test("desktop reflow checks dialog bounds and scrollable group controls in the existing case", async () => {
+  const spec = await readFile(specUrl, "utf8")
+  const reflow = spec.slice(spec.indexOf("if (!mobile) {"))
+
+  assert.match(reflow, /page\.setViewportSize\(\{ width: 720, height: 450 \}\)/u)
+  assert.match(reflow, /document\.documentElement\.scrollWidth/u)
+  assert.match(reflow, /viewport\.scrollWidth\)\.toBeLessThanOrEqual\(viewport\.width \+ 1\)/u)
+  assert.match(reflow, /dialog\.boundingBox\(\)/u)
+  assert.match(reflow, /bounds\.x \+ bounds\.width\)\.toBeLessThanOrEqual\(720\)/u)
+  assert.match(reflow, /bounds\.y \+ bounds\.height\)\.toBeLessThanOrEqual\(450\)/u)
+  assert.match(reflow, /dimensions\.scroll\)\.toBeGreaterThan\(dimensions\.client\)/u)
+  assert.match(reflow, /groupCreate\.scrollIntoViewIfNeeded\(\)/u)
+  assert.match(reflow, /element\.scrollTop\)\)\.toBeGreaterThan\(0\)/u)
+  assert.match(reflow, /expect\(member\)\.toBeFocused\(\)/u)
+  assert.match(reflow, /expect\(close\)\.toBeInViewport\(\{ ratio: 1 \}\)/u)
+  assert.doesNotMatch(reflow, /test\.skip\(/u)
+})
+
 test("accessibility behavior is driven by the browser and seeded UI, without network mocks or writes", async () => {
   const spec = await readFile(specUrl, "utf8")
 
