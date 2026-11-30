@@ -375,12 +375,15 @@ test.describe("live messenger group isolation", () => {
       await expect(teacherLog).toBeVisible()
       await expect(secondMemberLog).toBeVisible()
       // A sent join is not membership. Each recipient must receive the matching
-      // direct ACK on its latest open socket before the sender's HTTP POST.
+      // direct ACK on its latest open socket before the sender's HTTP POST. The ACK
+      // follows the ticket, socket open, join and room authorization, so a cold path
+      // can exceed the default expect timeout (owner decision 2026-11-30: 60 s).
       await expect
         .poll(
           () =>
             currentAdmission(teacherSocket, chatId) !== null &&
-            currentAdmission(secondMemberSocket, chatId) !== null
+            currentAdmission(secondMemberSocket, chatId) !== null,
+          { timeout: 60_000 }
         )
         .toBe(true)
       await expect

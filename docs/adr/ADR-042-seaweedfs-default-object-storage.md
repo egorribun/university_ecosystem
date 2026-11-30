@@ -35,7 +35,7 @@ server can serve.
 
 ## Decision
 
-SeaweedFS 4.47 (`weed mini`, pinned by digest) is the S3 storage of every
+SeaweedFS (`weed mini`, pinned by digest; 4.47 at decision time, 4.48 now) is the S3 storage of every
 Compose path. No runnable Compose file references a MinIO image.
 
 - The service keeps the `minio` name, so backend, Caddy and file-processor

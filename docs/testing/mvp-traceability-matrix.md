@@ -1,6 +1,6 @@
 # MVP traceability matrix (ТЗ §2–13)
 
-Date: 2026-11-14. Verified against source. Local-only checks are identified
+Date: 2026-11-30 (grades and counts: revision 2026-11-14; owner decisions through 2026-11-29 are in the rows). Verified against source. Local-only checks are identified
 in individual evidence cells; they are not hosted acceptance. Results are
 filled only from hosted CI runs on `main`; the "Result on SHA" column is
 empty by design.
@@ -303,7 +303,7 @@ Rows that share a fix are merged in the "Add to" column.
 | R19b | PARTIAL | `frontend/tests/e2e/url-state-persistence.spec.ts` | Assert the indicator centre within 1 px of the selected radio (same helper as R19) | 1280x720 (chromium); RU; light |
 | R20 | PARTIAL | `frontend/tests/e2e-live/map-zoom-longtask.live.spec.ts` | Add a pinch and a wheel zoom sequence to the longtask measurement | 390 and 1440; RU; light |
 | R21 | NONE | `frontend/tests/e2e-live/map-zoom-longtask.live.spec.ts` | For the v1.1 lab protocol, add an activation measurement starting before the placeholder click; preserve the existing settled zoom window and ≥50 ms assertion | 390 and 1440; RU; light |
-| R23 | PARTIAL | `frontend/tests/e2e-live/messenger-group-isolation.live.spec.ts` | Execute the added group offline/rejoin, ordered replay, deduplication and outsider-isolation assertions on the final source; verify completion within the unchanged 60-second budget | 390 and 1440; RU; light |
+| R23 | PARTIAL | `frontend/tests/e2e-live/messenger-group-isolation.live.spec.ts` | These group offline/rejoin, ordered replay, deduplication and outsider-isolation assertions passed in the hosted Core pair on `b2d90a8bb`; record the Result on SHA from a hosted run on the final source; verify completion within the unchanged 60-second budget | 390 and 1440; RU; light |
 | R29 | PARTIAL | `frontend/tests/e2e-live/messenger-membership-revocation.live.spec.ts` and `tests/integration/test_r29_chat_membership_http_postgres.py` | Repeat the owner, member, outsider and DM matrix through the signed stand at full Alembic head, with request-role and RLS evidence | 1440, RU, light |
 | R32 | PARTIAL | `frontend/tests/e2e/a11y-messenger.spec.ts` and `frontend/tests/e2e-live/messenger-a11y.live.spec.ts` | Repeat local Linux geometry and axe on the release candidate, verify keyboard and hit targets on the signed stand, and capture Linux visual baselines | 390, 768, 1440; RU; light and dark |
 | R33 | PARTIAL | `frontend/tests/e2e-live/profile-persistence.live.spec.ts` | Count profile re-renders during an update with a React profiler hook in a test build, or assert no full-page refetch | 1440; RU; light |

@@ -3,7 +3,7 @@ import {
   type ServiceWorkerBootstrapEventDetail,
 } from "../../src/app/pwaEvents"
 import { expect, loginAs, ownedSessionOrigin } from "./fixtures"
-import type { CDPSession, Page } from "@playwright/test"
+import type { CDPSession, Page, Request } from "@playwright/test"
 import {
   markStorySetupStage,
   openStoryBackgroundTab,
@@ -367,25 +367,59 @@ function emitStoryMemoryDiagnosticRecord(
   }
 }
 
+// API requests can temporarily hold AbortSignal listeners. A snapshot is valid only if
+// no request is in flight or starts while the frames and CDP measurements are collected.
+const inFlightApiRequests = new WeakMap<Page, { pending: Set<Request>; generation: number }>()
+
+function trackInFlightApiRequests(page: Page): void {
+  const inFlight = { pending: new Set<Request>(), generation: 0 }
+  inFlightApiRequests.set(page, inFlight)
+  const settle = (request: Request) => {
+    inFlight.pending.delete(request)
+  }
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/")) {
+      inFlight.pending.add(request)
+      inFlight.generation += 1
+    }
+  })
+  page.on("requestfinished", settle)
+  page.on("requestfailed", settle)
+}
+
 async function settleViewerCleanup(page: Page, cdp: CDPSession): Promise<MemorySnapshot> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()))
-      })
-  )
-  await cdp.send("HeapProfiler.collectGarbage")
-  const [domCounters, heapUsage] = await Promise.all([
-    cdp.send("Memory.getDOMCounters") as Promise<DOMCounters>,
-    cdp.send("Runtime.getHeapUsage") as Promise<{ usedSize: number }>,
-  ])
-  return { domCounters, jsHeapUsedBytes: heapUsage.usedSize }
+  const inFlight = inFlightApiRequests.get(page)
+  if (inFlight === undefined) throw new Error("API request tracking must start before snapshots")
+  let snapshot: MemorySnapshot | undefined
+  await expect
+    .poll(async () => {
+      if (inFlight.pending.size !== 0) return false
+      const generation = inFlight.generation
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()))
+          })
+      )
+      await cdp.send("HeapProfiler.collectGarbage")
+      const [domCounters, heapUsage] = await Promise.all([
+        cdp.send("Memory.getDOMCounters") as Promise<DOMCounters>,
+        cdp.send("Runtime.getHeapUsage") as Promise<{ usedSize: number }>,
+      ])
+      if (inFlight.pending.size !== 0 || inFlight.generation !== generation) return false
+      snapshot = { domCounters, jsHeapUsedBytes: heapUsage.usedSize }
+      return true
+    })
+    .toBe(true)
+  if (snapshot === undefined) throw new Error("No settled story memory snapshot")
+  return snapshot
 }
 
 storyVisibilityTest(
   "a seeded story viewer reaches a memory plateau after 20 open-close cycles",
   async ({ page }, testInfo) => {
     try {
+      trackInFlightApiRequests(page)
       markStorySetupStage(page, "bootstrap-listener")
       await page.addInitScript((eventName: string) => {
         const observedWindow = window as StoryBootstrapProbeWindow

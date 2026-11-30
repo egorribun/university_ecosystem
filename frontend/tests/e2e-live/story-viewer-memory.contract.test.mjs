@@ -169,6 +169,13 @@ test("live Stories acceptance proves heap plateau and hidden-tab pause after vie
   // No route is fulfilled: the measured cycles use the stand's own responses.
   assert.doesNotMatch(spec, /\.fulfill\(/u)
   assert.match(spec, /newCDPSession\(page\)/u)
+  // Track API traffic from before navigation; behavior during snapshots is tested below.
+  assert.match(spec, /pathname\.startsWith\("\/api\/"\)\)/u)
+  assert.match(spec, /page\.on\("requestfinished", settle\)\s*page\.on\("requestfailed", settle\)/u)
+  assert.match(
+    spec,
+    /try \{\s*trackInFlightApiRequests\(page\)\s*markStorySetupStage\(page, "bootstrap-listener"\)/u
+  )
   assert.match(spec, /HeapProfiler\.collectGarbage/u)
   assert.match(spec, /Memory\.getDOMCounters/u)
   assert.match(spec, /Runtime\.getHeapUsage/u)
@@ -651,4 +658,99 @@ test("story memory region capture fails closed on errors and its bounded deadlin
     }),
     null
   )
+})
+
+function storySnapshotHelpers(spec, afterPollMiss) {
+  const source = ts.createSourceFile("story.ts", spec, ts.ScriptTarget.Latest, true)
+  const selected = source.statements.filter(
+    (statement) =>
+      (ts.isVariableStatement(statement) &&
+        statement.declarationList.declarations.some(
+          (declaration) => declaration.name.getText(source) === "inFlightApiRequests"
+        )) ||
+      (ts.isFunctionDeclaration(statement) &&
+        ["trackInFlightApiRequests", "settleViewerCleanup"].includes(statement.name?.text))
+  )
+  assert.equal(selected.length, 3)
+  const javascript = ts.transpileModule(
+    selected.map((statement) => statement.getText(source)).join("\n"),
+    {
+      compilerOptions: { target: ts.ScriptTarget.ES2022 },
+    }
+  ).outputText
+  const expect = {
+    poll(callback) {
+      return {
+        async toBe(expected) {
+          for (let attempt = 0; attempt < 5; attempt += 1) {
+            if ((await callback()) === expected) return
+            await afterPollMiss()
+          }
+          throw new Error("snapshot did not settle")
+        },
+      }
+    },
+  }
+  return runInNewContext(`${javascript}\n({ trackInFlightApiRequests, settleViewerCleanup })`, {
+    expect,
+    URL,
+  })
+}
+
+test("story memory snapshots discard API traffic during frames and CDP capture", async (t) => {
+  const spec = await readFile(specUrl, "utf8")
+  for (const phase of ["before", "frames", "cdp"]) {
+    await t.test(phase, async () => {
+      const listeners = new Map()
+      const request = { url: () => "https://stand.invalid/api/v1/events" }
+      let active = false
+      let frameCount = 0
+      let domCaptures = 0
+      const page = {
+        on(event, callback) {
+          listeners.set(event, callback)
+        },
+        emit(event) {
+          listeners.get(event)(request)
+        },
+        async evaluate() {
+          frameCount += 1
+          if (phase === "frames" && frameCount === 1) {
+            active = true
+            this.emit("request")
+          }
+        },
+      }
+      const cdp = {
+        async send(method) {
+          if (method === "HeapProfiler.collectGarbage") return
+          if (method === "Memory.getDOMCounters") {
+            domCaptures += 1
+            if (phase === "cdp" && domCaptures === 1) {
+              page.emit("request")
+              page.emit("requestfinished")
+              return { documents: 1, nodes: 1, jsEventListeners: 99 }
+            }
+            return { documents: 1, nodes: 1, jsEventListeners: active ? 99 : 42 }
+          }
+          if (method === "Runtime.getHeapUsage") return { usedSize: 42 }
+          throw new Error(`unexpected CDP method: ${method}`)
+        },
+      }
+      const helpers = storySnapshotHelpers(spec, () => {
+        if (active) {
+          active = false
+          page.emit(phase === "before" ? "requestfailed" : "requestfinished")
+        }
+      })
+      helpers.trackInFlightApiRequests(page)
+      if (phase === "before") {
+        active = true
+        page.emit("request")
+      }
+      const snapshot = await helpers.settleViewerCleanup(page, cdp)
+      assert.equal(snapshot.domCounters.jsEventListeners, 42)
+      if (phase === "cdp") assert.equal(domCaptures, 2)
+    })
+  }
 })

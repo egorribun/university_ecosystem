@@ -7,7 +7,7 @@ Accepted
 Backend-to-backend communication (e.g., `ws-hub` calling the backend internal API for room authorization) can lead to cascading failures if the downstream service is slow or down. This "thundering herd" can exhaust resources (goroutines, file descriptors) in the calling service.
 
 ## Decision
-We integrated the **sony/gobreaker** library in Go clients interacting with internal APIs.
+We integrated the **sony/gobreaker** library in the ws-hub client of the backend internal API (`services/ws-hub/pkg/hub/auth_client.go`); it is the only Go service that uses it.
 
 Configuration:
 1. **Failure Threshold**: more than 10 consecutive failures (the 11th) trip the breaker.

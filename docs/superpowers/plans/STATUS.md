@@ -8,34 +8,22 @@
 
 ### `main`
 
-- Текущий `main` — `371a44162bc2e06e4bf367259975cd9e163ad2bf` после [#1741](https://github.com/egorribun/university_ecosystem/pull/1741)
+- Текущий `main` — `91fdb1bb28c756a2d94483d2d6e5189804f4999a` после [#1743](https://github.com/egorribun/university_ecosystem/pull/1743) (черновик release
+  notes и STATUS). Код не менялся с `371a44162`, где влит [#1741](https://github.com/egorribun/university_ecosystem/pull/1741)
   (пакет 3 облака: в логах ws-hub, gateway, presence, feature flags и резервного WebSocket нет IP,
   origin, текста ошибок и сырого user id). До него влиты [#1611](https://github.com/egorribun/university_ecosystem/pull/1611) (черновики
   #1601–#1610, R59 и R02; Core — 244 кейса), [#1734](https://github.com/egorribun/university_ecosystem/pull/1734) (пакет 2 облака, ключевые ссылки
   корреляции в логах) и [#1736](https://github.com/egorribun/university_ecosystem/pull/1736) (шифртекст reset-ссылок не остаётся в JetStream и DLQ).
-  [Main-push CI 46334895898](https://github.com/egorribun/university_ecosystem/actions/runs/46334895898) — success. Полный [Core 46347293815](https://github.com/egorribun/university_ecosystem/actions/runs/46347293815)
-  на этом SHA: 234 passed, 8 утверждённых skip, 2 flaky на desktop (`messenger-group-isolation` —
+  [Main-push CI 46334895898](https://github.com/egorribun/university_ecosystem/actions/runs/46334895898) на `371a44162` — success. Полный [Core 46347293815](https://github.com/egorribun/university_ecosystem/actions/runs/46347293815)
+  на нём же: 234 passed, 8 утверждённых skip, 2 flaky на desktop (`messenger-group-isolation` —
   ожидание ACK допуска в комнату; `story-viewer-memory` — на 6 слушателей меньше baseline); шесть кейсов
   AUD-154 — retry 0.
 - Пара AUD-154 зачтена на `main` `b2d90a8bba63a70ccaade3211e7f50f6ac020bb8` после
   [#1733](https://github.com/egorribun/university_ecosystem/pull/1733) (повторная проба Web Push в том же окне 60 с); в эту базу входят #1728,
   #1727, #1724 и #1706.
-- После `7e54feee` влиты:
-  - [#1578](https://github.com/egorribun/university_ecosystem/pull/1578): Caddy с `libcrypto3`/`libssl3`
-    `3.5.9-r1` (исключение из cooldown, [DEPENDENCY_COOLDOWN_EMERGENCY.md](../../DEPENDENCY_COOLDOWN_EMERGENCY.md),
-    истекает 2026-11-30); ws-hub с исправлением GO-2026-6278 и подтверждением допуска в комнату (R23);
-    пакетное чтение сводки статистики и fence кэша (кроме NATS KV); одна JOIN-выборка сессии и
-    пользователя; email не попадает в события typing.
-  - [#1592](https://github.com/egorribun/university_ecosystem/pull/1592): CSRF привязан к `jti` сессии,
-    офлайн-очередь сбрасывается при выходе; поиск и фильтры News 44×44; синхронизация карты с URL
-    начинается с первого жеста пользователя; StoryViewer на тёмной сцене; патчи Dependabot.
-  - [#1596](https://github.com/egorribun/university_ecosystem/pull/1596): maplibre-gl 6.19.0 (ADR-049,
-    292 KiB); live-тест порядка сообщений ждёт подтверждения допуска в комнату перед отправкой.
-  - [#1598](https://github.com/egorribun/university_ecosystem/pull/1598),
-    [#1600](https://github.com/egorribun/university_ecosystem/pull/1600) и
-    [#1606](https://github.com/egorribun/university_ecosystem/pull/1606): проба Web Push ждёт 15 секунд
-    после подписки и переподписывается до двух раз; закрытая HTTP-диагностика `topics-status`.
-  - #1615: удаления в cleanup сценария тем тоже сообщают свой статус через `topics-status`.
+- Открыты PR [#1745](https://github.com/egorribun/university_ecosystem/pull/1745) (ожидания двух flaky, этот срез и сверка документации),
+  [#1746](https://github.com/egorribun/university_ecosystem/pull/1746) (React #418 на детальных страницах), [#1747](https://github.com/egorribun/university_ecosystem/pull/1747) (даты новостей на
+  языке интерфейса) и Dependabot [#1742](https://github.com/egorribun/university_ecosystem/pull/1742). Прежние merge — в `git log` этого файла.
 
 ### Полный Core на `main`
 
@@ -80,11 +68,11 @@ The current policy-file inventory is **524 dispositions / 242 baseline identitie
 | 1. Решение и документы | Выполнен. |
 | 2. Q1 и Q4 в CI | Интегрированы. Каждый новый SHA требует свежих required-check results. |
 | 3. Core и продукт | Сценарии и матрица готовы. Пара полных Core для AUD-154 зачтена (выше). Локальные проверки R23, R29, R40, R59, R67 и R83 прошли (см. ниже); приёмка на подписанном стенде не проведена. |
-| 4. Визуал и performance | Пакет 96 PNG на `7e54feee` устарел: найденный в нём `color-contrast` исправлен в #1578. Нужен новый пакет на текущем `main`; утверждён только Home12. |
-| 5. Security, ledger, данные | Аудит 512/512. Scoped restore DB/S3 подтверждён (ниже). Браузерная проверка avatar на кандидате ожидается. |
-| 6. Выпуск | Предварительные проверки собраны на `7e54feee`. Freeze и публикация v1.0.0 ожидаются. |
+| 4. Визуал и performance | Пакет 96 PNG снят на `371a44162` (локальный HTML вне репозитория) и ждёт утверждения владельца; axe — 0 нарушений во всех ячейках. На `/news/<id>` и `/events/<id>` — React #418 (расхождение SSR и hydration), исправление — #1746. Утверждён только Home12. |
+| 5. Security, ledger, данные | Аудит 512/512. Restore DB/S3 повторён на стенде пакета экранов (ниже). Avatar в браузере через Caddy и S3 — `avatar-persistence` в полном Core 46347293815. |
+| 6. Выпуск | Предварительные проверки на `7e54feee` устарели и повторяются на финальном RC. Freeze и публикация v1.0.0 ожидаются. |
 
-Бюджеты сборки на `1d5294bf` (#1615 меняет только live-тест): main JS 199,16 KiB raw, начальный JS
+Бюджеты сборки на `1d5294bf` (перемеряются на финальном RC): main JS 199,16 KiB raw, начальный JS
 417,25 KiB gzip, MapLibre 6.19.0 291,95 KiB gzip при отдельном потолке 292 KiB
 ([bundle report 15065466421](https://github.com/egorribun/university_ecosystem/actions/runs/45702452209/artifacts/15065466421)).
 
@@ -101,16 +89,16 @@ SHA-256 receipts — в версии этого файла на `7d7125330`.
 | R59 | Drawer и быстрые нажатия 390×844, максимум кадра около 16,8 мс | Штатный сценарий на полном стенде |
 | R67 | Production SSR 500 и восстановление в изолированном Chromium; hosted wrapper 5/5 в паре Core | Реальный 500 NewsDetail от backend — вне scoped-приёмки 2026-11-29 |
 | R83 | Messenger smoke в Firefox r1572 и WebKit r2388 (mocked) | Hosted nightly, физический Safari |
-| Avatar/S3 | S3 put/head/get/delete, ASGI avatar PNG → WebP в S3 | Браузер и Caddy |
+| Avatar/S3 | S3 put/head/get/delete, ASGI avatar PNG → WebP в S3 | — (hosted Core 46347293815, `avatar-persistence`) |
 
-### Scoped restore DB/S3 (§7.3)
+### Restore DB/S3 (§7.3) на `371a44162`
 
-На disposable owned stand на `7e54feee` проверены Alembic `202611200001`, 155 таблиц и 385 строк, 35 объектов
-и 35 версий S3. Source DB и bucket совпали с baseline, две пробы DB→S3Storage совпали побайтно.
-SHA-256 manifest `0b296bb76e904327b518136e3dd1afd0f3f4b783b338f9fcc99253ba31ec5cd6`,
-dump `59ff0a8e259be2b5b34edd4bdf132655ebdcf3cf75c72b039561c7d48d77fddc`.
-Это quiesced локальная проверка без гарантии отсутствия внешнего writer и без RPO/RTO. Teardown
-подтверждён: 24 контейнера, 5 сетей и 7 томов удалены, другие проекты не затронуты.
+Стенд тот же, что у пакета экранов (2026-11-30); pg_dump/pg_restore 17.11 взяты из его закреплённого образа PostgreSQL.
+Snapshot снят под владельцем схемы: роль приложения не читает партиции `data_access_logs_*`. Restore в новые
+`restore_*` и бакет: Alembic `202611200001`, 155 таблиц, 395 строк и 35 объектов совпали, 44 ссылки указывают на
+целевой base, объекты через `S3Storage` совпали по SHA-256, источник не изменился. Manifest
+`a3642aab9bc78b296372501d2106a412b3d4bb5f44d1cb511e0c237aec575134`, dump
+`b7839c848424eb5812aaeb253752d034ae49035823c8e6fe4fb03f8badae738d`. Без RPO/RTO; teardown — 24 контейнера, 5 сетей, 7 томов.
 
 ## Решения владельца (действующие)
 
@@ -133,17 +121,19 @@ dump `59ff0a8e259be2b5b34edd4bdf132655ebdcf3cf75c72b039561c7d48d77fddc`.
   reset-ссылок в JetStream и DLQ убран в #1736 (решение 2026-11-29 заменило принятие риска).
 - Email участников чата скрыт; блокировка входа по email принята для MVP (ADR-056); CSRF привязывается
   к сессии (2026-11-23).
-- OpenSSL 3.5.9-r1 в Caddy принят досрочно; fence статистики не поддерживает NATS KV (2026-11-24).
+- OpenSSL 3.5.9-r1 в Caddy принят досрочно (исключение из cooldown истекает 2026-11-30 в 20:51 UTC, когда пакет созревает); fence
+  статистики не поддерживает NATS KV (2026-11-24).
 - Live Web Push: выдержка 15 с и до двух переподписок (2026-11-25); ожидания: нативное 120 с, проба 60 с (2026-11-26);
   непоказанная проба повторяется один раз через 25 с в том же окне 60 с (2026-11-29).
-- Ожидание WebSocket-сообщения в `messenger-membership-revocation` — 60 с (2026-11-28).
+- Ожидание WebSocket-сообщения в `messenger-membership-revocation` — 60 с (2026-11-28). ACK допуска в
+  `messenger-group-isolation` — 60 с; снимки `story-viewer-memory` ждут завершения API-запросов (2026-11-30).
   Service worker не обрывает чтения страницы при восстановлении той же сессии;
   исправление #1604 влито в #1706.
 
 ## Следующие шаги
 
-1. Стенд этапов 4–5 на текущем `main` (поднят 2026-11-30): пакет 96 PNG, restore (pg_dump/pg_restore
-   из контейнера стенда) и avatar в браузере; пакет утверждает владелец.
-2. До freeze разобрать два flaky полного Core на текущем `main` (выше).
-3. Приёмка строк этапа 3 на подписанном стенде.
-4. Freeze кандидата, независимое review auth, сессий и данных, публикация v1.0.0.
+1. Слить #1745, #1746 и #1747, затем Dependabot #1742 и удаление адаптера micromatch.
+2. Полный Core на итоговом `main` после правки ожиданий двух flaky (решение владельца 2026-11-30).
+3. Утвердить пакет 96 PNG (владелец), затем `approval.json` и Linux-эталоны.
+4. Приёмка строк этапа 3 на подписанном стенде.
+5. Freeze кандидата, независимое review auth, сессий и данных, публикация v1.0.0.
