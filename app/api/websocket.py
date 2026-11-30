@@ -47,6 +47,7 @@ from app.core.config.storage import (
     CHAT_MAX_MESSAGE_LENGTH,
     CHAT_MAX_WEBSOCKET_FRAME_BYTES,
 )
+from app.core.log_reference import log_reference
 from app.core.logging import get_logger
 from app.models.chat import Message
 
@@ -265,15 +266,19 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     # Reject over-limit raw frames before parsing, matching ws-hub's
                     # 60 KiB ingress guard and avoiding unnecessary JSON work.
                     if len(text_data.encode("utf-8")) > CHAT_MAX_WEBSOCKET_FRAME_BYTES:
-                        logger.warning("WS payload too large from user %s", user.id)
+                        logger.warning(
+                            "WS payload too large",
+                            frame_limit_bytes=CHAT_MAX_WEBSOCKET_FRAME_BYTES,
+                            user_ref=log_reference("ws-user", user.id),
+                        )
                         await websocket.close(code=1009, reason="Payload too large")
                         return
 
                     # 1. Message Rate Limiting (Audit 6.3)
                     if current_user is None:
                         logger.warning(
-                            "WS rate limit exceeded for user %s - dropping message",
-                            user.id,
+                            "WS rate limit exceeded - dropping message",
+                            user_ref=log_reference("ws-user", user.id),
                         )
                         await websocket.send_json(
                             {"type": "error", "message": "Rate limit exceeded"}
@@ -290,7 +295,9 @@ async def websocket_chat(websocket: WebSocket) -> None:
                         continue
                     if not _is_websocket_payload_within_limits(text_data, data):
                         logger.warning(
-                            "WS message content too large from user %s", user.id
+                            "WS message content too large",
+                            content_limit_codepoints=CHAT_MAX_MESSAGE_LENGTH,
+                            user_ref=log_reference("ws-user", user.id),
                         )
                         await websocket.close(code=1009, reason="Payload too large")
                         return
@@ -299,19 +306,10 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     ValueError,
                     orjson.JSONDecodeError,
                 ) as exc:
-                    # MOD-14-04 (audit 2026-03-23): Log malformed frames with a frame preview
-                    # so ops can distinguish bugs (e.g. wrong Content-Type) from active
-                    # fuzzing probes during incident investigation. The 200-char truncation
-                    # prevents log inflation from crafted large payloads.
-                    frame_preview = (
-                        text_data[:200] if isinstance(text_data, str) else "<non-text>"
-                    )
                     logger.warning(
-                        "Malformed WebSocket frame from user %s: %s — "
-                        "frame preview: %r",
-                        getattr(user, "id", "unknown"),
-                        exc,
-                        frame_preview,
+                        "Malformed WebSocket frame",
+                        error_type=type(exc).__name__,
+                        user_ref=log_reference("ws-user", user.id),
                     )
                     await websocket.send_json(
                         {"type": "error", "message": "Invalid JSON"}

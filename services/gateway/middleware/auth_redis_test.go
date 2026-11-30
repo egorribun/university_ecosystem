@@ -16,8 +16,10 @@ package middleware
 // checkL1Cache.
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -341,12 +343,21 @@ func TestWarmL1Cache_PopulatesFromScan(t *testing.T) {
 }
 
 func TestWarmL1Cache_ScanErrorSkips(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
 	url, stop := startMockRedis(t, mockRedisConfig{scanErr: true})
 	defer stop()
 	m := newRedisMiddleware(t, url)
 
 	m.WarmL1Cache(context.Background()) // must return without panicking
 	assert.Equal(t, 0, m.l1cache.Len(), "a SCAN error must leave the L1 cache empty")
+	assert.Contains(t, logs.String(), `"msg":"L1 cache warmup: Redis scan failed, skipping"`)
+	assert.Contains(t, logs.String(), `"warmed":0`)
+	assert.Contains(t, logs.String(), `"error_type":"proto.RedisError"`)
+	assert.NotContains(t, logs.String(), "ERR scan failed")
 }
 
 func TestWarmL1Cache_NilRedisNoop(t *testing.T) {
