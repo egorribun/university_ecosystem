@@ -106,6 +106,20 @@ describe("NewsQuickView", () => {
     expect(tooltip.querySelectorAll("svg")).toHaveLength(3)
   })
 
+  it.each([
+    ["ru", "15 января 2026", "13:00"],
+    ["en", "January 15, 2026", "01:00 PM"],
+  ])("formats the Moscow date in the %s interface language", (language, day, time) => {
+    translation.useTranslation.mockReturnValueOnce({
+      t: (key: string) => key,
+      i18n: { language, changeLanguage: () => Promise.resolve() },
+    })
+    render(<NewsQuickView visible {...baseProps} />)
+    const text = screen.getByRole("tooltip", { hidden: true }).textContent ?? ""
+    expect(text).toContain(day)
+    expect(text).toContain(time)
+  })
+
   it("renders nothing when created_at is empty (no date label branch)", () => {
     render(<NewsQuickView visible {...baseProps} created_at="" />)
     const tooltip = screen.getByRole("tooltip", { hidden: true })

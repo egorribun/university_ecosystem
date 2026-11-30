@@ -52,9 +52,11 @@ export function NewsQuickView({
   category,
   position = "top",
 }: NewsQuickViewProps) {
-  const { t } = useTranslation(["news"])
+  const { t, i18n } = useTranslation(["news"])
   const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")
-  const dateLabel = created_at ? getMoscowDate(created_at) : ""
+  const dateLabel = created_at
+    ? getMoscowDate(created_at, i18n.language === "ru" ? "ru-RU" : "en-US")
+    : ""
   const motion = getNewsQuickViewMotion(position, prefersReduced)
 
   return (

@@ -214,13 +214,13 @@ describe("date utilities", () => {
 
   describe("getMoscowDate", () => {
     it("returns a non-empty string", () => {
-      const result = getMoscowDate("2024-06-15T12:00:00Z")
+      const result = getMoscowDate("2024-06-15T12:00:00Z", "ru-RU")
       expect(typeof result).toBe("string")
       expect(result.length).toBeGreaterThan(0)
     })
 
     it("formats with Moscow timezone", () => {
-      const result = getMoscowDate("2024-06-15T12:00:00Z")
+      const result = getMoscowDate("2024-06-15T12:00:00Z", "en-US")
       // Should contain year, month, day, time
       expect(result).toContain("2024")
     })

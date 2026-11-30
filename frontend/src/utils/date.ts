@@ -133,17 +133,22 @@ export function add(
 }
 
 /**
- * Moscow time formatting helper.
+ * Moscow time formatting helper. The locale is required so that a Russian page
+ * never falls back to the `en-US` default of `formatDate`.
  */
-export function getMoscowDate(input: DateInput): string {
-  return formatDate(input, {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Europe/Moscow",
-  })
+export function getMoscowDate(input: DateInput, locale: string): string {
+  return formatDate(
+    input,
+    {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: "Europe/Moscow",
+    },
+    locale
+  )
 }
 
 /**

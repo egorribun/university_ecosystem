@@ -250,7 +250,15 @@ function NewsDetailArticle({ id }: { id: string }) {
     () => (createdAt ? toDate(createdAt).toISOString() : ""),
     [createdAt]
   )
-  const createdAtLabel = useMemo(() => (createdAt ? getMoscowDate(createdAt) : ""), [createdAt])
+  const dateLocale = language === "ru" ? "ru-RU" : "en-US"
+  const createdAtLabel = useMemo(
+    () => (createdAt ? getMoscowDate(createdAt, dateLocale) : ""),
+    [createdAt, dateLocale]
+  )
+  const formatCommentDate = useCallback(
+    (value: string) => getMoscowDate(value, dateLocale),
+    [dateLocale]
+  )
 
   const category = useMemo(
     () => (query.data ? inferNewsCategory(query.data) : ("general" as const)),
@@ -401,7 +409,7 @@ function NewsDetailArticle({ id }: { id: string }) {
               updateComment={updateCommentAsync}
               deleteComment={deleteCommentAsync}
               t={t}
-              getMoscowDate={getMoscowDate}
+              getMoscowDate={formatCommentDate}
             />
 
             {hasMoreComments && (
