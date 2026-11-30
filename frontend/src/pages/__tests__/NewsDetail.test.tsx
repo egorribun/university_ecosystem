@@ -50,6 +50,7 @@ vi.mock("@tanstack/react-router", () => ({
 }))
 
 vi.mock("@tanstack/react-query", () => ({
+  useIsRestoring: () => false,
   useQuery: () => mocks.query,
   useQueryClient: () => ({
     removeQueries: mocks.removeQueries,

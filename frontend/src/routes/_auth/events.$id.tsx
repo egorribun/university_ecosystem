@@ -29,15 +29,17 @@ function EventDetailRoute() {
 
 export const Route = createFileRoute("/_auth/events/$id")({
   ssr: true,
-  // Wave 129 SW2 — per-route SSR enabled. Inherits `_auth.tsx` ssr:true
-  // (W128 SW2). Loader pre-fetches the event by id into per-request
-  // QueryClient so the SSR HTML emits with hero + body + about content
-  // populated rather than skeleton. `eventDetailQueryOptions` is the
-  // pure factory extracted alongside in events.ts SW2.
+  // Per-route SSR inherits `_auth.tsx` ssr:true. `eventDetailQueryOptions` is the
+  // pure factory shared with the page's own query.
   loader: async ({ context, params }) => {
-    // Promise.allSettled — best-effort prefetch; backend-down doesn't
-    // crash the loader → no NO_FCP. EventDetail's own useQuery refetches
-    // on mount with normal error handling (cached or error UI).
+    // Event details are not transferred by the router's dashboard-only hydration
+    // allowlist. A server prefetch rendered the full event while the browser's
+    // first render had no data, so React hit a hydration mismatch (#418) and
+    // re-rendered the page. Keep SSR pending, as the events list does.
+    if (import.meta.env.SSR) return
+    // Best-effort browser warmup for client navigation; backend-down doesn't
+    // crash the loader. EventDetail's own useQuery refetches on mount with
+    // normal error handling (cached or error UI).
     const language = resolveLoaderLang()
     await Promise.allSettled([
       context.queryClient.ensureQueryData(eventDetailQueryOptions(params.id, language)),

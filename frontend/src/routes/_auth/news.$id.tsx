@@ -23,19 +23,18 @@ function NewsDetailRoute() {
 
 export const Route = createFileRoute("/_auth/news/$id")({
   ssr: true,
-  // Wave 129 SW5 — per-route SSR enabled. Inherits `_auth.tsx` ssr:true
-  // (W128 SW2). Loader pre-fetches the article body + metadata into the
-  // per-request QueryClient so SSR HTML emits with NewsDetailHero +
-  // NewsDetailBody content rather than a `null` Suspense fallback.
-  // `newsDetailQueryOptions` is the factory extracted into hooks/news.ts
-  // alongside SW5 — same queryKey shape `["news", id, language]` as the
-  // pre-W129 inline useQuery, so cache entries hit identically on the
-  // client side after hydration.
+  // Per-route SSR inherits `_auth.tsx` ssr:true. `newsDetailQueryOptions` uses
+  // the page query's key shape `["news", id, language]`.
   loader: async ({ context, params }) => {
-    // Promise.allSettled best-effort; backend-down doesn't crash the
-    // loader → no NO_FCP. NewsDetail's own useQuery refetches on mount
-    // with normal error handling (hard-coded 304/no-data throws are
-    // swallowed by the catch since this is best-effort, not authoritative).
+    // News details are not transferred by the router's dashboard-only hydration
+    // allowlist. A server prefetch rendered the full article while the browser's
+    // first render had no data, so React hit a hydration mismatch (#418) and
+    // re-rendered the page. Keep SSR pending, as the events list does.
+    if (import.meta.env.SSR) return
+    // Best-effort browser warmup for client navigation; backend-down doesn't
+    // crash the loader. NewsDetail's own useQuery refetches on mount with
+    // normal error handling (no-data throws are swallowed here since this is
+    // best-effort, not authoritative).
     await Promise.allSettled([
       context.queryClient.ensureQueryData(newsDetailQueryOptions(params.id, resolveLoaderLang())),
     ])
