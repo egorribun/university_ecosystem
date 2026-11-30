@@ -291,10 +291,9 @@ function assertGroupReconnect(source) {
   assert.ok(
     source.indexOf("const missed =") < source.indexOf("await teacherContext.setOffline(false)")
   )
-  assert.doesNotMatch(
-    source,
-    /test\.setTimeout|test\.slow|timeout:|retries:|routeWebSocket|page\.route\(/u
-  )
+  assert.doesNotMatch(source, /test\.setTimeout|test\.slow|retries:|routeWebSocket|page\.route\(/u)
+  // The only budget change is the owner-approved 60 s joint admission poll (2026-11-30).
+  assert.deepEqual(source.match(/timeout:[^}]*/gu) ?? [], ["timeout: 60_000 "])
   assert.equal((source.match(/test\("group events reach both members/g) ?? []).length, 1)
 }
 
@@ -335,7 +334,9 @@ function assertAdmissionGate(source) {
     jointPoll,
     /currentAdmission\(teacherSocket, chatId\) !== null\s*&&\s*currentAdmission\(secondMemberSocket, chatId\) !== null/u
   )
-  assert.doesNotMatch(jointPoll, /timeout/u)
+  // Owner decision 2026-11-30: the joint admission poll waits up to 60 s, and nowhere longer.
+  assert.match(jointPoll, /\{ timeout: 60_000 \}/u)
+  assert.equal((jointPoll.match(/timeout/gu) ?? []).length, 1)
   assert.equal((jointPoll.match(/\.poll\(/gu) ?? []).length, 1)
   const click = source.indexOf('await page.locator("#chat-send-btn").click()', pollEnd)
   const response = source.indexOf("expect(messageResponse.ok()).toBe(true)", click)

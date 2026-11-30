@@ -169,6 +169,18 @@ test("live Stories acceptance proves heap plateau and hidden-tab pause after vie
   // No route is fulfilled: the measured cycles use the stand's own responses.
   assert.doesNotMatch(spec, /\.fulfill\(/u)
   assert.match(spec, /newCDPSession\(page\)/u)
+  // Owner decision 2026-11-30: every snapshot waits until no API request is in flight, and
+  // tracking starts before the first navigation so no request is missed.
+  assert.match(
+    spec,
+    /async function settleViewerCleanup\(page: Page, cdp: CDPSession\)[^{]*\{\s*const inFlight = inFlightApiRequests\.get\(page\)[\s\S]*?await expect\.poll\(\(\) => inFlight\.size\)\.toBe\(0\)[\s\S]*?HeapProfiler\.collectGarbage/u
+  )
+  assert.match(spec, /pathname\.startsWith\("\/api\/"\)\) inFlight\.add\(request\)/u)
+  assert.match(spec, /page\.on\("requestfinished", settle\)\s*page\.on\("requestfailed", settle\)/u)
+  assert.match(
+    spec,
+    /try \{\s*trackInFlightApiRequests\(page\)\s*markStorySetupStage\(page, "bootstrap-listener"\)/u
+  )
   assert.match(spec, /HeapProfiler\.collectGarbage/u)
   assert.match(spec, /Memory\.getDOMCounters/u)
   assert.match(spec, /Runtime\.getHeapUsage/u)

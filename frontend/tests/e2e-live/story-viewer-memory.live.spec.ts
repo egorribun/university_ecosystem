@@ -3,7 +3,7 @@ import {
   type ServiceWorkerBootstrapEventDetail,
 } from "../../src/app/pwaEvents"
 import { expect, loginAs, ownedSessionOrigin } from "./fixtures"
-import type { CDPSession, Page } from "@playwright/test"
+import type { CDPSession, Page, Request } from "@playwright/test"
 import {
   markStorySetupStage,
   openStoryBackgroundTab,
@@ -367,7 +367,27 @@ function emitStoryMemoryDiagnosticRecord(
   }
 }
 
+// Each API request holds AbortSignal listeners until it settles, so a snapshot taken while
+// one is in flight counts them (owner decision 2026-11-30: wait for API requests to settle).
+const inFlightApiRequests = new WeakMap<Page, Set<Request>>()
+
+function trackInFlightApiRequests(page: Page): void {
+  const inFlight = new Set<Request>()
+  inFlightApiRequests.set(page, inFlight)
+  const settle = (request: Request) => {
+    inFlight.delete(request)
+  }
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/")) inFlight.add(request)
+  })
+  page.on("requestfinished", settle)
+  page.on("requestfailed", settle)
+}
+
 async function settleViewerCleanup(page: Page, cdp: CDPSession): Promise<MemorySnapshot> {
+  const inFlight = inFlightApiRequests.get(page)
+  if (inFlight === undefined) throw new Error("API request tracking must start before snapshots")
+  await expect.poll(() => inFlight.size).toBe(0)
   await page.evaluate(
     () =>
       new Promise<void>((resolve) => {
@@ -386,6 +406,7 @@ storyVisibilityTest(
   "a seeded story viewer reaches a memory plateau after 20 open-close cycles",
   async ({ page }, testInfo) => {
     try {
+      trackInFlightApiRequests(page)
       markStorySetupStage(page, "bootstrap-listener")
       await page.addInitScript((eventName: string) => {
         const observedWindow = window as StoryBootstrapProbeWindow
