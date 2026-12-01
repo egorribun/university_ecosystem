@@ -6,6 +6,9 @@ targets = []
 [advisories]
 db-path = "~/.cargo-deny-advisories"
 db-urls = ["https://github.com/rustsec/advisory-db"]
+# cargo-deny 0.22 narrowed the default to "workspace"; keep failing on
+# unmaintained advisories for every crate in the graph, as before.
+unmaintained = "all"
 
 [licenses]
 allow = [
