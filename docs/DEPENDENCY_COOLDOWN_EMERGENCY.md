@@ -584,7 +584,16 @@ expectations. The exceptions expire after seven days, on 2026-12-08 at
 
 OpenSSL 3.5.10 is an upstream security patch release; its most severe fix is
 rated Low. This does not establish exploitation or exposure of a live
-deployment. The Caddy base image digest, the zlib backport, the other APK pins
+deployment.
+
+On 2026-12-01 the owner extended the OpenSSL part of this exception to the
+frontend runtime stage (`frontend.Dockerfile`, Alpine 3.24). The required
+frontend Trivy scan reported HIGH CVE-2026-124709 for the base image's
+`libcrypto3`/`libssl3` 3.5.8-r0. Its fixed `3.5.9-r2` had already left the
+`v3.24/main` index, which offers only `3.5.10-r0`, committed at 15:27:55 UTC.
+The frontend therefore pins exactly `libcrypto3=3.5.10-r0` and
+`libssl3=3.5.10-r0`; that exception expires on 2026-12-08 at 15:27:55 UTC. The
+node base image digest and the other frontend APK pins are unchanged. The Caddy base image digest, the zlib backport, the other APK pins
 and the global maturity rule remain unchanged. No advisory suppression,
 scanner bypass, merge or deployment is authorized by this exception.
 
