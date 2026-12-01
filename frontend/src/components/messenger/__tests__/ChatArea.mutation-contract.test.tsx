@@ -434,7 +434,7 @@ describe("ChatArea motion and delegation contract", () => {
   it("renders each menu label and semantic color without losing the actions", () => {
     const { container } = render(<ChatArea {...base} canManageChat showChatMenu />)
     const expected = [
-      ["view-profile", "messenger:viewProfile", "text-primary-main"],
+      ["view-profile", "messenger:viewProfile", "text-brand"],
       ["clear-chat", "messenger:clearChat", "text-warning-text"],
       ["delete-chat", "messenger:deleteChat", "text-error-text"],
     ] as const

@@ -178,7 +178,7 @@ export default function SpotifyConnect() {
                   variant="outline"
                   size="sm"
                   disabled={identityPending || actionLoading}
-                  className="rounded-xl h-9 px-4 font-black border-error/[calc(var(--opacity-dim)*100%)] text-error hover:bg-error/[calc(var(--opacity-subtle)*100%)]"
+                  className="rounded-xl h-9 px-4 font-black border-error-text/[calc(var(--opacity-dim)*100%)] text-error-text hover:bg-error-text/[calc(var(--opacity-subtle)*100%)]"
                   startIcon={<LogOut className="h-4 w-4" />}
                 >
                   {t("settings:integrations.spotify.disconnect")}

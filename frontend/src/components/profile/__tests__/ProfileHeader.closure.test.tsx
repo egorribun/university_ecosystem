@@ -194,4 +194,15 @@ describe("ProfileHeader closure paths", () => {
     expect(onEmailClick).not.toHaveBeenCalled()
     expect(onTelegramClick).not.toHaveBeenCalled()
   })
+
+  it("fades the cover to the dark scrim behind the white name and status in both themes", () => {
+    render(<ProfileHeader {...baseProps} user={null} isOnline={false} />)
+    const status = screen.getByText("profile:placeholders.status")
+    expect(status).toHaveClass("text-white/[calc(var(--opacity-hover)*100%)]")
+    const cover = screen.getAllByTestId("profile-smart-image")[0]?.parentElement
+    const scrim = cover?.nextElementSibling
+    expect(scrim).toHaveClass("bg-linear-to-b", "from-transparent", "to-cover-scrim")
+    // A light-theme fade to --bg-page left the white copy near 1.1:1.
+    expect(scrim?.className).not.toMatch(/cover-fade|dark:to-/)
+  })
 })

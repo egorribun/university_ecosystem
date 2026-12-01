@@ -91,6 +91,9 @@
     /* ── Badge / accent ───────────────────────────── */
     --map-badge-bg: color-mix(in srgb, var(--color-teal-500) 12%, var(--bg-surface));
     --fs-map-badge: 0.45em;
+    /* Small-text teal for the title badge: teal-700 is 5.23:1 on slate-50
+       (teal-500 measured ~2.4:1). Icons keep the brighter --map-accent-icon. */
+    --map-badge-text: var(--color-teal-700);
     --map-accent-icon: var(--color-teal-500);
     --map-layer-active-bg: var(--color-teal-500);
     /* --map-layer-active-text removed (Wave 109) — defined but never consumed */
@@ -157,6 +160,7 @@
 
     /* Badge / accent dark */
     --map-badge-bg: color-mix(in srgb, var(--color-teal-400) 18%, var(--bg-surface));
+    --map-badge-text: var(--color-teal-400);
     --map-accent-icon: var(--color-teal-400);
     --map-layer-active-bg: var(--color-teal-400);
     --map-accent: var(--color-teal-400);

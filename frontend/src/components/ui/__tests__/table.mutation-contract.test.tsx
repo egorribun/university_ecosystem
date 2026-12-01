@@ -49,7 +49,7 @@ describe("table primitive style contracts", () => {
       "border-b",
       "transition-colors",
       "hover:bg-surface-hover/50",
-      "data-[state=selected]:bg-surface-selected"
+      "data-[state=selected]:bg-brand-subtle"
     )
     expect(container.querySelector("th")).toHaveClass(
       "h-10",

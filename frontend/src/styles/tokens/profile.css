@@ -121,6 +121,22 @@
   }
 
   /* ═══════════════════════════════════════════════════════
+     Doodle wallpaper behind /profile (Profile.tsx). The glass cards and the
+     transparent navbar sit directly on it, so the light theme keeps it faint:
+     at 10% even a black wallpaper pixel leaves --text-secondary at 5.8:1 over
+     --bg-page, while the previous 50% washed the page lavender (2.2–2.9:1).
+     The dark theme keeps the original strength.
+     ═══════════════════════════════════════════════════════ */
+  .profile-pattern {
+    --profile-pattern-opacity: var(--opacity-subtle);
+    opacity: var(--profile-pattern-opacity);
+  }
+
+  .dark .profile-pattern {
+    --profile-pattern-opacity: var(--opacity-medium);
+  }
+
+  /* ═══════════════════════════════════════════════════════
      Profile matte card recipe — mirrors .messenger-card-matte
      (messenger.css:297-325 W181 SW1) with rose accent line. Use
      for ProfileHeader + ProfileDetails sections.

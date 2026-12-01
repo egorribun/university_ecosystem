@@ -239,7 +239,7 @@ export const OtpEntry = ({
                   : focusedIndex === index
                     ? "border-(--brand-main) ring-4 ring-(--brand-main)/[calc(var(--opacity-subtle)*100%)] scale-105 shadow-(--brand-main)/[calc(var(--opacity-subtle)*100%)] shadow-lg"
                     : digit
-                      ? "border-brand-main/[calc(var(--opacity-medium)*100%)] bg-brand-main/[calc(var(--opacity-faint)*100%)]"
+                      ? "border-brand/[calc(var(--opacity-medium)*100%)] bg-brand/[calc(var(--opacity-faint)*100%)]"
                       : "border-(--glass-border)/[calc(var(--opacity-dim)*100%)] hover:border-(--glass-border)/[calc(var(--opacity-medium)*100%)] hover:bg-(--bg-surface-hover)/[calc(var(--opacity-faint)*100%)]",
                 "disabled:opacity-dim disabled:cursor-not-allowed disabled:grayscale"
               )}

@@ -306,7 +306,7 @@ export const EventsHeader = ({
             onClick={() => onCategoryChange("all")}
             aria-current={activeCategory === "all" ? "page" : undefined}
             className={cn(
-              "rounded-full px-3 py-2 text-xs font-semibold tracking-wide transition-all duration-fast whitespace-nowrap min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1",
+              "shrink-0 rounded-full px-3 py-2 text-xs font-semibold tracking-wide transition-all duration-fast whitespace-nowrap min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1",
               activeCategory === "all"
                 ? "bg-brand text-[var(--text-inverse)] shadow-sm"
                 : "matte-chip text-(--text-secondary)"
@@ -323,7 +323,7 @@ export const EventsHeader = ({
               onClick={() => onCategoryChange(cat.id)}
               aria-current={activeCategory === cat.id ? "page" : undefined}
               className={cn(
-                "rounded-full px-3 py-2 text-xs font-semibold tracking-wide transition-all duration-fast whitespace-nowrap min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1",
+                "shrink-0 rounded-full px-3 py-2 text-xs font-semibold tracking-wide transition-all duration-fast whitespace-nowrap min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1",
                 activeCategory === cat.id ? "shadow-sm" : "matte-chip text-(--text-secondary)"
               )}
               style={

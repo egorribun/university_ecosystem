@@ -54,7 +54,7 @@ export function MfaChallengeView({ activeEmail, mfa }: MfaChallengeViewProps) {
               <div
                 role="alert"
                 aria-live="assertive"
-                className="w-full rounded-md border border-error-border/[calc(var(--opacity-medium)*100%)] bg-error-bg/[calc(var(--opacity-dim)*100%)] px-4 py-3 text-sm font-semibold text-error-text"
+                className="w-full rounded-md border border-error-text/[calc(var(--opacity-medium)*100%)] bg-error-bg/[calc(var(--opacity-dim)*100%)] px-4 py-3 text-sm font-semibold text-error-text"
               >
                 {generalMfaError}
               </div>
@@ -187,7 +187,7 @@ export function MfaChallengeView({ activeEmail, mfa }: MfaChallengeViewProps) {
                 ) : null}
 
                 {!otpChallenge && !emailChallenge && (
-                  <div className="w-full rounded-md border border-warning-border/[calc(var(--opacity-medium)*100%)] bg-warning-bg/[calc(var(--opacity-subtle)*100%)] px-4 py-3 text-sm font-semibold text-warning-text">
+                  <div className="w-full rounded-md border border-warning-text/[calc(var(--opacity-medium)*100%)] bg-warning-bg/[calc(var(--opacity-subtle)*100%)] px-4 py-3 text-sm font-semibold text-warning-text">
                     {t("mfa.noMethods")}
                   </div>
                 )}

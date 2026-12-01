@@ -243,7 +243,7 @@ export function AdminUsersFeature() {
               <button
                 type="button"
                 onClick={() => void handleDelete(row.original.id)}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-error transition-colors hover:bg-error/[calc(var(--opacity-subtle)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error focus-visible:ring-offset-2"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-error-text transition-colors hover:bg-error-text/[calc(var(--opacity-subtle)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error-text focus-visible:ring-offset-2"
                 aria-label={t("users.table.deleteUser")}
                 title={t("users.table.deleteUser")}
               >
@@ -259,7 +259,7 @@ export function AdminUsersFeature() {
 
   return (
     <>
-      <div className="min-h-screen w-full bg-background/[calc(var(--opacity-medium)*100%)] py-8">
+      <div className="min-h-screen w-full bg-page/[calc(var(--opacity-medium)*100%)] py-8">
         <div className="mx-auto max-w-(--layout-max-wide) px-4 sm:px-6 lg:px-8">
           <div className="mb-8 flex flex-col gap-6">
             <h1 className="text-4xl font-bold tracking-tight text-text-primary sm:text-5xl">
@@ -369,7 +369,7 @@ export function AdminUsersFeature() {
                   <button
                     type="button"
                     onClick={() => void handleDelete(user.id)}
-                    className="absolute top-4 right-4 rounded-lg p-1.5 min-h-[44px] min-w-[44px] flex items-center justify-center text-error transition-colors hover:bg-error/[calc(var(--opacity-subtle)*100%)]"
+                    className="absolute top-4 right-4 rounded-lg p-1.5 min-h-[44px] min-w-[44px] flex items-center justify-center text-error-text transition-colors hover:bg-error-text/[calc(var(--opacity-subtle)*100%)]"
                     aria-label={t("users.table.deleteUser")}
                     title={t("users.table.deleteUser")}
                   >
@@ -404,7 +404,7 @@ export function AdminUsersFeature() {
             <button
               type="button"
               onClick={clearMutationError}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg transition-colors hover:bg-black/[calc(var(--opacity-faint)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error focus-visible:ring-offset-2"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg transition-colors hover:bg-black/[calc(var(--opacity-faint)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error-text focus-visible:ring-offset-2"
               aria-label={t("common:buttons.close")}
             >
               <X className="h-5 w-5" aria-hidden="true" />

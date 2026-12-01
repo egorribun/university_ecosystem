@@ -9,6 +9,7 @@ import { ProgressBar } from "@/components/ui/ProgressBar"
 import { Skeleton } from "@/components/ui/Skeleton"
 import { cn } from "@/utils/cn"
 import { useDashboardSchedule, type DashboardLesson } from "@/hooks/useDashboardSchedule"
+import { useScheduleConfig } from "@/hooks/useScheduleConfig"
 import { fmtTime, nowParity, parseMinutes } from "@/utils/scheduleUtils"
 
 interface ScheduleCardProps {
@@ -98,6 +99,9 @@ export const ScheduleCard = memo(function ScheduleCard({
   ...props
 }: ScheduleCardProps) {
   const { t } = useTranslation(["dashboard", "common"])
+  // Lesson types arrive as backend values ("lecture", "Практика", ...); the
+  // schedule namespace owns their localized labels and aliases.
+  const { lessonTypeLabels } = useScheduleConfig()
   const router = useRouter()
   const shouldLoadSchedule = userRole === "student" && Boolean(userGroupId)
   const dashboardScheduleQuery = useDashboardSchedule(
@@ -308,7 +312,12 @@ export const ScheduleCard = memo(function ScheduleCard({
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-sm text-(--text-secondary)">
-                    <Badge size="sm" tone="default" variant="outline" label={l.lesson_type} />
+                    <Badge
+                      size="sm"
+                      tone="default"
+                      variant="outline"
+                      label={lessonTypeLabels.get(l.lesson_type) ?? l.lesson_type}
+                    />
                     <span className="opacity-heavy">
                       {t("dashboard:lessonMeta", { teacher: l.teacher, room: l.room })}
                     </span>

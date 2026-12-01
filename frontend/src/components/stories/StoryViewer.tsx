@@ -282,7 +282,7 @@ export const StoryViewer = ({
             type="button"
             onClick={onClose}
             aria-label={t("stories.viewer.aria.close")}
-            className="absolute right-(--space-4) top-(--space-9) inline-flex h-(--space-11) w-(--space-11) items-center justify-center rounded-full bg-glass-bg/[calc(var(--opacity-medium)*100%)] text-white transition-colors duration-fast ease-out hover:bg-glass-bg/[calc(var(--opacity-strong)*100%)] focus-visible:outline focus-visible:ring-2 focus-visible:ring-white/[calc(var(--opacity-strong)*100%)] sm:right-(--space-6)"
+            className="absolute right-(--space-4) top-(--space-9) inline-flex h-(--space-11) w-(--space-11) items-center justify-center rounded-full bg-glass/[calc(var(--opacity-medium)*100%)] text-white transition-colors duration-fast ease-out hover:bg-glass/[calc(var(--opacity-strong)*100%)] focus-visible:outline focus-visible:ring-2 focus-visible:ring-white/[calc(var(--opacity-strong)*100%)] sm:right-(--space-6)"
           >
             <X size={20} aria-hidden="true" />
           </button>
@@ -293,7 +293,7 @@ export const StoryViewer = ({
                 type="button"
                 onClick={onPrev}
                 aria-label={t("stories.viewer.aria.prev")}
-                className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-glass-bg/[calc(var(--opacity-medium)*100%)] text-white transition-colors duration-fast ease-out hover:bg-glass-bg/[calc(var(--opacity-strong)*100%)] focus-visible:outline focus-visible:ring-2 focus-visible:ring-white/[calc(var(--opacity-strong)*100%)]"
+                className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-glass/[calc(var(--opacity-medium)*100%)] text-white transition-colors duration-fast ease-out hover:bg-glass/[calc(var(--opacity-strong)*100%)] focus-visible:outline focus-visible:ring-2 focus-visible:ring-white/[calc(var(--opacity-strong)*100%)]"
               >
                 <ChevronLeft size={20} aria-hidden="true" />
               </button>
@@ -303,7 +303,7 @@ export const StoryViewer = ({
                 type="button"
                 onClick={onNext}
                 aria-label={t("stories.viewer.aria.next")}
-                className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-glass-bg/[calc(var(--opacity-medium)*100%)] text-white transition-colors duration-fast ease-out hover:bg-glass-bg/[calc(var(--opacity-strong)*100%)] focus-visible:outline focus-visible:ring-2 focus-visible:ring-white/[calc(var(--opacity-strong)*100%)]"
+                className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-glass/[calc(var(--opacity-medium)*100%)] text-white transition-colors duration-fast ease-out hover:bg-glass/[calc(var(--opacity-strong)*100%)] focus-visible:outline focus-visible:ring-2 focus-visible:ring-white/[calc(var(--opacity-strong)*100%)]"
               >
                 <ChevronRight size={20} aria-hidden="true" />
               </button>

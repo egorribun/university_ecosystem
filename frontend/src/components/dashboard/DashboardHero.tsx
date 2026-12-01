@@ -89,7 +89,7 @@ export function DashboardHero({
                 ) : (
                   <span
                     aria-hidden="true"
-                    className="skeleton inline-block rounded-(--radius-md) bg-muted animate-pulse align-middle"
+                    className="skeleton inline-block rounded-(--radius-md) bg-surface-hover animate-pulse align-middle"
                     style={{ width: "14rem", height: "2.5rem" }}
                   />
                 )}

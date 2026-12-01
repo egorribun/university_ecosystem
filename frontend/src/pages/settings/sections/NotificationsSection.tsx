@@ -96,16 +96,18 @@ export function NotificationsSection({
         {pushInitializing ? (
           <div className="flex items-center gap-2 py-2">
             <div className="animate-pulse w-4 h-4 rounded-full bg-(--border-strong)" />
-            <span className="text-sm text-text-muted">{t("settings:notifications.loading")}</span>
+            <span className="text-sm text-text-secondary">
+              {t("settings:notifications.loading")}
+            </span>
           </div>
         ) : !pushSupported ? (
-          <p className="text-sm text-text-muted-more">{t("settings:notifications.notSupported")}</p>
+          <p className="text-sm text-text-secondary">{t("settings:notifications.notSupported")}</p>
         ) : permissionDenied ? (
           <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2.5">
               <Bell className="w-5 h-5 text-warning-text" />
               <div className="flex flex-col">
-                <p className="text-sm font-semibold text-text-muted-more">
+                <p className="text-sm font-semibold text-text-secondary">
                   {t("settings:notifications.status", { status: permissionText })}
                 </p>
               </div>
@@ -120,22 +122,22 @@ export function NotificationsSection({
                 disabled={pushBusy || pushInitializing || !confirmedUserId}
                 aria-label={t("settings:notifications.toggles.notifications.aria")}
               />
-              <span className="font-semibold text-text-soft">
+              <span className="font-semibold text-text-primary">
                 {t("settings:notifications.toggles.notifications.label")}
               </span>
             </label>
 
             <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">
-              <legend className="mb-1 font-semibold text-text-soft">
+              <legend className="mb-1 font-semibold text-text-primary">
                 {t("settings:notifications.topics.legend")}
               </legend>
-              <p className="text-sm text-text-muted">
+              <p className="text-sm text-text-secondary">
                 {notificationsEnabled
                   ? t("settings:notifications.topics.hint")
                   : t("settings:notifications.topics.disabledHint")}
               </p>
               {topicsFetching ? (
-                <p role="status" className="text-sm text-text-muted">
+                <p role="status" className="text-sm text-text-secondary">
                   {t("settings:notifications.loading")}
                 </p>
               ) : topicsError ? (
@@ -161,7 +163,7 @@ export function NotificationsSection({
                     disabled={pushBusy || pushInitializing || !topicsReady}
                     aria-label={topicLabels[topic]}
                   />
-                  <span className="text-text-soft">{topicLabels[topic]}</span>
+                  <span className="text-text-primary">{topicLabels[topic]}</span>
                 </label>
               ))}
             </fieldset>
@@ -173,7 +175,7 @@ export function NotificationsSection({
                 disabled={dndSaving || !confirmedUserId}
                 aria-label={t("settings:notifications.toggles.dnd.aria")}
               />
-              <span className="font-semibold text-text-soft">
+              <span className="font-semibold text-text-primary">
                 {t("settings:notifications.toggles.dnd.label")}
               </span>
             </label>

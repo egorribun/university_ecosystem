@@ -36,7 +36,7 @@ export const Success: Story = {
   args: {
     ...Default.args,
     value: 100,
-    barClassName: "bg-success",
+    barClassName: "bg-success-text",
   },
 }
 
@@ -44,7 +44,7 @@ export const Warning: Story = {
   args: {
     ...Default.args,
     value: 30,
-    barClassName: "bg-warning",
+    barClassName: "bg-warning-text",
   },
 }
 
@@ -52,7 +52,7 @@ export const Error: Story = {
   args: {
     ...Default.args,
     value: 15,
-    barClassName: "bg-error",
+    barClassName: "bg-error-text",
   },
 }
 

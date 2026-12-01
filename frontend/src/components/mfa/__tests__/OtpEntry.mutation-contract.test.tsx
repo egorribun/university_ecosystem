@@ -250,8 +250,8 @@ describe("OtpEntry mutation contracts", () => {
     fireEvent.change(fields[1]!, { target: { value: "7" } })
     fireEvent.blur(fields[1]!)
     expect(fields[1]).toHaveClass(
-      "border-brand-main/[calc(var(--opacity-medium)*100%)]",
-      "bg-brand-main/[calc(var(--opacity-faint)*100%)]"
+      "border-brand/[calc(var(--opacity-medium)*100%)]",
+      "bg-brand/[calc(var(--opacity-faint)*100%)]"
     )
     expect(screen.getByText("hint")).toHaveClass("text-xs", "font-bold")
 

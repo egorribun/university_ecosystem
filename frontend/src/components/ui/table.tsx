@@ -60,7 +60,7 @@ function TableRowImpl(
     <tr
       ref={ref}
       className={cn(
-        "border-b transition-colors hover:bg-surface-hover/50 data-[state=selected]:bg-surface-selected",
+        "border-b transition-colors hover:bg-surface-hover/50 data-[state=selected]:bg-brand-subtle",
         className
       )}
       {...props}

@@ -188,7 +188,7 @@ export function LoginCredentialForm({ form }: LoginCredentialFormProps) {
             </label>
           </div>
 
-          <div className="rounded-xl border border-warning-border/[calc(var(--opacity-medium)*100%)] bg-warning-bg/[calc(var(--opacity-subtle)*100%)] p-3">
+          <div className="rounded-xl border border-warning-text/[calc(var(--opacity-medium)*100%)] bg-warning-bg/[calc(var(--opacity-subtle)*100%)] p-3">
             <div className="flex min-h-11 items-center gap-3 text-sm font-semibold text-text-primary">
               <Controller
                 control={control}

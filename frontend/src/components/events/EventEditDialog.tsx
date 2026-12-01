@@ -224,7 +224,7 @@ export function EventEditDialog({
             type="datetime-local"
             value={formatEventDateInput(draft.starts_at, campusTimezone)}
             onChange={(e) => setDraft({ ...draft, starts_at: e.target.value })}
-            className={cn(inputClass, startDateErrorText && "border-error-border")}
+            className={cn(inputClass, startDateErrorText && "border-error-text")}
             aria-invalid={Boolean(startDateErrorText) || undefined}
             aria-describedby={startDateErrorText ? `${baseId}-start-error` : undefined}
           />
@@ -248,7 +248,7 @@ export function EventEditDialog({
             onChange={(e) => setDraft({ ...draft, ends_at: e.target.value })}
             className={cn(
               inputClass,
-              (resolvedDateError || endDateErrorMessage) && "border-error-border"
+              (resolvedDateError || endDateErrorMessage) && "border-error-text"
             )}
             aria-invalid={Boolean(endDateErrorMessage) || undefined}
             aria-describedby={endDateErrorMessage ? `${baseId}-end-error` : undefined}

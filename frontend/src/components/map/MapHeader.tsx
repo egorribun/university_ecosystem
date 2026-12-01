@@ -19,7 +19,7 @@ export function MapHeader() {
         <h1 className="text-fluid-h1 font-extrabold tracking-tight text-text-primary">
           {t("page.title")}
           <span
-            className="map-badge-matte ml-2 inline-flex items-center justify-center rounded-full px-2 py-0.5 align-middle font-bold text-[var(--map-accent-icon)] leading-none"
+            className="map-badge-matte ml-2 inline-flex items-center justify-center rounded-full px-2 py-0.5 align-middle font-bold text-(--map-badge-text) leading-none"
             style={{ fontSize: "0.45em" }}
           >
             {t("page.badge")}

@@ -22,7 +22,7 @@ describe("settings Form compatibility wrappers", () => {
     expect(securityStatusChipClassName).toContain("text-xs")
     expect(securityStatusChipClassName).toContain("text-text-primary")
     expect(securityStatusChipClassName).toContain("border-glass-border")
-    expect(securityStatusChipClassName).toContain("bg-glass-bg")
+    expect(securityStatusChipClassName).toContain("bg-glass")
     expect(securityStatusChipClassName).toContain("shadow-glass")
     expect(securityStatusChipClassName).toContain("backdrop-blur-glass")
     expect(securityStatusChipClassName).toContain("transition-all")

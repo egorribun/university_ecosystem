@@ -53,6 +53,7 @@ describe("parseBuildingRoom", () => {
     expect(parsed!.building).toBe("ZZ")
     expect(parsed!.colorHex).toBe("#94a3b8") // DEFAULT_COLOR
     expect(parsed!.colorVar).toBe("var(--color-slate-400)")
+    expect(parsed!.badgeVar).toBe("var(--color-slate-600)")
   })
 })
 

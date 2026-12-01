@@ -162,7 +162,7 @@ describe("Events caching", () => {
     expect(await screen.findByText("Archived event 1")).toBeInTheDocument()
     expect(screen.queryByText("Active event 1")).not.toBeInTheDocument()
 
-    const activeTab = await screen.findByRole("tab", { name: /upcoming/i })
+    const activeTab = await screen.findByRole("tab", { name: /current/i })
     await user.click(activeTab)
 
     await waitFor(() => expect(activeRequestCount).toBe(2))

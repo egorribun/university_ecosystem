@@ -15,9 +15,15 @@ export interface BuildingRoom {
   colorVar: string
   /** Hex fallback for inline SVG/canvas */
   colorHex: string
+  /** Darker shade behind white badge text (>= 4.5:1 contrast) */
+  badgeVar: string
 }
 
-const DEFAULT_COLOR = { colorVar: "var(--color-slate-400)", colorHex: "#94a3b8" }
+const DEFAULT_COLOR = {
+  colorVar: "var(--color-slate-400)",
+  colorHex: "#94a3b8",
+  badgeVar: "var(--color-slate-600)",
+}
 
 /**
  * Parse a room string into building ID + room number + color.
@@ -33,8 +39,7 @@ export function parseBuildingRoom(room: string | null | undefined): BuildingRoom
   const roomNum = trimmed.slice(dashIdx + 1)
   if (!roomNum || !/^\d/.test(roomNum)) return null
   const colors =
-    (BUILDING_COLORS as Record<string, { colorVar: string; colorHex: string }>)[building] ??
-    DEFAULT_COLOR
+    (BUILDING_COLORS as Record<string, typeof DEFAULT_COLOR>)[building] ?? DEFAULT_COLOR
   return { building, room: roomNum, ...colors }
 }
 

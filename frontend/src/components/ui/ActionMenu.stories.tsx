@@ -39,7 +39,7 @@ export const CustomTrigger: Story = {
   args: {
     items,
     trigger: <span className="text-sm font-medium">Actions</span>,
-    triggerClassName: "w-auto h-auto px-3 py-1.5 rounded-md border border-subtle",
+    triggerClassName: "w-auto h-auto px-3 py-1.5 rounded-md border border-border-subtle",
   },
 }
 

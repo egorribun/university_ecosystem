@@ -146,7 +146,7 @@ describe("EventsHeader", () => {
   })
 
   it.each([
-    ["en", ["Upcoming", "Past events", "My events"]],
+    ["en", ["Current", "Past events", "My events"]],
     ["ru", ["Актуальные", "Прошедшие", "Мои события"]],
   ] as const)(
     "allows %s tab text to reflow inside the capsule without reducing targets",
@@ -358,6 +358,21 @@ describe("EventsHeader", () => {
     expect(container.querySelector('[aria-hidden="true"].z-negative')).toHaveStyle({
       transition: "none",
     })
+  })
+
+  it("keeps category pills at their label width so a narrow toolbar scrolls instead of overlapping", () => {
+    render(<EventsHeader {...defaultProps} />)
+    const toolbar = screen.getByRole("toolbar")
+    // min-w-[44px] replaces the flex item's automatic minimum width, so without
+    // shrink-0 a nowrap row squeezes every pill to 44px and the labels overlap.
+    expect(toolbar).toHaveClass("max-sm:flex-nowrap", "max-sm:overflow-x-auto", "sm:flex-wrap")
+    const buttons = Array.from(toolbar.querySelectorAll("button"))
+    expect(buttons.map((button) => button.textContent)).toEqual(
+      expect.arrayContaining(["All", "Seminar", "Conference", "Workshop"])
+    )
+    for (const button of buttons) {
+      expectBaseUtility(button, "flex-shrink", "0")
+    }
   })
 
   it("keeps the search field and category pills at the 44px target size", () => {

@@ -146,7 +146,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-overlay flex items-center justify-center bg-overlay/[calc(var(--opacity-strong)*100%)] p-4 backdrop-blur-md"
+          className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay p-4 backdrop-blur-md"
           role="presentation"
           onClick={onClose}
         >
