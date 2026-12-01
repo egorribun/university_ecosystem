@@ -78,10 +78,10 @@ RUN zlib_arch="$(apk --print-arch)" \
     && apk add --no-cache \
       musl=1.2.5-r24 \
       musl-utils=1.2.5-r24 \
-      libapk=3.0.9-r0 \
-      apk-tools=3.0.9-r0 \
-      libcrypto3=3.5.9-r1 \
-      libssl3=3.5.9-r1 \
+      libapk=3.0.11-r0 \
+      apk-tools=3.0.11-r0 \
+      libcrypto3=3.5.10-r0 \
+      libssl3=3.5.10-r0 \
       c-ares=1.34.9-r0 \
       brotli-libs=1.2.1-r0 \
       libcurl=8.23.0-r0 \
