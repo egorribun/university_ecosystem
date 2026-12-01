@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { cn } from "@/utils/cn"
 import { useScheduleClock } from "@/hooks/useScheduleClock"
+import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
+import { getCampusToday } from "@/utils/campusTimezone"
 
 interface ScheduleMiniCalendarProps {
   /** Days that have lessons (0-based day-of-month) */
@@ -29,20 +31,24 @@ export function ScheduleMiniCalendar({
   className,
 }: ScheduleMiniCalendarProps) {
   const { t, i18n } = useTranslation(["common"])
+  const timeZone = useCampusTimezone()
   const localNow = useScheduleClock(nowTick === undefined)
-  const now = nowTick ?? localNow
+  // Mark the campus calendar day, the same day the schedule grid treats as
+  // today; the browser-local day is only the fallback without a campus zone.
+  const today = getCampusToday(nowTick ?? localNow, timeZone)
 
   // Controlled + uncontrolled month support
-  const [internalMonth, setInternalMonth] = useState(() => month ?? now)
+  const [internalMonth, setInternalMonth] = useState(() => month ?? today)
   const displayMonth = month ?? internalMonth
   const [focusedDate, setFocusedDate] = useState(() => {
-    const initialMonth = month ?? now
+    const initialMonth = month ?? today
     const isCurrentMonth =
-      initialMonth.getFullYear() === now.getFullYear() && initialMonth.getMonth() === now.getMonth()
+      initialMonth.getFullYear() === today.getFullYear() &&
+      initialMonth.getMonth() === today.getMonth()
     return new Date(
       initialMonth.getFullYear(),
       initialMonth.getMonth(),
-      isCurrentMonth ? now.getDate() : 1
+      isCurrentMonth ? today.getDate() : 1
     )
   })
   const gridRef = useRef<HTMLDivElement | null>(null)
@@ -71,8 +77,8 @@ export function ScheduleMiniCalendar({
     return { days: result, firstDayOffset: offset }
   }, [year, monthIdx])
 
-  const todayDate = now.getDate()
-  const isCurrentMonth = now.getFullYear() === year && now.getMonth() === monthIdx
+  const todayDate = today.getDate()
+  const isCurrentMonth = today.getFullYear() === year && today.getMonth() === monthIdx
   const rovingDay =
     focusedDate.getFullYear() === year && focusedDate.getMonth() === monthIdx
       ? focusedDate.getDate()
@@ -192,15 +198,15 @@ export function ScheduleMiniCalendar({
           <button
             type="button"
             onClick={(event) => {
-              const today = new Date()
+              const currentDay = getCampusToday(new Date(), timeZone)
               if (document.activeElement === event.currentTarget) {
                 // Keep focus on a persistent control while the parent commits the month.
                 nextMonthButtonRef.current?.focus()
                 pendingTodayFocusRef.current = true
-                setFocusedDate(today)
+                setFocusedDate(currentDay)
               }
-              setInternalMonth(today)
-              onMonthChange?.(today)
+              setInternalMonth(currentDay)
+              onMonthChange?.(currentDay)
             }}
             className="ml-1 rounded-md bg-brand px-2 py-0.5 text-[0.5625rem] font-bold text-inverse-text transition-colors hover:bg-brand-hover focus-visible:ring-2 focus-visible:ring-brand"
           >

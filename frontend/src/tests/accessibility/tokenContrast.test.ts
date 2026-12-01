@@ -227,6 +227,60 @@ describe.each(THEMES)("map title badge in %s mode", (theme) => {
   )
 })
 
+describe.each(THEMES)("selected map category chip in %s mode", (theme) => {
+  const tokens = themeTokens(theme, [[map, ".map-theme"]])
+  const selector = '.map-category-chip[data-active="true"]'
+
+  it("keeps the chip label at least 4.5:1 on its own fill", () => {
+    const chip = declarations(map, selector)
+    const label = opaque(chip.get("color") ?? "", tokens)
+    const fill = opaque(chip.get("background") ?? "", tokens)
+    expect(contrast(label, fill)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it("leaves both themes to the token pair instead of a raw override", () => {
+    expect(declarations(map, selector).get("color")).toBe("var(--map-badge-text)")
+    expect(declarations(map, `.dark ${selector}`).size).toBe(0)
+  })
+})
+
+describe.each(THEMES)("messenger sidebar actions in %s mode", (theme) => {
+  const tokens = themeTokens(theme)
+  const brand = opaque("var(--primary-main)", tokens)
+  const subtleFill = resolveColor("var(--primary-subtle-bg)", tokens)
+  // The sticky header and the load-more row are translucent, so check every
+  // surface the sidebar can show through.
+  const backdrops = ["--bg-page", "--bg-surface", "--msg-sidebar-bg"]
+
+  it.each(backdrops)(
+    "keeps the new-chat icon at least 3:1 on its brand-subtle fill over %s",
+    (backdrop) => {
+      const fill = over(subtleFill, opaque(`var(${backdrop})`, tokens))
+      expect(contrast(brand, fill)).toBeGreaterThanOrEqual(3)
+    }
+  )
+
+  it("keeps the new-chat icon at least 3:1 on its hover fill", () => {
+    expect(contrast(brand, opaque("var(--msg-sidebar-hover)", tokens))).toBeGreaterThanOrEqual(3)
+  })
+
+  it.each(backdrops)("keeps the load-more label at least 4.5:1 over %s", (backdrop) => {
+    expect(contrast(brand, opaque(`var(${backdrop})`, tokens))).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it.each(backdrops)("keeps the disabled load-more label perceivable over %s", (backdrop) => {
+    // Disabled controls are exempt from WCAG 1.4.3/1.4.11; this floor only
+    // keeps the dimmed label clearly present instead of fading into the
+    // surface the way the old background-token label (~1.15:1) did.
+    const surface = opaque(`var(${backdrop})`, tokens)
+    const dimmed = over(
+      { rgb: brand, alpha: resolveNumber("var(--opacity-medium)", tokens) },
+      surface
+    )
+    expect(contrast(dimmed, surface)).toBeGreaterThanOrEqual(2)
+  })
+})
+
 describe("profile surfaces", () => {
   it("keeps light-theme text AA over the doodle wallpaper even where it is black", () => {
     const tokens = themeTokens("light", [[profile, ".profile-pattern"]])

@@ -1,7 +1,7 @@
 import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
 import { expectInlineBackground } from "@/tests/helpers/expectInlineBackground"
 import type { ReactNode } from "react"
-import { render, screen } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { checkA11y } from "@/tests/axeTest"
 import type { User } from "@/types/User"
@@ -13,7 +13,9 @@ const greetingState = vi.hoisted(() => ({
   emoji: null as string | null,
 }))
 
-const parityMock = vi.hoisted(() => vi.fn((_time?: Date) => "even" as "even" | "odd"))
+const useGreetingMock = vi.hoisted(() =>
+  vi.fn((_time: Date, _timeZone?: string | null) => greetingState)
+)
 const useTranslationMock = vi.hoisted(() =>
   vi.fn((_namespaces: string[]) => ({
     t: (key: string, options?: { week?: number }) =>
@@ -26,12 +28,19 @@ vi.mock("react-i18next", () => ({
 }))
 
 vi.mock("@/hooks/useGreeting", () => ({
-  useGreeting: () => greetingState,
+  useGreeting: useGreetingMock,
 }))
 
-vi.mock("@/utils/scheduleUtils", () => ({
-  nowParity: (time?: Date) => parityMock(time),
-}))
+// Real ISO-week and parity helpers, observed so the clock snapshot and campus
+// zone the header passes them can be asserted.
+vi.mock("@/utils/scheduleUtils", async (importOriginal) => {
+  const actual = (await importOriginal()) as typeof import("@/utils/scheduleUtils")
+  return {
+    ...actual,
+    isoWeekNumber: vi.fn(actual.isoWeekNumber),
+    nowParity: vi.fn(actual.nowParity),
+  }
+})
 
 vi.mock("@/components/ui/WeatherWidget", () => ({
   default: () => <div data-testid="weather-widget" />,
@@ -60,7 +69,13 @@ vi.mock("lucide-react", () => ({
 }))
 
 import { DashboardHero } from "@/components/dashboard/DashboardHero"
+import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
+import { isoWeekNumber, nowParity } from "@/utils/scheduleUtils"
 
+const isoWeekSpy = vi.mocked(isoWeekNumber)
+const paritySpy = vi.mocked(nowParity)
+
+// 3 August 2026 is the Monday of ISO week 32 (even).
 const baseProps = {
   time: new Date(2026, 7, 3, 9, 15),
   hh: "09",
@@ -76,8 +91,9 @@ describe("DashboardHero closure", () => {
     greetingState.greetingKey = "morning"
     greetingState.specialKey = null
     greetingState.emoji = null
-    parityMock.mockReturnValue("even")
-    parityMock.mockClear()
+    isoWeekSpy.mockClear()
+    paritySpy.mockClear()
+    useGreetingMock.mockClear()
     useTranslationMock.mockClear()
   })
 
@@ -110,8 +126,7 @@ describe("DashboardHero closure", () => {
   })
 
   it("renders the reduced narrow fallback without optional decorations", () => {
-    parityMock.mockReturnValue("odd")
-
+    // Sunday 2 August 2026 still belongs to ISO week 31 (odd).
     const { container } = render(
       <DashboardHero
         {...baseProps}
@@ -135,7 +150,6 @@ describe("DashboardHero closure", () => {
     expect(screen.getByRole("status")).toHaveTextContent("dashboard:academicWeek:32")
     expect(screen.getByText("dashboard:parityEven")).toBeInTheDocument()
 
-    parityMock.mockReturnValue("odd")
     rerender(
       <DashboardHero
         {...baseProps}
@@ -243,7 +257,7 @@ describe("DashboardHero closure", () => {
     expect(screen.getByLabelText("common:aria.loadingDate")).toBeInTheDocument()
     expect(screen.queryByText("dashboard:academicWeek:32")).not.toBeInTheDocument()
     expect(screen.queryByText("dashboard:parityEven")).not.toBeInTheDocument()
-    expect(parityMock).not.toHaveBeenCalled()
+    expect(paritySpy).not.toHaveBeenCalled()
   })
 
   it("keeps the greeting loading status outside a phrasing-only heading", async () => {
@@ -273,8 +287,35 @@ describe("DashboardHero closure", () => {
   it("derives week parity from the same clock snapshot it displays", () => {
     render(<DashboardHero {...baseProps} user={null} />)
 
-    expect(parityMock).toHaveBeenCalledWith(baseProps.time)
+    // No campus zone yet: every field falls back to the browser calendar.
+    expect(paritySpy).toHaveBeenCalledWith(baseProps.time, null)
+    expect(isoWeekSpy).toHaveBeenCalledWith(baseProps.time, null)
+    expect(useGreetingMock).toHaveBeenCalledWith(baseProps.time, null)
   })
+
+  it.each([
+    // Sunday 18 October 2026 21:30 in UTC (ISO week 42) is already Monday
+    // 19 October 00:30 in Moscow (ISO week 43), whatever the browser zone is.
+    ["UTC", 42, "dashboard:parityEven"],
+    ["Europe/Moscow", 43, "dashboard:parityOdd"],
+  ] as const)(
+    "reads week, parity and greeting from the %s campus calendar",
+    (timeZone, week, parity) => {
+      const time = new Date("2026-10-18T21:30:00.000Z")
+      render(
+        <CampusTimezoneProvider timeZone={timeZone}>
+          <DashboardHero {...baseProps} time={time} user={null} />
+        </CampusTimezoneProvider>
+      )
+
+      const status = screen.getByRole("status")
+      expect(status).toHaveTextContent(`dashboard:academicWeek:${week}`)
+      expect(within(status).getByText(parity)).toBeInTheDocument()
+      expect(paritySpy).toHaveBeenCalledWith(time, timeZone)
+      expect(isoWeekSpy).toHaveBeenCalledWith(time, timeZone)
+      expect(useGreetingMock).toHaveBeenCalledWith(time, timeZone)
+    }
+  )
 
   it("does not mount an empty stories wrapper when no slot is provided", () => {
     render(<DashboardHero {...baseProps} user={null} />)

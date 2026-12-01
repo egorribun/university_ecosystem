@@ -5,16 +5,9 @@ import { Badge } from "@/components/ui/Badge"
 import WeatherWidget from "@/components/ui/WeatherWidget"
 import { Sparkles } from "lucide-react"
 import { useGreeting } from "@/hooks/useGreeting"
-import { nowParity } from "@/utils/scheduleUtils"
+import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
+import { isoWeekNumber, nowParity } from "@/utils/scheduleUtils"
 import { Skeleton } from "@/components/ui/Skeleton"
-
-/** Wave 49: Calculate ISO week number */
-function getISOWeekNumber(date: Date): number {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
-  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7))
-  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1))
-  return Math.ceil(((+d - +yearStart) / 86400000 + 1) / 7)
-}
 
 interface DashboardHeroProps {
   user: User | null
@@ -39,11 +32,15 @@ export function DashboardHero({
   storiesSlot,
 }: DashboardHeroProps) {
   const { t } = useTranslation(["dashboard", "common"])
-  const { greeting, greetingKey, specialKey, emoji } = useGreeting(time)
+  // The greeting, ISO week and parity read the campus calendar and clock, like
+  // the schedule page and the clock/date this header shows; the browser clock
+  // is only the fallback while the campus zone is unavailable.
+  const timeZone = useCampusTimezone()
+  const { greeting, greetingKey, specialKey, emoji } = useGreeting(time, timeZone)
 
   // Wave 49: Academic week number + parity (replaces day progress ring)
-  const weekNumber = useMemo(() => getISOWeekNumber(time), [time])
-  const parity = isClockReady ? nowParity(time) : null
+  const weekNumber = useMemo(() => isoWeekNumber(time, timeZone), [time, timeZone])
+  const parity = isClockReady ? nowParity(time, timeZone) : null
 
   return (
     <section className="relative flex w-full flex-col px-4 pb-3 pt-5 text-text-primary sm:px-6 md:px-10 lg:px-14 min-h-[260px]">
