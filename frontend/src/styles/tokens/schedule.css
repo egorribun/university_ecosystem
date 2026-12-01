@@ -122,7 +122,12 @@
     --sched-segment-active-text: white;
 
     /* ── Grid ────────────────────────────────────────────── */
-    --sched-grid-col-min: 176px;
+    /* Largest column minimum that fits six days beside the lg:w-56 calendar
+       at a 1440px viewport, even with a 17px classic scrollbar:
+       1440 − 17 − 2×3.5rem padding − 1.5rem gap − 14rem aside = 1063px,
+       − 2px grid border − 2.75rem "№" column = 1017px ÷ 6 = 169.5px.
+       Narrower layouts keep horizontal scroll with the sticky "№" column. */
+    --sched-grid-col-min: 169px;
     --sched-grid-header-w: 2.75rem;
     --sched-grid-border: color-mix(in srgb, var(--color-slate-300) 30%, transparent);
 
@@ -742,6 +747,11 @@
   overflow-y: visible;
   -webkit-overflow-scrolling: touch;
   scroll-snap-type: x proximity;
+  /* Day columns snap to the edge of the sticky row-number column, not under
+     it. Without this inset the first snap position is scrollLeft = header
+     width, so a grid that overflows by a few pixels re-snaps on layout and
+     hides the start of Monday behind the "№" column. */
+  scroll-padding-inline-start: var(--sched-grid-header-w);
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--color-slate-400) 30%, transparent) transparent;
   border-radius: 1rem;
@@ -1946,9 +1956,12 @@
   }
 }
 
-/* Container query: fluid column width for narrow grids (FIX-68-15) */
+/* Container query: fluid column width for narrow grids (FIX-68-15). The
+   grid's inline grid-template-columns reads the variable on the grid element,
+   so set it on the scroll wrapper (inside the sched-grid container) and let
+   it inherit; a value on the cells never reached the template. */
 @container sched-grid (max-width: 900px) {
-  .sched-grid-cell {
+  .sched-scroll-wrapper {
     --sched-grid-col-min: clamp(130px, 18cqi, 180px);
   }
 }

@@ -24,7 +24,7 @@ function ProfileCardSkeletonInner({ showCover = true, className = "" }: ProfileC
       {/* Cover image */}
       {showCover && (
         <div
-          className="h-32 w-full animate-skeleton-wave bg-skeleton sm:h-40 lg:h-48"
+          className="h-32 w-full animate-skeleton-wave bg-surface-hover sm:h-40 lg:h-48"
           aria-hidden
         />
       )}

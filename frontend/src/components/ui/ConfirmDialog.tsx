@@ -42,7 +42,7 @@ export function ConfirmDialog({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-modal flex items-center justify-center bg-overlay/[calc(var(--opacity-strong)*100%)] p-4 backdrop-blur-md"
+          className="fixed inset-0 z-modal flex items-center justify-center bg-drawer-overlay p-4 backdrop-blur-md"
           role="presentation"
         >
           <m.div
@@ -80,7 +80,7 @@ export function ConfirmDialog({
                   whileTap={{ scale: 0.95 }}
                   onClick={onCancel}
                   disabled={isLoading}
-                  className="rounded-sm border border-subtle px-6 py-3 text-sm font-bold transition-colors focus-ring-premium disabled:opacity-50 disabled:pointer-events-none"
+                  className="rounded-sm border border-border-subtle px-6 py-3 text-sm font-bold transition-colors focus-ring-premium disabled:opacity-50 disabled:pointer-events-none"
                 >
                   {cancelText}
                 </m.button>
@@ -97,7 +97,7 @@ export function ConfirmDialog({
                       ? "bg-error-text shadow-glow-error"
                       : variant === "warning"
                         ? "bg-warning-text shadow-glow-warning"
-                        : "bg-primary-main shadow-glow-primary"
+                        : "bg-brand shadow-glow-primary"
                   )}
                 >
                   {isLoading && (

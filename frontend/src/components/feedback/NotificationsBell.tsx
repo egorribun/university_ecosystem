@@ -186,7 +186,7 @@ export default function NotificationsBell() {
         />
         {unreadCount ? (
           <span className="absolute -top-0.5 -right-0.5 flex items-center justify-center">
-            <span className="animate-ping absolute inline-flex h-2.5 w-2.5 rounded-full bg-error-border opacity-strong" />
+            <span className="animate-ping absolute inline-flex h-2.5 w-2.5 rounded-full bg-error-text opacity-strong" />
             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-(--error-text) border-2 border-(--bg-surface) dark:border-(--bg-page)" />
           </span>
         ) : null}

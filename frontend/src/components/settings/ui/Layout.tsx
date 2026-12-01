@@ -22,7 +22,7 @@ export function SectionCard({
     <Component
       className={cn(
         "relative flex flex-col gap-3 overflow-hidden rounded-2xl px-6 py-6",
-        "border-glass-border bg-glass-bg shadow-glass backdrop-blur-glass text-text-primary",
+        "border-glass-border bg-glass shadow-glass backdrop-blur-glass text-text-primary",
         "transition-all duration-slow",
         "before:pointer-events-none before:absolute before:inset-0 before-rounded-inherit before:opacity-soft",
         "before:bg-radial-gradient-primary",
@@ -100,7 +100,7 @@ export function SessionItem({
     <div
       className={cn(
         "group relative flex items-stretch justify-between gap-4 rounded-xl px-4 py-3",
-        "border-glass-border bg-glass-bg text-text-primary",
+        "border-glass-border bg-glass text-text-primary",
         "transition-all duration-slow ease-out backdrop-blur-glass",
         "hover:-translate-y-[0.125rem] hover:border-(--brand-main)/[calc(var(--opacity-soft)*100%)] hover:bg-glass-tint1 hover:shadow-glass",
         "max-sm:flex-col max-sm:items-start",
@@ -139,7 +139,7 @@ export function AccordionSection({
     <div
       className={cn(
         "overflow-hidden rounded-xl border transition-all duration-slow",
-        "border-glass-border bg-glass-bg backdrop-blur-glass",
+        "border-glass-border bg-glass backdrop-blur-glass",
         expanded
           ? "shadow-glass border-(--brand-main)/[calc(var(--opacity-dim)*100%)] bg-glass-tint1"
           : "shadow-sm border-transparent",

@@ -374,7 +374,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                 )}
                 {/* Error banner (FIX-67-06) */}
                 {scheduleError && !isLoading && (
-                  <div className="mb-4 flex items-center gap-3 rounded-xl border border-error/[calc(var(--opacity-dim)*100%)] bg-error/[calc(var(--opacity-subtle)*100%)] px-4 py-3 text-sm text-text-secondary">
+                  <div className="mb-4 flex items-center gap-3 rounded-xl border border-error-text/[calc(var(--opacity-dim)*100%)] bg-error-text/[calc(var(--opacity-subtle)*100%)] px-4 py-3 text-sm text-text-secondary">
                     <span>{t("schedule:error.loadFailed")}</span>
                     <button
                       type="button"

@@ -50,8 +50,10 @@
     --text-session-revoked: color-mix(in srgb, var(--text-primary) 64%, white 36%);
     --text-session-meta: color-mix(in srgb, var(--text-primary) 78%, var(--text-secondary) 22%);
     --text-field-label: color-mix(in srgb, var(--text-secondary) 85%, white 15%);
-    --cover-fade-light: color-mix(in srgb, var(--bg-page) 85%, transparent);
-    --cover-fade-dark: color-mix(in srgb, var(--bg-page) 92%, transparent);
+    /* Scrim under the white name/status on the profile cover. The copy is
+       white in both themes, so the fade is dark in both (like --text-on-footer);
+       the former light-theme fade to --bg-page left that copy near 1.1:1. */
+    --cover-scrim: color-mix(in srgb, var(--color-slate-950) 92%, transparent);
     --event-media-tint-from: color-mix(in srgb, var(--primary-main) 20%, var(--bg-surface) 80%);
     --event-media-tint-to: color-mix(in srgb, var(--primary-main) 10%, var(--bg-surface) 90%);
     --event-media-border: color-mix(in srgb, var(--primary-main) 12%, transparent 88%);
@@ -105,6 +107,9 @@
     --border-subtle: var(--color-slate-200);
     --border-strong: var(--color-slate-300);
     --border-focus: var(--color-blue-500);
+    /* Boundary of unchecked form controls (checkbox box). WCAG 1.4.11 needs
+       3:1 against the page and card surfaces; slate-500 is 4.55:1 on slate-50. */
+    --border-control: var(--color-slate-500);
 
     /* Composite Surfaces */
     --bg-surface-mix: color-mix(in srgb, var(--bg-surface) 96%, var(--color-slate-900) 4%);
@@ -428,6 +433,8 @@
     --border-subtle: var(--color-slate-700);
     --border-strong: var(--color-slate-600);
     --border-focus: var(--color-sky-400);
+    /* slate-400 is 5.71:1 on the slate-800 surface (WCAG 1.4.11). */
+    --border-control: var(--color-slate-400);
 
     /* Composite Surfaces */
     --bg-surface-mix: color-mix(in srgb, var(--bg-surface) 92%, white 8%);

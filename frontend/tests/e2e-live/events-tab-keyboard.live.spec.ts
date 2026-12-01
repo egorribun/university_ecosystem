@@ -10,7 +10,7 @@ test("Events status tabs are keyboard navigable", async ({ page }) => {
   await expect.poll(() => new URL(page.url()).pathname).toBe("/events")
 
   const tablist = page.getByRole("tablist", { name: /Мероприятия|Events/u })
-  const activeTab = tablist.getByRole("tab", { name: /Актуальные|Upcoming/u })
+  const activeTab = tablist.getByRole("tab", { name: /Актуальные|Current/u })
   const archiveTab = tablist.getByRole("tab", { name: /Прошедшие|Past events/u })
   const myTab = tablist.getByRole("tab", { name: /Мои события|My events/u })
   const tabpanel = page.getByRole("tabpanel")

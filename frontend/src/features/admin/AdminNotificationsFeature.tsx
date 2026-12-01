@@ -458,7 +458,7 @@ export function AdminNotificationsFeature() {
                             purgeMutation.isPending ||
                             purgeConfirmationIds !== null
                           }
-                          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-error hover:bg-error/[calc(var(--opacity-subtle)*100%)] rounded-lg transition-colors disabled:opacity-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error focus-visible:ring-offset-2"
+                          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-error-text hover:bg-error-text/[calc(var(--opacity-subtle)*100%)] rounded-lg transition-colors disabled:opacity-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error-text focus-visible:ring-offset-2"
                           title={t("admin:notifications.actions.purge")}
                           aria-label={t("admin:notifications.actions.purge")}
                         >
@@ -477,7 +477,7 @@ export function AdminNotificationsFeature() {
   }
 
   return (
-    <div className="min-h-screen w-full bg-background/[calc(var(--opacity-medium)*100%)] py-8">
+    <div className="min-h-screen w-full bg-page/[calc(var(--opacity-medium)*100%)] py-8">
       <PageFadeIn>
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="mb-8 flex flex-col gap-2">
@@ -629,7 +629,7 @@ export function AdminNotificationsFeature() {
                   onClick={handlePurgeSelected}
                   disabled={disableActions}
                   variant="outline"
-                  className="flex-1 border-error/[calc(var(--opacity-dim)*100%)] text-error hover:bg-error/[calc(var(--opacity-subtle)*100%)] sm:flex-initial"
+                  className="flex-1 border-error-text/[calc(var(--opacity-dim)*100%)] text-error-text hover:bg-error-text/[calc(var(--opacity-subtle)*100%)] sm:flex-initial"
                 >
                   <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
                   {t("admin:notifications.actions.purgeSelected")}

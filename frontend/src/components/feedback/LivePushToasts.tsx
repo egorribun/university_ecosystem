@@ -536,10 +536,10 @@ export default function LivePushToasts() {
 
   /** Wave 46: severity → left accent border color */
   const severityAccent = {
-    success: "border-l-success-border",
+    success: "border-l-success-text",
     info: "border-l-brand",
-    warning: "border-l-warning-border",
-    error: "border-l-error-border",
+    warning: "border-l-warning-text",
+    error: "border-l-error-text",
   }[severity]
 
   const severityIconColor = {

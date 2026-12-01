@@ -103,7 +103,7 @@ export function AppearanceSection(_props: SettingsSectionProps) {
                 ))}
               </RadioGroup>
               {theme === "system" && (
-                <p className="mt-2 text-xs text-text-muted">
+                <p className="mt-2 text-xs text-text-secondary">
                   {t("settings:appearance.theme.systemHint", {
                     value: t(`settings:appearance.theme.hintOptions.${resolvedColorScheme}`),
                   })}

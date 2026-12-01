@@ -195,7 +195,7 @@ export const ChatArea = memo(function ChatArea({
       id: "view-profile",
       icon: User,
       label: t("messenger:viewProfile"),
-      color: "text-primary-main",
+      color: "text-brand",
       action: handleViewProfile,
     },
     ...(canManageChat

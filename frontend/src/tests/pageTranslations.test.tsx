@@ -617,7 +617,7 @@ describe("page translations", { retry: 2 }, () => {
     const { user } = await renderWithProviders(<Events />, { initialPath: "/events" })
 
     expect(await screen.findByText("Events")).toBeInTheDocument()
-    expect(screen.getByRole("tab", { name: "Upcoming" })).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Current" })).toBeInTheDocument()
 
     await user.click(screen.getByTestId("lang-toggle"))
 

@@ -283,11 +283,10 @@ export default function Profile() {
       <SEO title={t("profile:pageTitle")} />
       <div className="fixed inset-0 z-hide pointer-events-none overflow-hidden" aria-hidden>
         <div
-          className="absolute inset-0 bg-repeat mix-blend-soft-light translate-z-0"
+          className="profile-pattern absolute inset-0 bg-repeat mix-blend-soft-light translate-z-0"
           style={{
             backgroundImage: `url(${profileBg})`,
             backgroundSize: "clamp(var(--size-pattern-min), 22vw, var(--size-pattern-max))",
-            opacity: "var(--opacity-medium)",
           }}
         />
       </div>
@@ -315,7 +314,7 @@ export default function Profile() {
             />
             <div className="container-fluid-responsive">
               <m.div
-                className="px-4 sm:px-6 md:px-8 lg:px-10 xl:px-12 py-8 sm:py-10 md:py-12 lg:py-14 rounded-sm sm:rounded-md md:rounded-lg relative overflow-hidden bg-primary-subtle-bg/[calc(var(--opacity-subtle)*100%)] shadow-glass border border-glass-border-subtle/[calc(var(--opacity-dim)*100%)] backdrop-blur-md"
+                className="px-4 sm:px-6 md:px-8 lg:px-10 xl:px-12 py-8 sm:py-10 md:py-12 lg:py-14 rounded-sm sm:rounded-md md:rounded-lg relative overflow-hidden bg-brand-subtle-bg/[calc(var(--opacity-subtle)*100%)] shadow-glass border border-glass-border-subtle/[calc(var(--opacity-dim)*100%)] backdrop-blur-md"
                 initial={isTest ? false : { opacity: "var(--opacity-strong)", y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={

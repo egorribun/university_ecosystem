@@ -125,8 +125,8 @@ describe("Checkbox survivor contract", () => {
       "flex",
       "h-6",
       "w-6",
-      "border-glass-border",
-      "bg-glass-bg",
+      "border-(--border-control)",
+      "bg-glass",
       "backdrop-blur-glass",
       "shadow-glass",
       "hover:border-brand/[calc(var(--opacity-medium)*100%)]",
@@ -343,7 +343,7 @@ describe("ContentCard and RadioGroup survivor contracts", () => {
     )
     expect(unselectedVisual).toHaveClass(
       "border-glass-border",
-      "bg-glass-bg",
+      "bg-glass",
       "backdrop-blur-glass",
       "shadow-glass",
       "hover:border-brand/[calc(var(--opacity-medium)*100%)]",
@@ -420,14 +420,14 @@ describe("EmptyState and ProgressBar survivor contracts", () => {
       "w-full",
       "overflow-hidden",
       "rounded-full",
-      "bg-progress-track"
+      "bg-surface-hover"
     )
     expect(progress).not.toHaveAttribute("aria-live")
     expect(progress).toHaveAttribute("aria-valuenow", "25")
     expect(bar).toHaveClass(
       "h-full",
       "rounded-full",
-      "bg-progress-bar",
+      "bg-brand",
       "transition-all",
       "duration-base",
       "ease-out",
@@ -920,7 +920,7 @@ describe("ConfirmDialog survivor contract", () => {
   })
 
   it.each([
-    ["default", "bg-primary-main"],
+    ["default", "bg-brand"],
     ["warning", "bg-warning-text"],
     ["danger", "bg-error-text"],
   ] as const)("keeps the %s confirm color contract", (variant, colorClass) => {
@@ -928,7 +928,7 @@ describe("ConfirmDialog survivor contract", () => {
     const confirm = screen.getByRole("button", { name: "Delete" })
     expect(confirm).toHaveClass(colorClass, "px-6", "py-3", "focus-ring-premium")
     expect(confirm).not.toHaveClass(
-      ...(["bg-primary-main", "bg-warning-text", "bg-error-text"].filter(
+      ...(["bg-brand", "bg-warning-text", "bg-error-text"].filter(
         (candidate) => candidate !== colorClass
       ) as [string, ...string[]])
     )

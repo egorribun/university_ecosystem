@@ -111,7 +111,7 @@ export const ProfileEditor = ({
             readOnly
             className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base rounded-lg sm:rounded-xl border border-glass-border bg-(--bg-surface) text-text-primary placeholder:text-(--text-secondary) read-only:cursor-not-allowed read-only:opacity-75 focus:outline-none focus:ring-2 focus:ring-(--brand-main) focus:border-transparent transition-all duration-fast"
           />
-          <p id="profile-email-hint" className="text-label-xs xs:text-xs text-hint">
+          <p id="profile-email-hint" className="text-label-xs xs:text-xs text-text-secondary">
             {t("profile:form.emailHint")}
           </p>
         </div>
@@ -132,7 +132,7 @@ export const ProfileEditor = ({
             onChange={(e) => setTelegram(e.target.value)}
             className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base rounded-lg sm:rounded-xl border border-glass-border bg-(--bg-surface) text-text-primary placeholder:text-(--text-secondary) focus:outline-none focus:ring-2 focus:ring-(--brand-main) focus:border-transparent transition-all duration-fast"
           />
-          <p id="profile-telegram-hint" className="text-label-xs xs:text-xs text-hint">
+          <p id="profile-telegram-hint" className="text-label-xs xs:text-xs text-text-secondary">
             {t("profile:form.telegramHint")}
           </p>
         </div>

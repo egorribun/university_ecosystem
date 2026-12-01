@@ -48,7 +48,7 @@ const meta: Meta<typeof ScheduleHeader> = {
   },
   decorators: [
     (Story) => (
-      <div className="p-4 sm:p-8 bg-background min-h-[400px]">
+      <div className="p-4 sm:p-8 bg-page min-h-[400px]">
         <Story />
       </div>
     ),

@@ -109,6 +109,21 @@ describe("NewsHeader", () => {
     }
   })
 
+  it("keeps category pills at their label width so a narrow toolbar scrolls instead of overlapping", async () => {
+    await renderHeader({ bookmarkCount: 1 })
+    const toolbar = screen.getByRole("toolbar", { name: /filter news by category/i })
+    // min-w-[44px] replaces the flex item's automatic minimum width, so without
+    // shrink-0 a nowrap row squeezes every pill to 44px and the labels overlap.
+    expect(toolbar).toHaveClass("max-sm:flex-nowrap", "max-sm:overflow-x-auto", "sm:flex-wrap")
+    const buttons = Array.from(toolbar.querySelectorAll("button"))
+    expect(buttons.map((button) => button.textContent)).toEqual(
+      expect.arrayContaining(["All", "Education", "Sport", "Events", "Campus", "Saved(1)"])
+    )
+    for (const button of buttons) {
+      expectBaseUtility(button, "flex-shrink", "0")
+    }
+  })
+
   it("changes category via the All pill and category pills", async () => {
     const props = await renderHeader({ activeCategory: "all" })
     const allPill = screen.getByRole("button", { current: "page" })

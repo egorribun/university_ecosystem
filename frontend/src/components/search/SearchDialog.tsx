@@ -221,7 +221,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={prefersReducedMotion ? { duration: 0 } : undefined}
-        className="fixed inset-0 z-modal flex items-start justify-center pt-[15vh] bg-overlay/[calc(var(--opacity-strong)*100%)] backdrop-blur-md"
+        className="fixed inset-0 z-modal flex items-start justify-center pt-[15vh] bg-drawer-overlay backdrop-blur-md"
         onClick={() => setOpen(false)}
         role="presentation"
       >

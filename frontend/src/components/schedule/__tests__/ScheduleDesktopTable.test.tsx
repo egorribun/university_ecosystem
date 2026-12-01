@@ -15,7 +15,10 @@ import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
  *    details row to render.
  *  - authProvider:false — the component reads `user` from props, not AuthContext.
  */
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { fireEvent, screen, within } from "@testing-library/react"
+import postcss, { type AnyNode, type Rule } from "postcss"
 import type { ComponentProps } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -70,6 +73,25 @@ const LESSON_WED_1: Lesson = {
 const ALL_LESSONS: Lesson[] = [LESSON_MON_1, LESSON_MON_2, LESSON_WED_1]
 
 type Props = ComponentProps<typeof ScheduleDesktopTable>
+
+const scheduleCss = postcss.parse(
+  readFileSync(resolve(process.cwd(), "src/styles/tokens/schedule.css"), "utf8")
+)
+
+/** Declarations of one selector outside media/container/supports conditions. */
+function declarationsFor(selector: string) {
+  const values = new Map<string, string>()
+  scheduleCss.walkRules((rule) => {
+    if (!rule.selectors.includes(selector)) return
+    for (let parent: AnyNode | undefined = rule.parent; parent; parent = parent.parent) {
+      if (parent.type === "atrule" && parent.name !== "layer") return
+    }
+    rule.walkDecls((declaration) => {
+      values.set(declaration.prop, declaration.value)
+    })
+  })
+  return values
+}
 
 let resizeObserverCallback: ResizeObserverCallback | undefined
 const resizeObserverDisconnect = vi.fn()
@@ -173,6 +195,94 @@ describe("ScheduleDesktopTable", () => {
         "var(--sched-grid-header-w) repeat(6, minmax(var(--sched-grid-col-min), 1fr))",
       minWidth: "calc(var(--sched-grid-header-w) + 6 * var(--sched-grid-col-min))",
     })
+  })
+
+  it("snaps day columns to the edge of the sticky row-number column, not under it", async () => {
+    await renderTable(baseProps())
+
+    // JSDOM has no scroll-snap engine, so pin the CSS contract instead. With
+    // scroll-snap-type on the wrapper and snap-align:start on each day, the
+    // browser re-snaps an overflowing grid to the nearest day start. Without a
+    // matching scroll-padding that start is scrollLeft = sticky column width,
+    // which hid the beginning of Monday behind the "№" column at 1440px.
+    const wrapper = declarationsFor(".sched-scroll-wrapper")
+    expect(wrapper.get("overflow-x")).toBe("auto")
+    expect(wrapper.get("scroll-snap-type")).toBe("x proximity")
+    expect(wrapper.get("scroll-padding-inline-start")).toBe("var(--sched-grid-header-w)")
+    expect(declarationsFor(".sched-day-snap").get("scroll-snap-align")).toBe("start")
+    const sticky = declarationsFor(".sched-sticky-col")
+    expect(sticky.get("position")).toBe("sticky")
+    expect(sticky.get("left")).toBe("0")
+
+    // The snap inset and the sticky column are the same token, so the first
+    // day starts exactly where the sticky column ends.
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    expect(grid.parentElement).toHaveClass("sched-scroll-wrapper")
+    expect(grid.style.gridTemplateColumns.startsWith("var(--sched-grid-header-w) ")).toBe(true)
+    for (const rowHeader of within(grid).getAllByRole("rowheader")) {
+      expect(rowHeader).toHaveClass("sched-sticky-col")
+    }
+    for (const cell of within(grid).getAllByRole("gridcell")) {
+      expect(cell).toHaveClass("sched-day-snap")
+    }
+  })
+
+  it("applies the narrow-container column minimum where the grid template reads it", async () => {
+    await renderTable(baseProps())
+
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    const container = grid.closest(".schedule-grid-container")
+    expect(container).not.toBeNull()
+    expect(declarationsFor(".schedule-grid-container").get("container-name")).toBe("sched-grid")
+    expect(grid.style.gridTemplateColumns).toContain("var(--sched-grid-col-min)")
+
+    const targets: string[] = []
+    scheduleCss.walkAtRules("container", (atRule) => {
+      if (!atRule.params.startsWith("sched-grid ")) return
+      atRule.walkDecls("--sched-grid-col-min", (declaration) => {
+        targets.push(...(declaration.parent as Rule).selectors)
+      })
+    })
+    expect(targets.length).toBeGreaterThan(0)
+    for (const selector of targets) {
+      // The custom property only reaches the inline template when it is set on
+      // the grid or an ancestor; a container query cannot style its own
+      // container, and a value on the cells was never read.
+      const target = grid.closest(selector)
+      expect(target, selector).not.toBeNull()
+      expect(target).not.toBe(container)
+      expect(container?.contains(target)).toBe(true)
+    }
+  })
+
+  it("fits six day columns beside the mini-calendar at a 1440px viewport", () => {
+    // Layout budget of pages/Schedule.tsx at the lg breakpoint: page padding
+    // lg:px-14 (3.5rem per side), lg:gap-6 (1.5rem) and the lg:w-56 (14rem)
+    // calendar aside, plus a 17px classic scrollbar.
+    const schedulePage = readFileSync(resolve(process.cwd(), "src/pages/Schedule.tsx"), "utf8")
+    expect(schedulePage).toContain("px-4 sm:px-6 md:px-10 lg:px-14")
+    expect(schedulePage).toContain('className="flex gap-4 lg:gap-6"')
+    expect(schedulePage).toContain('className="hidden w-48 shrink-0 md:block lg:w-56"')
+    const rem = 16
+    const wrapperWidth = 1440 - 17 - 2 * 3.5 * rem - 1.5 * rem - 14 * rem
+
+    const length = (value: string | undefined, unit: "px" | "rem") => {
+      expect(value?.endsWith(unit), `${value} in ${unit}`).toBe(true)
+      return Number.parseFloat(value!) * (unit === "rem" ? rem : 1)
+    }
+    const tokens = declarationsFor(".schedule-theme")
+    const columnMin = length(tokens.get("--sched-grid-col-min"), "px")
+    const header = length(tokens.get("--sched-grid-header-w"), "rem")
+    const border = length(declarationsFor(".sched-card-matte").get("border")?.split(" ")[0], "px")
+    const days = 6
+    const gridWidth = (min: number) => header + days * min + 2 * border
+
+    // The grid's border-box min-width fits, so there is no horizontal scroll
+    // and no snap offset at 1440px, and this is the largest whole-pixel
+    // minimum that does (keeping the columns as wide as the layout allows).
+    expect(Number.isInteger(columnMin)).toBe(true)
+    expect(gridWidth(columnMin)).toBeLessThanOrEqual(wrapperWidth)
+    expect(gridWidth(columnMin + 1)).toBeGreaterThan(wrapperWidth)
   })
 
   it("places lessons in their correct day columns", async () => {

@@ -565,6 +565,18 @@ describe("Profile behavior", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
+  it("leaves the doodle wallpaper strength to the themed profile-pattern token", () => {
+    render(<Profile />)
+
+    const pattern = document.querySelector<HTMLElement>(".profile-pattern")
+    expect(pattern).toHaveClass("absolute", "inset-0", "bg-repeat")
+    expect(pattern?.parentElement).toHaveAttribute("aria-hidden")
+    // An inline opacity would override the light/dark rule in profile.css; the
+    // former inline 50% washed the light page lavender (text at 2.2-2.9:1).
+    expect(pattern?.style.opacity).toBe("")
+    expect(pattern?.style.backgroundImage).toMatch(/^url\(/)
+  })
+
   it("copies displayed contact values and shows feedback only after the write resolves", async () => {
     const writeResolutions: Array<() => void> = []
     const writeText = vi.fn(

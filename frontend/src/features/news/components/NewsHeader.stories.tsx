@@ -9,7 +9,7 @@ const meta: Meta<typeof NewsHeader> = {
   },
   decorators: [
     (Story) => (
-      <div className="p-4 sm:p-8 bg-background min-h-[300px]">
+      <div className="p-4 sm:p-8 bg-page min-h-[300px]">
         <Story />
       </div>
     ),

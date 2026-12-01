@@ -505,9 +505,9 @@ export default function InstallPrompt() {
               className={cn(
                 "flex items-center gap-3 p-4 rounded-2xl border backdrop-blur-2xl shadow-2xl",
                 feedback.severity === "error"
-                  ? "bg-error-bg/[calc(var(--opacity-dim)*100%)] border-error-border/[calc(var(--opacity-soft)*100%)] text-error-text"
+                  ? "bg-error-bg/[calc(var(--opacity-dim)*100%)] border-error-text/[calc(var(--opacity-soft)*100%)] text-error-text"
                   : feedback.severity === "success"
-                    ? "bg-success-bg/[calc(var(--opacity-dim)*100%)] border-success-border/[calc(var(--opacity-soft)*100%)] text-success-text"
+                    ? "bg-success-bg/[calc(var(--opacity-dim)*100%)] border-success-text/[calc(var(--opacity-soft)*100%)] text-success-text"
                     : "bg-brand/[calc(var(--opacity-subtle)*100%)] border-brand/[calc(var(--opacity-dim)*100%)] text-brand"
               )}
             >

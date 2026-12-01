@@ -111,7 +111,7 @@ export function Dialog({
       role="presentation"
     >
       <div
-        className="absolute inset-0 bg-overlay-bg backdrop-blur-overlay"
+        className="absolute inset-0 bg-drawer-overlay backdrop-blur-overlay"
         aria-hidden="true"
         onClick={onClose}
       />

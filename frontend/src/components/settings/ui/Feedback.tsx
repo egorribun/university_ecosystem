@@ -61,7 +61,7 @@ export function Chip({
   className?: string
 } & React.HTMLAttributes<HTMLSpanElement>) {
   const colorMap = {
-    default: "text-(--text-secondary) bg-glass-bg border-glass-border",
+    default: "text-(--text-secondary) bg-glass border-glass-border",
     success:
       "text-(--success-bg) bg-(--success-bg)/[calc(var(--opacity-subtle)*100%)] border-(--success-bg)/[calc(var(--opacity-dim)*100%)]",
     primary:

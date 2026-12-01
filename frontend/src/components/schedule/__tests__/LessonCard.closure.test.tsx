@@ -1,6 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
+import { expectInlineBackground } from "@/tests/helpers/expectInlineBackground"
+
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string) => key,
@@ -89,6 +92,43 @@ describe("LessonCard", () => {
     )
     expect(card).toHaveStyle({ "--sched-stagger-i": "3", "--sched-progress": "42" })
   })
+
+  it.each([
+    ["ГУК-305", "ГУК", "var(--color-blue-700)"],
+    ["Б-201", "Б", "var(--color-rose-600)"],
+    ["В-112", "В", "var(--color-slate-600)"],
+  ])(
+    "paints the %s building badge with its AA badge shade, not the identity color",
+    (room, building, badgeVar) => {
+      render(<LessonCard {...baseProps} lesson={makeLesson({ room })} />)
+      const badge = screen.getByText(building)
+      expect(badge).toHaveClass("sched-building-badge")
+      expectInlineBackground(badge, badgeVar)
+    }
+  )
+
+  it.each([false, true])(
+    "wraps the time badge below a long type label instead of clipping it (compact: %s)",
+    (compact) => {
+      render(
+        <LessonCard
+          {...baseProps}
+          compact={compact}
+          getLessonTypeLabel={() => "Проектная работа"}
+          lesson={makeLesson({ lesson_type: "project" })}
+        />
+      )
+      const typeBadge = screen.getByText("Проектная работа")
+      const typeRow = typeBadge.parentElement!
+      // The card clips overflow, so a nowrap row hid the time badge in narrow
+      // columns (169px at 1440px, 140px on tablets).
+      expect(typeRow).toHaveClass("flex", "flex-wrap", "min-w-0", "justify-between")
+      expectBaseUtility(typeRow, "flex-wrap", "wrap")
+      expectBaseUtility(typeRow, "justify-content", "space-between")
+      expect(typeRow.lastElementChild).toHaveClass("sched-time-badge", "shrink-0")
+      expect(typeBadge).toHaveClass("sched-type-badge", "shrink-0")
+    }
+  )
 
   it("renders compact cards and uses the generic room/accent fallback", () => {
     const { container } = render(
