@@ -88,6 +88,13 @@ function AddDialogProbe() {
   return activeDialog === "add" ? <output aria-label="Lesson draft day">{addDay}</output> : null
 }
 
+function DetailsDialogProbe() {
+  const { activeDialog, selectedLesson } = useSchedulePage()
+  return activeDialog === "details" ? (
+    <output aria-label="Selected lesson details">{selectedLesson?.id}</output>
+  ) : null
+}
+
 async function renderMobile(
   overrides: Partial<DataProps> = {},
   language = "en",
@@ -127,6 +134,7 @@ async function renderMobile(
           <SchedulePageProvider>
             {withScheduleTheme ? <div className="schedule-theme">{children}</div> : children}
             <AddDialogProbe />
+            <DetailsDialogProbe />
           </SchedulePageProvider>
         </RouterContextProvider>
       </I18nextProvider>
@@ -197,6 +205,53 @@ afterEach(() => {
 })
 
 describe("ScheduleMobileView behavior", () => {
+  it.each(["student", "teacher"] as const)(
+    "opens the selected day's lesson by keyboard as a %s without activating delete",
+    async (role) => {
+      const user = userEvent.setup()
+      const onDeleteLesson = vi.fn()
+      await renderMobile({
+        user: { id: role, email: "person@example.test", is_active: true, role },
+        onDeleteLesson,
+      })
+
+      const monday = screen.getByRole("tab", { name: /^Mon/ })
+      monday.focus()
+      await user.keyboard("{ArrowRight}")
+      expect(screen.getByRole("tab", { name: /^Tue/ })).toHaveFocus()
+      const panel = screen.getByRole("tabpanel")
+      const details = within(panel).getByRole("button", { name: "View details: Physics" })
+      expect(details.tagName).toBe("BUTTON")
+      expect(details.closest("[role='button']")).toBeNull()
+
+      if (role === "teacher") {
+        within(panel).getByRole("button", { name: "Delete lesson" }).focus()
+        await user.keyboard("{Enter}")
+        expect(onDeleteLesson).toHaveBeenCalledExactlyOnceWith("physics")
+        expect(screen.queryByRole("status", { name: "Selected lesson details" })).toBeNull()
+      }
+
+      details.focus()
+      await user.keyboard("{Enter}")
+      expect(screen.getByRole("status", { name: "Selected lesson details" })).toHaveTextContent(
+        "physics"
+      )
+    }
+  )
+
+  it("gives the details action a useful name when the subject is empty", async () => {
+    const user = userEvent.setup()
+    const unnamed = { ...earlyLesson, subject: "" }
+    await renderMobile({ schedule: [unnamed], rawSchedule: [unnamed] })
+    const details = screen.getByRole("button", { name: "View details: Lesson details" })
+
+    details.focus()
+    await user.keyboard(" ")
+    expect(screen.getByRole("status", { name: "Selected lesson details" })).toHaveTextContent(
+      "algebra"
+    )
+  })
+
   it.each([
     ["light", "en"],
     ["light", "ru"],

@@ -2,7 +2,9 @@
 
 The pre-squash chain (``alembic/`` and ``app/`` at commit 3ff5375fb, extracted with
 ``git archive`` and never checked out) and the baseline revision run against two
-PostgreSQL databases. Only the statements and catalog rows listed below may differ,
+PostgreSQL databases. The pre-squash monthly partition window follows the wall clock,
+so that one revision's clock is pinned to the baseline revision instant, whose window
+the baseline froze. Only the statements and catalog rows listed below may differ,
 compared exactly: the AUD-269 restored indexes, the AUD-272 claim ledger, the partition
 children of the restored index, the approved ix-to-ux email-index replacement
 (owner approval recorded 2026-11-05 UTC), and
@@ -29,6 +31,7 @@ import time
 from collections import Counter
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
@@ -75,6 +78,60 @@ _RESOLVED_URL_SCRIPT: Final = (
     "print('RESOLVED_URL=' + resolve_migration_url(load_migration_settings(), "
     "ini_url=None))\n"
 )
+
+# Owner decision, 2026-12-01 (approved in chat): pin the pre-squash revision clock to
+# the baseline revision instant; disposition record 483 was rebound to this file's new
+# SHA-256 digest.
+# Revision 202607020001 of the pre-squash chain creates monthly range partitions from
+# six months before to eighteen months after the current UTC month, which it reads
+# from datetime.now(UTC). The baseline froze the window of its own revision month,
+# 2026_05 through 2028_05 (_PARTITION_SUFFIXES), so the oracle runs as of the baseline
+# revision instant. Only that revision module's clock is replaced: the extracted source
+# stays byte-identical, every other clock in the child is untouched, and the child
+# fails unless the replacement happened exactly once.
+_PRE_SQUASH_CLOCK_REVISION: Final = "202607020001_create_range_partitions.py"
+_PRE_SQUASH_CLOCK: Final = datetime.strptime(BASELINE_REVISION, "%Y%m%d%H%M").replace(
+    tzinfo=UTC
+)
+_PRE_SQUASH_ALEMBIC_SCRIPT: Final = f"""\
+import sys
+from datetime import UTC, datetime
+from pathlib import PurePath
+
+import alembic.util.pyfiles as pyfiles
+from alembic.config import main
+
+PINNED = datetime.fromisoformat({_PRE_SQUASH_CLOCK.isoformat()!r})
+REVISION = {_PRE_SQUASH_CLOCK_REVISION!r}
+pinned = []
+
+
+class PinnedClock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        if tz is not UTC:
+            raise RuntimeError("the pinned pre-squash clock serves only now(UTC)")
+        return PINNED
+
+
+load_module_py = pyfiles.load_module_py
+
+
+def load_pinned_module(module_id, path):
+    module = load_module_py(module_id, path)
+    if PurePath(path).name == REVISION:
+        if module.datetime is not datetime:
+            raise RuntimeError("pre-squash partition revision clock changed")
+        module.datetime = PinnedClock
+        pinned.append(module_id)
+    return module
+
+
+pyfiles.load_module_py = load_pinned_module
+main(argv=sys.argv[1:], prog="alembic")
+if len(pinned) != 1:
+    sys.exit("pre-squash partition revision clock was not pinned exactly once")
+"""
 
 # The 3 claim-ledger statements, the 8 restored AUD-269 parent indexes and the 26
 # partition children (index and ATTACH) are the only statements the baseline adds.
@@ -643,11 +700,13 @@ def _extract_baseline_tree(target: Path) -> None:
             migration.unlink()
 
 
-def _alembic(tree: Path, url: str, *args: str) -> _Completed:
+def _alembic(
+    tree: Path, url: str, *args: str, launcher: tuple[str, ...] = ("-m", "alembic")
+) -> _Completed:
     """Run the tree's own Alembic CLI so its ``app`` package is the one imported."""
     returncode, stdout, stderr = asyncio.run(
         _run_fixed_argv(
-            [sys.executable, "-m", "alembic", *args], tree, _child_environment(url)
+            [sys.executable, *launcher, *args], tree, _child_environment(url)
         )
     )
     return _Completed(
@@ -957,7 +1016,15 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Built]:
         # DATABASE_URL environment value first, which _child_environment supplies.
         _assert_owned_url_is_authoritative(baseline_tree, base.url)
 
-        upgraded_pre = _alembic(pre_squash_tree, pre.url, "upgrade", "head")
+        # The oracle runs as of the baseline revision instant (_PRE_SQUASH_CLOCK); the
+        # baseline has no clock-dependent DDL and keeps the plain Alembic launcher.
+        upgraded_pre = _alembic(
+            pre_squash_tree,
+            pre.url,
+            "upgrade",
+            "head",
+            launcher=("-c", _PRE_SQUASH_ALEMBIC_SCRIPT),
+        )
         assert upgraded_pre.returncode == 0, upgraded_pre.stderr[-4000:]
         upgraded_base = _alembic(baseline_tree, base.url, "upgrade", "head")
         assert upgraded_base.returncode == 0, upgraded_base.stderr[-4000:]

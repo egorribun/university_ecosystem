@@ -305,7 +305,7 @@ export function reportLiveLoginFailure(
 // Stage A: finite declaration coverage; template-expanded cases are not attributed.
 const LIVE_OPERATION_DECLARATIONS: Readonly<Record<string, readonly number[]>> = {
   "activity-dashboard.live.spec.ts": [22],
-  "activity-summary.live.spec.ts": [148],
+  "activity-summary.live.spec.ts": [136],
   "admin-audit-rbac.live.spec.ts": [3],
   "admin-feature-flags-rbac.live.spec.ts": [3],
   "admin-notifications-rbac.live.spec.ts": [27],
@@ -319,7 +319,7 @@ const LIVE_OPERATION_DECLARATIONS: Readonly<Record<string, readonly number[]>> =
   "core-a11y-live.live.spec.ts": [37],
   "email-otp-mfa-login.live.spec.ts": [378],
   "email-otp-verification.live.spec.ts": [102],
-  "events-tab-keyboard.live.spec.ts": [3],
+  "events-tab-keyboard.live.spec.ts": [4],
   "footer-bottom-navigation.live.spec.ts": [98, 282],
   "map-gesture-isolation.live.spec.ts": [178, 209, 248],
   "map-zoom-longtask.live.spec.ts": [106],
@@ -335,7 +335,7 @@ const LIVE_OPERATION_DECLARATIONS: Readonly<Record<string, readonly number[]>> =
   "navbar-layout-stability.live.spec.ts": [267, 375, 438, 476],
   "new-chat-hit-targets.live.spec.ts": [3],
   "news-responsive-matrix.live.spec.ts": [336],
-  "news-scroll-restoration.live.spec.ts": [304],
+  "news-scroll-restoration.live.spec.ts": [310],
   "not-found-i18n.live.spec.ts": [11, 65],
   "notification-in-app.live.spec.ts": [293],
   "notification-preferences.live.spec.ts": [217],

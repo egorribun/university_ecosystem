@@ -137,7 +137,7 @@ async function openLiveMap(page: Page, viewport: { width: number; height: number
       })
     }
 
-    await page.emulateMedia({ reducedMotion: "reduce" })
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
     await page.route("https://tiles.openfreemap.org/styles/**", (route) =>
       route.fulfill({
         status: 200,
@@ -194,7 +194,7 @@ test("live map captures wheel zoom without page scroll or center drift", async (
     canvasBounds!.x + canvasBounds!.width / 2,
     canvasBounds!.y + canvasBounds!.height / 2
   )
-  await page.mouse.wheel(0, 500)
+  expect(await wheelAndReadEndFrame(page)).toBe(pagePositionBefore.scrollY)
 
   await expect
     .poll(async () => (await readCamera(page)).zoom, {
@@ -253,6 +253,7 @@ test("live mobile map keeps pinch and one-finger pan inside the map", async ({
   test.skip((page.viewportSize()?.width ?? 0) >= 640, "touch scenario runs in the mobile project")
 
   const { canvas, touchSession } = await openLiveMap(page, { width: 390, height: 844 }, true)
+  await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light")
   expect(touchSession).not.toBeNull()
 
   try {
@@ -332,7 +333,9 @@ test("live mobile map keeps pinch and one-finger pan inside the map", async ({
         { id: 1, x: centerX + 72, y: centerY, force: 1 },
       ],
     })
+    await armGestureEndFrame(page, "touchend")
     await touchSession!.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    expect(await readGestureEndFrame(page)).toBe(pagePositionBeforePinch.scrollY)
 
     await expect
       .poll(async () => (await readCamera(page)).zoom, {
@@ -374,3 +377,36 @@ test("live mobile map keeps pinch and one-finger pan inside the map", async ({
     await touchSession!.detach()
   }
 })
+
+// Arm before dispatch so the browser, not the test runner, captures the first
+// animation frame after the actual wheel or touchend event.
+async function armGestureEndFrame(page: Page, eventType: "wheel" | "touchend") {
+  await page.evaluate((type) => {
+    const probeWindow = window as Window & { __r17GestureEndFrame?: Promise<number> }
+    if (probeWindow.__r17GestureEndFrame) throw new Error("Gesture-end frame probe already exists")
+    probeWindow.__r17GestureEndFrame = new Promise<number>((resolve) => {
+      window.addEventListener(
+        type,
+        () => requestAnimationFrame(() => resolve(Math.round(window.scrollY))),
+        { capture: true, once: true, passive: true }
+      )
+    })
+  }, eventType)
+}
+
+async function readGestureEndFrame(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    const probeWindow = window as Window & { __r17GestureEndFrame?: Promise<number> }
+    const frame = probeWindow.__r17GestureEndFrame
+    if (!frame) throw new Error("Gesture-end frame probe is missing")
+    const scrollY = await frame
+    delete probeWindow.__r17GestureEndFrame
+    return scrollY
+  })
+}
+
+async function wheelAndReadEndFrame(page: Page): Promise<number> {
+  await armGestureEndFrame(page, "wheel")
+  await page.mouse.wheel(0, 500)
+  return readGestureEndFrame(page)
+}

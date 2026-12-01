@@ -14,6 +14,7 @@ import { spawn } from "node:child_process"
 import { chromium } from "playwright"
 
 import { buildSafeCommandInvocation } from "./lhci-command.mjs"
+import { writeLhciRunEvidence } from "./lhci-run-evidence.mjs"
 import routePolicyConfig from "./lhci-route-policy-config.cjs"
 import { assertLhciRoutePolicy, normalizeLhciPath } from "./lhci-route-policy.mjs"
 import {
@@ -324,6 +325,13 @@ async function run() {
     force: true,
     maxRetries: 5,
     retryDelay: 1000,
+  })
+  await writeLhciRunEvidence({
+    reportsDir: path.resolve(frontendRoot, ".lighthouseci"),
+    checkoutDir: frontendRoot,
+    config,
+    previewKind: previewMode.kind,
+    githubSha: process.env.GITHUB_SHA,
   })
   await writeFile(tempConfigPath, JSON.stringify(config), "utf8")
 

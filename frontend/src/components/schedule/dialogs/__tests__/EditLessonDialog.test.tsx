@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, it, expect, vi } from "vitest"
+import { AxiosError, AxiosHeaders } from "axios"
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
@@ -141,6 +142,60 @@ describe("EditLessonDialog", () => {
     expect(applyScheduleUpdate).toHaveBeenCalledTimes(1)
     expect(applyScheduleUpdate).toHaveBeenCalledWith(expect.any(Function))
     expect(logErrorSpy).toHaveBeenCalledWith("Failed to update lesson", saveError)
+  })
+
+  it("reports a conflict and rolls back the optimistic lesson", async () => {
+    const user = userEvent.setup()
+    const original = { ...SAMPLE }
+    let schedule = [original]
+    const applyScheduleUpdate = vi.fn((updater: (lessons: Lesson[]) => Lesson[]) => {
+      schedule = updater(schedule)
+      return schedule
+    })
+    vi.spyOn(api, "patch").mockRejectedValueOnce(
+      new AxiosError("Conflict", "ERR_BAD_REQUEST", undefined, undefined, {
+        data: { detail: "Schedule entry conflicts with an existing event" },
+        status: 409,
+        statusText: "Conflict",
+        headers: {},
+        config: { headers: new AxiosHeaders() },
+      })
+    )
+    vi.spyOn(logger, "logError").mockImplementation(() => undefined)
+
+    render(
+      <SchedulePageProvider>
+        <OpenEditHarness>
+          <EditLessonDialog {...baseProps} applyScheduleUpdate={applyScheduleUpdate} />
+          <SnackbarProbe />
+        </OpenEditHarness>
+      </SchedulePageProvider>
+    )
+    await user.clear(screen.getByLabelText("schedule:form.subject"))
+    await user.type(screen.getByLabelText("schedule:form.subject"), "Changed subject")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("schedule:lesson.conflict")
+    expect(schedule).toEqual([original])
+    expect(applyScheduleUpdate).toHaveBeenCalledTimes(2)
+  })
+
+  it("keeps the generic error for an offline save failure", async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, "patch").mockRejectedValueOnce(new AxiosError("Network Error", "ERR_NETWORK"))
+    vi.spyOn(logger, "logError").mockImplementation(() => undefined)
+
+    render(
+      <SchedulePageProvider>
+        <OpenEditHarness>
+          <EditLessonDialog {...baseProps} />
+          <SnackbarProbe />
+        </OpenEditHarness>
+      </SchedulePageProvider>
+    )
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("schedule:snackbar.updateError")
   })
 
   it.each([

@@ -59,7 +59,8 @@ def test_modern_minimatch_override_preserves_legacy_api_boundaries() -> None:
     overrides = manifest["overrides"]
     assert "minimatch" not in overrides
     modern_version = overrides["minimatch@>=10"]
-    assert tuple(int(part) for part in modern_version.split(".")) >= (11, 0, 2)
+    # minimatch 11.0.7 fixes GHSA-cf2h-pxjq-68xw (quadratic wildcard compile time).
+    assert tuple(int(part) for part in modern_version.split(".")) >= (11, 0, 7)
     assert packages["node_modules/minimatch"]["version"] == modern_version
     # eslint-plugin-react and eslint-plugin-jsx-a11y call minimatch@3's CommonJS
     # function export. minimatch@11 exports an object instead, so a direct
@@ -89,14 +90,14 @@ def test_modern_minimatch_override_preserves_legacy_api_boundaries() -> None:
         for removed in ("jake", "filelist")
     ), "obsolete Jake/filelist dependency chain must remain absent"
     matcher = "@isaacs/nonrecursive-glob-match"
-    assert overrides[matcher] == "1.0.2"
+    assert overrides[matcher] == "1.1.0"
     assert packages[f"node_modules/{matcher}"]["version"] == overrides[matcher]
-    # Every registry minimatch record must be at or above the GHSA-g3hv-75wg-m249 fix.
+    # Every registry minimatch record must be at or above the GHSA-cf2h-pxjq-68xw fix.
     for package_path, metadata in packages.items():
         if not package_path.endswith("node_modules/minimatch") or metadata.get("link"):
             continue
         installed = tuple(int(part) for part in metadata["version"].split("."))
-        assert installed >= (11, 0, 1), f"{package_path} is below minimatch 11.0.1"
+        assert installed >= (11, 0, 7), f"{package_path} is below minimatch 11.0.7"
 
 
 @pytest.mark.parametrize(

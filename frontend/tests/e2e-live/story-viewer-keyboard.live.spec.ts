@@ -5,8 +5,8 @@ const SEEDED_STORY_TITLE = /(?:Сессия: советы по подготов�
 
 test("a seeded story traps focus, closes with Escape, restores focus, and releases scroll lock", async ({
   page,
-}) => {
-  await page.emulateMedia({ reducedMotion: "reduce" })
+}, testInfo) => {
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" })
 
   await loginAs(page, "student")
   await page.goto("/dashboard")
@@ -38,7 +38,7 @@ test("a seeded story traps focus, closes with Escape, restores focus, and releas
   await expect(lastControl).toBeFocused()
   await page.keyboard.press("Tab")
   await expect(firstControl).toBeFocused()
-
+  await verifyStoryNavigation(page, dialog, testInfo.project.use.hasTouch === true)
   await page.keyboard.press("Escape")
 
   await expect(dialog).toHaveCount(0)
@@ -315,3 +315,75 @@ storyVisibilityTest(
     }
   }
 )
+
+// Keep this helper after the existing declarations: the live receipt consumer
+// binds the existing case locations to their source lines.
+async function verifyStoryNavigation(
+  page: import("@playwright/test").Page,
+  dialog: import("@playwright/test").Locator,
+  hasTouch: boolean
+) {
+  expect(page.viewportSize()?.width).toBe(hasTouch ? 390 : 1440)
+  await expect(page.locator("html")).toHaveAttribute("lang", "ru")
+  await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light")
+  const progressBars = dialog.getByRole("progressbar")
+  const count = await progressBars.count()
+  expect(count).toBeGreaterThanOrEqual(2)
+  const readActiveIndex = () =>
+    progressBars.evaluateAll((bars) => {
+      const active = bars.flatMap((bar, index) =>
+        bar.getAttribute("aria-live") === "polite" ? [index] : []
+      )
+      return active.length === 1 ? (active[0] ?? -1) : -1
+    })
+  let initialIndex = await readActiveIndex()
+  expect(initialIndex).toBeGreaterThanOrEqual(0)
+  if (initialIndex === count - 1) {
+    await dialog.getByRole("button", { name: "Предыдущая история", exact: true }).click()
+    await expect.poll(readActiveIndex).toBe(initialIndex - 1)
+    initialIndex -= 1
+  }
+  const initialTitle = await dialog.getByRole("heading").innerText()
+  if (hasTouch) {
+    const stage = dialog.locator('[class*="aspect-9/16"]')
+    await expect(stage).toHaveCSS("touch-action", "pan-y pinch-zoom")
+    const box = await stage.boundingBox()
+    if (!box || box.width < 200) throw new Error("Story swipe stage is too small")
+    const centerX = Math.round(box.x + box.width / 2)
+    const centerY = Math.round(box.y + box.height * 0.38)
+    const touch = await page.context().newCDPSession(page)
+    const point = (x: number) => [{ id: 0, x, y: centerY, force: 1 }]
+    const swipe = async (direction: 1 | -1) => {
+      const startX = centerX + direction * 60
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: point(startX),
+      })
+      for (const distance of [40, 80, 120]) {
+        await page.waitForTimeout(20)
+        await touch.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: point(startX - direction * distance),
+        })
+      }
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    }
+    try {
+      await swipe(1)
+      await expect.poll(readActiveIndex).toBe(initialIndex + 1)
+      await expect(dialog.getByRole("heading")).not.toHaveText(initialTitle)
+      await swipe(-1)
+      await expect.poll(readActiveIndex).toBe(initialIndex)
+      await expect(dialog.getByRole("heading")).toHaveText(initialTitle)
+    } finally {
+      await touch.detach()
+    }
+  } else {
+    await page.keyboard.press("ArrowRight")
+    await expect.poll(readActiveIndex).toBe(initialIndex + 1)
+    await expect(dialog.getByRole("heading")).not.toHaveText(initialTitle)
+    await page.keyboard.press("ArrowLeft")
+    await expect.poll(readActiveIndex).toBe(initialIndex)
+    await expect(dialog.getByRole("heading")).toHaveText(initialTitle)
+  }
+}

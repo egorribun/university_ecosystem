@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test"
 import { expect, loginAs, test } from "./fixtures"
 import { reportLiveActivityGeometry } from "./live-ui-diagnostic"
+import { expectIndicatorToMatchControl } from "../indicator-geometry"
 
 async function expectPeriodIndicatorToMatchRadio(
   indicator: Locator,
@@ -9,25 +10,12 @@ async function expectPeriodIndicatorToMatchRadio(
   project: string
 ) {
   try {
-    await expect
-      .poll(
-        async () => {
-          const [indicatorBox, radioBox] = await Promise.all([
-            indicator.boundingBox(),
-            selectedRadio.boundingBox(),
-          ])
-          if (!indicatorBox || !radioBox) return false
-
-          return (
-            Math.abs(indicatorBox.x - radioBox.x) <= 1 &&
-            Math.abs(indicatorBox.y - radioBox.y) <= 1 &&
-            Math.abs(indicatorBox.width - radioBox.width) <= 1 &&
-            Math.abs(indicatorBox.height - radioBox.height) <= 1
-          )
-        },
-        { message: `${periodLabel} indicator should match the selected period control bounds` }
-      )
-      .toBe(true)
+    await expectIndicatorToMatchControl(
+      indicator,
+      selectedRadio,
+      "bounds",
+      `${periodLabel} indicator should match the selected period control bounds`
+    )
   } catch (error) {
     const [indicatorBox, radioBox] = await Promise.all([
       indicator.boundingBox().catch(() => null),

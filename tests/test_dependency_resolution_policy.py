@@ -1,6 +1,7 @@
 import json
 import re
 import tomllib
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -84,6 +85,14 @@ def _workflow_named_step(source: str, step_name: str) -> str:
     return source[start:] if end < 0 else source[start:end]
 
 
+# Owner egorribun approved semver 3.1.3 only (2026-12-01, CVE-2026-140095 /
+# GHSA-3qgw-g8j9-rcg4). The fixed cutoff admits the last 3.1.3 upload and stops
+# widening the rolling window at the boundary; remove it with the temporary exact
+# pin after that boundary and keep the floor.
+SEMVER_EXCLUDE_NEWER_PACKAGE = {"semver": "2026-11-26T09:59:27Z"}
+SEMVER_EXCEPTION_BOUNDARY = "2026-12-03T09:59:27Z"
+
+
 def test_dependency_resolution_policy_enforces_cooldown_and_security_visibility() -> (
     None
 ):
@@ -94,7 +103,7 @@ def test_dependency_resolution_policy_enforces_cooldown_and_security_visibility(
     assert isinstance(uv, dict)
     assert uv.get("required-version") == "==0.12.23"
     assert uv.get("exclude-newer") == "7 days"
-    assert uv.get("exclude-newer-package", {}) == {}
+    assert uv.get("exclude-newer-package", {}) == SEMVER_EXCLUDE_NEWER_PACKAGE
     assert "pyasn1==0.6.5" not in uv["constraint-dependencies"]
     assert "pyasn1>=0.6.5,<0.7" in uv["constraint-dependencies"]
     assert "certifi>=2026.10.19" in uv["constraint-dependencies"]
@@ -296,7 +305,7 @@ def test_cooldown_lock_metadata_and_emergency_runbook_are_auditable() -> None:
     assert isinstance(lock_options, dict)
     assert "exclude-newer" in lock_options
     assert lock_options["exclude-newer-span"] == "P7D"
-    assert lock_options.get("exclude-newer-package", {}) == {}
+    assert lock_options.get("exclude-newer-package", {}) == SEMVER_EXCLUDE_NEWER_PACKAGE
     lock = _read_toml("uv.lock")
     pyasn1_packages = [
         package for package in lock["package"] if package["name"] == "pyasn1"
@@ -311,7 +320,7 @@ def test_cooldown_lock_metadata_and_emergency_runbook_are_auditable() -> None:
     ]
     packages = [package for package in lock["package"] if package["name"] == "certifi"]
     assert len(packages) == 1
-    assert packages[0]["version"] == "2026.10.23"
+    assert packages[0]["version"] == "2026.11.20"
     assert {"name": "certifi", "specifier": ">=2026.10.19"} in lock["manifest"][
         "constraints"
     ]
@@ -540,8 +549,32 @@ def test_closed_emergency_constraints_keep_all_security_floors() -> None:
     pyproject = _read_toml("pyproject.toml")
     uv = pyproject["tool"]["uv"]
     assert uv["exclude-newer"] == "7 days"
-    assert uv.get("exclude-newer-package", {}) == {}
+    assert uv.get("exclude-newer-package", {}) == SEMVER_EXCLUDE_NEWER_PACKAGE
     assert "pyasn1>=0.6.5,<0.7" in uv["constraint-dependencies"]
+    assert "semver>=3.1.3,<4" in uv["constraint-dependencies"]
     assert "brotli>=1.2.1,<2" in uv["constraint-dependencies"]
     assert "pillow>=13.0.0,<14" in pyproject["project"]["dependencies"]
     assert "virtualenv>=21.14.13" in pyproject["dependency-groups"]["dev"]
+
+
+def test_semver_fixed_cutoff_admits_only_the_approved_release() -> None:
+    uv = _read_toml("pyproject.toml")["tool"]["uv"]
+    cutoff = datetime.fromisoformat(uv["exclude-newer-package"]["semver"])
+    boundary = datetime.fromisoformat(SEMVER_EXCEPTION_BOUNDARY)
+    assert cutoff + timedelta(days=7) == boundary
+    assert "semver==3.1.3" in uv["constraint-dependencies"]
+    assert "semver>=3.1.3,<4" in uv["constraint-dependencies"]
+
+    lock = _read_toml("uv.lock")
+    packages = [package for package in lock["package"] if package["name"] == "semver"]
+    assert len(packages) == 1
+    assert packages[0]["version"] == "3.1.3"
+    assert {"name": "semver", "specifier": "==3.1.3"} in lock["manifest"]["constraints"]
+    assert {"name": "semver", "specifier": ">=3.1.3,<4"} in lock["manifest"][
+        "constraints"
+    ]
+    artifacts = [packages[0]["sdist"], *packages[0]["wheels"]]
+    assert len(artifacts) == 2
+    for artifact in artifacts:
+        uploaded = datetime.fromisoformat(artifact["upload-time"])
+        assert uploaded <= cutoff, artifact["url"]

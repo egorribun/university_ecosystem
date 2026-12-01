@@ -297,7 +297,7 @@ test("footer clears the bottom navigation on short and long production pages", a
     .getByRole("contentinfo")
     .evaluate((element) => element.getBoundingClientRect().top)
   expect(shortPageFooterTop).toBeGreaterThan(844)
-  await verifyFooterDoesNotOverlapBottomNavigation(page)
+  await verifyFooterAtResponsiveWidths(page)
 
   await page.goto("/news")
   const articleLink = page.getByRole("link", { name: SEEDED_LONG_ARTICLE })
@@ -312,7 +312,7 @@ test("footer clears the bottom navigation on short and long production pages", a
       )
     )
     .toBe(true)
-  await verifyFooterDoesNotOverlapBottomNavigation(page)
+  await verifyFooterAtResponsiveWidths(page)
 })
 
 // Extend the existing collected scenario: no new live test identity, project skip,
@@ -320,6 +320,38 @@ test("footer clears the bottom navigation on short and long production pages", a
 // delivery never waits for an intermediate route, locator, or animation.
 async function verifyRapidMobileNavigation(page: Page, hasTouch: boolean): Promise<void> {
   const bottomNavigation = page.locator('nav:has(a[data-tab-key="/dashboard"])')
+  // Press the selected link at scroll top, then release normally. The existing
+  // same-route behavior keeps the current selection and does not add history.
+  async function verifyHeldPressFeedback(): Promise<void> {
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }))
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+    const selected = bottomNavigation.locator('a[aria-current="page"]')
+    await expect(selected).toHaveCount(1)
+    const selectedPath = await selected.getAttribute("data-tab-key")
+    const currentUrl = page.url()
+    const historyLength = await page.evaluate(() => window.history.length)
+    await selected.hover()
+    const resting = await selected.evaluate((element) => getComputedStyle(element).backgroundColor)
+    await page.mouse.down()
+    try {
+      await expect.poll(() => selected.evaluate((element) => element.matches(":active"))).toBe(true)
+      const pressed = await selected.evaluate(
+        (element) => getComputedStyle(element).backgroundColor
+      )
+      expect(pressed, "held navigation press must change its background").not.toBe(resting)
+      await expect(selected).toHaveAttribute("data-tab-key", selectedPath ?? "")
+      await expect(selected).toHaveAttribute("aria-current", "page")
+    } finally {
+      await page.mouse.up()
+    }
+    await expect.poll(() => selected.evaluate((element) => element.matches(":active"))).toBe(false)
+    await expect(selected).toHaveCSS("background-color", resting)
+    await expect(page).toHaveURL(currentUrl)
+    await expect(bottomNavigation.locator('a[aria-current="page"]')).toHaveCount(1)
+    await expect(selected).toHaveAttribute("data-tab-key", selectedPath ?? "")
+    expect(await page.evaluate(() => window.history.length)).toBe(historyLength)
+  }
+  await verifyHeldPressFeedback()
   const rapidPaths = ["/events", "/schedule", "/profile", "/news"] as const
   const points = []
   for (const path of rapidPaths) {
@@ -423,4 +455,35 @@ async function verifyRapidMobileNavigation(page: Page, hasTouch: boolean): Promi
   } finally {
     page.off("console", onConsole)
   }
+}
+
+// The fixed phone navigation is hidden at the md breakpoint. At 768px there
+// is no navigation rectangle to compare, so verify the footer is reachable.
+async function verifyFooterAtResponsiveWidths(page: Page): Promise<void> {
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 })
+    await waitForStableViewportLayout(page)
+    await verifyFooterDoesNotOverlapBottomNavigation(page)
+  }
+
+  await page.setViewportSize({ width: 768, height: 844 })
+  const footer = page.getByRole("contentinfo")
+  const bottomNavigation = page.locator('nav:has(a[data-tab-key="/dashboard"])')
+  await expect(bottomNavigation).toBeHidden()
+  await expect(footer).toBeVisible()
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollHeight - window.innerHeight - window.scrollY
+      )
+    )
+    .toBeLessThanOrEqual(1)
+  const geometry = await footer.evaluate((element) => ({
+    bottom: element.getBoundingClientRect().bottom,
+    viewportHeight: window.innerHeight,
+  }))
+  expect(geometry.bottom, "768px footer ends within the viewport").toBeLessThanOrEqual(
+    geometry.viewportHeight + 1
+  )
 }

@@ -41,6 +41,7 @@ function LessonList({
   currentProgress,
   notesMap,
   onLessonDelete,
+  onOpenLesson,
   getLessonTypeColor,
   getLessonTypeLabel,
   handleDragEnd,
@@ -55,6 +56,7 @@ function LessonList({
   currentProgress?: number
   notesMap: Map<string, boolean>
   onLessonDelete: (id: string) => void
+  onOpenLesson?: (lesson: Lesson) => void
   getLessonTypeColor: (val?: string | null) => string
   getLessonTypeLabel: (val?: string | null) => string
   handleDragEnd: (event: DragEndEvent) => void
@@ -96,6 +98,16 @@ function LessonList({
           <DraggableLessonCard dragId={lesson.id} dragEnabled {...sharedProps} />
         ) : (
           <LessonCard {...sharedProps} />
+        )}
+        {onOpenLesson && (
+          <button
+            type="button"
+            className="mt-1 inline-flex min-h-[44px] min-w-[44px] items-center rounded-lg px-3 py-2 text-sm font-semibold text-brand hover:underline focus-visible:ring-2 focus-visible:ring-brand"
+            aria-label={`${t("schedule:lesson.details")}: ${lesson.subject || t("schedule:dialog.detailsFallback")}`}
+            onClick={() => onOpenLesson(lesson)}
+          >
+            {t("schedule:lesson.details")}
+          </button>
         )}
       </div>
     )
@@ -143,6 +155,7 @@ interface DayColumnProps {
   onLessonReorder?: (lessonId: string, newIndex: number) => void
   onAdd: () => void
   onLessonDelete: (id: string) => void
+  onOpenLesson?: (lesson: Lesson) => void
   onRetry: () => void
   getLessonTypeColor: (val?: string | null) => string
   getLessonTypeLabel: (val?: string | null) => string
@@ -168,6 +181,7 @@ export function DayColumn({
   onLessonReorder,
   onAdd,
   onLessonDelete,
+  onOpenLesson,
   onRetry,
   getLessonTypeColor,
   getLessonTypeLabel,
@@ -309,6 +323,7 @@ export function DayColumn({
           currentProgress={currentProgress}
           notesMap={notesMap}
           onLessonDelete={onLessonDelete}
+          onOpenLesson={onOpenLesson}
           getLessonTypeColor={getLessonTypeColor}
           getLessonTypeLabel={getLessonTypeLabel}
           handleDragEnd={handleDragEnd}

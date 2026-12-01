@@ -144,6 +144,31 @@ test("story viewer live acceptance checks seeded keyboard trap and focus cleanup
   assert.match(spec, /toBe\(["']hidden["']\)/u)
   assert.match(spec, /toBe\(initialBodyOverflow\)/u)
 
+  // The existing declaration owns both project-specific navigation paths;
+  // reduced motion makes the active-index changes independent of auto-advance.
+  assert.match(viewer, /touch-pan-y touch-pinch-zoom/u)
+  assert.match(
+    spec,
+    /verifyStoryNavigation\(page, dialog, testInfo\.project\.use\.hasTouch === true\)/u
+  )
+  assert.match(spec, /viewportSize\(\)\?\.width\)\.toBe\(hasTouch \? 390 : 1440\)/u)
+  assert.match(spec, /toHaveAttribute\(["']lang["'], ["']ru["']\)/u)
+  assert.match(spec, /toHaveAttribute\(["']data-color-scheme["'], ["']light["']\)/u)
+  assert.match(
+    spec,
+    /page\.keyboard\.press\(["']ArrowRight["']\)[\s\S]*?toBe\(initialIndex \+ 1\)[\s\S]*?page\.keyboard\.press\(["']ArrowLeft["']\)[\s\S]*?toBe\(initialIndex\)/u
+  )
+  assert.match(
+    spec,
+    /Input\.dispatchTouchEvent[\s\S]*?touchStart[\s\S]*?touchMove[\s\S]*?touchEnd/u
+  )
+  assert.match(
+    spec,
+    /await swipe\(1\)[\s\S]*?toBe\(initialIndex \+ 1\)[\s\S]*?await swipe\(-1\)[\s\S]*?toBe\(initialIndex\)/u
+  )
+  assert.match(spec, /toHaveCSS\(["']touch-action["'], ["']pan-y pinch-zoom["']\)/u)
+  assert.doesNotMatch(spec, /new (?:Touch|Pointer)Event|page\.dispatchEvent\(/u)
+
   const visibilityTestStart = spec.search(
     /storyVisibilityTest\(\s*["']a seeded story pauses while hidden and resumes at the preserved progress["']/u
   )

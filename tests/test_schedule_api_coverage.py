@@ -14,6 +14,7 @@ from app.api.deps import (
 )
 from app.core.csrf import CSRF_COOKIE_NAME, CSRF_HEADER_NAME
 from app.core.database import get_db
+from app.core.exceptions.domain import BusinessRuleViolation
 from app.cqrs.bus import CommandBus, QueryBus
 from app.main import app
 from tests.conftest import install_dishka_override
@@ -219,3 +220,67 @@ async def test_schedule_api_coverage(
         if hasattr(app.state, "dishka_container"):
             await app.state.dishka_container.close()
         app.state.dishka_container = original_container
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("locale", "expected_detail", "expected_title"),
+    [
+        ("en", "Schedule entry conflicts with an existing event", "Resource Conflict"),
+        (
+            "ru",
+            "Запись расписания конфликтует с существующим событием",
+            "Конфликт ресурсов",
+        ),
+    ],
+)
+async def test_schedule_patch_conflict_returns_localized_409(
+    locale, expected_detail, expected_title, mock_user
+):
+    mock_user.role = "teacher"
+    command_bus = AsyncMock(spec=CommandBus)
+    command_bus.execute.side_effect = BusinessRuleViolation("internal conflict details")
+
+    class TestProvider(Provider):
+        @provide(scope=Scope.REQUEST)
+        def command_bus(self) -> CommandBus:
+            return cast(CommandBus, command_bus)
+
+    original_overrides = app.dependency_overrides.copy()
+    original_container = getattr(app.state, "dishka_container", None)
+    app.dependency_overrides[get_current_user_from_dishka] = lambda: mock_user
+    app.state.dishka_container = make_async_container(TestProvider())
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://testserver"
+        ) as client:
+            csrf = await client.get("/api/v1/auth/csrf-cookie")
+            assert csrf.status_code == 200
+            token = client.cookies.get(CSRF_COOKIE_NAME)
+            assert token
+            schedule_id = uuid.uuid4()
+            response = await client.patch(
+                f"/api/v1/schedule/{schedule_id}?lang={locale}",
+                headers={CSRF_HEADER_NAME: token},
+                json={"subject": "Updated subject"},
+            )
+
+        assert response.status_code == 409
+        assert response.headers["content-type"].startswith("application/problem+json")
+        problem = response.json()
+        trace_id = problem.pop("trace_id")
+        assert problem == {
+            "type": "about:blank",
+            "title": expected_title,
+            "status": 409,
+            "detail": expected_detail,
+            "instance": f"/api/v1/schedule/{schedule_id}",
+        }
+        assert trace_id is None or isinstance(trace_id, str)
+        assert "internal conflict details" not in response.text
+        command_bus.execute.assert_awaited_once()
+    finally:
+        await app.state.dishka_container.close()
+        app.state.dishka_container = original_container
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(original_overrides)

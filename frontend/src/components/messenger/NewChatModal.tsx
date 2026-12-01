@@ -233,10 +233,10 @@ export function NewChatModal({
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.95, opacity: 0, y: 20 }}
             transition={prefersReducedMotion ? { duration: 0 } : undefined}
-            className="messenger-card-matte w-full max-w-[28rem] backdrop-blur-2xl"
+            className="messenger-card-matte flex max-h-[calc(100dvh-2rem)] w-full max-w-[28rem] flex-col backdrop-blur-2xl"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="p-6 pb-4 flex items-center justify-between border-b border-(--glass-border)/[calc(var(--opacity-subtle)*100%)] bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)]">
+            <div className="p-6 pb-4 flex shrink-0 items-center justify-between border-b border-(--glass-border)/[calc(var(--opacity-subtle)*100%)] bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)]">
               <h3
                 id={titleId}
                 className="text-xl font-black tracking-tight text-text-primary sf-pro"
@@ -256,7 +256,7 @@ export function NewChatModal({
               </button>
             </div>
 
-            <div className="p-6">
+            <div className="min-h-0 overflow-y-auto p-6">
               {/* Wave 211 G4 — DM/Group mode toggle (only when group-create is
                   wired via onCreateGroup; else the modal stays DM-only). */}
               {canCreateGroup && (

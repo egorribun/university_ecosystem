@@ -1,5 +1,8 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
+import { createRequire } from "node:module"
+import { join } from "node:path"
+import process from "node:process"
 import test from "node:test"
 import { URL } from "node:url"
 
@@ -215,4 +218,101 @@ test("live map gesture acceptance covers browser isolation and camera invariants
   assert.match(mapSchema, /lng:\s*Number\(state\.longitude\.toFixed\(5\)\)/u)
   assert.match(mapSchema, /p:\s*Math\.round\(state\.pitch\)/u)
   assert.match(mapSchema, /b:\s*Math\.round\(\(\(state\.bearing % 360\) \+ 360\) % 360\)/u)
+})
+
+// Run the actual live helpers with a controllable event/frame scheduler.
+test("gesture end probe captures the first frame after pinch and wheel events", async () => {
+  const spec = await readFile(specUrl, "utf8")
+  const ts = createRequire(join(process.cwd(), "package.json"))("typescript")
+  const source = ts.createSourceFile(
+    "map-gesture-isolation.live.spec.ts",
+    spec,
+    ts.ScriptTarget.Latest,
+    true
+  )
+  const names = ["armGestureEndFrame", "readGestureEndFrame", "wheelAndReadEndFrame"]
+  const helpers = source.statements.filter(
+    (statement) =>
+      ts.isFunctionDeclaration(statement) && statement.name && names.includes(statement.name.text)
+  )
+  assert.deepEqual(
+    helpers.map((helper) => helper.name.text),
+    names
+  )
+  const compiled = ts.transpileModule(
+    `${helpers.map((helper) => helper.getText(source)).join("\n")}\nmodule.exports = { armGestureEndFrame, readGestureEndFrame, wheelAndReadEndFrame }`,
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
+  ).outputText
+  const loaded = { exports: {} }
+  new Function("module", "exports", compiled)(loaded, loaded.exports)
+
+  const originalWindow = globalThis.window
+  const originalRaf = globalThis.requestAnimationFrame
+  let listener
+  let expectedEvent = "touchend"
+  const frames = []
+  const fakeWindow = {
+    scrollY: 12,
+    addEventListener(type, callback, options) {
+      assert.equal(type, expectedEvent)
+      assert.deepEqual(options, { capture: true, once: true, passive: true })
+      listener = callback
+    },
+  }
+  globalThis.window = fakeWindow
+  globalThis.requestAnimationFrame = (callback) => frames.push(callback)
+  const page = {
+    evaluate: async (callback, argument) => callback(argument),
+    mouse: {
+      wheel: async (x, y) => {
+        assert.deepEqual([x, y], [0, 500])
+        assert.equal(expectedEvent, "wheel")
+        assert.equal(typeof listener, "function", "wheel listener is armed before dispatch")
+        listener()
+        fakeWindow.scrollY = 37.4
+        assert.equal(frames.length, 1)
+        frames.shift()()
+      },
+    },
+  }
+  try {
+    await loaded.exports.armGestureEndFrame(page, "touchend")
+    assert.equal(frames.length, 0, "no frame is sampled before touchend")
+    assert.equal(typeof listener, "function")
+    const pending = loaded.exports.readGestureEndFrame(page)
+    listener()
+    assert.equal(frames.length, 1)
+    fakeWindow.scrollY = 24.7
+    frames.shift()()
+    assert.equal(await pending, 25)
+    assert.equal("__r17GestureEndFrame" in fakeWindow, false)
+    await assert.rejects(loaded.exports.readGestureEndFrame(page), /probe is missing/u)
+
+    expectedEvent = "wheel"
+    listener = undefined
+    assert.equal(await loaded.exports.wheelAndReadEndFrame(page), 37)
+    assert.equal("__r17GestureEndFrame" in fakeWindow, false)
+  } finally {
+    if (originalWindow === undefined) delete globalThis.window
+    else globalThis.window = originalWindow
+    if (originalRaf === undefined) delete globalThis.requestAnimationFrame
+    else globalThis.requestAnimationFrame = originalRaf
+  }
+
+  const pinch = spec.slice(
+    spec.indexOf("const pagePositionBeforePinch"),
+    spec.indexOf("const beforePan")
+  )
+  assert.match(
+    pinch,
+    /await armGestureEndFrame\(page, "touchend"\)[\s\S]*?type: "touchEnd"[\s\S]*?expect\(await readGestureEndFrame\(page\)\)\.toBe\(pagePositionBeforePinch\.scrollY\)/u
+  )
+  const wheel = spec.slice(
+    spec.indexOf('test("live map captures wheel'),
+    spec.indexOf('test("live map leaves page scrolling')
+  )
+  assert.match(
+    wheel,
+    /expect\(await wheelAndReadEndFrame\(page\)\)\.toBe\(pagePositionBefore\.scrollY\)/u
+  )
 })

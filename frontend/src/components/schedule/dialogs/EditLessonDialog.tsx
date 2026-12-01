@@ -1,4 +1,5 @@
 import { useState, useEffect, useId, type ChangeEvent, type FormEvent } from "react"
+import { isAxiosError } from "axios"
 import { useTranslation } from "react-i18next"
 import api from "@/api/client"
 import { logError } from "@/app/logger"
@@ -183,7 +184,12 @@ export function EditLessonDialog({
       refresh()
     } catch (err) {
       logError("Failed to update lesson", err)
-      showSnackbar(t("schedule:snackbar.updateError"), "error")
+      showSnackbar(
+        isAxiosError(err) && err.response?.status === 409
+          ? t("schedule:lesson.conflict")
+          : t("schedule:snackbar.updateError"),
+        "error"
+      )
       // Revert optimistic update
       if (receipt && !receipt.isCurrent()) {
         void receipt.invalidate()

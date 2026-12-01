@@ -273,6 +273,7 @@ export function ScheduleMobileView({
                     openDialog("add")
                   }}
                   onLessonDelete={onDeleteLesson}
+                  onOpenLesson={(lesson) => openDialog("details", lesson)}
                   onRetry={refresh}
                   getLessonTypeColor={getLessonTypeColor}
                   getLessonTypeLabel={getLessonTypeLabel}

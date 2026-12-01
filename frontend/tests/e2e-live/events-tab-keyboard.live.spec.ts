@@ -1,7 +1,8 @@
 import { expect, loginAs, test } from "./fixtures"
+import { expectIndicatorToMatchControl } from "../indicator-geometry"
 
 test("Events status tabs are keyboard navigable", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" })
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
   await loginAs(page, "student")
   await page.goto("/events")
   // SSR markup is visible before React attaches keyboard handlers and stable IDs.
@@ -14,9 +15,21 @@ test("Events status tabs are keyboard navigable", async ({ page }) => {
   const myTab = tablist.getByRole("tab", { name: /Мои события|My events/u })
   const tabpanel = page.getByRole("tabpanel")
 
+  const indicator = tablist.locator(":scope > div > div[aria-hidden='true']")
+  const expectIndicator = (tab: typeof activeTab) =>
+    expectIndicatorToMatchControl(
+      indicator,
+      tab,
+      "centre",
+      "Events indicator centre matches selected tab"
+    )
+
+  await expect(page.locator("html")).toHaveAttribute("lang", "ru")
+  await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light")
   await expect(tablist).toBeVisible()
   await expect(tabpanel).toBeVisible()
   await expect(activeTab).toHaveAttribute("aria-selected", "true")
+  await expectIndicator(activeTab)
   await expect(activeTab).toHaveAttribute("tabindex", "0")
   await expect(tabpanel).toHaveAttribute("aria-labelledby", "events-tab-active")
 
@@ -31,6 +44,7 @@ test("Events status tabs are keyboard navigable", async ({ page }) => {
     ] as const
 
     await expect(selectedTab).toHaveAttribute("aria-selected", "true")
+    await expectIndicator(selectedTab)
     await expect(selectedTab).toHaveAttribute("tabindex", "0")
     await expect(selectedTab).toBeFocused()
     await expect(tabpanel).toHaveAttribute("aria-labelledby", `events-tab-${selectedKey}`)
@@ -63,4 +77,13 @@ test("Events status tabs are keyboard navigable", async ({ page }) => {
 
   await page.keyboard.press("End")
   await expectSelection("my", myTab)
+
+  // A fresh context uses the system theme; verify each selection in dark too.
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" })
+  await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "dark")
+  await expectIndicator(myTab)
+  await page.keyboard.press("Home")
+  await expectSelection("active", activeTab)
+  await page.keyboard.press("ArrowRight")
+  await expectSelection("archive", archiveTab)
 })

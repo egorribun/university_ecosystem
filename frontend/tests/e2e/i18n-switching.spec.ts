@@ -37,6 +37,64 @@ async function setLanguage(page: Page, locale: string) {
 }
 
 test.describe("i18n language switching", () => {
+  for (const locale of ["ru", "en"] as const) {
+    test(`${locale}: authenticated pages do not render raw translation keys`, async ({ page }) => {
+      const mock = await useMockApi(page, { language: locale })
+      await mock.login(page)
+
+      const labels =
+        locale === "en"
+          ? {
+              messages: "Messages",
+              noChats: "No conversations yet",
+              profile: "Profile",
+              edit: "Edit",
+              settings: "Settings",
+            }
+          : {
+              messages: "Сообщения",
+              noChats: "Чатов пока нет",
+              profile: "Профиль",
+              edit: "Редактировать",
+              settings: "Настройки",
+            }
+      const routes = ["/messenger", "/profile", "/settings"] as const
+
+      for (const route of routes) {
+        await test.step(`${route} in ${locale}`, async () => {
+          await gotoWithTransientRetry(page, route, { waitUntil: "domcontentloaded" })
+          await expect(page).toHaveURL((url) => url.pathname === route)
+          await expect(page.locator("html")).toHaveAttribute("lang", locale)
+          await page.waitForFunction(() => window.__APP_HYDRATED === true)
+
+          if (route === "/messenger") {
+            await expect(
+              page.getByRole("heading", { name: labels.messages, exact: true })
+            ).toBeVisible()
+            await expect(
+              page.getByRole("heading", { name: labels.noChats, exact: true })
+            ).toBeVisible()
+          } else if (route === "/profile") {
+            const profile = page.getByRole("region", { name: labels.profile, exact: true })
+            await expect(
+              profile.getByRole("button", { name: labels.edit, exact: true })
+            ).toBeVisible()
+          } else {
+            await expect(
+              page.getByRole("heading", { name: labels.settings, exact: true })
+            ).toBeVisible()
+          }
+
+          // Match standalone i18n keys, including namespaced and camelCase keys.
+          const rawKeys = page
+            .getByText(/^[a-z][a-z0-9]*[.:][a-zA-Z0-9_.:-]+$/)
+            .filter({ visible: true })
+          await expect(rawKeys, `${route} should not show raw translation keys`).toHaveCount(0)
+        })
+      }
+    })
+  }
+
   // ── 1. Language toggle changes visible text ────────────────────────────
   //
   // This test uses the public /login page so no backend login is required.

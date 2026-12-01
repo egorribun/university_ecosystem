@@ -46,6 +46,7 @@
     "scanToSave": "Наведи камеру, чтобы сохранить контакт"
   },
   "fields": {
+    "achievementIssuerFallback": "Учёный совет",
     "organizer": "Организатор"
   },
   "snackbar": {

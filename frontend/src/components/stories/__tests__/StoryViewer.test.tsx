@@ -721,6 +721,8 @@ describe("StoryViewer", () => {
     const imageDialog = screen.getByRole("dialog", { name: "Story 1" })
     const imageStage = imageDialog.querySelector('[class*="aspect-9/16"]')!
     expect(imageStage).toHaveClass("bg-black", "rounded-none")
+    expectBaseUtility(imageStage as HTMLElement, "--tw-pan-y", "pan-y")
+    expectBaseUtility(imageStage as HTMLElement, "--tw-pinch-zoom", "pinch-zoom")
     const imageOverlay = imageStage.querySelector('[class*="absolute bottom-0"]')!
     expectInlineStyle(imageOverlay, {
       backgroundImage: "var(--grad-story-fade)",
