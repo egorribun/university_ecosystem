@@ -48,11 +48,7 @@ class WsAuthenticator:
         # dev/test so the check is skipped entirely there.
         origin = websocket.headers.get("origin")
         if _ALLOWED_WS_ORIGINS and origin and origin not in _ALLOWED_WS_ORIGINS:
-            logger.warning(
-                "WebSocket upgrade rejected: invalid Origin %r (allowed: %s)",
-                origin,
-                _ALLOWED_WS_ORIGINS,
-            )
+            logger.warning("WebSocket upgrade rejected: origin not allowed")
             await websocket.close(code=1008)  # 1008 = Policy Violation
             return None, None, None
 

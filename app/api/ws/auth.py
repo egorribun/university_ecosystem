@@ -90,9 +90,10 @@ async def get_user_from_token(token: str) -> tuple[User | UserDTO | None, str | 
     except _JWT_DECODE_ERRORS as exc:
         logger.debug("websocket.jwt_rejected", error_type=type(exc).__name__)
         return None, None
-    except Exception:  # RZ-22-01-JUSTIFIED: fail-closed auth — returns None on unexpected failure (reviewed TD-27-04)
-        logger.exception(
-            "WebSocket token validation: unexpected infrastructure failure"
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — returns None on unexpected failure (reviewed TD-27-04)
+        logger.error(
+            "WebSocket token validation: unexpected infrastructure failure",
+            error_type=type(exc).__name__,
         )
         return None, None
 
@@ -132,7 +133,7 @@ async def get_user_from_ticket(ticket: str) -> tuple[User | None, str | None]:
         # GETDEL: atomic read + delete — prevents replay of the same ticket
         raw: str | bytes | None = await redis.getdel(f"{TICKET_KEY_PREFIX}{ticket}")
         if not raw:
-            logger.debug("WS ticket not found or already used: %.8s…", ticket)
+            logger.debug("WS ticket not found or already used")
             return None, None
 
         if isinstance(raw, bytes):
@@ -149,15 +150,10 @@ async def get_user_from_ticket(ticket: str) -> tuple[User | None, str | None]:
             or parts[2][0] not in "123456789"
             or any(char not in "0123456789" for char in parts[2])
         ):
-            # RZ-W19-04 (audit 2026-03-24 Wave 19): truncate to 4 chars max to
-            # prevent creating an oracle for brute-forcing valid tickets.
-            # Previously %.8s could reveal most of a short ticket.
-            safe_prefix = ticket[:4] if len(ticket) > 4 else "***"
             logger.warning(
-                "WS ticket has malformed payload (sep=%d len=%d): %s…",
-                raw.find(":"),
-                len(raw),
-                safe_prefix,
+                "WS ticket has malformed payload",
+                field_count=len(parts),
+                payload_length=len(raw),
             )
             return None, None
 
@@ -170,7 +166,7 @@ async def get_user_from_ticket(ticket: str) -> tuple[User | None, str | None]:
             return None, None
 
     except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — ticket validation failure returns None (reviewed TD-27-04)
-        logger.warning("WS ticket validation error: %s", exc)
+        logger.warning("WS ticket validation error", error_type=type(exc).__name__)
         return None, None
 
     # Validate session via direct DB lookup (no JWT decode needed — we already
@@ -215,8 +211,11 @@ async def _resolve_user_from_ids(
 
             return cast("User | None", user), jti
 
-    except Exception:  # RZ-22-01-JUSTIFIED: fail-closed auth — user resolution failure returns None (reviewed TD-27-04)
-        logger.exception("WS ticket: unexpected error resolving user")
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — user resolution failure returns None (reviewed TD-27-04)
+        logger.error(
+            "WS ticket: unexpected error resolving user",
+            error_type=type(exc).__name__,
+        )
         return None, None
 
 

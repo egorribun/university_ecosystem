@@ -319,11 +319,15 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 await dispatcher.dispatch(websocket, user, session_jti, data)
 
         except WebSocketDisconnect:
-            logger.info("WebSocket disconnected for user %s", user.id)
-        except Exception:  # RZ-22-01-JUSTIFIED: handler-nak — WebSocket loop must not crash without cleanup (reviewed TD-27-04)
-            # Unexpected error in the WebSocket loop: log at ERROR so Sentry captures
-            # the full traceback. The connection is cleaned up regardless.
-            logger.exception("WebSocket unexpectedly closed for user %s", user.id)
+            logger.info(
+                "WebSocket disconnected", user_ref=log_reference("ws-user", user.id)
+            )
+        except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — WebSocket loop must not crash without cleanup (reviewed TD-27-04)
+            logger.error(
+                "WebSocket unexpectedly closed",
+                user_ref=log_reference("ws-user", user.id),
+                error_type=type(exc).__name__,
+            )
     finally:
         try:
             # Always release registration before updating presence.
@@ -350,7 +354,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 )
         finally:
             metrics.dec_ws_connections(path="/ws/chat")
-        logger.info("WebSocket cleanup for user %s", user.id)
+        logger.info("WebSocket cleanup", user_ref=log_reference("ws-user", user.id))
 
 
 async def notify_new_message(
