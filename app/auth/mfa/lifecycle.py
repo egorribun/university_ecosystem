@@ -13,8 +13,10 @@ from sqlalchemy import delete, func, inspect, select, update  # MED-W19
 from app.auth.constants import MFA_METHOD_EMAIL_OTP, MFA_METHOD_TOTP
 from app.models import (
     ActiveSession,
+    EmailChangeToken,
     MfaChallenge,
     MfaTotpEnrollment,
+    PasswordResetToken,
     RecoveryCode,
     TrustedDevice,
     User,
@@ -65,13 +67,58 @@ class MfaSessionRevocation:
     expires_at: datetime
 
 
+async def invalidate_password_reset_tokens(db: AsyncSession, *, user_id: UUID) -> None:
+    """Consume every outstanding password-reset link for ``user_id``.
+
+    A link issued before an email, password or security-epoch change must not
+    outlive it.  Call while holding the User row lock and before taking session
+    row locks, matching the User -> reset-token -> session lock order of the
+    password reset itself.
+    """
+    await db.execute(
+        update(PasswordResetToken)
+        .where(PasswordResetToken.user_id == user_id)
+        .where(PasswordResetToken.used.is_(False))
+        .values(used=True)
+    )
+
+
+async def invalidate_email_change_tokens(db: AsyncSession, *, user_id: UUID) -> None:
+    """Consume every pending email-change link for ``user_id``.
+
+    Call while holding the User row lock.  Email confirmation locks its token
+    before the User row, so waiting on that token here could deadlock; a token
+    locked by an in-flight confirmation is skipped instead.  That confirmation
+    already holds its token, completes after this transaction releases the User
+    row, and marks the token used itself.
+    """
+    pending = (
+        select(EmailChangeToken.id)
+        .where(EmailChangeToken.user_id == user_id)
+        .where(EmailChangeToken.used.is_(False))
+        .with_for_update(skip_locked=True)
+    )
+    await db.execute(
+        update(EmailChangeToken)
+        .where(EmailChangeToken.id.in_(pending))
+        .values(used=True)
+    )
+
+
 async def collect_mfa_session_revocations(
     db: AsyncSession,
     *,
     user_id: UUID,
     current_session_id: UUID | None = None,
 ) -> list[MfaSessionRevocation]:
-    """Collect durable session revocations without external side effects."""
+    """Revoke state issued before a security-epoch change, without external I/O.
+
+    Every caller advances the account's ``mfa_epoch`` (an email, password or
+    factor change, or an MFA reset) while holding the User row lock, so this is
+    the shared point that also invalidates outstanding password-reset links.
+    The returned session revocations must be published before the caller commits.
+    """
+    await invalidate_password_reset_tokens(db, user_id=user_id)
     stmt = (
         select(ActiveSession)
         .where(ActiveSession.user_id == user_id)
