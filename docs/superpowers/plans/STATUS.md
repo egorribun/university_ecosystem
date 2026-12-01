@@ -4,10 +4,11 @@
 в истории файла: `git log -- docs/superpowers/plans/STATUS.md`. Покрытие строк ТЗ — в
 [матрице трассируемости](../../testing/mvp-traceability-matrix.md).
 
-## Текущий срез — 2026-12-01
+## Текущий срез — 2026-12-02
 
 ### `main`
 
+- `main` = `e75a724fe`: влиты пакеты A, B и C этапа 3 вместе с #1765 — исправлениями поломок зависимостей 2026-12-01 (npm- и Python-advisory, пины Alpine в Caddy и frontend, часы доказательства baseline), обновлением detect-secrets runner и удалением адаптера micromatch. На PR head `0c6f36f83` прошли 78 обязательных пар контекстов и приложений и CodeQL. [#1766](https://github.com/egorribun/university_ecosystem/pull/1766) · [#1765](https://github.com/egorribun/university_ecosystem/pull/1765)
 - `main` = `c62707d02`: влиты контрактные проверки регистрации и обратной связи auth (R01, R02, R05, R07) и детерминированный тест закрытия меню экспорта. На PR head `78204b79a` прошли 78 обязательных пар контекстов и приложений и CodeQL, push CI на `c62707d02` прошёл. [#1762](https://github.com/egorribun/university_ecosystem/pull/1762) · [Push CI 46502840598](https://github.com/egorribun/university_ecosystem/actions/runs/46502840598)
 - На `c3f1520a20bee5a8861c0cbdc4e51a07c01a4db1` влиты 29 фронтенд-обновлений и root graceful-fs из #1742. На PR head `b5c5cda37` прошли 78 обязательных пар контекстов и приложений, CodeQL, PR Core и visual. Начальный JS занял 419,17 KiB gzip, MapLibre — 291,95 KiB gzip. [#1757](https://github.com/egorribun/university_ecosystem/pull/1757) · [Bundle report](https://github.com/egorribun/university_ecosystem/actions/runs/46442040735/artifacts/15393448741) · [Main-push CI 46455331241](https://github.com/egorribun/university_ecosystem/actions/runs/46455331241)
 - На `eb3f7969` влиты документы с результатом Core. Канонический сборщик подтвердил 12 из 12 обязательных release-проверок на этом SHA. [#1756](https://github.com/egorribun/university_ecosystem/pull/1756) · [Push CI 46440976455](https://github.com/egorribun/university_ecosystem/actions/runs/46440976455)
@@ -20,7 +21,7 @@
 - Плановый полный Core на `52bd1ee19` прошёл с 236 passed, 0 failed, 0 flaky и восемью подтверждёнными пропусками. Все шесть кейсов AUD-154 на desktop и mobile прошли с retry 0. Job attempt 1, 13:00:18–13:52:48 UTC. SHA-256 receipt `76504160d661d688f23ab6f4fff705cd89293b715854e9e5ebe9132628a4e8a9`. [Core 46424020034](https://github.com/egorribun/university_ecosystem/actions/runs/46424020034/job/141866238190) · [Receipt 15385651103](https://github.com/egorribun/university_ecosystem/actions/runs/46424020034/artifacts/15385651103)
 - Полный Core на `e2c6ceea5` получил `failure` при `passed=236 skipped=8 exit_code=0`. Все шесть кейсов AUD-154 прошли с retry 0. Проверка учёта пропусков подтвердила пять и отклонила три (`overflow=false`). SHA-256 receipt `ca382948e396a5b080873b0a54838806562b05b2bef456edd44571f58a9e10d6`. [Core 46392846078](https://github.com/egorribun/university_ecosystem/actions/runs/46392846078/job/141759336634) · [Receipt 15368598539](https://github.com/egorribun/university_ecosystem/actions/runs/46392846078/artifacts/15368598539)
 - На `371a44162` push CI прошёл. Полный Core дал 234 passed, 8 утверждённых skip и 2 flaky на desktop. Причинами были ожидание ACK допуска в комнату и число слушателей на 6 ниже baseline. Шесть кейсов AUD-154 прошли с retry 0. [Push CI 46334895898](https://github.com/egorribun/university_ecosystem/actions/runs/46334895898) · [Core 46347293815](https://github.com/egorribun/university_ecosystem/actions/runs/46347293815)
-- #1742 закрыт. Semantic-release 26 требует Node 26.13, а Babel 8.1.3 меняет точный пин парсера. #1748, #1749 и #1769 принимаются в #1765 вместе с удалением адаптера micromatch и исправлениями поломок 2026-12-01; #1765 вливается в составе этого PR. Облачные #1744, #1750, #1751, #1760, #1761, #1763 и #1764 остаются черновиками. [#1742](https://github.com/egorribun/university_ecosystem/pull/1742) · [#1748](https://github.com/egorribun/university_ecosystem/pull/1748) · [#1749](https://github.com/egorribun/university_ecosystem/pull/1749) · [#1752](https://github.com/egorribun/university_ecosystem/pull/1752) · [#1765](https://github.com/egorribun/university_ecosystem/pull/1765)
+- #1742 закрыт. #1748, #1749 и #1769 закрыты: приняты в #1765. Следующий PR из `egorribun` принимает #1767 и #1768 (quic-go 0.66.0), часть #1752 и #1758 и проверенные облачные #1744, #1750, #1751, #1760, #1761, #1763 и #1764. Из #1752 отложены до выпуска setup-uv, codeql-action и TruffleHog; semantic-release 26 из #1758 требует Node 26.13. [#1742](https://github.com/egorribun/university_ecosystem/pull/1742) · [#1752](https://github.com/egorribun/university_ecosystem/pull/1752) · [#1758](https://github.com/egorribun/university_ecosystem/pull/1758)
 
 ### Полный Core на `main`
 
@@ -65,8 +66,8 @@ The current policy-file inventory is **524 dispositions / 242 baseline identitie
 | 1. Решение и документы | Выполнен. |
 | 2. Q1 и Q4 в CI | Интегрированы. Каждый новый SHA требует свежих required-check results. |
 | 3. Core и продукт | Полный Core на `52bd1ee19` и историческая пара AUD-154 прошли. Локальные проверки R23, R29, R40, R59, R67 и R83 прошли (см. ниже). Пакеты A, B и C ([#1766](https://github.com/egorribun/university_ecosystem/pull/1766)) добавили правки и тесты для строк R12, R13, R13b, R14, R15, R17, R18, R19b, R32, R33, R35, R39b, R43, R47, R48, R56, R58, R62, R78 и R88. Остаются приёмка строк матрицы на подписанном стенде и Core на финальном SHA кандидата. |
-| 4. Визуал и performance | Пакет 96 PNG на `371a44162` устарел: по решению 2026-11-30 он переснимается один раз на почти финальном источнике после пакетов этапа 3. В прежнем пакете Axe показал 0 нарушений во всех ячейках. Правка React #418 на детальных страницах влита через #1753. Финальная визуальная проверка ожидается. Пока утверждён Home12. |
-| 5. Security, ledger, данные | Аудит 512/512. Restore DB/S3 повторён на стенде пакета экранов (ниже). Avatar в браузере через Caddy и S3 — `avatar-persistence` в полном Core 46347293815. |
+| 4. Визуал и performance | Ревью пакета 96 PNG нашло дефекты вёрстки и контраста (чипы при 390 px, сетка расписания при 1440 px, бейджи, профиль, вход, неопределённые цвета темы, «сегодня» вне часового пояса кампуса); исправления — в PR из `egorribun`. Итоговый пакет снимается на его финальном источнике и ждёт утверждения владельца. Пока утверждён Home12. |
+| 5. Security, ledger, данные | Аудит 512/512. Restore DB/S3 повторён на стенде пакета экранов (ниже). Независимое review auth, сессий и данных (2026-12-02): 0 critical/high; два medium (ссылки сброса пароля после смены email/пароля, обход блокировки параллельными входами) и два low исправлены в PR из `egorribun`. |
 | 6. Выпуск | Предварительные проверки на `7e54feee` нужно повторить на финальном RC. Приёмка кандидата, freeze и публикация v1.0.0 ожидаются. |
 
 Бюджеты сборки на `1d5294bf` (перемеряются на финальном RC): main JS 199,16 KiB raw, начальный JS
@@ -126,6 +127,10 @@ Snapshot снят под владельцем схемы: роль прилож�
 - Досрочно приняты: cross-spawn 7.1.2 (до 2026-12-06 03:57 UTC), OpenSSL 3.5.10-r0 и apk-tools 3.0.11-r0 в Caddy
   (до 2026-12-08), semver 3.1.3 (до 2026-12-03 09:59 UTC). Запись 483 перепривязана к доказательству baseline
   с часами ревизии 202607020001 на моменте baseline (2026-12-01).
+- OpenSSL 3.5.10-r0 досрочно принят и в runtime frontend (до 2026-12-08 15:27 UTC). Из #1752 отложены до
+  выпуска setup-uv, codeql-action и TruffleHog; cargo-deny-action 2.1.3 принят с явным `unmaintained = "all"`;
+  webtransport-go 0.14.0 — после 2026-12-06 08:39 UTC. Смена роли на admin и обратно через API отклоняется:
+  admin-права SpiceDB выдаёт оператор (ADR-008, 2026-12-02).
 - Live Web Push: выдержка 15 с и до двух переподписок (2026-11-25); ожидания: нативное 120 с, проба 60 с (2026-11-26);
   непоказанная проба повторяется один раз через 25 с в том же окне 60 с (2026-11-29).
 - Ожидание WebSocket-сообщения в `messenger-membership-revocation` — 60 с (2026-11-28). ACK допуска в
@@ -135,7 +140,7 @@ Snapshot снят под владельцем схемы: роль прилож�
 
 ## Следующие шаги
 
-1. Закрыть #1748, #1749 и #1769 после слияния. Принять quic-go 0.66.0 (#1767, #1768) со строкой `go.work.sum`; #1752 и #1758 отложены. После каждой границы созревания закрыть досрочные исключения. Провести свои проверки и затронутую приёмку на каждом новом SHA.
-2. Переснять пакет 96 PNG на почти финальном источнике, затем после утверждения владельцем подготовить `approval.json` и Linux-эталоны по его решению.
-3. Провести приёмку строк этапа 3 на подписанном стенде и оставшиеся проверки визуала и производительности.
-4. Провести независимое review auth, сессий и данных на финальном кандидате. Затем согласовать freeze и публикацию v1.0.0.
+1. Влить PR из `egorribun` (этап 4, review-исправления auth, приватность логов WebSocket, Dependabot) и закрыть поглощённые PR.
+2. Снять итоговый пакет 96 PNG на финальном источнике; после утверждения владельцем подготовить `approval.json` и Linux-эталоны.
+3. Закрыть досрочные исключения по границам: semver 2026-12-03, cross-spawn 2026-12-06, Caddy и frontend OpenSSL/apk-tools 2026-12-08; принять webtransport-go 0.14.0 после 2026-12-06.
+4. Доказательства на финальном `main`: push CI, полный Core, focused и nightly, приёмка строк этапа 3 на подписанном стенде. Затем freeze, публикация образов и v1.0.0 — по решениям владельца.
