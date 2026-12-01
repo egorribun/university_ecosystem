@@ -20,7 +20,7 @@
 - Плановый полный Core на `52bd1ee19` прошёл с 236 passed, 0 failed, 0 flaky и восемью подтверждёнными пропусками. Все шесть кейсов AUD-154 на desktop и mobile прошли с retry 0. Job attempt 1, 13:00:18–13:52:48 UTC. SHA-256 receipt `76504160d661d688f23ab6f4fff705cd89293b715854e9e5ebe9132628a4e8a9`. [Core 46424020034](https://github.com/egorribun/university_ecosystem/actions/runs/46424020034/job/141866238190) · [Receipt 15385651103](https://github.com/egorribun/university_ecosystem/actions/runs/46424020034/artifacts/15385651103)
 - Полный Core на `e2c6ceea5` получил `failure` при `passed=236 skipped=8 exit_code=0`. Все шесть кейсов AUD-154 прошли с retry 0. Проверка учёта пропусков подтвердила пять и отклонила три (`overflow=false`). SHA-256 receipt `ca382948e396a5b080873b0a54838806562b05b2bef456edd44571f58a9e10d6`. [Core 46392846078](https://github.com/egorribun/university_ecosystem/actions/runs/46392846078/job/141759336634) · [Receipt 15368598539](https://github.com/egorribun/university_ecosystem/actions/runs/46392846078/artifacts/15368598539)
 - На `371a44162` push CI прошёл. Полный Core дал 234 passed, 8 утверждённых skip и 2 flaky на desktop. Причинами были ожидание ACK допуска в комнату и число слушателей на 6 ниже baseline. Шесть кейсов AUD-154 прошли с retry 0. [Push CI 46334895898](https://github.com/egorribun/university_ecosystem/actions/runs/46334895898) · [Core 46347293815](https://github.com/egorribun/university_ecosystem/actions/runs/46347293815)
-- #1742 закрыт. Semantic-release 26 требует Node 26.13, а Babel 8.1.3 меняет точный пин парсера. #1748 и #1749 принимаются в #1765 вместе с удалением адаптера micromatch. Облачные #1744, #1750, #1751, #1760, #1761, #1763 и #1764 остаются черновиками. [#1742](https://github.com/egorribun/university_ecosystem/pull/1742) · [#1748](https://github.com/egorribun/university_ecosystem/pull/1748) · [#1749](https://github.com/egorribun/university_ecosystem/pull/1749) · [#1752](https://github.com/egorribun/university_ecosystem/pull/1752) · [#1765](https://github.com/egorribun/university_ecosystem/pull/1765)
+- #1742 закрыт. Semantic-release 26 требует Node 26.13, а Babel 8.1.3 меняет точный пин парсера. #1748, #1749 и #1769 принимаются в #1765 вместе с удалением адаптера micromatch и исправлениями поломок 2026-12-01; #1765 вливается в составе этого PR. Облачные #1744, #1750, #1751, #1760, #1761, #1763 и #1764 остаются черновиками. [#1742](https://github.com/egorribun/university_ecosystem/pull/1742) · [#1748](https://github.com/egorribun/university_ecosystem/pull/1748) · [#1749](https://github.com/egorribun/university_ecosystem/pull/1749) · [#1752](https://github.com/egorribun/university_ecosystem/pull/1752) · [#1765](https://github.com/egorribun/university_ecosystem/pull/1765)
 
 ### Полный Core на `main`
 
@@ -118,11 +118,14 @@ Snapshot снят под владельцем схемы: роль прилож�
   reset-ссылок в JetStream и DLQ убран в #1736 (решение 2026-11-29 заменило принятие риска).
 - Email участников чата скрыт; блокировка входа по email принята для MVP (ADR-056); CSRF привязывается
   к сессии (2026-11-23).
-- OpenSSL 3.5.9-r1 в Caddy принят досрочно; исключение из cooldown истекло 2026-11-30 в 20:51 UTC, пины остались. Fence
+- OpenSSL 3.5.9-r1 в Caddy принят досрочно; исключение из cooldown истекло 2026-11-30 в 20:51 UTC. Fence
   статистики не поддерживает NATS KV (2026-11-24).
 - #1748 и #1749: одно изолированное разрешение по официальному PyPI без сборок; запись 213 перепривязана к
   charset-normalizer 3.5.3 с прежними категорией и сроком. Пакет 96 PNG переснимается на почти финальном
   источнике (2026-11-30).
+- Досрочно приняты: cross-spawn 7.1.2 (до 2026-12-06 03:57 UTC), OpenSSL 3.5.10-r0 и apk-tools 3.0.11-r0 в Caddy
+  (до 2026-12-08), semver 3.1.3 (до 2026-12-03 09:59 UTC). Запись 483 перепривязана к доказательству baseline
+  с часами ревизии 202607020001 на моменте baseline (2026-12-01).
 - Live Web Push: выдержка 15 с и до двух переподписок (2026-11-25); ожидания: нативное 120 с, проба 60 с (2026-11-26);
   непоказанная проба повторяется один раз через 25 с в том же окне 60 с (2026-11-29).
 - Ожидание WebSocket-сообщения в `messenger-membership-revocation` — 60 с (2026-11-28). ACK допуска в
@@ -132,7 +135,7 @@ Snapshot снят под владельцем схемы: роль прилож�
 
 ## Следующие шаги
 
-1. Влить #1765 и #1766 и закрыть #1748 и #1749. Разобрать Dependabot #1767–#1769; #1752 и #1758 отложены. Провести свои проверки и затронутую приёмку на каждом новом SHA.
+1. Закрыть #1748, #1749 и #1769 после слияния. Принять quic-go 0.66.0 (#1767, #1768) со строкой `go.work.sum`; #1752 и #1758 отложены. После каждой границы созревания закрыть досрочные исключения. Провести свои проверки и затронутую приёмку на каждом новом SHA.
 2. Переснять пакет 96 PNG на почти финальном источнике, затем после утверждения владельцем подготовить `approval.json` и Linux-эталоны по его решению.
 3. Провести приёмку строк этапа 3 на подписанном стенде и оставшиеся проверки визуала и производительности.
 4. Провести независимое review auth, сессий и данных на финальном кандидате. Затем согласовать freeze и публикацию v1.0.0.

@@ -528,8 +528,81 @@ immutable image verification and all final-source hosted checks remain
 required. No advisory suppression, scanner bypass, merge or deployment is
 authorized by this exception.
 
-The exception expired as scheduled on 2026-11-30 at 20:51:08 UTC. Both
-packages then completed the ordinary seven-day maturity period, so the exact
-`3.5.9-r1` pins now satisfy the global rule and remain unchanged. This entry is
-history, not an active permission; any later early adoption needs a new owner
-approval record.
+The exception expired as scheduled on 2026-11-30 at 20:51:08 UTC, when both
+packages completed the ordinary seven-day maturity period. On 2026-12-01
+Alpine replaced them in the index; the next OpenSSL entry records the new
+owner-approved pins. This entry is history, not an active permission.
+
+## Exact cross-spawn security exception, 2026-12-01
+
+For PR [#1765](https://github.com/egorribun/university_ecosystem/pull/1765), owner
+egorribun explicitly approved early adoption of exactly `cross-spawn 7.1.2` on
+2026-12-01. The owner is the approving security reviewer.
+[GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
+(CVE-2026-137199, critical) reports command injection on Windows when
+`cross-spawn` 7.0.0–7.0.6 runs batch files. It was published on 2026-12-01 at
+02:58:48 UTC, and from then on the blocking npm audit failed for every PR.
+Version 7.1.0 fixes it, 7.1.1 also fixes the high-severity GHSA-w3gc-668g-rf8f,
+and 7.1.2 restores `%~dp0` for batch files found in `PATH`. The official npm
+publication of 7.1.2 is `2026-11-29T03:57:00.653Z`, so the exception expires at
+`2026-12-06T03:57:00.653Z`.
+
+The exception covers only the development-tooling record
+`node_modules/cross-spawn` in `frontend/package-lock.json` and
+`package-lock.json`: version, resolved URL and integrity move from 7.0.6 to
+7.1.2. The frontend override `"cross-spawn": "7.1.2"` is needed because
+`@hey-api/shared` pins 7.0.6 exactly; every other parent range already accepts
+7.1.2. The dependency list and engines are unchanged. `npm install
+--package-lock-only` accepts both locks unchanged, and the lock-only npm audit
+of the frontend reports 0 advisories at every severity.
+
+The same PR also applies routine fixes for advisories published the same day.
+They are older than seven days and need no exception: minimatch 11.0.8
+(GHSA-cf2h-pxjq-68xw), ws 8.23.0 through an `rxdb` override (GHSA-37g9-w4hg-h9qr)
+and terser 5.51.4 (GHSA-6jpm-p5cq-9q44).
+
+No other package receives a cooldown exception, and the npm configuration,
+audit commands and global maturity rule remain unchanged. No advisory
+suppression, scanner bypass, merge or deployment is authorized by this
+exception. All required hosted checks remain mandatory on the final source.
+
+## Exact Alpine OpenSSL and apk-tools exception, 2026-12-01
+
+On 2026-12-01 Alpine replaced the Caddy runtime pins in the `v3.23/main`
+index. OpenSSL moved to `3.5.10-r0` in aports commit
+[ca300c84](https://github.com/alpinelinux/aports/commit/ca300c84a59), committed
+at 15:32:57 UTC as a security upgrade. apk-tools moved to `3.0.11-r0` in commit
+[f55bf0e3](https://github.com/alpinelinux/aports/commit/f55bf0e39c), committed
+at 12:36:00 UTC. The index no longer offers `3.5.9-r1` or `3.0.9-r0`, so every
+Caddy build failed. For PR
+[#1765](https://github.com/egorribun/university_ecosystem/pull/1765), owner
+egorribun explicitly approved early adoption of exactly
+`libcrypto3=3.5.10-r0`, `libssl3=3.5.10-r0`, `libapk=3.0.11-r0` and
+`apk-tools=3.0.11-r0` in `services/caddy/Dockerfile`, with matching contract
+expectations. The exceptions expire after seven days, on 2026-12-08 at
+12:36:00 UTC (apk-tools) and 15:32:57 UTC (OpenSSL).
+
+OpenSSL 3.5.10 is an upstream security patch release; its most severe fix is
+rated Low. This does not establish exploitation or exposure of a live
+deployment. The Caddy base image digest, the zlib backport, the other APK pins
+and the global maturity rule remain unchanged. No advisory suppression,
+scanner bypass, merge or deployment is authorized by this exception.
+
+## Exact semver security exception, 2026-12-01
+
+CVE-2026-140095 (GHSA-3qgw-g8j9-rcg4) reports super-quadratic backtracking in
+`semver.Version` before 3.1.3. It was published on 2026-11-30 at 22:15 UTC, and
+the vulnerability gate rejects the locked 3.1.0. The package is a transitive
+dependency of the OpenFeature flagd provider. For PR #1765, owner egorribun
+explicitly approved early adoption of exactly `semver 3.1.3` on 2026-12-01.
+
+`pyproject.toml` and `uv.lock` record a fixed cutoff,
+`exclude-newer-package = { semver = "2026-11-26T09:59:27Z" }`. It admits the
+3.1.3 wheel (uploaded at 09:59:24.707Z) and sdist (09:59:26.013Z) but not the
+later 3.2.0. They also record a temporary `semver==3.1.3` constraint and the
+durable floor `semver>=3.1.3,<4`. Pinned uv 0.12.23 resolved the lock from the
+existing cache metadata without building any package. The only package change
+is semver 3.1.0 to 3.1.3, and `uv lock --check` passes. After the seven-day
+window reaches the cutoff at 2026-12-03T09:59:27Z, remove the cutoff and the
+temporary exact constraint and keep the floor. No other package receives an
+exception.

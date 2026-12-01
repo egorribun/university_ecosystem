@@ -38916,6 +38916,7 @@ _MAP_LOAF_INSERTIONS = (
 
 
 def _map_loaf_source_predecessor(path: str, actual: bytes) -> bytes:
+    actual = _micromatch_source_predecessor(path, actual)
     pins = _MAP_LOAF_PINS.get(path)
     if pins is None:
         return actual
@@ -38941,6 +38942,7 @@ def _map_loaf_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _map_loaf_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _micromatch_source_predecessor(path, actual)
     pins = _MAP_LOAF_PINS.get(path)
     if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
         return _map_loaf_source_predecessor(path, actual)
@@ -38948,7 +38950,7 @@ def _map_loaf_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _map_loaf_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = copy.deepcopy(policy)
+    restored = _charset213_policy_predecessor(policy)
     records = restored["records"]
     if len(records) <= _MAP_LOAF_ROW:
         return restored
@@ -38981,7 +38983,7 @@ def _map_loaf_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 def test_map_loaf_rebind_restores_exact_source_and_ledger() -> None:
     root = Path(__file__).resolve().parents[1]
     for path, (previous, current) in _MAP_LOAF_PINS.items():
-        actual = (root / path).read_bytes()
+        actual = _micromatch_source_predecessor(path, (root / path).read_bytes())
         assert hashlib.sha256(actual).digest() == current
         restored = _map_loaf_source_predecessor(path, actual)
         assert hashlib.sha256(restored).digest() == previous
@@ -39000,8 +39002,10 @@ def test_map_loaf_rebind_restores_exact_source_and_ledger() -> None:
 
 def test_map_loaf_rebind_changes_only_existing_policy_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    policy = _charset213_policy_predecessor(
+        json.loads(
+            (root / "quality/security-false-positive-dispositions.json").read_bytes()
+        )
     )
     previous = _map_loaf_policy_predecessor(policy)
     assert len(policy["records"]) == 524
@@ -39018,7 +39022,10 @@ def test_map_loaf_rebind_changes_only_existing_policy_identity() -> None:
     )
     assert expected == policy["records"][_MAP_LOAF_ROW]
     canonical = json.dumps(
-        previous, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        _micromatch_policy_predecessor(previous),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
     ).encode("utf-8")
     assert hashlib.sha256(canonical).digest() == _MAP_LOAF_POLICY_BEFORE
     assert _map_loaf_policy_predecessor(previous) == previous
@@ -39198,7 +39205,10 @@ def test_push_probe_rebind_changes_only_existing_policy_identity() -> None:
     )
     assert expected == policy["records"][_PUSH_PROBE_ROW]
     canonical = json.dumps(
-        previous, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        _micromatch_policy_predecessor(previous),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
     ).encode("utf-8")
     assert hashlib.sha256(canonical).digest() == _PUSH_PROBE_POLICY_BEFORE
     assert _push_probe_policy_predecessor(previous) == previous
@@ -40688,6 +40698,9 @@ def _npm_projection_source_predecessor(path: str, actual: bytes) -> bytes:
         reference_digest = _npm_reference_digest(projection, actual)
     except (AssertionError, KeyError, TypeError, ValueError) as exc:
         raise AssertionError(message) from exc
+    gate_digest, reference_digest = _micromatch_manifest_predecessor(
+        path, actual, gate_digest, reference_digest
+    )
     assert gate_digest == projected.hex(), message
     assert reference_digest == projected, message
     sealed = _ProjectedDigest(actual)
@@ -40715,7 +40728,7 @@ def _npm_sealed_predecessor(
 
 
 def _npm_projection_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = copy.deepcopy(policy)
+    restored = _micromatch_policy_predecessor(policy)
     records = restored["records"]
     for (
         row_index,
@@ -40795,6 +40808,8 @@ def test_npm_projection_companions_are_bound_to_current_manifests() -> None:
         projected,
         _before,
     ) in _NPM_PROJECTION_COMPANIONS:
+        if path == "frontend/package.json":
+            projected = _MICROMATCH_PROJECTED
         live = (root / path).read_bytes()
         assert companions[path] == {
             "path": path,
@@ -41223,6 +41238,7 @@ _RUSTSEC_2026_WASM_PREVIOUS_SIZE = 794106
 
 
 def _rustsec_2026_source_predecessor(path: str, actual: bytes) -> bytes:
+    actual = _micromatch_source_predecessor(path, actual)
     message = f"conditional disposition source file SHA-256 changed: {path}"
     if path == _RUSTSEC_2026_LEDGER:
         previous, current = _RUSTSEC_2026_LEDGER_PREVIOUS, _RUSTSEC_2026_LEDGER_CURRENT
@@ -41507,7 +41523,10 @@ def test_lifecycle_policy_rebind_changes_only_one_existing_identity() -> None:
     )
     assert expected == policy["records"][_LIFECYCLE_ROW]
     canonical = json.dumps(
-        restored, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        _micromatch_policy_predecessor(restored),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
     ).encode("utf-8")
     assert hashlib.sha256(canonical).digest() == _LIFECYCLE_POLICY_BEFORE
     assert _lifecycle_policy_predecessor(restored) == restored
@@ -41594,3 +41613,305 @@ def test_lifecycle_policy_chain_rejects_identity_and_approval_drift(
         policy["records"][0]["evidence"] += " changed"
     with pytest.raises(AssertionError):
         _aud154_historical_policy(policy)
+
+
+# Dependabot #1748/#1749 move the detect-secrets runner to charset-normalizer
+# 3.5.3. On 2026-11-30 the owner approved rebinding existing row 213 to the
+# official 3.5.3 wheel digest in the same category and with the same expiry.
+# Reconstruct the exact predecessor row only in these tests; the production
+# scanner continues to verify the live row.
+_CHARSET213_ROW = 213
+_CHARSET213_POLICY = "quality/security-false-positive-dispositions.json"
+_CHARSET213_SOURCE = "tests/test_security_hardening_workflow_contract.py"
+_CHARSET213_IDENTITY_BEFORE = bytes.fromhex(
+    "e1 2f aa 8b 5b b6 25 56 09 cb b6 48 4c 98 4a bb 90 54 c2 3b"
+)
+_CHARSET213_IDENTITY_AFTER = bytes.fromhex(
+    "45 1a 74 85 5f 84 43 15 10 89 a5 95 69 1b 9b fc 88 bd a7 aa"
+)
+_CHARSET213_ROW_BEFORE = bytes.fromhex(
+    "23 b3 ea 90 67 e5 27 03 7e 0a 7f bc b6 df ce a8"
+    " 3e f9 ba f3 35 dc 26 cd a2 2b 53 98 21 6b 04 0e"
+)
+_CHARSET213_ROW_AFTER = bytes.fromhex(
+    "91 12 65 69 7a 32 c6 71 9a 4f 25 b1 1e 5d 96 ae"
+    " 56 2f cd e7 da a4 0d c4 4a 6c c2 5a 6e 9c 4b 82"
+)
+_CHARSET213_EVIDENCE_BEFORE = (
+    "Official PyPI JSON source https://pypi.org/pypi/charset-normalizer/3.5.2/json;"
+    " source identity at tests/test_security_hardening_workflow_contract.py:159;"
+    " packet proof pypi-charset-normalizer-3.5.2. Supplemental public receipt"
+    " reconciliation is pending before owner application."
+)
+
+
+def _charset213_row_digest(row: dict[str, Any]) -> bytes:
+    return hashlib.sha256(
+        json.dumps(
+            row, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+    ).digest()
+
+
+def _charset213_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    restored = copy.deepcopy(policy)
+    records = restored["records"]
+    if len(records) <= _CHARSET213_ROW:
+        return restored
+    row = records[_CHARSET213_ROW]
+    if bytes(row["identity"]["hashed_secret_bytes"]) != _CHARSET213_IDENTITY_AFTER:
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "charset disposition count changed"
+    assert _charset213_row_digest(row) == _CHARSET213_ROW_AFTER, (
+        "charset disposition approval metadata changed"
+    )
+    row["identity"]["hashed_secret_bytes"] = list(_CHARSET213_IDENTITY_BEFORE)
+    row["evidence"] = _CHARSET213_EVIDENCE_BEFORE
+    assert _charset213_row_digest(row) == _CHARSET213_ROW_BEFORE, (
+        "charset predecessor approval metadata changed"
+    )
+    return restored
+
+
+def _charset213_live_policy() -> dict[str, Any]:
+    root = Path(__file__).resolve().parents[1]
+    return json.loads((root / _CHARSET213_POLICY).read_text(encoding="utf-8"))
+
+
+def test_charset213_rebind_changes_only_one_existing_identity() -> None:
+    policy = _charset213_live_policy()
+    row = policy["records"][_CHARSET213_ROW]
+    assert row["identity"]["path"] == _CHARSET213_SOURCE
+    assert row["identity"]["type"] == "Hex High Entropy String"
+    assert row["category"] == "public_integrity_digest"
+    assert row["approval_status"] == "approved"
+    assert row["expires_on"] == "2027-01-10"
+    assert row["reviewed_on"] == "2026-10-15"
+    restored = _charset213_policy_predecessor(policy)
+    assert len(restored["records"]) == len(policy["records"]) == 524
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == [_CHARSET213_ROW]
+    assert _charset213_policy_predecessor(restored) == restored
+
+
+def test_charset213_identity_matches_the_runner_contract_literal() -> None:
+    root = Path(__file__).resolve().parents[1]
+    source = (root / _CHARSET213_SOURCE).read_text(encoding="utf-8")
+    literals = re.findall(r'"charset-normalizer==3\.5\.3": "([0-9a-f]{64})"', source)
+    assert len(literals) == 1
+    assert (
+        hashlib.sha1(literals[0].encode("ascii"), usedforsecurity=False).digest()
+        == _CHARSET213_IDENTITY_AFTER
+    )
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["path", "type", "category", "evidence", "owner", "expires_on", "approval"],
+)
+def test_charset213_projection_rejects_drift(field: str) -> None:
+    policy = _charset213_live_policy()
+    row = policy["records"][_CHARSET213_ROW]
+    if field in {"path", "type"}:
+        row["identity"][field] += " changed"
+    elif field == "approval":
+        row["approval_status"] = "pending"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError):
+        _charset213_policy_predecessor(policy)
+
+
+# The micromatch cleanup changes one approved projected companion and one
+# matching identity. Reconstruct exact historical inputs only in these tests;
+# the production scanner continues to use and verify the live projection.
+_MICROMATCH_PROJECTED = bytes.fromhex(
+    "cf 9b 9b b1 f5 db 0d 1d 06 b5 58 dd b8 3c 3a ca"
+    " fb fe b4 3a 7e 95 77 8b 59 90 ee 34 03 04 fb 78"
+)
+_MICROMATCH_LEDGER_PREVIOUS = bytes.fromhex(
+    "5f 6f 35 69 73 7a 77 5a 2b e5 6e 43 45 9e b6 1f"
+    " 55 23 23 d9 13 11 2a 79 95 87 a0 79 71 32 16 9a"
+)
+_MICROMATCH_LEDGER_CURRENT = bytes.fromhex(
+    "d8 f7 f1 9b 03 ff 7f 78 90 ce 35 e6 bc 39 ae 1a"
+    " 18 01 62 f3 f9 14 96 a5 a7 42 7d ff 73 b1 50 55"
+)
+_MICROMATCH_ROW_BEFORE = bytes.fromhex(
+    "c7 18 58 bd 4d 10 50 12 64 79 08 b3 bc e1 1d b5"
+    " 7f 8a e7 c8 26 5a 6d 02 67 2c 7b 2a ae d9 3a d7"
+)
+
+
+def _micromatch_source_predecessor(path: str, actual: bytes) -> bytes:
+    if path != _NPM_PROJECTION_LEDGER:
+        return actual
+    if hashlib.sha256(actual).digest() != _MICROMATCH_LEDGER_CURRENT:
+        # Earlier generations and mutations remain subject to their own layers.
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    current = _MICROMATCH_PROJECTED.hex().encode("ascii")
+    previous = _NPM_PROJECTION_COMPANIONS[0][5].hex().encode("ascii")
+    assert actual.count(current) == 1, message
+    restored = actual.replace(current, previous, 1)
+    assert hashlib.sha256(restored).digest() == _MICROMATCH_LEDGER_PREVIOUS, message
+    return restored
+
+
+def _micromatch_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    restored = copy.deepcopy(policy)
+    records = restored["records"]
+    if len(records) <= 451:
+        return restored
+    row = records[451]
+    identity = row["identity"]
+    if identity["hashed_secret_bytes"] != _nov15_identity(_MICROMATCH_PROJECTED.hex()):
+        return restored
+    assert len(records) == 524, "micromatch disposition count changed"
+    identity["hashed_secret_bytes"] = _nov15_identity(
+        _NPM_PROJECTION_COMPANIONS[0][5].hex()
+    )
+    canonical = json.dumps(
+        row, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    assert hashlib.sha256(canonical).digest() == _MICROMATCH_ROW_BEFORE, (
+        "micromatch disposition approval metadata changed"
+    )
+    return restored
+
+
+def _micromatch_manifest_predecessor(
+    path: str, actual: bytes, gate_digest: str, reference_digest: bytes
+) -> tuple[str, bytes]:
+    if path != "frontend/package.json" or gate_digest != _MICROMATCH_PROJECTED.hex():
+        return gate_digest, reference_digest
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert reference_digest == _MICROMATCH_PROJECTED, message
+    document = json.loads(actual)
+    script = document["scripts"]["test:wasm"]
+    token = " scripts/boundary-micromatch-compat.test.mjs"
+    anchor = " scripts/validate-css-token-closure.test.mjs"
+    assert token not in script and script.count(anchor) == 1, message
+    document["scripts"]["test:wasm"] = script.replace(anchor, token + anchor, 1)
+    historical = (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode(
+        "utf-8"
+    )
+    from scripts.quality import semgrep_dispositions_gate as gate
+
+    projected = _NPM_PROJECTION_COMPANIONS[0][5]
+    assert (
+        gate.projected_companion_digest("npm-manifest-sanitizer/v1", historical)
+        == projected.hex()
+    ), message
+    assert (
+        _npm_reference_digest("npm-manifest-sanitizer/v1", historical) == projected
+    ), message
+    return projected.hex(), projected
+
+
+def test_micromatch_rebind_restores_only_the_approved_policy_row() -> None:
+    reverse = _micromatch_policy_predecessor
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(
+        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    )
+    unchanged = copy.deepcopy(policy)
+    restored = reverse(policy)
+    assert policy == unchanged
+    assert len(restored["records"]) == 524
+    assert [
+        i
+        for i, (new, old) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if new != old
+    ] == [451]
+    assert restored["records"][451]["identity"][
+        "hashed_secret_bytes"
+    ] == _nov15_identity(_NPM_PROJECTION_COMPANIONS[0][5].hex())
+    assert reverse(restored) == restored
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "path",
+        "type",
+        "category",
+        "owner",
+        "expires_on",
+        "evidence",
+        "approval_status",
+        "reviewed_on",
+    ],
+)
+def test_micromatch_policy_rebind_rejects_approval_drift(field: str) -> None:
+    reverse = _micromatch_policy_predecessor
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(
+        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    )
+    row = policy["records"][451]
+    if field in {"path", "type"}:
+        row["identity"][field] += " changed"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        reverse(policy)
+
+
+def test_micromatch_ledger_rebind_restores_exact_predecessor() -> None:
+    reverse = _micromatch_source_predecessor
+    root = Path(__file__).resolve().parents[1]
+    path = "quality/semgrep-dispositions.json"
+    live = (root / path).read_bytes()
+    restored = reverse(path, live)
+    assert hashlib.sha256(restored).digest() == _MICROMATCH_LEDGER_PREVIOUS
+    assert reverse(path, restored) == restored
+    assert reverse("unrelated", live) == live
+
+
+@pytest.mark.parametrize("mutation", ["missing", "duplicate", "appended"])
+def test_micromatch_ledger_rebind_rejects_spoofed_hash(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reverse = _micromatch_source_predecessor
+    root = Path(__file__).resolve().parents[1]
+    path = "quality/semgrep-dispositions.json"
+    live = (root / path).read_bytes()
+    fragment = _MICROMATCH_PROJECTED.hex().encode("ascii")
+    assert live.count(fragment) == 1
+    if mutation == "appended":
+        changed = live + b"\n"
+    else:
+        changed = live.replace(
+            fragment, b"" if mutation == "missing" else fragment + fragment, 1
+        )
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_MICROMATCH_LEDGER_CURRENT",
+        hashlib.sha256(changed).digest(),
+    )
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        reverse(path, changed)
+
+
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_micromatch_policy_rebind_rejects_inventory_drift(change: str) -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(
+        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    )
+    if change == "missing":
+        policy["records"].pop()
+    else:
+        policy["records"].append(copy.deepcopy(policy["records"][-1]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _micromatch_policy_predecessor(policy)

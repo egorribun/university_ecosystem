@@ -11,7 +11,7 @@ const require = createRequire(
   path.join(process.cwd(), "frontend", "package.json"),
 );
 const { createCoverageMap } = require("istanbul-lib-coverage");
-const micromatch = require("micromatch");
+const picomatch = require("picomatch");
 
 function fail(message) {
   throw new Error(message);
@@ -134,8 +134,8 @@ function isEligibleFrontendSource(repoPath, policy) {
   const relative = repoPath.slice("frontend/".length);
   const options = process.platform === "win32" ? { nocase: true } : undefined;
   return (
-    micromatch.isMatch(relative, policy.include, options) &&
-    !micromatch.isMatch(relative, policy.exclude, options)
+    picomatch(policy.include, options)(relative) &&
+    !picomatch(policy.exclude, options)(relative)
   );
 }
 

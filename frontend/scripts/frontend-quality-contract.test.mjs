@@ -1134,7 +1134,6 @@ const auditNodeSuites = [
   "tests/e2e/aud151-readiness.test.mjs",
   "scripts/aud151-news-errors.test.mjs",
   "scripts/ui-barrel-boundary.test.mjs",
-  "scripts/boundary-micromatch-compat.test.mjs",
   "scripts/validate-css-token-closure.test.mjs",
 ]
 
