@@ -50,17 +50,48 @@ beforeEach(() => {
 })
 
 describe("OfflineIndicator", () => {
-  it("renders nothing while online", () => {
+  it("shows no toast before a connection change", () => {
     setOnline(true)
     render(<OfflineIndicator />)
-    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("offline-indicator-toast")).not.toBeInTheDocument()
     expect(translation.useTranslation).toHaveBeenCalledWith("system")
+  })
+
+  it("updates the same polite status region through connection changes", () => {
+    vi.useFakeTimers()
+    setOnline(true)
+    render(<OfflineIndicator />)
+    const status = screen.getByRole("status")
+    expect(status).toBeEmptyDOMElement()
+    expect(status).toHaveAttribute("aria-live", "polite")
+    expect(status).toHaveAttribute("aria-atomic", "true")
+
+    setOnline(false)
+    act(() => {
+      window.dispatchEvent(new Event("offline"))
+    })
+    expect(screen.getByRole("status")).toBe(status)
+    expect(status).toHaveTextContent("You're offline")
+
+    setOnline(true)
+    act(() => {
+      window.dispatchEvent(new Event("online"))
+    })
+    expect(screen.getByRole("status")).toBe(status)
+    expect(status).toHaveTextContent("Back online")
+
+    act(() => {
+      vi.advanceTimersByTime(TIMEOUTS.OFFLINE_INDICATOR)
+    })
+    expect(screen.getByRole("status")).toBe(status)
+    expect(status).toBeEmptyDOMElement()
   })
 
   it("shows the offline toast when navigator starts offline", async () => {
     setOnline(false)
     render(<OfflineIndicator />)
-    const toast = await screen.findByRole("status")
+    const toast = await screen.findByTestId("offline-indicator-toast")
+    expect(screen.getByRole("status")).toContainElement(toast)
     expect(toast).toHaveTextContent("You're offline")
     expect(toast).toHaveClass(
       "fixed",
@@ -77,13 +108,13 @@ describe("OfflineIndicator", () => {
     vi.useFakeTimers()
     setOnline(true)
     render(<OfflineIndicator />)
-    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("offline-indicator-toast")).not.toBeInTheDocument()
 
     setOnline(false)
     act(() => {
       window.dispatchEvent(new Event("offline"))
     })
-    const offlineToast = screen.getByRole("status")
+    const offlineToast = screen.getByTestId("offline-indicator-toast")
     expect(offlineToast).toHaveTextContent("You're offline")
     expect(offlineToast).toHaveClass(
       "bg-(--warning-bg)",
@@ -95,7 +126,7 @@ describe("OfflineIndicator", () => {
     act(() => {
       window.dispatchEvent(new Event("online"))
     })
-    const onlineToast = screen.getByRole("status")
+    const onlineToast = screen.getByTestId("offline-indicator-toast")
     expect(onlineToast).toHaveTextContent("Back online")
     expect(onlineToast).toHaveClass(
       "bg-(--success-bg)",
@@ -106,7 +137,7 @@ describe("OfflineIndicator", () => {
     act(() => {
       vi.advanceTimersByTime(TIMEOUTS.OFFLINE_INDICATOR + 100)
     })
-    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("offline-indicator-toast")).not.toBeInTheDocument()
   })
 
   it("keeps an offline toast visible until the connection is restored", () => {
@@ -163,6 +194,26 @@ describe("OfflineIndicator", () => {
     addEventListener.mockRestore()
   })
 
+  it("subscribes during the first commit before the portal is mounted", () => {
+    const statusRegionsAtSubscription: (HTMLElement | null)[] = []
+    const addEventListener = window.addEventListener.bind(window)
+    const listenerSpy = vi
+      .spyOn(window, "addEventListener")
+      .mockImplementation((type, listener, options) => {
+        if (type === "online" || type === "offline") {
+          statusRegionsAtSubscription.push(screen.queryByRole("status"))
+        }
+        addEventListener(type, listener, options)
+      })
+
+    try {
+      render(<OfflineIndicator />)
+      expect(statusRegionsAtSubscription).toEqual([null, null])
+    } finally {
+      listenerSpy.mockRestore()
+    }
+  })
+
   it("keeps browser event subscriptions mount-scoped", () => {
     const { rerender } = render(<OfflineIndicator />)
     rerender(<OfflineIndicator />)
@@ -176,7 +227,7 @@ describe("OfflineIndicator", () => {
 
     try {
       render(<OfflineIndicator />)
-      expect(screen.queryByRole("status")).not.toBeInTheDocument()
+      expect(screen.queryByTestId("offline-indicator-toast")).not.toBeInTheDocument()
     } finally {
       if (descriptor) Object.defineProperty(globalThis, "navigator", descriptor)
       else Reflect.deleteProperty(globalThis, "navigator")
@@ -187,7 +238,7 @@ describe("OfflineIndicator", () => {
     setOnline(false)
     render(<OfflineIndicator />)
 
-    expect(screen.getByRole("status")).toHaveClass(
+    expect(screen.getByTestId("offline-indicator-toast")).toHaveClass(
       "flex",
       "items-center",
       "text-xs",
@@ -209,6 +260,7 @@ describe("OfflineIndicator", () => {
     try {
       view.rerender(<OfflineIndicator />)
       expect(screen.queryByRole("status")).not.toBeInTheDocument()
+      expect(screen.queryByTestId("offline-indicator-toast")).not.toBeInTheDocument()
     } finally {
       vi.unstubAllGlobals()
     }

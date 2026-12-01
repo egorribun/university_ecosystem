@@ -43,12 +43,14 @@ async def test_rejects_invalid_origin_before_authentication():
         patch(
             "app.api.ws.authenticator.get_user_from_ticket", new=AsyncMock()
         ) as get_ticket,
+        patch("app.api.ws.authenticator.logger.warning") as warning,
     ):
         result = await WsAuthenticator().authenticate_upgrade(websocket)
 
     assert result == (None, None, None)
     websocket.close.assert_awaited_once_with(code=1008)
     get_ticket.assert_not_awaited()
+    warning.assert_called_once_with("WebSocket upgrade rejected: origin not allowed")
 
 
 @pytest.mark.asyncio

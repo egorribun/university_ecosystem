@@ -72,11 +72,15 @@ async def test_get_user_from_ticket_redis_missing() -> None:
     mock_redis = AsyncMock()
     mock_redis.getdel.return_value = None
 
-    with patch("app.deps.cache.get_cache_client", return_value=mock_redis):
+    with (
+        patch("app.deps.cache.get_cache_client", return_value=mock_redis),
+        patch("app.api.ws.auth.logger.debug") as debug,
+    ):
         user, jti = await get_user_from_ticket(ticket)
-        assert user is None
-        assert jti is None
-        mock_redis.getdel.assert_called_once_with(f"ott:ws:{ticket}")
+
+    assert (user, jti) == (None, None)
+    mock_redis.getdel.assert_awaited_once_with(f"ott:ws:{ticket}")
+    debug.assert_called_once_with("WS ticket not found or already used")
 
 
 @pytest.mark.asyncio
@@ -127,10 +131,9 @@ async def test_get_user_from_ticket_malformed_payload() -> None:
     assert user is None
     assert jti is None
     warning.assert_called_once_with(
-        "WS ticket has malformed payload (sep=%d len=%d): %s…",
-        malformed_payload.find(":"),
-        len(malformed_payload),
-        ticket[:4],
+        "WS ticket has malformed payload",
+        field_count=3,
+        payload_length=len(malformed_payload),
     )
 
 
@@ -138,12 +141,20 @@ async def test_get_user_from_ticket_malformed_payload() -> None:
 async def test_get_user_from_ticket_infrastructure_failure() -> None:
     ticket = secrets.token_hex(32)
     mock_redis = AsyncMock()
-    mock_redis.getdel.side_effect = ConnectionError("Redis down")
+    mock_redis.getdel.side_effect = ConnectionError(
+        f"GETDEL failed for ott:ws:{ticket}"
+    )
 
-    with patch("app.deps.cache.get_cache_client", return_value=mock_redis):
+    with (
+        patch("app.deps.cache.get_cache_client", return_value=mock_redis),
+        patch("app.api.ws.auth.logger.warning") as warning,
+    ):
         user, jti = await get_user_from_ticket(ticket)
-        assert user is None
-        assert jti is None
+
+    assert (user, jti) == (None, None)
+    warning.assert_called_once_with(
+        "WS ticket validation error", error_type="ConnectionError"
+    )
 
 
 @pytest.mark.asyncio
