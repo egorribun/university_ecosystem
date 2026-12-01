@@ -37750,6 +37750,8 @@ _BASELINE_NEW_EXTRACTOR = b'''def _extract_baseline_tree(target: Path) -> None:
 def _baseline_source_predecessor(path: str, actual: bytes) -> bytes:
     if path not in {_BASELINE_PROOF_PATH, _BASELINE_AUDIT_PATH}:
         return actual
+    # The newer schema-clock layer restores its exact predecessor first.
+    actual = _schema_clock_source_if_current(path, actual)
     expected = _AUD380_CURRENT_DELTA_SOURCE_SHA256[path]
     if hashlib.sha256(actual).digest() == expected:
         return actual
@@ -37776,9 +37778,10 @@ def _baseline_source_predecessor(path: str, actual: bytes) -> bytes:
         assert historical.count(added_docstring) == 1, message
         historical = historical.replace(added_docstring, b"", 1)
     else:
-        proof = (
-            Path(__file__).resolve().parents[1] / _BASELINE_PROOF_PATH
-        ).read_bytes()
+        proof = _schema_clock_source_if_current(
+            _BASELINE_PROOF_PATH,
+            (Path(__file__).resolve().parents[1] / _BASELINE_PROOF_PATH).read_bytes(),
+        )
         _baseline_source_predecessor(_BASELINE_PROOF_PATH, proof)
         current_pin = hashlib.sha256(proof).hexdigest().encode("ascii")
         previous_pin = (
@@ -37825,7 +37828,10 @@ def _baseline_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
     previous["approval_status"] = "approved"
     if records[483] == previous:
         return restored
-    proof = (Path(__file__).resolve().parents[1] / _BASELINE_PROOF_PATH).read_bytes()
+    proof = _schema_clock_source_if_current(
+        _BASELINE_PROOF_PATH,
+        (Path(__file__).resolve().parents[1] / _BASELINE_PROOF_PATH).read_bytes(),
+    )
     _baseline_source_predecessor(_BASELINE_PROOF_PATH, proof)
     current = copy.deepcopy(previous)
     current["identity"]["hashed_secret_bytes"] = _nov15_identity(
@@ -41654,7 +41660,8 @@ def _charset213_row_digest(row: dict[str, Any]) -> bytes:
 
 
 def _charset213_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = copy.deepcopy(policy)
+    # The newer schema-clock layer restores its exact predecessor row first.
+    restored = _schema_clock_policy_predecessor(policy)
     records = restored["records"]
     if len(records) <= _CHARSET213_ROW:
         return restored
@@ -41680,7 +41687,7 @@ def _charset213_live_policy() -> dict[str, Any]:
 
 
 def test_charset213_rebind_changes_only_one_existing_identity() -> None:
-    policy = _charset213_live_policy()
+    policy = _schema_clock_policy_predecessor(_charset213_live_policy())
     row = policy["records"][_CHARSET213_ROW]
     assert row["identity"]["path"] == _CHARSET213_SOURCE
     assert row["identity"]["type"] == "Hex High Entropy String"
@@ -41717,7 +41724,7 @@ def test_charset213_identity_matches_the_runner_contract_literal() -> None:
     ["path", "type", "category", "evidence", "owner", "expires_on", "approval"],
 )
 def test_charset213_projection_rejects_drift(field: str) -> None:
-    policy = _charset213_live_policy()
+    policy = _schema_clock_policy_predecessor(_charset213_live_policy())
     row = policy["records"][_CHARSET213_ROW]
     if field in {"path", "type"}:
         row["identity"][field] += " changed"
@@ -41915,3 +41922,352 @@ def test_micromatch_policy_rebind_rejects_inventory_drift(change: str) -> None:
         policy["records"].append(copy.deepcopy(policy["records"][-1]))
     with pytest.raises(AssertionError, match="disposition count changed"):
         _micromatch_policy_predecessor(policy)
+
+
+# Owner decision, 2026-12-01 (approved in chat): the baseline schema proof pins the
+# pre-squash revision 202607020001 clock to the baseline revision instant, and the
+# existing record 483 is rebound one-to-one to the proof's new SHA-256 through the
+# AUD-433 SOURCE_SHA256 literal, keeping its category, owner, review date and expiry.
+# This newest layer restores the exact predecessor proof, AUD-433 and policy-row
+# bytes before every older layer runs. No identity is added: the inventory stays at
+# 524 dispositions.
+_SCHEMA_CLOCK_ROW = 483
+_SCHEMA_CLOCK_PROOF = _BASELINE_PROOF_PATH
+_SCHEMA_CLOCK_AUDIT = _BASELINE_AUDIT_PATH
+# path -> (exact predecessor digest, exact current digest)
+_SCHEMA_CLOCK_PINS = {
+    _SCHEMA_CLOCK_PROOF: (
+        bytes.fromhex(
+            "ca df 48 17 07 89 c0 ef 0d 06 79 20 f0 92 27 7e"
+            " 2e 0e 15 f6 85 7d e3 55 f7 98 44 64 cf b7 4a 96"
+        ),
+        bytes.fromhex(
+            "61 b8 16 0a c2 a6 0b 51 14 0b 35 dc 82 07 b6 43"
+            " 15 24 d2 10 65 96 15 08 ea e9 16 97 e1 d4 57 59"
+        ),
+    ),
+    _SCHEMA_CLOCK_AUDIT: (
+        bytes.fromhex(
+            "ec f0 2e 06 23 88 7b 70 a4 f4 a2 d4 42 72 23 58"
+            " 11 5f 2f 50 ca c8 ed 09 49 18 ac 60 b1 b9 9e e1"
+        ),
+        bytes.fromhex(
+            "46 98 b3 c6 30 7c 8e e9 00 53 71 f6 93 24 02 11"
+            " c3 d1 52 49 f4 a9 c0 e8 b8 25 16 da b6 ed 0c 50"
+        ),
+    ),
+}
+_SCHEMA_CLOCK_IDENTITY_BEFORE = bytes.fromhex(
+    "a0 49 dc 2e 55 c9 77 41 97 c8 a7 96 6e 68 5d 12 48 fd 57 4a"
+)
+_SCHEMA_CLOCK_IDENTITY_AFTER = bytes.fromhex(
+    "df 95 8e eb 1d 88 29 12 96 43 52 cf bc 80 52 54 83 fa cf 47"
+)
+_SCHEMA_CLOCK_ROW_BEFORE = bytes.fromhex(
+    "03 b3 39 62 18 68 bb 6f f2 b1 be 9f 4a 82 b0 8a"
+    " 7d 5a cf 8e 6d 86 30 61 55 7c a8 d9 01 0a 69 d4"
+)
+_SCHEMA_CLOCK_ROW_AFTER = bytes.fromhex(
+    "86 65 b1 ad 44 d3 7c af f4 fc 6b ce 28 b8 74 4e"
+    " e6 2d d3 0b d8 0f 3b 98 27 1e e1 76 73 9e cc ef"
+)
+_SCHEMA_CLOCK_EVIDENCE_BEFORE = (
+    "Public integrity digest: SOURCE_SHA256 pin in "
+    "tests/integration/test_aud433_notifications_baseline_partition.py:38 for "
+    "tests/integration/test_mvp_baseline_schema_equivalence.py; the exact value "
+    "matches current source bytes and the test recomputes and asserts the binding "
+    "before its schema checks. This is public source-integrity metadata, not "
+    "credential material; literal omitted."
+)
+# The added clock constants are removed as one exact block; the remaining edits
+# restore the predecessor docstring, import, launcher parameter and oracle call.
+_SCHEMA_CLOCK_BLOCK_START = b"# Owner decision, 2026-12-01 (approved in chat): pin the pre-squash revision clock to\n"
+_SCHEMA_CLOCK_BLOCK_END = b"# The 3 claim-ledger statements, the 8 restored AUD-269 parent indexes and the 26\n"
+_SCHEMA_CLOCK_BLOCK_SHA256 = bytes.fromhex(
+    "ba d3 c9 fb 0f 66 d4 94 9d d2 f5 21 c2 1f 2e be"
+    " b8 e0 a1 f6 a3 20 5b 1e 5a a4 ff 56 a9 af 97 c6"
+)
+_SCHEMA_CLOCK_PROOF_REVERSALS = (
+    (
+        b"PostgreSQL databases. The pre-squash monthly partition window follows the wall clock,\n"
+        b"so that one revision's clock is pinned to the baseline revision instant, whose window\n"
+        b"the baseline froze. Only the statements and catalog rows listed below may differ,\n",
+        b"PostgreSQL databases. Only the statements and catalog rows listed below may differ,\n",
+    ),
+    (
+        b"from dataclasses import dataclass\nfrom datetime import UTC, datetime\n",
+        b"from dataclasses import dataclass\n",
+    ),
+    (
+        b"def _alembic(\n"
+        b'    tree: Path, url: str, *args: str, launcher: tuple[str, ...] = ("-m", "alembic")\n'
+        b") -> _Completed:\n",
+        b"def _alembic(tree: Path, url: str, *args: str) -> _Completed:\n",
+    ),
+    (
+        b"            [sys.executable, *launcher, *args], tree, _child_environment(url)\n",
+        b'            [sys.executable, "-m", "alembic", *args], tree, _child_environment(url)\n',
+    ),
+    (
+        b"        # The oracle runs as of the baseline revision instant (_PRE_SQUASH_CLOCK); the\n"
+        b"        # baseline has no clock-dependent DDL and keeps the plain Alembic launcher.\n"
+        b"        upgraded_pre = _alembic(\n"
+        b"            pre_squash_tree,\n"
+        b"            pre.url,\n"
+        b'            "upgrade",\n'
+        b'            "head",\n'
+        b'            launcher=("-c", _PRE_SQUASH_ALEMBIC_SCRIPT),\n'
+        b"        )\n",
+        b'        upgraded_pre = _alembic(pre_squash_tree, pre.url, "upgrade", "head")\n',
+    ),
+)
+
+
+def _schema_clock_row_digest(row: dict[str, Any]) -> bytes:
+    return hashlib.sha256(
+        json.dumps(
+            row, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+    ).digest()
+
+
+def _schema_clock_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _SCHEMA_CLOCK_PINS.get(path)
+    if pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    historical = actual
+    if path == _SCHEMA_CLOCK_PROOF:
+        assert historical.count(_SCHEMA_CLOCK_BLOCK_START) == 1, message
+        assert historical.count(_SCHEMA_CLOCK_BLOCK_END) == 1, message
+        start = historical.index(_SCHEMA_CLOCK_BLOCK_START)
+        end = historical.index(_SCHEMA_CLOCK_BLOCK_END, start)
+        assert hashlib.sha256(historical[start:end]).digest() == (
+            _SCHEMA_CLOCK_BLOCK_SHA256
+        ), message
+        historical = historical[:start] + historical[end:]
+        reversals = _SCHEMA_CLOCK_PROOF_REVERSALS
+    else:
+        proof_previous, proof_current = _SCHEMA_CLOCK_PINS[_SCHEMA_CLOCK_PROOF]
+        reversals = (
+            (
+                proof_current.hex().encode("ascii"),
+                proof_previous.hex().encode("ascii"),
+            ),
+        )
+    for current_fragment, previous_fragment in reversals:
+        assert historical.count(current_fragment) == 1, message
+        historical = historical.replace(current_fragment, previous_fragment, 1)
+    assert hashlib.sha256(historical).digest() == previous, message
+    return historical
+
+
+def _schema_clock_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _SCHEMA_CLOCK_PINS.get(path)
+    if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
+        return _schema_clock_source_predecessor(path, actual)
+    return actual
+
+
+def _schema_clock_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    restored = copy.deepcopy(policy)
+    records = restored["records"]
+    if len(records) <= _SCHEMA_CLOCK_ROW:
+        return restored
+    row = records[_SCHEMA_CLOCK_ROW]
+    if bytes(row["identity"]["hashed_secret_bytes"]) != _SCHEMA_CLOCK_IDENTITY_AFTER:
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "schema clock disposition count changed"
+    assert _schema_clock_row_digest(row) == _SCHEMA_CLOCK_ROW_AFTER, (
+        "schema clock disposition approval metadata changed"
+    )
+    row["identity"]["hashed_secret_bytes"] = list(_SCHEMA_CLOCK_IDENTITY_BEFORE)
+    row["evidence"] = _SCHEMA_CLOCK_EVIDENCE_BEFORE
+    assert _schema_clock_row_digest(row) == _SCHEMA_CLOCK_ROW_BEFORE, (
+        "schema clock predecessor approval metadata changed"
+    )
+    return restored
+
+
+def _schema_clock_live_policy() -> dict[str, Any]:
+    root = Path(__file__).resolve().parents[1]
+    return json.loads(
+        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    )
+
+
+def test_schema_clock_rebind_restores_exact_source_predecessors() -> None:
+    root = Path(__file__).resolve().parents[1]
+    for path, (previous, current) in _SCHEMA_CLOCK_PINS.items():
+        live = (root / path).read_bytes()
+        assert hashlib.sha256(live).digest() == current
+        restored = _schema_clock_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _schema_clock_source_predecessor(path, restored) == restored
+        assert _schema_clock_source_if_current(path, live) == restored
+        assert _schema_clock_source_if_current(path, restored) == restored
+        # The older baseline layer continues from the restored predecessor.
+        oldest = _baseline_source_predecessor(path, live)
+        assert oldest == _baseline_source_predecessor(path, restored)
+        assert (
+            hashlib.sha256(oldest).digest() == _AUD380_CURRENT_DELTA_SOURCE_SHA256[path]
+        )
+    assert _schema_clock_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_schema_clock_source_literal_binds_the_rebound_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    proof_digest = hashlib.sha256((root / _SCHEMA_CLOCK_PROOF).read_bytes()).digest()
+    assert proof_digest == _SCHEMA_CLOCK_PINS[_SCHEMA_CLOCK_PROOF][1]
+    audit = (root / _SCHEMA_CLOCK_AUDIT).read_text(encoding="utf-8")
+    literal = proof_digest.hex()
+    lines = [
+        number
+        for number, line in enumerate(audit.splitlines(), start=1)
+        if literal in line
+    ]
+    # The rebound evidence names this exact source line.
+    assert lines == [38]
+    identity = hashlib.sha1(literal.encode("ascii"), usedforsecurity=False).digest()
+    assert identity == _SCHEMA_CLOCK_IDENTITY_AFTER
+    row = _schema_clock_live_policy()["records"][_SCHEMA_CLOCK_ROW]
+    assert bytes(row["identity"]["hashed_secret_bytes"]) == identity
+    assert row["identity"]["path"] == _SCHEMA_CLOCK_AUDIT
+    assert row["identity"]["type"] == "Hex High Entropy String"
+    assert f"{_SCHEMA_CLOCK_AUDIT}:38 for {_SCHEMA_CLOCK_PROOF}" in row["evidence"]
+    assert "Owner approved the rebind on 2026-12-01." in row["evidence"]
+    previous = _SCHEMA_CLOCK_PINS[_SCHEMA_CLOCK_PROOF][0].hex()
+    assert (
+        hashlib.sha1(previous.encode("ascii"), usedforsecurity=False).digest()
+        == _SCHEMA_CLOCK_IDENTITY_BEFORE
+    )
+
+
+def test_schema_clock_rebind_changes_only_one_existing_identity() -> None:
+    policy = _schema_clock_live_policy()
+    row = policy["records"][_SCHEMA_CLOCK_ROW]
+    assert row["category"] == "public_integrity_digest"
+    assert row["approval_status"] == "approved"
+    assert row["owner"] == "egorribun"
+    assert row["reviewed_on"] == "2026-11-06"
+    assert row["expires_on"] == "2027-01-10"
+    unchanged = copy.deepcopy(policy)
+    restored = _schema_clock_policy_predecessor(policy)
+    assert policy == unchanged
+    assert len(restored["records"]) == len(policy["records"]) == 524
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == [_SCHEMA_CLOCK_ROW]
+    before = restored["records"][_SCHEMA_CLOCK_ROW]
+    assert {key for key in row if row[key] != before[key]} == {"identity", "evidence"}
+    assert before["identity"]["hashed_secret_bytes"] == list(
+        _SCHEMA_CLOCK_IDENTITY_BEFORE
+    )
+    assert _schema_clock_row_digest(before) == _SCHEMA_CLOCK_ROW_BEFORE
+    assert _schema_clock_policy_predecessor(restored) == restored
+    # The older baseline layer accepts the restored row and nothing else moves.
+    baseline = _baseline_policy_predecessor(restored)
+    assert [
+        index
+        for index, (current, previous) in enumerate(
+            zip(restored["records"], baseline["records"], strict=True)
+        )
+        if current != previous
+    ] == [_SCHEMA_CLOCK_ROW]
+    _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "path",
+        "type",
+        "category",
+        "evidence",
+        "owner",
+        "expires_on",
+        "reviewed_on",
+        "approval",
+    ],
+)
+def test_schema_clock_policy_rejects_approval_drift(field: str) -> None:
+    policy = _schema_clock_live_policy()
+    row = policy["records"][_SCHEMA_CLOCK_ROW]
+    if field in {"path", "type"}:
+        row["identity"][field] += " changed"
+    elif field == "approval":
+        row["approval_status"] = "pending"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _schema_clock_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_schema_clock_policy_rejects_inventory_drift(change: str) -> None:
+    policy = _schema_clock_live_policy()
+    if change == "missing":
+        policy["records"].pop()
+    else:
+        policy["records"].append(copy.deepcopy(policy["records"][-1]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _schema_clock_policy_predecessor(policy)
+
+
+def test_schema_clock_full_chain_rejects_identity_drift() -> None:
+    policy = _schema_clock_live_policy()
+    policy["records"][_SCHEMA_CLOCK_ROW]["identity"]["hashed_secret_bytes"][0] ^= 1
+    with pytest.raises(AssertionError):
+        _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize(
+    "fragment_index", range(len(_SCHEMA_CLOCK_PROOF_REVERSALS) + 2)
+)
+@pytest.mark.parametrize("mutation", ["missing", "duplicate", "changed"])
+def test_schema_clock_rejects_spoofed_source_drift(
+    fragment_index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proof_fragments = len(_SCHEMA_CLOCK_PROOF_REVERSALS)
+    if fragment_index < proof_fragments:
+        path = _SCHEMA_CLOCK_PROOF
+        fragment = _SCHEMA_CLOCK_PROOF_REVERSALS[fragment_index][0]
+    elif fragment_index == proof_fragments:
+        path = _SCHEMA_CLOCK_PROOF
+        fragment = _SCHEMA_CLOCK_BLOCK_START
+    else:
+        path = _SCHEMA_CLOCK_AUDIT
+        fragment = _SCHEMA_CLOCK_PINS[_SCHEMA_CLOCK_PROOF][1].hex().encode("ascii")
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    assert actual.count(fragment) == 1
+    replacement = b"" if mutation == "missing" else fragment + fragment
+    if mutation == "changed":
+        replacement = fragment[:-2] + b"!" + fragment[-1:]
+    changed = actual.replace(fragment, replacement, 1)
+    previous, _ = _SCHEMA_CLOCK_PINS[path]
+    monkeypatch.setitem(
+        _SCHEMA_CLOCK_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _schema_clock_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_SCHEMA_CLOCK_PINS))
+def test_schema_clock_rejects_unrecognized_source(path: str) -> None:
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _schema_clock_source_predecessor(path, actual + b"\n")
+    # The chained older layer rejects the same drift after the newest layer.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _baseline_source_predecessor(path, actual + b"\n")
