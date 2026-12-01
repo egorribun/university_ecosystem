@@ -37,6 +37,15 @@ def test_baseline_source_and_policy_rebind_preserve_exact_predecessors() -> None
             hashlib.sha256(proof).hexdigest().encode("ascii"), usedforsecurity=False
         ).digest()
     )
+    # The newer 2026-12-01 schema-clock rebind of row 483 is projected first.
+    policy = verifier_tests._schema_clock_policy_predecessor(policy)
+    clock_predecessor = verifier_tests._schema_clock_source_predecessor(PROOF, proof)
+    assert policy["records"][483]["identity"]["hashed_secret_bytes"] == list(
+        hashlib.sha1(
+            hashlib.sha256(clock_predecessor).hexdigest().encode("ascii"),
+            usedforsecurity=False,
+        ).digest()
+    )
     previous_policy = verifier_tests._baseline_policy_predecessor(policy)
     previous_row = copy.deepcopy(verifier_tests._AUD380_PENDING_OWNER_RECORDS[14])
     previous_row["approval_status"] = "approved"
@@ -68,8 +77,10 @@ def test_baseline_source_projection_rejects_modified_extractor() -> None:
 def test_baseline_policy_projection_rejects_approval_metadata_changes(
     field: str,
 ) -> None:
-    policy = json.loads(
-        (ROOT / "quality/security-false-positive-dispositions.json").read_bytes()
+    policy = verifier_tests._schema_clock_policy_predecessor(
+        json.loads(
+            (ROOT / "quality/security-false-positive-dispositions.json").read_bytes()
+        )
     )
     policy["records"][483][field] += " changed"
     with pytest.raises(AssertionError, match="baseline proof disposition"):
@@ -78,8 +89,10 @@ def test_baseline_policy_projection_rejects_approval_metadata_changes(
 
 @pytest.mark.parametrize("field", ["path", "type", "hashed_secret_bytes"])
 def test_baseline_policy_projection_rejects_identity_changes(field: str) -> None:
-    policy = json.loads(
-        (ROOT / "quality/security-false-positive-dispositions.json").read_bytes()
+    policy = verifier_tests._schema_clock_policy_predecessor(
+        json.loads(
+            (ROOT / "quality/security-false-positive-dispositions.json").read_bytes()
+        )
     )
     identity = policy["records"][483]["identity"]
     if field == "hashed_secret_bytes":
