@@ -120,13 +120,16 @@ export function MessengerSidebar({
           reported "верхняя часть левого блока" needed visual upgrade. */}
       <div className="sticky top-0 z-deep flex items-center justify-between bg-surface/[calc(var(--opacity-medium)*100%)] px-5 pt-5 pb-4 backdrop-blur-xl">
         <h1 className="sf-pro text-2xl font-bold tracking-tight">{t("messenger:title")}</h1>
+        {/* The icon is the brand colour on the brand-subtle fill (>= 3:1 in
+            both themes); the msg-active token is a row background, not a
+            foreground, and left the icon at ~1.15:1. */}
         <m.button
           id="messenger-new-chat-btn"
           type="button"
           whileHover={newChatHoverAnim}
           whileTap={newChatTapAnim}
           onClick={handleStartNewChat}
-          className="rounded-full bg-(--primary-main)/[calc(var(--opacity-low)*100%)] p-2 text-msg-active min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)"
+          className="rounded-full border border-brand/[calc(var(--opacity-dim)*100%)] bg-brand-subtle-bg p-2 text-brand min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)"
           aria-label={t("messenger:newChat")}
         >
           <SquarePen className="h-5 w-5" strokeWidth={2.5} />
@@ -183,7 +186,7 @@ export function MessengerSidebar({
             onClick={() => {
               void onLoadMoreChats()
             }}
-            className="w-full min-h-[44px] rounded-full px-4 py-2 text-sm font-semibold text-msg-active transition-colors hover:bg-(--bg-surface-hover) disabled:opacity-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500)"
+            className="w-full min-h-[44px] rounded-full px-4 py-2 text-sm font-semibold text-brand transition-colors hover:bg-(--bg-surface-hover) disabled:opacity-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500)"
           >
             {isLoadingMoreChats
               ? t("messenger:pagination.loadingMoreChats")

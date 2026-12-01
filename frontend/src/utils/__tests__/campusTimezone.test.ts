@@ -4,6 +4,7 @@ import {
   getCampusClockParts,
   getCampusDateKey,
   getCampusDateRangeKeys,
+  getCampusToday,
   shiftCampusDateKey,
 } from "@/utils/campusTimezone"
 
@@ -112,5 +113,29 @@ describe("campus clock parts", () => {
     expect(getCampusClockParts(instant, null)).toBeNull()
     expect(getCampusClockParts("not a date", "Europe/Moscow")).toBeNull()
     expect(getCampusClockParts(instant, "Invalid/Timezone")).toBeNull()
+  })
+})
+
+describe("campus today for local-field month grids", () => {
+  it("returns a local midnight on the campus calendar date across browser midnight", () => {
+    const instant = new Date("2026-12-01T22:37:00.000Z")
+
+    for (const [timeZone, day] of [
+      ["UTC", 1],
+      ["Europe/Moscow", 2],
+      ["America/Los_Angeles", 1],
+    ] as const) {
+      const today = getCampusToday(instant, timeZone)
+      expect([today.getFullYear(), today.getMonth(), today.getDate()]).toEqual([2026, 11, day])
+      expect([today.getHours(), today.getMinutes(), today.getSeconds()]).toEqual([0, 0, 0])
+    }
+  })
+
+  it("keeps the instant itself while the campus zone is unknown or unusable", () => {
+    const instant = new Date("2026-12-01T22:37:00.000Z")
+
+    expect(getCampusToday(instant, null)).toBe(instant)
+    expect(getCampusToday(instant, "Invalid/Timezone")).toBe(instant)
+    expect(getCampusToday("2026-12-01T22:37:00.000Z", null).getTime()).toBe(instant.getTime())
   })
 })

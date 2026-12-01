@@ -35,7 +35,7 @@ import { useLessonNotesMap } from "@/hooks/useLessonNotes"
 import api from "@/api/client"
 import { buildTable } from "@/components/schedule/scheduleUtils"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
-import { getCampusClockParts } from "@/utils/campusTimezone"
+import { getCampusClockParts, getCampusToday } from "@/utils/campusTimezone"
 import { useAuth } from "@/contexts/AuthContext"
 import { useAuthBootstrapPending } from "@/contexts/AuthBootstrapContext"
 import { getConfirmedUserId } from "@/stores/authIdentity"
@@ -93,7 +93,10 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   const isSchedulePending = isLoading || Boolean(isIdentityUnconfirmed)
 
   // The mini-calendar navigates months on its own; its lesson dots follow the month it shows.
-  const [miniCalendarMonth, setMiniCalendarMonth] = useState(() => new Date())
+  // It opens on the campus month, which differs from the browser's around midnight.
+  const [miniCalendarMonth, setMiniCalendarMonth] = useState(() =>
+    getCampusToday(nowTick, timeZone)
+  )
   const miniCalendarLessonDays = useMemo(
     () => lessonDaysForMonth(miniCalendarMonth),
     [lessonDaysForMonth, miniCalendarMonth]

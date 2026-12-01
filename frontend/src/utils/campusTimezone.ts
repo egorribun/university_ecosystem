@@ -81,6 +81,20 @@ export function getCampusClockParts(
   }
 }
 
+/**
+ * "Today" for month grids that read local Date fields: a local-midnight Date
+ * whose year/month/day are the instant's campus calendar date, so the grid
+ * marks the same day as the campus schedule. Without a campus zone the
+ * instant itself is returned and its browser-local fields remain the fallback.
+ */
+export function getCampusToday(input: DateInput, timeZone: string | null): Date {
+  const date = toDate(input)
+  const clock = getCampusClockParts(date, timeZone)
+  if (clock === null) return date
+  const [year, month, day] = clock.dateKey.split("-").map(Number)
+  return new Date(year!, month! - 1, day!)
+}
+
 /** Returns the Gregorian YYYY-MM-DD date of an instant in the configured campus zone. */
 export function getCampusDateKey(input: DateInput, timeZone: string | null): string | null {
   const date = toDate(input)

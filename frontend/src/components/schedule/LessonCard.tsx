@@ -31,6 +31,13 @@ export function getLessonAccentClass(lessonType?: string | null): string {
   return "sched-accent-default"
 }
 
+/** Subjects come from the Russian timetable whatever the UI language is. */
+const CYRILLIC = /\p{Script=Cyrillic}/u
+
+function subjectLang(subject?: string | null): "ru" | undefined {
+  return subject && CYRILLIC.test(subject) ? "ru" : undefined
+}
+
 export interface LessonCardProps {
   lesson: Lesson
   isConflict: boolean
@@ -130,7 +137,14 @@ export const LessonCard = memo(function LessonCard({
       </div>
 
       {/* ── Subject ─────────────────────────────────────── */}
+      {/* Single-word subjects are wider than a 169px grid column. The title
+          hyphenates in the subject's own language (Russian subjects also
+          appear in the English UI), breaks inside the word without a
+          dictionary, and the line clamp ends with an ellipsis; the tooltip
+          keeps the full subject. */}
       <h3
+        lang={subjectLang(lesson.subject)}
+        title={lesson.subject ?? undefined}
         className={cn(
           "sched-card-title min-w-0 font-bold text-text-primary leading-snug tracking-tight",
           compact ? "text-xs line-clamp-1" : "text-sm line-clamp-2"

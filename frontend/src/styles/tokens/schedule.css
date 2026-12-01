@@ -1514,6 +1514,12 @@
 
 .sched-card-title {
   font-size: var(--fs-sched-card-title);
+  /* A single long word ("Математический", "Программирование") is wider than
+     a 169px grid column. Hyphenate it in the title's lang, or break inside
+     it where no dictionary applies, so the line clamp ends the title with an
+     ellipsis instead of clipping it mid-glyph at the card edge. */
+  overflow-wrap: anywhere;
+  hyphens: auto;
 }
 
 /* ═══════════════════════════════════════════════════════
