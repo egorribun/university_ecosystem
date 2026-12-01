@@ -93,8 +93,11 @@ async def test_admin_null_identity_preserves_mixed_updates(
         role=UserRole.STUDENT,
         group_id=old_group_id,
         profile=SimpleNamespace(full_name="Original Name"),
+        mfa_epoch=3,
     )
     repo = MagicMock()
+    repo.db = AsyncMock()
+    repo.db.execute.return_value = MagicMock()
     repo.get_orm_for_update_with_relations = AsyncMock(return_value=db_user)
     repo._to_dto.side_effect = lambda user: UserOut(
         id=user.id,
@@ -139,3 +142,15 @@ async def test_admin_null_identity_preserves_mixed_updates(
     uow.flush.assert_awaited_once()
     uow.commit.assert_awaited_once()
     sync_group.assert_awaited_once_with(target_id, old_group_id, None)
+    # Only a real email change advances the epoch and consumes pending
+    # email-change and reset links before locking the sessions to revoke.
+    executed = [str(call.args[0]) for call in repo.db.execute.await_args_list]
+    if expected_email == "original@example.com":
+        assert db_user.mfa_epoch == 3
+        assert executed == []
+    else:
+        assert db_user.mfa_epoch == 4
+        assert len(executed) == 3
+        assert executed[0].startswith("UPDATE email_change_tokens")
+        assert executed[1].startswith("UPDATE password_reset_tokens")
+        assert "FROM active_sessions" in executed[2]

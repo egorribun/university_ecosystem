@@ -35,6 +35,10 @@ verification, with a `Retry-After` header. For the same request locale and
 lockout state, the public problem detail is the same for a known or unknown
 email. Request-specific trace identifiers and remaining time may differ. A
 successful login after expiry clears that email's failed-attempt history.
+Before clearing it, a verified login re-reads the lockout under the per-email
+advisory lock in the clearing transaction. If concurrent failures activated a
+lock while the password was being verified, the login returns the same 423 and
+the history is kept.
 The request-level 401 and 423 messages use the request locale. This decision
 does not assert that all timing or side channels are indistinguishable.
 

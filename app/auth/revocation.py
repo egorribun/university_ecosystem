@@ -12,11 +12,17 @@ from datetime import UTC, datetime
 from math import ceil
 from typing import TYPE_CHECKING, Any
 
+from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import ResponseError
+from redis.exceptions import TimeoutError as RedisTimeoutError
+
+from app.core.logging import get_logger
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
 
+
+logger = get_logger(__name__)
 
 MAX_REVOCATION_TOMBSTONE_TTL_SECONDS = 24 * 60 * 60
 
@@ -66,7 +72,10 @@ async def revoke_with_tombstone(
     Redis executes the normal Lua path atomically.  If a Redis-compatible test
     or managed service disables ``EVAL``, the fallback deliberately writes the
     tombstone first and deletes only after that write succeeds.  Transport and
-    write failures propagate so callers cannot report a successful revocation.
+    write failures of the revocation store propagate so callers cannot report a
+    successful revocation.  With a separate session cache, deleting the cached
+    key after the tombstone is written is best effort: the tombstone is
+    authoritative, so a cache outage must not fail logout or password changes.
     """
     fallback_ttl = calculate_revocation_tombstone_ttl(expires_at)
     revoked_key = f"revoked:jti:{jti}"
@@ -79,7 +88,16 @@ async def revoke_with_tombstone(
     if redis_client is not security_client:
         await security_client.set(revoked_key, "1", ex=fallback_ttl)
         if redis_client is not None:
-            await redis_client.delete(session_key)
+            try:
+                await redis_client.delete(session_key)
+            except (RedisConnectionError, RedisTimeoutError, OSError) as exc:
+                # RZ-20-04: narrowed cache transport errors only.  Request
+                # authentication checks the durable tombstone before the cache,
+                # so a stale cached key remains a hint, never an authorization.
+                logger.warning(
+                    "Failed to delete cached session after revocation",
+                    error_type=type(exc).__name__,
+                )
         return fallback_ttl
 
     try:

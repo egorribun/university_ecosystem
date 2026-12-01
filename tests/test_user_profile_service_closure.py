@@ -163,6 +163,8 @@ async def test_get_users_allows_empty_name_for_admin(profile_service):
 async def test_admin_update_user_normalizes_email(profile_service, monkeypatch):
     target_id = uuid4()
     db_user = MagicMock()
+    db_user.email = "previous@example.com"
+    db_user.mfa_epoch = 2
     updated_user = SimpleNamespace(id=target_id)
     profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
     profile_service.repo._to_dto.return_value = updated_user
@@ -174,6 +176,16 @@ async def test_admin_update_user_normalizes_email(profile_service, monkeypatch):
     monkeypatch.setattr(
         "app.services.user.profile_service.update_user_attributes", update_attributes
     )
+    invalidate_links = AsyncMock()
+    collect_revocations = AsyncMock(return_value=[])
+    monkeypatch.setattr(
+        "app.services.user.profile_service.mfa.invalidate_email_change_tokens",
+        invalidate_links,
+    )
+    monkeypatch.setattr(
+        "app.services.user.profile_service.mfa.collect_mfa_session_revocations",
+        collect_revocations,
+    )
 
     result = await profile_service.admin_update_user(
         target_id, data, MagicMock(), admin
@@ -184,6 +196,14 @@ async def test_admin_update_user_normalizes_email(profile_service, monkeypatch):
     profile_service.repo.add.assert_called_once_with(db_user)
     profile_service.uow.flush.assert_awaited_once()
     profile_service.uow.commit.assert_awaited_once()
+    # A new address advances the epoch and revokes pending links and sessions.
+    assert db_user.mfa_epoch == 3
+    invalidate_links.assert_awaited_once_with(
+        profile_service.repo.db, user_id=db_user.id
+    )
+    collect_revocations.assert_awaited_once_with(
+        profile_service.repo.db, user_id=db_user.id
+    )
 
 
 @pytest.mark.asyncio

@@ -139,6 +139,10 @@ class LockoutService:
     async def get_active_lockout(self, email: str) -> datetime | None:
         if not self._lockout_rules():
             return None
+        # The read prunes history and must observe failures committed by
+        # concurrent attempts, so it takes the same per-email lock until the
+        # caller ends the transaction (re-entrant within one transaction).
+        await self._acquire_email_transaction_lock(email)
         await self._prune_stale_attempts(email)
         limit = max(self._max_lockout_threshold(), 1)
         attempts = await self._fetch_recent_attempts(email, limit)

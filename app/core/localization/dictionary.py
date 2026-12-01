@@ -723,6 +723,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Нельзя удалить самого себя",
         "en": "You cannot delete yourself",
     },
+    "errors.users.admin_role_change_forbidden": {
+        "ru": "Роль администратора назначает и снимает только оператор платформы",
+        "en": "Only the platform operator can grant or remove the administrator role",
+    },
     "errors.users.not_found": {
         "ru": "Пользователь не найден",
         "en": "User not found",

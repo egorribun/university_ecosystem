@@ -59,30 +59,7 @@ class CredentialValidator:
         # 1. Check Lockout
         lock_until = await self.lockout_service.get_active_lockout(normalized_email)
         if lock_until:
-            _detail, retry_after = self.lockout_service.get_lockout_message(
-                locale, lock_until
-            )
-            self.audit.log(
-                "auth.login.failure",
-                request,
-                level=logging.WARNING,
-                user_id=user.id if user else None,
-                reason="locked",
-                extra={"lock_until": lock_until.isoformat()},
-            )
-            metrics.record_login_failure(reason="locked")
-            from app.api.validation import raise_http_error
-
-            duration_text = self.lockout_service.format_duration(
-                locale, int((lock_until - datetime.now(UTC)).total_seconds())
-            )
-            raise_http_error(
-                status.HTTP_423_LOCKED,
-                "errors.auth.account_locked",
-                locale,
-                headers={"Retry-After": str(retry_after)},
-                duration=duration_text,
-            )
+            self._raise_locked(user, request, locale, lock_until)
 
         # Password hashing waits for a bounded CPU slot. End the lookup
         # transaction first, persisting only the stale-attempt prune, so queued
@@ -120,6 +97,14 @@ class CredentialValidator:
                 raise_unauthorized(locale, "errors.auth.credentials_invalid")
             await self.uow.commit()
 
+        # Failures recorded while this login waited for its hash slot may have
+        # activated the lockout (ADR-056). Re-read it under the per-email lock in
+        # the transaction that clears the history, so a concurrent success can
+        # neither bypass that lockout nor erase the failures that triggered it.
+        lock_until = await self.lockout_service.get_active_lockout(normalized_email)
+        if lock_until:
+            self._raise_locked(user, request, locale, lock_until)
+
         if await self.lockout_service.clear_failed_attempts(normalized_email) > 0:
             self.audit.log(
                 "auth.login.unlocked",
@@ -129,6 +114,39 @@ class CredentialValidator:
             )
 
         return user
+
+    def _raise_locked(
+        self,
+        user: UserAuthDTO | None,
+        request: Request,
+        locale: str,
+        lock_until: datetime,
+    ) -> NoReturn:
+        """Reject a login with the uniform request-locale 423 lockout response."""
+        _detail, retry_after = self.lockout_service.get_lockout_message(
+            locale, lock_until
+        )
+        self.audit.log(
+            "auth.login.failure",
+            request,
+            level=logging.WARNING,
+            user_id=user.id if user else None,
+            reason="locked",
+            extra={"lock_until": lock_until.isoformat()},
+        )
+        metrics.record_login_failure(reason="locked")
+        from app.api.validation import raise_http_error
+
+        duration_text = self.lockout_service.format_duration(
+            locale, int((lock_until - datetime.now(UTC)).total_seconds())
+        )
+        raise_http_error(
+            status.HTTP_423_LOCKED,
+            "errors.auth.account_locked",
+            locale,
+            headers={"Retry-After": str(retry_after)},
+            duration=duration_text,
+        )
 
     async def _handle_invalid_user(
         self,
