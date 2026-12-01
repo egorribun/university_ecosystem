@@ -527,3 +527,9 @@ maturity rule remain unchanged. The ordinary tests, vulnerability checks,
 immutable image verification and all final-source hosted checks remain
 required. No advisory suppression, scanner bypass, merge or deployment is
 authorized by this exception.
+
+The exception expired as scheduled on 2026-11-30 at 20:51:08 UTC. Both
+packages then completed the ordinary seven-day maturity period, so the exact
+`3.5.9-r1` pins now satisfy the global rule and remain unchanged. This entry is
+history, not an active permission; any later early adoption needs a new owner
+approval record.
