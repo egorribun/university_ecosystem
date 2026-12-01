@@ -12,8 +12,8 @@ const adapterName = "@university-ecosystem/minimatch-3-compat"
 test("the consumers' minimatch edges resolve to the repository-owned adapter", () => {
   assert.equal(manifest.overrides["minimatch@3.1.5"], "file:./scripts/minimatch-3-compat")
   assert.equal(manifest.devDependencies[adapterName], "file:./scripts/minimatch-3-compat")
-  assert.equal(manifest.devDependencies.minimatch, "11.0.2")
-  assert.equal(lock.packages[""].devDependencies.minimatch, "11.0.2")
+  assert.equal(manifest.devDependencies.minimatch, "11.0.8")
+  assert.equal(lock.packages[""].devDependencies.minimatch, "11.0.8")
   for (const consumer of ["eslint-plugin-react", "eslint-plugin-jsx-a11y"]) {
     const consumerRequire = createRequire(require.resolve(consumer))
     assert.equal(realpathSync(consumerRequire.resolve("minimatch")), adapterPath)
@@ -25,9 +25,9 @@ test("the adapter exposes the minimatch 3 call shape over the patched minimatch 
   const minimatch = require("@university-ecosystem/minimatch-3-compat")
   assert.equal(typeof minimatch, "function")
   assert.equal(realpathSync(require.resolve(adapterName)), adapterPath)
-  // The engine (root minimatch 11.0.2) is the behavioural reference for the adapter.
+  // The engine (root minimatch 11.0.8) is the behavioural reference for the adapter.
   const engine = require("minimatch").minimatch
-  assert.equal(require("minimatch/package.json").version, "11.0.2")
+  assert.equal(require("minimatch/package.json").version, "11.0.8")
   const cases = [
     ["Button", "Button", undefined],
     ["ButtonGroup", "Button*", undefined],

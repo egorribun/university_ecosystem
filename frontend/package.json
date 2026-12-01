@@ -186,7 +186,7 @@
     "js-yaml": "^5.5.0",
     "jsdom": "^31.0.1",
     "lint-staged": "^17.6.2",
-    "minimatch": "11.0.2",
+    "minimatch": "11.0.8",
     "msw": "^3.0.7",
     "msw-auto-mock": "^0.32.1",
     "openapi-types": "^12.1.3",
@@ -263,9 +263,9 @@
       }
     },
     "seroval": "1.6.12",
-    "minimatch@>=10": "11.0.2",
+    "minimatch@>=10": "11.0.8",
     "minimatch@3.1.5": "file:./scripts/minimatch-3-compat",
-    "@isaacs/nonrecursive-glob-match": "1.0.2",
+    "@isaacs/nonrecursive-glob-match": "1.1.0",
     "@rollup/plugin-node-resolve@16.0.3": {
       "deepmerge": "file:./scripts/node-resolve-defaults-clone-compat"
     },
