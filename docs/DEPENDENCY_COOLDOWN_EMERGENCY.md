@@ -527,3 +527,36 @@ maturity rule remain unchanged. The ordinary tests, vulnerability checks,
 immutable image verification and all final-source hosted checks remain
 required. No advisory suppression, scanner bypass, merge or deployment is
 authorized by this exception.
+
+## Exact cross-spawn security exception, 2026-12-01
+
+For PR [#1765](https://github.com/egorribun/university_ecosystem/pull/1765), owner
+egorribun explicitly approved early adoption of exactly `cross-spawn 7.1.2` on
+2026-12-01. The owner is the approving security reviewer.
+[GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
+(CVE-2026-137199, critical) reports command injection on Windows when
+`cross-spawn` 7.0.0–7.0.6 runs batch files. It was published on 2026-12-01 at
+02:58:48 UTC, and from then on the blocking npm audit failed for every PR.
+Version 7.1.0 fixes it, 7.1.1 also fixes the high-severity GHSA-w3gc-668g-rf8f,
+and 7.1.2 restores `%~dp0` for batch files found in `PATH`. The official npm
+publication of 7.1.2 is `2026-11-29T03:57:00.653Z`, so the exception expires at
+`2026-12-06T03:57:00.653Z`.
+
+The exception covers only the development-tooling record
+`node_modules/cross-spawn` in `frontend/package-lock.json` and
+`package-lock.json`: version, resolved URL and integrity move from 7.0.6 to
+7.1.2. The frontend override `"cross-spawn": "7.1.2"` is needed because
+`@hey-api/shared` pins 7.0.6 exactly; every other parent range already accepts
+7.1.2. The dependency list and engines are unchanged. `npm install
+--package-lock-only` accepts both locks unchanged, and the lock-only npm audit
+of the frontend reports 0 advisories at every severity.
+
+The same PR also applies routine fixes for advisories published the same day.
+They are older than seven days and need no exception: minimatch 11.0.8
+(GHSA-cf2h-pxjq-68xw), ws 8.23.0 through an `rxdb` override (GHSA-37g9-w4hg-h9qr)
+and terser 5.51.4 (GHSA-6jpm-p5cq-9q44).
+
+No other package receives a cooldown exception, and the npm configuration,
+audit commands and global maturity rule remain unchanged. No advisory
+suppression, scanner bypass, merge or deployment is authorized by this
+exception. All required hosted checks remain mandatory on the final source.
