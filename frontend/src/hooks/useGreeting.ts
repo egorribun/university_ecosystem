@@ -1,5 +1,6 @@
 import { useMemo } from "react"
 import { useTranslation } from "react-i18next"
+import { getCampusClockParts, getCampusToday } from "@/utils/campusTimezone"
 
 export type GreetingKey = "morning" | "afternoon" | "evening" | "night"
 
@@ -48,13 +49,18 @@ export function getSpecialGreeting(date: Date): SpecialGreetingKey {
   return null
 }
 
-export function useGreeting(time: Date) {
+/**
+ * Greets by the clock the dashboard shows: the campus clock when the campus
+ * zone is known, otherwise the browser's local clock.
+ */
+export function useGreeting(time: Date, timeZone: string | null = null) {
   const { t } = useTranslation(["dashboard"])
+  const campusClock = getCampusClockParts(time, timeZone)
 
-  const hour = time.getHours()
+  const hour = campusClock?.hour ?? time.getHours()
   const greetingKey = useMemo(() => getGreetingKey(hour), [hour])
 
-  const specialKey = useMemo(() => getSpecialGreeting(time), [time])
+  const specialKey = getSpecialGreeting(getCampusToday(time, timeZone))
 
   // Special greeting overrides time-of-day greeting text, but keeps palette
   const greeting = specialKey
@@ -64,7 +70,7 @@ export function useGreeting(time: Date) {
     : t(`dashboard:greeting.${greetingKey}`)
 
   // Wave 48: Contextual emoji
-  const dayOfWeek = time.getDay()
+  const dayOfWeek = campusClock?.weekday ?? time.getDay()
   const emoji = useMemo(
     () => getContextualEmoji(greetingKey, dayOfWeek, specialKey),
     [greetingKey, dayOfWeek, specialKey]

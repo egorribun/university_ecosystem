@@ -51,7 +51,7 @@
       },
       "practice": {
         "backend": ["practice", "ПЗ", "Практика", "Practical class", "Practice", "Seminar"],
-        "label": "Seminar",
+        "label": "Practice",
         "color": "var(--badge-prac)"
       },
       "lab": {

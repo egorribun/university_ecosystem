@@ -91,6 +91,12 @@
     /* ── Badge / accent ───────────────────────────── */
     --map-badge-bg: color-mix(in srgb, var(--color-teal-500) 12%, var(--bg-surface));
     --fs-map-badge: 0.45em;
+    /* Small-text teal for the title badge: teal-700 is 5.23:1 on slate-50
+       (teal-500 measured ~2.4:1). Icons keep the brighter --map-accent-icon. */
+    --map-badge-text: var(--color-teal-700);
+    /* Selected category chip: the badge's AA teal copy on a slightly stronger
+       tint (its old teal-500 copy measured ~2.2:1 on this fill). */
+    --map-chip-active-bg: color-mix(in srgb, var(--color-teal-500) 15%, var(--bg-surface));
     --map-accent-icon: var(--color-teal-500);
     --map-layer-active-bg: var(--color-teal-500);
     /* --map-layer-active-text removed (Wave 109) — defined but never consumed */
@@ -157,6 +163,8 @@
 
     /* Badge / accent dark */
     --map-badge-bg: color-mix(in srgb, var(--color-teal-400) 18%, var(--bg-surface));
+    --map-badge-text: var(--color-teal-400);
+    --map-chip-active-bg: color-mix(in srgb, var(--color-teal-400) 20%, var(--bg-surface));
     --map-accent-icon: var(--color-teal-400);
     --map-layer-active-bg: var(--color-teal-400);
     --map-accent: var(--color-teal-400);
@@ -1083,15 +1091,12 @@
   }
 }
 
+/* Theme-aware AA pair (light: teal-700 copy, dark: teal-400 copy); the token
+   contrast test resolves both declarations below in each theme. */
 .map-category-chip[data-active="true"] {
-  background: color-mix(in srgb, var(--color-teal-500) 15%, var(--bg-surface));
-  color: var(--color-teal-500);
+  background: var(--map-chip-active-bg);
+  color: var(--map-badge-text);
   animation: map-chip-select 0.25s var(--ease-premium, ease-out);
-}
-
-.dark .map-category-chip[data-active="true"] {
-  background: color-mix(in srgb, var(--color-teal-400) 20%, var(--bg-surface));
-  color: var(--color-teal-400);
 }
 
 /* ═══════════════════════════════════════════════════════

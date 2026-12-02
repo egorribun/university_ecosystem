@@ -9,6 +9,7 @@ from app.api.ws.auth import update_last_seen
 from app.api.ws.presence import PRESENCE_SOURCE_PING
 from app.auth.rbac import PermissionChecker, SpiceDBUnavailableError
 from app.core.database import async_session
+from app.core.log_reference import log_reference
 from app.core.logging import get_logger
 from app.models.enums import UserRole
 from app.repositories.chat_repository import ChatRepository
@@ -99,9 +100,9 @@ class MessageDispatcher:
 
                     if not is_participant:
                         logger.warning(
-                            "User %s tried to mark chat %s read without being a participant",
-                            user.id,
-                            chat_id,
+                            "WebSocket chat read denied: user is not a participant",
+                            user_ref=log_reference("ws-user", user.id),
+                            chat_ref=log_reference("ws-chat", chat_uuid),
                         )
                         await websocket.send_json(
                             {"type": "error", "message": "Access denied"}

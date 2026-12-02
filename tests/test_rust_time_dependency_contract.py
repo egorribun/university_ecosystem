@@ -52,3 +52,10 @@ def test_chrono_advisory_exception_is_retired() -> None:
     assert all(
         entry.get("id") != "RUSTSEC-2026-0543" for entry in advisory.get("ignore", [])
     )
+
+
+def test_unmaintained_advisories_fail_for_every_crate() -> None:
+    # cargo-deny 0.22 changed the implicit default from "all" to "workspace";
+    # the explicit value keeps transitive unmaintained crates blocking.
+    advisory = _read_toml(NATIVE / "deny.toml")["advisories"]
+    assert advisory["unmaintained"] == "all"

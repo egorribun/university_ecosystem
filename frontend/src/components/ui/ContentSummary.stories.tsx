@@ -21,7 +21,7 @@ export const Default: Story = {
       "This is an AI-generated summary of the content below. It highlights the key takeaways and provides a quick overview for the user.",
     loading: false,
     children: (
-      <div className="rounded-lg border border-subtle p-4 text-sm text-text-primary">
+      <div className="rounded-lg border border-border-subtle p-4 text-sm text-text-primary">
         <p>
           This is the full content that was summarized. It contains much more detail and background
           information that the user can explore if they are interested in learning more after

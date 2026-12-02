@@ -117,3 +117,14 @@ exact schema with the pinned runtime, exercise revoked-attendee/cache/alternate
 grant cases, and run the current-source integration and required checks. Primary
 PostgreSQL/RLS and deployed-reader evidence must be reported separately from
 hermetic SQL tests or an in-memory SpiceDB proof.
+
+## 2026-12-02: operator-managed admin grants
+
+`check_admin` evaluates `semester:current#admin`. That grant is managed by the
+operator outside the backend (`scripts/seed_live_authorization.py` writes the
+seeded admin's); no code under `app/` writes or deletes it. To keep the
+`users.role` column from diverging from the grant, `admin_update_user`
+(`PATCH /api/v1/users/{user_id}`) rejects any role change to or from `admin`
+with 400 `errors.users.admin_role_change_forbidden` and applies nothing.
+Changes between other roles are unaffected. Granting or revoking admin access
+means changing both the SpiceDB relationship and the role column operationally.

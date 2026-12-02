@@ -93,17 +93,52 @@ export interface CampusBuilding {
 
 /* ── Building Colors ─────────────────────────────── */
 
-/** Canonical building→color mapping. Single source of truth — imported by buildingIcons.ts. */
-export const BUILDING_COLORS: Record<BuildingId, { colorVar: string; colorHex: string }> = {
-  ГУК: { colorVar: "var(--color-blue-500)", colorHex: "#3b82f6" },
-  ПА: { colorVar: "var(--color-amber-500)", colorHex: "#f59e0b" },
-  ЛК: { colorVar: "var(--color-emerald-500)", colorHex: "#10b981" },
-  А: { colorVar: "var(--color-slate-500)", colorHex: "#64748b" },
-  Б: { colorVar: "var(--color-rose-500)", colorHex: "#f43f5e" },
-  СК: { colorVar: "var(--color-indigo-500)", colorHex: "#6366f1" },
-  О2: { colorVar: "var(--color-sky-500)", colorHex: "#0ea5e9" },
-  О6: { colorVar: "var(--color-violet-500)", colorHex: "#8b5cf6" },
-  ЦИТ: { colorVar: "var(--color-orange-500)", colorHex: "#f97316" },
+/**
+ * Canonical building→color mapping. Single source of truth — imported by buildingIcons.ts.
+ * `colorVar`/`colorHex` are the identity colors (map pins, accents); `badgeVar` is
+ * the darker shade of the same hue that carries white badge text at >= 4.5:1.
+ */
+export const BUILDING_COLORS: Record<
+  BuildingId,
+  { colorVar: string; colorHex: string; badgeVar: string }
+> = {
+  ГУК: {
+    colorVar: "var(--color-blue-500)",
+    colorHex: "#3b82f6",
+    badgeVar: "var(--color-blue-700)",
+  },
+  ПА: {
+    colorVar: "var(--color-amber-500)",
+    colorHex: "#f59e0b",
+    badgeVar: "var(--color-amber-700)",
+  },
+  ЛК: {
+    colorVar: "var(--color-emerald-500)",
+    colorHex: "#10b981",
+    badgeVar: "var(--color-emerald-700)",
+  },
+  А: {
+    colorVar: "var(--color-slate-500)",
+    colorHex: "#64748b",
+    badgeVar: "var(--color-slate-600)",
+  },
+  Б: { colorVar: "var(--color-rose-500)", colorHex: "#f43f5e", badgeVar: "var(--color-rose-600)" },
+  СК: {
+    colorVar: "var(--color-indigo-500)",
+    colorHex: "#6366f1",
+    badgeVar: "var(--color-indigo-700)",
+  },
+  О2: { colorVar: "var(--color-sky-500)", colorHex: "#0ea5e9", badgeVar: "var(--color-sky-700)" },
+  О6: {
+    colorVar: "var(--color-violet-500)",
+    colorHex: "#8b5cf6",
+    badgeVar: "var(--color-violet-600)",
+  },
+  ЦИТ: {
+    colorVar: "var(--color-orange-500)",
+    colorHex: "#f97316",
+    badgeVar: "var(--color-orange-700)",
+  },
 }
 
 /* ── Structural Data (locale-independent) ─────────── */

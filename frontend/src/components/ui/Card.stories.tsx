@@ -54,7 +54,7 @@ export const NoPadding: Story = {
     padding: "none",
     children: (
       <div className="flex flex-col">
-        <div className="bg-primary/10 p-4 border-b border-border-subtle">
+        <div className="bg-brand/10 p-4 border-b border-border-subtle">
           <h3 className="font-semibold">Full Width Header</h3>
         </div>
         <div className="p-4">

@@ -55,6 +55,11 @@ vi.mock("@/api/mfa", () => ({
 
 vi.mock("@/utils/error", () => ({ extractApiError: mocks.extractApiError }))
 vi.mock("@/utils/date", () => ({ formatDate: mocks.formatDate }))
+// null models the server and hydrating renders while the campus zone is unknown.
+const campus = vi.hoisted(() => ({ displayZone: "Europe/Moscow" as string | null }))
+vi.mock("@/contexts/CampusTimezoneContext", () => ({
+  useCampusDisplayTimezone: () => campus.displayZone,
+}))
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: mocks.t }) }))
 
 const enrollment = (overrides: Partial<MfaTotpEnrollment> = {}): MfaTotpEnrollment => ({
@@ -106,6 +111,7 @@ const renderTotpHook = (openStepUpFor = vi.fn()) => {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  campus.displayZone = "Europe/Moscow"
   mocks.loading = false
   mocks.user = {
     id: "user-1",
@@ -169,6 +175,33 @@ describe("useTotpEnrollment — derived state", () => {
     expect(result.current.mfaDisabledMessage).toBe("settings:security.status.mfaDisabled")
     expect(result.current.defaultMethodText).toBe("settings:security.status.noDefault")
     expect(result.current.lastVerifiedText).toBe("settings:security.status.notVerified")
+  })
+
+  it("formats MFA times in the campus display zone and none before a zone exists", () => {
+    const { result, rerender } = renderTotpHook()
+
+    expect(result.current.formatDateTime("2026-12-01T23:46:00Z")).toBe(
+      "formatted:2026-12-01T23:46:00Z"
+    )
+    expect(mocks.formatDate).toHaveBeenLastCalledWith(
+      "2026-12-01T23:46:00Z",
+      {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+        timeZone: "Europe/Moscow",
+      },
+      "en-US"
+    )
+
+    mocks.formatDate.mockClear()
+    campus.displayZone = null
+    rerender()
+    expect(result.current.formatDateTime("2026-12-01T23:46:00Z")).toBe("")
+    expect(mocks.formatDate).not.toHaveBeenCalled()
   })
 
   it("falls back when the last-verified date cannot be formatted", () => {

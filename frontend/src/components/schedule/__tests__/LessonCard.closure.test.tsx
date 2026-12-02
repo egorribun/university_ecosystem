@@ -1,5 +1,11 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { fireEvent, render, screen } from "@testing-library/react"
+import postcss, { type AnyNode } from "postcss"
 import { describe, expect, it, vi } from "vitest"
+
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
+import { expectInlineBackground } from "@/tests/helpers/expectInlineBackground"
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -22,6 +28,26 @@ const makeLesson = (overrides: Partial<Lesson> = {}): Lesson => ({
   lesson_type: "lecture-seminar",
   ...overrides,
 })
+
+// The schedule sheet is imported by the page, not the global Tailwind entry.
+const scheduleCss = postcss.parse(
+  readFileSync(resolve(process.cwd(), "src/styles/tokens/schedule.css"), "utf8")
+)
+
+/** Unconditional declarations of one selector (media/container/supports excluded). */
+function scheduleDeclarations(selector: string) {
+  const values = new Map<string, string>()
+  scheduleCss.walkRules((rule) => {
+    if (!rule.selectors.includes(selector)) return
+    for (let parent: AnyNode | undefined = rule.parent; parent; parent = parent.parent) {
+      if (parent.type === "atrule" && parent.name !== "layer") return
+    }
+    rule.walkDecls((declaration) => {
+      values.set(declaration.prop, declaration.value)
+    })
+  })
+  return values
+}
 
 const baseProps = {
   isConflict: false,
@@ -89,6 +115,43 @@ describe("LessonCard", () => {
     )
     expect(card).toHaveStyle({ "--sched-stagger-i": "3", "--sched-progress": "42" })
   })
+
+  it.each([
+    ["ГУК-305", "ГУК", "var(--color-blue-700)"],
+    ["Б-201", "Б", "var(--color-rose-600)"],
+    ["В-112", "В", "var(--color-slate-600)"],
+  ])(
+    "paints the %s building badge with its AA badge shade, not the identity color",
+    (room, building, badgeVar) => {
+      render(<LessonCard {...baseProps} lesson={makeLesson({ room })} />)
+      const badge = screen.getByText(building)
+      expect(badge).toHaveClass("sched-building-badge")
+      expectInlineBackground(badge, badgeVar)
+    }
+  )
+
+  it.each([false, true])(
+    "wraps the time badge below a long type label instead of clipping it (compact: %s)",
+    (compact) => {
+      render(
+        <LessonCard
+          {...baseProps}
+          compact={compact}
+          getLessonTypeLabel={() => "Проектная работа"}
+          lesson={makeLesson({ lesson_type: "project" })}
+        />
+      )
+      const typeBadge = screen.getByText("Проектная работа")
+      const typeRow = typeBadge.parentElement!
+      // The card clips overflow, so a nowrap row hid the time badge in narrow
+      // columns (169px at 1440px, 140px on tablets).
+      expect(typeRow).toHaveClass("flex", "flex-wrap", "min-w-0", "justify-between")
+      expectBaseUtility(typeRow, "flex-wrap", "wrap")
+      expectBaseUtility(typeRow, "justify-content", "space-between")
+      expect(typeRow.lastElementChild).toHaveClass("sched-time-badge", "shrink-0")
+      expect(typeBadge).toHaveClass("sched-type-badge", "shrink-0")
+    }
+  )
 
   it("renders compact cards and uses the generic room/accent fallback", () => {
     const { container } = render(
@@ -189,5 +252,53 @@ describe("LessonCard", () => {
     const { container } = render(<LessonCard {...baseProps} lesson={makeLesson()} />)
 
     expect(container.firstElementChild).toHaveClass("sched-accent-lecture")
+  })
+
+  it.each([
+    [false, "line-clamp-2", "2"],
+    [true, "line-clamp-1", "1"],
+  ])(
+    "breaks a long single-word subject into an ellipsis clamp instead of clipping it (compact: %s)",
+    (compact, clampClass, clampLines) => {
+      // At 1440px a grid column is 169px, narrower than "Программирование"
+      // in the card title face, so the word itself must be able to break.
+      const subject = "Программирование на Python"
+      const { container } = render(
+        <LessonCard {...baseProps} compact={compact} lesson={makeLesson({ subject })} />
+      )
+      const title = screen.getByText(subject)
+      expect(title.tagName).toBe("H3")
+      expect(title).toHaveClass("sched-card-title", "min-w-0", clampClass)
+
+      // JSDOM has no line breaker; pin the CSS that the browser applies. The
+      // clamp clips overflow and draws the ellipsis on its last line...
+      expectBaseUtility(title, "-webkit-line-clamp", clampLines)
+      expectBaseUtility(title, "overflow", "hidden")
+      // ...and the word can hyphenate (or break without a dictionary) so the
+      // overflow lands below the clamp rather than past the card edge.
+      const titleCss = scheduleDeclarations(".sched-card-title")
+      expect(titleCss.get("overflow-wrap")).toBe("anywhere")
+      expect(titleCss.get("hyphens")).toBe("auto")
+      expect(titleCss.has("white-space")).toBe(false)
+      expect(titleCss.has("word-break")).toBe(false)
+
+      // Hyphenation follows the subject's language: Russian timetable data is
+      // shown unchanged in the English UI.
+      expect(title).toHaveAttribute("lang", "ru")
+      // The full subject stays available on hover and in the card's name.
+      expect(title).toHaveAttribute("title", subject)
+      expect(container.firstElementChild?.getAttribute("aria-label")).toContain(subject)
+    }
+  )
+
+  it("keeps the inherited language for Latin subjects and omits an empty tooltip", () => {
+    const { container, rerender } = render(<LessonCard {...baseProps} lesson={makeLesson()} />)
+    const title = container.querySelector("h3")!
+    expect(title).toHaveAttribute("title", "Linear Algebra")
+    expect(title).not.toHaveAttribute("lang")
+
+    rerender(<LessonCard {...baseProps} lesson={makeLesson({ subject: null })} />)
+    expect(title).not.toHaveAttribute("title")
+    expect(title).not.toHaveAttribute("lang")
   })
 })

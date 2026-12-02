@@ -81,6 +81,20 @@ export function getCampusClockParts(
   }
 }
 
+/**
+ * "Today" for month grids that read local Date fields: a local-midnight Date
+ * whose year/month/day are the instant's campus calendar date, so the grid
+ * marks the same day as the campus schedule. Without a campus zone the
+ * instant itself is returned and its browser-local fields remain the fallback.
+ */
+export function getCampusToday(input: DateInput, timeZone: string | null): Date {
+  const date = toDate(input)
+  const clock = getCampusClockParts(date, timeZone)
+  if (clock === null) return date
+  const [year, month, day] = clock.dateKey.split("-").map(Number)
+  return new Date(year!, month! - 1, day!)
+}
+
 /** Returns the Gregorian YYYY-MM-DD date of an instant in the configured campus zone. */
 export function getCampusDateKey(input: DateInput, timeZone: string | null): string | null {
   const date = toDate(input)
@@ -97,6 +111,36 @@ export function formatCampusDate(
   timeZone: string | null
 ): string {
   return timeZone ? formatDate(input, { ...options, timeZone }, locale) : ""
+}
+
+const LONG_DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+}
+
+/** Long date and time of an instant (news articles and comments) in the given zone. */
+export function formatCampusDateTime(
+  input: DateInput,
+  locale: string,
+  timeZone: string | null
+): string {
+  return formatCampusDate(input, LONG_DATE_TIME_OPTIONS, locale, timeZone)
+}
+
+/** Whether an instant falls on the same or the previous calendar day as `now` in the zone. */
+export function getCampusRelativeDay(
+  input: DateInput,
+  now: DateInput,
+  timeZone: string | null
+): "today" | "yesterday" | null {
+  const day = getCampusDateKey(input, timeZone)
+  const today = getCampusDateKey(now, timeZone)
+  if (day === null || today === null) return null
+  if (day === today) return "today"
+  return day === shiftCampusDateKey(today, -1) ? "yesterday" : null
 }
 
 export function shiftCampusDateKey(dateKey: string, days: number): string {

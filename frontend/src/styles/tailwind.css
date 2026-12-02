@@ -247,8 +247,7 @@
   --color-session-revoked: var(--text-session-revoked);
   --color-session-meta: var(--text-session-meta);
   --color-field-label: var(--text-field-label);
-  --color-cover-fade-light: var(--cover-fade-light);
-  --color-cover-fade-dark: var(--cover-fade-dark);
+  --color-cover-scrim: var(--cover-scrim);
   --color-event-media-tint-from: var(--event-media-tint-from);
   --color-event-media-tint-to: var(--event-media-tint-to);
   --color-event-media-border: var(--event-media-border);

@@ -50,8 +50,10 @@
     --text-session-revoked: color-mix(in srgb, var(--text-primary) 64%, white 36%);
     --text-session-meta: color-mix(in srgb, var(--text-primary) 78%, var(--text-secondary) 22%);
     --text-field-label: color-mix(in srgb, var(--text-secondary) 85%, white 15%);
-    --cover-fade-light: color-mix(in srgb, var(--bg-page) 85%, transparent);
-    --cover-fade-dark: color-mix(in srgb, var(--bg-page) 92%, transparent);
+    /* Scrim under the white name/status on the profile cover. The copy is
+       white in both themes, so the fade is dark in both (like --text-on-footer);
+       the former light-theme fade to --bg-page left that copy near 1.1:1. */
+    --cover-scrim: color-mix(in srgb, var(--color-slate-950) 92%, transparent);
     --event-media-tint-from: color-mix(in srgb, var(--primary-main) 20%, var(--bg-surface) 80%);
     --event-media-tint-to: color-mix(in srgb, var(--primary-main) 10%, var(--bg-surface) 90%);
     --event-media-border: color-mix(in srgb, var(--primary-main) 12%, transparent 88%);
@@ -105,6 +107,9 @@
     --border-subtle: var(--color-slate-200);
     --border-strong: var(--color-slate-300);
     --border-focus: var(--color-blue-500);
+    /* Boundary of unchecked form controls (checkbox box). WCAG 1.4.11 needs
+       3:1 against the page and card surfaces; slate-500 is 4.55:1 on slate-50. */
+    --border-control: var(--color-slate-500);
 
     /* Composite Surfaces */
     --bg-surface-mix: color-mix(in srgb, var(--bg-surface) 96%, var(--color-slate-900) 4%);
@@ -175,7 +180,6 @@
     --raw-shadow-inner-premium: inset 0 1px 0
       color-mix(in srgb, white calc(var(--opacity-subtle) * 100%), transparent);
     --raw-shadow-focus: 0 0 0 2px var(--bg-page), 0 0 0 4px var(--primary-main);
-    --nav-link-hover-glow: var(--raw-shadow-sm);
 
     /* Semantic Glows */
     --shadow-glow-primary: 0 0 12px
@@ -230,8 +234,6 @@
       transparent 100%
     );
     --text-muted-subtle: color-mix(in srgb, var(--text-secondary) 60%, transparent);
-    --text-label: color-mix(in srgb, var(--text-secondary) 55%, transparent);
-    --text-caption: color-mix(in srgb, var(--text-secondary) 65%, transparent);
     --primary-subtle-bg: color-mix(in srgb, var(--primary-main) 10%, transparent);
 
     --grad-news-hero: linear-gradient(
@@ -243,16 +245,6 @@
     /* Morphing Navbar Pill — Wave 51 (Light) */
     --pill-bg: color-mix(in srgb, var(--color-white) 82%, transparent);
     --pill-border: color-mix(in srgb, var(--color-white) 40%, transparent);
-    --pill-shadow:
-      0 1px 2px color-mix(in srgb, black 6%, transparent),
-      0 4px 16px color-mix(in srgb, var(--color-slate-400) 12%, transparent),
-      0 8px 32px color-mix(in srgb, black 4%, transparent);
-    --pill-shadow-breathe:
-      0 1px 2px color-mix(in srgb, black 6%, transparent),
-      0 4px 16px color-mix(in srgb, var(--color-slate-400) 12%, transparent),
-      0 8px 32px color-mix(in srgb, black 4%, transparent),
-      0 0 24px color-mix(in srgb, var(--color-blue-500) 10%, transparent);
-    --pill-inner-glow: inset 0 1px 0 0 color-mix(in srgb, white 50%, transparent);
     --pill-gradient: linear-gradient(
       180deg,
       color-mix(in srgb, white 8%, transparent) 0%,
@@ -264,34 +256,9 @@
     --nav-active-color: var(--color-blue-600);
     --nav-active-glow: color-mix(in srgb, var(--color-blue-600) 15%, transparent);
 
-    /* Nav capsule — iOS glass button (Light) */
-    --nav-capsule-bg: linear-gradient(
-      180deg,
-      color-mix(in srgb, white 22%, transparent) 0%,
-      color-mix(in srgb, white 10%, transparent) 50%,
-      color-mix(in srgb, white 14%, transparent) 100%
-    );
-    --nav-capsule-border-top: color-mix(in srgb, white 55%, transparent);
-    --nav-capsule-border-side: color-mix(in srgb, white 20%, transparent);
-    --nav-capsule-border-bottom: color-mix(in srgb, white 10%, transparent);
-    --nav-capsule-shadow:
-      inset 0 1px 0 0 color-mix(in srgb, white 40%, transparent),
-      inset 0 -1px 0 0 color-mix(in srgb, black 6%, transparent),
-      inset 0 0 12px 0 color-mix(in srgb, white 4%, transparent),
-      0 1px 2px color-mix(in srgb, black 12%, transparent),
-      0 4px 12px -2px color-mix(in srgb, black 8%, transparent);
-    --nav-capsule-specular: radial-gradient(
-      ellipse 70% 30% at 50% 0%,
-      color-mix(in srgb, white 30%, transparent) 0%,
-      transparent 100%
-    );
+    /* Nav hover — iOS glass button (Light) */
     --nav-hover-bg: color-mix(in srgb, white 8%, transparent);
     --nav-hover-border: color-mix(in srgb, white 12%, transparent);
-
-    /* Avatar Ring — Wave 51 (Light) */
-    --avatar-ring-glow:
-      0 0 0 3px color-mix(in srgb, var(--color-blue-500) 30%, transparent),
-      0 0 12px color-mix(in srgb, var(--color-blue-500) 15%, transparent);
 
     /* Mobile Drawer — Wave 51 (Light) */
     --drawer-bg: color-mix(in srgb, var(--color-white) 92%, transparent);
@@ -317,7 +284,6 @@
 
     /* Notification Badge — Wave 50 (Light) */
     --notif-badge: var(--color-red-500);
-    --notif-badge-glow: none;
 
     /* UI Specialty Colors (Light) */
     --bg-nav-light: color-mix(
@@ -428,6 +394,8 @@
     --border-subtle: var(--color-slate-700);
     --border-strong: var(--color-slate-600);
     --border-focus: var(--color-sky-400);
+    /* slate-400 is 5.71:1 on the slate-800 surface (WCAG 1.4.11). */
+    --border-control: var(--color-slate-400);
 
     /* Composite Surfaces */
     --bg-surface-mix: color-mix(in srgb, var(--bg-surface) 92%, white 8%);
@@ -465,8 +433,6 @@
     --glass-border-subtle: color-mix(in srgb, var(--border-subtle) 30%, transparent);
     --glass-bg-elevated: color-mix(in srgb, var(--bg-surface) 92%, transparent);
     --text-muted-subtle: color-mix(in srgb, var(--text-secondary) 70%, transparent);
-    --text-label: color-mix(in srgb, var(--text-secondary) 60%, transparent);
-    --text-caption: color-mix(in srgb, var(--text-secondary) 72%, transparent);
     --primary-subtle-bg: color-mix(in srgb, var(--primary-main) 12%, transparent);
 
     /* Matte Glass System — Wave 45 (Dark) */
@@ -494,16 +460,6 @@
     /* Morphing Navbar Pill — Wave 51 (Dark) */
     --pill-bg: color-mix(in srgb, var(--color-slate-900) 85%, transparent);
     --pill-border: color-mix(in srgb, var(--color-white) 14%, transparent);
-    --pill-shadow:
-      0 1px 2px color-mix(in srgb, black 20%, transparent),
-      0 4px 16px color-mix(in srgb, black 25%, transparent),
-      0 8px 32px color-mix(in srgb, black 15%, transparent);
-    --pill-shadow-breathe:
-      0 1px 2px color-mix(in srgb, black 20%, transparent),
-      0 4px 16px color-mix(in srgb, black 25%, transparent),
-      0 8px 32px color-mix(in srgb, black 15%, transparent),
-      0 0 24px color-mix(in srgb, var(--color-sky-400) 8%, transparent);
-    --pill-inner-glow: inset 0 1px 0 0 color-mix(in srgb, white 8%, transparent);
     --pill-gradient: linear-gradient(
       180deg,
       color-mix(in srgb, white 4%, transparent) 0%,
@@ -515,34 +471,9 @@
     --nav-active-color: var(--color-sky-400);
     --nav-active-glow: color-mix(in srgb, var(--color-sky-400) 20%, transparent);
 
-    /* Nav capsule — iOS glass button (Dark) */
-    --nav-capsule-bg: linear-gradient(
-      180deg,
-      color-mix(in srgb, white 16%, transparent) 0%,
-      color-mix(in srgb, white 6%, transparent) 50%,
-      color-mix(in srgb, white 9%, transparent) 100%
-    );
-    --nav-capsule-border-top: color-mix(in srgb, white 35%, transparent);
-    --nav-capsule-border-side: color-mix(in srgb, white 12%, transparent);
-    --nav-capsule-border-bottom: color-mix(in srgb, white 6%, transparent);
-    --nav-capsule-shadow:
-      inset 0 1px 0 0 color-mix(in srgb, white 28%, transparent),
-      inset 0 -1px 0 0 color-mix(in srgb, black 20%, transparent),
-      inset 0 0 12px 0 color-mix(in srgb, white 3%, transparent),
-      0 1px 2px color-mix(in srgb, black 30%, transparent),
-      0 4px 12px -2px color-mix(in srgb, black 20%, transparent);
-    --nav-capsule-specular: radial-gradient(
-      ellipse 70% 30% at 50% 0%,
-      color-mix(in srgb, white 20%, transparent) 0%,
-      transparent 100%
-    );
+    /* Nav hover — iOS glass button (Dark) */
     --nav-hover-bg: color-mix(in srgb, white 6%, transparent);
     --nav-hover-border: color-mix(in srgb, white 8%, transparent);
-
-    /* Avatar Ring — Wave 51 (Dark) */
-    --avatar-ring-glow:
-      0 0 0 3px color-mix(in srgb, var(--color-sky-400) 25%, transparent),
-      0 0 12px color-mix(in srgb, var(--color-sky-400) 12%, transparent);
 
     /* Mobile Drawer — Wave 51 (Dark) */
     --drawer-bg: color-mix(in srgb, var(--color-slate-900) 88%, transparent);
@@ -568,7 +499,6 @@
 
     /* Notification Badge — Wave 50 (Dark) */
     --notif-badge: var(--color-red-400);
-    --notif-badge-glow: 0 0 8px color-mix(in srgb, var(--color-red-400) 30%, transparent);
 
     /* Messenger Semantic Colors (Dark) */
     --msg-sidebar-bg: var(--color-slate-900);

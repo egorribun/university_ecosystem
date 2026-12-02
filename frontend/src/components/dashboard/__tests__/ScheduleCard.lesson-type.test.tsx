@@ -1,0 +1,80 @@
+import { render, screen, within } from "@testing-library/react"
+import type { ReactNode } from "react"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+import i18n from "@/i18n/config"
+import type { DashboardLesson } from "@/hooks/useDashboardSchedule"
+
+const scheduleState = vi.hoisted(() => ({ data: [] as unknown[] }))
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, to, ...props }: { children?: ReactNode; to?: unknown }) => (
+    <a href={typeof to === "string" ? to : "/schedule"} {...props}>
+      {children}
+    </a>
+  ),
+  useRouter: () => ({ preloadRoute: vi.fn().mockResolvedValue(undefined) }),
+}))
+
+vi.mock("@/hooks/useDashboardSchedule", () => ({
+  useDashboardSchedule: () => ({
+    data: scheduleState.data,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+  }),
+}))
+
+import { ScheduleCard } from "../ScheduleCard"
+
+// Tuesday, 1 December 2026 at 08:00 — before every seeded lesson starts.
+const NOW = new Date(2026, 11, 1, 8, 0)
+
+const lesson = (id: string, lessonType: string, start: string): DashboardLesson => ({
+  id,
+  subject: `Subject ${id}`,
+  teacher: "Teacher",
+  room: "Б-201",
+  lesson_type: lessonType,
+  weekday: "tuesday",
+  start_time: start,
+  end_time: `${start.slice(0, 2)}:50`,
+  parity: "both",
+})
+
+const renderLessonTypes = async (language: "ru" | "en") => {
+  await i18n.changeLanguage(language)
+  scheduleState.data = [
+    lesson("1", "lecture", "09:00"),
+    lesson("2", "practice", "10:00"),
+    lesson("3", "Лабораторная", "11:00"),
+    lesson("4", "consultation", "12:00"),
+  ]
+  render(<ScheduleCard time={NOW} userRole="student" userGroupId="group-1" />)
+  return within(screen.getByRole("list"))
+    .getAllByRole("listitem")
+    .map((item) => item.querySelector(".text-sm span")?.textContent)
+}
+
+// setupTests unmounts every tree before it restores the English locale.
+afterEach(() => {
+  scheduleState.data = []
+})
+
+describe("ScheduleCard lesson types", () => {
+  it("localizes backend lesson-type values with the schedule labels in Russian", async () => {
+    expect(await renderLessonTypes("ru")).toEqual([
+      "Лекция",
+      "Практика",
+      "Лабораторная",
+      // Unknown values stay visible rather than disappearing.
+      "consultation",
+    ])
+    expect(screen.queryByText("lecture")).not.toBeInTheDocument()
+    expect(screen.queryByText("practice")).not.toBeInTheDocument()
+  })
+
+  it("uses the same practice wording as the schedule in English", async () => {
+    expect(await renderLessonTypes("en")).toEqual(["Lecture", "Practice", "Lab", "consultation"])
+  })
+})

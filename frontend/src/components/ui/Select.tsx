@@ -240,7 +240,7 @@ const Select = ({
         onKeyDown={handleKeyDown}
         className={cn(
           "flex min-h-12 w-full items-center justify-between gap-2 rounded-xl border-2 px-4 py-2 text-left transition-colors duration-base",
-          "border-glass-border bg-glass-bg backdrop-blur-glass shadow-glass",
+          "border-glass-border bg-glass backdrop-blur-glass shadow-glass",
           "hover:border-brand/[calc(var(--opacity-medium)*100%)] hover:bg-glass-tint1",
           "focus:outline-none focus:ring-4 focus:ring-brand/[calc(var(--opacity-subtle)*100%)]",
           isOpen &&

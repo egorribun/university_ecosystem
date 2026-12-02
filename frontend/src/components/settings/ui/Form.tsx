@@ -68,7 +68,7 @@ export const fadeDelayStyle = (value: string): CSSProperties =>
 
 export const securityStatusChipClassName = cn(
   "font-bold tracking-tight px-3 py-1 rounded-full text-xs",
-  "text-text-primary border-glass-border bg-glass-bg",
+  "text-text-primary border-glass-border bg-glass",
   "shadow-glass backdrop-blur-glass transition-all duration-base",
   "dark:bg-glass-tint1 dark:border-white/[calc(var(--opacity-subtle)*100%)]"
 )

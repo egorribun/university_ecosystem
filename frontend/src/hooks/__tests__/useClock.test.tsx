@@ -2,7 +2,9 @@ import { act, renderHook } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { hydrateRoot } from "react-dom/client"
 import { renderToString } from "react-dom/server"
+import type { ReactNode } from "react"
 
+import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { useClock } from "@/hooks/useClock"
 
 function ClockMarkup() {
@@ -114,6 +116,34 @@ describe("useClock", () => {
       } finally {
         timezone.restore()
       }
+    }
+  })
+})
+
+describe("useClock campus zone", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it.each([
+    ["UTC", "22", "37", "Tuesday, December 1"],
+    ["Europe/Moscow", "01", "37", "Wednesday, December 2"],
+  ])("shows the %s campus wall clock and date, not the browser's", (timeZone, hh, mm, date) => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-12-01T22:37:20.000Z"))
+    // The browser is UTC+2 (00:37 on Wednesday); its local fields must not leak.
+    const browser = mockLocalTimezone("Europe/Helsinki")
+    try {
+      const { result } = renderHook(() => useClock("en-US"), {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <CampusTimezoneProvider timeZone={timeZone}>{children}</CampusTimezoneProvider>
+        ),
+      })
+
+      expect(result.current).toMatchObject({ hh, mm, dateStr: date, isReady: true })
+      expect(result.current.time.toISOString()).toBe("2026-12-01T22:37:00.000Z")
+    } finally {
+      browser.restore()
     }
   })
 })

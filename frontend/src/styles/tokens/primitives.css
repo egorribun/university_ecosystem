@@ -33,6 +33,7 @@
     --color-sky-400: #38bdf8;
     --color-sky-500: #0ea5e9;
     --color-sky-600: #0284c7;
+    --color-sky-700: #0369a1;
     --color-sky-950: #082f49;
 
     /* Functional Palette */
@@ -48,6 +49,7 @@
     --color-teal-200: #99f6e4;
     --color-teal-400: #2dd4bf;
     --color-teal-500: #14b8a6;
+    --color-teal-700: #0f766e;
     --color-teal-900: #134e4a;
     --color-cyan-400: #22d3ee;
     --color-green-100: #dcfce7;
@@ -61,6 +63,7 @@
     --color-amber-700: #b45309;
     --color-orange-400: #fb923c;
     --color-orange-500: #f97316;
+    --color-orange-700: #c2410c;
     --color-yellow-400: #facc15;
     --color-red-400: #f87171;
     --color-red-500: #ef4444;

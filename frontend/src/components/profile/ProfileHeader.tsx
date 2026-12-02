@@ -59,7 +59,7 @@ export const ProfileHeader = ({
     <div className="flex flex-col gap-4 sm:gap-5 md:gap-6 lg:gap-8 items-stretch">
       {/* Hero Card with Cover and Avatar */}
       <div
-        className="relative rounded-xl sm:rounded-2xl md:rounded-3xl overflow-hidden min-h-(--min-h-hero-cover) flex items-end justify-center bg-glass-bg shadow-glass border-glass-border"
+        className="relative rounded-xl sm:rounded-2xl md:rounded-3xl overflow-hidden min-h-(--min-h-hero-cover) flex items-end justify-center bg-glass shadow-glass border-glass-border"
         style={{ paddingBottom: heroPaddingBottom }}
       >
         {/* Cover Image with Parallax */}
@@ -84,7 +84,7 @@ export const ProfileHeader = ({
         </div>
 
         {/* Dark Matte Overlay */}
-        <div className="absolute inset-0 bg-linear-to-b from-transparent via-transparent to-cover-fade-light dark:to-cover-fade-dark from-35%" />
+        <div className="absolute inset-0 bg-linear-to-b from-transparent via-transparent to-cover-scrim from-35%" />
 
         {/* Avatar Container */}
         <div
@@ -132,7 +132,7 @@ export const ProfileHeader = ({
 
       {/* Stats Panel */}
       {/* Stats Panel */}
-      <div className="grid grid-cols-2 gap-4 rounded-xl sm:rounded-2xl md:rounded-3xl p-4 bg-glass-bg border-glass-border backdrop-blur-glass shadow-glass">
+      <div className="grid grid-cols-2 gap-4 rounded-xl sm:rounded-2xl md:rounded-3xl p-4 bg-glass border-glass-border backdrop-blur-glass shadow-glass">
         <div className="flex flex-col items-center justify-center py-2 text-center border-r border-glass-border">
           <span className="text-xl font-bold text-(--brand-main)">
             {user?.education_path?.course || "—"}
@@ -163,7 +163,7 @@ export const ProfileHeader = ({
           onClick={onEmailClick}
           disabled={copyDisabled}
           ref={emailButtonRef}
-          className="justify-start h-12 rounded-xl bg-glass-bg border-glass-border hover:bg-glass-tint1 hover:border-brand/[calc(var(--opacity-soft)*100%)]"
+          className="justify-start h-12 rounded-xl bg-glass border-glass-border hover:bg-glass-tint1 hover:border-brand/[calc(var(--opacity-soft)*100%)]"
         >
           <span className="truncate text-sm font-medium">
             {user?.email || t("profile:placeholders.email")}
@@ -176,7 +176,7 @@ export const ProfileHeader = ({
             onClick={onTelegramClick}
             disabled={copyDisabled}
             ref={telegramButtonRef}
-            className="justify-start h-12 rounded-xl bg-glass-bg border-glass-border hover:bg-glass-tint1 hover:border-brand/[calc(var(--opacity-soft)*100%)]"
+            className="justify-start h-12 rounded-xl bg-glass border-glass-border hover:bg-glass-tint1 hover:border-brand/[calc(var(--opacity-soft)*100%)]"
           >
             <span className="truncate text-sm font-medium">{user.profile_detail.telegram}</span>
           </Button>

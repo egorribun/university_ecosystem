@@ -53,6 +53,12 @@ vi.mock("@/utils/date", () => ({
   toDate: mocks.toDate,
 }))
 
+// null models the server and hydrating renders while the campus zone is unknown.
+const campus = vi.hoisted(() => ({ displayZone: "Europe/Moscow" as string | null }))
+vi.mock("@/contexts/CampusTimezoneContext", () => ({
+  useCampusDisplayTimezone: () => campus.displayZone,
+}))
+
 const baseSession = (overrides: Partial<ActiveSession> = {}): ActiveSession => ({
   id: "session-1",
   user_id: "user-1",
@@ -85,6 +91,7 @@ const renderSessionHook = (options: Partial<Parameters<typeof useSessionManageme
 beforeEach(() => {
   rotateBrowserSession()
   vi.clearAllMocks()
+  campus.displayZone = "Europe/Moscow"
   mocks.user = { id: "user-1" }
   mocks.fetchSessions.mockResolvedValue([])
   mocks.deleteSession.mockReset()
@@ -267,6 +274,38 @@ describe("useSessionManagement — single-session revoke", () => {
     })
 
     expect(setSnackbar).toHaveBeenCalledWith({ text: "step-up", severity: "error" })
+  })
+})
+
+describe("useSessionManagement — campus display zone", () => {
+  it("formats session times in the campus display zone", () => {
+    const { result } = renderSessionHook()
+
+    expect(result.current.formatSessionTimestamp("2026-12-01T23:46:00Z")).toBe(
+      "formatted:2026-12-01T23:46:00Z"
+    )
+    expect(mocks.formatDate).toHaveBeenLastCalledWith(
+      "2026-12-01T23:46:00Z",
+      {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+        timeZone: "Europe/Moscow",
+      },
+      "en-US"
+    )
+  })
+
+  it("shows no session time, rather than never, before a display zone exists", () => {
+    campus.displayZone = null
+    const { result } = renderSessionHook()
+
+    expect(result.current.formatSessionTimestamp("2026-12-01T23:46:00Z")).toBe("")
+    expect(result.current.formatSessionTimestamp(null)).toBe("settings:sessions.lastSeen.never")
+    expect(mocks.formatDate).not.toHaveBeenCalled()
   })
 })
 

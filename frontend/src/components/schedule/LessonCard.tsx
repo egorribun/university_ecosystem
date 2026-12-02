@@ -31,6 +31,13 @@ export function getLessonAccentClass(lessonType?: string | null): string {
   return "sched-accent-default"
 }
 
+/** Subjects come from the Russian timetable whatever the UI language is. */
+const CYRILLIC = /\p{Script=Cyrillic}/u
+
+function subjectLang(subject?: string | null): "ru" | undefined {
+  return subject && CYRILLIC.test(subject) ? "ru" : undefined
+}
+
 export interface LessonCardProps {
   lesson: Lesson
   isConflict: boolean
@@ -112,21 +119,32 @@ export const LessonCard = memo(function LessonCard({
       title={isConflict ? t("schedule:lesson.conflict") : undefined}
     >
       {/* ── Type badge ─────────────────────────────────── */}
-      <div className="flex min-w-0 items-center gap-1.5">
+      {/* Wraps instead of clipping: long labels ("Лабораторная", "Project work")
+          and narrow columns cannot fit the type and time badges on one row.
+          justify-between keeps the time at the end of a single row and at the
+          start of its own row once wrapped. */}
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
         <span
           className="sched-type-badge shrink-0"
           style={{ background: getLessonTypeColor(lesson.lesson_type) }}
         >
           {getLessonTypeLabel(lesson.lesson_type)}
         </span>
-        <span className="sched-time-badge ml-auto shrink-0">
+        <span className="sched-time-badge shrink-0">
           <AccessTimeIcon size={10} aria-hidden="true" className="opacity-50" />
           {`${getTimeStr(lesson)}–${getEndTimeStr(lesson)}`}
         </span>
       </div>
 
       {/* ── Subject ─────────────────────────────────────── */}
+      {/* Single-word subjects are wider than a 169px grid column. The title
+          hyphenates in the subject's own language (Russian subjects also
+          appear in the English UI), breaks inside the word without a
+          dictionary, and the line clamp ends with an ellipsis; the tooltip
+          keeps the full subject. */}
       <h3
+        lang={subjectLang(lesson.subject)}
+        title={lesson.subject ?? undefined}
         className={cn(
           "sched-card-title min-w-0 font-bold text-text-primary leading-snug tracking-tight",
           compact ? "text-xs line-clamp-1" : "text-sm line-clamp-2"
@@ -154,7 +172,7 @@ export const LessonCard = memo(function LessonCard({
                 <>
                   <span
                     className="sched-building-badge"
-                    style={{ background: buildingInfo.colorVar }}
+                    style={{ background: buildingInfo.badgeVar }}
                     aria-hidden="true"
                   >
                     {buildingInfo.building}
@@ -188,7 +206,7 @@ export const LessonCard = memo(function LessonCard({
 
       {/* ── Conflict indicator ──────────────────────────── */}
       {isConflict && (
-        <div className="flex items-center gap-1 text-[0.625rem] font-semibold text-error">
+        <div className="flex items-center gap-1 text-[0.625rem] font-semibold text-error-text">
           <ConflictIcon size={10} aria-hidden="true" />
           <span>{t("schedule:lesson.conflict")}</span>
         </div>

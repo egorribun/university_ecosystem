@@ -202,7 +202,7 @@ describe("Select — rendering & ARIA", () => {
     const closed = trigger()
     expect(closed.parentElement).toHaveClass("relative", "w-full")
     expect(closed.className).toContain("flex min-h-12 w-full")
-    expect(closed.className).toContain("border-glass-border bg-glass-bg")
+    expect(closed.className).toContain("border-glass-border bg-glass")
     expect(closed.className).toContain("hover:border-brand/[calc(var(--opacity-medium)*100%)]")
     expect(closed.className).toContain("focus:outline-none focus:ring-4")
     expect(closed.className).toContain("cursor-not-allowed opacity-medium grayscale")

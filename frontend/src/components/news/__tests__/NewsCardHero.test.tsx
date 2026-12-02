@@ -11,8 +11,10 @@ vi.mock("react-i18next", () => ({
 
 // Deterministic date strings — formatRelativeTime is now-relative otherwise.
 vi.mock("@/utils/date", () => ({
-  getMoscowDate: (_v: string) => "15 January 2026",
   formatRelativeTime: (_v: string, _locale?: string) => "5 months ago",
+}))
+vi.mock("@/utils/campusTimezone", () => ({
+  formatCampusDateTime: (_v: string) => "15 January 2026",
 }))
 
 // View-transition store is a no-op for rendering — keep it inert.

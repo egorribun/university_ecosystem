@@ -157,7 +157,7 @@ describe("EventEditDialog", () => {
       "min-h-(--min-h-textarea)",
       "resize-y"
     )
-    expect(screen.getByLabelText("events:form.end")).not.toHaveClass("border-error-border")
+    expect(screen.getByLabelText("events:form.end")).not.toHaveClass("border-error-text")
     expect(useTranslationMock).toHaveBeenCalledWith(["events", "common"])
     expect(translationMock).toHaveBeenCalledWith("events:card.dialogs.edit.title")
     expect(screen.getByText("common:buttons.changePhoto")).toBeInTheDocument()
@@ -254,7 +254,7 @@ describe("EventEditDialog", () => {
 
     screen.getByRole("dialog")
     expect(screen.getByText("events:form.errors.endsBeforeStarts")).toBeInTheDocument()
-    expect(screen.getByLabelText("events:form.end")).toHaveClass("border-error-border")
+    expect(screen.getByLabelText("events:form.end")).toHaveClass("border-error-text")
     expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "common:statuses.uploading" })).toHaveAttribute(
       "aria-disabled",

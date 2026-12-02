@@ -118,3 +118,23 @@ describe("useGreeting", () => {
     expect(regular.result.current.greeting).toBe("dashboard:greeting.evening")
   })
 })
+
+describe("useGreeting campus clock", () => {
+  it.each([
+    // 31 December 21:30 UTC is already New Year's Day 00:30 in Moscow.
+    ["UTC", "2026-12-31T21:30:00.000Z", "evening", "newYearEve", "🎄"],
+    ["Europe/Moscow", "2026-12-31T21:30:00.000Z", "night", "newYear", "🎄"],
+    // Sunday 18:00 UTC is Monday 08:00 on Kiritimati (UTC+14): a sleepy Monday morning.
+    ["UTC", "2026-10-18T18:00:00.000Z", "evening", null, "🌆"],
+    ["Pacific/Kiritimati", "2026-10-18T18:00:00.000Z", "morning", null, "😴"],
+  ] as const)(
+    "greets by the %s campus hour, date and weekday at %s",
+    (timeZone, instant, greetingKey, specialKey, emoji) => {
+      const { result } = renderHook(() => useGreeting(new Date(instant), timeZone))
+
+      expect(result.current.greetingKey).toBe(greetingKey)
+      expect(result.current.specialKey).toBe(specialKey)
+      expect(result.current.emoji).toBe(emoji)
+    }
+  )
+})

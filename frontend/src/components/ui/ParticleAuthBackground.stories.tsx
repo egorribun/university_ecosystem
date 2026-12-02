@@ -19,7 +19,7 @@ type Story = StoryObj<typeof ParticleAuthBackground>
 
 export const Default: Story = {
   render: () => (
-    <div className="relative h-screen w-full bg-background overflow-hidden">
+    <div className="relative h-screen w-full bg-page overflow-hidden">
       <ParticleAuthBackground />
       <div className="relative z-10 flex h-full items-center justify-center">
         <div className="rounded-2xl bg-glass p-12 backdrop-blur-xl border border-glass-border shadow-premium">

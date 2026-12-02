@@ -9,6 +9,9 @@ import { ProgressBar } from "@/components/ui/ProgressBar"
 import { Skeleton } from "@/components/ui/Skeleton"
 import { cn } from "@/utils/cn"
 import { useDashboardSchedule, type DashboardLesson } from "@/hooks/useDashboardSchedule"
+import { useScheduleConfig } from "@/hooks/useScheduleConfig"
+import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
+import { getCampusClockParts } from "@/utils/campusTimezone"
 import { fmtTime, nowParity, parseMinutes } from "@/utils/scheduleUtils"
 
 interface ScheduleCardProps {
@@ -98,6 +101,9 @@ export const ScheduleCard = memo(function ScheduleCard({
   ...props
 }: ScheduleCardProps) {
   const { t } = useTranslation(["dashboard", "common"])
+  // Lesson types arrive as backend values ("lecture", "Практика", ...); the
+  // schedule namespace owns their localized labels and aliases.
+  const { lessonTypeLabels } = useScheduleConfig()
   const router = useRouter()
   const shouldLoadSchedule = userRole === "student" && Boolean(userGroupId)
   const dashboardScheduleQuery = useDashboardSchedule(
@@ -113,9 +119,13 @@ export const ScheduleCard = memo(function ScheduleCard({
     : false
   const scheduleQueryFailed = shouldLoadSchedule && dashboardScheduleQuery.isError
 
-  // Keep parity on the same local clock snapshot as the schedule day and time.
-  const parity = nowParity(time)
-  const todayIndex = time.getDay()
+  // Use the schedule page's campus calendar and clock for parity, day and
+  // time, so "today" here is the day the schedule grid marks. The browser's
+  // local clock is only the fallback while the campus zone is unavailable.
+  const timeZone = useCampusTimezone()
+  const campusClock = getCampusClockParts(time, timeZone)
+  const parity = nowParity(time, timeZone)
+  const todayIndex = campusClock?.weekday ?? time.getDay()
 
   // These arrays are tiny and are intentionally read on every render.  Keeping
   // them derived from the current translator avoids stale weekday maps when a
@@ -159,7 +169,9 @@ export const ScheduleCard = memo(function ScheduleCard({
     [schedule, parity, todayIndex, weekdayIndex]
   )
 
-  const minutesNow = useMemo(() => time.getHours() * 60 + time.getMinutes(), [time])
+  const minutesNow = campusClock
+    ? campusClock.hour * 60 + campusClock.minute
+    : time.getHours() * 60 + time.getMinutes()
   const currentLesson = useMemo(() => {
     return (
       todayLessons.find((l) => {
@@ -308,7 +320,12 @@ export const ScheduleCard = memo(function ScheduleCard({
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-sm text-(--text-secondary)">
-                    <Badge size="sm" tone="default" variant="outline" label={l.lesson_type} />
+                    <Badge
+                      size="sm"
+                      tone="default"
+                      variant="outline"
+                      label={lessonTypeLabels.get(l.lesson_type) ?? l.lesson_type}
+                    />
                     <span className="opacity-heavy">
                       {t("dashboard:lessonMeta", { teacher: l.teacher, room: l.room })}
                     </span>

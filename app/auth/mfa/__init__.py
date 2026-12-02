@@ -36,6 +36,8 @@ from app.auth.mfa.lifecycle import (
     collect_mfa_session_revocations,
     disable_email_mfa,
     has_totp_enabled,
+    invalidate_email_change_tokens,
+    invalidate_password_reset_tokens,
     publish_mfa_session_revocations,
     record_mfa_success,
     refresh_user_mfa_preferences,
@@ -106,6 +108,8 @@ __all__ = [
     "generate_recovery_codes",
     "get_challenge",
     "has_totp_enabled",
+    "invalidate_email_change_tokens",
+    "invalidate_password_reset_tokens",
     "issue_challenge",
     # MED-W19: Removed "mfa_enrollments" — this name was never defined or
     # imported in this package, making it a dangling __all__ entry that raises

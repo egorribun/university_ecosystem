@@ -67,7 +67,7 @@ export function Dialog({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 bg-background/[calc(var(--opacity-strong)*100%)] backdrop-blur-xl"
+        className="fixed inset-0 bg-page/[calc(var(--opacity-strong)*100%)] backdrop-blur-xl"
         onClick={onClose}
       />
       <m.div
@@ -80,7 +80,7 @@ export function Dialog({
         aria-labelledby={ariaLabelledBy}
         aria-describedby={ariaDescribedBy}
         className={cn(
-          "relative z-surface w-full overflow-hidden rounded-2xl border-glass-border bg-glass-bg shadow-glass backdrop-blur-glass",
+          "relative z-surface w-full overflow-hidden rounded-2xl border-glass-border bg-glass shadow-glass backdrop-blur-glass",
           fullWidth ? "w-full" : maxWidthClasses
         )}
       >

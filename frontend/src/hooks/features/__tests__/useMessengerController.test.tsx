@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ReactNode } from "react"
 import type { Message, MessagesListResponse } from "@/api/chat"
+import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 
 /**
  * Wave 183 SW8 — useMessengerController unit tests.
@@ -1761,6 +1762,108 @@ describe("useMessengerController", () => {
       expect(old?.dateLabel).toBeTruthy()
       expect(old?.dateLabel).not.toBe("messenger:dateDivider.today")
       expect(old?.dateLabel).not.toBe("messenger:dateDivider.yesterday")
+    })
+
+    // Stage-4 review: message times, day dividers and the chat list follow the
+    // campus zone like the news and the dashboard, not the browser's own clock.
+    describe("campus display zone", () => {
+      const BaseWrapper = wrapper
+      const campusWrapper = (timeZone: string) =>
+        function CampusWrapper({ children }: { children: ReactNode }) {
+          return (
+            <CampusTimezoneProvider timeZone={timeZone}>
+              <BaseWrapper>{children}</BaseWrapper>
+            </CampusTimezoneProvider>
+          )
+        }
+
+      afterEach(() => {
+        vi.useRealTimers()
+      })
+
+      it.each([
+        {
+          campusZone: "UTC",
+          evening: { dateLabel: "messenger:dateDivider.today", timestamp: "20:00" },
+          nearMidnight: { showDateDivider: false, dateLabel: undefined, timestamp: "23:46" },
+        },
+        {
+          campusZone: "Europe/Moscow",
+          evening: { dateLabel: "messenger:dateDivider.yesterday", timestamp: "23:00" },
+          nearMidnight: {
+            showDateDivider: true,
+            dateLabel: "messenger:dateDivider.today",
+            timestamp: "02:46",
+          },
+        },
+      ])(
+        "groups and times messages by the $campusZone campus day",
+        async ({ campusZone, evening, nearMidnight }) => {
+          vi.useFakeTimers({ toFake: ["Date"] })
+          vi.setSystemTime(new Date("2026-12-01T23:50:00.000Z"))
+          seedChatWithMessages([
+            {
+              id: "EVENING",
+              sender_id: "peer",
+              content: "evening",
+              created_at: "2026-12-01T20:00:00.000Z",
+            },
+            {
+              id: "NEAR_MIDNIGHT",
+              sender_id: "peer",
+              content: "near midnight",
+              created_at: "2026-12-01T23:46:00.000Z",
+            },
+          ])
+          mocks.chatApi.getChats.mockResolvedValue({
+            items: [
+              {
+                id: "chat-1",
+                participants: [{ id: "current-user-id" }, { id: "peer" }],
+                unread_count: 0,
+                last_message: { content: "near midnight", created_at: "2026-12-01T23:46:00.000Z" },
+              },
+            ],
+            has_more: false,
+            next_cursor: null,
+          })
+
+          const { result } = renderHook(() => useMessengerController(), {
+            wrapper: campusWrapper(campusZone),
+          })
+          await waitFor(() => expect(result.current.messages).toHaveLength(2))
+          const get = (id: string) => result.current.messages.find((m) => m.id === id)
+
+          expect(get("EVENING")).toMatchObject({ showDateDivider: true, ...evening })
+          expect(get("NEAR_MIDNIGHT")).toMatchObject(nearMidnight)
+          await waitFor(() => expect(result.current.contacts).toHaveLength(1))
+          expect(result.current.contacts[0]!.lastMessageTime).toBe(nearMidnight.timestamp)
+        }
+      )
+
+      it("labels an older campus day with its localized date", async () => {
+        vi.useFakeTimers({ toFake: ["Date"] })
+        vi.setSystemTime(new Date("2026-12-01T23:50:00.000Z"))
+        seedChatWithMessages([
+          {
+            id: "OLDER",
+            sender_id: "peer",
+            content: "older",
+            created_at: "2026-11-29T22:30:00.000Z",
+          },
+        ])
+
+        const { result } = renderHook(() => useMessengerController(), {
+          wrapper: campusWrapper("Europe/Moscow"),
+        })
+        await waitFor(() => expect(result.current.messages).toHaveLength(1))
+
+        // 22:30Z on 29 November is 01:30 on 30 November in Moscow.
+        expect(result.current.messages[0]).toMatchObject({
+          dateLabel: "November 30, 2026",
+          timestamp: "01:30",
+        })
+      })
     })
   })
 })

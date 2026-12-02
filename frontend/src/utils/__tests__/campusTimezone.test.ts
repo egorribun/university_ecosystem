@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   formatCampusDate,
+  formatCampusDateTime,
   getCampusClockParts,
   getCampusDateKey,
   getCampusDateRangeKeys,
+  getCampusRelativeDay,
+  getCampusToday,
   shiftCampusDateKey,
 } from "@/utils/campusTimezone"
 
@@ -112,5 +115,91 @@ describe("campus clock parts", () => {
     expect(getCampusClockParts(instant, null)).toBeNull()
     expect(getCampusClockParts("not a date", "Europe/Moscow")).toBeNull()
     expect(getCampusClockParts(instant, "Invalid/Timezone")).toBeNull()
+  })
+})
+
+describe("campus today for local-field month grids", () => {
+  it("returns a local midnight on the campus calendar date across browser midnight", () => {
+    const instant = new Date("2026-12-01T22:37:00.000Z")
+
+    for (const [timeZone, day] of [
+      ["UTC", 1],
+      ["Europe/Moscow", 2],
+      ["America/Los_Angeles", 1],
+    ] as const) {
+      const today = getCampusToday(instant, timeZone)
+      expect([today.getFullYear(), today.getMonth(), today.getDate()]).toEqual([2026, 11, day])
+      expect([today.getHours(), today.getMinutes(), today.getSeconds()]).toEqual([0, 0, 0])
+    }
+  })
+
+  it("keeps the instant itself while the campus zone is unknown or unusable", () => {
+    const instant = new Date("2026-12-01T22:37:00.000Z")
+
+    expect(getCampusToday(instant, null)).toBe(instant)
+    expect(getCampusToday(instant, "Invalid/Timezone")).toBe(instant)
+    expect(getCampusToday("2026-12-01T22:37:00.000Z", null).getTime()).toBe(instant.getTime())
+  })
+})
+
+describe("campus long date and time", () => {
+  // Formerly utils/date getMoscowDate: the same long format, in the given zone.
+  it("renders the long date and time in the given zone regardless of the host zone", () => {
+    const moscow = formatCampusDateTime("2024-06-15T12:00:00Z", "en-US", "Europe/Moscow")
+    expect(moscow).toContain("June 15, 2024")
+    expect(moscow).toMatch(/03:00\sPM/u)
+
+    const utc = formatCampusDateTime("2024-06-15T12:00:00Z", "en-US", "UTC")
+    expect(utc).toContain("June 15, 2024")
+    expect(utc).toMatch(/12:00\sPM/u)
+  })
+
+  it("renders Russian month names and a 24-hour time for the ru-RU locale", () => {
+    const result = formatCampusDateTime("2024-06-15T12:00:00Z", "ru-RU", "Europe/Moscow")
+    expect(result).toContain("15 июня 2024")
+    expect(result).toContain("15:00")
+    expect(result).not.toMatch(/June|PM/u)
+  })
+
+  it("puts an instant near midnight on the campus calendar day", () => {
+    const instant = "2026-12-01T23:46:00.000Z"
+    expect(formatCampusDateTime(instant, "ru-RU", "UTC")).toBe("1 декабря 2026 г. в 23:46")
+    expect(formatCampusDateTime(instant, "ru-RU", "Europe/Moscow")).toBe(
+      "2 декабря 2026 г. в 02:46"
+    )
+  })
+
+  it("renders nothing without a zone or a valid instant", () => {
+    expect(formatCampusDateTime("2024-06-15T12:00:00Z", "en-US", null)).toBe("")
+    expect(formatCampusDateTime("not a date", "en-US", "UTC")).toBe("")
+  })
+})
+
+describe("campus relative day", () => {
+  const now = "2026-12-01T23:46:00.000Z"
+
+  it("labels today and yesterday by the calendar of the given zone", () => {
+    // 1 Dec 00:30 UTC is today in UTC; in Moscow (UTC+3) "now" is already 2 Dec.
+    expect(getCampusRelativeDay("2026-12-01T00:30:00.000Z", now, "UTC")).toBe("today")
+    expect(getCampusRelativeDay("2026-12-01T00:30:00.000Z", now, "Europe/Moscow")).toBe("yesterday")
+    expect(getCampusRelativeDay("2026-11-30T12:00:00.000Z", now, "UTC")).toBe("yesterday")
+    expect(getCampusRelativeDay("2026-11-30T12:00:00.000Z", now, "Europe/Moscow")).toBeNull()
+  })
+
+  it("uses calendar days, not 24-hour spans, across a DST change", () => {
+    // New York springs forward on 8 March 2026: that calendar day has 23 hours.
+    const mondayMorning = "2026-03-09T04:30:00.000Z" // 00:30 EDT on Monday
+    expect(
+      getCampusRelativeDay("2026-03-08T05:30:00.000Z", mondayMorning, "America/New_York")
+    ).toBe("yesterday")
+    expect(
+      getCampusRelativeDay("2026-03-07T23:30:00.000Z", mondayMorning, "America/New_York")
+    ).toBeNull()
+  })
+
+  it("returns null without a zone or a valid instant", () => {
+    expect(getCampusRelativeDay(now, now, null)).toBeNull()
+    expect(getCampusRelativeDay("not a date", now, "UTC")).toBeNull()
+    expect(getCampusRelativeDay(now, "not a date", "UTC")).toBeNull()
   })
 })

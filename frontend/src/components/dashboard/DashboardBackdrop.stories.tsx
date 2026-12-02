@@ -9,7 +9,7 @@ const meta: Meta<typeof DashboardBackdrop> = {
   },
   decorators: [
     (Story) => (
-      <div className="relative w-full h-[600px] bg-background overflow-hidden">
+      <div className="relative w-full h-[600px] bg-page overflow-hidden">
         <Story />
         <div className="relative z-10 p-12 text-text-primary text-center">
           <h1 className="text-4xl font-bold">Dashboard Backdrop Demo</h1>

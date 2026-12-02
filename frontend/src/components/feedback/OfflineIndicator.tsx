@@ -10,6 +10,8 @@ import { TIMEOUTS } from "@/config/timeouts"
  * Uses the browser's online/offline events for detection.
  */
 export function OfflineIndicator() {
+  const [mounted, setMounted] = useState(false)
+  const [statusReady, setStatusReady] = useState(false)
   const [isOffline, setIsOffline] = useState(false)
   // Keep the initial browser render deterministic for hydration while making
   // the initial connection state the source of truth for visibility.
@@ -17,6 +19,7 @@ export function OfflineIndicator() {
   const { t } = useTranslation("system")
 
   useEffect(() => {
+    setMounted(true)
     // Check initial state
     const initialOffline = typeof navigator !== "undefined" && !navigator.onLine
     setIsOffline(initialOffline)
@@ -43,6 +46,11 @@ export function OfflineIndicator() {
     }
   }, [])
 
+  useEffect(() => {
+    // The listeners already run, but publish text only after the region exists.
+    if (mounted) setStatusReady(true)
+  }, [mounted])
+
   // Hide after showing online state
   useEffect(() => {
     if (!isOffline && show) {
@@ -51,41 +59,39 @@ export function OfflineIndicator() {
     }
   }, [isOffline, show])
 
-  // Resolve the portal target without touching `document` during SSR.  Keeping
-  // the target in a local makes both branches explicit: browser renders can
-  // never silently drop a visible state, while server renders remain markup
-  // free until hydration has a real document body.
-  const portalTarget = typeof document === "undefined" ? null : document.body
-  if (!show || portalTarget === null) return null
+  // Leave server and pre-hydration markup unchanged, but keep the client
+  // status region mounted even when there is no visible toast.
+  if (!mounted || typeof document === "undefined") return null
 
-  const content = (
-    <div
-      data-testid="offline-indicator-toast"
-      role="status"
-      aria-live="polite"
-      className={cn(
-        "fixed bottom-24 left-1/2 z-toast -translate-x-1/2",
-        "flex items-center gap-2 rounded-2xl px-5 py-3",
-        "text-xs font-black uppercase tracking-widest shadow-2xl backdrop-blur-2xl border",
-        "transition-all duration-slow ease-out animate-in fade-in slide-in-from-bottom-4",
-        isOffline
-          ? "bg-(--warning-bg) border-(--warning-text)/[calc(var(--opacity-dim)*100%)] text-(--warning-text)"
-          : "bg-(--success-bg) border-(--success-text)/[calc(var(--opacity-dim)*100%)] text-(--success-text)"
+  return createPortal(
+    <div role="status" aria-live="polite" aria-atomic="true">
+      {statusReady && show && (
+        <div
+          data-testid="offline-indicator-toast"
+          className={cn(
+            "fixed bottom-24 left-1/2 z-toast -translate-x-1/2",
+            "flex items-center gap-2 rounded-2xl px-5 py-3",
+            "text-xs font-black uppercase tracking-widest shadow-2xl backdrop-blur-2xl border",
+            "transition-all duration-slow ease-out animate-in fade-in slide-in-from-bottom-4",
+            isOffline
+              ? "bg-(--warning-bg) border-(--warning-text)/[calc(var(--opacity-dim)*100%)] text-(--warning-text)"
+              : "bg-(--success-bg) border-(--success-text)/[calc(var(--opacity-dim)*100%)] text-(--success-text)"
+          )}
+        >
+          {isOffline ? (
+            <>
+              <WifiOff className="h-4 w-4" />
+              <span>{t("offlineIndicator.offline")}</span>
+            </>
+          ) : (
+            <>
+              <Wifi className="h-4 w-4" />
+              <span>{t("offlineIndicator.online")}</span>
+            </>
+          )}
+        </div>
       )}
-    >
-      {isOffline ? (
-        <>
-          <WifiOff className="h-4 w-4" />
-          <span>{t("offlineIndicator.offline")}</span>
-        </>
-      ) : (
-        <>
-          <Wifi className="h-4 w-4" />
-          <span>{t("offlineIndicator.online")}</span>
-        </>
-      )}
-    </div>
+    </div>,
+    document.body
   )
-
-  return createPortal(content, portalTarget)
 }

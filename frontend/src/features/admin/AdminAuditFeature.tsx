@@ -2,7 +2,9 @@ import { memo, useEffect, useState } from "react"
 import { m, AnimatePresence } from "framer-motion"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { useTranslation } from "react-i18next"
-import { formatDate, presets } from "@/utils/date"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
+import { formatCampusDate } from "@/utils/campusTimezone"
+import { presets } from "@/utils/date"
 import {
   ChevronDown,
   ChevronUp,
@@ -68,6 +70,7 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
   const [open, setOpen] = useState(false)
   const { t } = useTranslation("admin")
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
+  const timeZone = useCampusDisplayTimezone()
   const signatureState = getSignatureState(log)
   const signatureTitle = (() => {
     switch (signatureState) {
@@ -92,11 +95,11 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
 
   const getActionColor = (action: string) => {
     if (action.includes("delete"))
-      return "text-error bg-error/[calc(var(--opacity-subtle)*100%)] border-error/[calc(var(--opacity-dim)*100%)]"
+      return "text-error-text bg-error-text/[calc(var(--opacity-subtle)*100%)] border-error-text/[calc(var(--opacity-dim)*100%)]"
     if (action.includes("create") || action.includes("add"))
       return "text-brand bg-brand/[calc(var(--opacity-subtle)*100%)] border-brand/[calc(var(--opacity-dim)*100%)]"
     if (action.includes("update") || action.includes("modify"))
-      return "text-warning bg-warning/[calc(var(--opacity-subtle)*100%)] border-warning/[calc(var(--opacity-dim)*100%)]"
+      return "text-warning-text bg-warning-text/[calc(var(--opacity-subtle)*100%)] border-warning-text/[calc(var(--opacity-dim)*100%)]"
     return "text-(--text-secondary) bg-(--bg-surface-hover)/[calc(var(--opacity-dim)*100%)] border-glass-border/[calc(var(--opacity-subtle)*100%)]"
   }
 
@@ -106,7 +109,7 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
         className={cn(
           "transition-colors group",
           signatureState === "invalid"
-            ? "bg-error/[calc(var(--opacity-subtle)*100%)] hover:bg-error/[calc(var(--opacity-subtle)*100%)]"
+            ? "bg-error-text/[calc(var(--opacity-subtle)*100%)] hover:bg-error-text/[calc(var(--opacity-subtle)*100%)]"
             : "hover:bg-(--bg-surface-hover)/[calc(var(--opacity-subtle)*100%)]",
           open && "bg-(--bg-surface-hover)/[calc(var(--opacity-subtle)*100%)]"
         )}
@@ -132,10 +135,10 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
         <td className="px-4 py-4">
           <div className="flex flex-col">
             <span className="text-sm font-bold text-text-primary">
-              {formatDate(log.created_at, presets.auditDate)}
+              {formatCampusDate(log.created_at, presets.auditDate, "en-US", timeZone)}
             </span>
             <span className="text-xs text-(--text-secondary) opacity-strong">
-              {formatDate(log.created_at, presets.auditTime)}
+              {formatCampusDate(log.created_at, presets.auditTime, "en-US", timeZone)}
             </span>
           </div>
         </td>
@@ -181,7 +184,7 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
               </div>
             ) : signatureState === "invalid" ? (
               <div
-                className="flex h-6 w-6 items-center justify-center rounded-full bg-error/[calc(var(--opacity-subtle)*100%)] text-error"
+                className="flex h-6 w-6 items-center justify-center rounded-full bg-error-text/[calc(var(--opacity-subtle)*100%)] text-error-text"
                 title={signatureTitle}
               >
                 <ShieldAlert className="h-4 w-4" aria-hidden="true" />
@@ -223,12 +226,12 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
                     </h3>
                     <p className="mt-1 text-sm text-(--text-secondary)">{signatureTitle}</p>
                     {signatureState === "legacyArrayVerified" && (
-                      <p className="mt-2 text-sm text-warning">
+                      <p className="mt-2 text-sm text-warning-text">
                         {t("audit.details.legacyArrayTrustLimit")}
                       </p>
                     )}
                     {signatureState === "legacyPipeVerified" && (
-                      <p className="mt-2 text-sm text-warning">
+                      <p className="mt-2 text-sm text-warning-text">
                         {t("audit.details.legacyPipeTrustLimit")}
                       </p>
                     )}
@@ -304,7 +307,7 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
                         <Terminal className="h-3 w-3" aria-hidden="true" />
                         <span>{t("audit.details.executionContext")}</span>
                       </div>
-                      <div className="rounded-md border border-glass-border/[calc(var(--opacity-subtle)*100%)] bg-black/[calc(var(--opacity-medium)*100%)] p-4 font-mono text-xs text-brand-light">
+                      <div className="rounded-md border border-glass-border/[calc(var(--opacity-subtle)*100%)] bg-black/[calc(var(--opacity-medium)*100%)] p-4 font-mono text-xs text-white">
                         <pre className="overflow-x-auto whitespace-pre-wrap">
                           {JSON.stringify(log.context, null, 2)}
                         </pre>
@@ -352,7 +355,7 @@ export function AdminAuditFeature() {
   const total = data?.total ?? 0
 
   return (
-    <div className="min-h-screen w-full bg-background/[calc(var(--opacity-medium)*100%)] py-12">
+    <div className="min-h-screen w-full bg-page/[calc(var(--opacity-medium)*100%)] py-12">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <m.div
           initial={reducedMotion ? false : { opacity: 0, y: -20 }}

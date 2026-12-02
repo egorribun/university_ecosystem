@@ -4,6 +4,7 @@ import type { ComponentProps, ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 
 import { MessengerSidebar } from "@/components/messenger/MessengerSidebar"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 /**
  * Wave 202 SW7 — MessengerSidebar unit tests (one of the 3 previously untested
@@ -143,6 +144,36 @@ describe("MessengerSidebar", () => {
     })
     fireEvent.click(screen.getByRole("button", { name: "messenger:newChat" }))
     expect(setIsNewChatModalOpen).toHaveBeenCalledWith(true)
+  })
+
+  it("paints the new-chat and load-more actions with the brand foreground", () => {
+    render(
+      <MessengerSidebar
+        {...baseProps}
+        hasMoreChats
+        isLoadingMoreChats
+        onLoadMoreChats={vi.fn(async () => undefined)}
+      />,
+      { wrapper }
+    )
+
+    // --msg-sidebar-active is the active row's background (blue-50 in the light
+    // theme); used as a foreground it left the new-chat icon at ~1.15:1.
+    // tokenContrast.test.ts proves the brand pair in both themes.
+    const newChat = screen.getByRole("button", { name: "messenger:newChat" })
+    expect(newChat).not.toBeDisabled()
+    expect(newChat).toHaveClass("text-brand", "bg-brand-subtle-bg", "border")
+    expect(newChat.className).not.toContain("msg-active")
+    expectBaseUtility(newChat, "color", "var(--color-brand)")
+    expectBaseUtility(newChat, "background-color", "var(--color-brand-subtle-bg)")
+
+    const loadMore = screen.getByRole("button", {
+      name: "messenger:pagination.loadingMoreChats",
+    })
+    expect(loadMore).toBeDisabled()
+    expect(loadMore).toHaveClass("text-brand", "disabled:opacity-medium")
+    expect(loadMore.className).not.toContain("msg-active")
+    expectBaseUtility(loadMore, "color", "var(--color-brand)")
   })
 
   it("forwards all contacts to ContactList when search is empty", () => {

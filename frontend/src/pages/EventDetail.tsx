@@ -183,7 +183,7 @@ export default function EventDetail() {
           <EventsBackdrop isNarrow={isNarrow} prefersReducedMotion={prefersReducedMotion} />
           <div className="relative z-[1] glass-layer-surface glass-noise rounded-2xl p-8 sm:p-10 max-w-[28rem] text-center space-y-4">
             <div
-              className="mb-2 inline-flex h-16 w-16 items-center justify-center rounded-full bg-surface-elevated text-text-secondary"
+              className="mb-2 inline-flex h-16 w-16 items-center justify-center rounded-full bg-surface-hover text-text-secondary"
               aria-hidden="true"
             >
               <InfoIcon size={32} />

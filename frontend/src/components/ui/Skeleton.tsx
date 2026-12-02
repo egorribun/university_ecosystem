@@ -2,7 +2,7 @@ import type { HTMLAttributes } from "react"
 import { cn } from "@/utils/cn"
 import { cva, type VariantProps } from "class-variance-authority"
 
-const skeletonVariants = cva("skeleton bg-muted animate-pulse", {
+const skeletonVariants = cva("skeleton bg-surface-hover animate-pulse", {
   variants: {
     rounded: {
       true: "rounded-(--radius-md)",

@@ -64,7 +64,7 @@ const Login = () => {
       <section className="auth-shell auth-shell--login" aria-labelledby="login-heading">
         {logoutNotice === "server-unconfirmed" && !user ? (
           <p
-            className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm"
+            className="mb-4 rounded-md border border-warning-text/40 bg-warning-text/10 p-3 text-sm"
             role="alert"
           >
             {t("login.logoutUnconfirmed")}
@@ -72,7 +72,7 @@ const Login = () => {
         ) : null}
         {offlineChangesDiscarded && !user ? (
           <p
-            className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm"
+            className="mb-4 rounded-md border border-warning-text/40 bg-warning-text/10 p-3 text-sm"
             role="status"
           >
             {t("login.logoutOfflineDiscarded")}

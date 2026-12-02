@@ -250,14 +250,14 @@ describe("table primitive mutation contracts", () => {
       "border-b",
       "transition-colors",
       "hover:bg-surface-hover/50",
-      "data-[state=selected]:bg-surface-selected",
+      "data-[state=selected]:bg-brand-subtle",
       "row-custom"
     )
     expect(screen.getByText("Ada").closest("tr")).toHaveClass(
       "border-b",
       "transition-colors",
       "hover:bg-surface-hover/50",
-      "data-[state=selected]:bg-surface-selected"
+      "data-[state=selected]:bg-brand-subtle"
     )
     expect(table.querySelector("thead")).toHaveClass("[&_tr]:border-b", "head-custom")
     expect(table.querySelector("tbody")).toHaveClass("[&_tr:last-child]:border-0", "body-custom")

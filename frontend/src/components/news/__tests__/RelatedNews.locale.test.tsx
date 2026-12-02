@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import type { NewsItem } from "@/api/news"
+import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { LanguageProvider, useLanguage } from "@/contexts/LanguageContext"
 import { RelatedNews } from "../RelatedNews"
 
@@ -40,13 +41,15 @@ afterEach(() => {
   document.cookie = "ue:language=; Path=/; Max-Age=0"
 })
 
-it("updates related-news dates in Moscow time when the interface language changes", () => {
+it("updates related-news dates in the campus zone when the interface language changes", () => {
   window.__UE_SELECTED_LANG__ = "en"
   window.localStorage.setItem("ue:language", "en")
   render(
-    <LanguageProvider>
-      <LanguageHarness />
-    </LanguageProvider>
+    <CampusTimezoneProvider timeZone="Europe/Moscow">
+      <LanguageProvider>
+        <LanguageHarness />
+      </LanguageProvider>
+    </CampusTimezoneProvider>
   )
 
   let link = screen.getByRole("link", { name: /Campus news/ })

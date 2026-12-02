@@ -627,7 +627,7 @@ describe("LivePushToasts", () => {
 
     expect(screen.getByText("Saved")).toBeInTheDocument()
     expect(screen.getByText("Your changes were saved")).toBeInTheDocument()
-    expect(screen.getByRole("status")).toHaveClass("border-l-success-border")
+    expect(screen.getByRole("status")).toHaveClass("border-l-success-text")
     expect(screen.getByRole("status").querySelector("div.shrink-0")).toHaveClass(
       "text-success-text"
     )
@@ -665,7 +665,7 @@ describe("LivePushToasts", () => {
       vi.advanceTimersByTime(0)
     })
 
-    expect(screen.getByRole("status")).toHaveClass("border-l-warning-border")
+    expect(screen.getByRole("status")).toHaveClass("border-l-warning-text")
   })
 
   it("falls back to a finite timestamp when id metadata has the wrong type", async () => {
@@ -862,7 +862,7 @@ describe("LivePushToasts", () => {
     })
 
     expect(screen.getByText("Careful")).toBeInTheDocument()
-    expect(screen.getByRole("status")).toHaveClass("border-l-warning-border")
+    expect(screen.getByRole("status")).toHaveClass("border-l-warning-text")
     expect(screen.getByRole("status").querySelector("div.shrink-0")).toHaveClass(
       "text-warning-text"
     )
@@ -886,7 +886,7 @@ describe("LivePushToasts", () => {
     })
 
     expect(screen.getByText("Failed")).toBeInTheDocument()
-    expect(screen.getByRole("status")).toHaveClass("border-l-error-border")
+    expect(screen.getByRole("status")).toHaveClass("border-l-error-text")
     expect(screen.getByRole("status").querySelector("div.shrink-0")).toHaveClass("text-error-text")
   })
 
@@ -1072,7 +1072,7 @@ describe("LivePushToasts", () => {
 
     expect(screen.getByText("notifications:sync.title")).toBeInTheDocument()
     expect(screen.getByText("notifications:sync.body")).toBeInTheDocument()
-    expect(screen.getByRole("status")).toHaveClass("border-l-success-border")
+    expect(screen.getByRole("status")).toHaveClass("border-l-success-text")
   })
 
   it("refreshes the message subscription when the translator changes", async () => {

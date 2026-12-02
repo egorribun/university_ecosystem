@@ -21,14 +21,14 @@ export function AdminFeatureFlagsFeature() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background/[calc(var(--opacity-medium)*100%)]">
+      <div className="flex min-h-screen items-center justify-center bg-page/[calc(var(--opacity-medium)*100%)]">
         <div className="h-10 w-10 animate-spin rounded-full border-4 border-brand border-t-transparent" />
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen w-full bg-background/[calc(var(--opacity-medium)*100%)] py-12">
+    <div className="min-h-screen w-full bg-page/[calc(var(--opacity-medium)*100%)] py-12">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mb-8">
           <h1 className="text-4xl font-bold tracking-tight text-(--text-primary) sm:text-5xl">

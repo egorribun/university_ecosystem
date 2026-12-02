@@ -124,21 +124,16 @@
     --fs-hero: clamp(1.5rem, 2.4vw, 2.6rem);
     --fs-card-title: clamp(1.1rem, 2vw, 1.5rem);
 
-    /* Badge & Chip Semantic Colors (Light) */
-    --badge-lec: var(--color-blue-500);
-    --badge-prac: var(--color-emerald-500);
-    --badge-lab: var(--color-amber-500);
-    --badge-proj: var(--color-indigo-500);
+    /* Lesson-type badge fills. They carry white --sched-on-accent text in
+       both themes, so each shade keeps at least 4.5:1 against white:
+       blue-600 5.17, emerald-700 5.48, amber-700 5.02, indigo-700 7.90,
+       slate-600 7.58. The lighter 400/500 shades measured 1.9–3.7:1. */
+    --badge-lec: var(--color-blue-600);
+    --badge-prac: var(--color-emerald-700);
+    --badge-lab: var(--color-amber-700);
+    --badge-proj: var(--color-indigo-700);
 
     /* Feature Specific */
-    --lesson-type-default: var(--color-slate-400);
-  }
-
-  .dark {
-    /* Badge & Chip Semantic Colors (Dark) */
-    --badge-lec: var(--color-blue-400);
-    --badge-prac: var(--color-emerald-400);
-    --badge-lab: var(--color-amber-400);
-    --badge-proj: var(--color-indigo-400);
+    --lesson-type-default: var(--color-slate-600);
   }
 }

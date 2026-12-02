@@ -43,7 +43,7 @@ export function ProfileModal({ user, loading, error, onClose }: ProfileModalProp
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-overlay flex items-center justify-center bg-overlay/[calc(var(--opacity-strong)*100%)] p-4 backdrop-blur-md"
+          className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay p-4 backdrop-blur-md"
           role="presentation"
           onClick={onClose}
         >
@@ -131,7 +131,7 @@ export function ProfileModal({ user, loading, error, onClose }: ProfileModalProp
                   </div>
 
                   <div className="grid grid-cols-2 gap-3 pb-2">
-                    <div className="rounded-md border border-subtle bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] p-4">
+                    <div className="rounded-md border border-border-subtle bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] p-4">
                       <p className="mb-1 text-xs font-bold uppercase tracking-widest text-(--text-secondary)/[calc(var(--opacity-strong)*100%)]">
                         {t("messenger:status")}
                       </p>

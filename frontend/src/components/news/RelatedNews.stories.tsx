@@ -8,7 +8,7 @@ import { RelatedNews } from "./RelatedNews"
 // (no internal useQuery — the upstream page hook reads the cache; the component is
 // pure), so a story passes a fixture array. Each card is a TanStack
 // <Link to="/news/$id"> (resolves in preview.tsx's root-only router) with
-// SmartImage + an inferred NewsCategoryBadge + a Moscow-formatted date. Returns
+// SmartImage + an inferred NewsCategoryBadge + a campus-zone date. Returns
 // null when items is empty.
 //
 // Variants: Default (3 items, last image-less → gradient fallback) / DarkMode.

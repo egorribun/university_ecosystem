@@ -5,7 +5,6 @@ import {
   formatRelativeTime,
   formatForInput,
   add,
-  getMoscowDate,
   isAfter,
   formatLocalDateTime,
   presets,
@@ -88,13 +87,21 @@ describe("date utilities", () => {
       })
     })
 
-    it("auditDate preset includes Moscow timezone", () => {
-      expect(presets.auditDate.timeZone).toBe("Europe/Moscow")
+    // Audit rows are formatted in the campus display zone by their caller, so
+    // the presets themselves must not pin a zone (formerly Europe/Moscow).
+    it("auditDate preset has month and day and no fixed timezone", () => {
+      expect(presets.auditDate).toEqual({ month: "short", day: "numeric" })
+      expect(presets.auditDate).not.toHaveProperty("timeZone")
     })
 
-    it("auditTime preset includes seconds and Moscow timezone", () => {
-      expect(presets.auditTime.second).toBe("2-digit")
-      expect(presets.auditTime.timeZone).toBe("Europe/Moscow")
+    it("auditTime preset includes seconds and no fixed timezone", () => {
+      expect(presets.auditTime).toEqual({
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      })
+      expect(presets.auditTime).not.toHaveProperty("timeZone")
     })
 
     it("full preset includes year, month, day, hour, minute", () => {
@@ -209,20 +216,6 @@ describe("date utilities", () => {
       const result = add(base, 1, "month")
       // JS Date rolls over: Feb 31 → March 2 (2024 is leap year)
       expect(result.getMonth()).toBeGreaterThanOrEqual(1)
-    })
-  })
-
-  describe("getMoscowDate", () => {
-    it("returns a non-empty string", () => {
-      const result = getMoscowDate("2024-06-15T12:00:00Z", "ru-RU")
-      expect(typeof result).toBe("string")
-      expect(result.length).toBeGreaterThan(0)
-    })
-
-    it("formats with Moscow timezone", () => {
-      const result = getMoscowDate("2024-06-15T12:00:00Z", "en-US")
-      // Should contain year, month, day, time
-      expect(result).toContain("2024")
     })
   })
 

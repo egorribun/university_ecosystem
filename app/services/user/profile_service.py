@@ -5,12 +5,14 @@ from typing import TYPE_CHECKING, cast
 
 from fastapi import Request
 
+from app.api.validation import raise_validation_error
 from app.auth import mfa
 from app.auth.relationships import sync_group_participant
 from app.core.exceptions.domain import EntityNotFound, PermissionDenied
 from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
 from app.core.protocols import UserLike, extract_user_id
+from app.models.enums import UserRole
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas import schemas
 from app.schemas.dtos import UserAuthDTO, UserDTO
@@ -156,6 +158,22 @@ class UserProfileService:
         if not db_user:
             raise EntityNotFound("User", user_id)
 
+        # Global admin access is the operator-managed SpiceDB grant
+        # `semester:current#admin` (ADR-008), which the backend never writes or
+        # deletes. Changing the role column to or from admin here would leave it
+        # disagreeing with that grant, so such changes are rejected unapplied.
+        requested_role = payload.get("role")
+        if (
+            requested_role is not None
+            and requested_role != db_user.role
+            and UserRole.ADMIN in (requested_role, db_user.role)
+        ):
+            raise_validation_error(
+                "errors.users.admin_role_change_forbidden",
+                resolve_locale(request=request, user=current_user),
+            )
+        email_changed = "email" in payload and payload["email"] != db_user.email
+
         # Capture the group membership before and after the update so the
         # SpiceDB sync can run after the commit with plain values.
         old_group_id = db_user.group_id
@@ -164,6 +182,18 @@ class UserProfileService:
 
         self.repo.add(db_user)
         await self.uow.flush()
+        email_revocations: list[mfa.MfaSessionRevocation] = []
+        if email_changed:
+            # Like a confirmed self-service change, a new address is a security
+            # boundary: advance the epoch, consume pending email-change links,
+            # and revoke every session (which also consumes reset links) while
+            # the User row lock above is held. Tombstones are published below,
+            # before the commit.
+            db_user.mfa_epoch = int(db_user.mfa_epoch or 0) + 1
+            await mfa.invalidate_email_change_tokens(self.repo.db, user_id=db_user.id)
+            email_revocations = await mfa.collect_mfa_session_revocations(
+                self.repo.db, user_id=db_user.id
+            )
         reset_stats = None
 
         if reset_requested:
@@ -183,6 +213,8 @@ class UserProfileService:
                     title=title,
                     body=body,
                 )
+            if email_revocations:
+                await mfa.publish_mfa_session_revocations(email_revocations)
             if reset_stats is not None:
                 await mfa.publish_mfa_session_revocations(
                     reset_stats.session_revocations

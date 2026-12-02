@@ -61,7 +61,7 @@ export function ContentSummary({
           <button
             type="button"
             onClick={() => setExpanded(!expanded)}
-            className="mt-3 flex items-center gap-1.5 text-xs font-bold text-brand transition-colors hover:text-primary-hover focus-ring-premium rounded-md px-1 py-0.5"
+            className="mt-3 flex items-center gap-1.5 text-xs font-bold text-brand transition-colors hover:text-brand-hover focus-ring-premium rounded-md px-1 py-0.5"
             aria-expanded={expanded}
           >
             {expanded ? t("common:ai.showLess") : t("common:ai.readMore")}

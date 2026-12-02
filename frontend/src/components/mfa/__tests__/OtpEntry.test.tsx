@@ -265,7 +265,7 @@ describe("OtpEntry", () => {
     expect(inputs[0]).toHaveClass("scale-105")
     fireEvent.change(inputs[0]!, { target: { value: "4" } })
     fireEvent.blur(inputs[0]!)
-    expect(inputs[0]).toHaveClass("border-brand-main/[calc(var(--opacity-medium)*100%)]")
+    expect(inputs[0]).toHaveClass("border-brand/[calc(var(--opacity-medium)*100%)]")
 
     rerender(<OtpEntry onSubmit={vi.fn()} error="Invalid code" />)
     await waitFor(() =>

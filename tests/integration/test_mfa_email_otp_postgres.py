@@ -100,7 +100,9 @@ async def _mfa_database(
                         "GRANT SELECT, INSERT, UPDATE, DELETE ON "
                         "public.users, public.mfa_challenges, public.mfa_email_deliveries, "
                         "public.mfa_totp_enrollments, public.recovery_codes, public.trusted_devices, "
-                        "public.active_sessions, public.stored_events "
+                        "public.active_sessions, public.stored_events, "
+                        # MFA lifecycle changes also consume outstanding reset links.
+                        "public.password_reset_tokens "
                         f'TO "{role}"'
                     )
                 )
