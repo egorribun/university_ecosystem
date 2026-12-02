@@ -13,8 +13,10 @@ type ProfileDetailsProps = {
   telegramButtonRef?: RefObject<HTMLButtonElement | null>
 }
 
+// The 44px target overlaps the row through a negative block margin, so the
+// Email and Telegram rows keep the same label-to-value gap as the text rows.
 const copyButtonClassName =
-  "-mx-1 inline-flex min-h-11 max-w-full items-center gap-2 rounded-md px-1 text-left text-sm text-text-primary transition-colors duration-fast hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-medium"
+  "-mx-1 -my-2.5 inline-flex min-h-11 max-w-full items-center gap-2 rounded-md px-1 text-left text-base text-text-primary transition-colors duration-fast hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-medium"
 
 /** Contact and academic data of the Account tab as a plain definition list. */
 export const ProfileDetails = ({

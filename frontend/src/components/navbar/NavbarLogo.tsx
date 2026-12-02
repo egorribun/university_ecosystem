@@ -56,11 +56,12 @@ export const NavbarLogo = ({
       onPointerDown={markScrollFromBottom}
       onClick={onLogoClick}
     >
-      {/* Logo circle — CSS transition synced with the pill */}
+      {/* Logo circle — CSS transition synced with the pill. The light brand
+          plate keeps the navy half of the mark visible in dark mode. */}
       <div
         className={cn(
           "flex items-center justify-center shrink-0 rounded-full",
-          "bg-(--bg-surface-raised) dark:bg-(--bg-surface-hover) border border-border-subtle",
+          "bg-(--brand-mark-plate) border border-border-subtle",
           "transition-[transform,opacity]",
           dur,
           ease,

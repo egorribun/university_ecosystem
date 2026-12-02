@@ -50,21 +50,126 @@ function sanitizeAchievementUrl(value: string | undefined): string | undefined {
   }
 }
 
+/**
+ * Achievements are stored as one string of `name | issuer | date | url`
+ * records. Records written by the Account editor are separated by line
+ * breaks, so names keep their commas and semicolons; a value without any line
+ * break is an older one, separated by commas or semicolons.
+ */
+function splitAchievementRecords(achievementsStr: string | null | undefined): string[] {
+  const text = String(achievementsStr || "")
+  const records = /[\r\n]/.test(text) ? text.split(/\r\n|\r|\n/) : text.split(/[,;]/)
+  // A record of separators and spaces only carries nothing.
+  return records.map((record) => record.trim()).filter((record) => /[^\s,;]/.test(record))
+}
+
 export function parseAchievements(achievementsStr: string | null | undefined): AchievementItem[] {
-  return String(achievementsStr || "")
-    .split(/[,;\n]/)
-    .map((str) => String(str || "").trim())
-    .filter(Boolean)
-    .map((raw, index) => {
-      const [name, issuer, date, url] = raw.split("|").map((s) => s.trim())
-      return {
-        key: `${raw}-${index}`,
-        name: name || raw,
-        issuer,
-        date,
-        url: sanitizeAchievementUrl(url),
-      }
+  return splitAchievementRecords(achievementsStr).map((raw, index) => {
+    const [name, issuer, date, url] = raw.split("|").map((s) => s.trim())
+    return {
+      key: `${raw}-${index}`,
+      name: name || raw,
+      issuer,
+      date,
+      url: sanitizeAchievementUrl(url),
+    }
+  })
+}
+
+/** One achievement as the editor shows it: the raw, unsanitised record fields. */
+export type AchievementDraft = {
+  name: string
+  issuer: string
+  date: string
+  url: string
+}
+
+export function parseAchievementDrafts(
+  achievementsStr: string | null | undefined
+): AchievementDraft[] {
+  return splitAchievementRecords(achievementsStr).map((raw) => {
+    const [name = "", issuer = "", date = "", url = ""] = raw.split("|").map((s) => s.trim())
+    return { name, issuer, date, url }
+  })
+}
+
+/**
+ * Serialise editor records back to the stored string: one record per line,
+ * trailing empty fields dropped. A field cannot carry the record or line
+ * separators, so those collapse to a space. A single record that contains a
+ * comma or semicolon gets a trailing line break, which marks the line-based
+ * form so the comma stays inside the record.
+ */
+export function serializeAchievementDrafts(drafts: readonly AchievementDraft[]): string {
+  const lines = drafts
+    .map((draft) =>
+      [draft.name, draft.issuer, draft.date, draft.url].map((field) =>
+        field.replace(/\s*[|\r\n]+\s*/g, " ").trim()
+      )
+    )
+    .filter((fields) => fields.some(Boolean))
+    .map((fields) => {
+      while (fields.length > 1 && fields.at(-1) === "") fields.pop()
+      return fields.join("|")
     })
+  const [only, ...rest] = lines
+  if (only === undefined) return ""
+  return rest.length === 0 && /[,;]/.test(only) ? `${only}\n` : lines.join("\n")
+}
+
+const MONTH_VALUE = /^(\d{4})-(\d{2})$/
+const DAY_VALUE = /^(\d{4})-(\d{2})-(\d{2})$/
+const INSTANT_VALUE = /^\d{4}-\d{2}-\d{2}T/
+
+/**
+ * A human date for an achievement record. Calendar values (`2026-04`,
+ * `2026-04-15`) name a month or a day, not an instant, so they are formatted
+ * as such in UTC and never shift with the host zone. A full timestamp is an
+ * instant and is shown on the campus calendar (`timeZone`). Anything else is
+ * shown as written.
+ */
+export function formatAchievementDate(
+  value: string | undefined,
+  locale: string,
+  timeZone: string | null
+): string {
+  const raw = value?.trim() ?? ""
+  const month = MONTH_VALUE.exec(raw)
+  if (month) {
+    const monthIndex = Number(month[2]) - 1
+    if (monthIndex < 0 || monthIndex > 11) return raw
+    return new Intl.DateTimeFormat(locale, {
+      year: "numeric",
+      month: "long",
+      timeZone: "UTC",
+    }).format(Date.UTC(Number(month[1]), monthIndex, 1))
+  }
+  const day = DAY_VALUE.exec(raw)
+  if (day) {
+    const instant = new Date(Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3])))
+    // Date.UTC rolls overflowing fields over; such a value is not a real day.
+    if (instant.getUTCMonth() !== Number(day[2]) - 1 || instant.getUTCDate() !== Number(day[3])) {
+      return raw
+    }
+    return new Intl.DateTimeFormat(locale, {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      timeZone: "UTC",
+    }).format(instant)
+  }
+  if (INSTANT_VALUE.test(raw) && timeZone) {
+    const instant = new Date(raw)
+    if (!Number.isNaN(instant.getTime())) {
+      return new Intl.DateTimeFormat(locale, {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+        timeZone,
+      }).format(instant)
+    }
+  }
+  return raw
 }
 
 /**

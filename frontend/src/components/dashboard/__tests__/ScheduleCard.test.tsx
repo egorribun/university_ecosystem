@@ -113,6 +113,7 @@ vi.mock("@/components/ui/Skeleton", () => ({
   ),
 }))
 
+import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import {
   calculateLessonProgress,
   findNextLesson,
@@ -297,6 +298,75 @@ describe("ScheduleCard", () => {
     expect(screen.getAllByText("Networks").length).toBeGreaterThan(0)
   })
 
+  describe("status rows on the campus clock", () => {
+    // The stage-1 capture showed a separate "Next" row above the list that
+    // repeated the first lesson with a truncated title. "Next" itself was
+    // right (the capture clock read 08:43, before the 09:00 lesson); the row
+    // only duplicated the list. The status now marks the lesson's own row.
+    const wednesdayLessons = [
+      { id: "math", subject: "Mathematical analysis", start_time: "09:00", end_time: "10:30" },
+      { id: "db", subject: "Databases", start_time: "10:40", end_time: "12:10" },
+      { id: "infosec", subject: "Information security", start_time: "12:20", end_time: "13:50" },
+    ].map((lesson) => ({
+      teacher: "T",
+      room: "R",
+      lesson_type: "Lecture",
+      weekday: "wednesday",
+      parity: "both",
+      ...lesson,
+    }))
+
+    const renderOnCampus = (instant: string, timeZone: string) => {
+      scheduleState.current = { data: wednesdayLessons, isLoading: false, isFetching: false }
+      return render(
+        <CampusTimezoneProvider timeZone={timeZone}>
+          <ScheduleCard time={new Date(instant)} userRole="student" userGroupId="group-1" />
+        </CampusTimezoneProvider>
+      )
+    }
+
+    it("marks the next lesson on its own row instead of repeating it above the list", () => {
+      // 08:43 in Moscow, before the first lesson: the first row is next.
+      renderOnCampus("2026-12-02T05:43:00Z", "Europe/Moscow")
+
+      const rows = screen.getAllByRole("listitem")
+      expect(rows).toHaveLength(3)
+      expect(screen.getAllByText("Mathematical analysis")).toHaveLength(1)
+      expect(rows[0]).toHaveAttribute("data-lesson-status", "next")
+      expect(within(rows[0]!).getByText("dashboard:next")).toBeInTheDocument()
+      expect(screen.getAllByText("dashboard:next")).toHaveLength(1)
+      expect(rows[1]).not.toHaveAttribute("data-lesson-status")
+      expect(rows[2]).not.toHaveAttribute("data-lesson-status")
+      expect(screen.queryByText("dashboard:now")).not.toBeInTheDocument()
+    })
+
+    it("reads the campus clock, not the host clock, for the running lesson", () => {
+      // 08:43 UTC is 11:43 in Moscow: Databases runs, so it alone is marked.
+      // Reading the host clock under TZ=UTC would offer the 09:00 lesson as next.
+      renderOnCampus("2026-12-02T08:43:00Z", "Europe/Moscow")
+
+      const rows = screen.getAllByRole("listitem")
+      expect(rows[1]).toHaveAttribute("data-lesson-status", "now")
+      expect(rows[1]!.firstElementChild).toHaveClass("border-brand")
+      expect(within(rows[1]!).getByText("dashboard:now")).toBeInTheDocument()
+      expect(within(rows[1]!).getByRole("progressbar")).toHaveValue(70)
+      expect(rows[0]).not.toHaveAttribute("data-lesson-status")
+      expect(rows[0]!.firstElementChild).toHaveClass("border-border-subtle")
+      expect(screen.queryByText("dashboard:next")).not.toBeInTheDocument()
+      expect(screen.getAllByText("Databases")).toHaveLength(1)
+    })
+
+    it("uses the campus calendar day when it differs from the host day", () => {
+      // 23:43 UTC on Tuesday is 09:43 on Wednesday in Vladivostok.
+      renderOnCampus("2026-12-01T23:43:00Z", "Asia/Vladivostok")
+
+      const rows = screen.getAllByRole("listitem")
+      expect(rows).toHaveLength(3)
+      expect(rows[0]).toHaveAttribute("data-lesson-status", "now")
+      expect(within(rows[0]!).getByRole("progressbar")).toHaveValue(48)
+    })
+  })
+
   it("selects the first lesson after the active interval and skips overlaps, adjacency, and malformed bounds", () => {
     const time = new Date(2026, 6, 31, 10, 30)
     const current = lessonFor(time, { id: "current", subject: "Current lesson" })
@@ -390,9 +460,9 @@ describe("ScheduleCard", () => {
 
     expect(screen.getAllByText("Malformed time").length).toBeGreaterThan(0)
     expect(screen.queryByText("dashboard:now")).not.toBeInTheDocument()
-    const nextBadge = screen.getByText("dashboard:next")
-    expect(within(nextBadge.parentElement!).getByText("Valid next lesson")).toBeInTheDocument()
-    expect(within(nextBadge.parentElement!).queryByText("Malformed time")).not.toBeInTheDocument()
+    const nextRow = screen.getByText("dashboard:next").closest("li")!
+    expect(within(nextRow).getByText("Valid next lesson")).toBeInTheDocument()
+    expect(within(nextRow).queryByText("Malformed time")).not.toBeInTheDocument()
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument()
   })
 
@@ -420,11 +490,9 @@ describe("ScheduleCard", () => {
     render(<ScheduleCard time={time} userRole="student" userGroupId="group-1" />)
 
     expect(screen.queryByText("dashboard:now")).not.toBeInTheDocument()
-    const nextBadge = screen.getByText("dashboard:next")
-    expect(
-      within(nextBadge.parentElement!).getByText("Valid next after malformed end")
-    ).toBeInTheDocument()
-    expect(within(nextBadge.parentElement!).queryByText("Malformed end")).not.toBeInTheDocument()
+    const nextRow = screen.getByText("dashboard:next").closest("li")!
+    expect(within(nextRow).getByText("Valid next after malformed end")).toBeInTheDocument()
+    expect(within(nextRow).queryByText("Malformed end")).not.toBeInTheDocument()
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument()
   })
 
@@ -822,9 +890,9 @@ describe("ScheduleCard", () => {
     expect(screen.getAllByText("First next").length).toBeGreaterThan(0)
 
     rerender(<ScheduleCard time={secondTime} userRole="student" userGroupId="group-1" />)
-    const nextBadge = screen.getByText("dashboard:next")
-    expect(within(nextBadge.parentElement!).getByText("Second next")).toBeInTheDocument()
-    expect(within(nextBadge.parentElement!).queryByText("First next")).not.toBeInTheDocument()
+    const nextRow = screen.getByText("dashboard:next").closest("li")!
+    expect(within(nextRow).getByText("Second next")).toBeInTheDocument()
+    expect(within(nextRow).queryByText("First next")).not.toBeInTheDocument()
   })
 
   it("updates current lesson progress when the clock moves within the same interval", () => {

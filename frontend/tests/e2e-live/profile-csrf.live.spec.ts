@@ -307,7 +307,7 @@ test("authenticated profile update rejects missing and invalid CSRF proof", asyn
         waitForCsrfCookieBootstrap(page, waitAbort.signal),
         waitForProfileUpdate(page, waitAbort.signal),
         clickWithExpiredCsrf(page, () =>
-          page.getByRole("button", { name: "СОХРАНИТЬ", exact: true }).click()
+          page.getByRole("button", { name: "Сохранить", exact: true }).click()
         ),
       ]).finally(() => waitAbort.abort())
       expect(

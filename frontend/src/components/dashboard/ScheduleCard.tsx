@@ -191,6 +191,10 @@ export const ScheduleCard = memo(function ScheduleCard({
     [currentLesson, minutesNow]
   )
 
+  // The status is marked on the lesson's own row rather than repeated in a
+  // separate row above the list. Before the first lesson the next lesson is
+  // the first row, so a separate "Next" row only duplicated it (and truncated
+  // its title). While a lesson runs, only the current one is marked.
   const nextLessonToDisplay = currentLesson === null ? nextLesson : null
 
   const warmScheduleRoute = useCallback(() => {
@@ -226,46 +230,6 @@ export const ScheduleCard = memo(function ScheduleCard({
           </div>
         </div>
 
-        {/* Current lesson — highlighted flat panel */}
-        {currentLesson ? (
-          <div className="rounded-lg border border-brand bg-surface p-4">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <Badge size="sm" tone="primary" label={t("dashboard:now")} />
-                <span className="text-base font-semibold leading-tight text-text-primary line-clamp-1">
-                  {currentLesson.subject}
-                </span>
-              </div>
-              <span className="shrink-0 font-mono text-sm font-medium text-brand">
-                {fmtTime(currentLesson.start_time)}–{fmtTime(currentLesson.end_time)}
-              </span>
-            </div>
-            <ProgressBar
-              value={currentProgress}
-              className="h-2"
-              ariaLabel={t("common:ariaCurrentLessonProgress")}
-            />
-          </div>
-        ) : null}
-
-        {nextLessonToDisplay ? (
-          <div className="flex items-center gap-3 rounded-lg border border-border-subtle bg-surface p-4">
-            <Badge
-              size="sm"
-              variant="outline"
-              tone="primary"
-              className="shrink-0 text-[0.625rem] font-medium uppercase tracking-wide"
-              label={t("dashboard:next")}
-            />
-            <span className="min-w-0 flex-1 text-base font-semibold leading-tight text-text-primary truncate">
-              {nextLessonToDisplay.subject}
-            </span>
-            <span className="shrink-0 font-mono text-sm font-medium text-brand">
-              {fmtTime(nextLessonToDisplay.start_time)}–{fmtTime(nextLessonToDisplay.end_time)}
-            </span>
-          </div>
-        ) : null}
-
         {loadingSched && (
           <div className="space-y-3" role="presentation">
             {[1, 2, 3].map((i) => (
@@ -298,38 +262,66 @@ export const ScheduleCard = memo(function ScheduleCard({
         {/* Wave 49: always list view on dashboard — timeline removed (too cramped for card width) */}
         {shouldRenderLessonList(loadingSched, todayLessons.length) ? (
           <ul className="space-y-2.5">
-            {todayLessons.map((l, idx) => (
-              <li key={l.id} className="dash-list-item px-0 py-0">
-                <div
-                  className={cn(
-                    "w-full rounded-lg border border-border-subtle bg-surface px-4 py-3.5 text-left",
-                    "flex flex-col gap-2 sm:gap-2.5",
-                    "cursor-default"
-                  )}
-                  style={{ "--stagger-i": idx } as React.CSSProperties}
+            {todayLessons.map((l, idx) => {
+              const isCurrent = l === currentLesson
+              const isNext = l === nextLessonToDisplay
+              return (
+                <li
+                  key={l.id}
+                  className="dash-list-item px-0 py-0"
+                  data-lesson-status={isCurrent ? "now" : isNext ? "next" : undefined}
                 >
-                  <div className="flex w-full items-center justify-between gap-3">
-                    <span className="text-base font-semibold leading-tight text-text-primary line-clamp-2">
-                      {l.subject}
-                    </span>
-                    <span className="shrink-0 font-mono text-sm font-medium text-brand">
-                      {fmtTime(l.start_time)}–{fmtTime(l.end_time)}
-                    </span>
+                  <div
+                    className={cn(
+                      "w-full rounded-lg border bg-surface px-4 py-3.5 text-left",
+                      isCurrent ? "border-brand" : "border-border-subtle",
+                      "flex flex-col gap-2 sm:gap-2.5",
+                      "cursor-default"
+                    )}
+                    style={{ "--stagger-i": idx } as React.CSSProperties}
+                  >
+                    <div className="flex w-full items-center justify-between gap-3">
+                      <span className="text-base font-semibold leading-tight text-text-primary line-clamp-2">
+                        {l.subject}
+                      </span>
+                      <span className="shrink-0 font-mono text-sm font-medium text-brand">
+                        {fmtTime(l.start_time)}–{fmtTime(l.end_time)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-sm text-(--text-secondary)">
+                      {/* Sentence-case status at the badge's medium weight:
+                          a label, not an uppercase eyebrow. */}
+                      {isCurrent ? (
+                        <Badge size="sm" tone="primary" label={t("dashboard:now")} />
+                      ) : isNext ? (
+                        <Badge
+                          size="sm"
+                          variant="outline"
+                          tone="primary"
+                          label={t("dashboard:next")}
+                        />
+                      ) : null}
+                      <Badge
+                        size="sm"
+                        tone="default"
+                        variant="outline"
+                        label={lessonTypeLabels.get(l.lesson_type) ?? l.lesson_type}
+                      />
+                      <span className="opacity-heavy">
+                        {t("dashboard:lessonMeta", { teacher: l.teacher, room: l.room })}
+                      </span>
+                    </div>
+                    {isCurrent ? (
+                      <ProgressBar
+                        value={currentProgress}
+                        className="h-2"
+                        ariaLabel={t("common:ariaCurrentLessonProgress")}
+                      />
+                    ) : null}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 text-sm text-(--text-secondary)">
-                    <Badge
-                      size="sm"
-                      tone="default"
-                      variant="outline"
-                      label={lessonTypeLabels.get(l.lesson_type) ?? l.lesson_type}
-                    />
-                    <span className="opacity-heavy">
-                      {t("dashboard:lessonMeta", { teacher: l.teacher, room: l.room })}
-                    </span>
-                  </div>
-                </div>
-              </li>
-            ))}
+                </li>
+              )
+            })}
           </ul>
         ) : null}
       </div>

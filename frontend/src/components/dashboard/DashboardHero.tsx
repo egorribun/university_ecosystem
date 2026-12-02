@@ -37,6 +37,10 @@ export function DashboardHero({
   // is only the fallback while the campus zone is unavailable.
   const timeZone = useCampusTimezone()
   const { greeting, greetingKey, specialKey, emoji } = useGreeting(time, timeZone)
+  const greetingText = `${greeting}${user?.full_name ? `, ${user.full_name.split(" ")[0]}` : ""}!`
+  const lastSpace = greetingText.lastIndexOf(" ")
+  const greetingHead = greetingText.slice(0, lastSpace + 1)
+  const greetingTail = greetingText.slice(lastSpace + 1)
 
   // Wave 49: Academic week number + parity (replaces day progress ring)
   const weekNumber = useMemo(() => isoWeekNumber(time, timeZone), [time, timeZone])
@@ -64,13 +68,17 @@ export function DashboardHero({
                         <Sparkles className="h-8 w-8" aria-hidden="true" />
                       </span>
                     )}
-                    {greeting}
-                    {user?.full_name ? `, ${user.full_name.split(" ")[0]}` : ""}!
-                    {emoji && (
-                      <span className="ml-2 inline-block" aria-hidden="true">
-                        {emoji}
-                      </span>
-                    )}
+                    {greetingHead}
+                    {/* The last word, "!" and the emoji never break apart, so
+                        the emoji cannot wrap onto a line of its own. */}
+                    <span className="whitespace-nowrap">
+                      {greetingTail}
+                      {emoji && (
+                        <span className="ml-2 inline-block" aria-hidden="true">
+                          {emoji}
+                        </span>
+                      )}
+                    </span>
                   </>
                 ) : (
                   <span
@@ -132,9 +140,12 @@ export function DashboardHero({
               </div>
             </div>
 
-            {/* Wave 54: Stories — flex-1 with min-w-0 for scroll, NO overflow-hidden (FIX-54-01) */}
+            {/* Wave 54: Stories — flex-1 with min-w-0 for scroll, NO overflow-hidden (FIX-54-01).
+                Beside the greeting the strip runs through the card's right
+                padding (-mr-10 = md:px-10), so the next circle meets the card
+                edge instead of being cut off 40px inside it. */}
             {storiesSlot && (
-              <div className="relative z-10 min-[1220px]:flex-1 min-[1220px]:min-w-0 min-[1220px]:self-center">
+              <div className="relative z-10 min-[1220px]:-mr-10 min-[1220px]:flex-1 min-[1220px]:min-w-0 min-[1220px]:self-center">
                 {storiesSlot}
               </div>
             )}

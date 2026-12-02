@@ -112,7 +112,15 @@ describe("DashboardHero closure", () => {
     expect(screen.getByRole("heading", { name: /Happy birthday, Ada!/ })).toBeInTheDocument()
     expect(screen.getByTestId("sparkles")).toBeInTheDocument()
     expect(screen.getByText("🎉")).toBeInTheDocument()
+    // The last word, "!" and the emoji share one unbreakable run, so the
+    // emoji cannot wrap onto a line of its own at 390px.
+    const unbreakable = screen.getByText("🎉").parentElement!
+    expect(unbreakable).toHaveClass("whitespace-nowrap")
+    expect(unbreakable).toHaveTextContent(/^Ada!🎉$/u)
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^Happy birthday, Ada!🎉$/u)
     expect(screen.getByTestId("stories-slot")).toBeInTheDocument()
+    // Beside the greeting the strip runs through the card's right padding.
+    expect(screen.getByTestId("stories-slot").parentElement).toHaveClass("min-[1220px]:-mr-10")
     expect(screen.getByLabelText("common:ariaCurrentTime")).toHaveTextContent("09")
     expect(screen.getByText(/dashboard:academicWeek:/)).toBeInTheDocument()
     expect(screen.getByText("dashboard:parityEven")).toBeInTheDocument()
@@ -136,6 +144,7 @@ describe("DashboardHero closure", () => {
     )
 
     expect(screen.getByRole("heading", { name: "Good morning!" })).toBeInTheDocument()
+    expect(screen.getByText("morning!")).toHaveClass("whitespace-nowrap")
     expect(screen.queryByTestId("sparkles")).not.toBeInTheDocument()
     expect(screen.queryByText("🎉")).not.toBeInTheDocument()
     expect(screen.getByText("dashboard:parityOdd")).toBeInTheDocument()

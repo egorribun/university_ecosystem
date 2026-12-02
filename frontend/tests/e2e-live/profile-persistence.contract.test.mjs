@@ -196,7 +196,7 @@ test("live profile persistence covers real self-edit and cleans only its synthet
   )
   assert.match(spec, /const cancelledName = /u)
   assert.match(spec, /const cancelledAbout = /u)
-  assert.match(spec, /getByRole\("button",\s*\{\s*name: "ОТМЕНА", exact: true\s*\}\)\.click\(\)/u)
+  assert.match(spec, /getByRole\("button",\s*\{\s*name: "Отмена", exact: true\s*\}\)\.click\(\)/u)
   assert.match(spec, /expect\(profileUpdateRequests\)\.toBe\(0\)/u)
   assert.match(spec, /const cancelledProfile = await readOwnerProfile\(page\)/u)
   assert.match(spec, /expect\(cancelledProfile\.full_name\)\.toBe\(initialName\)/u)

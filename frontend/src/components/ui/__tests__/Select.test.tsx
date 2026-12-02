@@ -104,6 +104,14 @@ describe("Select — rendering & ARIA", () => {
     expect(trigger()).toHaveTextContent("Pick a fruit")
   })
 
+  it("lets a form give the trigger its own control radius", () => {
+    renderSelect({ triggerClassName: "rounded-xs" })
+    // The form radius replaces the default one instead of stacking with it.
+    expect(trigger()).toHaveClass("rounded-xs")
+    expect(trigger()).not.toHaveClass("rounded-lg")
+    expect(trigger().parentElement).not.toHaveClass("rounded-xs")
+  })
+
   it("renders the selected option's label when value matches", () => {
     renderSelect({ value: "banana" })
     expect(trigger()).toHaveTextContent("Banana")

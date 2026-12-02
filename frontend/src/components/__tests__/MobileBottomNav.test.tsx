@@ -111,13 +111,29 @@ describe("MobileBottomNav", () => {
       "-translate-y-px",
       "text-(--nav-active-color)"
     )
-    expect(links[0]!.querySelector("[data-nav-label]")).toHaveClass("opacity-100")
+    // Every tab shows its label in sentence case; only the colour marks the
+    // active one (a lone label made the other icons unnamed on screen).
+    expect(links[0]!.querySelector("[data-nav-label]")).toHaveClass(
+      "text-xs",
+      "text-(--nav-active-color)"
+    )
     expect(links[1]!.querySelector("[data-nav-icon]")).toHaveClass(
       "translate-y-0",
       "text-(--text-secondary)",
       "group-hover:text-(--text-primary)"
     )
-    expect(links[1]!.querySelector("[data-nav-label]")).toHaveClass("opacity-0")
+    expect(links[1]!.querySelector("[data-nav-label]")).toHaveClass(
+      "text-xs",
+      "text-(--text-secondary)"
+    )
+    for (const link of links) {
+      const label = link.querySelector("[data-nav-label]")!
+      expect(label.className).not.toMatch(/\buppercase\b|\bopacity-0\b|text-\[10px\]/)
+      expect(label).toHaveTextContent(link.getAttribute("aria-label")!)
+    }
+    // Schedule and Events no longer share a calendar glyph.
+    expect(links[2]!.querySelector("svg")).toHaveClass("lucide-ticket")
+    expect(links[3]!.querySelector("svg")).toHaveClass("lucide-calendar-days")
 
     const spacer = container.querySelector("[data-bottom-nav-spacer]")
     expect(spacer).toHaveClass("block", "h-[calc(var(--bottom-nav-h)+var(--safe-area-bottom))]")

@@ -66,11 +66,12 @@ export function DateBullet({ date, locale, size, descriptionId }: DateBulletProp
         >
           {dd}
         </span>
-        {/* Month abbreviation */}
+        {/* Month abbreviation, as the locale writes it ("дек.", "Dec"): no
+            forced capitals, and no smaller than 11px. */}
         <span
           className={cn(
-            "relative z-[1] font-medium uppercase text-brand",
-            isCompact ? "text-[0.5rem]" : "text-[0.6rem]",
+            "relative z-[1] font-medium text-brand",
+            isCompact ? "text-[0.6875rem]" : "text-xs",
             "leading-tight"
           )}
         >

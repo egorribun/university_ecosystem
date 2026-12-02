@@ -123,8 +123,10 @@ describe("Checkbox survivor contract", () => {
     expect(input).not.toBeChecked()
     expect(visual).toHaveClass(
       "flex",
-      "h-6",
-      "w-6",
+      "h-5",
+      "w-5",
+      // A small radius keeps the box square; a large one reads as a radio.
+      "rounded-[0.3125rem]",
       "border-(--border-control)",
       "bg-surface",
       "hover:border-brand",
@@ -132,7 +134,10 @@ describe("Checkbox survivor contract", () => {
       "peer-focus-visible:ring-brand/[calc(var(--opacity-dim)*100%)]",
       "custom-checkbox"
     )
-    expect(visual?.className).not.toMatch(/glass|backdrop-blur|shadow-glow/)
+    expect(visual?.className).not.toMatch(/glass|backdrop-blur|shadow-glow|rounded-(?:full|md|lg)/)
+    // The 44px label overlaps the row through a negative margin, so the box
+    // itself lines up with the field edge instead of sitting 12px inside it.
+    expect(input.closest("label")).toHaveClass("-m-3", "min-h-11", "min-w-11", "shrink-0")
 
     fireEvent.click(input)
     expect(onCheckedChange).toHaveBeenCalledWith(true)

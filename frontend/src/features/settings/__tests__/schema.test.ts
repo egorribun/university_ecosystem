@@ -1,3 +1,4 @@
+import { defaultParseSearch, defaultStringifySearch } from "@tanstack/react-router"
 import { describe, expect, it } from "vitest"
 import * as v from "valibot"
 
@@ -6,6 +7,7 @@ import {
   SETTINGS_TAB,
   SETTINGS_TABS,
   editSearchField,
+  isEditRequested,
   resolveSettingsTab,
   settingsSearchSchema,
   type SettingsSearch,
@@ -70,18 +72,41 @@ describe("settingsSearchSchema — tab field", () => {
 })
 
 describe("settingsSearchSchema — edit field", () => {
-  it.each([["1"], [1]])("normalises edit=%s to the string flag", (edit) => {
-    expect(parse({ edit }).edit).toBe("1")
+  it.each([["1"], [1], [true], ["true"]])("normalises edit=%s to the numeric flag", (edit) => {
+    expect(parse({ edit }).edit).toBe(1)
+    expect(isEditRequested(edit)).toBe(true)
   })
 
-  it.each([["0"], [0], ["true"], [true], [null]])("drops an invalid edit value %s", (edit) => {
-    expect(parse({ edit }).edit).toBeUndefined()
-  })
+  it.each([["0"], [0], [false], ["false"], ["yes"], [2], [null], [undefined]])(
+    "drops an invalid edit value %s",
+    (edit) => {
+      expect(parse({ edit }).edit).toBeUndefined()
+      expect(isEditRequested(edit)).toBe(false)
+    }
+  )
 
   it("is shared with the legacy /profile search schema", () => {
-    expect(v.parse(profileSearchSchema, { edit: 1 })).toEqual({ edit: "1" })
+    expect(v.parse(profileSearchSchema, { edit: 1 })).toEqual({ edit: 1 })
     expect(v.parse(profileSearchSchema, { edit: "yes" })).toEqual({ edit: undefined })
-    expect(v.parse(editSearchField, "1")).toBe("1")
+    expect(v.parse(editSearchField, "1")).toBe(1)
+  })
+
+  // The router JSON-encodes search values: a string "1" would serialise as
+  // `?edit=%221%22`. The validated flag must round-trip as a clean `?edit=1`.
+  it.each([
+    ["?edit=1", "?edit=1"],
+    ["?edit=true", "?edit=1"],
+    // Links copied from the quoted URL keep working and come back clean.
+    ["?edit=%221%22", "?edit=1"],
+    ["?edit=%22true%22", "?edit=1"],
+    ["?tab=security&edit=1", "?tab=security&edit=1"],
+    ["?edit=0", ""],
+  ])("serialises %s as %s", (input, expected) => {
+    const validated = parse(defaultParseSearch(input))
+    const { tab, ...rest } = validated
+    // The default Account tab is stripped from the URL by the route middleware.
+    const urlSearch = tab === DEFAULT_SETTINGS_TAB ? rest : validated
+    expect(defaultStringifySearch(urlSearch)).toBe(expected)
   })
 })
 
@@ -100,7 +125,7 @@ describe("settingsSearchSchema — spotify field", () => {
 
   it("does not interact with the other fields (orthogonal params)", () => {
     const result = parse({ tab: "security", edit: "1", spotify: "connected" })
-    expect(result).toEqual({ tab: "security", edit: "1", spotify: "connected" })
+    expect(result).toEqual({ tab: "security", edit: 1, spotify: "connected" })
   })
 })
 

@@ -289,3 +289,59 @@ describe("profile surfaces", () => {
     expect(contrast([255, 255, 255], backdrop)).toBeGreaterThanOrEqual(4.5)
   })
 })
+
+/** The `bg-footer` utility's fill: its own declaration, or its `.dark &` one. */
+function footerFill(theme: Theme): string {
+  const tailwind = sheet("tailwind.css")
+  let fill: string | undefined
+  tailwind.walkAtRules("utility", (rule) => {
+    if (rule.params !== "bg-footer") return
+    rule.each((node) => {
+      if (theme === "light" && node.type === "decl" && node.prop === "background-color") {
+        fill = node.value
+      }
+      if (theme === "dark" && node.type === "rule" && node.selector === ".dark &") {
+        node.walkDecls("background-color", (declaration) => {
+          fill = declaration.value
+        })
+      }
+    })
+  })
+  if (fill === undefined) throw new Error(`No ${theme} bg-footer fill`)
+  return fill
+}
+
+describe.each(THEMES)("footer copy in %s mode", (theme) => {
+  const tokens = themeTokens(theme)
+  const footer = opaque(footerFill(theme), tokens)
+
+  it.each(["--opacity-hover", "--opacity-heavy"])(
+    "keeps white footer copy at %s at least 4.5:1",
+    (opacity) => {
+      const copy = over(
+        {
+          rgb: opaque("var(--text-on-footer)", tokens),
+          alpha: resolveNumber(`var(${opacity})`, tokens),
+        },
+        footer
+      )
+      expect(contrast(copy, footer)).toBeGreaterThanOrEqual(4.5)
+    }
+  )
+})
+
+describe("brand mark plate", () => {
+  it.each(THEMES)(
+    "stays light in %s mode, so the navy half of the mark keeps its contrast",
+    (theme) => {
+      const plate = opaque("var(--brand-mark-plate)", themeTokens(theme))
+      expect(luminance(plate)).toBeGreaterThanOrEqual(0.85)
+    }
+  )
+
+  it.each(["--bg-page", "--bg-surface"])("reads as a distinct tile on the dark %s", (surface) => {
+    const tokens = themeTokens("dark")
+    const plate = opaque("var(--brand-mark-plate)", tokens)
+    expect(contrast(plate, opaque(`var(${surface})`, tokens))).toBeGreaterThanOrEqual(3)
+  })
+})

@@ -38,13 +38,15 @@ export function AuthLayout({ screen, labelledBy, children }: AuthLayoutProps) {
         data-auth-screen={screen}
         className="w-full max-w-[25rem] pt-[max(3rem,env(safe-area-inset-top))] pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(2.5rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] sm:rounded-sm sm:border sm:border-border-subtle sm:bg-surface sm:p-8 sm:shadow-xs"
       >
+        {/* The mark sits on the same round light plate as in the navbar and
+            footer, so its navy half stays visible on the dark card. */}
         <img
           src={guuLogo}
           alt=""
           width={48}
           height={48}
           decoding="async"
-          className="mx-auto mb-6 size-12"
+          className="mx-auto mb-6 block size-14 rounded-full border border-border-subtle bg-(--brand-mark-plate) object-contain p-2.5"
         />
         {children}
       </section>

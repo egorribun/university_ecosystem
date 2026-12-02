@@ -262,8 +262,10 @@ describe("Routes layouts and boilerplate", () => {
   it("ProfileRoute redirects to the Settings Account tab", () => {
     const validateSearch = ProfileRoute.options.validateSearch
     expect(validateSearch).toBeDefined()
-    expect((validateSearch as any)({ edit: "1" })).toEqual({ edit: "1" })
-    expect((validateSearch as any)({ edit: 1 })).toEqual({ edit: "1" })
+    // The flag is the number 1, which the router writes as a clean `?edit=1`.
+    expect((validateSearch as any)({ edit: "1" })).toEqual({ edit: 1 })
+    expect((validateSearch as any)({ edit: 1 })).toEqual({ edit: 1 })
+    expect((validateSearch as any)({ edit: true })).toEqual({ edit: 1 })
     expect((validateSearch as any)({ edit: "unexpected" })).toEqual({ edit: undefined })
 
     expect(ProfileRoute.options.component).toBeUndefined()
@@ -287,11 +289,11 @@ describe("Routes layouts and boilerplate", () => {
     })
     expect(plain.options.search).not.toHaveProperty("edit")
 
-    const editing = thrownBy({ edit: "1" }) as any
+    const editing = thrownBy({ edit: 1 }) as any
     expect(isRedirect(editing)).toBe(true)
     expect(editing.options).toMatchObject({
       to: "/settings",
-      search: { tab: "account", edit: "1" },
+      search: { tab: "account", edit: 1 },
       replace: true,
     })
   })

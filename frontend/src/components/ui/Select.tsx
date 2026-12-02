@@ -16,6 +16,8 @@ interface SelectProps {
   options: SelectOption[]
   placeholder?: string
   className?: string
+  /** Extra classes for the trigger, e.g. a form's own control radius. */
+  triggerClassName?: string
   disabled?: boolean
   error?: boolean
   /** Unique identifier for ARIA id generation */
@@ -44,6 +46,7 @@ const Select = ({
   options,
   placeholder,
   className,
+  triggerClassName,
   disabled,
   error,
   id: externalId,
@@ -247,7 +250,8 @@ const Select = ({
           error &&
             "border-error-text bg-error-bg focus:ring-error-text/[calc(var(--opacity-subtle)*100%)]",
           disabled && "cursor-not-allowed opacity-medium grayscale",
-          !selectedOption && "text-text-tertiary"
+          !selectedOption && "text-text-tertiary",
+          triggerClassName
         )}
       >
         <span className="truncate">

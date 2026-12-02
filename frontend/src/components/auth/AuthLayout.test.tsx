@@ -54,6 +54,10 @@ describe("AuthLayout", () => {
     expect(logo).toHaveAttribute("width", "48")
     expect(logo).toHaveAttribute("height", "48")
     expect(logo.nextElementSibling?.tagName).toBe("HEADER")
+    // Same round light plate as the navbar and footer marks: the navy half
+    // of the logo stays visible on the dark card. The brand colours are kept.
+    expect(logo).toHaveClass("rounded-full", "bg-(--brand-mark-plate)", "border-border-subtle")
+    expect(logo.className).not.toMatch(/invert|filter|brightness|grayscale/u)
   })
 
   it("draws a flat page and dissolves the card into a full-width form on phones", () => {

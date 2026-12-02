@@ -79,9 +79,18 @@
     "track": "Specialization",
     "program": "Education program",
     "achievements": "Achievements",
-    "save": "SAVE",
-    "saving": "SAVING...",
-    "cancel": "CANCEL"
+    "achievementsEmpty": "No achievements yet",
+    "achievementLegend": "Achievement {{number}}",
+    "achievementName": "Title",
+    "achievementIssuer": "Organizer",
+    "achievementDate": "Date",
+    "achievementLink": "Link",
+    "addAchievement": "Add achievement",
+    "removeAchievement": "Remove",
+    "removeAchievementLabel": "Remove achievement {{number}}",
+    "save": "Save",
+    "saving": "Saving…",
+    "cancel": "Cancel"
   },
   "chips": {
     "teacher": "Teacher",

@@ -18,7 +18,7 @@ const { authState, apiState, nowPlayingState, avatarState } = vi.hoisted(() => (
 }))
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
 }))
 
 vi.mock("@/contexts/AuthContext", () => ({
@@ -125,6 +125,53 @@ describe("SettingsAccount", () => {
     const plain = screen.getByRole("dialog", { name: "Mentor" })
     expect(within(plain).queryByText("profile:fields.organizer")).not.toBeInTheDocument()
     expect(within(plain).queryByRole("link")).not.toBeInTheDocument()
+  })
+
+  it("shows each achievement's organizer and month, also in its dialog", async () => {
+    authState.user = {
+      ...user,
+      profile_detail: {
+        ...user.profile_detail,
+        achievements: "Hackathon winner|Student council|2026-04\nMentor",
+      },
+    } as User
+    const userAction = userEvent.setup()
+    render(view())
+
+    expect(screen.getByText("Student council · April 2026")).toBeInTheDocument()
+    expect(screen.getByText("profile:fields.achievementIssuerFallback")).toBeInTheDocument()
+    await userAction.click(screen.getByRole("button", { name: "Hackathon winner" }))
+    const dialog = screen.getByRole("dialog", { name: "Hackathon winner" })
+    expect(within(dialog).getByText("profile:form.achievementDate")).toBeInTheDocument()
+    expect(within(dialog).getByText("April 2026")).toBeInTheDocument()
+    expect(within(dialog).queryByText(/\|/u)).not.toBeInTheDocument()
+  })
+
+  it("edits achievements as fields and hides the repeated list while editing", async () => {
+    const onEditEnd = vi.fn()
+    render(view({ editRequested: true, onEditEnd }))
+
+    expect(
+      screen.queryByRole("region", { name: "profile:sections.achievements" })
+    ).not.toBeInTheDocument()
+    const editor = screen.getByRole("group", { name: "profile:form.achievements" })
+    const names = within(editor).getAllByRole("textbox", { name: "profile:form.achievementName" })
+    expect(names.map((input) => (input as HTMLInputElement).value)).toEqual(["Award", "Mentor"])
+    expect(editor.querySelector("textarea")).toBeNull()
+
+    fireEvent.change(names[1]!, { target: { value: "Mentor of the year" } })
+    fireEvent.click(screen.getByRole("button", { name: "profile:form.save" }))
+    await waitFor(() => expect(apiState.put).toHaveBeenCalledOnce())
+    expect(apiState.put.mock.calls[0]?.[1]).toMatchObject({
+      profile_detail: {
+        achievements: "Award|Royal Society|1843|https://example.org/award\nMentor of the year",
+      },
+    })
+    // Saving closes the editor and brings the read-only list back.
+    await waitFor(() => expect(onEditEnd).toHaveBeenCalled())
+    expect(
+      await screen.findByRole("region", { name: "profile:sections.achievements" })
+    ).toBeInTheDocument()
   })
 
   it.each([

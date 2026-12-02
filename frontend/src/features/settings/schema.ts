@@ -15,7 +15,7 @@ import { searchText } from "@/utils/searchParams"
  *         /settings?tab=2" keep landing on the same tab. Unknown values fall
  *         back to the default tab instead of crashing the route.
  *   edit — `1` opens the Account tab in edit mode (the old `/profile?edit=1`
- *         deep link redirects here).
+ *         deep link redirects here); see `editSearchField`.
  *   spotify — Spotify OAuth callback status ("connected" | "error"),
  *         consumed once by Settings.tsx to surface a snackbar.
  */
@@ -78,16 +78,27 @@ const tabField = v.fallback(
   DEFAULT_SETTINGS_TAB
 )
 
-/** `edit=1` (string or JSON-parsed number); anything else is dropped. */
+/**
+ * The edit flag. The router JSON-encodes search values, so the flag is the
+ * number `1`: it serialises as a clean `?edit=1`, while a string "1" would be
+ * quoted (`?edit=%221%22`). Older and hand-written links still work: `1`,
+ * `"1"`, `true` and `"true"` all open the editor and are rewritten to `1`.
+ * Anything else is dropped.
+ */
 export const editSearchField = v.fallback(
   v.optional(
     v.pipe(
-      v.union([v.literal("1"), v.literal(1)]),
-      v.transform(() => "1" as const)
+      v.union([v.literal(1), v.literal("1"), v.literal(true), v.literal("true")]),
+      v.transform(() => 1 as const)
     )
   ),
   undefined
 )
+
+/** Whether a raw `edit` search value (validated or not) asks for the editor. */
+export function isEditRequested(value: unknown): boolean {
+  return v.parse(editSearchField, value) === 1
+}
 
 export const settingsSearchSchema = v.object({
   tab: tabField,

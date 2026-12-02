@@ -36,14 +36,22 @@ vi.mock("@tanstack/react-router", () => ({
     ...props
   }: {
     to: string
-    search?: Record<string, string>
+    search?: Record<string, string | undefined>
     children: React.ReactNode
     activeOptions?: unknown
-  }) => (
-    <a href={search ? `${to}?${new URLSearchParams(search).toString()}` : to} {...props}>
-      {children}
-    </a>
-  ),
+  }) => {
+    // Like the router, drop undefined search values from the href.
+    const query = new URLSearchParams(
+      Object.entries(search ?? {}).filter(
+        (entry): entry is [string, string] => entry[1] !== undefined
+      )
+    ).toString()
+    return (
+      <a href={query ? `${to}?${query}` : to} {...props}>
+        {children}
+      </a>
+    )
+  },
 }))
 
 vi.mock("@/components/media/SmartImage", () => ({

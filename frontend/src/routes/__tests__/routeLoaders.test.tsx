@@ -250,7 +250,7 @@ describe("Route Loaders & validateSearch validation", () => {
       expect(parsedLegacy).toEqual({ tab: SETTINGS_TAB.SECURITY, spotify: "connected" })
 
       const parsedValid = (validateSearch as any)({ tab: "sessions", edit: 1 })
-      expect(parsedValid).toEqual({ tab: SETTINGS_TAB.SESSIONS, edit: "1" })
+      expect(parsedValid).toEqual({ tab: SETTINGS_TAB.SESSIONS, edit: 1 })
     })
 
     it("strips only the default tab from navigation search", () => {

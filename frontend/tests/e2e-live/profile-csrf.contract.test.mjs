@@ -66,7 +66,7 @@ test("live profile mutation proves CSRF rejection and the real UI path", async (
   const csrfCookieClear = spec.indexOf('await page.context().clearCookies({ name: "csrf_token" })')
   const bootstrapRegistered = spec.indexOf("waitForCsrfCookieBootstrap(page, waitAbort.signal)")
   const bootstrapStatus = spec.search(/expect\(\s*csrfBootstrapResponse\.status\(\)/u)
-  const saveClick = spec.indexOf('getByRole("button", { name: "СОХРАНИТЬ", exact: true }).click()')
+  const saveClick = spec.indexOf('getByRole("button", { name: "Сохранить", exact: true }).click()')
   const saveRequestCheck = spec.indexOf("saveRequest.postDataJSON()")
   assert.ok(profileSettled >= 0, "the signed-in profile refresh is awaited before the draft")
   assert.ok(
@@ -168,7 +168,7 @@ test("live profile mutation proves CSRF rejection and the real UI path", async (
     "the owner profile is read after forged-proof rejection and before normal UI recovery"
   )
   assert.match(spec, /getByLabel\(["']Имя["']/u)
-  assert.match(spec, /getByRole\(["']button["'],\s*\{\s*name:\s*["']СОХРАНИТЬ["']/u)
+  assert.match(spec, /getByRole\(["']button["'],\s*\{\s*name:\s*["']Сохранить["']/u)
   assert.match(spec, /the normal same-origin UI mutation succeeds/u)
   assert.match(spec, /waitForResponse/u)
   assert.match(spec, /page\.request\.get\(["']\/api\/v1\/users\/me["']\)/u)

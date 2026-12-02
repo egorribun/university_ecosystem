@@ -82,9 +82,13 @@ export interface ActionMenuProps {
 
 const ENABLED_MENU_ITEM_SELECTOR = "button:not(:disabled)"
 
-/** Solid popover surface shared by the plain menu and the menu with a header. */
+/**
+ * Solid popover surface shared by the plain menu and the menu with a header.
+ * In dark mode it opens over cards of the same slate, so it takes the strong
+ * border and a deeper shadow to read as a layer above them.
+ */
 const MENU_SURFACE_CLASS =
-  "absolute top-full z-overlay mt-1 w-40 overflow-hidden rounded-lg border border-border-subtle bg-surface shadow-md"
+  "absolute top-full z-overlay mt-1 w-40 overflow-hidden rounded-lg border border-border-subtle bg-surface shadow-md dark:border-border-strong dark:shadow-lg"
 
 type PendingFocus = "first" | "last" | null
 

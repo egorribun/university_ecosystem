@@ -209,7 +209,8 @@ export function LoginCredentialForm({ form }: LoginCredentialFormProps) {
                 {t("auth:actions.trustDevice")}
               </label>
             </div>
-            <p id="trust-device-description" className="pl-14 text-xs text-text-secondary">
+            {/* Aligned with the label text: the 20px box plus the row's 12px gap. */}
+            <p id="trust-device-description" className="pl-8 text-xs text-text-secondary">
               {t("auth:actions.trustDeviceHint")}
             </p>
           </div>

@@ -1,4 +1,4 @@
-import React, { useId, useRef, useState } from "react"
+import React, { useEffect, useId, useRef, useState } from "react"
 import { m } from "framer-motion"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { cn } from "@/utils/cn"
@@ -150,7 +150,7 @@ export function AccordionSection({
         <div className="flex items-center justify-between gap-3">
           <div className="flex flex-col gap-1 min-w-0">
             <h3 className="text-sm font-medium text-text-primary">{title}</h3>
-            {subtitle && <p className="text-xs text-text-secondary">{subtitle}</p>}
+            {subtitle && <p className="text-sm text-text-secondary">{subtitle}</p>}
           </div>
           <m.svg
             key={String(prefersReducedMotion)}
@@ -203,6 +203,27 @@ export function Divider({
   )
 }
 
+type StripMetrics = { scrollLeft: number; clientWidth: number }
+type TabMetrics = { offsetLeft: number; offsetWidth: number }
+
+/**
+ * The strip scroll position that brings a partly hidden tab into view, or
+ * null when it is fully visible. The tab is aligned to its own start at the
+ * page gutter (`inset`, the strip's inline padding): that is its snap
+ * position, so proximity snapping keeps it there, and the browser clamps the
+ * last tabs to the end of the strip. Horizontal only: the page never scrolls.
+ */
+export function tabStripScrollLeft(
+  strip: StripMetrics,
+  tab: TabMetrics,
+  inset: number
+): number | null {
+  const start = tab.offsetLeft - inset
+  const end = tab.offsetLeft + tab.offsetWidth + inset - strip.clientWidth
+  if (start < strip.scrollLeft || end > strip.scrollLeft) return Math.max(0, start)
+  return null
+}
+
 // Navigation Components
 // Wave 175 SW6 — full ARIA APG tabs pattern:
 // - role="tablist" with aria-orientation="horizontal"
@@ -240,6 +261,17 @@ export function Tabs({
   const containerRef = useRef<HTMLDivElement | null>(null)
 
   const tabCount = React.Children.count(children)
+
+  // On phones only three or four of the tabs fit. Keep the selected one in
+  // view on load (a `?tab=` deep link) and after every change.
+  useEffect(() => {
+    const strip = containerRef.current
+    const tab = strip?.querySelector<HTMLElement>(`#${CSS.escape(tabIdPrefix)}-${value}`)
+    if (!strip || !tab) return
+    const inset = Number.parseFloat(getComputedStyle(strip).paddingInlineStart) || 0
+    const next = tabStripScrollLeft(strip, tab, inset)
+    if (next !== null) strip.scrollLeft = next
+  }, [value, tabIdPrefix])
 
   const focusTab = (index: number) => {
     const container = containerRef.current
@@ -289,8 +321,10 @@ export function Tabs({
       aria-orientation="horizontal"
       aria-label={ariaLabel}
       onKeyDown={handleKeyDown}
+      // A horizontal scroller with proximity snapping: tabs that do not fit
+      // stay one swipe (or arrow key) away.
       className={cn(
-        "relative flex items-end gap-1 overflow-x-auto border-b border-border-subtle",
+        "relative flex snap-x snap-proximity items-end gap-1 overflow-x-auto border-b border-border-subtle",
         className
       )}
     >
@@ -352,7 +386,7 @@ export function Tab({
       tabIndex={selected ? 0 : -1}
       onClick={onClick}
       className={cn(
-        "relative flex min-h-11 min-w-11 shrink-0 items-center justify-center whitespace-nowrap rounded-t-md px-3 text-sm font-medium transition-colors duration-fast",
+        "relative flex min-h-11 min-w-11 shrink-0 snap-start items-center justify-center whitespace-nowrap rounded-t-md px-3 text-sm font-medium transition-colors duration-fast",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand",
         selected
           ? "text-text-primary"

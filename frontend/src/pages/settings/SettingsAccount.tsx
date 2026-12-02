@@ -5,7 +5,12 @@ import { useAuth } from "@/contexts/AuthContext"
 import { useNowPlaying } from "@/hooks/useNowPlaying"
 import { AchievementsSection } from "@/components/profile/AchievementsSection"
 import { NowPlayingCard } from "@/components/profile/NowPlayingCard"
-import { parseAchievements, type AchievementItem } from "@/components/profile/profileUtils"
+import {
+  formatAchievementDate,
+  parseAchievements,
+  type AchievementItem,
+} from "@/components/profile/profileUtils"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import {
   Button,
   Dialog,
@@ -32,9 +37,12 @@ interface SettingsAccountProps {
  * editing, then compact Achievements and "Now playing" sections.
  */
 export function SettingsAccount({ setSnackbar, editRequested, onEditEnd }: SettingsAccountProps) {
-  const { t } = useTranslation(["profile", "common"])
+  const { t, i18n } = useTranslation(["profile", "common"])
   const { user } = useAuth()
   const [achievementOpen, setAchievementOpen] = useState<AchievementItem | null>(null)
+  // The inline editor edits the achievements itself, so the read-only list
+  // below it would only repeat them.
+  const [editing, setEditing] = useState(false)
   const achievementTitleId = useId()
   const achievementDescId = useId()
   const nowPlayingTitleId = useId()
@@ -48,6 +56,12 @@ export function SettingsAccount({ setSnackbar, editRequested, onEditEnd }: Setti
   )
   const rawAchievements = user?.profile_detail?.achievements
   const achievements = useMemo(() => parseAchievements(rawAchievements), [rawAchievements])
+  const displayTimeZone = useCampusDisplayTimezone()
+  const achievementDate = formatAchievementDate(
+    achievementOpen?.date,
+    i18n.language,
+    displayTimeZone
+  )
 
   return (
     <div
@@ -58,9 +72,12 @@ export function SettingsAccount({ setSnackbar, editRequested, onEditEnd }: Setti
         setSnackbar={setSnackbar}
         editRequested={editRequested}
         onEditEnd={onEditEnd}
+        onEditingChange={setEditing}
       />
 
-      <AchievementsSection achievements={achievements} onAchievementClick={setAchievementOpen} />
+      {editing ? null : (
+        <AchievementsSection achievements={achievements} onAchievementClick={setAchievementOpen} />
+      )}
 
       {showNowPlaying && nowPlaying ? (
         <SectionCard component="section" aria-labelledby={nowPlayingTitleId}>
@@ -85,6 +102,14 @@ export function SettingsAccount({ setSnackbar, editRequested, onEditEnd }: Setti
                 {t("profile:fields.organizer")}
               </span>
               <p className="m-0 text-sm text-text-primary">{achievementOpen.issuer}</p>
+            </div>
+          )}
+          {achievementDate && (
+            <div className="flex flex-col gap-0.5">
+              <span className="text-xs font-medium text-text-secondary">
+                {t("profile:form.achievementDate")}
+              </span>
+              <p className="m-0 text-sm text-text-primary">{achievementDate}</p>
             </div>
           )}
           {achievementOpen?.url && (

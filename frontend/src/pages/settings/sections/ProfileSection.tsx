@@ -34,13 +34,20 @@ interface ProfileSectionProps extends SettingsSectionProps {
   editRequested?: boolean
   /** Edit mode ended (saved or cancelled). */
   onEditEnd?: () => void
+  /** Reports whether the inline editor is open (it edits the achievements too). */
+  onEditingChange?: (editing: boolean) => void
 }
 
 /**
  * Account tab profile card: round avatar with change/remove, name, contact and
  * academic details, and the inline profile editor.
  */
-export function ProfileSection({ setSnackbar, editRequested, onEditEnd }: ProfileSectionProps) {
+export function ProfileSection({
+  setSnackbar,
+  editRequested,
+  onEditEnd,
+  onEditingChange,
+}: ProfileSectionProps) {
   const { t } = useTranslation(["settings", "profile", "common"])
   const captureOperation = useProfileSessionGuard()
   const avatarPickRef = useRef<(() => boolean) | null>(null)
@@ -70,6 +77,10 @@ export function ProfileSection({ setSnackbar, editRequested, onEditEnd }: Profil
   const form = useProfileForm({ editRequested, onEditEnd })
   const { user, edit } = form
   const wasEditing = useRef(edit)
+
+  useEffect(() => {
+    onEditingChange?.(edit)
+  }, [edit, onEditingChange])
 
   useEffect(() => {
     const avatarInput = avatarInputRef.current!
@@ -135,27 +146,31 @@ export function ProfileSection({ setSnackbar, editRequested, onEditEnd }: Profil
             {user?.full_name || t("profile:aria.page")}
           </h2>
           {status ? <p className="m-0 text-sm text-text-secondary">{status}</p> : null}
-          <p className="m-0 text-xs text-text-secondary">{t("settings:media.avatar.subtitle")}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={startAvatarPick}
-            disabled={avatarBusy || identityPending}
-            className={profileSecondaryButtonClassName}
-          >
-            {t("settings:media.avatar.change")}
-          </button>
-          {user?.avatar_url ? (
+        {/* The upload limits describe the photo actions, so they sit with
+            them rather than under the name and status. */}
+        <div className="flex flex-col gap-2 sm:items-end">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={removeAvatar}
+              onClick={startAvatarPick}
               disabled={avatarBusy || identityPending}
-              className={cn(profileSecondaryButtonClassName, "text-error-text")}
+              className={profileSecondaryButtonClassName}
             >
-              {t("settings:media.avatar.delete")}
+              {t("settings:media.avatar.change")}
             </button>
-          ) : null}
+            {user?.avatar_url ? (
+              <button
+                type="button"
+                onClick={removeAvatar}
+                disabled={avatarBusy || identityPending}
+                className={cn(profileSecondaryButtonClassName, "text-error-text")}
+              >
+                {t("settings:media.avatar.delete")}
+              </button>
+            ) : null}
+          </div>
+          <p className="m-0 text-xs text-text-secondary">{t("settings:media.avatar.subtitle")}</p>
         </div>
       </div>
 

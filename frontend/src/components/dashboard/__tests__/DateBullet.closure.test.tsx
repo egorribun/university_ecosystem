@@ -64,15 +64,16 @@ describe("DateBullet closure branches", () => {
       "text-brand",
       "text-base"
     )
+    // The month keeps the locale's own case and a readable 12px size.
     expect(screen.getByText("Jun")).toHaveClass(
       "relative",
       "z-[1]",
       "font-medium",
-      "uppercase",
       "leading-tight",
       "text-brand",
-      "text-[0.6rem]"
+      "text-xs"
     )
+    expect(screen.getByText("Jun")).not.toHaveClass("uppercase")
     expect(useTranslationMock).toHaveBeenCalledWith("common")
   })
 
@@ -86,7 +87,7 @@ describe("DateBullet closure branches", () => {
     expect(bullet).toBeInTheDocument()
     expect(bullet).toHaveClass("min-h-10", "min-w-10")
     expect(screen.getByText("—")).toHaveClass("text-sm")
-    expect(screen.getByText("--")).toHaveClass("text-[0.5rem]")
+    expect(screen.getByText("--")).toHaveClass("text-[0.6875rem]")
   })
 
   it("does not substitute the browser timezone when campus configuration is absent", () => {

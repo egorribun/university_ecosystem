@@ -123,16 +123,38 @@ describe("ProfileEditor", () => {
       "profile:form.educationLevel",
       "profile:form.track",
       "profile:form.program",
-      "profile:form.achievements",
     ]) {
       expect(screen.getByText(key)).toBeInTheDocument()
       expect(screen.getByRole("textbox", { name: key })).toBeInTheDocument()
     }
+    // Achievements are a labelled group of per-record fields, not one
+    // textarea of the stored `name | issuer | date` text.
+    const achievements = screen.getByRole("group", { name: "profile:form.achievements" })
+    expect(achievements.querySelector("textarea")).toBeNull()
+    expect(screen.getByRole("textbox", { name: "profile:form.achievementName" })).toHaveValue(
+      "achievements"
+    )
     const boxes = screen.getAllByRole("textbox")
     boxes.forEach((box, i) => fireEvent.change(box, { target: { value: `s${i}` } }))
     expect(props.setAbout).toHaveBeenCalled()
     expect(props.setProgram).toHaveBeenCalled()
     expect(props.setAchievements).toHaveBeenCalled()
+  })
+
+  it("draws editable fields above the quieter read-only email", () => {
+    render(<ProfileEditor {...makeProps({ user: student })} />)
+    expect(screen.getByRole("textbox", { name: "profile:form.name" })).toHaveClass(
+      "border-border-strong",
+      "bg-(--input-bg)"
+    )
+    expect(screen.getByRole("textbox", { name: "profile:form.email" })).toHaveClass(
+      "read-only:bg-transparent",
+      "read-only:border-border-subtle",
+      "read-only:text-text-secondary"
+    )
+    expect(screen.getByRole("textbox", { name: "profile:form.email" }).className).not.toMatch(
+      /read-only:bg-surface-hover/u
+    )
   })
 
   it("shows the saving label and disables save while saving", () => {

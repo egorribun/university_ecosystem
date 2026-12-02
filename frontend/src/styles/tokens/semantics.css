@@ -98,6 +98,10 @@
        in dark → low contrast. --text-on-footer = white in BOTH themes,
        communicates intent "constant white on always-dark surface". */
     --text-on-footer: var(--color-white);
+    /* Round plate behind the GUU mark (auth card, navbar, footer). The mark is
+       navy and red, so the plate stays light in both themes; in light it is
+       the white the mark was drawn for. */
+    --brand-mark-plate: var(--color-white);
 
     /* Borders */
     --border-subtle: var(--color-slate-200);
@@ -317,6 +321,8 @@
     /* Wave 175 SW1 — see :root block; --text-on-footer = white in BOTH
        themes (constant white on always-dark footer surface). */
     --text-on-footer: var(--color-white);
+    /* A soft light tile: the navy half of the mark disappears on dark slate. */
+    --brand-mark-plate: var(--color-slate-100);
 
     /* Borders */
     --border-subtle: var(--color-slate-700);

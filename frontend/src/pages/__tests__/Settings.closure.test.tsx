@@ -44,7 +44,19 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 }))
 
 vi.mock("@/components/layout/PageLayout", () => ({
-  PageLayout: ({ children }: { children: React.ReactNode }) => <main>{children}</main>,
+  PageLayout: ({
+    children,
+    variant,
+    className,
+  }: {
+    children: React.ReactNode
+    variant?: string
+    className?: string
+  }) => (
+    <main data-variant={variant} className={className}>
+      {children}
+    </main>
+  ),
 }))
 
 vi.mock("@/components/settings", async () => {
@@ -54,12 +66,14 @@ vi.mock("@/components/settings", async () => {
       value,
       onChange,
       children,
+      className,
     }: {
       value: number
       onChange: (event: unknown, next: number) => void
       children: React.ReactNode
+      className?: string
     }) => (
-      <div role="tablist">
+      <div role="tablist" className={className}>
         {React.Children.map(children, (child, index) =>
           React.isValidElement(child)
             ? React.cloneElement(
@@ -230,6 +244,25 @@ describe("Settings container closure", () => {
     expect(container.innerHTML).not.toMatch(/backdrop|glass|blur|gradient|font-bold/u)
   })
 
+  it("sits in the header's page container with the standard top and bottom spacing", () => {
+    render(<Settings />)
+
+    // `wide` is `px-fluid-x` (the navbar's own inline padding) with the
+    // shared `py-(--fluid-py)` rhythm; the last card keeps clear of the footer.
+    const page = screen.getByRole("main")
+    expect(page).toHaveAttribute("data-variant", "wide")
+    expect(page).toHaveClass("pb-12")
+    const settingsRoot = screen.getByTestId("settings-root")
+    expect(settingsRoot.innerHTML).not.toMatch(/\bpx-2\b|md:px-4/u)
+    // On phones the tab strip bleeds to the screen edges and keeps the gutter
+    // as its padding, so a cut-off next tab reads as "scroll for more".
+    expect(screen.getByRole("tablist")).toHaveClass(
+      "max-md:-mx-fluid-x",
+      "max-md:px-fluid-x",
+      "max-md:scroll-px-fluid-x"
+    )
+  })
+
   it("renders the default Account tab first and covers both tab URL branches", async () => {
     const user = userEvent.setup()
     render(<Settings />)
@@ -266,6 +299,12 @@ describe("Settings container closure", () => {
       search: (previous: Record<string, unknown>) => Record<string, unknown>
     }
     expect(accountNavigation.search({ tab: "sessions" })).toEqual({})
+  })
+
+  it.each([[1], ["1"], [true]])("opens the editor for the edit flag %s", (edit) => {
+    mocks.initialSearch = { tab: undefined, edit, spotify: undefined }
+    render(<Settings />)
+    expect(screen.getByText("editing requested")).toBeInTheDocument()
   })
 
   it("passes the edit request to the Account tab and clears it when editing ends", async () => {

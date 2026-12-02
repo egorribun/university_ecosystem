@@ -186,7 +186,7 @@ test("profile editor cancellation and rejected oversized save preserve values be
     const cancelledAbout = `Unsaved profile edit ${identity}`
     await nameField.fill(cancelledName)
     await aboutField.fill(cancelledAbout)
-    await page.getByRole("button", { name: "ОТМЕНА", exact: true }).click()
+    await page.getByRole("button", { name: "Отмена", exact: true }).click()
     await expect(page).toHaveURL(/\/settings$/u)
     await expect(page.getByRole("heading", { level: 2, name: initialName })).toBeVisible()
     expect(profileUpdateRequests).toBe(0)
@@ -208,7 +208,7 @@ test("profile editor cancellation and rejected oversized save preserve values be
     await nameField.fill(rejectedName)
     await aboutField.fill(oversizedAbout)
     const rejectedSaveResponsePromise = waitForProfileUpdate(page)
-    await page.getByRole("button", { name: "СОХРАНИТЬ", exact: true }).click()
+    await page.getByRole("button", { name: "Сохранить", exact: true }).click()
     const rejectedSaveResponse = await rejectedSaveResponsePromise
     expect(
       rejectedSaveResponse.status(),
@@ -223,7 +223,7 @@ test("profile editor cancellation and rejected oversized save preserve values be
         .getByRole("alert")
         .count()
         .catch(() => undefined)
-      const saveButton = page.getByRole("button", { name: "СОХРАНИТЬ", exact: true })
+      const saveButton = page.getByRole("button", { name: "Сохранить", exact: true })
       const saveButtonCount = await saveButton.count().catch(() => 0)
       const saveDisabled =
         saveButtonCount === 1 ? await saveButton.isDisabled().catch(() => undefined) : undefined
@@ -252,7 +252,7 @@ test("profile editor cancellation and rejected oversized save preserve values be
     const retainedDraft = await aboutField.inputValue()
     expect(retainedDraft.length).toBe(oversizedAbout.length)
     expect(retainedDraft === oversizedAbout).toBe(true)
-    await expect(page.getByRole("button", { name: "СОХРАНИТЬ", exact: true })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Сохранить", exact: true })).toBeVisible()
     const rejectedProfile = await readOwnerProfile(page)
     expect(rejectedProfile.full_name).toBe(initialName)
     expect(ownerAbout(rejectedProfile)).toBe(initialAbout)
@@ -261,7 +261,7 @@ test("profile editor cancellation and rejected oversized save preserve values be
     await nameField.fill(updatedName)
     await aboutField.fill(about)
     const saveResponse = waitForProfileUpdate(page)
-    await page.getByRole("button", { name: "СОХРАНИТЬ", exact: true }).click()
+    await page.getByRole("button", { name: "Сохранить", exact: true }).click()
     const savedResponse = await saveResponse
     expect(savedResponse.status(), "profile edits persist through /users/me").toBe(200)
     expect(profileUpdateRequests).toBe(2)

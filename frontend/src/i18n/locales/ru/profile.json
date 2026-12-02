@@ -79,9 +79,18 @@
     "track": "Направление",
     "program": "Образовательная программа",
     "achievements": "Достижения",
-    "save": "СОХРАНИТЬ",
-    "saving": "СОХРАНЯЕМ...",
-    "cancel": "ОТМЕНА"
+    "achievementsEmpty": "Достижений пока нет",
+    "achievementLegend": "Достижение {{number}}",
+    "achievementName": "Название",
+    "achievementIssuer": "Организатор",
+    "achievementDate": "Дата",
+    "achievementLink": "Ссылка",
+    "addAchievement": "Добавить достижение",
+    "removeAchievement": "Удалить",
+    "removeAchievementLabel": "Удалить достижение {{number}}",
+    "save": "Сохранить",
+    "saving": "Сохраняем…",
+    "cancel": "Отмена"
   },
   "chips": {
     "teacher": "Преподаватель",

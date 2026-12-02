@@ -252,6 +252,9 @@ describe("NavbarLogo", () => {
     expect(document.querySelector(".navbar-brand-name")).toBeInTheDocument()
     const logoSurface = screen.getByRole("img").parentElement
     expect(logoSurface).not.toHaveClass("hover:scale-105", "active:scale-95")
+    // One light plate in both themes (no dark slate fill behind the navy mark).
+    expect(logoSurface).toHaveClass("rounded-full", "bg-(--brand-mark-plate)")
+    expect(logoSurface?.className).not.toMatch(/dark:bg-/u)
   })
 
   it("renders the tablet-mobile spacing variant", async () => {

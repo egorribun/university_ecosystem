@@ -234,6 +234,8 @@ const Register = () => {
                   ]}
                   disabled={controlsDisabled}
                   placeholder={t("auth:fields.role")}
+                  // Same control radius as the inputs: not a pill among rectangles.
+                  triggerClassName={authInputClassName}
                 />
               )}
             />
@@ -260,12 +262,14 @@ const Register = () => {
               placeholder="name@university.edu"
               className={authInputClassName}
             />
+            {/* Empty until there is an error, and then out of the flex flow,
+                so the email field keeps the same rhythm as the others. */}
             <p
               id="register-email-error"
               role={errors.email ? "alert" : undefined}
-              className="text-xs text-error-text"
+              className="text-xs text-error-text empty:hidden"
             >
-              {errors.email ? t(resolveRegistrationEmailErrorKey(errors.email.message)) : " "}
+              {errors.email ? t(resolveRegistrationEmailErrorKey(errors.email.message)) : null}
             </p>
             {emailSuggestion ? (
               <button

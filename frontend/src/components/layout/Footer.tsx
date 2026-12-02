@@ -12,6 +12,11 @@ import { useTranslation } from "react-i18next"
 // MainLayout owns route visibility. The footer itself stays deterministic
 // between SSR and hydration: no viewport hooks, ambient canvas, or glow layer.
 const ACTIVE_OPTIONS = { exact: false } as const
+// "My account" is the default Settings tab, which keeps `tab` out of the URL.
+// Its link names `tab: undefined` and matches it explicitly, so it is active
+// only while no other tab is selected; the General link keeps its subset match.
+const ACCOUNT_SEARCH = { tab: undefined }
+const ACCOUNT_ACTIVE_OPTIONS = { exact: false, explicitUndefined: true } as const
 
 function TelegramIcon() {
   return (
@@ -43,7 +48,9 @@ export default function Footer() {
         <div className="grid gap-6 @sm:grid-cols-2 @lg:grid-cols-4 @lg:gap-8">
           <div className="flex min-w-0 flex-col gap-3 @lg:col-span-2">
             <div className="flex items-center gap-3">
-              <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-(--bg-surface-raised) border border-border-subtle">
+              {/* The light plate keeps the navy half of the mark visible in
+                  dark mode; the mark fills 3/4 of it, as in the navbar. */}
+              <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-(--brand-mark-plate) border border-border-subtle">
                 <SmartImage
                   srcRaw={guuLogo}
                   alt={t("navigation:brandAlt")}
@@ -51,7 +58,7 @@ export default function Footer() {
                   height={48}
                   loading="lazy"
                   decoding="async"
-                  className="h-12 w-12"
+                  className="h-8 w-8 object-contain"
                 />
               </div>
               <h2 className="text-xl font-semibold tracking-tight text-[var(--text-on-footer)]">
@@ -82,7 +89,7 @@ export default function Footer() {
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <h3 className="mb-1.5 text-sm font-semibold tracking-widest text-[var(--text-on-footer)] uppercase opacity-heavy">
+            <h3 className="mb-1.5 text-sm font-semibold text-[var(--text-on-footer)]">
               {t("navigation:footer.navigationTitle")}
             </h3>
             <Link to="/dashboard" className="footer-link-premium" activeOptions={ACTIVE_OPTIONS}>
@@ -103,12 +110,17 @@ export default function Footer() {
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <h3 className="mb-1.5 text-sm font-semibold tracking-widest text-[var(--text-on-footer)] uppercase opacity-heavy">
+            <h3 className="mb-1.5 text-sm font-semibold text-[var(--text-on-footer)]">
               {t("navigation:footer.accountTitle")}
             </h3>
             {/* My account is the default Settings tab; Settings opens the
                 General tab (the Settings route's `SETTINGS_TAB.GENERAL` id). */}
-            <Link to="/settings" className="footer-link-premium" activeOptions={ACTIVE_OPTIONS}>
+            <Link
+              to="/settings"
+              search={ACCOUNT_SEARCH}
+              className="footer-link-premium"
+              activeOptions={ACCOUNT_ACTIVE_OPTIONS}
+            >
               {t("navigation:footer.myAccount")}
             </Link>
             <Link
@@ -123,10 +135,12 @@ export default function Footer() {
         </div>
 
         <div className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle/[calc(var(--opacity-medium)*100%)] pt-8">
-          <p className="text-sm text-[var(--text-on-footer)] opacity-medium">
+          {/* 80% white keeps both lines at least 4.5:1 on the brand-hover
+              footer (light) and the slate-950 footer (dark). */}
+          <p className="text-sm text-[var(--text-on-footer)] opacity-hover">
             {t("navigation:footer.copyright", { year: currentYear })}
           </p>
-          <p className="text-xs text-[var(--text-on-footer)] opacity-dim">
+          <p className="text-sm text-[var(--text-on-footer)] opacity-hover">
             {t("navigation:footer.careNote")}
           </p>
         </div>

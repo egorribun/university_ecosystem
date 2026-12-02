@@ -9,6 +9,7 @@ import {
   DEFAULT_SETTINGS_TAB,
   SETTINGS_TAB,
   SETTINGS_TABS,
+  isEditRequested,
   resolveSettingsTab,
   type SettingsTab,
 } from "@/features/settings/schema"
@@ -36,7 +37,7 @@ export default function Settings() {
   const navigate = useNavigate()
   const tab = resolveSettingsTab(search.tab ?? DEFAULT_SETTINGS_TAB)
   const tabIndex = SETTINGS_TABS.indexOf(tab)
-  const editRequested = search.edit === "1" || search.edit === 1
+  const editRequested = isEditRequested(search.edit)
   // Stable panel id passed to Tabs + tabpanel wrapper so each Tab gets
   // aria-controls={panelId} and the tabpanel has matching id +
   // aria-labelledby={tabId of active tab} per ARIA APG.
@@ -121,18 +122,25 @@ export default function Settings() {
     })
   }, [navigate])
 
+  // The shared wide page container uses the header's own inline padding
+  // (`px-fluid-x`) and the standard page rhythm (`py-(--fluid-py)`), so the
+  // title and cards line up with the logo; `pb-12` keeps the last card clear
+  // of the footer.
   return (
-    <PageLayout variant="full">
+    <PageLayout variant="wide" className="pb-12">
       <div
         data-testid="settings-root"
         className="flex min-h-full w-full flex-col bg-page text-text-primary"
       >
-        <div className="w-full px-2 md:px-4">
+        <div className="w-full">
           <h1 className="mb-6 text-2xl font-semibold tracking-tight text-text-primary">
             {t("settings:page.title")}
           </h1>
 
           <div className="mb-6">
+            {/* Below `md` the strip bleeds to the screen edges (the page
+                gutter becomes its inner padding), so a partly visible next
+                tab at the edge shows that the row scrolls. */}
             <Tabs
               value={tabIndex}
               onChange={(_, value) => setTab(SETTINGS_TABS[value] ?? DEFAULT_SETTINGS_TAB)}
@@ -140,6 +148,7 @@ export default function Settings() {
               scrollButtons="auto"
               panelId={settingsPanelId}
               ariaLabel={t("settings:tabs.ariaLabel")}
+              className="max-md:-mx-fluid-x max-md:px-fluid-x max-md:scroll-px-fluid-x"
             >
               {/* Same order as SETTINGS_TABS: the tab index maps to its id. */}
               <Tab label={t("settings:tabs.account")} />

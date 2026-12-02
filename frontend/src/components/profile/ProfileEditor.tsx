@@ -2,6 +2,7 @@ import type { ReactNode, Ref } from "react"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
 import type { User } from "@/types/User"
+import { AchievementsEditor } from "./AchievementsEditor"
 import { profilePrimaryButtonClassName, profileSecondaryButtonClassName } from "./profileUtils"
 
 type ProfileEditorProps = {
@@ -41,8 +42,11 @@ type ProfileEditorProps = {
   onCancel: () => void
 }
 
+// Editable fields sit on the input fill with the stronger border, so they
+// read as fields on the card in both themes; the read-only email below drops
+// both and reads as plain, quieter text.
 const controlClassName =
-  "w-full rounded-md border border-border-subtle bg-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary transition-colors duration-fast focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+  "w-full rounded-md border border-border-strong bg-(--input-bg) px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary transition-colors duration-fast focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
 
 function Field({
   id,
@@ -147,7 +151,7 @@ export const ProfileEditor = ({
             readOnly
             className={cn(
               controlClassName,
-              "read-only:cursor-not-allowed read-only:bg-surface-hover read-only:text-text-secondary"
+              "read-only:cursor-not-allowed read-only:border-border-subtle read-only:bg-transparent read-only:text-text-secondary"
             )}
           />
         </Field>
@@ -210,15 +214,26 @@ export const ProfileEditor = ({
             <Field id="profile-program" label={t("profile:form.program")} wide>
               {textInput("profile-program", program, setProgram)}
             </Field>
-            <Field id="profile-achievements" label={t("profile:form.achievements")} wide>
-              <textarea
-                id="profile-achievements"
+            {/* Each record gets its own fields, so the stored
+                `name | issuer | date` text never shows and the group grows
+                with its content. */}
+            <div
+              role="group"
+              aria-labelledby="profile-achievements-label"
+              className="flex flex-col gap-1.5 sm:col-span-2"
+            >
+              <p
+                id="profile-achievements-label"
+                className="m-0 text-sm font-medium text-text-primary"
+              >
+                {t("profile:form.achievements")}
+              </p>
+              <AchievementsEditor
                 value={achievements}
-                onChange={(e) => setAchievements(e.target.value)}
-                rows={2}
-                className={cn(controlClassName, "min-h-16 resize-y")}
+                onChange={setAchievements}
+                controlClassName={controlClassName}
               />
-            </Field>
+            </div>
           </>
         )}
       </div>

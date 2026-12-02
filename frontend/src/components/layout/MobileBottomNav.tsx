@@ -1,10 +1,12 @@
 import { Link, useRouterState } from "@tanstack/react-router"
 import { useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
+// Events use a ticket rather than a second calendar, so the two tabs are
+// told apart at a glance (Schedule keeps the calendar).
 import {
   LayoutDashboard as DashboardIcon,
   Newspaper as ArticleIcon,
-  Calendar as EventNoteIcon,
+  Ticket as EventNoteIcon,
   CalendarDays as TodayIcon,
 } from "lucide-react"
 import { useTranslation } from "react-i18next"
@@ -236,10 +238,12 @@ export default function MobileBottomNav() {
               >
                 <Icon size={20} aria-hidden="true" />
               </span>
+              {/* Every tab keeps its sentence-case label; the active one
+                  takes the accent colour. */}
               <span
                 data-nav-label
                 aria-hidden="true"
-                className={`relative z-surface mt-0.5 h-3 text-[10px] font-medium uppercase leading-3 tracking-tight text-(--nav-active-color) transition-opacity duration-200 motion-reduce:transition-none ${isActive ? "opacity-100" : "opacity-0"}`}
+                className={`relative z-surface mt-1 h-4 text-xs font-medium leading-4 transition-colors duration-200 motion-reduce:transition-none ${isActive ? "text-(--nav-active-color)" : "text-(--text-secondary) group-hover:text-(--text-primary)"}`}
               >
                 {it.label}
               </span>
