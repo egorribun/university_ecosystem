@@ -15,7 +15,7 @@ from tests import test_contract_validation_workflow_contract as git_support
 ROOT = Path(__file__).resolve().parents[1]
 TODAY = date(2026, 10, 28)
 METRICS = ("lines", "statements", "branches", "functions")
-TRACKED_FRONTEND_TIER0 = "frontend/src/components/auth/AuthBackdrop.tsx"
+TRACKED_FRONTEND_TIER0 = "frontend/src/components/auth/LoginCredentialForm.tsx"
 TRACKED_PYTHON_TIER0 = "app/auth/constants.py"
 VALID_POLICY = {
     "frontend": {

@@ -8,11 +8,20 @@ import {
 import { Link } from "@tanstack/react-router"
 import { useTranslation, Trans } from "react-i18next"
 import "@/styles/tokens/auth.css"
-import { Button, TextField, SectionCard, Chip } from "@/components/settings"
 import { m, AnimatePresence } from "framer-motion"
-import { AuthBackdrop } from "@/components/auth/AuthBackdrop"
+import {
+  AuthHeader,
+  AuthLayout,
+  authInputClassName,
+  authLabelClassName,
+  authLinkClassName,
+  authPrimaryButtonClassName,
+} from "@/components/auth/AuthLayout"
+import { Button } from "@/components/ui/Button"
+import { Input } from "@/components/ui/Input"
 import useMediaQuery from "@/hooks/useMediaQuery"
-import { ChevronLeft, Send as SendIcon, CheckCircle2 } from "lucide-react"
+import { cn } from "@/utils/cn"
+import { CheckCircle2 } from "lucide-react"
 import { useForm } from "react-hook-form"
 import { valibotResolver } from "@hookform/resolvers/valibot"
 
@@ -36,8 +45,8 @@ export default function ForgotPassword() {
   useEffect(() => {
     setHydrated(true)
   }, [])
-  // Wave 186 SW3 — useReducedMotion via project's useMediaQuery (jsdom-safe
-  // per W184 SW6). Drops AuthBackdrop blur on mobile/reduced-motion.
+  // useMediaQuery is jsdom- and SSR-safe; reduced motion renders every view in
+  // its final state.
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const [emailSuggestion, setEmailSuggestion] = useState<string | null>(null)
   const [cooldown, setCooldown] = useState(0)
@@ -120,163 +129,154 @@ export default function ForgotPassword() {
   }
 
   return (
-    <div className="auth-theme min-h-screen bg-page text-text-primary flex items-center justify-center p-6 relative overflow-hidden">
-      {/* Wave 186 SW3 — Replaces inline glow blocks (~5 lines duplicated
-          per Forgot/Reset) with AuthBackdrop component. Teal/cyan ambient
-          orbs scoped under .auth-theme. */}
-      <AuthBackdrop prefersReducedMotion={prefersReducedMotion} />
-
+    <AuthLayout screen="forgot-password" labelledBy="forgot-heading">
       <m.div
+        data-auth-entrance=""
         initial={prefersReducedMotion ? false : { opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-(--layout-max-dialog) z-modal"
       >
-        <SectionCard className="p-8 sm:p-10 border-glass-border shadow-glass backdrop-blur-2xl rounded-4xl">
-          <div className="space-y-8">
-            <div className="text-center space-y-2">
-              <h1 className="text-3xl font-black tracking-tight text-text-primary sm:text-4xl">
-                {t("auth:forgot.title")}
-              </h1>
-              <p className="text-sm text-(--text-secondary) font-medium">
-                {isSuccess ? t("auth:forgot.successSent") : t("auth:forgot.subtitle")}
-              </p>
-            </div>
+        <AuthHeader
+          id="forgot-heading"
+          title={t("auth:forgot.title")}
+          subtitle={isSuccess ? t("auth:forgot.successSent") : t("auth:forgot.subtitle")}
+        />
 
-            <AnimatePresence mode="wait">
-              {isSuccess ? (
-                <m.div
-                  key="success"
-                  initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.95 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  className="space-y-6 pt-4"
+        <AnimatePresence mode="wait">
+          {isSuccess ? (
+            <m.div
+              key="success"
+              data-auth-view="success"
+              initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="flex flex-col gap-6"
+            >
+              <CheckCircle2 className="mx-auto size-10 text-success-text" aria-hidden="true" />
+              <div className="flex flex-col gap-2 text-center">
+                <p className="text-sm text-text-secondary">
+                  <Trans
+                    ns="auth"
+                    i18nKey="forgot.success"
+                    values={{ email }}
+                    components={{
+                      strong: <span className="font-semibold text-text-primary" />,
+                    }}
+                  />
+                </p>
+                <p className="text-xs text-text-secondary">{t("auth:forgot.successHint")}</p>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <Button
+                  id="forgot-back-to-login"
+                  as={Link}
+                  to="/login"
+                  variant="solid"
+                  size="md"
+                  fullWidth
+                  className={authPrimaryButtonClassName}
                 >
-                  <div className="flex justify-center">
-                    <div className="h-20 w-20 rounded-lg bg-success-bg/[calc(var(--opacity-dim)*100%)] flex items-center justify-center text-success-text">
-                      <CheckCircle2 className="h-10 w-10" />
-                    </div>
-                  </div>
-                  <div className="text-center space-y-4">
-                    <p className="text-body-sm leading-relaxed text-(--text-secondary)">
-                      <Trans
-                        ns="auth"
-                        i18nKey="forgot.success"
-                        values={{ email }}
-                        components={{
-                          strong: <span className="font-extrabold text-text-primary" />,
+                  {t("auth:actions.backToLogin")}
+                </Button>
+                <Button
+                  id="forgot-another-attempt"
+                  variant="ghost"
+                  size="md"
+                  fullWidth
+                  onClick={resetRequest}
+                  disabled={cooldown > 0}
+                  className="rounded-xs font-medium tracking-normal"
+                >
+                  {t("auth:forgot.enterAnother")}
+                  {cooldown > 0 ? ` ${t("auth:forgot.cooldownSuffix", { seconds: cooldown })}` : ""}
+                </Button>
+              </div>
+            </m.div>
+          ) : (
+            <m.div
+              key="form"
+              data-auth-view="form"
+              initial={prefersReducedMotion ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+            >
+              <form
+                onSubmit={handleTelemetrySubmit}
+                autoComplete="on"
+                className="flex flex-col gap-6"
+              >
+                <div className="flex flex-col gap-2">
+                  <label htmlFor="forgot-email-input" className={authLabelClassName}>
+                    {t("auth:fields.email")}
+                  </label>
+                  <Input
+                    id="forgot-email-input"
+                    {...register("email")}
+                    value={email}
+                    type="email"
+                    onBlur={onBlurEmail}
+                    autoComplete="email"
+                    error={!!errors.email}
+                    aria-describedby={errors.email?.message ? "forgot-email-error" : undefined}
+                    disabled={controlsDisabled}
+                    className={authInputClassName}
+                  />
+                  {errors.email?.message ? (
+                    <p id="forgot-email-error" role="alert" className="text-xs text-error-text">
+                      {t(errors.email.message)}
+                    </p>
+                  ) : null}
+
+                  {emailSuggestion && (
+                    <m.div
+                      data-testid="email-suggestion-motion"
+                      initial={prefersReducedMotion ? false : { opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setValue("email", emailSuggestion, { shouldValidate: true })
+                          setEmailSuggestion(null)
                         }}
-                      />
-                    </p>
-                    <p className="text-xs font-bold text-text-secondary uppercase tracking-widest">
-                      {t("auth:forgot.successHint")}
-                    </p>
-                  </div>
-
-                  <div className="space-y-3 pt-4">
-                    <Button
-                      id="forgot-back-to-login"
-                      as={Link}
-                      to="/login"
-                      variant="solid"
-                      className="w-full h-12 rounded-lg"
-                    >
-                      {t("auth:actions.backToLogin")}
-                    </Button>
-                    <Button
-                      id="forgot-another-attempt"
-                      variant="ghost"
-                      onClick={resetRequest}
-                      disabled={cooldown > 0}
-                      className="w-full text-(--text-secondary) hover:text-text-primary"
-                    >
-                      {t("auth:forgot.enterAnother")}
-                      {cooldown > 0
-                        ? ` ${t("auth:forgot.cooldownSuffix", { seconds: cooldown })}`
-                        : ""}
-                    </Button>
-                  </div>
-                </m.div>
-              ) : (
-                <m.div
-                  key="form"
-                  initial={prefersReducedMotion ? false : { opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  className="space-y-6"
-                >
-                  <form onSubmit={handleTelemetrySubmit} autoComplete="on" className="space-y-6">
-                    <div className="space-y-3">
-                      <TextField
-                        id="forgot-email-input"
-                        label={t("auth:fields.email")}
-                        {...register("email")}
-                        value={email}
-                        type="email"
-                        onBlur={onBlurEmail}
-                        fullWidth
-                        autoComplete="email"
-                        error={!!errors.email}
-                        helperText={errors.email?.message ? t(errors.email.message) : ""}
-                        disabled={controlsDisabled}
-                        className="rounded-lg h-14"
-                      />
-
-                      {emailSuggestion && (
-                        <m.div
-                          data-testid="email-suggestion-motion"
-                          initial={prefersReducedMotion ? false : { opacity: 0, x: -10 }}
-                          animate={{ opacity: 1, x: 0 }}
-                        >
-                          <Chip
-                            label={t("auth:messages.emailSuggestion", {
-                              suggestion: emailSuggestion,
-                            })}
-                            onClick={() => {
-                              setValue("email", emailSuggestion, { shouldValidate: true })
-                              setEmailSuggestion(null)
-                            }}
-                            color="primary"
-                            className="cursor-pointer hover:bg-brand/[calc(var(--opacity-subtle)*100%)] transition-colors"
-                          />
-                        </m.div>
-                      )}
-                    </div>
-
-                    {requestFailed ? (
-                      <p role="alert" className="text-body-sm text-error-text">
-                        {t("common:errors.generic")}
-                      </p>
-                    ) : null}
-
-                    <div className="space-y-4 pt-2">
-                      <Button
-                        id="forgot-submit-btn"
-                        type="submit"
-                        variant="solid"
-                        className="w-full h-14 rounded-lg text-base font-black shadow-premium hover:shadow-glass hover:-translate-y-0.5 active:translate-y-0"
-                        // Keep validation enforced after hydration and during submission.
-                        disabled={controlsDisabled || !isValid || bootstrapPending || user !== null}
-                        loading={isSubmitting || bootstrapPending}
-                        startIcon={<SendIcon className="h-5 w-5" />}
+                        className={cn(authLinkClassName, "text-left text-sm")}
                       >
-                        {t("auth:forgot.sendLink")}
-                      </Button>
+                        {t("auth:messages.emailSuggestion", {
+                          suggestion: emailSuggestion,
+                        })}
+                      </button>
+                    </m.div>
+                  )}
+                </div>
 
-                      <div className="pt-2 text-center">
-                        <Link
-                          to="/login"
-                          className="inline-flex items-center gap-2 text-sm font-bold text-(--text-secondary) hover:text-brand transition-colors group"
-                        >
-                          <ChevronLeft className="h-4 w-4 transition-transform group-hover:-translate-x-1" />
-                          {t("auth:actions.backToLogin")}
-                        </Link>
-                      </div>
-                    </div>
-                  </form>
-                </m.div>
-              )}
-            </AnimatePresence>
-          </div>
-        </SectionCard>
+                {requestFailed ? (
+                  <p role="alert" className="text-sm text-error-text">
+                    {t("common:errors.generic")}
+                  </p>
+                ) : null}
+
+                <Button
+                  id="forgot-submit-btn"
+                  type="submit"
+                  variant="solid"
+                  size="md"
+                  fullWidth
+                  className={authPrimaryButtonClassName}
+                  // Keep validation enforced after hydration and during submission.
+                  disabled={controlsDisabled || !isValid || bootstrapPending || user !== null}
+                  loading={isSubmitting || bootstrapPending}
+                >
+                  {t("auth:forgot.sendLink")}
+                </Button>
+
+                <p className="text-center text-sm">
+                  <Link to="/login" className={cn(authLinkClassName, "px-1")}>
+                    {t("auth:actions.backToLogin")}
+                  </Link>
+                </p>
+              </form>
+            </m.div>
+          )}
+        </AnimatePresence>
       </m.div>
-    </div>
+    </AuthLayout>
   )
 }

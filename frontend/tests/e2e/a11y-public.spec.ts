@@ -118,8 +118,8 @@ const PUBLIC_ROUTES = [
 ] as const
 
 const AUTH_LAYOUT_ROUTES = [
-  { path: "/login", name: "login", card: "section.auth-shell--login" },
-  { path: "/register", name: "register", card: "section.auth-shell--register" },
+  { path: "/login", name: "login", card: "section[data-auth-screen='login']" },
+  { path: "/register", name: "register", card: "section[data-auth-screen='register']" },
 ] as const
 const AUTH_LAYOUT_WIDTHS = [390, 768, 1440] as const
 const AUTH_LAYOUT_LANGUAGES = ["ru", "en"] as const

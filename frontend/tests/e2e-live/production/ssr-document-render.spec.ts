@@ -49,7 +49,7 @@ test.describe("Production SSR document render", () => {
 
         // Translated text is present in the markup for the requested locale.
         const catalog = await authCatalog(language)
-        const section = document.querySelector(`section.auth-shell--${path.slice(1)}`)
+        const section = document.querySelector(`section[data-auth-screen='${path.slice(1)}']`)
         expect(section, "the response must contain the rendered auth form").not.toBeNull()
         const form = section?.querySelector("form")
         expect(form).not.toBeNull()
@@ -106,7 +106,9 @@ test.describe("Production SSR document render", () => {
     })
     expect(response.status()).toBe(200)
     const document = new JSDOM(await response.text()).window.document
-    const submit = document.querySelector("section.auth-shell--login form button#login-submit")
+    const submit = document.querySelector(
+      "section[data-auth-screen='login'] form button#login-submit"
+    )
     expect(submit).not.toBeNull()
     const text = submit?.textContent?.trim() ?? ""
     expect(text).toContain(russian.actions.signIn)

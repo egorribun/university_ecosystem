@@ -62,7 +62,7 @@ describe("ForgotPassword page", () => {
 
     try {
       const { container } = await renderForgot()
-      const entrance = container.querySelector(".z-modal")
+      const entrance = container.querySelector("[data-auth-entrance]")
       expect(entrance?.getAttribute("style") ?? "").not.toMatch(/opacity:\s*0|translate/i)
     } finally {
       matchMedia.mockRestore()
@@ -131,9 +131,9 @@ describe("ForgotPassword page", () => {
       await user.click(screen.getByRole("button", { name: tAuth("forgot.sendLink") }))
 
       await screen.findByText(tAuth("forgot.successSent"))
-      expect(container.querySelector(".space-y-6.pt-4")?.getAttribute("style") ?? "").not.toMatch(
-        /opacity:\s*0|scale/i
-      )
+      expect(
+        container.querySelector("[data-auth-view='success']")?.getAttribute("style") ?? ""
+      ).not.toMatch(/opacity:\s*0|scale/i)
     } finally {
       matchMedia.mockRestore()
     }
@@ -419,7 +419,7 @@ describe("ForgotPassword behaviour details", () => {
     await user.click(sendButton())
 
     const address = await screen.findByText("user@example.com")
-    expect(address).toHaveClass("font-extrabold", "text-text-primary")
+    expect(address).toHaveClass("font-semibold", "text-text-primary")
     expect(address.parentElement).toHaveTextContent(
       toPlainText(tAuth("forgot.success", { email: "user@example.com" }))
     )

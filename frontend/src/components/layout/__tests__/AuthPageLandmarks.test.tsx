@@ -78,7 +78,7 @@ function expectSingleMainContainingAuthPage(title: string) {
   expect(main).toContainElement(screen.getByRole("heading", { level: 1, name: title }))
   const authRegion = within(main).getByRole("region", { name: title })
   expect(authRegion.querySelectorAll("form")).toHaveLength(1)
-  expect(authRegion).toHaveClass("auth-shell")
+  expect(authRegion).toHaveAttribute("data-auth-screen")
   expect(main).toContainElement(authRegion)
 }
 

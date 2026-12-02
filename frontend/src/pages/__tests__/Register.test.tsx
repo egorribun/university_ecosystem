@@ -8,7 +8,6 @@ import * as axeCore from "axe-core"
 import Register, { resolveRegistrationEmailErrorKey } from "../Register"
 import api from "@/api/client"
 import compiledCss from "@/styles/tailwind.css?inline"
-import authCss from "@/styles/tokens/auth.css?inline"
 import { server } from "@/tests/mocks/server"
 import i18n from "../../i18n/config"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
@@ -114,10 +113,10 @@ describe("Register page", () => {
     await renderRegister()
 
     const region = screen.getByRole("region", { name: tAuth("register.title") })
-    expect(region).toHaveClass("auth-shell")
+    expect(region).toHaveAttribute("data-auth-screen", "register")
     expect(region.querySelectorAll("form")).toHaveLength(1)
-    expect(region.querySelectorAll(".auth-card-matte")).toHaveLength(1)
-    expect(screen.getByText(tAuth("register.hero.badge"))).toBeInTheDocument()
+    expect(region.querySelectorAll("img")).toHaveLength(1)
+    expect(screen.queryByText(tAuth("register.hero.badge"))).not.toBeInTheDocument()
     expect(
       screen.getByRole("heading", { level: 1, name: tAuth("register.title") })
     ).toBeInTheDocument()
@@ -325,7 +324,7 @@ describe("Register page", () => {
     "keeps registration guidance and unsatisfied chips readable in %s mode",
     async (theme) => {
       const style = document.createElement("style")
-      style.textContent = `${compiledCss}\n${authCss}`
+      style.textContent = compiledCss
       document.head.append(style)
       const rootClass = document.documentElement.className
       const bodyClass = document.body.className
@@ -333,38 +332,37 @@ describe("Register page", () => {
       document.body.classList.toggle("dark", theme === "dark")
       try {
         await renderRegister()
-        const card = document.querySelector<HTMLElement>(".auth-card-matte")
+        // Phones show the form on the page background (the card dissolves);
+        // wider viewports show it on the card surface. Both must stay readable.
+        const card = document.querySelector<HTMLElement>("[data-auth-screen='register']")
         expect(card).not.toBeNull()
-        const background = getComputedStyle(card!).backgroundColor
+        const backgrounds = [card!.parentElement!, card!].map(
+          (element) => getComputedStyle(element).backgroundColor
+        )
+        const expectReadable = (node: HTMLElement | null) => {
+          expect(node).not.toBeNull()
+          for (const background of backgrounds) {
+            expect(contrastRatio(getComputedStyle(node!).color, background)).toBeGreaterThanOrEqual(
+              4.5
+            )
+          }
+        }
         const nodes = [
           document.getElementById("register-role-description"),
           document.getElementById("register-password-hint"),
           screen.getByText(tAuth("register.passwordChip.minLength")),
           screen.getByText(tAuth("register.passwordChip.match")),
         ]
-        for (const node of nodes) {
-          expect(node).not.toBeNull()
-          expect(contrastRatio(getComputedStyle(node!).color, background)).toBeGreaterThanOrEqual(
-            4.5
-          )
-        }
+        for (const node of nodes) expectReadable(node)
 
         const user = userEvent.setup()
         const password = screen.getByLabelText(matchText(tAuth("fields.password")))
         const confirmation = screen.getByLabelText(matchText(tAuth("fields.confirmPassword")))
         await user.type(password, "1234567")
-        const strength = await screen.findByText(tAuth("register.passwordStrengthLevel.good"))
-        expect(contrastRatio(getComputedStyle(strength).color, background)).toBeGreaterThanOrEqual(
-          4.5
-        )
+        expectReadable(await screen.findByText(tAuth("register.passwordStrengthLevel.good")))
         await user.type(password, "8")
         await user.type(confirmation, "12345678")
-        for (const chip of nodes.slice(2)) {
-          expect(chip).not.toBeNull()
-          expect(contrastRatio(getComputedStyle(chip!).color, background)).toBeGreaterThanOrEqual(
-            4.5
-          )
-        }
+        for (const chip of nodes.slice(2)) expectReadable(chip)
       } finally {
         document.documentElement.className = rootClass
         document.body.className = bodyClass
@@ -515,7 +513,7 @@ describe("Register page", () => {
 
     await waitFor(() => expect(passwordAnalysis.calls).toBeGreaterThan(0))
     expect(
-      document.querySelector('[class~="bg-brand"][class~="transition-all"]')
+      document.querySelector('[class~="bg-surface-hover"] > [class~="bg-brand"]')
     ).not.toBeInTheDocument()
   })
 
@@ -530,7 +528,7 @@ describe("Register page", () => {
     await waitFor(() => {
       expect(passwordAnalysis.calls).toBeGreaterThan(0)
       expect(
-        document.querySelector('[class~="bg-brand"][class~="transition-all"]')
+        document.querySelector('[class~="bg-surface-hover"] > [class~="bg-brand"]')
       ).toBeInTheDocument()
     })
     expect(
@@ -781,7 +779,7 @@ describe("Register behaviour details", () => {
 
     await waitFor(() => expect(strengthLabel("good")).not.toBeInTheDocument())
     expect(
-      document.querySelector('[class~="bg-brand"][class~="transition-all"]')
+      document.querySelector('[class~="bg-surface-hover"] > [class~="bg-brand"]')
     ).not.toBeInTheDocument()
   })
 

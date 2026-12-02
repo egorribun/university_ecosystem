@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 import "@/styles/tokens/auth.css"
+import { AuthLayout } from "@/components/auth/AuthLayout"
 import { LoginCredentialForm } from "@/components/auth/LoginCredentialForm"
 import { MfaChallengeView } from "@/components/auth/MfaChallengeView"
 import { useLoginForm, useMfaFlow } from "@/hooks/auth/useLoginFlow"
@@ -60,27 +61,25 @@ const Login = () => {
   }
 
   return (
-    <div className="auth-theme min-h-screen bg-page text-text-primary">
-      <section className="auth-shell auth-shell--login" aria-labelledby="login-heading">
-        {logoutNotice === "server-unconfirmed" && !user ? (
-          <p
-            className="mb-4 rounded-md border border-warning-text/40 bg-warning-text/10 p-3 text-sm"
-            role="alert"
-          >
-            {t("login.logoutUnconfirmed")}
-          </p>
-        ) : null}
-        {offlineChangesDiscarded && !user ? (
-          <p
-            className="mb-4 rounded-md border border-warning-text/40 bg-warning-text/10 p-3 text-sm"
-            role="status"
-          >
-            {t("login.logoutOfflineDiscarded")}
-          </p>
-        ) : null}
-        <LoginCredentialForm form={form} />
-      </section>
-    </div>
+    <AuthLayout screen="login" labelledBy="login-heading">
+      {logoutNotice === "server-unconfirmed" && !user ? (
+        <p
+          className="mb-6 rounded-xs border border-warning-text/40 bg-warning-text/10 p-3 text-sm"
+          role="alert"
+        >
+          {t("login.logoutUnconfirmed")}
+        </p>
+      ) : null}
+      {offlineChangesDiscarded && !user ? (
+        <p
+          className="mb-6 rounded-xs border border-warning-text/40 bg-warning-text/10 p-3 text-sm"
+          role="status"
+        >
+          {t("login.logoutOfflineDiscarded")}
+        </p>
+      ) : null}
+      <LoginCredentialForm form={form} />
+    </AuthLayout>
   )
 }
 

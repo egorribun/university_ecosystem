@@ -174,7 +174,7 @@ describe("ResetPassword page", () => {
 
     try {
       const { container } = await renderWithToken()
-      const entrance = container.querySelector(".z-modal")
+      const entrance = container.querySelector("[data-auth-entrance]")
       expect(entrance?.getAttribute("style") ?? "").not.toMatch(/opacity:\s*0|translate/i)
     } finally {
       matchMedia.mockRestore()
@@ -269,7 +269,7 @@ describe("ResetPassword page", () => {
 
       await screen.findByText(tAuth("reset.successTitle"))
       expect(
-        container.querySelector(".space-y-6.pt-4.text-center")?.getAttribute("style") ?? ""
+        container.querySelector("[data-auth-view='success']")?.getAttribute("style") ?? ""
       ).not.toMatch(/opacity:\s*0|scale/i)
     } finally {
       matchMedia.mockRestore()

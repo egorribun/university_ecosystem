@@ -123,15 +123,16 @@ describe("Login page", () => {
     await renderLogin()
 
     const region = screen.getByRole("region", { name: tAuth("login.title") })
-    expect(region).toHaveClass("auth-shell")
+    expect(region).toHaveAttribute("data-auth-screen", "login")
     expect(region.querySelectorAll("form")).toHaveLength(1)
-    expect(region.querySelectorAll(".auth-card-matte")).toHaveLength(1)
+    expect(region.querySelectorAll("img")).toHaveLength(1)
     expect(
       screen.getByRole("heading", { level: 1, name: tAuth("login.title") })
     ).toBeInTheDocument()
-    expect(screen.getByText(tAuth("login.heroBadge"))).toBeInTheDocument()
+    expect(screen.getByText(tAuth("login.subtitle"))).toBeInTheDocument()
+    expect(screen.queryByText(tAuth("login.heroBadge"))).not.toBeInTheDocument()
     expect(screen.queryByText(tAuth("login.heroHeading"))).not.toBeInTheDocument()
-    expect(document.querySelector(".auth-theme canvas")).not.toBeInTheDocument()
+    expect(document.querySelector("canvas")).not.toBeInTheDocument()
   })
 
   it("blocks submission for invalid email", async () => {
