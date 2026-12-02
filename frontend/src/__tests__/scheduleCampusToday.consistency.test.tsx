@@ -85,10 +85,18 @@ const LESSONS: Lesson[] = [
 
 type ClockField = "getFullYear" | "getMonth" | "getDate" | "getDay" | "getHours" | "getMinutes"
 
+// Captured at import, before any case fakes Date. The fake Date installed by
+// vi.useFakeTimers subclasses the native one, so spies on this prototype reach
+// both the case's instant (a native Date) and every `new Date()` the
+// components construct while the clock is frozen. Spying on the fake class's
+// own prototype would leave the native instant reading the real host zone.
+const nativeDatePrototype = Date.prototype
+
 /**
  * Model the browser's local calendar for the frozen instant only. Process TZ
  * cannot be changed reliably in worker threads, and calendar dates the
- * components construct (local midnights) must keep native local fields.
+ * components construct (local midnights) must keep native local fields, so
+ * the outcome is the same whatever zone the test host itself is in.
  */
 function modelBrowserClock(instant: Date) {
   const parts = Object.fromEntries(
@@ -116,19 +124,21 @@ function modelBrowserClock(instant: Date) {
     getMinutes: Number(parts.minute),
   }
   for (const field of Object.keys(fields) as ClockField[]) {
-    const native = Date.prototype[field]
-    vi.spyOn(Date.prototype, field).mockImplementation(function (this: Date) {
+    const native = nativeDatePrototype[field]
+    vi.spyOn(nativeDatePrototype, field).mockImplementation(function (this: Date) {
       return this.getTime() === instant.getTime() ? fields[field] : native.call(this)
     })
   }
   // The browser's local date formatting is the other side of the boundary too.
-  const toLocaleDateString = Date.prototype.toLocaleDateString
-  vi.spyOn(Date.prototype, "toLocaleDateString").mockImplementation(function (
+  const toLocaleDateString = nativeDatePrototype.toLocaleDateString
+  vi.spyOn(nativeDatePrototype, "toLocaleDateString").mockImplementation(function (
     this: Date,
     locales,
     options
   ) {
-    return toLocaleDateString.call(this, locales, { timeZone: BROWSER_ZONE, ...options })
+    return this.getTime() === instant.getTime()
+      ? toLocaleDateString.call(this, locales, { timeZone: BROWSER_ZONE, ...options })
+      : toLocaleDateString.call(this, locales, options)
   })
 }
 
