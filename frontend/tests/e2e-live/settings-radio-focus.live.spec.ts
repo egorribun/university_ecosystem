@@ -82,23 +82,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
         `${geometry} ${mix(color, percentage)}`
       const gradient = (direction: string, stops: string[]) =>
         `linear-gradient(${direction}, ${stops.join(", ")})`
-      const radial = (color: string, percentage: number, fade: number) =>
-        `radial-gradient(120% 180% at -10% -20%, ${mix(color, percentage)}, transparent ${fade}%)`
-      const navLight = [
-        radial("var(--color-blue-400)", 50, 58),
-        gradient("112deg", [
-          "var(--bg-surface) 0%",
-          "color-mix(in srgb, var(--bg-surface) 96%, var(--color-black) 4%) 100%",
-        ]),
-      ].join(", ")
-      const navDark = [
-        radial("var(--color-sky-400)", 20, 58),
-        gradient("112deg", ["var(--color-slate-950) 0%", "var(--color-slate-900) 100%"]),
-      ].join(", ")
-      const footerLight = [
-        radial("var(--color-blue-400)", 15, 60),
-        gradient("112deg", ["var(--primary-main) 0%", "var(--primary-hover) 100%"]),
-      ].join(", ")
       const cases = [
         {
           name: "bg-surface-tint",
@@ -144,15 +127,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           expected: "var(--bg-surface)",
         },
         {
-          name: "glass-sheen",
-          property: "background-image",
-          expected: gradient("135deg", [
-            `${mix("white", 20)} 0%`,
-            `${mix("white", 5)} 50%`,
-            "transparent 100%",
-          ]),
-        },
-        {
           name: "grad-news-hero",
           property: "background-image",
           expected: gradient("180deg", [
@@ -180,10 +154,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           property: "background-color",
           expected: "var(--bg-surface)",
         },
-        { name: "grad-nav-light", property: "background-image", expected: navLight },
-        { name: "grad-nav-dark", property: "background-image", expected: navDark },
-        { name: "bg-footer-light", property: "background-image", expected: footerLight },
-        { name: "bg-footer-dark", property: "background-image", expected: navDark },
         // Remaining numeric-alpha inventory in semantics.css; percentages are
         // independent reference literals, not values read from alpha tokens.
         {
@@ -234,16 +204,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           expected: shadow("0 0 12px", "var(--success-text)", 20),
         },
         {
-          name: "bg-nav-light",
-          property: "background-color",
-          expected: mix("var(--color-white)", 90),
-        },
-        {
-          name: "bg-nav-dark",
-          property: "background-color",
-          expected: mix("var(--color-slate-950)", 90),
-        },
-        {
           name: "msg-online-pulse",
           property: "background-color",
           expected: mix(dark ? "var(--color-emerald-400)" : "var(--success-text)", 30),
@@ -267,11 +227,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           name: "glass-tint1",
           property: "background-color",
           expected: "var(--bg-surface-hover)",
-        },
-        {
-          name: "glass-tint2",
-          property: "background-color",
-          expected: mix(dark ? "var(--color-indigo-400)" : "white", 5),
         },
         {
           name: "primary-subtle",
@@ -382,7 +337,7 @@ test("Semantic tokens preserve percentage alpha in both themes", async ({ page }
       await expect(page.locator("body")).toHaveAttribute("data-color-scheme", scheme)
       await expect(systemRadio).toBeChecked()
       const tokens = await readSemanticTokens(page, scheme)
-      expect(tokens.cohort).toHaveLength(scheme === "dark" ? 39 : 38)
+      expect(tokens.cohort).toHaveLength(scheme === "dark" ? 31 : 30)
 
       // Controls establish the real stylesheet, theme, and independent expected values.
       expect(tokens.opacity).toBe("0.2")

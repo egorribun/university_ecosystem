@@ -3,11 +3,12 @@ import { cva, type VariantProps } from "class-variance-authority"
 import type { ComponentPropsWithoutRef, ElementType, ReactNode } from "react"
 
 const badgeVariants = cva(
-  "inline-flex items-center justify-center gap-1 font-semibold tracking-tight transition-colors duration-fast ease-out leading-none",
+  "inline-flex items-center justify-center gap-1 font-medium tracking-tight transition-colors duration-fast ease-out leading-none",
   {
     variants: {
       variant: {
-        solid: "shadow-sm",
+        // A transparent 1px border keeps solid and outline badges the same size.
+        solid: "border border-transparent",
         outline: "bg-transparent border",
       },
       tone: {

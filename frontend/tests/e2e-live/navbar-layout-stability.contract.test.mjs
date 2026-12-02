@@ -114,8 +114,14 @@ test("mobile navigation preserves native rapid input, final content, and history
   )
   assert.match(
     rapid,
-    /const rapidPaths = \["\/events", "\/schedule", "\/profile", "\/news"\] as const/u
+    /const rapidPaths = \["\/events", "\/schedule", "\/dashboard", "\/news"\] as const/u
   )
+  // The account lives in the header avatar menu, so the bar has no profile tab.
+  assert.match(
+    navigationSpec,
+    /const NAVIGATION_PATHS = \["\/dashboard", "\/news", "\/events", "\/schedule"\] as const/u
+  )
+  assert.match(rapid, /a\[data-tab-key="\/profile"\]'\)\)\.toHaveCount\(0\)/u)
   const burst = rapid.slice(
     rapid.indexOf("for (const point of points)"),
     rapid.indexOf('await expectCurrentRoute("/news")')

@@ -80,7 +80,7 @@ const Media = forwardRef<HTMLDivElement, MediaProps>(
       return (
         <div
           ref={ref}
-          className={cn("relative w-full bg-glass", className)}
+          className={cn("relative w-full bg-surface-hover", className)}
           style={{ aspectRatio }}
         >
           {fallback}

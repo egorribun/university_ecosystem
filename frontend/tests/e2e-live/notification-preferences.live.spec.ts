@@ -108,31 +108,31 @@ const waitForOwnedProfileIdentityReady = async (
   const isMobile = (page.viewportSize()?.width ?? 1280) <= 1024
   await expect
     .poll(async () => {
-      if (isMobile) {
-        const buttons = page.getByRole("button", { name: "Открыть профиль", exact: true })
-        const buttonCount = await buttons.count()
-        let matchingVisibleButtons = 0
-        for (let index = 0; index < buttonCount; index += 1) {
-          const button = buttons.nth(index)
-          if (!(await button.isVisible()) || !(await button.isEnabled())) continue
-          const avatar = button.locator("img")
-          if (
-            (await avatar.count()) === 1 &&
-            (await avatar.getAttribute("alt")) === `Аватар пользователя ${profile.full_name}`
-          ) {
-            matchingVisibleButtons += 1
-          }
+      // Phone and desktop headers share one account menu trigger whose avatar
+      // names the signed-in owner; the identity text itself lives in the menu.
+      const buttons = page.getByRole("button", { name: "Меню аккаунта", exact: true })
+      const buttonCount = await buttons.count()
+      let matchingVisibleButtons = 0
+      for (let index = 0; index < buttonCount; index += 1) {
+        const button = buttons.nth(index)
+        if (!(await button.isVisible()) || !(await button.isEnabled())) continue
+        const avatar = button.locator("img")
+        if (
+          (await avatar.count()) === 1 &&
+          (await avatar.getAttribute("alt")) === `Аватар пользователя ${profile.full_name}`
+        ) {
+          matchingVisibleButtons += 1
         }
-        return matchingVisibleButtons === 1
       }
-
-      const button = page.getByRole("button", {
-        name: `Открыть профиль: ${profile.full_name}`,
-        exact: true,
-        includeHidden: true,
-      })
-      return (await button.count()) === 1 && (await button.isEnabled())
-    }, "the signed-in notification owner is rendered in the profile navigation")
+      // Desktop no longer repeats the name or a settings gear in the header row.
+      const headerNames = isMobile
+        ? 0
+        : await page.locator("nav.vt-navbar .navbar-user-name").count()
+      const headerSettings = isMobile
+        ? 0
+        : await page.locator("nav.vt-navbar #navbar-settings-btn").count()
+      return matchingVisibleButtons === 1 && headerNames === 0 && headerSettings === 0
+    }, "the signed-in notification owner is rendered in the account menu trigger")
     .toBe(true)
 }
 

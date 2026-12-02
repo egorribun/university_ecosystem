@@ -4,7 +4,7 @@ import { ScheduleCardSkeleton } from "./ScheduleCardSkeleton"
 // Wave 198 SW3 — ScheduleCardSkeleton Storybook fixture (shimmer; `items?`).
 //
 // Loading placeholder for ScheduleCard (header + N lesson rows). `items` controls
-// the row count. Pure visual — Skeleton primitives + global glass tokens;
+// the row count. Pure visual — Skeleton primitives + flat surface tokens;
 // useTranslation drives the aria-label (ambient i18n). Scoped in `.schedule-theme`.
 //
 // Variants: Default (3) / FiveItems / DarkMode.

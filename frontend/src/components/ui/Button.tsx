@@ -10,40 +10,32 @@ import { cn } from "@/utils/cn"
 import type { PolymorphicComponentProps, PolymorphicRef } from "@/types/polymorphic"
 
 const buttonVariants = cva(
-  "group/button btn-ripple relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-md font-bold tracking-tight text-base transition-premium focus-ring-premium no-underline hover:no-underline focus-visible:no-underline motion-reduce:transition-shadow motion-reduce:hover:translate-y-0 motion-reduce:active:translate-y-0",
+  "group/button relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-lg font-medium text-base transition-colors duration-fast focus-ring-premium no-underline hover:no-underline focus-visible:no-underline motion-reduce:transition-none",
   {
     variants: {
       variant: {
         solid: cn(
-          "bg-(image:--gradient-brand) text-inverse-text shadow-surface ring-brand/[calc(var(--opacity-dim)*100%)] transition-all duration-slow",
-          "hover:shadow-premium-lift hover:scale-hover hover:opacity-(--opacity-heavy)",
-          "active:scale-95",
-          "motion-reduce:hover:translate-y-0 motion-reduce:hover:scale-100 motion-reduce:active:translate-y-0 motion-reduce:active:scale-100",
-          "disabled:bg-none disabled:bg-(--border-subtle) disabled:text-(--text-tertiary)"
+          "bg-brand text-inverse-text",
+          "hover:bg-brand-hover",
+          "disabled:bg-(--border-subtle) disabled:text-(--text-tertiary)"
         ),
         outline: cn(
-          "border border-border-subtle text-text-primary shadow-surface bg-transparent",
-          "hover:border-brand hover:text-brand hover:bg-brand-subtle hover:shadow-surface-strong",
-          "active:scale-95",
-          "motion-reduce:hover:translate-y-0 motion-reduce:active:translate-y-0",
+          "border border-border-subtle text-text-primary bg-transparent",
+          "hover:border-border-strong hover:bg-(--bg-surface-hover)",
           "disabled:border-(--border-subtle) disabled:text-(--text-tertiary)"
         ),
         ghost: cn(
           "bg-transparent text-(--text-secondary)",
           "hover:bg-(--bg-surface-hover) hover:text-text-primary",
-          "active:bg-(--bg-surface-hover)",
-          "motion-reduce:transition-none"
+          "active:bg-(--bg-surface-hover)"
         ),
+        // Legacy variant names kept for existing callers; both render flat
+        // token surfaces (a bordered neutral surface and the solid brand fill).
         glass: cn(
-          "bg-glass backdrop-blur-glass text-text-primary border border-glass-border shadow-glass",
-          "hover:bg-glass-tint1 hover:scale-hover",
-          "active:scale-95 transition-all duration-base"
+          "border border-border-subtle bg-surface text-text-primary",
+          "hover:bg-(--bg-surface-hover)"
         ),
-        gradient: cn(
-          "bg-(image:--gradient-brand) text-inverse-text shadow-lg border-none",
-          "hover:shadow-premium-lift hover:saturate-150 hover:scale-hover hover:opacity-(--opacity-heavy)",
-          "active:scale-95 transition-all duration-slow"
-        ),
+        gradient: cn("bg-brand text-inverse-text border-none", "hover:bg-brand-hover"),
       },
       size: {
         sm: "min-h-11 min-w-11 px-3 py-2 text-(length:--fs-sm)",

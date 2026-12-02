@@ -15,7 +15,7 @@ export const Default: Story = {
   args: {
     content: "This is a helpful tooltip message",
     children: (
-      <button className="flex items-center gap-2 rounded-md bg-glass p-2 text-text-primary border border-border-subtle">
+      <button className="flex items-center gap-2 rounded-md bg-surface p-2 text-text-primary border border-border-subtle">
         <Info size={16} />
         Hover me
       </button>
@@ -31,7 +31,7 @@ export const RichContent: Story = {
       </span>
     ),
     children: (
-      <button className="flex items-center gap-2 rounded-md bg-glass p-2 text-text-primary border border-border-subtle">
+      <button className="flex items-center gap-2 rounded-md bg-surface p-2 text-text-primary border border-border-subtle">
         <Info size={16} />
         Rich Tooltip (SR only)
       </button>

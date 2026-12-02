@@ -64,7 +64,7 @@ export const TextField = React.forwardRef<
         {label && (
           <label
             htmlFor={controlId}
-            className="mb-0.5 block px-1 text-xs font-bold uppercase tracking-widest text-(--text-secondary)"
+            className="mb-0.5 block px-1 text-xs font-medium uppercase tracking-widest text-(--text-secondary)"
           >
             {label}
           </label>

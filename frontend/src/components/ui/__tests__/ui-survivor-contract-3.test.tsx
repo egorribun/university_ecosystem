@@ -33,9 +33,9 @@ describe("small UI primitive mutation contracts", () => {
     expect(allClasses(input)).toContain("px-4")
     expect(allClasses(input)).toContain("py-3")
     expect(allClasses(input)).toContain("text-base")
-    expect(allClasses(input)).toContain("font-medium")
+    expect(allClasses(input)).toContain("font-normal")
     expect(allClasses(input)).toContain("text-text-primary")
-    expect(allClasses(input)).toContain("shadow-sm")
+    expect(allClasses(input)).not.toContain("shadow-sm")
     expect(allClasses(input)).toContain("disabled:cursor-not-allowed")
     expect(allClasses(input)).toContain("file:font-medium")
     expect(input).toHaveAttribute("aria-invalid", "false")
@@ -138,8 +138,7 @@ describe("small UI primitive mutation contracts", () => {
       "overflow-visible",
       "rounded-full",
       "text-white",
-      "bg-linear-to-br",
-      "shadow-lg",
+      "bg-brand",
       "transition-opacity",
       "duration-base",
       "ease-premium",

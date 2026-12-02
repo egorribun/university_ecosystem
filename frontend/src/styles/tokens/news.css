@@ -509,7 +509,7 @@
 /* ═══════════════════════════════════════════════════════
    PRINT (W189 SW1 — FIX-72-04 doubled-class specificity
    per CLAUDE.md convention; mirrors admin.css:366-396 +
-   dashboard.css:143-154 + profile.css:213-222).
+   dashboard.css:143-154).
    Pre-W189 the rules used !important × 9. Replaced with
    `.news-theme.news-theme` (specificity 0-2-0) which wins
    the cascade against single-class non-print rules

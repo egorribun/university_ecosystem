@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════
    @PROPERTY — smooth dark↔light transitions for animated vars
-   (Mirror of profile.css W184 SW5 + messenger.css W181 SW1 +
+   (Mirror of messenger.css W181 SW1 +
    activity.css W84 + schedule.css W64 pattern. Wave 186 SW2
    (Path C) — /login + /register + /forgot-password +
    /reset-password polish to feature-page parity with W181-W184
@@ -125,7 +125,7 @@
   .dark .auth-theme {
     /* Per W181 SW6 polish: orbs against near-black --bg-page = slate-950
        need ~2× the light-mode opacity to register. Same calibration as
-       messenger.css + profile.css + settings.css dark overrides. */
+       the messenger.css dark overrides. */
     --auth-hero-orb: color-mix(in srgb, var(--color-teal-500) 22%, transparent);
     --auth-hero-highlight: color-mix(in srgb, var(--color-cyan-400) 16%, transparent);
     --auth-orb-1: color-mix(in srgb, var(--color-teal-500) 22%, transparent);
@@ -146,8 +146,8 @@
   }
 
   /* ═══════════════════════════════════════════════════════
-     Auth matte card recipe — mirrors .profile-card-matte
-     (profile.css:128-153 W184 SW5) with teal accent line. Use
+     Auth matte card recipe — mirrors .messenger-card-matte
+     (messenger.css W181 SW1) with teal accent line. Use
      for auth form containers (replaces auth-card-glass in
      Register, wraps SectionCard in ForgotPassword/ResetPassword).
      ═══════════════════════════════════════════════════════ */
@@ -226,7 +226,7 @@
   /* ═══════════════════════════════════════════════════════
      Reduced-motion overrides — kill all transitions + animations
      for users who opted into prefers-reduced-motion (FIX-69-a11y
-     pattern from Schedule polish arc, mirror profile.css:199-207).
+     pattern from Schedule polish arc).
      ═══════════════════════════════════════════════════════ */
   @media (prefers-reduced-motion: reduce) {
     .auth-card-matte,

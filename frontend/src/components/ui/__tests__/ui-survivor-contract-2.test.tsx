@@ -194,11 +194,10 @@ describe("Input survivor contracts", () => {
       "px-4",
       "py-3",
       "text-base",
-      "font-medium",
+      "font-normal",
       "text-text-primary",
-      "shadow-sm",
-      "transition-all",
-      "duration-slow",
+      "transition-colors",
+      "duration-fast",
       "placeholder:text-text-tertiary",
       "focus:border-border-focus",
       "input-focus-glow",
@@ -260,12 +259,12 @@ describe("Switch survivor contracts", () => {
       "h-7",
       "rounded-full",
       "border",
-      "border-border-subtle",
+      "border-(--border-control)",
+      "bg-surface",
       "transition-colors",
-      "duration-base",
-      "bg-(--bg-surface)-tint",
-      "backdrop-blur-sm"
+      "duration-base"
     )
+    expect(track?.className).not.toMatch(/backdrop-blur|-tint/)
     expect(thumb).toHaveClass(
       "relative",
       "z-deep",
@@ -277,7 +276,7 @@ describe("Switch survivor contracts", () => {
       "bg-surface",
       "shadow-surface",
       "border",
-      "border-glass-border-subtle"
+      "border-(--border-control)"
     )
 
     fireEvent.mouseEnter(root)
@@ -307,7 +306,8 @@ describe("Card and GlassCard survivor contracts", () => {
       "transition-premium",
       "p-4"
     )
-    expect(card).not.toHaveClass("hover:-translate-y-1.5", "focus-ring-premium")
+    expect(card).not.toHaveClass("hover:border-border-strong")
+    expect(card).not.toHaveClass("focus-ring-premium")
 
     rerender(
       <Card hoverable padding="none">
@@ -316,43 +316,32 @@ describe("Card and GlassCard survivor contracts", () => {
     )
     expect(container.firstElementChild).toHaveClass(
       "p-0",
-      "hover:-translate-y-1.5",
-      "hover:scale-hover-lift",
-      "hover:shadow-premium-lift",
-      "focus-ring-premium",
-      "motion-reduce:hover:translate-y-0",
-      "motion-reduce:hover:scale-100",
-      "motion-reduce:transition-shadow"
+      "hover:border-border-strong",
+      "focus-ring-premium"
+    )
+    expect((container.firstElementChild as HTMLElement).className).not.toMatch(
+      /translate-y|scale-hover|shadow-premium/
     )
     expect(Card.displayName).toBe("Card")
   })
 
-  it("keeps GlassCard defaults, variants, sheen, and interactive state observable", () => {
+  it("keeps GlassCard defaults, variants, flat surface, and interactive state observable", () => {
     const { container, rerender } = render(<GlassCard>Glass body</GlassCard>)
     const card = container.firstElementChild as HTMLElement
     expect(card).toHaveClass(
-      "glass-noise",
       "relative",
       "overflow-hidden",
       "rounded-xl",
       "border",
-      "border-glass-border",
-      "shadow-glass",
-      "transition-all",
-      "duration-premium",
-      "bg-glass",
-      "backdrop-blur-xl"
+      "border-border-subtle",
+      "bg-surface",
+      "transition-colors",
+      "duration-fast"
     )
-    expect(card).not.toHaveClass("card-hover-lift", "cursor-pointer", "Stryker")
-    expect(card.querySelector(".pointer-events-none")).toHaveClass(
-      "absolute",
-      "inset-0",
-      "bg-linear-to-br",
-      "from-white/[calc(var(--opacity-subtle)*100%)]",
-      "via-transparent",
-      "to-transparent",
-      "opacity-medium"
-    )
+    expect(card).not.toHaveClass("cursor-pointer")
+    expect(card).not.toHaveClass("Stryker")
+    expect(card.className).not.toMatch(/glass|backdrop-blur|bg-linear/)
+    expect(card.querySelector(".pointer-events-none")).toBeNull()
 
     rerender(
       <GlassCard intensity="low" radius="3xl" interactive>
@@ -360,13 +349,13 @@ describe("Card and GlassCard survivor contracts", () => {
       </GlassCard>
     )
     expect(container.firstElementChild).toHaveClass(
-      "bg-(--glass-bg-low)",
-      "dark:bg-(--glass-bg-low-dark)",
-      "backdrop-blur-md",
+      "bg-surface",
       "rounded-3xl",
-      "card-hover-lift",
-      "hover:bg-glass-tint1",
+      "hover:border-border-strong",
       "cursor-pointer"
+    )
+    expect((container.firstElementChild as HTMLElement).className).not.toMatch(
+      /glass|backdrop-blur/
     )
   })
 })

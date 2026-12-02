@@ -115,7 +115,7 @@ export function NavbarOverflowMenu({
               }
               role="menu"
               aria-label={t("navigation:aria.overflowMenu")}
-              className="rounded-xl border border-(--glass-border) bg-(--pill-bg) p-1.5 shadow-md"
+              className="rounded-lg border border-border-subtle bg-surface p-1.5 shadow-md"
               onKeyDown={(event) => {
                 const menuItems = Array.from(
                   event.currentTarget.querySelectorAll<HTMLElement>("[role='menuitem']")

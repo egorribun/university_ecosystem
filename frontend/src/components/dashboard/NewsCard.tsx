@@ -9,7 +9,6 @@ import { useDashboardNews, prefetchDashboardNews } from "@/hooks/useDashboardNew
 import { useLanguage } from "@/contexts/LanguageContext"
 import { useQueryClient } from "@tanstack/react-query"
 import type { NewsItem } from "@/api/news"
-import { NewsCardBackground } from "./NewsCardBackground"
 import { NewsCardList } from "./NewsCardList"
 
 interface NewsCardProps {
@@ -69,12 +68,7 @@ const NewsCardContent = memo(function NewsCardContent({
 
   return (
     <Card
-      className={cn(
-        "group glass-noise refetch-shimmer dash-border-shimmer transition-all duration-base ease-back-out p-6 md:p-7",
-        "motion-reduce:hover:transform-none",
-        "dash-panel-news",
-        className
-      )}
+      className={cn("refetch-shimmer p-6 md:p-7", className)}
       padding="none"
       aria-busy={loadingNews}
       data-refetching={dashboardNewsQuery.isFetching && !dashboardNewsQuery.isLoading}
@@ -84,7 +78,7 @@ const NewsCardContent = memo(function NewsCardContent({
       <div className="relative z-deep space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2
-            className="font-extrabold text-text-primary"
+            className="font-semibold text-text-primary"
             style={{ fontSize: "clamp(1.35rem, 2.5vw, 1.75rem)" }}
           >
             {t("dashboard:news.heading")}
@@ -94,7 +88,7 @@ const NewsCardContent = memo(function NewsCardContent({
             to="/news"
             size="sm"
             variant="outline"
-            className="btn-dash whitespace-nowrap px-5 transition-transform duration-base hover:-translate-y-0.5"
+            className="whitespace-nowrap px-5"
             aria-label={t("dashboard:aria.viewAllNews")}
             onPointerDown={prefetchNewsList}
             onKeyDown={(event) => {
@@ -107,7 +101,6 @@ const NewsCardContent = memo(function NewsCardContent({
 
         <NewsCardList news={news} loading={loadingNews} locale={locale} />
       </div>
-      <NewsCardBackground />
     </Card>
   )
 })

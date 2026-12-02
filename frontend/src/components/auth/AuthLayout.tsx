@@ -4,18 +4,18 @@ import type { ReactNode, Ref } from "react"
 import guuLogo from "@/assets/guu_logo.png?url&no-inline"
 
 /** Public auth screens; exposed as `data-auth-screen` for tests and layout checks. */
-export type AuthScreen = "login" | "register" | "forgot-password" | "reset-password" | "mfa"
+type AuthScreen = "login" | "register" | "forgot-password" | "reset-password" | "mfa"
 
 /*
- * Auth-specific overrides for the shared primitives. The primitives default to
- * heavier type, a larger radius and the brand gradient; the auth screens use a
- * flat accent, one control radius and 400/500 weights. `cn` (tailwind-merge)
- * lets these classes replace the conflicting primitive defaults.
+ * Auth-specific overrides for the shared primitives. The flat Input and solid
+ * Button already carry the 400/500 weights and the flat brand fill; the auth
+ * card only swaps their larger default radius for one control radius. `cn`
+ * (tailwind-merge) lets these classes replace the primitive radius. OtpEntry
+ * reuses them so MFA codes match the auth card fields and buttons.
  */
-export const authInputClassName = "rounded-xs font-normal"
+export const authInputClassName = "rounded-xs"
 export const authLabelClassName = "text-sm font-medium text-text-primary"
-export const authPrimaryButtonClassName =
-  "rounded-xs bg-none bg-brand font-medium tracking-normal hover:bg-brand-hover"
+export const authPrimaryButtonClassName = "rounded-xs"
 export const authLinkClassName =
   "inline-flex min-h-6 items-center rounded-xs font-medium text-brand underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
 

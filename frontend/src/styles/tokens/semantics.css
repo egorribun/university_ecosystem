@@ -201,35 +201,9 @@
     --glass-bg-high: var(--bg-surface);
     --glass-bg-low-dark: var(--bg-surface);
 
-    /* Core Layout Gradients */
-    --grad-nav-light:
-      radial-gradient(
-        120% 180% at -10% -20%,
-        color-mix(in srgb, var(--color-blue-400) calc(var(--opacity-medium) * 100%), transparent),
-        transparent 58%
-      ),
-      linear-gradient(
-        112deg,
-        var(--bg-surface) 0%,
-        color-mix(in srgb, var(--bg-surface) 96%, var(--color-black) 4%) 100%
-      );
-    --grad-nav-dark:
-      radial-gradient(
-        120% 180% at -10% -20%,
-        color-mix(in srgb, var(--color-sky-400) calc(var(--opacity-dim) * 100%), transparent),
-        transparent 58%
-      ),
-      linear-gradient(112deg, var(--color-slate-950) 0%, var(--color-slate-900) 100%);
-
     /* Semantic Transparency */
     --glass-border-subtle: var(--border-subtle);
     --glass-bg-elevated: var(--bg-surface-raised);
-    --glass-sheen: linear-gradient(
-      135deg,
-      color-mix(in srgb, white calc(var(--opacity-dim) * 100%), transparent) 0%,
-      color-mix(in srgb, white calc(var(--opacity-faint) * 100%), transparent) 50%,
-      transparent 100%
-    );
     --text-muted-subtle: color-mix(in srgb, var(--text-secondary) 60%, transparent);
     --primary-subtle-bg: color-mix(in srgb, var(--primary-main) 10%, transparent);
 
@@ -269,27 +243,6 @@
     /* Notification Badge — Wave 50 (Light) */
     --notif-badge: var(--color-red-500);
 
-    /* UI Specialty Colors (Light) */
-    --bg-nav-light: color-mix(
-      in srgb,
-      var(--color-white) calc(var(--opacity-heavy) * 100%),
-      transparent
-    );
-    --bg-nav-dark: color-mix(
-      in srgb,
-      var(--color-slate-950) calc(var(--opacity-heavy) * 100%),
-      transparent
-    );
-    /* Footer uses premium gradient (blue + primary) so text-white has contrast — slate-50 had 1.04 ratio (A11Y-113-02, Wave 113) */
-    --bg-footer-light:
-      radial-gradient(
-        120% 180% at -10% -20%,
-        color-mix(in srgb, var(--color-blue-400) calc(var(--glass-alpha-med) * 100%), transparent),
-        transparent 60%
-      ),
-      linear-gradient(112deg, var(--primary-main) 0%, var(--primary-hover) 100%);
-    --bg-footer-dark: var(--grad-nav-dark);
-
     /* Top accent stripe — a flat 1px line at the top edge of the footer:
        light blue on the brand footer in light, the subtle border in dark. */
     --footer-accent-line: color-mix(in srgb, var(--color-white) 35%, var(--primary-hover));
@@ -315,7 +268,6 @@
     --shadow-glass: var(--raw-shadow-sm);
     --shadow-glass-strong: var(--raw-shadow-md);
     --glass-tint1: var(--bg-surface-hover);
-    --glass-tint2: color-mix(in srgb, white calc(var(--opacity-faint) * 100%), transparent);
     --glass-tint3: var(--bg-surface-hover);
 
     /*
@@ -481,12 +433,6 @@
     --drawer-accent-gradient: var(--primary-main);
     --bottom-nav-bg: var(--bg-surface);
 
-    /* Unused legacy tint (no theme utility); kept for the AUD-072 token probe. */
-    --glass-tint2: color-mix(
-      in srgb,
-      var(--color-indigo-400) calc(var(--opacity-faint) * 100%),
-      transparent
-    );
     /* Dark footer shares the page colour; the stripe is the subtle border. */
     --footer-accent-line: var(--border-subtle);
 

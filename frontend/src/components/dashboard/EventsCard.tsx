@@ -121,12 +121,7 @@ const EventsCardContent = memo(function EventsCardContent({
 
   return (
     <Card
-      className={cn(
-        "group glass-noise refetch-shimmer dash-border-shimmer transition-all duration-base ease-back-out p-6 md:p-7",
-        "motion-reduce:hover:transform-none",
-        "dash-panel-events",
-        className
-      )}
+      className={cn("refetch-shimmer p-6 md:p-7", className)}
       padding="none"
       aria-busy={loadingEvents}
       data-refetching={dashboardEventsQuery.isFetching && !dashboardEventsQuery.isLoading}
@@ -136,7 +131,7 @@ const EventsCardContent = memo(function EventsCardContent({
       <div className="relative z-base space-y-5">
         <div className="relative z-base flex items-center justify-between gap-3">
           <h2
-            className="font-extrabold text-text-primary"
+            className="font-semibold text-text-primary"
             style={{ fontSize: "clamp(1.35rem, 2.5vw, 1.75rem)" }}
           >
             {t("dashboard:events.heading")}
@@ -146,7 +141,7 @@ const EventsCardContent = memo(function EventsCardContent({
             to="/events"
             size="sm"
             variant="outline"
-            className="btn-dash whitespace-nowrap px-5 transition-transform duration-base hover:-translate-y-0.5"
+            className="whitespace-nowrap px-5"
             aria-label={t("dashboard:aria.viewAllEvents")}
             onPointerDown={prefetchEventsList}
             onKeyDown={(event) => {
@@ -158,18 +153,15 @@ const EventsCardContent = memo(function EventsCardContent({
         </div>
 
         {/* Scope toggle — segment control, inline-flex so it doesn't stretch */}
-        <div
-          className="mb-4 inline-flex items-center gap-1 rounded-lg p-1"
-          style={{ background: "var(--dash-btn-bg)" }}
-        >
+        <div className="mb-4 inline-flex items-center gap-1 rounded-lg bg-(--bg-surface-hover) p-1">
           {(["today", "week"] as const).map((scope) => (
             <button
               key={scope}
               type="button"
               className={cn(
-                "min-h-11 min-w-11 rounded-md px-4 py-1.5 text-sm font-semibold transition-all duration-base focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1",
+                "min-h-11 min-w-11 rounded-md px-4 py-1.5 text-sm font-medium transition-colors duration-base focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1",
                 eventsScope === scope
-                  ? "bg-brand text-inverse-text shadow-sm"
+                  ? "bg-brand text-inverse-text"
                   : "text-text-secondary hover:text-text-primary"
               )}
               onClick={() => setEventsScope(scope)}
@@ -185,7 +177,7 @@ const EventsCardContent = memo(function EventsCardContent({
             {[1, 2, 3].map((i) => (
               <div
                 key={i}
-                className="flex flex-col gap-2 rounded-xl bg-(--bg-matte-list) px-4 py-3 opacity-medium"
+                className="flex flex-col gap-2 rounded-lg bg-(--bg-surface-hover) px-4 py-3 opacity-medium"
               >
                 <Skeleton width="60%" height={20} />
                 <div className="flex items-center gap-2">
@@ -236,9 +228,8 @@ const EventsCardContent = memo(function EventsCardContent({
                     <button
                       type="button"
                       className={cn(
-                        "group list-item-blue list-item-blue-hover",
-                        "flex items-center gap-4 sm:gap-5",
-                        "active:scale-(--scale-active)"
+                        "group flex w-full items-center gap-4 rounded-lg border border-border-subtle bg-surface px-4 py-3.5 text-left sm:gap-5",
+                        "transition-colors duration-fast hover:bg-(--bg-surface-hover)"
                       )}
                       onClick={() => navigate({ to: "/events/$id", params: { id: String(e.id) } })}
                       aria-describedby={`${eventDescriptionId} ${eventMetaId}`}
@@ -287,7 +278,7 @@ const EventsCardContent = memo(function EventsCardContent({
                       </span>
                       <span
                         aria-hidden="true"
-                        className="ml-auto inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-(--border-matte) bg-(--bg-matte-list) text-brand opacity-0 transition-all duration-base group-hover:opacity-100 group-hover:bg-brand/[calc(var(--opacity-faint)*100%)] group-hover:border-brand/[calc(var(--opacity-soft)*100%)]"
+                        className="ml-auto inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-brand opacity-0 transition-opacity duration-base group-hover:opacity-100"
                       >
                         <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
                       </span>

@@ -238,31 +238,36 @@ describe("OtpEntry mutation contracts", () => {
     const { rerender } = render(<OtpEntry onSubmit={vi.fn()} helperText="hint" />)
     const fields = inputs()
 
+    // Digits use the auth-card field: flat surface, auth radius, 500 weight.
     expect(fields[1]).toHaveClass(
       "w-11",
-      "h-14",
-      "bg-(--bg-surface-raised)/[calc(var(--opacity-medium)*100%)]",
-      "border-(--glass-border)/[calc(var(--opacity-dim)*100%)]",
+      "h-12",
+      "rounded-xs",
+      "border",
+      "bg-surface",
+      "font-medium",
+      "border-border-subtle",
+      "hover:border-border-strong",
+      "focus:border-border-focus",
+      "input-focus-glow",
       "disabled:cursor-not-allowed"
     )
+    expect(fields[1]!.className).not.toMatch(/font-(?:bold|extrabold|black)|blur|scale-|shadow/u)
     fireEvent.focus(fields[1]!)
-    expect(fields[1]).toHaveClass("border-(--brand-main)", "scale-105")
     fireEvent.change(fields[1]!, { target: { value: "7" } })
     fireEvent.blur(fields[1]!)
-    expect(fields[1]).toHaveClass(
-      "border-brand/[calc(var(--opacity-medium)*100%)]",
-      "bg-brand/[calc(var(--opacity-faint)*100%)]"
-    )
-    expect(screen.getByText("hint")).toHaveClass("text-xs", "font-bold")
+    expect(fields[1]).toHaveClass("border-border-strong")
+    expect(fields[1]).not.toHaveClass("border-border-subtle")
+    expect(screen.getByText("hint")).toHaveClass("text-xs", "text-text-secondary")
+    expect(screen.getByText("hint")).not.toHaveClass("font-bold", "opacity-medium")
+    // The submit button is the auth card's full-width solid button.
+    expect(screen.getByRole("button", { name: "mfa.otp.submit" })).toHaveClass("rounded-xs")
 
     rerender(<OtpEntry onSubmit={vi.fn()} error="invalid" />)
     await waitFor(() => {
-      expect(inputs()[0]).toHaveClass(
-        "border-(--error-border)/[calc(var(--opacity-medium)*100%)]",
-        "focus:border-(--error-border)",
-        "focus:ring-4"
-      )
+      expect(inputs()[0]).toHaveClass("border-error-text", "focus:border-error-text")
     })
-    expect(screen.getByText("invalid")).toHaveClass("text-xs", "font-bold", "text-error-text")
+    expect(screen.getByText("invalid")).toHaveClass("text-xs", "font-medium", "text-error-text")
+    expect(screen.getByText("invalid").parentElement).not.toHaveClass("animate-bounce")
   })
 })

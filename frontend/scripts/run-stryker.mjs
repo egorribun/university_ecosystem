@@ -632,7 +632,6 @@ const firstAttemptSourceCostWeights = new Map([
   ["src/components/ui/MediaSlot.tsx", 8],
   ["src/components/ui/NewsCardSkeleton.tsx", 8],
   ["src/components/ui/NotificationRelevanceScore.tsx", 8],
-  ["src/components/ui/ParticleAuthBackground.tsx", 8],
   ["src/components/ui/ProfileCardSkeleton.tsx", 8],
   ["src/components/ui/ProgressBar.tsx", 8],
   ["src/components/ui/RadioGroup.tsx", 8],

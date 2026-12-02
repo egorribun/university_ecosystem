@@ -730,21 +730,10 @@
   }
 }
 
-/* Wave 50: Drawer surface — flat, solid, 1px border (legacy name kept). */
-@utility drawer-glass {
-  background: var(--drawer-bg);
-  border-left: 1px solid var(--pill-border);
-}
-
 /* Wave 51: Bottom nav pill indicator — flat tinted fill. */
 @utility bottom-nav-pill {
   background: var(--bottom-pill-bg);
   border: 1px solid var(--bottom-pill-border);
-}
-
-/* Wave 50: Bottom nav bar — flat, solid (legacy name kept). */
-@utility bottom-nav-glass {
-  background: var(--bottom-nav-bg);
 }
 
 /* Legacy alias: the SF Pro stack is gone; resolves to the UI family. */
@@ -1054,23 +1043,6 @@
     transform var(--motion-duration-base) var(--ease-premium);
 }
 
-/* Wave 49: Dashboard list items — flat fill, subtle border, solid hover. */
-@utility list-item-blue {
-  @apply w-full rounded-xl px-4 py-3.5 text-left;
-  background: var(--bg-matte-list);
-  border: 1px solid var(--border-subtle);
-  transition:
-    background-color var(--motion-duration-fast) var(--ease-premium),
-    border-color var(--motion-duration-fast) var(--ease-premium);
-}
-
-@utility list-item-blue-hover {
-  &:hover {
-    border-color: var(--border-strong);
-    background: var(--bg-surface-hover);
-  }
-}
-
 @layer utilities {
   /* Wave 45: Dashboard cards — flat solid surface with a 1px border */
   .dash-panel-schedule,
@@ -1099,16 +1071,6 @@
 
   .btn-dash:hover {
     border-color: var(--dash-border-hover) !important;
-  }
-
-  /* Wave 49: DateBullet — flat brand-tinted fill with a 1px border. */
-  .date-bullet-premium {
-    background: color-mix(in srgb, var(--brand-main) 8%, var(--bg-surface));
-    border: 1px solid color-mix(in srgb, var(--brand-main) 25%, var(--bg-surface));
-  }
-
-  .date-bullet-premium:hover {
-    border-color: color-mix(in srgb, var(--brand-main) 45%, var(--bg-surface));
   }
 
   .animate-premium-in {

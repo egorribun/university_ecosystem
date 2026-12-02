@@ -3,6 +3,8 @@ import { render, screen } from "@testing-library/react"
 import { axe } from "jest-axe"
 import { describe, expect, it } from "vitest"
 
+import { Button } from "@/components/ui/Button"
+import { Input } from "@/components/ui/Input"
 import {
   AuthHeader,
   AuthLayout,
@@ -111,10 +113,27 @@ describe("AuthHeader", () => {
 
 describe("auth control classes", () => {
   it("use one flat accent, one control radius and 400/500 weights", () => {
-    expect(authPrimaryButtonClassName.split(" ")).toEqual(
-      expect.arrayContaining(["bg-none", "bg-brand", "hover:bg-brand-hover", "rounded-xs"])
+    // The flat primitives carry the accent and weights; auth only sets the radius.
+    expect(authPrimaryButtonClassName).toBe("rounded-xs")
+    expect(authInputClassName).toBe("rounded-xs")
+    render(
+      <>
+        <Button variant="solid" size="md" fullWidth className={authPrimaryButtonClassName}>
+          Continue
+        </Button>
+        <Input aria-label="Email" className={authInputClassName} />
+      </>
     )
-    expect(authInputClassName.split(" ")).toEqual(["rounded-xs", "font-normal"])
+    const button = screen.getByRole("button", { name: "Continue" })
+    expect(button).toHaveClass("rounded-xs", "bg-brand", "hover:bg-brand-hover", "font-medium")
+    expect(button).not.toHaveClass("rounded-lg")
+    const input = screen.getByRole("textbox", { name: "Email" })
+    expect(input).toHaveClass("rounded-xs", "font-normal", "border-border-subtle", "bg-surface")
+    expect(input).not.toHaveClass("rounded-lg")
+    for (const control of [button, input]) {
+      expect(control.className).not.toMatch(HEAVY_WEIGHT_CLASS)
+      expect(control.className).not.toMatch(DECORATIVE_CLASS)
+    }
     expect(authLabelClassName).toContain("font-medium")
     expect(authLinkClassName).toContain("focus-visible:ring-2")
     for (const classes of [

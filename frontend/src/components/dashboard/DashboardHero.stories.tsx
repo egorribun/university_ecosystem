@@ -82,7 +82,7 @@ export const WithStories: Story = {
       <div className="flex gap-4 p-2 bg-white/5 rounded-2xl overflow-x-auto">
         {[1, 2, 3, 4, 5].map((i) => (
           <div key={i} className="flex-shrink-0 w-16 h-16 rounded-full border-2 border-brand p-0.5">
-            <div className="w-full h-full rounded-full bg-glass border border-glass-border flex items-center justify-center text-xs font-bold">
+            <div className="w-full h-full rounded-full bg-surface border border-border-subtle flex items-center justify-center text-xs font-medium">
               #{i}
             </div>
           </div>

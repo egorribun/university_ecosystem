@@ -56,11 +56,11 @@ export const NavbarLogo = ({
       onPointerDown={markScrollFromBottom}
       onClick={onLogoClick}
     >
-      {/* Logo circle — CSS transition synced with pill + shimmer on load */}
+      {/* Logo circle — CSS transition synced with the pill */}
       <div
         className={cn(
           "flex items-center justify-center shrink-0 rounded-full",
-          "bg-(--bg-surface-raised) dark:bg-(--bg-surface-hover) shadow-sm border border-border-subtle",
+          "bg-(--bg-surface-raised) dark:bg-(--bg-surface-hover) border border-border-subtle",
           "transition-[transform,opacity]",
           dur,
           ease,
@@ -90,7 +90,7 @@ export const NavbarLogo = ({
           isCompact || isPhone ? "max-w-0 opacity-0" : "max-w-40 opacity-100"
         )}
       >
-        <span className="whitespace-nowrap font-black tracking-tight text-lg leading-tight text-text-primary">
+        <span className="whitespace-nowrap font-semibold tracking-tight text-lg leading-tight text-text-primary">
           {t("navigation:brandName")}
         </span>
       </div>

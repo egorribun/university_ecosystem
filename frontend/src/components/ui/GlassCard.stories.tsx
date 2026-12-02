@@ -32,9 +32,9 @@ export const Default: Story = {
   args: {
     children: (
       <div className="p-8">
-        <h3 className="mb-2 text-xl font-bold text-text-primary">Glassmorphism Card</h3>
+        <h3 className="mb-2 text-xl font-semibold text-text-primary">Flat card</h3>
         <p className="text-text-secondary">
-          A premium card component with backdrop blur and noise texture.
+          A solid token surface with a 1px subtle border; legacy name kept for callers.
         </p>
       </div>
     ),

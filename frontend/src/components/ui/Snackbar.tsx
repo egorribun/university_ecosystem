@@ -37,7 +37,7 @@ function Snackbar({ open, message, onClose, duration = DEFAULT_DURATION }: Snack
       aria-atomic="true"
       className="fixed bottom-24 left-1/2 z-toast -translate-x-1/2 animate-in slide-in-from-bottom-4 fade-in"
     >
-      <div className="glass-layer-floating flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-black uppercase tracking-widest text-text-primary">
+      <div className="flex items-center gap-2 rounded-lg border border-border-subtle bg-surface px-5 py-3 text-sm font-medium text-text-primary shadow-md">
         {message}
       </div>
     </div>

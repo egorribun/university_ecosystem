@@ -38,15 +38,14 @@ describe("NavbarPill mutation contracts", () => {
     expect(outer.querySelector('[aria-hidden="true"]')).toBeNull()
   })
 
-  it("preserves the compact matte surface, gradient overlay, and content layering", () => {
+  it("preserves the compact flat surface and content layering without an overlay", () => {
     const { container } = render(
       <NavbarPill isCompact prefersReducedMotion={false}>
         {child}
       </NavbarPill>
     )
     const outer = container.firstElementChild as HTMLElement
-    const content = outer.children[1] as HTMLElement
-    const gradient = outer.querySelector('[aria-hidden="true"]') as HTMLElement
+    const content = outer.firstElementChild as HTMLElement
 
     expect(outer).toHaveClass(
       "relative",
@@ -54,22 +53,17 @@ describe("NavbarPill mutation contracts", () => {
       "h-(--navbar-pill-h)",
       "max-w-(--navbar-pill-max-w)",
       "rounded-[var(--navbar-pill-radius)]",
-      "bg-(--pill-bg)",
+      "bg-surface",
       "border",
-      "border-(--pill-border)",
+      "border-border-subtle",
+      "shadow-none",
       "px-(--navbar-pill-px)",
       "duration-500"
     )
+    expect(outer.children).toHaveLength(1)
     expect(content).toHaveClass("relative", "z-[1]", "flex", "w-full", "items-center", "gap-0")
-    expect(gradient).toHaveClass(
-      "pointer-events-none",
-      "absolute",
-      "inset-0",
-      "rounded-[inherit]",
-      "z-0"
-    )
-    expect(gradient).toHaveAttribute("aria-hidden", "true")
-    expect(gradient.style.background).toBe("var(--pill-gradient)")
+    expect(outer.querySelector('[aria-hidden="true"]')).toBeNull()
+    expect(outer.querySelector("[style]")).toBeNull()
   })
 
   it("uses a zero-duration transition in reduced-motion expanded and compact states", () => {
@@ -85,7 +79,7 @@ describe("NavbarPill mutation contracts", () => {
         {child}
       </NavbarPill>
     )
-    expect(container.firstElementChild).toHaveClass("duration-0")
-    expect(container.querySelector('[aria-hidden="true"]')).toBeInTheDocument()
+    expect(container.firstElementChild).toHaveClass("duration-0", "bg-surface")
+    expect(container.querySelector('[aria-hidden="true"]')).toBeNull()
   })
 })

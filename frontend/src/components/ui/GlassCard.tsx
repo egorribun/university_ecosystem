@@ -12,19 +12,24 @@ type GlassCardVariantFn = (props?: GlassCardVariantProps) => string
 
 let glassCardVariantsCache: GlassCardVariantFn | null = null
 
+/**
+ * Flat card surface. The legacy name and props stay for existing callers, but
+ * every intensity renders the same solid token surface with a 1px subtle
+ * border; only `elevated` adds the soft shadow reserved for raised content.
+ */
 function glassCardVariants(props?: GlassCardVariantProps): string {
   glassCardVariantsCache ??= cva(
-    "glass-noise relative overflow-hidden rounded-xl border border-glass-border shadow-glass transition-all duration-premium",
+    "relative overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary transition-colors duration-fast",
     {
       variants: {
         intensity: {
-          low: "bg-(--glass-bg-low) dark:bg-(--glass-bg-low-dark) backdrop-blur-md",
-          medium: "bg-glass backdrop-blur-xl",
-          high: "bg-(--glass-bg-high) backdrop-blur-2xl",
-          elevated: "bg-glass-elevated backdrop-blur-2xl shadow-premium",
+          low: "",
+          medium: "",
+          high: "",
+          elevated: "shadow-sm",
         },
         interactive: {
-          true: "card-hover-lift hover:bg-glass-tint1 cursor-pointer",
+          true: "cursor-pointer hover:border-border-strong",
           false: "",
         },
         radius: {
@@ -59,9 +64,6 @@ export function GlassCard({
 }: GlassCardProps) {
   return (
     <div className={cn(glassCardVariants({ intensity, radius, interactive }), className)} {...rest}>
-      {/* Premium Sheen Effect */}
-      <div className="pointer-events-none absolute inset-0 bg-linear-to-br from-white/[calc(var(--opacity-subtle)*100%)] via-transparent to-transparent opacity-medium" />
-
       <div className="relative z-surface">{children}</div>
     </div>
   )

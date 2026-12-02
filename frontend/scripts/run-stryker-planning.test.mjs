@@ -1099,7 +1099,6 @@ test("isolates every source from the observed UI and auth timeout shards", async
     "src/components/ui/MediaSlot.tsx",
     "src/components/ui/NewsCardSkeleton.tsx",
     "src/components/ui/NotificationRelevanceScore.tsx",
-    "src/components/ui/ParticleAuthBackground.tsx",
     "src/components/ui/ProfileCardSkeleton.tsx",
     "src/components/ui/ProgressBar.tsx",
     "src/components/ui/RadioGroup.tsx",

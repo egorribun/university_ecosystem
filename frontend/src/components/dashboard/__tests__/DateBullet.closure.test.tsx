@@ -45,19 +45,20 @@ describe("DateBullet closure branches", () => {
       "w-12",
       "min-h-12",
       "min-w-12",
-      "date-bullet-premium",
-      "transition-transform",
-      "duration-base",
-      "hover:scale-105",
+      "border",
+      "border-border-subtle",
+      "bg-(--bg-surface-hover)",
       "focus-visible:ring-2",
       "focus-visible:ring-brand",
       "focus-visible:ring-offset-1",
       "focus-visible:rounded-full"
     )
+    // Flat surface: no radial-gradient "premium" fill and no hover scale.
+    expect(bullet?.className).not.toMatch(/date-bullet-premium|hover:scale/)
     expect(screen.getByText("15")).toHaveClass(
       "relative",
       "z-[1]",
-      "font-black",
+      "font-semibold",
       "leading-none",
       "tracking-tight",
       "text-brand",
@@ -66,10 +67,10 @@ describe("DateBullet closure branches", () => {
     expect(screen.getByText("Jun")).toHaveClass(
       "relative",
       "z-[1]",
-      "font-bold",
+      "font-medium",
       "uppercase",
       "leading-tight",
-      "text-brand/[calc(var(--opacity-strong)*100%)]",
+      "text-brand",
       "text-[0.6rem]"
     )
     expect(useTranslationMock).toHaveBeenCalledWith("common")

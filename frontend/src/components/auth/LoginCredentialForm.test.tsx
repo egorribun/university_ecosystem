@@ -93,8 +93,9 @@ describe("LoginCredentialForm — default render", () => {
     expect(screen.getByLabelText(/password/i, { selector: "input" })).toBeInTheDocument()
     const submit = screen.getByRole("button", { name: /^sign in$/i })
     expect(submit).toBeInTheDocument()
-    // One flat accent: the auth override replaces the primitive's brand gradient.
-    expect(submit).toHaveClass("bg-none", "bg-brand", "font-medium")
+    // One flat accent from the solid primitive; auth only sets the control radius.
+    expect(submit).toHaveClass("bg-brand", "font-medium", "rounded-xs")
+    expect(submit).not.toHaveClass("rounded-lg")
     expect(submit.className).not.toMatch(/\bfont-(?:bold|extrabold|black)\b/u)
     expect(screen.getByRole("heading", { level: 1, name: /^sign in$/i })).toHaveAttribute(
       "id",

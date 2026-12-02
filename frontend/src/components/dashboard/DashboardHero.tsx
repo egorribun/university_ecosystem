@@ -46,24 +46,13 @@ export function DashboardHero({
     <section className="relative flex w-full flex-col px-4 pb-3 pt-5 text-text-primary sm:px-6 md:px-10 lg:px-14 min-h-[260px]">
       <div className="relative z-deep">
         <header
-          className={`glass-noise relative rounded-xl border border-(--dash-border) px-8 py-8 md:px-10 md:py-9 greeting-${isClockReady ? greetingKey : "night"}`}
-          style={{
-            background: "var(--hero-card-bg)",
-            boxShadow:
-              "0 1px 3px color-mix(in srgb, black 8%, transparent), 0 4px 16px color-mix(in srgb, black 6%, transparent), inset 0 1px 0 color-mix(in srgb, white 4%, transparent)",
-          }}
+          className={`relative rounded-xl border border-border-subtle bg-surface px-8 py-8 md:px-10 md:py-9 greeting-${isClockReady ? greetingKey : "night"}`}
         >
-          <span
-            className="pointer-events-none absolute inset-x-[20%] top-0 z-10 h-px"
-            style={{ background: "var(--dash-accent-line)", opacity: 0.5 }}
-            aria-hidden="true"
-          />
-
           {/* Wave 54: flex-row at ≥1220px — greeting left, stories right */}
           <div className="relative flex flex-col gap-4 min-[1220px]:flex-row min-[1220px]:items-center min-[1220px]:gap-6">
             <div className="shrink-0 space-y-4">
               <h1
-                className="font-display font-extrabold leading-[1.15] tracking-tight min-h-[2lh]"
+                className="font-semibold leading-[1.15] tracking-tight min-h-[2lh]"
                 style={{ fontSize: "clamp(1.75rem, 3vw, 2.75rem)" }}
                 aria-busy={!isClockReady}
                 aria-label={!isClockReady ? t("common:aria.loadingGreeting") : undefined}
@@ -71,7 +60,7 @@ export function DashboardHero({
                 {isClockReady ? (
                   <>
                     {specialKey && (
-                      <span className="mr-2 inline-flex text-amber-400">
+                      <span className="mr-2 inline-flex text-warning-text">
                         <Sparkles className="h-8 w-8" aria-hidden="true" />
                       </span>
                     )}
@@ -108,7 +97,7 @@ export function DashboardHero({
               >
                 <Badge
                   size="sm"
-                  className="shrink-0 border-(--dash-border) bg-white/[calc(var(--opacity-faint)*100%)] font-mono text-text-primary"
+                  className="shrink-0 font-mono text-text-primary"
                   aria-label={
                     isClockReady ? t("common:ariaCurrentTime") : t("common:aria.loadingTime")
                   }
@@ -122,7 +111,7 @@ export function DashboardHero({
                   </span>
                 </Badge>
                 {isClockReady ? (
-                  <span className="shrink-0 text-base font-medium opacity-heavy">
+                  <span className="shrink-0 text-base text-text-secondary">
                     {t("dashboard:academicWeek", { week: weekNumber })}
                     {" · "}
                     <span className="text-brand">
@@ -133,7 +122,7 @@ export function DashboardHero({
                   <Skeleton width="5rem" height="1rem" />
                 )}
                 <WeatherWidget className="shrink-0" />
-                <span className="text-base font-medium opacity-heavy">
+                <span className="text-base text-text-secondary">
                   {isClockReady ? (
                     dateStr
                   ) : (

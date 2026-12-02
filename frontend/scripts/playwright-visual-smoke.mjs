@@ -217,8 +217,8 @@ async function smokeRoute({ browser, target, outDir, timeoutMs, strict }) {
     try {
       await page.waitForTimeout(1500)
       // Best-effort screenshot. Playwright's screenshot stability check can
-      // hang on pages with continuous canvas (e.g. ParticleAuthBackground's
-      // 1000-particle physics loop on /login) even with animations:disabled.
+      // hang on pages with a continuous canvas (e.g. the map's weather
+      // particles) even with animations:disabled.
       // Console errors + network requests + final URL captured in sidecar
       // JSON are the diagnostic VALUE — screenshot is a nice-to-have visual
       // and is allowed to fail without failing the whole smoke.

@@ -4,7 +4,7 @@ import { render, screen } from "@testing-library/react"
 import { NavbarPill } from "@/components/navbar/NavbarPill"
 
 // Pure prop-driven (only cn) — the 2×2 isCompact × prefersReducedMotion matrix is
-// the branch ROI: gradient overlay (compact only) + duration / pill-breathe classes.
+// the branch ROI: flat compact surface (never an overlay) + duration classes.
 
 describe("NavbarPill", () => {
   it("uses only transform and opacity transitions without glow or breathing", () => {
@@ -27,8 +27,9 @@ describe("NavbarPill", () => {
     expect(outer.className).not.toContain("animate-pill-breathe")
     expect(outer.className).not.toContain("box-shadow")
     expect(outer.className).not.toContain("backdrop-filter")
-    // Compact → gradient overlay present.
-    expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull()
+    // Compact → a flat solid surface with no decorative overlay.
+    expect(container.querySelector('[aria-hidden="true"]')).toBeNull()
+    expect(outer).toHaveClass("bg-surface", "border-border-subtle", "shadow-none")
   })
 
   it("disables animation under reduced motion (compact)", () => {

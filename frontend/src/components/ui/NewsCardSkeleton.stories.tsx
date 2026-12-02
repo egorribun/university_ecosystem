@@ -5,7 +5,7 @@ import { NewsCardSkeleton } from "./NewsCardSkeleton"
 //
 // Loading placeholder for the news card (image + title + body lines + footer).
 // `featured` switches to the wide lg:flex-row layout. Pure visual — Skeleton
-// primitives + global card-matte/glass tokens. Scoped in `.news-theme`.
+// primitives on a flat token surface. Scoped in `.news-theme`.
 //
 // Variants: Default / Featured / DarkMode.
 

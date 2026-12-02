@@ -3,9 +3,9 @@ import { ProfileCardSkeleton } from "./ProfileCardSkeleton"
 
 // Wave 198 SW3 — ProfileCardSkeleton Storybook fixture (shimmer; `showCover?`).
 //
-// Loading placeholder for the Profile header (cover + avatar + name + bio + stats).
+// Loading placeholder for a profile card header (cover + avatar + name + bio + stats).
 // Pure visual — Skeleton primitives + global skeleton tokens; useTranslation drives
-// the aria-label (ambient i18n). Scoped in `.profile-theme`.
+// the aria-label (ambient i18n). No theme scope (global tokens).
 //
 // Variants: Default / NoCover / DarkMode.
 
@@ -13,7 +13,7 @@ const themed = (dark: boolean): Decorator => {
   // eslint-disable-next-line react/display-name -- Storybook decorator, not a render component
   return (Story) => (
     <div className={dark ? "dark" : undefined}>
-      <div className="profile-theme" style={{ background: "var(--bg-page)", padding: "2rem" }}>
+      <div style={{ background: "var(--bg-page)", padding: "2rem" }}>
         <div style={{ width: 420 }}>
           <Story />
         </div>

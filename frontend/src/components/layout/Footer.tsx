@@ -39,7 +39,6 @@ export default function Footer() {
       className="bg-footer @container relative overflow-hidden border-t border-border-subtle/[calc(var(--opacity-medium)*100%)] min-h-(--h-skeleton-row)"
       role="contentinfo"
     >
-      <div className="footer-accent-stripe" aria-hidden="true" />
       <div className="relative z-surface mx-auto max-w-(--layout-max-wide) px-fluid-x py-(--space-8) @md:py-10">
         <div className="grid gap-6 @sm:grid-cols-2 @lg:grid-cols-4 @lg:gap-8">
           <div className="flex min-w-0 flex-col gap-3 @lg:col-span-2">
@@ -55,7 +54,7 @@ export default function Footer() {
                   className="h-12 w-12"
                 />
               </div>
-              <h2 className="text-xl font-extrabold tracking-tight text-[var(--text-on-footer)]">
+              <h2 className="text-xl font-semibold tracking-tight text-[var(--text-on-footer)]">
                 {t("navigation:brandName")}
               </h2>
             </div>
@@ -83,7 +82,7 @@ export default function Footer() {
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <h3 className="mb-1.5 text-sm font-extrabold tracking-widest text-[var(--text-on-footer)] uppercase opacity-heavy">
+            <h3 className="mb-1.5 text-sm font-semibold tracking-widest text-[var(--text-on-footer)] uppercase opacity-heavy">
               {t("navigation:footer.navigationTitle")}
             </h3>
             <Link to="/dashboard" className="footer-link-premium" activeOptions={ACTIVE_OPTIONS}>
@@ -104,20 +103,27 @@ export default function Footer() {
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <h3 className="mb-1.5 text-sm font-extrabold tracking-widest text-[var(--text-on-footer)] uppercase opacity-heavy">
-              {t("navigation:footer.profileTitle")}
+            <h3 className="mb-1.5 text-sm font-semibold tracking-widest text-[var(--text-on-footer)] uppercase opacity-heavy">
+              {t("navigation:footer.accountTitle")}
             </h3>
-            <Link to="/profile" className="footer-link-premium" activeOptions={ACTIVE_OPTIONS}>
-              {t("navigation:footer.myProfile")}
-            </Link>
+            {/* My account is the default Settings tab; Settings opens the
+                General tab (the Settings route's `SETTINGS_TAB.GENERAL` id). */}
             <Link to="/settings" className="footer-link-premium" activeOptions={ACTIVE_OPTIONS}>
+              {t("navigation:footer.myAccount")}
+            </Link>
+            <Link
+              to="/settings"
+              search={{ tab: "general" }}
+              className="footer-link-premium"
+              activeOptions={ACTIVE_OPTIONS}
+            >
               {t("navigation:menu.settings")}
             </Link>
           </div>
         </div>
 
         <div className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle/[calc(var(--opacity-medium)*100%)] pt-8">
-          <p className="text-sm font-medium text-[var(--text-on-footer)] opacity-medium">
+          <p className="text-sm text-[var(--text-on-footer)] opacity-medium">
             {t("navigation:footer.copyright", { year: currentYear })}
           </p>
           <p className="text-xs text-[var(--text-on-footer)] opacity-dim">

@@ -35,18 +35,14 @@ export function MobileDrawerQuickActions({
             title={action.label}
             className={cn(
               "flex flex-col items-center justify-center gap-1 rounded-xl py-3 px-1",
-              "border border-(--glass-border) bg-(--bg-surface-hover)/[calc(var(--opacity-subtle)*100%)]",
+              "border border-border-subtle bg-surface",
               "text-(--text-primary) text-[11px] font-medium leading-tight",
-              "transition-[transform,opacity,background-color] hover:bg-(--bg-surface-hover)/[calc(var(--opacity-dim)*100%)]",
+              "transition-colors hover:bg-(--bg-surface-hover)",
               prefersReducedMotion ? "duration-0" : "duration-200",
-              "cursor-pointer",
-              !prefersReducedMotion && "active:scale-[0.97]"
+              "cursor-pointer"
             )}
           >
-            <span
-              className="flex shrink-0 items-center justify-center rounded-lg p-1.5"
-              style={{ backgroundColor: "var(--quick-action-icon-bg)" }}
-            >
+            <span className="flex shrink-0 items-center justify-center p-1.5 text-(--text-secondary)">
               <Icon size={16} aria-hidden="true" />
             </span>
             <span className="text-center">{action.label}</span>

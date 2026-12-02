@@ -40,9 +40,9 @@ export function ContentSummary({
   return (
     <div className={cn("space-y-3", className)}>
       {/* AI Summary Badge + Text */}
-      <div className="glass-layer-surface rounded-xl p-4">
+      <div className="rounded-xl border border-border-subtle bg-surface p-4">
         <div className="mb-2 flex items-center gap-2">
-          <div className="flex items-center gap-1.5 rounded-full bg-brand/[calc(var(--opacity-subtle)*100%)] px-2.5 py-1 text-xs font-bold text-brand">
+          <div className="flex items-center gap-1.5 rounded-full bg-(--bg-surface-hover) px-2.5 py-1 text-xs font-medium text-brand">
             <Sparkles className="h-3 w-3" aria-hidden="true" />
             {t("common:ai.summaryBadge")}
           </div>
@@ -54,14 +54,14 @@ export function ContentSummary({
             <div className="h-4 w-3/4 animate-pulse rounded bg-(--bg-surface-hover)" />
           </div>
         ) : (
-          <p className="text-sm font-medium leading-relaxed text-text-secondary">{summary}</p>
+          <p className="text-sm leading-relaxed text-text-secondary">{summary}</p>
         )}
 
         {!loading && (
           <button
             type="button"
             onClick={() => setExpanded(!expanded)}
-            className="mt-3 flex items-center gap-1.5 text-xs font-bold text-brand transition-colors hover:text-brand-hover focus-ring-premium rounded-md px-1 py-0.5"
+            className="mt-3 flex items-center gap-1.5 text-xs font-medium text-brand transition-colors hover:text-brand-hover focus-ring-premium rounded-md px-1 py-0.5"
             aria-expanded={expanded}
           >
             {expanded ? t("common:ai.showLess") : t("common:ai.readMore")}

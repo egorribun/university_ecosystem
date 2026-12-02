@@ -1,7 +1,7 @@
 /**
  * Profile Types and Utilities
  *
- * Shared types and helper functions for the Profile page components.
+ * Shared types and helper functions for the Settings → Account components.
  */
 
 export type SnackbarKey =

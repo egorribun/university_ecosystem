@@ -73,22 +73,34 @@ test("semantic tokens use production CSS without changing saved theme", async ()
   assert.match(spec, /expect\.soft\(tokens\.panel,[^\n]+\.toBe\(tokens\.panelExpected\)/u)
   assert.match(spec, /expect\.soft\(tokens\.glass,[^\n]+\.toBe\(tokens\.glassExpected\)/u)
   assert.match(spec, /expect\.soft\(tokens\.glow,[^\n]+\.toBe\(tokens\.glowExpected\)/u)
-  for (const token of [
-    "glass-bg-high",
-    "grad-nav-light",
-    "grad-nav-dark",
-    "bg-footer-light",
-    "bg-footer-dark",
-  ]) {
-    assert.ok(spec.includes(`name: "${token}"`), `Remaining token ${token} must be compared`)
-  }
+  assert.ok(
+    spec.includes('name: "glass-bg-high"'),
+    "Remaining token glass-bg-high must be compared"
+  )
   assert.match(
     spec,
     /name: "glass-bg-high",\s*property: "background-color",\s*expected: "var\(--bg-surface\)"/u
   )
-  assert.match(spec, /radial\("var\(--color-blue-400\)", 50, 58\)/u)
-  assert.match(spec, /radial\("var\(--color-sky-400\)", 20, 58\)/u)
-  assert.match(spec, /radial\("var\(--color-blue-400\)", 15, 60\)/u)
+  // Flat redesign: the nav/footer gradients, the sheen and the second glass
+  // tint were deleted from the token sheet, so the probe no longer reads them.
+  const semantics = await readFile(
+    new URL("../../src/styles/tokens/semantics.css", import.meta.url),
+    "utf8"
+  )
+  for (const token of [
+    "grad-nav-light",
+    "grad-nav-dark",
+    "bg-footer-light",
+    "bg-footer-dark",
+    "bg-nav-light",
+    "bg-nav-dark",
+    "glass-sheen",
+    "glass-tint2",
+  ]) {
+    assert.ok(!spec.includes(`name: "${token}"`), `Deleted token ${token} must not be probed`)
+    assert.ok(!semantics.includes(`--${token}:`), `Deleted token ${token} must stay deleted`)
+  }
+  assert.doesNotMatch(spec, /radial\(/u)
   assert.match(spec, /const dashboard = document\.querySelector\("\.dashboard-theme"\)/u)
   assert.match(spec, /const scope = dashboard \?\? document\.body/u)
   assert.match(spec, /scope\.append\(host\)/u)
@@ -150,8 +162,6 @@ test("semantic tokens use production CSS without changing saved theme", async ()
       "box-shadow",
       `shadow("0 0 12px", "var(--success-text)", 20)`,
     ],
-    ["global", "bg-nav-light", "background-color", `mix("var(--color-white)", 90)`],
-    ["global", "bg-nav-dark", "background-color", `mix("var(--color-slate-950)", 90)`],
     [
       "global",
       "msg-online-pulse",
@@ -162,12 +172,6 @@ test("semantic tokens use production CSS without changing saved theme", async ()
     ["global", "shadow-glass", "box-shadow", `"var(--raw-shadow-sm)"`],
     ["global", "shadow-glass-strong", "box-shadow", `"var(--raw-shadow-md)"`],
     ["global", "glass-tint1", "background-color", `"var(--bg-surface-hover)"`],
-    [
-      "global",
-      "glass-tint2",
-      "background-color",
-      `mix(dark ? "var(--color-indigo-400)" : "white", 5)`,
-    ],
     [
       "global",
       "primary-subtle",
@@ -219,7 +223,7 @@ test("semantic tokens use production CSS without changing saved theme", async ()
       `Token ${name} must retain its ${scope} property and independent reference`
     )
   }
-  assert.match(spec, /expect\(tokens\.cohort\)\.toHaveLength\(scheme === "dark" \? 39 : 38\)/u)
+  assert.match(spec, /expect\(tokens\.cohort\)\.toHaveLength\(scheme === "dark" \? 31 : 30\)/u)
   assert.match(spec, /dashboardCohort:\s*dashboard\s*\?\s*dashboardCases\.map/u)
   assert.match(spec, /expect\(tokens\.dashboardCohort\)\.toHaveLength\(3\)/u)
   assert.match(spec, /for \(const probe of tokens\.dashboardCohort\)/u)

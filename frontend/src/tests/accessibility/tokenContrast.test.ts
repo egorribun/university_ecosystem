@@ -26,7 +26,6 @@ const semantics = sheet("tokens/semantics.css")
 const components = sheet("tokens/components.css")
 const schedule = sheet("tokens/schedule.css")
 const map = sheet("tokens/map.css")
-const profile = sheet("tokens/profile.css")
 
 /** Unconditional declarations of one selector (media/supports variants excluded). */
 function declarations(root: Root, selector: string) {
@@ -282,20 +281,6 @@ describe.each(THEMES)("messenger sidebar actions in %s mode", (theme) => {
 })
 
 describe("profile surfaces", () => {
-  it("keeps light-theme text AA over the doodle wallpaper even where it is black", () => {
-    const tokens = themeTokens("light", [[profile, ".profile-pattern"]])
-    const opacity = resolveNumber("var(--profile-pattern-opacity)", tokens)
-    expect(opacity).toBeGreaterThan(0)
-    const page = opaque("var(--bg-page)", tokens)
-    const darkestBackdrop = over({ rgb: [0, 0, 0], alpha: opacity }, page)
-    for (const text of ["--text-primary", "--text-secondary"]) {
-      expect(contrast(opaque(`var(${text})`, tokens), darkestBackdrop)).toBeGreaterThanOrEqual(4.5)
-    }
-    expect(declarations(profile, ".profile-pattern").get("opacity")).toBe(
-      "var(--profile-pattern-opacity)"
-    )
-  })
-
   it.each(THEMES)("ends the cover fade on a dark scrim behind white copy in %s mode", (theme) => {
     const tokens = themeTokens(theme)
     const scrim = resolveColor("var(--cover-scrim)", tokens)

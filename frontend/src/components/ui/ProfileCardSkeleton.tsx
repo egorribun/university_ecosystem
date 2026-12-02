@@ -10,7 +10,7 @@ interface ProfileCardSkeletonProps {
 }
 
 /**
- * ProfileCardSkeleton - Loading state for Profile page header.
+ * ProfileCardSkeleton - Loading state for a profile card header.
  * Displays placeholders for avatar, name, bio, and stats.
  */
 function ProfileCardSkeletonInner({ showCover = true, className = "" }: ProfileCardSkeletonProps) {

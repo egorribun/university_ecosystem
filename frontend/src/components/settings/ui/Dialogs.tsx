@@ -7,7 +7,8 @@ import useFocusTrap from "@/hooks/useFocusTrap"
 // A11Y-65-01: Added useFocusTrap — traps Tab inside dialog, Escape calls onClose
 // Wave 175 SW5: Added optional ariaLabelledBy + ariaDescribedBy for proper
 // screen-reader announcements (parent supplies DialogTitle/Content IDs via
-// useId() — see Profile.tsx QR + Achievement dialogs). Both props are
+// useId() — see the Settings → Account QR (ProfileSection.tsx) and
+// achievement (SettingsAccount.tsx) dialogs). Both props are
 // OPTIONAL — existing consumers (Settings sections) continue working without
 // labelledby/describedby; the dialog still has role="dialog" + aria-modal
 // so the focused element identifies the modal context.

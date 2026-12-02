@@ -18,10 +18,7 @@ function ScheduleCardSkeletonInner({ items = 3, className }: ScheduleCardSkeleto
   const { t } = useTranslation()
   return (
     <div
-      className={clsx(
-        "rounded-2xl border border-glass-border-subtle bg-glass-elevated p-4 sm:p-5",
-        className
-      )}
+      className={clsx("rounded-xl border border-border-subtle bg-surface p-4 sm:p-5", className)}
       aria-busy="true"
       aria-label={t("common:aria.loadingSchedule")}
     >
@@ -36,7 +33,7 @@ function ScheduleCardSkeletonInner({ items = 3, className }: ScheduleCardSkeleto
         {Array.from({ length: items }).map((_, index) => (
           <div
             key={`skeleton-${index}`}
-            className="flex items-start gap-3 rounded-lg border border-glass-border-subtle/[calc(var(--opacity-medium)*100%)] bg-black/[calc(var(--opacity-faint)*100%)] dark:bg-black/[calc(var(--opacity-dim)*100%)] p-3"
+            className="flex items-start gap-3 rounded-lg border border-border-subtle bg-(--bg-surface-hover) p-3"
           >
             {/* Time column */}
             <div className="flex flex-col items-center gap-1">
@@ -45,7 +42,7 @@ function ScheduleCardSkeletonInner({ items = 3, className }: ScheduleCardSkeleto
             </div>
 
             {/* Divider */}
-            <div className="h-12 w-0.5 bg-glass-border-subtle/[calc(var(--opacity-medium)*100%)]" />
+            <div className="h-12 w-px bg-border-subtle" />
 
             {/* Content */}
             <div className="flex flex-1 flex-col gap-2">

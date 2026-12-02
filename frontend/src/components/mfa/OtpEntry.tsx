@@ -9,6 +9,7 @@ import {
 } from "react"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
+import { authInputClassName, authPrimaryButtonClassName } from "@/components/auth/AuthLayout"
 import { Button } from "@/components/settings"
 import { ShieldAlert } from "lucide-react"
 
@@ -19,6 +20,13 @@ type OtpEntryProps = {
   helperText?: string | null
   onSubmit: (code: string) => Promise<void> | void
 }
+
+/*
+ * Digit boxes follow the auth-card field: the shared Input surface, subtle
+ * border and focus glow, with the auth control radius (`authInputClassName`).
+ */
+const OTP_DIGIT_CLASS_NAME =
+  "h-12 w-11 border bg-surface text-center text-xl font-medium text-text-primary transition-colors duration-fast focus:border-border-focus input-focus-glow disabled:cursor-not-allowed disabled:opacity-medium sm:h-14 sm:w-12"
 
 const OTP_LENGTH = 6
 export const createEmptyOtpDigits = (): string[] => Array.from({ length: OTP_LENGTH }, () => "")
@@ -89,7 +97,6 @@ export const OtpEntry = ({
   const { t } = useTranslation("auth")
   const [digits, setDigits] = useState<string[]>(createEmptyOtpDigits)
   const [localError, setLocalError] = useState<string | null>(null)
-  const [focusedIndex, setFocusedIndex] = useState<number | null>(null)
   const inputRefs = useRef<(HTMLInputElement | null)[]>([])
   const helperId = useId()
   const errorId = useId()
@@ -195,11 +202,11 @@ export const OtpEntry = ({
   return (
     <div className="w-full">
       <div className="flex flex-col gap-6 items-stretch">
-        <h3 className="text-lg font-black tracking-tight text-center text-text-primary">
+        <h3 className="text-center text-lg font-semibold text-text-primary">
           {t(`mfa.otp.methods.${method}`)}
         </h3>
 
-        <p className="text-sm text-center text-(--text-secondary) font-medium leading-relaxed">
+        <p className="text-center text-sm leading-relaxed text-text-secondary">
           {t(`mfa.otp.descriptions.${method}`)}
         </p>
 
@@ -228,20 +235,14 @@ export const OtpEntry = ({
               onChange={(e) => handleChange(index, e.target.value)}
               onKeyDown={(e) => handleKeyDown(index, e)}
               onPaste={index === 0 ? handlePaste : undefined}
-              onFocus={() => setFocusedIndex(index)}
-              onBlur={() => setFocusedIndex(null)}
               className={cn(
-                "w-11 h-14 sm:w-14 sm:h-18 text-center text-2xl font-black rounded-2xl",
-                "bg-(--bg-surface-raised)/[calc(var(--opacity-medium)*100%)] text-text-primary border-2 transition-all duration-base",
-                "focus:outline-none backdrop-blur-md shadow-sm",
+                OTP_DIGIT_CLASS_NAME,
+                authInputClassName,
                 derivedError
-                  ? "border-(--error-border)/[calc(var(--opacity-medium)*100%)] focus:border-(--error-border) focus:ring-4 focus:ring-(--error-border)/[calc(var(--opacity-subtle)*100%)]"
-                  : focusedIndex === index
-                    ? "border-(--brand-main) ring-4 ring-(--brand-main)/[calc(var(--opacity-subtle)*100%)] scale-105 shadow-(--brand-main)/[calc(var(--opacity-subtle)*100%)] shadow-lg"
-                    : digit
-                      ? "border-brand/[calc(var(--opacity-medium)*100%)] bg-brand/[calc(var(--opacity-faint)*100%)]"
-                      : "border-(--glass-border)/[calc(var(--opacity-dim)*100%)] hover:border-(--glass-border)/[calc(var(--opacity-medium)*100%)] hover:bg-(--bg-surface-hover)/[calc(var(--opacity-faint)*100%)]",
-                "disabled:opacity-dim disabled:cursor-not-allowed disabled:grayscale"
+                  ? "border-error-text focus:border-error-text"
+                  : digit
+                    ? "border-border-strong"
+                    : "border-border-subtle hover:border-border-strong"
               )}
               aria-invalid={derivedError ? "true" : "false"}
             />
@@ -249,17 +250,14 @@ export const OtpEntry = ({
         </div>
 
         {derivedError ? (
-          <div className="flex items-center justify-center gap-2 animate-bounce">
-            <ShieldAlert className="h-4 w-4 text-error-text" />
-            <p id={errorId} className="text-xs font-bold text-error-text">
+          <div className="flex items-center justify-center gap-2">
+            <ShieldAlert className="h-4 w-4 text-error-text" aria-hidden="true" />
+            <p id={errorId} className="text-xs font-medium text-error-text">
               {derivedError}
             </p>
           </div>
         ) : derivedHelperText ? (
-          <p
-            id={helperId}
-            className="text-xs font-bold text-center text-(--text-secondary) opacity-medium"
-          >
+          <p id={helperId} className="text-center text-xs text-text-secondary">
             {derivedHelperText}
           </p>
         ) : null}
@@ -270,17 +268,17 @@ export const OtpEntry = ({
           </div>
         )}
 
-        <div className="flex justify-center pt-2">
-          <Button
-            variant="solid"
-            onClick={() => void submitCode()}
-            disabled={loading || code.length !== OTP_LENGTH}
-            className="w-full max-w-xs h-14 rounded-2xl font-black shadow-lg shadow-(--brand-main)/[calc(var(--opacity-dim)*100%)]"
-            loading={loading}
-          >
-            {t("mfa.otp.submit")}
-          </Button>
-        </div>
+        <Button
+          variant="solid"
+          size="md"
+          fullWidth
+          onClick={() => void submitCode()}
+          disabled={loading || code.length !== OTP_LENGTH}
+          className={authPrimaryButtonClassName}
+          loading={loading}
+        >
+          {t("mfa.otp.submit")}
+        </Button>
       </div>
     </div>
   )

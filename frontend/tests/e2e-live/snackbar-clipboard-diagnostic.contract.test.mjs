@@ -86,7 +86,7 @@ test("sampling is bounded and never invokes clipboard or changes permissions", a
     "utf8"
   )
   assert.equal(
-    spec.split("\n")[443],
+    spec.split("\n")[396],
     'test("Settings Snackbar content receives a real pointer click on Profile", async ({ page }) => {'
   )
   assert.match(spec, /catch \(error\) \{[\s\S]*sampleSnackbarClipboardFailure[\s\S]*throw error/u)

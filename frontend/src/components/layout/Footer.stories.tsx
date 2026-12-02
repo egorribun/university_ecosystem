@@ -67,7 +67,7 @@ export const ActiveDot: Story = {
   play: async ({ canvasElement }) => {
     const newsLink = canvasElement.querySelector('a.footer-link-premium[href="/news"]')
     if (newsLink) newsLink.setAttribute("data-status", "active")
-    const profileLink = canvasElement.querySelector('a.footer-link-premium[href="/profile"]')
-    if (profileLink) profileLink.setAttribute("data-status", "active")
+    const accountLink = canvasElement.querySelector('a.footer-link-premium[href="/settings"]')
+    if (accountLink) accountLink.setAttribute("data-status", "active")
   },
 }

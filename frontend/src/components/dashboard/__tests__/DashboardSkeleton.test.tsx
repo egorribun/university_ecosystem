@@ -61,20 +61,17 @@ describe("DashboardSkeleton", () => {
     ).toHaveLength(6)
   })
 
-  it("preserves the gradient shell and deterministic card skeleton geometry", () => {
+  it("preserves the flat shell and deterministic card skeleton geometry", () => {
     const { container } = render(<DashboardSkeleton />)
 
     const root = container.firstElementChild
-    expect(root).toHaveClass("flex", "min-h-screen", "w-full", "flex-col")
-    expect(root).toHaveAttribute(
-      "style",
-      expect.stringContaining(
-        "background: linear-gradient(145deg, var(--hero-grad-start), var(--hero-grad-end))"
-      )
-    )
+    expect(root).toHaveClass("flex", "min-h-screen", "w-full", "flex-col", "bg-page")
+    expect(root).not.toHaveAttribute("style")
+    expect(container.querySelector("[class*='glass'], [class*='card-matte']")).toBeNull()
 
-    const cards = [...container.querySelectorAll(".card-matte")]
+    const cards = [...container.querySelectorAll(".border-border-subtle")]
     expect(cards).toHaveLength(4)
+    for (const card of cards) expect(card.className).toMatch(/bg-(?:surface|\(--bg-surface\))/)
     // Hero card, schedule card, news card, events card. Exact counts make
     // every Array.from/map branch observable to mutation testing.
     expect(cards.slice(1).map((card) => card.querySelectorAll(".skeleton").length)).toEqual([

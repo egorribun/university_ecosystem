@@ -126,15 +126,13 @@ describe("Checkbox survivor contract", () => {
       "h-6",
       "w-6",
       "border-(--border-control)",
-      "bg-glass",
-      "backdrop-blur-glass",
-      "shadow-glass",
-      "hover:border-brand/[calc(var(--opacity-medium)*100%)]",
-      "hover:bg-glass-tint1",
+      "bg-surface",
+      "hover:border-brand",
       "peer-focus-visible:ring-4",
       "peer-focus-visible:ring-brand/[calc(var(--opacity-dim)*100%)]",
       "custom-checkbox"
     )
+    expect(visual?.className).not.toMatch(/glass|backdrop-blur|shadow-glow/)
 
     fireEvent.click(input)
     expect(onCheckedChange).toHaveBeenCalledWith(true)
@@ -143,10 +141,9 @@ describe("Checkbox survivor contract", () => {
     expect(input).not.toBeChecked()
     expect(input).toHaveAttribute("aria-checked", "mixed")
     expect(input).toHaveProperty("indeterminate", true)
-    expect(input.parentElement?.querySelector("div")).toHaveClass(
-      "border-brand",
-      "bg-brand/[calc(var(--opacity-dim)*100%)]",
-      "shadow-glow-primary"
+    expect(input.parentElement?.querySelector("div")).toHaveClass("border-brand", "bg-brand")
+    expect(input.parentElement?.querySelector("div")?.className).not.toMatch(
+      /bg-brand\/|shadow-glow/
     )
     expect(input.parentElement?.querySelector("svg path")).toHaveAttribute("d", "M5 12h14")
     expect(input.parentElement?.querySelector("svg")).toHaveStyle({ strokeWidth: "3" })
@@ -166,7 +163,7 @@ describe("Checkbox survivor contract", () => {
       animate: { scale: 1, opacity: 1 },
       exit: { scale: 0.5, opacity: 0 },
       transition: { type: "spring", stiffness: 500, damping: 30 },
-      className: "text-brand check-celebrate",
+      className: "text-inverse-text",
     })
   })
 
@@ -336,25 +333,19 @@ describe("ContentCard and RadioGroup survivor contracts", () => {
       "justify-center",
       "rounded-full",
       "border-2",
-      "transition-all",
+      "transition-colors",
       "border-brand",
-      "bg-brand/[calc(var(--opacity-subtle)*100%)]",
-      "shadow-glow-primary"
+      "bg-surface"
     )
+    expect(selectedVisual.className).not.toMatch(/bg-brand\/|shadow-glow/)
     expect(unselectedVisual).toHaveClass(
-      "border-glass-border",
-      "bg-glass",
-      "backdrop-blur-glass",
-      "shadow-glass",
-      "hover:border-brand/[calc(var(--opacity-medium)*100%)]",
-      "hover:bg-glass-tint1",
+      "border-(--border-control)",
+      "bg-surface",
+      "hover:border-brand",
       "peer-focus-visible:shadow-focus"
     )
-    expect(unselectedVisual).not.toHaveClass(
-      "border-brand",
-      "bg-brand/[calc(var(--opacity-subtle)*100%)]",
-      "shadow-glow-primary"
-    )
+    expect(unselectedVisual.className).not.toMatch(/glass|backdrop-blur/)
+    expect(unselectedVisual).not.toHaveClass("border-brand")
     expect(disabledTarget).toHaveClass("cursor-not-allowed", "opacity-medium", "grayscale")
     expect(disabledTarget).not.toHaveClass("cursor-pointer")
 
@@ -397,12 +388,14 @@ describe("EmptyState and ProgressBar survivor contracts", () => {
       "flex-col",
       "items-center",
       "gap-5",
-      "rounded-2xl",
+      "rounded-xl",
+      "border",
+      "border-border-subtle",
+      "bg-surface",
       "py-14",
-      "text-center",
-      "shadow-glass",
-      "backdrop-blur-md"
+      "text-center"
     )
+    expect(root.className).not.toMatch(/glass|backdrop-blur/)
     expect(screen.getByRole("heading", { name: "No records" })).toBeInTheDocument()
     expect(root.querySelector(".h-16.w-16")).toBeNull()
     expect(root.querySelector("p")).toBeNull()
@@ -469,7 +462,7 @@ describe("MediaSlot survivor contract", () => {
       "relative",
       "w-full",
       "overflow-hidden",
-      "bg-(--glass-bg)",
+      "bg-(--bg-surface-hover)",
       "media-container"
     )
     expect(wrapper).toHaveStyle({ aspectRatio: "4/3" })
@@ -510,7 +503,7 @@ describe("MediaSlot survivor contract", () => {
       "relative",
       "w-full",
       "overflow-hidden",
-      "bg-(--glass-bg)",
+      "bg-(--bg-surface-hover)",
       "container-class"
     )
     expect(image.parentElement).toHaveStyle({ aspectRatio: "1/1" })
@@ -529,7 +522,7 @@ describe("MediaSlot survivor contract", () => {
       "relative",
       "w-full",
       "overflow-hidden",
-      "bg-(--glass-bg)",
+      "bg-(--bg-surface-hover)",
       "container-class"
     )
     expect(errorWrapper).toHaveStyle({ aspectRatio: "1/1" })
@@ -564,11 +557,13 @@ describe("NewsCardSkeleton survivor contract", () => {
       "h-full",
       "w-full",
       "overflow-hidden",
-      "rounded-2xl",
-      "card-matte",
-      "glass-noise",
+      "rounded-xl",
+      "border",
+      "border-border-subtle",
+      "bg-surface",
       "flex-col"
     )
+    expect(article?.className).not.toMatch(/glass|card-matte/)
     expect(article).not.toHaveClass("lg:flex-row")
     expect(container.querySelector(".bg-input-mix")).toHaveClass("h-48", "sm:h-52")
 
@@ -910,13 +905,9 @@ describe("ConfirmDialog survivor contract", () => {
       animate: { scale: 1, opacity: 1, y: 0 },
       exit: { scale: 0.9, opacity: 0, y: 20 },
     })
-    expect(buttons).toHaveLength(2)
-    for (const button of buttons) {
-      expect(button.props).toMatchObject({
-        whileHover: { scale: 1.05 },
-        whileTap: { scale: 0.95 },
-      })
-    }
+    // Actions are plain flat buttons: no hover/tap scale motion.
+    expect(buttons).toHaveLength(0)
+    expect(screen.getAllByRole("button")).toHaveLength(2)
   })
 
   it.each([
@@ -926,7 +917,8 @@ describe("ConfirmDialog survivor contract", () => {
   ] as const)("keeps the %s confirm color contract", (variant, colorClass) => {
     render(<ConfirmDialog {...makeProps()} variant={variant} />)
     const confirm = screen.getByRole("button", { name: "Delete" })
-    expect(confirm).toHaveClass(colorClass, "px-6", "py-3", "focus-ring-premium")
+    expect(confirm).toHaveClass(colorClass, "min-h-11", "px-5", "py-2.5", "focus-ring-premium")
+    expect(confirm.className).not.toMatch(/shadow-glow/)
     expect(confirm).not.toHaveClass(
       ...(["bg-brand", "bg-warning-text", "bg-error-text"].filter(
         (candidate) => candidate !== colorClass

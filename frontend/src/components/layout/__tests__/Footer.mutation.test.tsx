@@ -9,8 +9,8 @@ const translations: Record<string, string> = {
   "navigation:footer.opensNewTab": "opens in a new tab",
   "navigation:footer.contactEmail": "Send an email",
   "navigation:footer.navigationTitle": "Explore",
-  "navigation:footer.profileTitle": "Profile",
-  "navigation:footer.myProfile": "My profile",
+  "navigation:footer.accountTitle": "Account",
+  "navigation:footer.myAccount": "My account",
   "navigation:footer.copyright": "© {{year}} GUU Ecosystem",
   "navigation:footer.careNote": "Created with care for students and staff.",
   "navigation:menu.dashboard": "Dashboard",
@@ -30,15 +30,17 @@ vi.mock("react-i18next", () => ({
 vi.mock("@tanstack/react-router", () => ({
   Link: ({
     to,
+    search,
     children,
     activeOptions: _activeOptions,
     ...props
   }: {
     to: string
+    search?: Record<string, string>
     children: React.ReactNode
     activeOptions?: unknown
   }) => (
-    <a href={to} {...props}>
+    <a href={search ? `${to}?${new URLSearchParams(search).toString()}` : to} {...props}>
       {children}
     </a>
   ),
@@ -77,7 +79,13 @@ describe("Footer mutation contracts", () => {
     expect(screen.getByAltText("GUU logo")).not.toHaveAttribute("sizes")
     expect(screen.getByText("Everything you need in one place.")).toBeInTheDocument()
     expect(screen.getByRole("heading", { level: 3, name: "Explore" })).toBeInTheDocument()
-    expect(screen.getByRole("heading", { level: 3, name: "Profile" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { level: 3, name: "Account" })).toBeInTheDocument()
+    expect(screen.queryByText("Profile")).not.toBeInTheDocument()
+    // Headings use the 600 weight; no heavier weights remain in the footer.
+    expect(screen.getByRole("heading", { level: 2, name: "GUU Ecosystem" })).toHaveClass(
+      "font-semibold"
+    )
+    expect(document.querySelector(".font-extrabold, .font-bold, .font-black")).toBeNull()
     expect(screen.getByText("Created with care for students and staff.")).toBeInTheDocument()
 
     for (const [route, label] of [
@@ -86,8 +94,8 @@ describe("Footer mutation contracts", () => {
       ["/schedule", "Schedule"],
       ["/events", "Events"],
       ["/map", "Map"],
-      ["/profile", "My profile"],
-      ["/settings", "Settings"],
+      ["/settings", "My account"],
+      ["/settings?tab=general", "Settings"],
     ]) {
       expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", route)
     }

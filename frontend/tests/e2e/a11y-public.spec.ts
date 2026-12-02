@@ -24,11 +24,9 @@ import path from "node:path"
  * Wave 115 SW1 — partial A11Y-113-04 closure (10 → 14 pass / 6 → 2 skip).
  * The WebKit skip (webkit /login × 2 + all mobile-webkit × 4) was mostly
  * lifted via three stacked fixes:
- *   1. `ParticleAuthBackground` honors `VITE_E2E_MODE=1` (set in
- *      `playwright.config.ts` webServer.env) — short-circuits the
- *      1000-particle canvas physics loop for test builds. Confirmed the
- *      constant eliminates the code from `dist/assets/index-*.js` via tree
- *      shaking (grep "particleCount" dist/assets/*.js returns zero).
+ *   1. The former auth particle canvas honored `VITE_E2E_MODE=1` (set in
+ *      `playwright.config.ts` webServer.env). The auth pages are now a
+ *      static centered card, so /login has no canvas loop at all.
  *   2. `fullyParallel: false` on the `webkit` + `mobile-webkit` Playwright
  *      projects — prevents renderer memory accumulation across parallel
  *      axe runs. Tests within a WebKit project now run sequentially.
@@ -48,8 +46,8 @@ import path from "node:path"
  * Framer Motion, and i18n) while /login suppresses chrome via
  * `useRouteType().isCompactPage`. iPhone 15 WebKit emulation couldn't hold
  * that DOM + axe-core's 564 KB bundle even in legacy mode. Wave 116
- * extends the `VITE_E2E_MODE` gate from `ParticleAuthBackground` (Wave
- * 115 fix 1) to `MainLayout.tsx`: when the flag is set, chrome components
+ * extends the `VITE_E2E_MODE` gate (Wave 115 fix 1) to `MainLayout.tsx`:
+ * when the flag is set, chrome components
  * render as minimal landmark stubs (`<nav>`, `<footer role="contentinfo">`)
  * — enough to preserve WCAG 1.3.1 semantic structure for axe's a11y tree
  * walk, not enough to consume the iPhone 15 WebKit renderer envelope.
@@ -193,8 +191,8 @@ test.describe("@a11y public routes axe scan", () => {
         // W147 SW2 iter 1: 60_000 ms ceiling (was 30_000 ms initial) after
         // local empirical: 30s capped axe.run pre-emptively on chromium
         // /login + /404 × light + dark with full WCAG 2.0/2.1/2.2 AA tag
-        // set (ParticleAuthBg even under VITE_E2E_MODE reductions + heavy
-        // DOM = ~80 rules × O(elements) including expensive color-contrast
+        // set (heavy DOM even under VITE_E2E_MODE reductions
+        // = ~80 rules × O(elements) including expensive color-contrast
         // walk). 60_000 ms gives axe.run headroom while staying under
         // Playwright's 90_000 ms test timeout so failures still surface
         // as `axe-run-timeout-60s` (diagnostic specificity).

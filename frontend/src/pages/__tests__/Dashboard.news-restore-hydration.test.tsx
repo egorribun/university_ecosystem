@@ -67,12 +67,10 @@ vi.mock("@/components/layout/PageLayout", () => ({
   PageLayout: ({ children }: { children: ReactNode }) => <main>{children}</main>,
 }))
 vi.mock("@/components/dashboard/DashboardHero", () => ({ DashboardHero: () => null }))
-vi.mock("@/components/dashboard/DashboardBackdrop", () => ({ DashboardBackdrop: () => null }))
 vi.mock("@/components/dashboard/WeatherAmbient", () => ({ WeatherAmbient: () => null }))
 vi.mock("@/components/dashboard/ScheduleCard", () => ({ ScheduleCard: () => null }))
 vi.mock("@/components/dashboard/EventsCard", () => ({ EventsCard: () => null }))
 vi.mock("@/components/stories", () => ({ DashboardStories: () => null }))
-vi.mock("@/components/dashboard/NewsCardBackground", () => ({ NewsCardBackground: () => null }))
 vi.mock("@/components/error/WidgetErrorBoundary", () => ({
   WidgetErrorBoundary: ({ children }: { children: ReactNode }) => children,
 }))

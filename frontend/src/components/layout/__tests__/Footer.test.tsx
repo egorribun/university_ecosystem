@@ -45,7 +45,7 @@ describe("Footer", () => {
 
     const links = container.querySelectorAll("a.footer-link-premium")
     // Navigation column: dashboard + news + schedule + events + map (5)
-    // Profile column: profile + settings (2)
+    // Account column: Settings → Account + Settings → General (2)
     // Total: 7
     expect(links.length).toBe(7)
 
@@ -55,8 +55,9 @@ describe("Footer", () => {
     findLinkByHref(container, "/schedule")
     findLinkByHref(container, "/events")
     findLinkByHref(container, "/map")
-    findLinkByHref(container, "/profile")
-    findLinkByHref(container, "/settings")
+    findLinkByHref(container, "/settings?tab=general")
+    expect(container.querySelector('a.footer-link-premium[href="/settings"]')).not.toBeNull()
+    expect(container.querySelector('a.footer-link-premium[href^="/profile"]')).toBeNull()
   })
 
   it("renders copyright with the current year", async () => {
@@ -104,12 +105,13 @@ describe("Footer", () => {
     expect(container.querySelector(".footer-stagger-item")).not.toBeInTheDocument()
   })
 
-  it("marks the static accent divider as decorative", async () => {
+  it("drops the decorative gradient accent divider", async () => {
     const { container } = await renderWithRouter({ ui: Footer, path: "/", authProvider: false })
 
-    expect(container.querySelector("footer > .footer-accent-stripe")).toHaveAttribute(
-      "aria-hidden",
-      "true"
+    expect(container.querySelector(".footer-accent-stripe")).not.toBeInTheDocument()
+    expect(container.querySelector("footer")?.firstElementChild).toHaveClass(
+      "relative",
+      "z-surface"
     )
   })
 

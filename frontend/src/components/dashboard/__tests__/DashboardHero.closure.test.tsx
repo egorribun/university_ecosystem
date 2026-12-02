@@ -1,5 +1,3 @@
-import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
-import { expectInlineBackground } from "@/tests/helpers/expectInlineBackground"
 import type { ReactNode } from "react"
 import { render, screen, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -185,48 +183,31 @@ describe("DashboardHero closure", () => {
     }
   })
 
-  it("preserves the dashboard header visual contract and separator", () => {
+  it("preserves the flat dashboard header visual contract without decoration", () => {
     render(<DashboardHero {...baseProps} user={null} />)
 
     const header = screen.getByRole("banner")
     expect(header).toHaveClass(
-      "glass-noise",
       "relative",
       "rounded-xl",
       "border",
-      "border-(--dash-border)",
+      "border-border-subtle",
+      "bg-surface",
       "px-8",
       "py-8",
       "md:px-10",
       "md:py-9",
       "greeting-morning"
     )
-    expectInlineBackground(header, "var(--hero-card-bg)")
-    expectInlineStyle(header, {
-      boxShadow:
-        "0 1px 3px color-mix(in srgb, black 8%, transparent), 0 4px 16px color-mix(in srgb, black 6%, transparent), inset 0 1px 0 color-mix(in srgb, white 4%, transparent)",
-    })
-
-    const accent = header.querySelector('span[aria-hidden="true"]')
-    expect(accent).toHaveClass(
-      "pointer-events-none",
-      "absolute",
-      "inset-x-[20%]",
-      "top-0",
-      "z-10",
-      "h-px"
-    )
-    expectInlineBackground(accent, "var(--dash-accent-line)")
-    expect(accent).toHaveStyle({ opacity: "0.5" })
+    expect(header.className).not.toMatch(/glass|backdrop-blur/)
+    expect(header).not.toHaveAttribute("style")
+    // No decorative gradient accent line above the greeting.
+    expect(header.querySelector(".inset-x-\\[20\\%\\]")).toBeNull()
 
     const heading = screen.getByRole("heading")
-    expect(heading).toHaveClass(
-      "font-display",
-      "font-extrabold",
-      "leading-[1.15]",
-      "tracking-tight",
-      "min-h-[2lh]"
-    )
+    expect(heading).toHaveClass("font-semibold", "leading-[1.15]", "tracking-tight", "min-h-[2lh]")
+    expect(heading).not.toHaveClass("font-extrabold")
+    expect(heading).not.toHaveClass("font-display")
     expect(heading).toHaveAttribute(
       "style",
       expect.stringContaining("font-size: clamp(1.75rem, 3vw, 2.75rem)")

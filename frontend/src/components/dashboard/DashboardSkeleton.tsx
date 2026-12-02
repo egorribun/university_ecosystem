@@ -7,7 +7,7 @@ import { breakpoints } from "@/theme/tokens"
 
 /**
  * DashboardSkeleton - Full-page loading state for the Dashboard.
- * Wave 45: Matte glass skeleton matching the real dashboard aesthetic.
+ * Flat solid surfaces matching the real dashboard cards.
  * Wave 118 (FIX-118-01): Aligned paddings with DashboardHero and grid to zero out CLS.
  */
 export const DashboardSkeleton = memo(function DashboardSkeleton() {
@@ -15,15 +15,10 @@ export const DashboardSkeleton = memo(function DashboardSkeleton() {
   const isStoriesInHero = useMediaQuery(`(min-width: ${breakpoints.storiesInHero})`)
 
   return (
-    <div
-      className="flex min-h-screen w-full flex-col"
-      style={{
-        background: "linear-gradient(145deg, var(--hero-grad-start), var(--hero-grad-end))",
-      }}
-    >
+    <div className="flex min-h-screen w-full flex-col bg-page">
       {/* Hero Skeleton area — matches DashboardHero pt and px */}
       <div className="w-full px-4 pt-5 sm:px-6 md:px-10 lg:px-14">
-        <div className="card-matte glass-noise mb-8 rounded-2xl p-8 md:p-10">
+        <div className="mb-8 rounded-xl border border-border-subtle bg-surface p-8 md:p-10">
           <div className="flex flex-col gap-4 min-[1220px]:flex-row min-[1220px]:items-center min-[1220px]:gap-6">
             <div className="shrink-0 space-y-4">
               <Skeleton
@@ -81,13 +76,13 @@ export const DashboardSkeleton = memo(function DashboardSkeleton() {
         {/* Cards grid — aligned with real grid gap and columns */}
         <div className="mt-4 grid w-full grid-cols-12 gap-4 md:mt-5 md:gap-3.5 lg:gap-4">
           {/* Schedule Card Skeleton */}
-          <Card className="col-span-12 card-matte glass-noise p-6 lg:col-span-4 min-h-[400px]">
+          <Card className="col-span-12 p-6 lg:col-span-4 min-h-[400px]">
             <Skeleton width="60%" height="1.5rem" className="mb-5" />
             <div className="space-y-3">
               {Array.from({ length: 3 }).map((_, i) => (
                 <div
                   key={i}
-                  className="flex flex-col gap-2 rounded-xl bg-(--bg-matte-list) px-4 py-3"
+                  className="flex flex-col gap-2 rounded-lg bg-(--bg-surface-hover) px-4 py-3"
                 >
                   <div className="flex items-center gap-2">
                     <Skeleton width="5rem" height="1.125rem" />
@@ -100,13 +95,13 @@ export const DashboardSkeleton = memo(function DashboardSkeleton() {
           </Card>
 
           {/* News Card Skeleton */}
-          <Card className="col-span-12 card-matte glass-noise p-6 lg:col-span-4 min-h-[400px]">
+          <Card className="col-span-12 p-6 lg:col-span-4 min-h-[400px]">
             <Skeleton width="50%" height="1.5rem" className="mb-5" />
             <div className="space-y-3">
               {Array.from({ length: 2 }).map((_, i) => (
                 <div
                   key={i}
-                  className="flex items-start gap-4 rounded-xl bg-(--bg-matte-list) px-4 py-3"
+                  className="flex items-start gap-4 rounded-lg bg-(--bg-surface-hover) px-4 py-3"
                 >
                   <Skeleton
                     width="2.75rem"
@@ -124,7 +119,7 @@ export const DashboardSkeleton = memo(function DashboardSkeleton() {
           </Card>
 
           {/* Events Card Skeleton */}
-          <Card className="col-span-12 card-matte glass-noise p-6 lg:col-span-4 min-h-[400px]">
+          <Card className="col-span-12 p-6 lg:col-span-4 min-h-[400px]">
             <Skeleton width="55%" height="1.5rem" className="mb-5" />
             <div className="mb-4 flex gap-2">
               <Skeleton width="4rem" height="2rem" rounded="0.75rem" />
@@ -134,7 +129,7 @@ export const DashboardSkeleton = memo(function DashboardSkeleton() {
               {Array.from({ length: 3 }).map((_, i) => (
                 <div
                   key={i}
-                  className="flex flex-col gap-2 rounded-xl bg-(--bg-matte-list) px-4 py-3"
+                  className="flex flex-col gap-2 rounded-lg bg-(--bg-surface-hover) px-4 py-3"
                 >
                   <Skeleton width="80%" height="1rem" />
                   <div className="flex items-center gap-2">

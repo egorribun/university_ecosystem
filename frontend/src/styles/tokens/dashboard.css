@@ -46,11 +46,8 @@
     );
     --flare-schedule-orb: radial-gradient(circle, var(--dash-card-schedule-orb), transparent);
 
-    /* ── Light Theme — must match dashboard-theme.css (no hardcoded hex) ──
-       Flat page fill: both stops resolve to the page colour in either theme. */
-    --hero-grad-start: var(--bg-page);
-    --hero-grad-end: var(--bg-page);
-
+    /* ── Light Theme (no hardcoded hex). The page itself is flat: <main>
+       keeps the plain page colour, with no dashboard gradient. ── */
     --dash-hero-radial-top: color-mix(
       in srgb,
       var(--color-sky-400) calc(var(--opacity-dim) * 100%),
@@ -127,7 +124,7 @@
      Pre-W188, Dashboard was the only themed surface without
      @media print coverage (per W188 Phase 1 Path D audit;
      all 10 other themed surfaces have @media print blocks).
-     Pattern mirrors profile.css:213-222 + admin.css:366-396
+     Pattern mirrors admin.css:366-396
      using FIX-72-04 doubled-class specificity (.theme.theme)
      to avoid !important. Targets the shared .card-matte widget
      surface + hides decoratives (aria-hidden orbs/flares).

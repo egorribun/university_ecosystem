@@ -216,10 +216,6 @@ vi.mock("@/components/stories", () => ({
   ),
 }))
 
-vi.mock("@/components/dashboard/DashboardBackdrop", () => ({
-  DashboardBackdrop: () => <span data-testid="dashboard-backdrop" />,
-}))
-
 vi.mock("@/components/dashboard/WeatherAmbient", () => ({
   WeatherAmbient: ({ animation, disabled }: { animation: string; disabled: boolean }) => (
     <span
@@ -395,8 +391,12 @@ describe("Dashboard closure behavior", () => {
     window.dispatchEvent(new Event("scroll"))
     expect(requestAnimationFrame).not.toHaveBeenCalled()
     expect(callbacks).toHaveLength(0)
-    const aurora = document.querySelector(".aurora-mesh")!
-    const backdrop = aurora.children[0] as HTMLElement
+    // Flat page: no aurora mesh or gradient backdrop, only the inert particle layer.
+    expect(document.querySelector(".aurora-mesh")).toBeNull()
+    const backdrop = document.querySelector(
+      ".absolute.inset-0.pointer-events-none[aria-hidden='true']"
+    ) as HTMLElement
+    expect(backdrop.querySelector("[style*='gradient']")).toBeNull()
     const grid = document.querySelector(".vt-dash-schedule")!.parentElement!.parentElement!
     expect(backdrop.style.getPropertyValue("--dashboard-backdrop-y")).toBe("")
     expect(grid.style.getPropertyValue("--dashboard-grid-scale")).toBe("")
@@ -486,7 +486,9 @@ describe("Dashboard closure behavior", () => {
     expect(screen.queryByTestId("skeleton")).not.toBeInTheDocument()
     expect(requestAnimationFrame).not.toHaveBeenCalled()
 
-    const backdrop = document.querySelector(".aurora-mesh")!.children[0] as HTMLElement
+    const backdrop = document.querySelector(
+      ".absolute.inset-0.pointer-events-none[aria-hidden='true']"
+    ) as HTMLElement
     const grid = document.querySelector(".vt-dash-schedule")!.parentElement!.parentElement!
     expect(backdrop.style.transform).toBe("")
     expect(grid.style.transform).toBe("")

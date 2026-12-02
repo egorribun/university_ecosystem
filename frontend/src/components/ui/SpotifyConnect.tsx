@@ -129,9 +129,9 @@ export default function SpotifyConnect() {
   if (!user) return null
 
   return (
-    <div className="mt-4 overflow-hidden rounded-3xl border border-glass-border bg-(--bg-surface)/[calc(var(--opacity-soft)*100%)] backdrop-blur-xl transition-all duration-slow shadow-glass">
-      <div className="px-6 py-4 border-b border-glass-border/[calc(var(--opacity-subtle)*100%)] bg-(--bg-surface)/[calc(var(--opacity-subtle)*100%)]">
-        <h3 className="text-lg font-black tracking-tight text-text-primary flex items-center gap-2">
+    <div className="mt-4 overflow-hidden rounded-xl border border-border-subtle bg-surface">
+      <div className="px-6 py-4 border-b border-border-subtle">
+        <h3 className="text-lg font-semibold tracking-tight text-text-primary flex items-center gap-2">
           <Music className="h-5 w-5 text-(--color-spotify)" />
           {t("settings:integrations.spotify.title")}
         </h3>
@@ -150,7 +150,7 @@ export default function SpotifyConnect() {
             onClick={connect}
             variant="solid"
             disabled={identityPending || actionLoading}
-            className="w-full h-12 rounded-2xl bg-none bg-(--color-spotify) hover:bg-(--color-spotify-hover) text-white font-black shadow-lg shadow-(--color-spotify)/[calc(var(--opacity-dim)*100%)]"
+            className="w-full h-12 rounded-lg bg-none bg-(--color-spotify) hover:bg-(--color-spotify-hover) text-text-primary dark:text-inverse-text font-medium"
             loading={actionLoading}
           >
             {t("settings:integrations.spotify.connect")}
@@ -158,7 +158,7 @@ export default function SpotifyConnect() {
         ) : (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center gap-3">
-              <div className="inline-flex items-center rounded-full bg-(--color-spotify)/[calc(var(--opacity-dim)*100%)] border border-(--color-spotify)/[calc(var(--opacity-dim)*100%)] px-4 py-1.5 text-xs font-black text-(--color-spotify) tracking-tight">
+              <div className="inline-flex items-center rounded-full border border-border-subtle bg-(--bg-surface-hover) px-4 py-1.5 text-xs font-medium text-text-primary">
                 {user.spotify_display_name ||
                   t("settings:integrations.spotify.status.connectedFallback")}
               </div>
@@ -168,7 +168,7 @@ export default function SpotifyConnect() {
                   variant="outline"
                   size="sm"
                   disabled={identityPending || actionLoading || refreshing}
-                  className="rounded-xl h-9 px-4 font-black"
+                  className="rounded-lg h-9 px-4"
                   startIcon={<RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />}
                 >
                   {t("common:buttons.refresh")}
@@ -178,7 +178,7 @@ export default function SpotifyConnect() {
                   variant="outline"
                   size="sm"
                   disabled={identityPending || actionLoading}
-                  className="rounded-xl h-9 px-4 font-black border-error-text/[calc(var(--opacity-dim)*100%)] text-error-text hover:bg-error-text/[calc(var(--opacity-subtle)*100%)]"
+                  className="rounded-lg h-9 px-4 border-error-text text-error-text hover:bg-error-bg"
                   startIcon={<LogOut className="h-4 w-4" />}
                 >
                   {t("settings:integrations.spotify.disconnect")}
@@ -187,19 +187,17 @@ export default function SpotifyConnect() {
             </div>
 
             {now && (
-              <div className="rounded-2xl bg-(--bg-surface-raised)/[calc(var(--opacity-soft)*100%)] border border-glass-border/[calc(var(--opacity-subtle)*100%)] p-4 space-y-1 transition-all hover:bg-(--bg-surface-raised)/[calc(var(--opacity-medium)*100%)]">
+              <div className="rounded-lg border border-border-subtle bg-surface p-4 space-y-1">
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex-1 min-w-0">
-                    <p className="text-base font-black tracking-tight text-text-primary truncate">
+                    <p className="text-base font-semibold tracking-tight text-text-primary truncate">
                       {now.track_name || "—"}
                     </p>
-                    <p className="text-sm font-bold text-(--text-secondary) truncate">
+                    <p className="text-sm text-(--text-secondary) truncate">
                       {(now.artists || []).join(", ")}
                     </p>
                     {!!now.album_name && (
-                      <p className="text-xs font-medium text-(--text-tertiary) truncate opacity-strong">
-                        {now.album_name}
-                      </p>
+                      <p className="text-xs text-(--text-tertiary) truncate">{now.album_name}</p>
                     )}
                   </div>
                   {now.track_url && (
@@ -212,7 +210,7 @@ export default function SpotifyConnect() {
                       href={now.track_url}
                       target="_blank"
                       rel="noreferrer"
-                      className="p-2 rounded-xl bg-(--color-spotify)/[calc(var(--opacity-dim)*100%)] text-(--color-spotify) hover:bg-(--color-spotify-hover)/[calc(var(--opacity-dim)*100%)] transition-colors"
+                      className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-(--text-secondary) transition-colors hover:bg-(--bg-surface-hover) hover:text-text-primary"
                     >
                       <ExternalLink className="h-4 w-4" />
                     </a>

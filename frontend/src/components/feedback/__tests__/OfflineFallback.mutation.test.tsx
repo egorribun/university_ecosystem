@@ -151,11 +151,9 @@ describe("OfflineFallback mutation contracts", () => {
 
     const retry = screen.getByRole("button", { name: "offlineFallback.retry" })
     const backHome = screen.getByRole("button", { name: "offlineFallback.backHome" })
-    expect(retry).toHaveClass(
-      "bg-(image:--gradient-brand)",
-      "shadow-surface",
-      "ring-brand/[calc(var(--opacity-dim)*100%)]"
-    )
+    // The shared Button's solid variant is a flat brand fill (no gradient or glow).
+    expect(retry).toHaveClass("bg-brand", "text-inverse-text", "hover:bg-brand-hover")
+    expect(retry).not.toHaveClass("bg-(image:--gradient-brand)")
     expect(backHome).toHaveClass("border", "border-white/[calc(var(--opacity-subtle)*100%)]")
     expect(screen.getByTestId("offline-fallback-refresh")).toHaveAttribute("data-size", "18")
     expect(screen.getByTestId("offline-fallback-home")).toHaveAttribute("data-size", "18")

@@ -1,4 +1,3 @@
-import { expectInlineBackground } from "@/tests/helpers/expectInlineBackground"
 import { createElement } from "react"
 import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -360,16 +359,18 @@ describe("EventsCard", () => {
 
       renderCard()
       const card = screen.getByText("dashboard:events.heading").closest("[aria-busy]")!
-      expect(card).toHaveClass("glass-noise", "refetch-shimmer", "dash-panel-events")
-      expect(card).toHaveClass("motion-reduce:hover:transform-none")
+      expect(card).toHaveClass("refetch-shimmer", "border-border-subtle", "rounded-xl")
+      expect(card.className).not.toMatch(/glass|dash-panel|dash-border-shimmer|\bgroup\b/)
       expect(screen.getByText("dashboard:events.heading").style.fontSize).toBe(
         "clamp(1.35rem, 2.5vw, 1.75rem)"
       )
 
       const todayToggle = screen.getByRole("button", { name: "dashboard:scope.today" })
       const scopeGroup = todayToggle.parentElement!
-      expectInlineBackground(scopeGroup, "var(--dash-btn-bg)")
-      expect(todayToggle).toHaveClass("rounded-md", "bg-brand", "shadow-sm")
+      expect(scopeGroup).toHaveClass("bg-(--bg-surface-hover)")
+      expect(scopeGroup).not.toHaveAttribute("style")
+      expect(todayToggle).toHaveClass("rounded-md", "bg-brand", "font-medium")
+      expect(todayToggle).not.toHaveClass("shadow-sm")
       expect(screen.getByRole("button", { name: "dashboard:scope.week" })).toHaveClass(
         "rounded-md",
         "text-text-secondary"
@@ -386,12 +387,14 @@ describe("EventsCard", () => {
       expect(eventButtons[1]).toHaveAccessibleName("No-location event")
       expect(eventButtons[0]).toHaveClass(
         "group",
-        "list-item-blue",
-        "list-item-blue-hover",
         "flex",
         "items-center",
-        "active:scale-(--scale-active)"
+        "rounded-lg",
+        "border-border-subtle",
+        "bg-surface",
+        "hover:bg-(--bg-surface-hover)"
       )
+      expect(eventButtons[0]!.className).not.toMatch(/list-item-blue|active:scale/)
       expect(eventButtons[0]).toHaveTextContent("10:00")
       expect(eventButtons[0]).toHaveTextContent("Room 101")
       expect(eventButtons[1]).not.toHaveTextContent("Room 101")

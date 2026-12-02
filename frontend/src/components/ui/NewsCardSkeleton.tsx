@@ -10,7 +10,7 @@ export const NewsCardSkeleton = memo(({ featured }: NewsCardSkeletonProps) => {
   return (
     <article
       className={cn(
-        "relative flex h-full w-full overflow-hidden rounded-2xl card-matte glass-noise",
+        "relative flex h-full w-full overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary",
         featured ? "lg:flex-row flex-col" : "flex-col"
       )}
     >
@@ -43,7 +43,7 @@ export const NewsCardSkeleton = memo(({ featured }: NewsCardSkeletonProps) => {
           {featured && <Skeleton width="75%" height="0.875rem" aria-hidden />}
         </div>
 
-        <div className="mt-auto flex items-center gap-4 border-t border-glass-border/[calc(var(--opacity-soft)*100%)] pt-3">
+        <div className="mt-auto flex items-center gap-4 border-t border-border-subtle pt-3">
           <Skeleton width="3rem" height="1rem" aria-hidden />
           <Skeleton width="3rem" height="1rem" aria-hidden />
         </div>

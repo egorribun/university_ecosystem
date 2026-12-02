@@ -1,6 +1,6 @@
 /**
  * NewsBackdrop — decorative ambient layer for the news page.
- * Mirrors DashboardBackdrop: radial gradient orbs + optional spinning conic.
+ * Radial gradient orbs + optional spinning conic.
  * All elements are aria-hidden, pointer-events-none, absolutely positioned.
  */
 
