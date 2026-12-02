@@ -43,6 +43,11 @@
   --color-brand-hover: var(--primary-hover);
   --color-brand-subtle: var(--primary-subtle);
   --color-brand-subtle-bg: var(--primary-subtle-bg);
+  --color-brand-subtle-text: var(--primary-subtle-text);
+  /* Solid fill of primary buttons and the copy on it. */
+  --color-brand-solid: var(--primary-solid);
+  --color-brand-solid-hover: var(--primary-solid-hover);
+  --color-on-brand: var(--text-on-primary);
 
   /* Status */
   --color-success-bg: var(--success-bg);
@@ -721,12 +726,13 @@
 }
 
 @utility bg-footer {
-  /* Flat, always-dark footer: solid brand-hover in light, page slate in dark,
-     so white footer copy keeps AA contrast without a gradient (A11Y-113-02). */
+  /* Flat, always-dark footer: solid brand-hover in light, page graphite in
+     dark, so white footer copy keeps AA contrast without a gradient
+     (A11Y-113-02). */
   background-color: var(--primary-hover);
 
   .dark & {
-    background-color: var(--color-slate-950);
+    background-color: var(--color-graphite-950);
   }
 }
 
@@ -812,7 +818,7 @@
 /* Wave 176 SW3 — Footer top accent stripe. Thin gradient bar sitting
    immediately above the border-top to soften visual abruptness between
    page content + footer. Gradient defined in `tokens/semantics.css` as
-   `--footer-accent-line` (white-tinted in light, sky-tinted in dark). */
+   `--footer-accent-line` (white-tinted in light, the subtle border in dark). */
 @utility footer-accent-stripe {
   position: absolute;
   inset-inline: 0;
@@ -937,8 +943,8 @@
   }
 
   ::selection {
-    background: var(--primary-main);
-    color: var(--color-white);
+    background: var(--primary-solid);
+    color: var(--text-on-primary);
   }
 
   /* WCAG 2.4.11 Focus Not Obscured — prevent sticky navbar from covering focused elements */
@@ -1269,7 +1275,7 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
 }
 
 @utility chip-time {
-  @apply font-medium border-brand/[calc(var(--opacity-dim)*100%)] bg-brand-subtle-bg text-brand dark:border-brand/[calc(var(--opacity-soft)*100%)] dark:bg-brand-subtle-bg/[calc(var(--opacity-hover)*100%)];
+  @apply font-medium border-brand/[calc(var(--opacity-dim)*100%)] bg-brand-subtle-bg text-brand-subtle-text dark:border-brand/[calc(var(--opacity-soft)*100%)];
 }
 
 @utility badge-brand {

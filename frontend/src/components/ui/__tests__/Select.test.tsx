@@ -210,12 +210,18 @@ describe("Select — rendering & ARIA", () => {
     const closed = trigger()
     expect(closed.parentElement).toHaveClass("relative", "w-full")
     expect(closed.className).toContain("flex min-h-12 w-full")
-    expect(closed.className).toContain("border-border-subtle bg-surface")
-    expect(closed.className).toContain("hover:border-border-strong")
+    expect(closed.className).toContain("hover:border-(--input-border-hover)")
     expect(closed.className).not.toMatch(/glass|backdrop-blur/)
     expect(closed.className).toContain("focus:outline-none focus:ring-4")
-    expect(closed.className).toContain("cursor-not-allowed opacity-medium grayscale")
-    expect(closed.className).toContain("text-text-tertiary")
+    // Disabled swaps the field boundary, fill and placeholder tone for the
+    // flat disabled pair instead of fading the whole control.
+    expect(closed.className).toContain(
+      "cursor-not-allowed border-(--bg-disabled) bg-(--bg-disabled) text-(--text-disabled)"
+    )
+    expect(closed.className).not.toMatch(/opacity-medium|grayscale|text-text-tertiary/)
+    view.rerender(<Select id="sel" options={OPTIONS} />)
+    expect(trigger().className).toContain("border-(--input-border) bg-surface")
+    expect(trigger().className).toContain("text-text-tertiary")
     view.rerender(<Select id="sel" options={OPTIONS} error />)
     expect(trigger().className).toContain("border-error-text bg-error-bg")
 

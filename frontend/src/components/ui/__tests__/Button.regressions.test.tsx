@@ -85,9 +85,9 @@ describe("Button semantic CSS", () => {
       expect(button).toBeEnabled()
       expectUtility(
         button,
-        "hover:bg-brand-hover",
+        "hover:bg-brand-solid-hover",
         "background-color",
-        "var(--color-brand-hover)",
+        "var(--color-brand-solid-hover)",
         ":hover"
       )
       expect(button.className).not.toMatch(/hover:(?:opacity|scale|shadow|saturate)/)
@@ -102,16 +102,23 @@ describe("Button semantic CSS", () => {
       expect(button).toBeDisabled()
       expectUtility(
         button,
-        "disabled:bg-(--border-subtle)",
+        "disabled:bg-(--bg-disabled)",
         "background-color",
-        "var(--border-subtle)",
+        "var(--bg-disabled)",
+        ":disabled"
+      )
+      expectUtility(
+        button,
+        "disabled:text-(--text-disabled)",
+        "color",
+        "var(--text-disabled)",
         ":disabled"
       )
 
       rerender(<Button>Save changes</Button>)
       expect(button).toBeEnabled()
       expect(button.matches(":disabled")).toBe(false)
-      expectUtility(button, "bg-brand", "background-color", "var(--color-brand)")
+      expectUtility(button, "bg-brand-solid", "background-color", "var(--color-brand-solid)")
     }
   )
 
@@ -120,9 +127,9 @@ describe("Button semantic CSS", () => {
     (variant) => {
       render(<Button variant={variant}>Continue</Button>)
       const button = screen.getByRole("button", { name: "Continue" })
-      expectUtility(button, "bg-brand", "background-color", "var(--color-brand)")
+      expectUtility(button, "bg-brand-solid", "background-color", "var(--color-brand-solid)")
       expect(button.className).not.toMatch(/gradient|bg-\(image:/)
-      expectUtility(button, "text-inverse-text", "color", "var(--color-inverse-text)")
+      expectUtility(button, "text-on-brand", "color", "var(--color-on-brand)")
     }
   )
 
@@ -134,7 +141,7 @@ describe("Button semantic CSS", () => {
     render(<Button size={size}>Save changes</Button>)
     const button = screen.getByRole("button", { name: "Save changes" })
     expectUtility(button, `text-(length:${fontToken})`, "font-size", `var(${fontToken})`)
-    expectUtility(button, "text-inverse-text", "color", "var(--color-inverse-text)")
+    expectUtility(button, "text-on-brand", "color", "var(--color-on-brand)")
   })
 
   it.each(["disabled", "loading"] as const)(

@@ -212,7 +212,7 @@ export function formatDuration(ms: number | null | undefined): string {
  * Flat form-action buttons shared by the Account tab and its editor.
  */
 export const profilePrimaryButtonClassName =
-  "inline-flex min-h-11 items-center justify-center rounded-md bg-brand px-5 text-sm font-medium text-inverse-text transition-colors duration-fast hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-medium"
+  "inline-flex min-h-11 items-center justify-center rounded-md bg-brand-solid px-5 text-sm font-medium text-on-brand transition-colors duration-fast hover:bg-brand-solid-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-medium"
 
 export const profileSecondaryButtonClassName =
   "inline-flex min-h-11 items-center justify-center rounded-md border border-border-subtle bg-transparent px-4 text-sm font-medium text-text-primary transition-colors duration-fast hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-medium"

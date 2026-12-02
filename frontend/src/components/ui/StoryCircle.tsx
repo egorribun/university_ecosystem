@@ -30,7 +30,7 @@ export const StoryCircle = <T extends ElementType = "div">({
   return (
     <Component
       className={cn(
-        "group/story relative inline-flex items-center justify-center overflow-visible rounded-full text-white",
+        "group/story relative inline-flex items-center justify-center overflow-visible rounded-full text-inverse-text",
         "bg-brand",
         "transition-opacity duration-base ease-premium",
         "hover:opacity-80",

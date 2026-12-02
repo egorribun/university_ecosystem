@@ -71,8 +71,8 @@
       );
 
     /* ── MATTE CARD SYSTEM (aligned with dashboard.css) ── */
-    --sched-card-bg: color-mix(in srgb, var(--bg-surface) 95%, var(--color-slate-100) 5%);
-    --sched-card-border: color-mix(in srgb, var(--color-slate-300) 40%, transparent);
+    --sched-card-bg: color-mix(in srgb, var(--bg-surface) 95%, var(--color-stone-100) 5%);
+    --sched-card-border: color-mix(in srgb, var(--color-stone-300) 40%, transparent);
     --sched-card-shadow:
       0 1px 3px color-mix(in srgb, black 6%, transparent),
       0 4px 12px color-mix(in srgb, black 4%, transparent);
@@ -117,7 +117,7 @@
     --sched-progress-glow: var(--color-sky-400);
 
     /* ── Toolbar / Segment control ─────────────────────── */
-    --sched-segment-bg: color-mix(in srgb, var(--color-slate-400) 8%, transparent);
+    --sched-segment-bg: color-mix(in srgb, var(--color-stone-400) 8%, transparent);
     --sched-segment-active: var(--color-brand);
     --sched-segment-active-text: white;
 
@@ -129,11 +129,11 @@
        Narrower layouts keep horizontal scroll with the sticky "№" column. */
     --sched-grid-col-min: 169px;
     --sched-grid-header-w: 2.75rem;
-    --sched-grid-border: color-mix(in srgb, var(--color-slate-300) 30%, transparent);
+    --sched-grid-border: color-mix(in srgb, var(--color-stone-300) 30%, transparent);
 
     /* ── Empty cell ──────────────────────────────────────── */
-    --sched-empty-bg: color-mix(in srgb, var(--color-slate-200) 20%, transparent);
-    --sched-empty-border: color-mix(in srgb, var(--color-slate-300) 20%, transparent);
+    --sched-empty-bg: color-mix(in srgb, var(--color-stone-200) 20%, transparent);
+    --sched-empty-border: color-mix(in srgb, var(--color-stone-300) 20%, transparent);
 
     /* ── On-accent text for lesson-type and building badges on their own
          colors. Brand surfaces (bg-brand) pair with text-inverse-text, which
@@ -170,8 +170,8 @@
       );
 
     /* Matte card — slightly elevated from page bg for depth separation (FIX-68-24) */
-    --sched-card-bg: color-mix(in srgb, var(--bg-surface) 82%, var(--color-slate-600) 18%);
-    --sched-card-border: color-mix(in srgb, var(--color-slate-500) 25%, transparent);
+    --sched-card-bg: color-mix(in srgb, var(--bg-surface) 82%, var(--color-graphite-600) 18%);
+    --sched-card-border: color-mix(in srgb, var(--color-graphite-500) 25%, transparent);
     --sched-card-shadow:
       0 1px 3px color-mix(in srgb, black 12%, transparent),
       0 4px 12px color-mix(in srgb, black 8%, transparent);
@@ -208,12 +208,12 @@
     --sched-progress-track: color-mix(in srgb, var(--color-sky-400) 16%, transparent);
     --sched-progress-glow: var(--color-sky-300);
 
-    --sched-segment-bg: color-mix(in srgb, var(--color-slate-600) 20%, transparent);
+    --sched-segment-bg: color-mix(in srgb, var(--color-graphite-600) 20%, transparent);
 
-    --sched-grid-border: color-mix(in srgb, var(--color-slate-600) 25%, transparent);
+    --sched-grid-border: color-mix(in srgb, var(--color-graphite-600) 25%, transparent);
 
-    --sched-empty-bg: color-mix(in srgb, var(--color-slate-700) 15%, transparent);
-    --sched-empty-border: color-mix(in srgb, var(--color-slate-600) 15%, transparent);
+    --sched-empty-bg: color-mix(in srgb, var(--color-graphite-700) 15%, transparent);
+    --sched-empty-border: color-mix(in srgb, var(--color-graphite-600) 15%, transparent);
 
     /* Lesson-type and building badges only; see the light-theme note. */
     --sched-on-accent: white;
@@ -251,8 +251,8 @@
   /* FIX-72-01: replaced hardcoded hex with semantic dark tokens */
   background: linear-gradient(
     145deg,
-    color-mix(in srgb, var(--bg-surface) 80%, var(--color-slate-900)),
-    color-mix(in srgb, var(--bg-surface) 70%, var(--color-slate-950))
+    color-mix(in srgb, var(--bg-surface) 80%, var(--color-graphite-900)),
+    color-mix(in srgb, var(--bg-surface) 70%, var(--color-graphite-950))
   );
   box-shadow:
     0 1px 3px color-mix(in srgb, black 16%, transparent),
@@ -327,10 +327,10 @@
     color-mix(
         in srgb,
         var(--color-sky-400) 8%,
-        color-mix(in srgb, var(--bg-surface) 70%, var(--color-slate-950))
+        color-mix(in srgb, var(--bg-surface) 70%, var(--color-graphite-950))
       )
       0%,
-    color-mix(in srgb, var(--bg-surface) 70%, var(--color-slate-950)) 100%
+    color-mix(in srgb, var(--bg-surface) 70%, var(--color-graphite-950)) 100%
   );
   border-color: color-mix(in srgb, var(--color-sky-400) 15%, var(--sched-card-border));
   box-shadow:
@@ -363,7 +363,7 @@
 }
 
 .dark .sched-stats-card {
-  background: color-mix(in srgb, var(--color-slate-700) 40%, transparent);
+  background: color-mix(in srgb, var(--color-graphite-700) 40%, transparent);
   box-shadow:
     0 1px 3px color-mix(in srgb, black 15%, transparent),
     0 2px 8px color-mix(in srgb, black 10%, transparent),
@@ -702,7 +702,7 @@
   font-size: var(--fs-sched-time);
   font-weight: 500;
   color: var(--text-secondary);
-  background: color-mix(in srgb, var(--color-slate-200) 35%, transparent);
+  background: color-mix(in srgb, var(--color-stone-200) 35%, transparent);
   padding: 0.125rem 0.375rem;
   border-radius: 0.3125rem;
   display: inline-flex;
@@ -712,7 +712,7 @@
 }
 
 .dark .sched-time-badge {
-  background: color-mix(in srgb, var(--color-slate-700) 35%, transparent);
+  background: color-mix(in srgb, var(--color-graphite-700) 35%, transparent);
 }
 
 /* FIX-65-02: removed hex fallbacks, wired --sched-segment-active token */
@@ -753,7 +753,7 @@
      hides the start of Monday behind the "№" column. */
   scroll-padding-inline-start: var(--sched-grid-header-w);
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--color-slate-400) 30%, transparent) transparent;
+  scrollbar-color: color-mix(in srgb, var(--color-stone-400) 30%, transparent) transparent;
   border-radius: 1rem;
 }
 
@@ -762,7 +762,7 @@
 }
 
 .sched-scroll-wrapper::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-slate-400) 30%, transparent);
+  background: color-mix(in srgb, var(--color-stone-400) 30%, transparent);
   border-radius: 3px;
 }
 
@@ -854,7 +854,7 @@
   background: var(--sched-empty-bg)
     radial-gradient(
       circle,
-      color-mix(in srgb, var(--color-slate-400) 12%, transparent) 1px,
+      color-mix(in srgb, var(--color-stone-400) 12%, transparent) 1px,
       transparent 1px
     );
   background-size:
@@ -1812,7 +1812,7 @@
 
 /* Dark mode matte overrides */
 .dark .sched-settings-btn {
-  background: color-mix(in srgb, var(--color-slate-700) 40%, transparent);
+  background: color-mix(in srgb, var(--color-graphite-700) 40%, transparent);
   box-shadow:
     0 1px 3px color-mix(in srgb, black 15%, transparent),
     0 2px 6px color-mix(in srgb, black 10%, transparent),
@@ -1820,7 +1820,7 @@
 }
 
 .dark .sched-settings-btn:hover {
-  background: color-mix(in srgb, var(--color-slate-600) 50%, transparent);
+  background: color-mix(in srgb, var(--color-graphite-600) 50%, transparent);
   box-shadow:
     0 2px 6px color-mix(in srgb, black 18%, transparent),
     0 4px 12px color-mix(in srgb, black 12%, transparent),
@@ -1835,14 +1835,14 @@
 }
 
 .dark .sched-settings-group {
-  background: color-mix(in srgb, var(--color-slate-800) 30%, transparent);
+  background: color-mix(in srgb, var(--color-graphite-800) 30%, transparent);
   box-shadow:
     inset 0 1px 3px color-mix(in srgb, black 12%, transparent),
     0 1px 0 color-mix(in srgb, white 2%, transparent);
 }
 
 .dark .sched-settings-group > * + * {
-  border-color: color-mix(in srgb, var(--color-slate-700) 40%, transparent);
+  border-color: color-mix(in srgb, var(--color-graphite-700) 40%, transparent);
 }
 
 /* Matte container — static card (no hover lift, unlike sched-settings-btn) */
@@ -1856,7 +1856,7 @@
 }
 
 .dark .sched-matte-card {
-  background: color-mix(in srgb, var(--color-slate-700) 40%, transparent);
+  background: color-mix(in srgb, var(--color-graphite-700) 40%, transparent);
   box-shadow:
     0 1px 3px color-mix(in srgb, black 15%, transparent),
     0 2px 8px color-mix(in srgb, black 10%, transparent),
@@ -1969,9 +1969,9 @@
 .sched-skeleton-shimmer {
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--bg-surface) 90%, var(--color-slate-200)) 25%,
+    color-mix(in srgb, var(--bg-surface) 90%, var(--color-stone-200)) 25%,
     color-mix(in srgb, var(--bg-surface) 60%, transparent) 50%,
-    color-mix(in srgb, var(--bg-surface) 90%, var(--color-slate-200)) 75%
+    color-mix(in srgb, var(--bg-surface) 90%, var(--color-stone-200)) 75%
   );
   background-size: 200% 100%;
   animation: sched-shimmer 1.5s ease-in-out infinite;
@@ -2024,7 +2024,7 @@
 
   .schedule-theme.schedule-theme .sched-card-matte {
     box-shadow: none;
-    border: 1px solid var(--sched-card-border, var(--color-slate-300));
+    border: 1px solid var(--sched-card-border, var(--color-stone-300));
     break-inside: avoid;
   }
 

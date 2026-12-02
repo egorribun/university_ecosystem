@@ -4,58 +4,18 @@
     --fs-hero: clamp(1.75rem, 3vw, 2.75rem);
     --fs-card-title: clamp(1.35rem, 2.5vw, 1.75rem);
 
-    /* Dashboard conic gradient palette */
-    --dash-conic-1: var(--color-sky-400);
-    --dash-conic-2: var(--color-indigo-400);
-    --dash-conic-3: var(--color-purple-400);
-    --dash-conic-accent: var(--color-pink-400);
-    --flare-primary: radial-gradient(circle, var(--primary-subtle-bg), transparent 72%);
-
-    /* Dashboard specialized flares */
-    --flare-highlight: radial-gradient(circle, var(--dash-hero-highlight), transparent);
-    --grad-dash-conic: conic-gradient(
-      from 120deg at 50% 50%,
-      var(--dash-conic-1),
-      var(--dash-conic-2),
-      var(--dash-conic-3),
-      var(--dash-conic-accent)
-    );
-    --grad-dash-conic-90: conic-gradient(
-      from 90deg at 50% 50%,
-      var(--dash-conic-1),
-      var(--dash-conic-2),
-      var(--dash-conic-3),
-      var(--dash-conic-accent)
-    );
-    --grad-dash-conic-130: conic-gradient(
-      from 130deg at 50% 50%,
-      var(--dash-conic-1),
-      var(--dash-conic-2),
-      transparent 85%
-    );
-    --grad-dash-conic-simple: conic-gradient(
-      from 140deg at 50% 50%,
-      var(--dash-conic-1),
-      var(--dash-conic-2),
-      transparent 85%
-    );
-    --grad-schedule-flare: radial-gradient(
-      circle at top,
-      var(--dash-card-schedule-radial),
-      transparent 72%
-    );
-    --flare-schedule-orb: radial-gradient(circle, var(--dash-card-schedule-orb), transparent);
-
     /* ── Light Theme (no hardcoded hex). The page itself is flat: <main>
-       keeps the plain page colour, with no dashboard gradient. ── */
+       keeps the plain page colour, with no dashboard gradient. The hero
+       tints are faint accent washes; the cards are the flat surface with a
+       subtle border that strengthens on hover. ── */
     --dash-hero-radial-top: color-mix(
       in srgb,
-      var(--color-sky-400) calc(var(--opacity-dim) * 100%),
+      var(--primary-main) calc(var(--opacity-dim) * 100%),
       transparent
     );
     --dash-hero-orb: color-mix(
       in srgb,
-      var(--color-sky-400) calc(var(--glass-alpha-med) * 100%),
+      var(--primary-main) calc(var(--glass-alpha-med) * 100%),
       transparent
     );
     --dash-hero-highlight: color-mix(
@@ -69,54 +29,26 @@
       transparent
     );
 
-    --hero-card-bg: var(--bg-surface);
     --dash-card-bg: var(--bg-surface);
-    --dash-card-schedule-radial: color-mix(in srgb, var(--primary-main) 8%, transparent);
-    --dash-card-schedule-orb: color-mix(in srgb, var(--primary-main) 12%, transparent);
-    --dash-card-news-radial: color-mix(in srgb, var(--color-sky-400) 8%, transparent);
-    --dash-card-news-orb: color-mix(in srgb, var(--color-sky-400) 12%, transparent);
-    --dash-card-events-radial: color-mix(in srgb, var(--color-indigo-400) 8%, transparent);
-    --grad-events-flare: radial-gradient(
-      circle at bottom right,
-      var(--dash-card-events-radial),
-      transparent 70%
-    );
-
-    --dash-border: color-mix(in srgb, var(--color-slate-200) 80%, transparent);
-    --dash-border-hover: var(--color-sky-400);
-    /* Flat hairline accent (formerly a fading gradient). */
-    --dash-accent-line: var(--color-sky-400);
-    --dash-btn-bg: var(--color-slate-50);
-    --dash-btn-border: var(--color-slate-200);
+    --dash-border: var(--border-subtle);
+    --dash-border-hover: var(--border-strong);
+    --dash-btn-bg: var(--bg-page);
+    --dash-btn-border: var(--border-subtle);
   }
 
   .dark .dashboard-theme {
-    /* ── Dark Theme — Deep Navy Matte ─────────────────────── */
-    --dash-hero-radial-top: color-mix(in srgb, var(--color-sky-400) 15%, transparent);
-    --dash-hero-orb: color-mix(in srgb, var(--color-sky-400) 18%, transparent);
+    /* ── Dark Theme — warm graphite: the cards are the graphite surface,
+       buttons sit one raised step above them. ── */
+    --dash-hero-radial-top: color-mix(in srgb, var(--primary-main) 15%, transparent);
+    --dash-hero-orb: color-mix(in srgb, var(--primary-main) 18%, transparent);
     --dash-hero-highlight: color-mix(in srgb, var(--color-indigo-400) 10%, transparent);
-    --dash-hero-highlight-soft: color-mix(in srgb, var(--color-sky-400) 6%, transparent);
+    --dash-hero-highlight-soft: color-mix(in srgb, var(--primary-main) 6%, transparent);
 
-    /* Hero: flat solid dark, same fill as the dashboard cards */
-    --hero-card-bg: var(--dash-card-bg);
-
-    /* Cards: solid dark matte — NOT transparent, NOT glassy */
-    --dash-card-bg: #131c2d;
-
-    --dash-card-schedule-radial: color-mix(in srgb, var(--color-sky-400) 10%, transparent);
-    --dash-card-schedule-orb: color-mix(in srgb, var(--color-sky-400) 14%, transparent);
-    --dash-card-news-radial: color-mix(in srgb, var(--color-sky-400) 14%, transparent);
-    --dash-card-news-orb: color-mix(in srgb, var(--color-sky-400) 10%, transparent);
-    --dash-card-events-radial: color-mix(in srgb, var(--color-indigo-400) 14%, transparent);
-
-    /* Border: desaturated slate with faint blue, NOT cyan glow */
-    --dash-border: #1e2a3e;
-    --dash-border-hover: color-mix(in srgb, var(--color-sky-400) 50%, #1e2a3e 50%);
-    --dash-accent-line: color-mix(in srgb, var(--color-sky-400) 60%, transparent);
-
-    /* Buttons: clearly lighter than card bg */
-    --dash-btn-bg: #1a2540;
-    --dash-btn-border: #2a3a55;
+    --dash-card-bg: var(--bg-surface);
+    --dash-border: var(--border-subtle);
+    --dash-border-hover: var(--border-strong);
+    --dash-btn-bg: var(--bg-surface-raised);
+    --dash-btn-border: var(--border-strong);
   }
 
   /* ═══════════════════════════════════════════════════════
@@ -136,7 +68,7 @@
     }
     .dashboard-theme.dashboard-theme .card-matte {
       background: white;
-      box-shadow: 0 0 0 1px var(--color-slate-200, #e5e7eb);
+      box-shadow: 0 0 0 1px var(--color-stone-200, #e7e5e4);
       break-inside: avoid;
     }
     .dashboard-theme.dashboard-theme [aria-hidden="true"]:not([role="img"]) {

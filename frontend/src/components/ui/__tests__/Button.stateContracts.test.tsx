@@ -8,7 +8,7 @@ describe("Button presentation and interaction states", () => {
     const { rerender } = render(<Button>Save changes</Button>)
     const button = screen.getByRole("button", { name: "Save changes" })
     expect(button).toBeEnabled()
-    expect(button).toHaveClass("bg-brand", "font-medium", "min-h-12", "px-5", "py-2.5")
+    expect(button).toHaveClass("bg-brand-solid", "font-medium", "min-h-12", "px-5", "py-2.5")
     expect(button).not.toHaveClass("shadow-surface")
 
     rerender(

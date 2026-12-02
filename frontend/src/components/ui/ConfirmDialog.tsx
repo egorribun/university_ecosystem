@@ -85,12 +85,12 @@ export function ConfirmDialog({
                   disabled={isLoading}
                   aria-busy={isLoading}
                   className={cn(
-                    "flex min-h-11 items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-medium text-inverse-text transition-colors focus-ring-premium disabled:opacity-50 disabled:pointer-events-none",
+                    "flex min-h-11 items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-medium transition-colors focus-ring-premium disabled:opacity-50 disabled:pointer-events-none",
                     variant === "danger"
-                      ? "bg-error-text"
+                      ? "bg-error-text text-inverse-text"
                       : variant === "warning"
-                        ? "bg-warning-text"
-                        : "bg-brand hover:bg-brand-hover"
+                        ? "bg-warning-text text-inverse-text"
+                        : "bg-brand-solid text-on-brand hover:bg-brand-solid-hover"
                   )}
                 >
                   {isLoading && (

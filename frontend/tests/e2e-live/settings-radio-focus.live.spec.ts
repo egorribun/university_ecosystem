@@ -74,7 +74,7 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           probe.remove()
         }
       }
-      const panelBase = colorScheme === "dark" ? "var(--color-slate-800)" : "white"
+      const panelBase = colorScheme === "dark" ? "var(--color-graphite-900)" : "white"
       const dark = colorScheme === "dark"
       const mix = (color: string, percentage: number) =>
         `color-mix(in srgb, ${color} ${percentage}%, transparent)`
@@ -97,7 +97,7 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           name: "shadow-matte-card",
           property: "box-shadow",
           expected: [
-            shadow("0 4px 20px", dark ? "black" : "var(--color-slate-400)", dark ? 20 : 10),
+            shadow("0 4px 20px", dark ? "black" : "var(--color-stone-400)", dark ? 20 : 10),
             shadow("0 1px 3px", "black", dark ? 10 : 5),
           ].join(", "),
         },
@@ -105,7 +105,7 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           name: "shadow-matte-card-hover",
           property: "box-shadow",
           expected: [
-            shadow("0 8px 30px", dark ? "black" : "var(--color-slate-400)", dark ? 30 : 20),
+            shadow("0 8px 30px", dark ? "black" : "var(--color-stone-400)", dark ? 30 : 20),
             shadow("0 2px 6px", "black", dark ? 20 : 10),
           ].join(", "),
         },
@@ -131,13 +131,13 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           property: "background-image",
           expected: gradient("180deg", [
             "transparent 30%",
-            `${mix("var(--color-slate-900)", 70)} 95%`,
+            `${mix("var(--color-stone-900)", 70)} 95%`,
           ]),
         },
         {
           name: "msg-header-bg",
           property: "background-color",
-          expected: mix(dark ? "var(--color-slate-900)" : "white", 90),
+          expected: mix(dark ? "var(--color-graphite-900)" : "white", 90),
         },
         {
           name: "glass-border",
@@ -231,7 +231,7 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
         {
           name: "primary-subtle",
           property: "background-color",
-          expected: dark ? mix("var(--color-sky-400)", 10) : "var(--color-blue-50)",
+          expected: dark ? "var(--color-cobalt-950)" : "var(--color-blue-50)",
         },
         {
           name: "success-bg",
@@ -265,7 +265,7 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
         {
           name: "dash-hero-radial-top",
           property: "background-color",
-          expected: mix("var(--color-sky-400)", dark ? 15 : 20),
+          expected: mix("var(--primary-main)", dark ? 15 : 20),
         },
         {
           name: "dash-hero-highlight",
@@ -275,7 +275,7 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
         {
           name: "dash-hero-highlight-soft",
           property: "background-color",
-          expected: mix(dark ? "var(--color-sky-400)" : "var(--primary-main)", dark ? 6 : 5),
+          expected: mix("var(--primary-main)", dark ? 6 : 5),
         },
       ]
       return {
@@ -294,7 +294,7 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           : [],
         dashboardOrb: dashboard ? read("background-color", "var(--dash-hero-orb)") : null,
         dashboardOrbExpected: dashboard
-          ? read("background-color", mix("var(--color-sky-400)", dark ? 18 : 15))
+          ? read("background-color", mix("var(--primary-main)", dark ? 18 : 15))
           : null,
         panel: read("background-color", "var(--bg-panel)"),
         panelExpected: read(

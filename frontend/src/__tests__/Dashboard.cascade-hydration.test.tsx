@@ -53,7 +53,6 @@ vi.mock("@/hooks/useWeather", () => ({ useWeather: () => ({ data: undefined }) }
 vi.mock("@/components/dashboard/DashboardHero", () => ({
   DashboardHero: () => null,
 }))
-vi.mock("@/components/dashboard/WeatherAmbient", () => ({ WeatherAmbient: () => null }))
 vi.mock("@/components/dashboard/ScheduleCard", () => ({ ScheduleCard: () => <article /> }))
 vi.mock("@/components/dashboard/NewsCard", () => ({ NewsCard: () => <article /> }))
 vi.mock("@/components/dashboard/EventsCard", () => ({ EventsCard: () => <article /> }))

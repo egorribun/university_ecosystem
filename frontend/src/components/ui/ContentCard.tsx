@@ -217,7 +217,7 @@ const badgeSlotVariants = cva(
         success: "bg-success-bg text-success-text",
         warning: "bg-warning-bg text-warning-text",
         error: "bg-error-bg text-error-text",
-        info: "bg-brand-subtle text-brand",
+        info: "bg-brand-subtle text-brand-subtle-text",
       },
     },
     defaultVariants: {

@@ -97,7 +97,6 @@ vi.mock("@/hooks/useWeather", () => ({ useWeather: () => ({ data: undefined }) }
 vi.mock("@/components/dashboard/DashboardHero", () => ({
   DashboardHero: ({ storiesSlot }: { storiesSlot?: ReactNode }) => <section>{storiesSlot}</section>,
 }))
-vi.mock("@/components/dashboard/WeatherAmbient", () => ({ WeatherAmbient: () => null }))
 vi.mock("@/components/dashboard/ScheduleCard", () => ({ ScheduleCard: () => <div /> }))
 vi.mock("@/components/dashboard/NewsCard", () => ({ NewsCard: () => <div /> }))
 vi.mock("@/components/dashboard/DashboardSkeleton", () => ({ DashboardSkeleton: () => <div /> }))

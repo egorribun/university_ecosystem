@@ -298,7 +298,7 @@
 }
 
 .dark .events-nav-btn {
-  background: color-mix(in srgb, var(--color-slate-700, #334155) 40%, transparent);
+  background: color-mix(in srgb, var(--color-graphite-700, #403c38) 40%, transparent);
   box-shadow:
     0 1px 3px color-mix(in srgb, black 15%, transparent),
     0 2px 6px color-mix(in srgb, black 10%, transparent),
@@ -306,7 +306,7 @@
 }
 
 .dark .events-nav-btn:hover {
-  background: color-mix(in srgb, var(--color-slate-600, #475569) 50%, transparent);
+  background: color-mix(in srgb, var(--color-graphite-600, #4a4641) 50%, transparent);
   box-shadow:
     0 2px 6px color-mix(in srgb, black 18%, transparent),
     0 4px 12px color-mix(in srgb, black 12%, transparent),

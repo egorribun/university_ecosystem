@@ -15,9 +15,9 @@ const buttonVariants = cva(
     variants: {
       variant: {
         solid: cn(
-          "bg-brand text-inverse-text",
-          "hover:bg-brand-hover",
-          "disabled:bg-(--border-subtle) disabled:text-(--text-tertiary)"
+          "bg-brand-solid text-on-brand",
+          "hover:bg-brand-solid-hover",
+          "disabled:bg-(--bg-disabled) disabled:text-(--text-disabled)"
         ),
         outline: cn(
           "border border-border-subtle text-text-primary bg-transparent",
@@ -35,7 +35,7 @@ const buttonVariants = cva(
           "border border-border-subtle bg-surface text-text-primary",
           "hover:bg-(--bg-surface-hover)"
         ),
-        gradient: cn("bg-brand text-inverse-text border-none", "hover:bg-brand-hover"),
+        gradient: cn("bg-brand-solid text-on-brand border-none", "hover:bg-brand-solid-hover"),
       },
       size: {
         sm: "min-h-11 min-w-11 px-3 py-2 text-(length:--fs-sm)",

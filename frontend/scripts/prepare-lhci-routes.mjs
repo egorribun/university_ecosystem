@@ -48,7 +48,6 @@ export const LHCI_STATIC_EFFECTS_CSS = `/* data-lhci-static-effects */
   transform: none !important;
 }
 
-.lhci-mode .weather-ambient,
 .lhci-mode .sched-current-glow,
 .lhci-mode .sched-progress-fill::after,
 .lhci-mode .sched-today-badge,
@@ -68,10 +67,6 @@ export const LHCI_STATIC_EFFECTS_CSS = `/* data-lhci-static-effects */
 .lhci-mode .refetch-shimmer::after,
 .lhci-mode .border-glow-pulse {
   animation: none !important;
-}
-
-.lhci-mode .weather-ambient {
-  display: none !important;
 }
 
 /* Keep SSR placeholder geometry stable without continuously repainting the
