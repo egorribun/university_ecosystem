@@ -177,6 +177,7 @@
     "frontend/src/tests/components/MessengerVisuals.test.tsx",
     "frontend/src/tests/hookMigrationRegression.test.ts",
     "frontend/src/tests/staticShellI18n.test.ts",
+    "frontend/src/tests/themeColorUtilities.test.ts",
     "frontend/src/utils/__tests__/jspdf-smoke.test.ts",
     "frontend/src/utils/__tests__/transitions.test.ts",
     "frontend/src/workers/__tests__/crypto.worker.parity.test.ts",
