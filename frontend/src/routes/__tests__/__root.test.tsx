@@ -163,8 +163,11 @@ describe("__root.tsx components", () => {
 
   it("loads the Onest UI font on every route", () => {
     const rootSource = readFileSync(resolve(process.cwd(), "src/routes/__root.tsx"), "utf8")
+    const entrySource = readFileSync(resolve(process.cwd(), "src/main.tsx"), "utf8")
 
     expect(rootSource).toMatch(/^import "@fontsource-variable\/onest"$/mu)
+    // The client entry no longer loads its own font faces; Onest is the only UI font.
+    expect(entrySource).not.toMatch(/@fontsource/u)
   })
 
   it("returns campus timezone from the root route loader", async () => {
@@ -332,8 +335,6 @@ describe("__root.tsx components", () => {
 
         expect(document.querySelectorAll('[id="theme-init-script"]')).toHaveLength(1)
 
-        vi.doMock("@fontsource-variable/inter", () => ({}))
-        vi.doMock("@fontsource-variable/outfit", () => ({}))
         vi.doMock("../../styles/tailwind.css", () => ({}))
         vi.doMock("../../App", () => ({
           default: () => {
@@ -391,8 +392,6 @@ describe("__root.tsx components", () => {
         vi.doUnmock("../../App")
         vi.doUnmock("../../app/globalErrorHandlers")
         vi.doUnmock("react-dom/client")
-        vi.doUnmock("@fontsource-variable/inter")
-        vi.doUnmock("@fontsource-variable/outfit")
         vi.doUnmock("../../styles/tailwind.css")
         bootstrapRoot.remove()
         nonceMeta.remove()

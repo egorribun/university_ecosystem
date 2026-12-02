@@ -14,7 +14,7 @@
         },
         {
           "path": "frontend/src/main.tsx",
-          "sha256": "c52890273b4e7371ea6083f904a7e5a0aa32bad92a386ad5794c46d657689ba6"
+          "sha256": "e6deaacf284a04d64a5e435701b2257e6cc883fb75f2c91a87e2257944a7a36c"
         },
         {
           "path": "frontend/src/env.d.ts",
@@ -94,7 +94,7 @@
       "companions": [
         {
           "path": "frontend/scripts/check-bundle-budget.test.mjs",
-          "sha256": "0c2ff436d8432846e728ba29e7e4a418862555d06c73106798398dc2816c16aa"
+          "sha256": "9c9003ff9a8e9da89e029ad3f6f91f595455eacfe7d77bd9af3889a451dcb4b2"
         }
       ],
       "context": {
