@@ -70,11 +70,6 @@ def harness(monkeypatch):
             if is_tenant:
                 assert "tenants.is_active IS true" in str(compiled)
                 assert A in compiled.params.values()
-            elif str(compiled).startswith("UPDATE password_reset_tokens"):
-                # A reset's one extra statement consumes only the owner's links.
-                assert existing is not None
-                assert "password_reset_tokens.used IS false" in str(compiled)
-                assert compiled.params == {"used": True, "user_id_1": existing.id}
             else:
                 assert "users.tenant_id =" in str(compiled)
                 assert A in compiled.params.values()
@@ -188,8 +183,6 @@ def test_existing_owner_resets_in_place_without_duplicate(harness):
     state.revoker.assert_awaited_once()
     state.db.refresh.assert_not_awaited()
     assert state.gucs == [{"tenant_id": str(A)}]
-    assert len(state.statements) == 3
-    assert str(state.statements[-1]).startswith("UPDATE password_reset_tokens")
 
 
 @pytest.mark.parametrize("owner", [B, None])
@@ -257,7 +250,7 @@ def sqlite_cli(tmp_path, monkeypatch):
     from sqlalchemy.pool import NullPool
 
     from app.core.database import Base
-    from app.models import ActiveSession, Group, PasswordResetToken, User
+    from app.models import ActiveSession, Group, User
     from app.models.tenant import Tenant
     from app.models.users import UserProfile
 
@@ -276,7 +269,6 @@ def sqlite_cli(tmp_path, monkeypatch):
                     User.__table__,
                     UserProfile.__table__,
                     ActiveSession.__table__,
-                    PasswordResetToken.__table__,
                 ],
             )
         async with factory() as session:
@@ -404,41 +396,6 @@ def test_real_create_then_reset_preserves_single_owner(sqlite_cli):
     after = asyncio.run(identity())
     assert after == (before[0], A, before[2] + 1)
     sqlite_cli.revoker.assert_awaited_once()
-
-
-def test_real_reset_consumes_outstanding_reset_links(sqlite_cli):
-    from datetime import UTC, datetime, timedelta
-
-    from sqlalchemy import select
-
-    from app.models import PasswordResetToken, User
-
-    first = invoke_admin()
-    assert first.exit_code == 0, first.exception
-
-    async def issue_link():
-        async with sqlite_cli.factory() as session:
-            user = (await session.execute(select(User))).scalar_one()
-            link = PasswordResetToken(
-                user_id=user.id,
-                token_hash=uuid4().hex,
-                expires_at=datetime.now(UTC) + timedelta(hours=1),
-            )
-            session.add(link)
-            await session.commit()
-            return link.id
-
-    link_id = asyncio.run(issue_link())
-    second = invoke_admin()
-    assert second.exit_code == 0, second.exception
-
-    async def check():
-        async with sqlite_cli.factory() as session:
-            link = await session.get(PasswordResetToken, link_id)
-            assert link is not None
-            assert link.used is True
-
-    asyncio.run(check())
 
 
 def test_real_refresh_failure_is_after_durable_create(sqlite_cli, monkeypatch):

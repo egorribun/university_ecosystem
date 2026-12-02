@@ -14,7 +14,7 @@ from typer.testing import CliRunner
 
 import app.cli.db as candidate_cli
 from app.core.database import Base
-from app.models import ActiveSession, Group, PasswordResetToken, User, UserRole
+from app.models import ActiveSession, Group, User, UserRole
 from app.models.tenant import Tenant
 
 
@@ -42,8 +42,7 @@ def _session(existing):
     tenant_result.scalar_one_or_none.return_value = UUID(
         "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
     )
-    # A reset of an existing account also consumes its outstanding reset links.
-    db.execute.side_effect = [tenant_result, result, MagicMock()]
+    db.execute.side_effect = [tenant_result, result]
     db.add = MagicMock()
     return db
 
@@ -63,8 +62,6 @@ def test_existing_admin_reset_rotates_epoch_and_revokes_before_commit():
 
     async def revoke(**kwargs):
         events.append("revoke")
-        # Reset links are consumed after the account lock, before session locks.
-        assert db.execute.await_count == 3
         assert kwargs["db"] is db
         assert kwargs["lock_rows"] is True
         compiled = kwargs["whereclause"].compile(dialect=postgresql.dialect())
@@ -109,11 +106,6 @@ def test_existing_admin_reset_rotates_epoch_and_revokes_before_commit():
     )
     assert "FROM users" in account_lock_sql
     assert account_lock_sql.rstrip().endswith("FOR UPDATE")
-    reset_links = (
-        db.execute.await_args_list[2].args[0].compile(dialect=postgresql.dialect())
-    )
-    assert str(reset_links).startswith("UPDATE password_reset_tokens")
-    assert reset_links.params == {"used": True, "user_id_1": existing.id}
     revoker.assert_awaited_once()
     assert events == ["revoke", "commit"]
     assert "Revoked 2 active session(s)" in result.output
@@ -141,7 +133,6 @@ def test_actual_session_helper_redis_failure_rolls_back_database_but_keeps_prior
                     Group.__table__,
                     User.__table__,
                     ActiveSession.__table__,
-                    PasswordResetToken.__table__,
                 ],
             )
         async with session_factory() as db:
@@ -173,11 +164,6 @@ def test_actual_session_helper_redis_failure_rolls_back_database_but_keeps_prior
                     ActiveSession(
                         user_id=user.id,
                         jti=second_jti,
-                        expires_at=datetime.now(UTC) + timedelta(hours=1),
-                    ),
-                    PasswordResetToken(
-                        user_id=user.id,
-                        token_hash=uuid4().hex,
                         expires_at=datetime.now(UTC) + timedelta(hours=1),
                     ),
                 ]
@@ -252,13 +238,6 @@ def test_actual_session_helper_redis_failure_rolls_back_database_but_keeps_prior
                 sessions = list(result.scalars())
                 assert len(sessions) == 2
                 assert all(session.revoked_at is None for session in sessions)
-                # The reset-link invalidation rolled back with the reset.
-                links = await db.execute(
-                    select(PasswordResetToken.used).where(
-                        PasswordResetToken.user_id == user_id
-                    )
-                )
-                assert list(links.scalars()) == [False]
 
         asyncio.run(verify_rollback())
     finally:

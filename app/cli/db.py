@@ -7,7 +7,6 @@ from uuid import UUID
 import typer
 from sqlalchemy import and_, select
 
-from app.auth.mfa.lifecycle import invalidate_password_reset_tokens
 from app.auth.security import get_password_hash
 from app.core.config import settings
 from app.core.database import async_session
@@ -73,9 +72,6 @@ def create_admin(
                         raise typer.Exit(1)
                     existing.hashed_password = await get_password_hash(password)
                     existing.mfa_epoch = int(existing.mfa_epoch or 0) + 1
-                    # Reset links issued before this password reset must not
-                    # outlive it (User -> reset-token -> session lock order).
-                    await invalidate_password_reset_tokens(db, user_id=existing.id)
                     revoked_sessions = await revoke_sessions_matching(
                         db=db,
                         whereclause=and_(
