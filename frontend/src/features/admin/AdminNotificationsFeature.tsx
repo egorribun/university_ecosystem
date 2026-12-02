@@ -27,7 +27,9 @@ import {
 } from "@/api/hooks/adminNotifications"
 import PageFadeIn from "@/components/motion/PageFadeIn"
 import { ReleaseAnnouncementCard } from "./components/ReleaseAnnouncementCard"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { useLocaleFormatters } from "@/i18n/formatters"
+import { formatCampusDate } from "@/utils/campusTimezone"
 import { NOTIFICATION_TOPIC_LABEL_KEYS, normalizeNotificationTopic } from "@/notifications/contract"
 
 function getErrorMessage(error: unknown, fallback: string): string {
@@ -74,7 +76,8 @@ const normalizeTopicKey = (value: string): string => value.trim().toLowerCase()
  */
 export function AdminNotificationsFeature() {
   const { t } = useTranslation(["admin", "common"])
-  const { formatDate } = useLocaleFormatters()
+  const { localeCode } = useLocaleFormatters()
+  const timeZone = useCampusDisplayTimezone()
   const queryClient = useQueryClient()
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [deadLetterOffset, setDeadLetterOffset] = useState(0)
@@ -422,7 +425,12 @@ export function AdminNotificationsFeature() {
                       {job.locale ?? t("admin:notifications.table.localeFallback")}
                     </td>
                     <td className="px-4 py-3 text-sm text-(--text-secondary) whitespace-nowrap">
-                      {formatDate(new Date(job.enqueued_at), { preset: "datetime" })}
+                      {formatCampusDate(
+                        job.enqueued_at,
+                        { dateStyle: "medium", timeStyle: "short" },
+                        localeCode,
+                        timeZone
+                      )}
                     </td>
                     <td className="px-4 py-3 text-sm font-bold text-text-primary">
                       {job.attempts}

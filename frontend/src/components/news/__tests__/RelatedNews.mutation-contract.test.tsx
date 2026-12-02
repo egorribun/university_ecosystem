@@ -55,8 +55,8 @@ vi.mock("@/features/news/categories", () => ({
   inferNewsCategory: () => "science",
 }))
 
-vi.mock("@/utils/date", () => ({
-  getMoscowDate: (value: string) => `DATE:${value}`,
+vi.mock("@/utils/campusTimezone", () => ({
+  formatCampusDateTime: (value: string) => `DATE:${value}`,
 }))
 
 import type { NewsItem } from "@/api/news"

@@ -19,8 +19,10 @@ vi.mock("react-i18next", () => ({
   }),
 }))
 vi.mock("@/utils/date", () => ({
-  getMoscowDate: () => "date",
   formatRelativeTime: mockFormatRelativeTime,
+}))
+vi.mock("@/utils/campusTimezone", () => ({
+  formatCampusDateTime: () => "date",
 }))
 vi.mock("@/utils/newsTransition", () => ({
   clearNewsHeroId: mockClearNewsHeroId,

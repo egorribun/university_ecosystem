@@ -11,6 +11,7 @@ import {
 import { AxiosError, AxiosHeaders } from "axios"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { LanguageProvider } from "@/contexts/LanguageContext"
 import i18n from "@/i18n/config"
 import { CANONICAL_NOTIFICATION_TOPICS } from "@/notifications/contract"
@@ -95,16 +96,24 @@ function renderFeature(
   language: "en" | "ru" = "en",
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  })
+  }),
+  campusTimeZone?: string
 ) {
   clients.push(queryClient)
   window.localStorage.setItem("ue:language", language)
-  render(
+  const feature = (
     <QueryClientProvider client={queryClient}>
       <LanguageProvider>
         <AdminNotificationsFeature />
       </LanguageProvider>
     </QueryClientProvider>
+  )
+  render(
+    campusTimeZone ? (
+      <CampusTimezoneProvider timeZone={campusTimeZone}>{feature}</CampusTimezoneProvider>
+    ) : (
+      feature
+    )
   )
   return { queryClient, user: userEvent.setup() }
 }
@@ -777,6 +786,25 @@ describe("Admin dead-letter queue inspection", () => {
         labels.deleteLabel
       )
     }
+  })
+
+  it.each([
+    { campusZone: "UTC", enqueued: /^Dec 1, 2026, 11:46\sPM$/u },
+    { campusZone: "Europe/Moscow", enqueued: /^Dec 2, 2026, 2:46\sAM$/u },
+  ])("shows enqueue times in the $campusZone campus zone", async ({ campusZone, enqueued }) => {
+    vi.mocked(fetchDeadLetterQueue).mockResolvedValue({
+      items: [{ ...queue.items[0]!, enqueued_at: "2026-12-01T23:46:00Z" }],
+      total: 1,
+    })
+    await i18n.changeLanguage("en")
+    const { queryClient } = renderFeature("en", undefined, campusZone)
+    await settleQueue(queryClient)
+
+    const table = within(screen.getByRole("table", { name: "Dead-letter queue" }))
+    const row = within(
+      table.getByRole("row", { name: (name) => name.includes(queue.items[0]!.record_id) })
+    )
+    expect(row.getByRole("cell", { name: enqueued })).toBeInTheDocument()
   })
 
   it("caps DLQ pages at the API offset ceiling even when the server total is larger", () => {

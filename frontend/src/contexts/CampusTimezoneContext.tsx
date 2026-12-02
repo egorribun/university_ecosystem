@@ -1,4 +1,11 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react"
 import { fetchCampusTimezone } from "@/api/hooks/campusConfig"
 
 const CampusTimezoneContext = createContext<string | null>(null)
@@ -60,4 +67,26 @@ export function CampusTimezoneProvider({
 /** Returns the server-configured campus zone, or null while it is unavailable. */
 export function useCampusTimezone(): string | null {
   return useContext(CampusTimezoneContext)
+}
+
+// The browser zone is read per render; there is no change event to subscribe to.
+const subscribeToBrowserTimezone = () => () => undefined
+const getBrowserTimezone = (): string | null => new Intl.DateTimeFormat().resolvedOptions().timeZone
+const getServerBrowserTimezone = (): string | null => null
+
+/**
+ * The zone absolute dates and times are displayed in: the campus zone, or,
+ * while it is unavailable, the browser's own zone. The server and the
+ * hydrating render cannot know the browser zone, so they get null (callers
+ * render no date) instead of the host zone, and the first browser render after
+ * hydration switches to the browser zone.
+ */
+export function useCampusDisplayTimezone(): string | null {
+  const campusTimeZone = useCampusTimezone()
+  const browserTimeZone = useSyncExternalStore(
+    subscribeToBrowserTimezone,
+    getBrowserTimezone,
+    getServerBrowserTimezone
+  )
+  return campusTimeZone ?? browserTimeZone
 }

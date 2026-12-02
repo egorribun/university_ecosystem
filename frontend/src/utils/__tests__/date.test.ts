@@ -1,13 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  toDate,
-  formatDate,
-  formatRelativeTime,
-  formatForInput,
-  add,
-  isAfter,
-  getMoscowDate,
-} from "../date"
+import { toDate, formatDate, formatRelativeTime, formatForInput, add, isAfter } from "../date"
 
 // ---------------------------------------------------------------------------
 // toDate
@@ -201,23 +193,5 @@ describe("isAfter", () => {
   it("returns false for equal dates", () => {
     const d = "2025-06-01T00:00:00Z"
     expect(isAfter(d, d)).toBe(false)
-  })
-})
-
-// ---------------------------------------------------------------------------
-// getMoscowDate
-// ---------------------------------------------------------------------------
-describe("getMoscowDate", () => {
-  it("renders the long date and time in Moscow time regardless of the host zone", () => {
-    const result = getMoscowDate("2024-06-15T12:00:00Z", "en-US") // 15:00 MSK (UTC+3)
-    expect(result).toContain("June 15, 2024")
-    expect(result).toMatch(/03:00\sPM/u)
-  })
-
-  it("renders Russian month names and a 24-hour time for the ru-RU locale", () => {
-    const result = getMoscowDate("2024-06-15T12:00:00Z", "ru-RU")
-    expect(result).toContain("15 июня 2024")
-    expect(result).toContain("15:00")
-    expect(result).not.toMatch(/June|PM/u)
   })
 })

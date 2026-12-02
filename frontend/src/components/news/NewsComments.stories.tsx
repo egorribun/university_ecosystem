@@ -1,7 +1,8 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import type { ComponentProps } from "react"
 import { useTranslation } from "react-i18next"
-import { getMoscowDate } from "@/utils/date"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
+import { formatCampusDateTime } from "@/utils/campusTimezone"
 import type { NewsComment } from "@/hooks/useNewsInteraction"
 import { NewsComments } from "./NewsComments"
 
@@ -9,9 +10,10 @@ import { NewsComments } from "./NewsComments"
 //
 // Comment thread for a news article: list + inline edit/delete (owner or admin)
 // + new-comment form (when signed in) + delete ConfirmDialog. Fully prop-driven —
-// `t` and `getMoscowDate` are passed in as props, so a tiny harness supplies the
-// real i18n `t` (via useTranslation, resolved by the global I18nextProvider) and
-// the real getMoscowDate util. No theme scope beyond globals.
+// `t` and the `getMoscowDate` date formatter are passed in as props, so a tiny
+// harness supplies the real i18n `t` (via useTranslation, resolved by the global
+// I18nextProvider) and the real campus-zone formatter that NewsDetail passes.
+// No theme scope beyond globals.
 //
 // Variants: WithComments (admin → edit/delete + form) / Empty (no comments, form
 // visible) / Anonymous (no user → read-only, no form, no row actions).
@@ -21,6 +23,7 @@ type HarnessProps = Pick<ComponentProps<typeof NewsComments>, "comments" | "user
 function CommentsHarness({ comments, user, isCommenting }: HarnessProps) {
   const { t, i18n } = useTranslation(["news", "common"])
   const dateLocale = i18n.language === "ru" ? "ru-RU" : "en-US"
+  const timeZone = useCampusDisplayTimezone()
   return (
     <NewsComments
       comments={comments}
@@ -30,7 +33,7 @@ function CommentsHarness({ comments, user, isCommenting }: HarnessProps) {
       updateComment={() => {}}
       deleteComment={() => {}}
       t={t}
-      getMoscowDate={(date) => getMoscowDate(date, dateLocale)}
+      getMoscowDate={(date) => formatCampusDateTime(date, dateLocale, timeZone)}
     />
   )
 }

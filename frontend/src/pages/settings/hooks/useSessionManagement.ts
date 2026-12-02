@@ -3,7 +3,8 @@ import { useCallback, useMemo, useRef, useEffect } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
 import { isAxiosError } from "axios"
-import { formatDate, toDate } from "@/utils/date"
+import { toDate } from "@/utils/date"
+import { formatCampusDate } from "@/utils/campusTimezone"
 
 import api from "@/api/client"
 import {
@@ -12,6 +13,7 @@ import {
   updateSessionInCache,
 } from "@/api/hooks/sessions"
 import { useAuth } from "@/contexts/AuthContext"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import type { ActiveSession } from "@/types/Session"
 import type { SetSnackbar } from "@/pages/settings/types"
 
@@ -51,6 +53,7 @@ export function useSessionManagement({
 }: UseSessionManagementOptions): UseSessionManagementReturn {
   const { t } = useTranslation(["settings"])
   const { user, logout } = useAuth()
+  const displayTimeZone = useCampusDisplayTimezone()
   const queryClient = useQueryClient()
   const captureOperation = useProfileSessionGuard()
 
@@ -226,17 +229,25 @@ export function useSessionManagement({
   const formatSessionTimestamp = useCallback(
     (value: string | null) => {
       if (!value) return t("settings:sessions.lastSeen.never")
-      const formatted = formatDate(value, {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: false,
-      })
+      // The server and hydrating renders have no display zone while the campus
+      // zone is unknown: show no time there rather than claiming "never".
+      if (displayTimeZone === null) return ""
+      const formatted = formatCampusDate(
+        value,
+        {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        },
+        "en-US",
+        displayTimeZone
+      )
       return formatted || t("settings:sessions.lastSeen.never")
     },
-    [t]
+    [t, displayTimeZone]
   )
 
   return {
