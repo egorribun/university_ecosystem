@@ -125,10 +125,10 @@ test("compact profile keyboard acceptance covers both available-width branches",
   )
   assert.match(
     narrow,
-    /await avatar\.focus\(\)[\s\S]*?keyboard\.press\("Tab"\)[\s\S]*?expect\(settings\)\.toBeFocused\(\)[\s\S]*?keyboard\.press\("Shift\+Tab"\)[\s\S]*?expect\(avatar\)\.toBeFocused\(\)[\s\S]*?keyboard\.press\("Enter"\)[\s\S]*?toBe\("\/profile"\)/u
+    /await avatar\.focus\(\)[\s\S]*?keyboard\.press\("Tab"\)[\s\S]*?expect\(settings\)\.toBeFocused\(\)[\s\S]*?keyboard\.press\("Shift\+Tab"\)[\s\S]*?expect\(avatar\)\.toBeFocused\(\)[\s\S]*?keyboard\.press\("Enter"\)[\s\S]*?toBe\("\/settings"\)/u
   )
   assert.equal(
-    (compact.match(/toBe\("\/profile"\)/gu) ?? []).length,
+    (compact.match(/toBe\("\/settings"\)/gu) ?? []).length,
     2,
     "retain name Enter and add avatar Enter"
   )

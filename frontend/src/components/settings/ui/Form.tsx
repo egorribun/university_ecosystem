@@ -67,10 +67,8 @@ export const fadeDelayStyle = (value: string): CSSProperties =>
   ({ "--fade-delay": value }) as CSSProperties
 
 export const securityStatusChipClassName = cn(
-  "font-bold tracking-tight px-3 py-1 rounded-full text-xs",
-  "text-text-primary border-glass-border bg-glass",
-  "shadow-glass backdrop-blur-glass transition-all duration-base",
-  "dark:bg-glass-tint1 dark:border-white/[calc(var(--opacity-subtle)*100%)]"
+  "font-medium px-3 py-1 rounded-full text-xs",
+  "text-text-primary border border-border-subtle bg-surface-hover"
 )
 
 export { TextField } from "@/components/ui/TextField"
@@ -120,7 +118,7 @@ export function FormControlLabel({
       className={cn(
         "group inline-flex items-center gap-3 rounded-sm px-2 py-1.5",
         "cursor-pointer transition-all duration-base",
-        "hover:bg-(--primary-main)/[calc(var(--opacity-faint)*100%)] border border-transparent",
+        "hover:bg-surface-hover border border-transparent",
         className
       )}
       {...props}
@@ -128,7 +126,7 @@ export function FormControlLabel({
       {React.isValidElement(control)
         ? React.cloneElement(control as React.ReactElement<{ value?: string }>, { value })
         : control}
-      <span className="text-sm font-bold text-text-primary transition-colors">{label}</span>
+      <span className="text-sm font-medium text-text-primary transition-colors">{label}</span>
     </label>
   )
 }

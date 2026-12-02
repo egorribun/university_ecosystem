@@ -6,7 +6,7 @@ import type { ComponentType } from "react"
 
 import Navbar from "@/components/navbar"
 import Dashboard from "@/pages/Dashboard"
-import Profile from "@/pages/Profile"
+import Settings from "@/pages/Settings"
 import { AuthContext } from "@/contexts/AuthContext"
 import { checkA11y } from "@/tests/axeTest"
 import { createQueryClient } from "@/app/queryClient"
@@ -269,8 +269,8 @@ describe("Accessibility checks", () => {
     }
   })
 
-  it("Profile page has no axe violations", async () => {
-    const { container, unmount } = await renderForA11y(Profile, "/profile")
+  it("Settings Account tab (former profile page) has no axe violations", async () => {
+    const { container, unmount } = await renderForA11y(Settings, "/settings")
 
     try {
       await waitFor(() => expect(screen.getByTestId("profile-root")).toBeInTheDocument())

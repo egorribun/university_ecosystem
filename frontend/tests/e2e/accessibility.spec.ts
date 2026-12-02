@@ -18,7 +18,7 @@ const AUTH_ROUTES = [
   { path: "/activity", name: "activity" },
   { path: "/news", name: "news" },
   { path: "/schedule", name: "schedule" },
-  { path: "/profile", name: "profile" },
+  { path: "/settings?tab=general", name: "settings general" },
   { path: "/settings", name: "settings" },
   { path: "/dashboard", name: "dashboard" },
   { path: "/map", name: "map" },

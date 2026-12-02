@@ -20,7 +20,7 @@ async function openThemeOptions(page: Page) {
 test("Settings radio has a visible keyboard focus style", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
   await loginAs(page, "student")
-  await page.goto("/settings")
+  await page.goto("/settings?tab=general")
   await expect(page.getByRole("heading", { name: /Settings|Настройки/i })).toBeVisible()
 
   const accordion = await openThemeOptions(page)
@@ -371,7 +371,7 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
 test("Semantic tokens preserve percentage alpha in both themes", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
   await loginAs(page, "student")
-  await page.goto("/settings")
+  await page.goto("/settings?tab=general")
   await expect(page.getByRole("heading", { name: /Settings|Настройки/i })).toBeVisible()
   await openThemeOptions(page)
   const systemRadio = page.getByRole("radio", { name: /Система|System/i })
@@ -448,9 +448,9 @@ test("Settings Snackbar content receives a real pointer click on Profile", async
 
   try {
     await loginAs(page, "student")
-    await page.goto("/profile")
+    await page.goto("/settings")
     await page.waitForFunction(() => window.__APP_HYDRATED === true)
-    await expect(page).toHaveURL(/\/profile$/u)
+    await expect(page).toHaveURL(/\/settings$/u)
 
     const email = page.getByRole("button", {
       name: ROLES.student.email,
@@ -469,7 +469,7 @@ test("Settings Snackbar content receives a real pointer click on Profile", async
     // The real handler awaits the browser clipboard. Let that asynchronous
     // operation and its feedback render before isolating pointer dismissal.
     await email.click({ timeout: 3000 })
-    await expect(page).toHaveURL(/\/profile$/u)
+    await expect(page).toHaveURL(/\/settings$/u)
     try {
       await expect(alert).toHaveCount(1)
     } catch (error) {

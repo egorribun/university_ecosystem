@@ -15,7 +15,7 @@ test.describe("Language switching and document metadata", () => {
     const mock = await useMockApi(page)
     await mock.login(page)
 
-    await gotoWithTransientRetry(page, "/settings", { waitUntil: "networkidle" })
+    await gotoWithTransientRetry(page, "/settings?tab=general", { waitUntil: "networkidle" })
     await expect(page.getByRole("heading", { name: "Настройки" })).toBeVisible()
     await expect(page.locator("html")).toHaveAttribute("dir", "ltr")
 

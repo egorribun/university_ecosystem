@@ -6,7 +6,7 @@ import { isProfileMutationRequest } from "./profile-mutation-domain.mjs"
 
 const specUrl = new URL("./profile-persistence.live.spec.ts", import.meta.url)
 const configUrl = new URL("../../playwright.live.config.ts", import.meta.url)
-const profilePageUrl = new URL("../../src/pages/Profile.tsx", import.meta.url)
+const profilePageUrl = new URL("../../src/pages/settings/hooks/useProfileForm.ts", import.meta.url)
 const profileEditorUrl = new URL("../../src/components/profile/ProfileEditor.tsx", import.meta.url)
 const usersApiUrl = new URL("../../../app/api/users.py", import.meta.url)
 const usersSchemaUrl = new URL("../../../app/schemas/users.py", import.meta.url)

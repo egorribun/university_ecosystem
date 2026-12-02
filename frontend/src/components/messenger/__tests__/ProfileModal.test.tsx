@@ -77,6 +77,24 @@ describe("ProfileModal", () => {
     expect(heading?.textContent).toBe(testUser.full_name)
   })
 
+  it("renders a flat dialog with a round avatar and no cover, blur or glass", () => {
+    render(
+      <ProfileModal
+        user={{ ...testUser, cover_url: "/media/covers/cover.png" }}
+        loading={false}
+        error={null}
+        onClose={() => {}}
+      />
+    )
+
+    const dialog = screen.getByRole("dialog")
+    expect(dialog).toHaveClass("rounded-xl", "border", "border-border-subtle", "bg-surface")
+    expect(screen.getByAltText("Test User")).toHaveClass("rounded-full")
+    const markup = document.body.innerHTML
+    expect(markup).not.toMatch(/backdrop-blur|glass|gradient|shadow-xl|font-bold|sf-pro/u)
+    expect(markup).not.toContain("/media/covers/")
+  })
+
   it("close button has proper aria-label + 44x44 touch target (W183 SW4)", () => {
     render(<ProfileModal user={testUser} loading={false} error={null} onClose={() => {}} />)
 
@@ -190,10 +208,10 @@ describe("ProfileModal", () => {
       <ProfileModal user={publicUser} loading={false} error={null} onClose={() => {}} />
     )
 
-    expect(container.querySelector("h4.sf-pro")?.textContent).toBe(testUser.full_name)
+    expect(container.querySelector("h4")?.textContent).toBe(testUser.full_name)
     expect(screen.queryByText(testUser.email)).toBeNull()
     // No empty email paragraph follows the name heading.
-    expect(container.querySelector("h4.sf-pro + p")).toBeNull()
+    expect(container.querySelector("h4 + p")).toBeNull()
   })
 
   it("omits the email line when the email is empty", () => {
@@ -206,7 +224,7 @@ describe("ProfileModal", () => {
       />
     )
 
-    expect(container.querySelector("h4.sf-pro + p")).toBeNull()
+    expect(container.querySelector("h4 + p")).toBeNull()
   })
 
   it("user state renders status badge with data-status=offline when inactive", () => {

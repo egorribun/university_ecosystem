@@ -135,12 +135,12 @@ describe("Auth layout session settlement", () => {
   it("uses the current destination when navigation changes during bootstrap", async () => {
     const router = await createAuthRouter("/settings?tab=0")
     render(<RouterProvider router={router as never} />)
-    await act(() => router.navigate({ to: "/settings", search: { tab: 4 } }))
+    await act(() => router.navigate({ to: "/settings", search: { tab: "sessions" } }))
 
     act(() => useAuthStore.setState({ loading: false }))
 
     await screen.findByRole("heading", { name: "Login destination" })
-    expect(router.state.location.search).toEqual({ redirect: "/settings?tab=4" })
+    expect(router.state.location.search).toEqual({ redirect: "/settings?tab=sessions" })
   })
 
   it("retains the first destination and withholds the outlet while login remains pending", async () => {

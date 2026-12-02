@@ -64,7 +64,14 @@ describe("settings layout primitives", () => {
 
     expect(screen.getByTestId("card").tagName).toBe("ARTICLE")
     expect(screen.getByTestId("card")).toHaveClass("custom-card")
-    expect(screen.getByTestId("default-card")).toHaveClass("rounded-2xl")
+    expect(screen.getByTestId("default-card")).toHaveClass(
+      "rounded-xl",
+      "border",
+      "border-border-subtle",
+      "bg-surface"
+    )
+    expect(screen.getByTestId("default-card").className).not.toMatch(/glass|blur|gradient/u)
+    expect(screen.getByTestId("default-title")).toHaveClass("font-semibold")
     expect(screen.getByTestId("default-title")).toHaveClass("text-base")
     expect(screen.getByTestId("subtitle2")).toHaveClass("text-sm")
     expect(screen.getByTestId("h6")).toHaveClass("text-lg")

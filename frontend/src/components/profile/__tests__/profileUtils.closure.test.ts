@@ -2,9 +2,6 @@ import { describe, expect, it, vi } from "vitest"
 
 import {
   buildVCardString,
-  calculateAvatarSize,
-  calculateHeroLayout,
-  calculateStatusIndicator,
   formatDuration,
   parseAchievements,
 } from "@/components/profile/profileUtils"
@@ -130,27 +127,10 @@ describe("profileUtils closure paths", () => {
     expect(lines).toContain("TITLE:Researcher")
   })
 
-  it("formats duration and layout values at lower and responsive bounds", () => {
+  it("formats duration values at their lower bound", () => {
     expect(formatDuration(null)).toBe("0:00")
     expect(formatDuration(-1)).toBe("0:00")
     expect(formatDuration(61_000)).toBe("1:01")
     expect(formatDuration(3_661_000)).toBe("61:01")
-
-    expect(calculateAvatarSize(true, true)).toBe(120)
-    expect(calculateAvatarSize(false, true)).toBe(188)
-    expect(calculateAvatarSize(false, false)).toBe(168)
-
-    expect(calculateHeroLayout(120, true)).toEqual({
-      avatarFloat: 66,
-      heroPaddingBottom: "54px",
-      heroTextPaddingTop: "172px",
-    })
-    expect(calculateHeroLayout(40, false)).toEqual({
-      avatarFloat: 22,
-      heroPaddingBottom: "28px",
-      heroTextPaddingTop: "104px",
-    })
-    expect(calculateStatusIndicator(40)).toEqual({ size: 12, offset: 6 })
-    expect(calculateStatusIndicator(200)).toEqual({ size: 32, offset: 16 })
   })
 })

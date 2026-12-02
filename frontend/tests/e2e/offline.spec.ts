@@ -93,8 +93,8 @@ test.describe("PWA offline support", () => {
 
       await ensureServiceWorkerIsReady(page)
 
-      await gotoWithTransientRetry(page, "/profile", { waitUntil: "networkidle" })
-      await expect(page).toHaveURL(/\/profile/)
+      await gotoWithTransientRetry(page, "/settings", { waitUntil: "networkidle" })
+      await expect(page).toHaveURL(/\/settings/)
       await expect(
         page.locator("#main-content").getByRole("heading", { name: /Иван Иванов|Ivan Ivanov/i })
       ).toBeVisible()
@@ -102,7 +102,7 @@ test.describe("PWA offline support", () => {
       await context.setOffline(true)
       try {
         await page.reload({ waitUntil: "domcontentloaded" })
-        await expect(page).toHaveURL(/\/profile/)
+        await expect(page).toHaveURL(/\/settings/)
         await expect(
           page.locator("#main-content").getByRole("heading", { name: /Иван Иванов|Ivan Ivanov/i })
         ).toBeVisible()

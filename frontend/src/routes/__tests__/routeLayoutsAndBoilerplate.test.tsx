@@ -22,6 +22,7 @@ import { Route as ScheduleRoute } from "../_auth/schedule"
 import { Route as SettingsRoute } from "../_auth/settings"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { QueryClient } from "@tanstack/react-query"
+import { isRedirect } from "@tanstack/react-router"
 
 const routerMocks = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -73,7 +74,6 @@ vi.mock("@/pages/AdminUsers", () => ({ default: () => <div data-testid="route-ad
 vi.mock("@/pages/Dashboard", () => ({ default: () => <div /> }))
 vi.mock("@/pages/Messenger", () => ({ default: () => <div data-testid="route-messenger" /> }))
 vi.mock("@/pages/NewsDetail", () => ({ default: () => <div data-testid="route-news-detail" /> }))
-vi.mock("@/pages/Profile", () => ({ default: () => <div data-testid="route-profile" /> }))
 vi.mock("@/pages/Activity", () => ({ default: () => <div data-testid="route-activity" /> }))
 vi.mock("@/pages/EventDetail", () => ({ default: () => <div data-testid="route-event-detail" /> }))
 vi.mock("@/pages/Events", () => ({ default: () => <div data-testid="route-events" /> }))
@@ -198,7 +198,6 @@ describe("Routes layouts and boilerplate", () => {
     const MessengerChatComp = MessengerChatRoute.options.component as any
     const MessengerComp = MessengerRoute.options.component as any
     const NewsDetailComp = NewsDetailRoute.options.component as any
-    const ProfileComp = ProfileRoute.options.component as any
     const ActivityComp = ActivityRoute.options.component as any
     const EventsDetailComp = EventsDetailRoute.options.component as any
     const EventsComp = EventsRoute.options.component as any
@@ -211,7 +210,6 @@ describe("Routes layouts and boilerplate", () => {
       render(<MessengerChatComp />),
       render(<MessengerComp />),
       render(<NewsDetailComp />),
-      render(<ProfileComp />),
       render(<ActivityComp />),
       render(<EventsDetailComp />),
       render(<EventsComp />),
@@ -223,7 +221,6 @@ describe("Routes layouts and boilerplate", () => {
     await waitFor(() => {
       expect(screen.getAllByTestId("route-messenger")).toHaveLength(2)
       expect(screen.getByTestId("route-news-detail")).toBeInTheDocument()
-      expect(screen.getByTestId("route-profile")).toBeInTheDocument()
       expect(screen.getByTestId("route-activity")).toBeInTheDocument()
       expect(screen.getByTestId("route-event-detail")).toBeInTheDocument()
       expect(screen.getByTestId("route-events")).toBeInTheDocument()
@@ -262,22 +259,40 @@ describe("Routes layouts and boilerplate", () => {
     expect(mockQueryClient.ensureQueryData).toHaveBeenCalledTimes(1)
   })
 
-  it("ProfileRoute loader test", async () => {
+  it("ProfileRoute redirects to the Settings Account tab", () => {
     const validateSearch = ProfileRoute.options.validateSearch
     expect(validateSearch).toBeDefined()
     expect((validateSearch as any)({ edit: "1" })).toEqual({ edit: "1" })
     expect((validateSearch as any)({ edit: 1 })).toEqual({ edit: "1" })
     expect((validateSearch as any)({ edit: "unexpected" })).toEqual({ edit: undefined })
 
-    const loader = ProfileRoute.options.loader
-    expect(loader).toBeDefined()
-    const mockQueryClient = new QueryClient()
-    mockQueryClient.ensureQueryData = vi.fn().mockResolvedValue({})
+    expect(ProfileRoute.options.component).toBeUndefined()
+    expect(ProfileRoute.options.loader).toBeUndefined()
+    const beforeLoad = ProfileRoute.options.beforeLoad as any
+    const thrownBy = (search: Record<string, unknown>) => {
+      try {
+        beforeLoad({ search })
+      } catch (error) {
+        return error
+      }
+      throw new Error("the legacy profile route must redirect")
+    }
 
-    await (loader as any)({
-      context: { queryClient: mockQueryClient },
+    const plain = thrownBy({}) as any
+    expect(isRedirect(plain)).toBe(true)
+    expect(plain.options).toMatchObject({
+      to: "/settings",
+      search: { tab: "account" },
+      replace: true,
     })
+    expect(plain.options.search).not.toHaveProperty("edit")
 
-    expect(mockQueryClient.ensureQueryData).toHaveBeenCalledTimes(1)
+    const editing = thrownBy({ edit: "1" }) as any
+    expect(isRedirect(editing)).toBe(true)
+    expect(editing.options).toMatchObject({
+      to: "/settings",
+      search: { tab: "account", edit: "1" },
+      replace: true,
+    })
   })
 })

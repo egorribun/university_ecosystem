@@ -5,7 +5,7 @@ import { act, waitFor } from "@testing-library/react"
 
 import { checkA11y } from "../axeTest"
 import { AuthContext } from "@/contexts/AuthContext"
-import Profile from "@/pages/Profile"
+import Settings from "@/pages/Settings"
 import Login from "@/pages/Login"
 import Dashboard from "@/pages/Dashboard"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
@@ -84,9 +84,9 @@ type RouteTestCase = {
 
 const routes: RouteTestCase[] = [
   {
-    name: "profile",
-    element: <Profile />,
-    initialEntries: ["/profile"],
+    name: "settings account",
+    element: <Settings />,
+    initialEntries: ["/settings"],
     authValue: baseAuthValue,
   },
   {

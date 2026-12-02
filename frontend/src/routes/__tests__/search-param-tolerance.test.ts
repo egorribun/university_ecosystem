@@ -78,7 +78,10 @@ describe("route search validation tolerates JSON-parsed URL values", () => {
   })
 
   it("keeps the settings tab and tolerates a numeric Spotify marker", () => {
-    expect(validatorOf(SettingsRoute)({ tab: 2, spotify: 12 })).toEqual({ tab: 2, spotify: "12" })
+    expect(validatorOf(SettingsRoute)({ tab: 2, spotify: 12 })).toEqual({
+      tab: "security",
+      spotify: "12",
+    })
   })
 
   it("never rejects the login page for a numeric redirect", () => {

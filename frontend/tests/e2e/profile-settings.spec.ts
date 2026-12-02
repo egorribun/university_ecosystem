@@ -17,9 +17,9 @@ test.describe("Profile Settings — Wave 11", () => {
       achievements: "Научная награда | Университет | 2026 | https://example.org/award",
     }
     await mock.login(page)
-    await page.goto("/profile")
+    await page.goto("/settings")
 
-    const profile = page.getByRole("region", { name: "Профиль", exact: true })
+    const profile = page.getByRole("tabpanel", { name: "Аккаунт", exact: true })
     await expect(profile.getByRole("heading", { name: "Достижения", exact: true })).toBeVisible()
     await profile.getByRole("button", { name: "Научная награда", exact: true }).click()
 

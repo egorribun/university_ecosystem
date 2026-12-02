@@ -21,12 +21,7 @@ export function SectionCard({
   return (
     <Component
       className={cn(
-        "relative flex flex-col gap-3 overflow-hidden rounded-2xl px-6 py-6",
-        "border-glass-border bg-glass shadow-glass backdrop-blur-glass text-text-primary",
-        "transition-all duration-slow",
-        "before:pointer-events-none before:absolute before:inset-0 before-rounded-inherit before:opacity-soft",
-        "before:bg-radial-gradient-primary",
-        "dark:before:bg-radial-gradient-primary-dark",
+        "relative flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface px-5 py-5 text-text-primary sm:px-6",
         className
       )}
       {...props}
@@ -59,7 +54,7 @@ export function SectionTitle({
           : "text-base"
   return (
     <Component
-      className={cn("font-bold tracking-tight text-text-primary", sizeClasses, className)}
+      className={cn("font-semibold tracking-tight text-text-primary", sizeClasses, className)}
       {...props}
     >
       {children}
@@ -80,7 +75,7 @@ export function SectionSubtitle({
   const sizeClasses =
     variant === "body2" ? "text-sm" : variant === "caption" ? "text-xs" : "text-sm"
   return (
-    <p className={cn("text-(--text-secondary) leading-relaxed", sizeClasses, className)} {...props}>
+    <p className={cn("text-text-secondary leading-relaxed", sizeClasses, className)} {...props}>
       {children}
     </p>
   )
@@ -99,10 +94,9 @@ export function SessionItem({
   return (
     <div
       className={cn(
-        "group relative flex items-stretch justify-between gap-4 rounded-xl px-4 py-3",
-        "border-glass-border bg-glass text-text-primary",
-        "transition-all duration-slow ease-out backdrop-blur-glass",
-        "hover:-translate-y-[0.125rem] hover:border-(--brand-main)/[calc(var(--opacity-soft)*100%)] hover:bg-glass-tint1 hover:shadow-glass",
+        "group relative flex items-stretch justify-between gap-4 rounded-lg px-4 py-3",
+        "border border-border-subtle bg-surface text-text-primary",
+        "transition-colors duration-fast hover:bg-surface-hover",
         "max-sm:flex-col max-sm:items-start",
         className
       )}
@@ -138,11 +132,7 @@ export function AccordionSection({
   return (
     <div
       className={cn(
-        "overflow-hidden rounded-xl border transition-all duration-slow",
-        "border-glass-border bg-glass backdrop-blur-glass",
-        expanded
-          ? "shadow-glass border-(--brand-main)/[calc(var(--opacity-dim)*100%)] bg-glass-tint1"
-          : "shadow-sm border-transparent",
+        "overflow-hidden rounded-lg border border-border-subtle bg-surface transition-colors duration-fast",
         className
       )}
     >
@@ -155,12 +145,12 @@ export function AccordionSection({
         aria-expanded={expanded}
         aria-controls={contentId}
         aria-disabled={unavailable || undefined}
-        className="w-full px-4 py-3 text-left transition-colors hover:bg-(--primary-main)/5 aria-disabled:cursor-wait aria-disabled:hover:bg-transparent"
+        className="w-full px-4 py-3 text-left transition-colors duration-fast hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand aria-disabled:cursor-wait aria-disabled:hover:bg-transparent"
       >
         <div className="flex items-center justify-between gap-3">
           <div className="flex flex-col gap-1 min-w-0">
-            <h3 className="text-sm font-bold text-text-primary">{title}</h3>
-            {subtitle && <p className="text-xs text-(--text-secondary)">{subtitle}</p>}
+            <h3 className="text-sm font-medium text-text-primary">{title}</h3>
+            {subtitle && <p className="text-xs text-text-secondary">{subtitle}</p>}
           </div>
           <m.svg
             key={String(prefersReducedMotion)}
@@ -168,7 +158,7 @@ export function AccordionSection({
             animate={{ rotate: expanded ? 180 : 0 }}
             transition={prefersReducedMotion ? { duration: 0 } : undefined}
             className={cn(
-              "h-5 w-5 shrink-0 text-brand transition-transform duration-base",
+              "h-5 w-5 shrink-0 text-text-secondary transition-transform duration-base",
               unavailable && "opacity-50"
             )}
             fill="none"
@@ -205,11 +195,10 @@ export function Divider({
   return (
     <hr
       className={cn(
-        "h-px w-full border-0 bg-glass-border",
+        "h-px w-full border-0 bg-border-subtle",
         flexItem ? "self-stretch" : "",
         className
       )}
-      style={{ opacity: "var(--opacity-medium)" }}
     />
   )
 }
@@ -301,8 +290,7 @@ export function Tabs({
       aria-label={ariaLabel}
       onKeyDown={handleKeyDown}
       className={cn(
-        "relative flex flex-wrap items-center gap-1.5 overflow-x-auto rounded-2xl px-1.5 py-1.5",
-        "border border-(--glass-border) bg-(--bg-surface)/[calc(var(--opacity-soft)*100%)] backdrop-blur-md shadow-glass",
+        "relative flex items-end gap-1 overflow-x-auto border-b border-border-subtle",
         className
       )}
     >
@@ -364,26 +352,25 @@ export function Tab({
       tabIndex={selected ? 0 : -1}
       onClick={onClick}
       className={cn(
-        "relative flex min-h-11 min-w-11 items-center justify-center rounded-xl px-5 text-sm font-black transition-all duration-slow",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)",
+        "relative flex min-h-11 min-w-11 shrink-0 items-center justify-center whitespace-nowrap rounded-t-md px-3 text-sm font-medium transition-colors duration-fast",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand",
         selected
           ? "text-text-primary"
-          : // Inactive labels stay fully opaque: text-secondary at 70% opacity
-            // over the glass tablist measured 3.5:1, below WCAG AA 4.5:1.
-            "text-(--text-secondary) hover:text-text-primary hover:bg-(--bg-surface-hover)/[calc(var(--opacity-dim)*100%)]"
+          : // Inactive labels stay fully opaque so they keep WCAG AA contrast.
+            "text-text-secondary hover:text-text-primary hover:bg-surface-hover"
       )}
     >
       {selected && (
         <m.div
           key={String(prefersReducedMotion)}
           layoutId={layoutId}
-          className="absolute inset-0 z-hide rounded-xl bg-brand/[calc(var(--opacity-subtle)*100%)] ring-1 ring-brand/[calc(var(--opacity-dim)*100%)]"
+          className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-brand"
           transition={
             prefersReducedMotion ? { duration: 0 } : { type: "spring", bounce: 0.2, duration: 0.6 }
           }
         />
       )}
-      <span className="relative z-deep">{label}</span>
+      <span>{label}</span>
     </button>
   )
 }

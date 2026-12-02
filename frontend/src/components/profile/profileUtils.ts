@@ -104,43 +104,10 @@ export function formatDuration(ms: number | null | undefined): string {
 }
 
 /**
- * Calculate avatar and layout dimensions
+ * Flat form-action buttons shared by the Account tab and its editor.
  */
-export function calculateAvatarSize(isMobile: boolean, isWideScreen: boolean): number {
-  if (isMobile) return 120
-  if (isWideScreen) return 188
-  return 168
-}
+export const profilePrimaryButtonClassName =
+  "inline-flex min-h-11 items-center justify-center rounded-md bg-brand px-5 text-sm font-medium text-inverse-text transition-colors duration-fast hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-medium"
 
-/**
- * Calculate hero layout values based on avatar size
- */
-export function calculateHeroLayout(
-  avatarPx: number,
-  isMobile: boolean
-): {
-  avatarFloat: number
-  heroPaddingBottom: string
-  heroTextPaddingTop: string
-} {
-  const avatarFloat = Math.round(avatarPx * 0.55)
-  const heroPaddingBottom = `${Math.max(avatarFloat - 12, 28)}px`
-  const heroTextPaddingTop = isMobile
-    ? `${Math.round(40 + avatarPx + 12)}px`
-    : `${Math.round(48 + avatarPx + 16)}px`
-
-  return { avatarFloat, heroPaddingBottom, heroTextPaddingTop }
-}
-
-/**
- * Calculate online status indicator dimensions
- */
-export function calculateStatusIndicator(avatarPx: number): {
-  size: number
-  offset: number
-} {
-  return {
-    size: Math.max(12, Math.round(avatarPx * 0.16)),
-    offset: Math.max(6, Math.round(avatarPx * 0.08)),
-  }
-}
+export const profileSecondaryButtonClassName =
+  "inline-flex min-h-11 items-center justify-center rounded-md border border-border-subtle bg-transparent px-4 text-sm font-medium text-text-primary transition-colors duration-fast hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-medium"

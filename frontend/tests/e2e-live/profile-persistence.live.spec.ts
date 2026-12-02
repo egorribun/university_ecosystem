@@ -177,7 +177,7 @@ test("profile editor cancellation and rejected oversized save preserve values be
       }
     })
 
-    await page.goto("/profile?edit=1")
+    await page.goto("/settings?edit=1")
     const nameField = page.getByLabel("Имя", { exact: true })
     const aboutField = page.getByLabel("О себе", { exact: true })
     await expect(nameField).toHaveValue(initialName)
@@ -187,8 +187,8 @@ test("profile editor cancellation and rejected oversized save preserve values be
     await nameField.fill(cancelledName)
     await aboutField.fill(cancelledAbout)
     await page.getByRole("button", { name: "ОТМЕНА", exact: true }).click()
-    await expect(page).toHaveURL(/\/profile$/u)
-    await expect(page.getByRole("heading", { level: 1, name: initialName })).toBeVisible()
+    await expect(page).toHaveURL(/\/settings$/u)
+    await expect(page.getByRole("heading", { level: 2, name: initialName })).toBeVisible()
     expect(profileUpdateRequests).toBe(0)
 
     const cancelledProfile = await readOwnerProfile(page)
@@ -201,7 +201,7 @@ test("profile editor cancellation and rejected oversized save preserve values be
     expect(ownerAbout(cancelledProfileAfterReload)).toBe(initialAbout)
     expect(profileUpdateRequests).toBe(0)
 
-    await page.goto("/profile?edit=1")
+    await page.goto("/settings?edit=1")
     await expect(nameField).toHaveValue(initialName)
     await expect(aboutField).toHaveValue(initialAbout)
 
@@ -266,20 +266,20 @@ test("profile editor cancellation and rejected oversized save preserve values be
     expect(savedResponse.status(), "profile edits persist through /users/me").toBe(200)
     expect(profileUpdateRequests).toBe(2)
     expect(profileMutationPaths).toEqual(["PUT /api/v1/users/me", "PUT /api/v1/users/me"])
-    await expect(page).toHaveURL(/\/profile$/u)
-    await expect(page.getByRole("heading", { level: 1, name: updatedName })).toBeVisible()
+    await expect(page).toHaveURL(/\/settings$/u)
+    await expect(page.getByRole("heading", { level: 2, name: updatedName })).toBeVisible()
 
     const savedProfile = await readOwnerProfile(page)
     expect(savedProfile.full_name).toBe(updatedName)
     expect(savedProfile.profile_detail?.about).toBe(about)
 
     await page.reload()
-    await expect(page.getByRole("heading", { level: 1, name: updatedName })).toBeVisible()
+    await expect(page.getByRole("heading", { level: 2, name: updatedName })).toBeVisible()
     const reloadedProfile = await readOwnerProfile(page)
     expect(reloadedProfile.full_name).toBe(updatedName)
     expect(reloadedProfile.profile_detail?.about).toBe(about)
 
-    await page.goto("/profile?edit=1")
+    await page.goto("/settings?edit=1")
     await expect(page.getByLabel("Имя", { exact: true })).toHaveValue(updatedName)
     await expect(page.getByLabel("О себе", { exact: true })).toHaveValue(about)
     expect(reloadedProfile.id).toMatch(/^[0-9a-f-]{36}$/iu)

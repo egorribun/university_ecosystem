@@ -17,17 +17,14 @@ test("radio focus acceptance uses native keyboard and actual computed styles", a
   assert.match(config, /name:\s*["']mobile["']/u)
   assert.match(spec, /from\s*["']\.\/fixtures["']/u)
   assert.match(spec, /loginAs\(page,\s*["']student["']\)/u)
-  assert.match(spec, /page\.goto\(["']\/settings["']\)/u)
+  assert.match(spec, /page\.goto\(["']\/settings\?tab=general["']\)/u)
   assert.match(spec, /Тема\|Theme/u)
   assert.match(spec, /Система\|System/u)
   assert.match(spec, /expect\(accordion\)\.toBeFocused\(\)/u)
   assert.match(spec, /ancestor::label/u)
   assert.match(spec, /peer-focus-visible:shadow-focus/u)
   assert.match(spec, /getComputedStyle\(element\)\.boxShadow/u)
-  assert.match(
-    spec,
-    /keyboard\.press\(["']Tab["']\)[\s\S]*expect\(systemRadio\)\.toBeFocused\(\)/u
-  )
+  assert.match(spec, /keyboard\.press\(["']Tab["']\)[\s\S]*expect\(systemRadio\)\.toBeFocused\(\)/u)
   assert.match(spec, /matches\(["']:focus-visible["']\)/u)
   assert.match(spec, /expect\.poll\(boxShadow\)\.not\.toBe\(unfocusedShadow\)/u)
   assert.match(
