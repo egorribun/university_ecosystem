@@ -59,7 +59,7 @@ vi.mock("@/api/stories", async (importOriginal) => ({
 }))
 
 vi.mock("@/i18n/formatters", () => ({
-  useLocaleFormatters: () => ({ formatDate: (value: Date | string | number) => String(value) }),
+  useLocaleFormatters: () => ({ localeCode: "en-US" }),
 }))
 
 vi.mock("@/components/Layout", () => ({
@@ -133,6 +133,7 @@ const story = {
   created_at: "2026-07-31T10:00:00.000Z",
 }
 
+// No campus zone is provided here, so the page reads and writes the browser zone.
 const localDateTimeToIso = (value: string) => new Date(value).toISOString()
 
 function deferred<T>() {
