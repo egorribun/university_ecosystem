@@ -367,4 +367,5 @@ export const dynamicTranslationRegistry = {
     "settings:appearance.theme.hintOptions.dark",
     "settings:appearance.theme.hintOptions.light",
   ],
+  "dates.error": ["stories:errors.expirationAfterPublish", "stories:errors.invalidDate"],
 } as const satisfies DynamicTranslationRegistry
