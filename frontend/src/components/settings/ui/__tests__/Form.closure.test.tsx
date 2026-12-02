@@ -14,23 +14,15 @@ describe("settings Form compatibility wrappers", () => {
   })
 
   it("keeps the security status chip classes complete", () => {
-    expect(securityStatusChipClassName).toContain("font-bold")
-    expect(securityStatusChipClassName).toContain("tracking-tight")
+    expect(securityStatusChipClassName).toContain("font-medium")
     expect(securityStatusChipClassName).toContain("px-3")
     expect(securityStatusChipClassName).toContain("py-1")
     expect(securityStatusChipClassName).toContain("rounded-full")
     expect(securityStatusChipClassName).toContain("text-xs")
     expect(securityStatusChipClassName).toContain("text-text-primary")
-    expect(securityStatusChipClassName).toContain("border-glass-border")
-    expect(securityStatusChipClassName).toContain("bg-glass")
-    expect(securityStatusChipClassName).toContain("shadow-glass")
-    expect(securityStatusChipClassName).toContain("backdrop-blur-glass")
-    expect(securityStatusChipClassName).toContain("transition-all")
-    expect(securityStatusChipClassName).toContain("duration-base")
-    expect(securityStatusChipClassName).toContain("dark:bg-glass-tint1")
-    expect(securityStatusChipClassName).toContain(
-      "dark:border-white/[calc(var(--opacity-subtle)*100%)]"
-    )
+    expect(securityStatusChipClassName).toContain("border-border-subtle")
+    expect(securityStatusChipClassName).toContain("bg-surface-hover")
+    expect(securityStatusChipClassName).not.toMatch(/glass|blur|shadow|font-bold/u)
   })
 
   it("maps all legacy variants and sizes", () => {
@@ -111,7 +103,7 @@ describe("settings Form compatibility wrappers", () => {
       "cursor-pointer",
       "transition-all",
       "duration-base",
-      "hover:bg-(--primary-main)/[calc(var(--opacity-faint)*100%)]",
+      "hover:bg-surface-hover",
       "border",
       "border-transparent"
     )

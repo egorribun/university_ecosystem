@@ -208,21 +208,19 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
           ? t("profile:nowPlaying.openSpotifyWithTrack", { track: data.track_name })
           : t("profile:nowPlaying.openSpotify")
       }
-      className="block w-full no-underline"
+      className="block w-full rounded-md no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
     >
       <m.div
         className={cn(
-          "nowplaying--spotify card-glass card-glass-interactive w-full grid items-center gap-x-4 gap-y-2 px-4 py-3.5 rounded-2xl relative overflow-hidden"
+          "nowplaying--spotify w-full grid items-center gap-x-4 gap-y-2 px-2 py-2 rounded-md relative transition-colors duration-fast hover:bg-surface-hover"
         )}
         style={{ gridTemplateColumns: "auto 1fr" }}
         initial={getNowPlayingInitial(isTest, prefersReduce, reduced)}
         animate={{ y: 0, opacity: 1, scale: 1 }}
         whileHover={prefersReduce || reduced ? {} : { y: -1, scale: 1.002 }}
-        whileTap={prefersReduce || reduced ? {} : { scale: 0.997 }}
         transition={getNowPlayingTransition(isTest)}
       >
-        <div className="absolute inset-0 z-base bg-linear-to-t from-black/[calc(var(--opacity-hover)*100%)] via-black/[calc(var(--opacity-dim)*100%)] to-transparent pointer-events-none" />
-        <div className="relative w-14 h-14 rounded-lg overflow-hidden shadow-premium">
+        <div className="relative w-14 h-14 rounded-md overflow-hidden border border-border-subtle">
           {shouldUseNowPlayingImage(data.album_image_url, imageError) ? (
             <img
               src={data.album_image_url}
@@ -233,7 +231,7 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
               onLoad={handleImageLoad}
               onError={handleImageError}
               className={cn(
-                "w-full h-full rounded-lg object-cover transition-opacity duration-base",
+                "w-full h-full object-cover transition-opacity duration-base",
                 isNowPlayingImageVisible(imageLoaded, data.album_image_url, imageError)
                   ? "opacity-100"
                   : "opacity-0"
@@ -259,14 +257,14 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
               }}
             />
           ) : (
-            <div className="w-full h-full rounded-lg bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] flex items-center justify-center">
+            <div className="w-full h-full bg-surface-hover flex items-center justify-center">
               <span className="text-text-tertiary text-xs">♪</span>
             </div>
           )}
         </div>
-        <div className="min-w-0 flex flex-col gap-1.5 relative z-deep" aria-live="polite">
+        <div className="min-w-0 flex flex-col gap-1" aria-live="polite">
           <h3
-            className={`np-title font-bold leading-tight tracking-tight text-text-primary text-base transition-opacity duration-fast ${
+            className={`np-title font-medium leading-tight text-text-primary text-sm transition-opacity duration-fast ${
               isNowPlayingImageVisible(imageLoaded, data.album_image_url, imageError)
                 ? "opacity-100"
                 : "opacity-0"
@@ -274,12 +272,10 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
           >
             {data.track_name || "—"}
           </h3>
-          <p className="np-art text-sm text-(--text-secondary) opacity-strong truncate">
-            {data.artists.join(", ")}
-          </p>
+          <p className="np-art text-sm text-text-secondary truncate">{data.artists.join(", ")}</p>
           {!data.is_playing && (
             <span
-              className="inline-flex self-start px-2 py-0.5 text-label-xs font-bold uppercase bg-(--bg-surface-hover)/[calc(var(--opacity-hover)*100%)] text-(--text-secondary) rounded-full border border-glass-border"
+              className="inline-flex self-start px-2 py-0.5 text-label-xs font-medium bg-surface-hover text-text-secondary rounded-full border border-border-subtle"
               aria-hidden
             >
               {t("profile:nowPlaying.paused")}
@@ -287,14 +283,14 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
           )}
           {data.duration_ms != null && (
             <div className="flex items-center gap-2 w-full mt-0.5">
-              <div className="flex-1 min-w-0 h-1.5 bg-(--bg-surface-hover)/[calc(var(--opacity-hover)*100%)] rounded-full overflow-hidden relative">
+              <div className="flex-1 min-w-0 h-1 bg-surface-hover rounded-full overflow-hidden relative">
                 <div
                   role="progressbar"
                   aria-valuenow={progress}
                   aria-valuemin={0}
                   aria-valuemax={duration}
                   aria-label={t("profile:nowPlaying.progress")}
-                  className="h-full bg-brand rounded-full origin-left will-change-transform shadow-glow-primary"
+                  className="h-full bg-brand rounded-full origin-left will-change-transform"
                   style={{
                     transform: `scaleX(${pct / 100})`,
                     transition: progressBarTransition,
@@ -302,7 +298,7 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
                 />
               </div>
               <span
-                className="np-time text-xs text-text-tertiary whitespace-nowrap tabular-nums shrink-0"
+                className="np-time text-xs text-text-secondary whitespace-nowrap tabular-nums shrink-0"
                 style={{ width: maxTimeWidth }}
               >
                 {fmt(progress)} / {fmt(duration)}

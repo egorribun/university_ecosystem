@@ -8,7 +8,7 @@ import { ProfileEditor } from "./ProfileEditor"
 // Controlled edit form — ~30 value+setter props. A local-useState harness makes
 // the inputs interactive without external state. The visible field set switches on
 // user.role ("student" → about/record-book/.../achievements; "teacher" →
-// department/position). No network, no m.*. Scoped in `.profile-theme`.
+// department/position). No network, no m.*.
 //
 // Variants: Student / Teacher / DarkMode.
 
@@ -79,7 +79,7 @@ const themed = (dark: boolean): Decorator => {
   // eslint-disable-next-line react/display-name -- Storybook decorator, not a render component
   return (Story) => (
     <div className={dark ? "dark" : undefined}>
-      <div className="profile-theme" style={{ background: "var(--bg-page)", padding: "2rem" }}>
+      <div style={{ background: "var(--bg-page)", padding: "2rem" }}>
         <div style={{ width: 540, maxWidth: "100%" }}>
           <Story />
         </div>

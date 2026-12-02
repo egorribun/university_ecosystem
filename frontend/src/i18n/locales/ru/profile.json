@@ -57,7 +57,7 @@
     "error": "Ошибка"
   },
   "sections": {
-    "nowPlaying": "Слушает Spotify",
+    "nowPlaying": "Сейчас играет",
     "details": "Сведения",
     "profileDetails": "Детали профиля",
     "achievements": "Достижения"

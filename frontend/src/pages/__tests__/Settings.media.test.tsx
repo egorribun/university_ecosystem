@@ -140,7 +140,7 @@ const renderSettings = async () => {
 const chooseMedia = async (
   user: ReturnType<typeof userEvent.setup>,
   input: HTMLInputElement,
-  media: "avatar" | "cover",
+  media: "avatar",
   file: File
 ) => {
   const nativeClick = vi.spyOn(input, "click").mockImplementation(() => {})
@@ -168,11 +168,8 @@ describe("Settings media actions", () => {
     const { mockSetUser } = await renderSettings()
 
     await user.click(screen.getByRole("tab", { name: tSettings("tabs.account") }))
-    await user.click(await screen.findByText(tSettings("media.avatar.title")))
 
-    await waitFor(() =>
-      expect(document.querySelectorAll("input[type='file']").length).toBeGreaterThan(1)
-    )
+    await waitFor(() => expect(document.querySelectorAll("input[type='file']")).toHaveLength(1))
     const fileInputs = document.querySelectorAll<HTMLInputElement>("input[type='file']")
 
     const avatar = await screen.findByAltText(baseUser.full_name ?? "")
@@ -210,7 +207,6 @@ describe("Settings media actions", () => {
     const user = userEvent.setup()
     await renderSettings()
     await user.click(screen.getByRole("tab", { name: tSettings("tabs.account") }))
-    await user.click(await screen.findByText(tSettings("media.avatar.title")))
     await waitFor(() => expect(document.querySelector("input[type='file']")).toBeTruthy())
     const fileInputs = document.querySelectorAll<HTMLInputElement>("input[type='file']")
     const file = new File(["avatar"], "avatar.png", { type: "image/png" })
@@ -224,45 +220,17 @@ describe("Settings media actions", () => {
     ).toBeInTheDocument()
   })
 
-  it("uploads cover and updates preview", async () => {
-    const updatedUser = { ...baseUser, cover_url: "/media/covers/new.jpg" }
-    vi.spyOn(api, "post").mockImplementation((url: string) => {
-      if (url === "/users/me/cover") {
-        return Promise.resolve({ data: updatedUser } as any)
-      }
-      return Promise.resolve({ data: updatedUser } as any)
-    })
-    vi.spyOn(api, "get").mockResolvedValue({ data: updatedUser } as any)
+  it("keeps cover controls out of the Account tab", async () => {
+    const postSpy = vi.spyOn(api, "post")
+    await renderSettings()
 
-    const user = userEvent.setup()
-    const { mockSetUser } = await renderSettings()
-
-    await user.click(screen.getByRole("tab", { name: tSettings("tabs.account") }))
-    await user.click(await screen.findByText(tSettings("media.cover.title")))
-
-    await waitFor(() =>
-      expect(document.querySelectorAll("input[type='file']").length).toBeGreaterThan(1)
-    )
-    const fileInputs = document.querySelectorAll<HTMLInputElement>("input[type='file']")
-
-    const coverLabel = await screen.findByText(tSettings("media.cover.title"))
-    const coverItem = coverLabel.closest("li") as HTMLElement
-    const preview = coverItem.querySelector<HTMLElement>("[data-testid='settings-cover-preview']")
-    expect(preview).toBeTruthy()
-    const initialBackground = window.getComputedStyle(preview!).backgroundImage
-
-    const file = new File(["cover"], "cover.png", { type: "image/png" })
-    await chooseMedia(user, fileInputs[1]!, "cover", file)
-
-    await waitFor(() => expect(api.post).toHaveBeenCalled())
-
-    await waitFor(() => expect(mockSetUser).toHaveBeenCalledWith(updatedUser))
-
-    await waitFor(() => {
-      const updatedBackground = window.getComputedStyle(preview!).backgroundImage
-      expect(updatedBackground).toContain("_v=")
-      expect(updatedBackground).not.toEqual(initialBackground)
-    })
+    expect(
+      await screen.findByRole("button", { name: tSettings("media.avatar.change") })
+    ).toBeInTheDocument()
+    expect(document.querySelectorAll("input[type='file']")).toHaveLength(1)
+    expect(document.querySelector("[data-testid='settings-cover-preview']")).toBeNull()
+    expect(document.body.innerHTML).not.toContain("/media/covers/")
+    expect(postSpy).not.toHaveBeenCalled()
   })
 
   it("deletes avatar and refreshes the profile", async () => {
@@ -274,7 +242,6 @@ describe("Settings media actions", () => {
     const { mockSetUser } = await renderSettings()
 
     await user.click(screen.getByRole("tab", { name: tSettings("tabs.account") }))
-    await user.click(await screen.findByText(tSettings("media.avatar.title")))
 
     const deleteButton = await screen.findByRole("button", {
       name: tSettings("media.avatar.delete"),
@@ -287,31 +254,6 @@ describe("Settings media actions", () => {
     await waitFor(() => expect(mockSetUser).toHaveBeenCalledWith(updatedUser))
     await waitFor(() =>
       expect(screen.getByText(tSettings("media.avatar.deleted"))).toBeInTheDocument()
-    )
-  })
-
-  it("deletes cover and refreshes the profile", async () => {
-    const updatedUser = { ...baseUser, cover_url: null }
-    const deleteSpy = vi.spyOn(api, "delete").mockResolvedValue({ data: updatedUser } as any)
-    const getSpy = vi.spyOn(api, "get").mockResolvedValue({ data: updatedUser } as any)
-
-    const user = userEvent.setup()
-    const { mockSetUser } = await renderSettings()
-
-    await user.click(screen.getByRole("tab", { name: tSettings("tabs.account") }))
-    await user.click(await screen.findByText(tSettings("media.cover.title")))
-
-    const deleteButton = await screen.findByRole("button", {
-      name: tSettings("media.cover.remove"),
-    })
-
-    await user.click(deleteButton)
-
-    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith("/users/me/cover"))
-    await waitFor(() => expect(getSpy).toHaveBeenCalled())
-    await waitFor(() => expect(mockSetUser).toHaveBeenCalledWith(updatedUser))
-    await waitFor(() =>
-      expect(screen.getByText(tSettings("media.cover.deleted"))).toBeInTheDocument()
     )
   })
 })

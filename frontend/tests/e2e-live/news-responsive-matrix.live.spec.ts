@@ -225,7 +225,7 @@ async function selectLanguageThroughSettings(
   language: keyof typeof NEWS_LOCALIZATIONS
 ) {
   const locale = NEWS_LOCALIZATIONS[language]
-  await page.goto("/settings")
+  await page.goto("/settings?tab=general")
   await expect(page.getByRole("heading", { name: /Settings|Настройки/u })).toBeVisible()
 
   const languageAccordion = page

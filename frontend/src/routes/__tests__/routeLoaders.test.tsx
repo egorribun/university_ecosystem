@@ -241,12 +241,16 @@ describe("Route Loaders & validateSearch validation", () => {
       const validateSearch = SettingsRoute.options.validateSearch
       expect(validateSearch).toBeTypeOf("function")
 
-      // Fallbacks to default tab 0
+      // Falls back to the default Account tab
       const parsedEmpty = (validateSearch as any)({})
-      expect(parsedEmpty).toEqual({ tab: 0 })
+      expect(parsedEmpty).toEqual({ tab: SETTINGS_TAB.ACCOUNT })
 
-      const parsedValid = (validateSearch as any)({ tab: "2", spotify: "connected" })
-      expect(parsedValid).toEqual({ tab: 2, spotify: "connected" })
+      // Legacy numeric indices keep their original tab
+      const parsedLegacy = (validateSearch as any)({ tab: "2", spotify: "connected" })
+      expect(parsedLegacy).toEqual({ tab: SETTINGS_TAB.SECURITY, spotify: "connected" })
+
+      const parsedValid = (validateSearch as any)({ tab: "sessions", edit: 1 })
+      expect(parsedValid).toEqual({ tab: SETTINGS_TAB.SESSIONS, edit: "1" })
     })
 
     it("strips only the default tab from navigation search", () => {
@@ -255,9 +259,11 @@ describe("Route Loaders & validateSearch validation", () => {
       const stripDefaultTab = middlewares[0]
       const next = (search: Record<string, unknown>) => search
 
-      expect(stripDefaultTab({ search: { tab: 0 }, next })).toEqual({})
-      expect(stripDefaultTab({ search: { tab: 2, spotify: "connected" }, next })).toEqual({
-        tab: 2,
+      expect(stripDefaultTab({ search: { tab: SETTINGS_TAB.ACCOUNT }, next })).toEqual({})
+      expect(
+        stripDefaultTab({ search: { tab: SETTINGS_TAB.SECURITY, spotify: "connected" }, next })
+      ).toEqual({
+        tab: SETTINGS_TAB.SECURITY,
         spotify: "connected",
       })
     })

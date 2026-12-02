@@ -12,8 +12,8 @@ test("Settings tabs follow APG keyboard focus, activation, and panel association
 
   const tablist = page.getByRole("tablist", { name: /Разделы настроек|Settings sections/u })
   const tabs = tablist.getByRole("tab")
-  const generalTab = tabs.nth(0)
-  const accountTab = tabs.nth(1)
+  const accountTab = tabs.nth(0)
+  const generalTab = tabs.nth(1)
   const integrationsTab = tabs.nth(5)
   const panel = page.getByRole("tabpanel")
 
@@ -54,8 +54,8 @@ test("Settings tabs follow APG keyboard focus, activation, and panel association
     }
   }
 
-  await expect(generalTab).toHaveAttribute("aria-selected", "true")
-  await generalTab.focus()
+  await expect(accountTab).toHaveAttribute("aria-selected", "true")
+  await accountTab.focus()
   await expectSelection(0, /\/settings$/u)
 
   // Roving tabindex exposes only the selected tab to Tab navigation; the
@@ -63,25 +63,25 @@ test("Settings tabs follow APG keyboard focus, activation, and panel association
   await page.keyboard.press("Tab")
   await expect(panel).toBeFocused()
   await page.keyboard.press("Shift+Tab")
-  await expect(generalTab).toBeFocused()
+  await expect(accountTab).toBeFocused()
 
   // End/Home move focus and automatically activate the last/first tab.
   await page.keyboard.press("End")
-  await expectSelection(5, /\/settings\?tab=5(?:&|$)/u)
+  await expectSelection(5, /\/settings\?tab=integrations(?:&|$)/u)
   await expect(integrationsTab).toBeFocused()
 
   // Arrow keys wrap at both ends and keep URL + tabpanel labeling in sync.
   await page.keyboard.press("ArrowRight")
   await expectSelection(0, /\/settings$/u)
   await page.keyboard.press("ArrowLeft")
-  await expectSelection(5, /\/settings\?tab=5(?:&|$)/u)
+  await expectSelection(5, /\/settings\?tab=integrations(?:&|$)/u)
   await page.keyboard.press("Home")
   await expectSelection(0, /\/settings$/u)
 
   // Adjacent arrows automatically activate and associate the second tab.
   await page.keyboard.press("ArrowRight")
-  await expect(accountTab).toBeFocused()
-  await expectSelection(1, /\/settings\?tab=1(?:&|$)/u)
+  await expect(generalTab).toBeFocused()
+  await expectSelection(1, /\/settings\?tab=general(?:&|$)/u)
   await page.keyboard.press("ArrowLeft")
   await expectSelection(0, /\/settings$/u)
 })

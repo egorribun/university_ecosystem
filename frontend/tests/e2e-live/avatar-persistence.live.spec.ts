@@ -79,11 +79,7 @@ const deleteOnlyCreatedAccount = async (
 }
 
 const removeOwnerAvatar = async (page: Page): Promise<void> => {
-  await page.goto("/settings?tab=1")
-  const avatarSection = page.getByRole("button", { name: /Фото профиля|Profile photo/u })
-  if ((await avatarSection.getAttribute("aria-expanded")) !== "true") {
-    await avatarSection.click()
-  }
+  await page.goto("/settings")
 
   const removeButton = page.getByRole("button", { name: /Удалить фото|Remove photo/u })
   // Removal is dropped without a request while the identity is still loading,
@@ -239,9 +235,7 @@ test("avatar upload persists across reload and rolls back server-rejected conten
     expect(initialProfile.full_name).toBe(fullName)
     expect(initialProfile.avatar_url).toBeNull()
 
-    await page.goto("/settings?tab=1")
-    const avatarSection = page.getByRole("button", { name: /Фото профиля|Profile photo/u })
-    await avatarSection.click()
+    await page.goto("/settings")
 
     const uploadResponse = page.waitForResponse(
       (response) =>
@@ -275,10 +269,6 @@ test("avatar upload persists across reload and rolls back server-rejected conten
     await page.reload()
     const reloadedProfile = await readOwnerProfile(page)
     expect(reloadedProfile.avatar_url).toBe(savedProfile.avatar_url)
-    const reloadedAvatarSection = page.getByRole("button", {
-      name: /Фото профиля|Profile photo/u,
-    })
-    await reloadedAvatarSection.click()
     const reloadedAvatar = page.getByRole("tabpanel").getByRole("img", { name: fullName })
     await expect(reloadedAvatar).toBeVisible()
     await expect(reloadedAvatar).not.toHaveAttribute("src", /gravatar\.com/u)
@@ -320,12 +310,6 @@ test("avatar upload persists across reload and rolls back server-rejected conten
 
     await page.reload()
     const rejectedReloadedProfile = await readOwnerProfile(page)
-    const rejectedReloadedSection = page.getByRole("button", {
-      name: /Фото профиля|Profile photo/u,
-    })
-    if ((await rejectedReloadedSection.getAttribute("aria-expanded")) !== "true") {
-      await rejectedReloadedSection.click()
-    }
     const rejectedReloadedAvatar = page.getByRole("tabpanel").getByRole("img", { name: fullName })
     const rejectedReloadedAvatarSrc = await rejectedReloadedAvatar.getAttribute("src")
     const { profileValueMatches, renderedSourceMatches } = comparePersistedAvatarIdentity({

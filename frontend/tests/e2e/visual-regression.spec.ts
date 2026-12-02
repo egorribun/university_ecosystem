@@ -93,8 +93,8 @@ test.describe("Visual regression — desktop (1280×720)", () => {
     const { login } = await useMockApi(page)
     await login(page)
 
-    await page.goto("/profile")
-    await page.waitForURL(/\/profile$/)
+    await page.goto("/settings")
+    await page.waitForURL(/\/settings$/)
     await page.waitForLoadState("networkidle")
     await page.waitForTimeout(SETTLE_MS)
 
@@ -163,8 +163,8 @@ test.describe("Visual regression — mobile (375×812)", () => {
     const { login } = await useMockApi(page)
     await login(page)
 
-    await page.goto("/profile")
-    await page.waitForURL(/\/profile$/)
+    await page.goto("/settings")
+    await page.waitForURL(/\/settings$/)
     await page.waitForLoadState("networkidle")
     await page.waitForTimeout(SETTLE_MS)
 

@@ -30,12 +30,12 @@ export function Alert({
     <div
       role="alert"
       className={cn(
-        "flex items-center gap-3 rounded-xl border px-4 py-3 backdrop-blur-md shadow-sm",
+        "flex items-center gap-3 rounded-lg border px-4 py-3",
         palette[severity],
         className
       )}
     >
-      <span className="flex-1 text-sm font-semibold leading-relaxed">{children}</span>
+      <span className="flex-1 text-sm font-medium leading-relaxed">{children}</span>
       {onClose && (
         <button
           type="button"
@@ -61,7 +61,7 @@ export function Chip({
   className?: string
 } & React.HTMLAttributes<HTMLSpanElement>) {
   const colorMap = {
-    default: "text-(--text-secondary) bg-glass border-glass-border",
+    default: "text-text-secondary bg-surface-hover border-border-subtle",
     success:
       "text-(--success-bg) bg-(--success-bg)/[calc(var(--opacity-subtle)*100%)] border-(--success-bg)/[calc(var(--opacity-dim)*100%)]",
     primary:
@@ -71,7 +71,7 @@ export function Chip({
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold tracking-tight shadow-sm backdrop-blur-md",
+        "inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium",
         colorMap[color],
         className
       )}
@@ -95,13 +95,9 @@ export function Avatar({
 }) {
   return (
     <div
-      className={cn(
-        "relative overflow-hidden rounded-full p-1",
-        "bg-linear-to-tr from-brand to-brand/[calc(var(--opacity-dim)*100%)] shadow-glass",
-        className
-      )}
+      className={cn("relative overflow-hidden rounded-full border border-border-subtle", className)}
     >
-      <div className="relative h-full w-full overflow-hidden rounded-full bg-surface">
+      <div className="relative h-full w-full overflow-hidden rounded-full bg-surface-hover">
         <SmartImage
           srcRaw={src}
           alt={alt}

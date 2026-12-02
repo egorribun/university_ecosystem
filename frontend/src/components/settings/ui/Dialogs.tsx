@@ -67,7 +67,7 @@ export function Dialog({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 bg-page/[calc(var(--opacity-strong)*100%)] backdrop-blur-xl"
+        className="fixed inset-0 bg-drawer-overlay"
         onClick={onClose}
       />
       <m.div
@@ -80,7 +80,7 @@ export function Dialog({
         aria-labelledby={ariaLabelledBy}
         aria-describedby={ariaDescribedBy}
         className={cn(
-          "relative z-surface w-full overflow-hidden rounded-2xl border-glass-border bg-glass shadow-glass backdrop-blur-glass",
+          "relative z-surface w-full overflow-hidden rounded-xl border border-border-subtle bg-surface",
           fullWidth ? "w-full" : maxWidthClasses
         )}
       >
@@ -105,7 +105,7 @@ export function DialogTitle({
     <h2
       id={id}
       className={cn(
-        "px-6 pt-6 pb-2 text-xl font-bold tracking-tight text-text-primary border-b border-(--glass-border)/[calc(var(--opacity-subtle)*100%)]",
+        "px-6 pt-6 pb-3 text-lg font-semibold tracking-tight text-text-primary border-b border-border-subtle",
         className
       )}
     >
@@ -125,7 +125,7 @@ export function DialogContent({
   id?: string
 }) {
   return (
-    <div id={id} className={cn("px-6 py-4 text-(--text-secondary) leading-relaxed", className)}>
+    <div id={id} className={cn("px-6 py-4 text-text-secondary leading-relaxed", className)}>
       {children}
     </div>
   )
@@ -141,7 +141,7 @@ export function DialogActions({
   return (
     <div
       className={cn(
-        "flex items-center justify-end gap-3 border-t border-(--glass-border)/[calc(var(--opacity-subtle)*100%)] px-6 py-4 bg-(--bg-surface-hover)/[calc(var(--opacity-dim)*100%)]",
+        "flex items-center justify-end gap-3 border-t border-border-subtle px-6 py-4",
         className
       )}
     >

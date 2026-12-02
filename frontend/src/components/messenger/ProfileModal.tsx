@@ -43,7 +43,7 @@ export function ProfileModal({ user, loading, error, onClose }: ProfileModalProp
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay p-4 backdrop-blur-md"
+          className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay p-4"
           role="presentation"
           onClick={onClose}
         >
@@ -56,16 +56,11 @@ export function ProfileModal({ user, loading, error, onClose }: ProfileModalProp
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.92, opacity: 0, y: 20 }}
             transition={prefersReducedMotion ? { duration: 0 } : undefined}
-            className="messenger-card-matte z-modal w-full max-w-[28rem] md:max-w-[32rem] lg:max-w-[36rem]"
+            className="z-modal w-full max-w-[28rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary md:max-w-[32rem]"
             onClick={(event) => event.stopPropagation()}
           >
-            {/* Wave 183 SW4 — border-msg-border (undefined token) →
-                border-(--glass-border)/[calc(var(--opacity-subtle)*100%)] (verified existing
-                token in semantics.css). Pre-W183 the bare `border-msg-border`
-                class produced NO border (CSS variable `--msg-border` doesn't
-                exist), making the header→body separator invisible. */}
-            <div className="flex items-center justify-between border-b border-(--glass-border)/[calc(var(--opacity-subtle)*100%)] p-6 pb-4">
-              <h3 id={titleId} className="sf-pro text-xl font-bold tracking-tight">
+            <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
+              <h3 id={titleId} className="min-w-0 truncate text-lg font-semibold tracking-tight">
                 {user?.full_name || t("messenger:profile")}
               </h3>
               {/* Wave 183 SW4 — removed `rotate: 90` from whileHover.
@@ -83,60 +78,58 @@ export function ProfileModal({ user, loading, error, onClose }: ProfileModalProp
                 whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
                 onClick={onClose}
                 aria-label={t("common:buttons.close")}
-                className="min-h-[44px] min-w-[44px] rounded-full p-2 flex items-center justify-center transition-colors hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)"
+                className="min-h-[44px] min-w-[44px] shrink-0 rounded-md p-2 flex items-center justify-center text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </m.button>
             </div>
 
-            <div className="p-8">
+            <div className="p-6">
               {loading && (
                 <div className="flex flex-col items-center py-8">
-                  <div className="h-12 w-12 animate-spin rounded-full border-4 border-t-brand border-brand/[calc(var(--opacity-dim)*100%)]"></div>
-                  <p className="mt-4 text-sm font-medium text-(--text-secondary)">
+                  <div className="h-8 w-8 animate-spin rounded-full border-2 border-border-subtle border-t-brand"></div>
+                  <p className="mt-4 text-sm text-text-secondary">
                     {t("messenger:loadingProfile")}
                   </p>
                 </div>
               )}
 
               {error && (
-                <div className="rounded-sm bg-(--error-text)/[calc(var(--opacity-subtle)*100%)] p-4 text-center">
-                  <p className="text-sm font-semibold text-(--error-text)"> {error}</p>
+                <div className="rounded-md border border-error-text/[calc(var(--opacity-dim)*100%)] bg-error-bg p-4 text-center">
+                  <p className="text-sm font-medium text-error-text"> {error}</p>
                 </div>
               )}
 
               {user && (
-                <div className="space-y-6">
+                <div className="flex flex-col gap-6">
                   <div className="flex flex-col items-center text-center">
-                    <div className="relative mb-4">
+                    <div className="relative mb-3">
                       <SmartImage
                         srcRaw={user.avatar_url || AVATAR_PLACEHOLDER_URL}
                         fallback={AVATAR_PLACEHOLDER_URL}
                         alt={user.full_name ?? ""}
-                        className={`size-24 rounded-2xl border-4 border-(--bg-surface) object-cover shadow-xl ${
-                          user.is_active ? "messenger-avatar-ring" : ""
-                        }`}
+                        className="size-24 rounded-full border border-border-subtle object-cover"
                       />
                       {user.is_active && (
                         <span
-                          className="messenger-online-indicator absolute -bottom-1 -right-1 size-6 border-4 border-(--bg-surface)"
+                          className="messenger-online-indicator absolute bottom-1 right-1 size-4"
                           aria-hidden="true"
                         />
                       )}
                     </div>
-                    <h4 className="sf-pro text-2xl font-bold tracking-tight">{user.full_name}</h4>
+                    <h4 className="text-xl font-semibold tracking-tight">{user.full_name}</h4>
                     {"email" in user && user.email ? (
-                      <p className="font-medium text-(--text-secondary)">{user.email}</p>
+                      <p className="text-sm text-text-secondary">{user.email}</p>
                     ) : null}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 pb-2">
-                    <div className="rounded-md border border-border-subtle bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] p-4">
-                      <p className="mb-1 text-xs font-bold uppercase tracking-widest text-(--text-secondary)/[calc(var(--opacity-strong)*100%)]">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="rounded-md border border-border-subtle p-4">
+                      <p className="mb-1 text-xs font-medium text-text-secondary">
                         {t("messenger:status")}
                       </p>
                       <span
-                        className="messenger-status-badge"
+                        className="inline-flex items-center gap-1.5 text-sm font-medium text-text-primary"
                         data-status={user.is_active ? "online" : "offline"}
                       >
                         <span
@@ -156,12 +149,14 @@ export function ProfileModal({ user, loading, error, onClose }: ProfileModalProp
                         href={user.avatar_url}
                         target="_blank"
                         rel="noreferrer"
-                        className="rounded-md border border-(--primary-main)/[calc(var(--opacity-subtle)*100%)] bg-(--primary-main)/[calc(var(--opacity-subtle)*100%)] p-4 transition-colors hover:bg-(--primary-main)/[calc(var(--opacity-subtle)*100%)]"
+                        className="rounded-md border border-border-subtle p-4 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                       >
-                        <p className="mb-1 text-xs font-bold uppercase tracking-widest text-brand">
+                        <p className="mb-1 text-xs font-medium text-text-secondary">
                           {t("messenger:avatar")}
                         </p>
-                        <p className="text-sm font-bold text-brand">{t("messenger:viewAvatar")}</p>
+                        <p className="text-sm font-medium text-brand">
+                          {t("messenger:viewAvatar")}
+                        </p>
                       </a>
                     )}
                   </div>

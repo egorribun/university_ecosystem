@@ -47,23 +47,23 @@ test.describe("i18n language switching", () => {
           ? {
               messages: "Messages",
               noChats: "No conversations yet",
-              profile: "Profile",
+              account: "Account",
               edit: "Edit",
               settings: "Settings",
             }
           : {
               messages: "Сообщения",
               noChats: "Чатов пока нет",
-              profile: "Профиль",
+              account: "Аккаунт",
               edit: "Редактировать",
               settings: "Настройки",
             }
-      const routes = ["/messenger", "/profile", "/settings"] as const
+      const routes = ["/messenger", "/settings", "/settings?tab=general"] as const
 
       for (const route of routes) {
         await test.step(`${route} in ${locale}`, async () => {
           await gotoWithTransientRetry(page, route, { waitUntil: "domcontentloaded" })
-          await expect(page).toHaveURL((url) => url.pathname === route)
+          await expect(page).toHaveURL((url) => url.pathname + url.search === route)
           await expect(page.locator("html")).toHaveAttribute("lang", locale)
           await page.waitForFunction(() => window.__APP_HYDRATED === true)
 
@@ -74,10 +74,13 @@ test.describe("i18n language switching", () => {
             await expect(
               page.getByRole("heading", { name: labels.noChats, exact: true })
             ).toBeVisible()
-          } else if (route === "/profile") {
-            const profile = page.getByRole("region", { name: labels.profile, exact: true })
+          } else if (route === "/settings") {
+            // The former profile page is the default Account tab.
             await expect(
-              profile.getByRole("button", { name: labels.edit, exact: true })
+              page.getByRole("tab", { name: labels.account, exact: true, selected: true })
+            ).toBeVisible()
+            await expect(
+              page.getByRole("tabpanel").getByRole("button", { name: labels.edit, exact: true })
             ).toBeVisible()
           } else {
             await expect(
@@ -194,7 +197,7 @@ test.describe("i18n language switching", () => {
     const { login } = await useMockApi(page)
     await login(page)
 
-    await gotoWithTransientRetry(page, "/settings", {
+    await gotoWithTransientRetry(page, "/settings?tab=general", {
       waitUntil: "domcontentloaded",
       timeout: 30_000,
     })

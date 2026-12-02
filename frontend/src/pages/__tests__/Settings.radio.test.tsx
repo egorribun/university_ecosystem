@@ -118,6 +118,8 @@ describe("Settings radio buttons", () => {
   it("renders theme radio buttons and allows interaction", async () => {
     const user = userEvent.setup()
     const { container } = await renderSettings()
+    // Account is the default tab; theme and language live under General.
+    await user.click(await screen.findByRole("tab", { name: /^(general|общее)$/i }))
 
     // Wait for page to render with theme section
     await waitFor(() => {
@@ -152,6 +154,8 @@ describe("Settings radio buttons", () => {
   it("renders language radio buttons and allows interaction", async () => {
     const user = userEvent.setup()
     const { container } = await renderSettings()
+    // Account is the default tab; theme and language live under General.
+    await user.click(await screen.findByRole("tab", { name: /^(general|общее)$/i }))
 
     // Wait for language section to render
     await waitFor(() => {

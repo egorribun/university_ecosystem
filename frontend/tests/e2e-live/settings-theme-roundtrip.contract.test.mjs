@@ -10,7 +10,7 @@ const [spec, config] = await Promise.all([readFile(specUrl, "utf8"), readFile(co
 test("live theme round-trip uses the Settings UI and verifies browser-persisted state", () => {
   assert.match(config, /testDir:\s*["']\.\/tests\/e2e-live["']/u)
   assert.match(config, /testMatch:\s*\/\.\*\\\.live\\\.spec\\\.ts\$\//u)
-  assert.match(spec, /await page\.goto\(["']\/settings["']/u)
+  assert.match(spec, /await page\.goto\(["']\/settings\?tab=general["']/u)
   assert.match(spec, /page\.getByRole\("radio", \{ name \}\)/u)
   assert.match(spec, /option\.locator\("xpath=ancestor::label"\)\.click\(\)/u)
   assert.match(spec, /await page\.reload\(\)/u)

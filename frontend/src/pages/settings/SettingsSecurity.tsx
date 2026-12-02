@@ -199,7 +199,7 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
               {totpDraft ? (
                 <div className="flex flex-col gap-4 p-4 rounded-xs border border-(--border-subtle) bg-(--bg-surface-active)">
                   <div className="flex flex-col gap-1">
-                    <h4 className="text-sm font-bold text-text-primary">
+                    <h4 className="text-sm font-semibold text-text-primary">
                       {t("settings:security.totp.pendingTitle")}
                     </h4>
                     <p className="text-xs text-(--text-secondary)">
@@ -244,7 +244,7 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
                   {t("settings:security.totp.add")}
                 </Button>
               ) : (
-                <p className="text-sm text-(--text-secondary) bg-glass-tint1 border border-glass-border rounded-sm px-4 py-3 shadow-glass">
+                <p className="text-sm text-text-secondary bg-surface-hover border border-border-subtle rounded-md px-4 py-3">
                   {t("settings:security.totp.limitReached")}
                 </p>
               )}

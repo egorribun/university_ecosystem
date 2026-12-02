@@ -36,7 +36,7 @@ describe("AchievementsSection keyboard access", () => {
     expect(onAchievementClick).toHaveBeenCalledWith(achievement)
   })
 
-  it("keeps card-body pointer activation working", async () => {
+  it("describes each achievement action with its issuer", async () => {
     const user = userEvent.setup()
     const achievement = {
       key: "community",
@@ -48,8 +48,12 @@ describe("AchievementsSection keyboard access", () => {
       <AchievementsSection achievements={[achievement]} onAchievementClick={onAchievementClick} />
     )
 
+    const button = screen.getByRole("button", { name: "Community Research" })
+    expect(button).toHaveAccessibleDescription("Northbridge University")
     await user.click(screen.getByText("Northbridge University"))
+    expect(onAchievementClick).not.toHaveBeenCalled()
 
+    await user.click(button)
     expect(onAchievementClick).toHaveBeenCalledTimes(1)
     expect(onAchievementClick).toHaveBeenCalledWith(achievement)
   })

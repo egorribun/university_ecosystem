@@ -77,8 +77,8 @@ test.describe("Visual regression tests", () => {
     const { login } = await useMockApi(page)
     await login(page)
 
-    await page.goto("/profile")
-    await page.waitForURL(/\/profile$/)
+    await page.goto("/settings")
+    await page.waitForURL(/\/settings$/)
     await page.waitForLoadState("networkidle")
     await page.waitForTimeout(1500)
 

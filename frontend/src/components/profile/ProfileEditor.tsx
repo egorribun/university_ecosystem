@@ -1,6 +1,8 @@
-import type { Ref } from "react"
+import type { ReactNode, Ref } from "react"
 import { useTranslation } from "react-i18next"
+import { cn } from "@/utils/cn"
 import type { User } from "@/types/User"
+import { profilePrimaryButtonClassName, profileSecondaryButtonClassName } from "./profileUtils"
 
 type ProfileEditorProps = {
   user: User | null
@@ -37,6 +39,37 @@ type ProfileEditorProps = {
   saveDisabled?: boolean
   onSave: () => void
   onCancel: () => void
+}
+
+const controlClassName =
+  "w-full rounded-md border border-border-subtle bg-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary transition-colors duration-fast focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+
+function Field({
+  id,
+  label,
+  hint,
+  wide = false,
+  children,
+}: {
+  id: string
+  label: string
+  hint?: string
+  wide?: boolean
+  children: ReactNode
+}) {
+  return (
+    <div className={cn("flex flex-col gap-1.5", wide && "sm:col-span-2")}>
+      <label htmlFor={id} className="text-sm font-medium text-text-primary">
+        {label}
+      </label>
+      {children}
+      {hint && (
+        <p id={`${id}-hint`} className="text-xs text-text-secondary">
+          {hint}
+        </p>
+      )}
+    </div>
+  )
 }
 
 export const ProfileEditor = ({
@@ -76,17 +109,20 @@ export const ProfileEditor = ({
 }: ProfileEditorProps) => {
   const { t } = useTranslation(["profile"])
 
+  const textInput = (id: string, value: string, onChange: (value: string) => void) => (
+    <input
+      id={id}
+      type="text"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className={controlClassName}
+    />
+  )
+
   return (
-    <div className="profile-card profile-panel profile-panel--primary profile-panel--editor profile-edit w-full rounded-xl sm:rounded-2xl p-4 sm:p-6 md:p-8 lg:p-10">
-      <div className="flex flex-col gap-4 sm:gap-5">
-        {/* Name Field */}
-        <div className="flex flex-col gap-1.5 sm:gap-2">
-          <label
-            htmlFor="profile-full-name"
-            className="text-xs sm:text-sm font-bold text-text-primary"
-          >
-            {t("profile:form.name")}
-          </label>
+    <div className="flex flex-col gap-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field id="profile-full-name" label={t("profile:form.name")} wide>
           <input
             id="profile-full-name"
             ref={fullNameInputRef}
@@ -94,244 +130,111 @@ export const ProfileEditor = ({
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             maxLength={120}
-            className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base rounded-lg sm:rounded-xl border border-(--glass-border) bg-(--bg-surface) text-text-primary placeholder:text-(--text-secondary)/[calc(var(--opacity-medium)*100%)] focus:outline-none focus:ring-2 focus:ring-(--brand-main) focus:border-transparent transition-all duration-fast"
+            className={controlClassName}
           />
-        </div>
+        </Field>
 
-        {/* Email Field */}
-        <div className="flex flex-col gap-1.5 sm:gap-2">
-          <label htmlFor="profile-email" className="text-xs sm:text-sm font-bold text-text-primary">
-            {t("profile:form.email")}
-          </label>
+        <Field
+          id="profile-email"
+          label={t("profile:form.email")}
+          hint={t("profile:form.emailHint")}
+        >
           <input
             id="profile-email"
             aria-describedby="profile-email-hint"
             type="email"
             value={email}
             readOnly
-            className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base rounded-lg sm:rounded-xl border border-glass-border bg-(--bg-surface) text-text-primary placeholder:text-(--text-secondary) read-only:cursor-not-allowed read-only:opacity-75 focus:outline-none focus:ring-2 focus:ring-(--brand-main) focus:border-transparent transition-all duration-fast"
+            className={cn(
+              controlClassName,
+              "read-only:cursor-not-allowed read-only:bg-surface-hover read-only:text-text-secondary"
+            )}
           />
-          <p id="profile-email-hint" className="text-label-xs xs:text-xs text-text-secondary">
-            {t("profile:form.emailHint")}
-          </p>
-        </div>
+        </Field>
 
-        {/* Telegram Field */}
-        <div className="flex flex-col gap-1.5 sm:gap-2">
-          <label
-            htmlFor="profile-telegram"
-            className="text-xs sm:text-sm font-bold text-text-primary"
-          >
-            {t("profile:form.telegram")}
-          </label>
+        <Field
+          id="profile-telegram"
+          label={t("profile:form.telegram")}
+          hint={t("profile:form.telegramHint")}
+        >
           <input
             id="profile-telegram"
             aria-describedby="profile-telegram-hint"
             type="text"
             value={telegram}
             onChange={(e) => setTelegram(e.target.value)}
-            className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base rounded-lg sm:rounded-xl border border-glass-border bg-(--bg-surface) text-text-primary placeholder:text-(--text-secondary) focus:outline-none focus:ring-2 focus:ring-(--brand-main) focus:border-transparent transition-all duration-fast"
+            className={controlClassName}
           />
-          <p id="profile-telegram-hint" className="text-label-xs xs:text-xs text-text-secondary">
-            {t("profile:form.telegramHint")}
-          </p>
-        </div>
+        </Field>
 
-        {/* Teacher Fields */}
         {user?.role === "teacher" && (
           <>
-            <div className="flex flex-col gap-1.5 sm:gap-2">
-              <label
-                htmlFor="profile-department"
-                className="text-xs sm:text-sm font-bold text-text-primary"
-              >
-                {t("profile:form.department")}
-              </label>
-              <input
-                id="profile-department"
-                type="text"
-                value={department}
-                onChange={(e) => setDepartment(e.target.value)}
-                className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base rounded-lg sm:rounded-xl border border-glass-border bg-(--bg-surface) text-text-primary placeholder:text-(--text-secondary) focus:outline-none focus:ring-2 focus:ring-(--brand-main) focus:border-transparent transition-all duration-fast"
-              />
-            </div>
-            <div className="flex flex-col gap-1.5 sm:gap-2">
-              <label
-                htmlFor="profile-position"
-                className="text-xs sm:text-sm font-bold text-text-primary"
-              >
-                {t("profile:form.position")}
-              </label>
-              <input
-                id="profile-position"
-                type="text"
-                value={position}
-                onChange={(e) => setPosition(e.target.value)}
-                className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base rounded-lg sm:rounded-xl border border-glass-border bg-(--bg-surface) text-text-primary placeholder:text-(--text-secondary) focus:outline-none focus:ring-2 focus:ring-(--brand-main) focus:border-transparent transition-all duration-fast"
-              />
-            </div>
+            <Field id="profile-department" label={t("profile:form.department")}>
+              {textInput("profile-department", department, setDepartment)}
+            </Field>
+            <Field id="profile-position" label={t("profile:form.position")}>
+              {textInput("profile-position", position, setPosition)}
+            </Field>
           </>
         )}
 
-        {/* Student Fields */}
         {user?.role === "student" && (
           <>
-            <div className="flex flex-col gap-1.5 sm:gap-2">
-              <label
-                htmlFor="profile-about"
-                className="text-xs sm:text-sm font-bold text-text-primary"
-              >
-                {t("profile:form.about")}
-              </label>
+            <Field id="profile-about" label={t("profile:form.about")} wide>
               <textarea
                 id="profile-about"
                 value={about}
                 onChange={(e) => setAbout(e.target.value)}
                 rows={3}
-                className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base rounded-lg sm:rounded-xl border border-glass-border bg-(--bg-surface) text-text-primary placeholder:text-(--text-secondary) focus:outline-none focus:ring-2 focus:ring-(--brand-main) focus:border-transparent transition-all duration-fast resize-y min-h-20"
+                className={cn(controlClassName, "min-h-20 resize-y")}
               />
-            </div>
-            <div className="flex flex-col gap-1.5 sm:gap-2">
-              <label
-                htmlFor="profile-record-book-number"
-                className="text-xs sm:text-sm font-bold text-text-primary"
-              >
-                {t("profile:form.recordBookNumber")}
-              </label>
-              <input
-                id="profile-record-book-number"
-                type="text"
-                value={recordBookNumber}
-                onChange={(e) => setRecordBookNumber(e.target.value)}
-                className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base rounded-lg sm:rounded-xl border border-glass-border bg-(--bg-surface) text-text-primary placeholder:text-(--text-secondary) focus:outline-none focus:ring-2 focus:ring-(--brand-main) focus:border-transparent transition-all duration-fast"
-              />
-            </div>
-            <div className="flex flex-col gap-1.5 sm:gap-2">
-              <label
-                htmlFor="profile-status"
-                className="text-xs sm:text-sm font-bold text-text-primary"
-              >
-                {t("profile:form.status")}
-              </label>
-              <input
-                id="profile-status"
-                type="text"
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base rounded-lg sm:rounded-xl border border-glass-border bg-(--bg-surface) text-text-primary placeholder:text-(--text-secondary) focus:outline-none focus:ring-2 focus:ring-(--brand-main) focus:border-transparent transition-all duration-fast"
-              />
-            </div>
-            <div className="flex flex-col gap-1.5 sm:gap-2">
-              <label
-                htmlFor="profile-institute"
-                className="text-xs sm:text-sm font-bold text-text-primary"
-              >
-                {t("profile:form.institute")}
-              </label>
-              <input
-                id="profile-institute"
-                type="text"
-                value={institute}
-                onChange={(e) => setInstitute(e.target.value)}
-                className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base rounded-lg sm:rounded-xl border border-glass-border bg-(--bg-surface) text-text-primary placeholder:text-(--text-secondary) focus:outline-none focus:ring-2 focus:ring-(--brand-main) focus:border-transparent transition-all duration-fast"
-              />
-            </div>
-            <div className="flex flex-col gap-1.5 sm:gap-2">
-              <label
-                htmlFor="profile-course"
-                className="text-xs sm:text-sm font-bold text-text-primary"
-              >
-                {t("profile:form.course")}
-              </label>
-              <input
-                id="profile-course"
-                type="text"
-                value={course}
-                onChange={(e) => setCourse(e.target.value)}
-                className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base rounded-lg sm:rounded-xl border border-glass-border bg-(--bg-surface) text-text-primary placeholder:text-(--text-secondary) focus:outline-none focus:ring-2 focus:ring-(--brand-main) focus:border-transparent transition-all duration-fast"
-              />
-            </div>
-            <div className="flex flex-col gap-1.5 sm:gap-2">
-              <label
-                htmlFor="profile-education-level"
-                className="text-xs sm:text-sm font-bold text-text-primary"
-              >
-                {t("profile:form.educationLevel")}
-              </label>
-              <input
-                id="profile-education-level"
-                type="text"
-                value={educationLevel}
-                onChange={(e) => setEducationLevel(e.target.value)}
-                className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base rounded-lg sm:rounded-xl border border-glass-border bg-(--bg-surface) text-text-primary placeholder:text-(--text-secondary) focus:outline-none focus:ring-2 focus:ring-(--brand-main) focus:border-transparent transition-all duration-fast"
-              />
-            </div>
-            <div className="flex flex-col gap-1.5 sm:gap-2">
-              <label
-                htmlFor="profile-track"
-                className="text-xs sm:text-sm font-bold text-text-primary"
-              >
-                {t("profile:form.track")}
-              </label>
-              <input
-                id="profile-track"
-                type="text"
-                value={track}
-                onChange={(e) => setTrack(e.target.value)}
-                className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base rounded-lg sm:rounded-xl border border-glass-border bg-(--bg-surface) text-text-primary placeholder:text-(--text-secondary) focus:outline-none focus:ring-2 focus:ring-(--brand-main) focus:border-transparent transition-all duration-fast"
-              />
-            </div>
-            <div className="flex flex-col gap-1.5 sm:gap-2">
-              <label
-                htmlFor="profile-program"
-                className="text-xs sm:text-sm font-bold text-text-primary"
-              >
-                {t("profile:form.program")}
-              </label>
-              <input
-                id="profile-program"
-                type="text"
-                value={program}
-                onChange={(e) => setProgram(e.target.value)}
-                className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base rounded-lg sm:rounded-xl border border-glass-border bg-(--bg-surface) text-text-primary placeholder:text-(--text-secondary) focus:outline-none focus:ring-2 focus:ring-(--brand-main) focus:border-transparent transition-all duration-fast"
-              />
-            </div>
-            <div className="flex flex-col gap-1.5 sm:gap-2">
-              <label
-                htmlFor="profile-achievements"
-                className="text-xs sm:text-sm font-bold text-text-primary"
-              >
-                {t("profile:form.achievements")}
-              </label>
+            </Field>
+            <Field id="profile-record-book-number" label={t("profile:form.recordBookNumber")}>
+              {textInput("profile-record-book-number", recordBookNumber, setRecordBookNumber)}
+            </Field>
+            <Field id="profile-status" label={t("profile:form.status")}>
+              {textInput("profile-status", status, setStatus)}
+            </Field>
+            <Field id="profile-institute" label={t("profile:form.institute")}>
+              {textInput("profile-institute", institute, setInstitute)}
+            </Field>
+            <Field id="profile-course" label={t("profile:form.course")}>
+              {textInput("profile-course", course, setCourse)}
+            </Field>
+            <Field id="profile-education-level" label={t("profile:form.educationLevel")}>
+              {textInput("profile-education-level", educationLevel, setEducationLevel)}
+            </Field>
+            <Field id="profile-track" label={t("profile:form.track")}>
+              {textInput("profile-track", track, setTrack)}
+            </Field>
+            <Field id="profile-program" label={t("profile:form.program")} wide>
+              {textInput("profile-program", program, setProgram)}
+            </Field>
+            <Field id="profile-achievements" label={t("profile:form.achievements")} wide>
               <textarea
                 id="profile-achievements"
                 value={achievements}
                 onChange={(e) => setAchievements(e.target.value)}
                 rows={2}
-                className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base rounded-lg sm:rounded-xl border border-glass-border bg-(--bg-surface) text-text-primary placeholder:text-(--text-secondary) focus:outline-none focus:ring-2 focus:ring-(--brand-main) focus:border-transparent transition-all duration-fast resize-y min-h-12 sm:min-h-16"
+                className={cn(controlClassName, "min-h-16 resize-y")}
               />
-            </div>
+            </Field>
           </>
         )}
+      </div>
 
-        {/* Action Buttons */}
-        <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 items-stretch sm:items-center pt-2">
-          <button
-            type="button"
-            onClick={onSave}
-            disabled={saving || saveDisabled}
-            className="w-full sm:w-auto py-2.5 sm:py-3 px-6 sm:px-8 rounded-lg sm:rounded-xl bg-(--primary-main) text-[var(--text-inverse)] font-extrabold tracking-wide text-sm sm:text-base shadow-surface hover:shadow-surface-strong transition-all duration-base hover:-translate-y-0.5 hover:scale-(--scale-hover-subtle) active:scale-95 disabled:opacity-medium disabled:cursor-not-allowed disabled:transform-none disabled:shadow-none border border-(--primary-main)/[calc(var(--opacity-dim)*100%)]"
-          >
-            {saving ? t("profile:form.saving") : t("profile:form.save")}
-          </button>
-          <button
-            type="button"
-            onClick={onCancel}
-            className="w-full sm:w-auto py-(--space-3) px-(--space-8) rounded-lg sm:rounded-xl border-2 border-glass-border bg-transparent hover:bg-(--bg-surface)-accent text-text-primary font-extrabold tracking-wide text-sm sm:text-base transition-all duration-base hover:-translate-y-0.5 hover:scale-[1.01] active:scale-[0.98]"
-          >
-            {t("profile:form.cancel")}
-          </button>
-        </div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <button
+          type="button"
+          onClick={onSave}
+          disabled={saving || saveDisabled}
+          className={profilePrimaryButtonClassName}
+        >
+          {saving ? t("profile:form.saving") : t("profile:form.save")}
+        </button>
+        <button type="button" onClick={onCancel} className={profileSecondaryButtonClassName}>
+          {t("profile:form.cancel")}
+        </button>
       </div>
     </div>
   )

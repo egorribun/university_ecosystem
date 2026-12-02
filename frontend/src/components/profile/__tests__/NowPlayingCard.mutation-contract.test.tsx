@@ -250,28 +250,26 @@ describe("NowPlayingCard mutation contracts", () => {
 
     const card = container.querySelector(".nowplaying--spotify")!
     expect(card).toHaveClass(
-      "card-glass",
-      "card-glass-interactive",
       "w-full",
       "grid",
       "items-center",
       "gap-x-4",
       "gap-y-2",
-      "px-4",
-      "py-3.5",
-      "rounded-2xl",
+      "px-2",
+      "py-2",
+      "rounded-md",
       "relative",
-      "overflow-hidden"
+      "hover:bg-surface-hover"
     )
+    expect(card.className).not.toMatch(/glass|gradient|bg-linear|shadow/u)
     expect(card).toHaveStyle({ gridTemplateColumns: "auto 1fr" })
-    const overlay = card.querySelector(".absolute.inset-0")!
-    expect(overlay).toHaveClass("z-base", "pointer-events-none")
+    expect(card.querySelector(".absolute.inset-0")).toBeNull()
     const image = screen.getByRole("img")
     expect(image).toHaveAttribute("alt", "Album name")
     expect(image).toHaveAttribute("loading", "eager")
     expect(image).toHaveAttribute("decoding", "async")
     expect(image).toHaveAttribute("referrerpolicy", "no-referrer")
-    expect(image).toHaveClass("w-full", "h-full", "rounded-lg", "object-cover")
+    expect(image).toHaveClass("w-full", "h-full", "object-cover")
     expect(screen.getByText("Artist one, Artist two")).toHaveClass("np-art", "text-sm", "truncate")
   })
 
@@ -281,7 +279,7 @@ describe("NowPlayingCard mutation contracts", () => {
     )
     expect(screen.getByRole("link")).toHaveAttribute("aria-label", "profile:nowPlaying.openSpotify")
     expect(screen.getByRole("link")).toHaveAttribute("href", "https://open.spotify.com")
-    expect(screen.getByText("—")).toHaveClass("np-title", "font-bold", "leading-tight")
+    expect(screen.getByText("—")).toHaveClass("np-title", "font-medium", "leading-tight")
     const paused = screen.getByText("profile:nowPlaying.paused")
     expect(paused).toHaveClass(
       "inline-flex",
@@ -291,7 +289,7 @@ describe("NowPlayingCard mutation contracts", () => {
       "text-label-xs",
       "rounded-full",
       "border",
-      "border-glass-border"
+      "border-border-subtle"
     )
     expect(paused).toHaveAttribute("aria-hidden", "true")
 
@@ -302,9 +300,9 @@ describe("NowPlayingCard mutation contracts", () => {
     )
     expect(screen.getByText("♪")).toHaveClass("text-text-tertiary", "text-xs")
     expect(container.querySelector(".relative.w-14.h-14")).toHaveClass(
-      "rounded-lg",
+      "rounded-md",
       "overflow-hidden",
-      "shadow-premium"
+      "border-border-subtle"
     )
     expect(screen.queryByRole("img")).toBeNull()
   })
@@ -315,7 +313,7 @@ describe("NowPlayingCard mutation contracts", () => {
     const firstCard = first.container.querySelector(".nowplaying--spotify")!
     const firstImage = screen.getByRole("img")
     expect(firstCard).toHaveAttribute("data-motion-while-hover", "{}")
-    expect(firstCard).toHaveAttribute("data-motion-while-tap", "{}")
+    expect(firstCard).not.toHaveAttribute("tabindex")
     expect(firstImage).not.toHaveStyle({ transform: "scale(1.012)" })
     fireEvent.mouseEnter(firstImage)
     fireEvent.mouseLeave(firstImage)
@@ -328,7 +326,7 @@ describe("NowPlayingCard mutation contracts", () => {
     const secondCard = second.container.querySelector(".nowplaying--spotify")!
     const secondImage = screen.getByRole("img")
     expect(secondCard).toHaveAttribute("data-motion-while-hover", "{}")
-    expect(secondCard).toHaveAttribute("data-motion-while-tap", "{}")
+    expect(secondCard).not.toHaveAttribute("tabindex")
     expect(secondImage).not.toHaveStyle({ transform: "scale(1.012)" })
     second.unmount()
 
@@ -338,7 +336,8 @@ describe("NowPlayingCard mutation contracts", () => {
     const normalCard = document.querySelector(".nowplaying--spotify")!
     const normalImage = screen.getByRole("img")
     expect(normalCard).toHaveAttribute("data-motion-while-hover", '{"y":-1,"scale":1.002}')
-    expect(normalCard).toHaveAttribute("data-motion-while-tap", '{"scale":0.997}')
+    // No press gesture: framer would make the card a second tab stop inside the link.
+    expect(normalCard).toHaveAttribute("data-motion-while-tap", "undefined")
     expect(normalImage).toHaveStyle({ transform: "scale(1.012)" })
   })
 

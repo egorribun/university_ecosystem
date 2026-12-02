@@ -1,15 +1,8 @@
 import * as v from "valibot"
 
-const editField = v.fallback(
-  v.optional(
-    v.pipe(
-      v.union([v.literal("1"), v.literal(1)]),
-      v.transform(() => "1" as const)
-    )
-  ),
-  undefined
-)
+import { editSearchField } from "@/features/settings/schema"
 
+/** Search params of the legacy `/profile` URL, which redirects to Settings. */
 export const profileSearchSchema = v.object({
-  edit: editField,
+  edit: editSearchField,
 })

@@ -1,37 +1,34 @@
-import { expectInlineBackground } from "@/tests/helpers/expectInlineBackground"
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { LazyMotion, domAnimation } from "framer-motion"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { invalidateSessionEpoch, rotateBrowserSession } from "@/stores/sessionEpoch"
 
 const profileState = vi.hoisted(() => ({
-  navigate: vi.fn(),
   avatarInputRef: { current: null as HTMLInputElement | null },
-  coverInputRef: { current: null as HTMLInputElement | null },
   uploadAvatar: vi.fn(),
-  uploadCover: vi.fn(),
   triggerAvatarPick: vi.fn(),
-  triggerCoverPick: vi.fn(),
+  removeAvatar: vi.fn(),
+  setUser: vi.fn(),
+  put: vi.fn(),
   userId: "user-1",
   loading: false,
-  fullName: "",
-  coverSrc: "",
-  coverUrl: null as string | null,
+  user: {} as Record<string, unknown>,
 }))
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }))
 
-vi.mock("@tanstack/react-router", () => ({
-  useNavigate: () => profileState.navigate,
+vi.mock("@/api/client", () => ({
+  default: { put: profileState.put },
 }))
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
-    user: { id: profileState.userId, full_name: profileState.fullName },
+    user: { id: profileState.userId, ...profileState.user },
     loading: profileState.loading,
+    setUser: profileState.setUser,
   }),
 }))
 
@@ -41,241 +38,305 @@ vi.mock("@/pages/settings/hooks/useAvatarUpload", () => ({
     handleError: vi.fn(),
     triggerPick: profileState.triggerAvatarPick,
     busy: false,
-    remove: vi.fn(),
+    remove: profileState.removeAvatar,
     inputRef: profileState.avatarInputRef,
     upload: profileState.uploadAvatar,
   }),
 }))
 
-vi.mock("@/pages/settings/hooks/useCoverUpload", () => ({
-  useCoverUpload: () => ({
-    coverSrc: profileState.coverSrc,
-    coverUrl: profileState.coverUrl,
-    triggerPick: profileState.triggerCoverPick,
-    busy: false,
-    remove: vi.fn(),
-    inputRef: profileState.coverInputRef,
-    upload: profileState.uploadCover,
-  }),
-}))
-
 import { ProfileSection } from "../ProfileSection"
+
+const studentUser = {
+  full_name: "Ada Lovelace",
+  email: "ada@example.test",
+  role: "student",
+  profile_detail: { about: "Analyst", status: "Studying", telegram: "@ada" },
+  education_path: { course: "2", institute: "Engines" },
+}
 
 beforeEach(() => {
   rotateBrowserSession()
-  profileState.navigate.mockClear()
-  profileState.uploadAvatar.mockClear()
-  profileState.uploadCover.mockClear()
-  profileState.triggerAvatarPick.mockClear()
-  profileState.triggerCoverPick.mockClear()
+  vi.clearAllMocks()
   profileState.avatarInputRef.current = null
-  profileState.coverInputRef.current = null
-  profileState.fullName = ""
-  profileState.coverSrc = ""
-  profileState.coverUrl = null
   profileState.userId = "user-1"
   profileState.loading = false
+  profileState.user = {}
 })
 
-const view = () => (
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+const view = (props: { editRequested?: boolean; onEditEnd?: () => void } = {}) => (
   <LazyMotion features={domAnimation}>
-    <ProfileSection setSnackbar={vi.fn()} />
+    <ProfileSection setSnackbar={vi.fn()} {...props} />
   </LazyMotion>
 )
 
-const openPicker = (media: "avatar" | "cover") => {
-  const title = screen.getByRole("button", {
-    name: media === "avatar" ? /settings:media\.avatar\.title/ : /settings:media\.cover\.title/,
-  })
-  if (title.getAttribute("aria-expanded") !== "true") fireEvent.click(title)
-  fireEvent.click(screen.getByRole("button", { name: `settings:media.${media}.change` }))
+const openPicker = () => {
+  fireEvent.click(screen.getByRole("button", { name: "settings:media.avatar.change" }))
 }
 
+const avatarInput = (container: HTMLElement) =>
+  container.querySelector<HTMLInputElement>('input[type="file"]')!
+
 describe("ProfileSection closure", () => {
-  it("renders empty-profile fallbacks and navigates to profile editing", async () => {
-    const user = userEvent.setup()
-    render(
-      <LazyMotion features={domAnimation}>
-        <ProfileSection setSnackbar={vi.fn()} />
-      </LazyMotion>
-    )
+  it("renders empty-profile fallbacks without cover or remove controls", () => {
+    const { container } = render(view())
 
     expect(screen.getByAltText("avatar")).toBeInTheDocument()
-    expectInlineBackground(screen.getByTestId("settings-cover-preview"), "var(--bg-surface-hover)")
-
-    await user.click(
-      screen.getByRole("button", { name: /settings:account\.profile\.extra\.title/ })
+    expect(screen.getByRole("heading", { level: 2, name: "profile:aria.page" })).toBeVisible()
+    expect(screen.getByText("profile:placeholders.email")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "settings:media.avatar.delete" })
+    ).not.toBeInTheDocument()
+    expect(container.querySelectorAll('input[type="file"]')).toHaveLength(1)
+    expect(container.innerHTML).not.toMatch(
+      /media.cover|cover-preview|backdrop-blur|glass|gradient/iu
     )
-    await user.click(screen.getByRole("button", { name: "common:buttons.edit" }))
-
-    expect(profileState.navigate).toHaveBeenCalledWith({
-      to: "/profile",
-      search: { edit: "1" },
-    })
   })
 
-  it("renders configured media and forwards selected files to each uploader", () => {
-    profileState.fullName = "Ada Lovelace"
-    profileState.coverSrc = "https://example.test/cover.png"
-    profileState.coverUrl = "/media/cover.png"
-    const { container } = render(
-      <LazyMotion features={domAnimation}>
-        <ProfileSection setSnackbar={vi.fn()} />
-      </LazyMotion>
-    )
+  it("renders the profile header and forwards a selected avatar to the uploader", () => {
+    profileState.user = { ...studentUser, avatar_url: "/media/avatar.png" }
+    const { container } = render(view())
 
     expect(screen.getByAltText("Ada Lovelace")).toBeInTheDocument()
-    expect(screen.getByTestId("settings-cover-preview").style.background).toContain(
-      "https://example.test/cover.png"
-    )
-    expect(screen.getByText("settings:media.cover.remove")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { level: 2, name: "Ada Lovelace" })).toBeInTheDocument()
+    expect(screen.getByText("Studying")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "settings:media.avatar.delete" }))
+    expect(profileState.removeAvatar).toHaveBeenCalledOnce()
 
-    const [avatarInput, coverInput] =
-      container.querySelectorAll<HTMLInputElement>('input[type="file"]')
-    const avatarFile = new File(["avatar"], "avatar.png", { type: "image/png" })
-    const coverFile = new File(["cover"], "cover.png", { type: "image/png" })
-    openPicker("avatar")
-    openPicker("cover")
-    fireEvent.change(avatarInput!, { target: { files: [avatarFile] } })
-    fireEvent.change(coverInput!, { target: { files: [coverFile] } })
-
-    expect(profileState.uploadAvatar).toHaveBeenCalledWith(avatarFile)
-    expect(profileState.uploadCover).toHaveBeenCalledWith(coverFile)
+    const file = new File(["avatar"], "avatar.png", { type: "image/png" })
+    openPicker()
+    fireEvent.change(avatarInput(container), { target: { files: [file] } })
+    expect(profileState.uploadAvatar).toHaveBeenCalledWith(file)
   })
 
   it("ignores empty file selections", () => {
-    const { container } = render(
-      <LazyMotion features={domAnimation}>
-        <ProfileSection setSnackbar={vi.fn()} />
-      </LazyMotion>
-    )
-
-    const [avatarInput, coverInput] =
-      container.querySelectorAll<HTMLInputElement>('input[type="file"]')
-    fireEvent.change(avatarInput!, { target: { files: [] } })
-    fireEvent.change(coverInput!, { target: { files: [] } })
-
+    const { container } = render(view())
+    fireEvent.change(avatarInput(container), { target: { files: [] } })
     expect(profileState.uploadAvatar).not.toHaveBeenCalled()
-    expect(profileState.uploadCover).not.toHaveBeenCalled()
   })
 
-  it.each(["avatar", "cover"] as const)(
-    "consumes the %s pick once and allows a fresh pick in the same session",
-    (media) => {
-      const { container } = render(view())
-      const input =
-        container.querySelectorAll<HTMLInputElement>('input[type="file"]')[
-          media === "avatar" ? 0 : 1
-        ]!
-      const upload = media === "avatar" ? profileState.uploadAvatar : profileState.uploadCover
-      const file = new File(["image"], "image.png", { type: "image/png" })
+  it("consumes the avatar pick once and allows a fresh pick in the same session", () => {
+    const { container } = render(view())
+    const input = avatarInput(container)
+    const file = new File(["image"], "image.png", { type: "image/png" })
 
-      openPicker(media)
-      fireEvent.change(input, { target: { files: [file] } })
-      expect(upload).toHaveBeenCalledOnce()
-      expect(upload).toHaveBeenCalledWith(file)
-      fireEvent.change(input, { target: { files: [file] } })
-      expect(upload).toHaveBeenCalledOnce()
+    openPicker()
+    fireEvent.change(input, { target: { files: [file] } })
+    expect(profileState.uploadAvatar).toHaveBeenCalledOnce()
+    fireEvent.change(input, { target: { files: [file] } })
+    expect(profileState.uploadAvatar).toHaveBeenCalledOnce()
 
-      openPicker(media)
-      fireEvent.change(input, { target: { files: [file] } })
-      expect(upload).toHaveBeenCalledTimes(2)
-    }
-  )
+    openPicker()
+    fireEvent.change(input, { target: { files: [file] } })
+    expect(profileState.uploadAvatar).toHaveBeenCalledTimes(2)
+  })
 
-  it.each(
-    (["avatar", "cover"] as const).flatMap((media) =>
-      (["epoch", "generation", "user"] as const).map((transition) => ({ media, transition }))
-    )
-  )(
-    "rejects an old $media selection after a $transition change and allows a fresh pick",
-    ({ media, transition }) => {
+  it.each(["epoch", "generation", "user"] as const)(
+    "rejects an old avatar selection after a %s change and allows a fresh pick",
+    (transition) => {
       const { container, rerender } = render(view())
-      const input =
-        container.querySelectorAll<HTMLInputElement>('input[type="file"]')[
-          media === "avatar" ? 0 : 1
-        ]!
-      const upload = media === "avatar" ? profileState.uploadAvatar : profileState.uploadCover
+      const input = avatarInput(container)
       const file = new File(["image"], "image.png", { type: "image/png" })
-      openPicker(media)
+      openPicker()
 
       if (transition === "epoch") invalidateSessionEpoch()
       else if (transition === "generation") rotateBrowserSession()
       else profileState.userId = "user-2"
       rerender(view())
       fireEvent.change(input, { target: { files: [file] } })
-      expect(upload).not.toHaveBeenCalled()
+      expect(profileState.uploadAvatar).not.toHaveBeenCalled()
 
-      openPicker(media)
+      openPicker()
       fireEvent.change(input, { target: { files: [file] } })
-      expect(upload).toHaveBeenCalledOnce()
-      expect(upload).toHaveBeenCalledWith(file)
+      expect(profileState.uploadAvatar).toHaveBeenCalledOnce()
+      expect(profileState.uploadAvatar).toHaveBeenCalledWith(file)
     }
   )
 
-  it.each(["avatar", "cover"] as const)(
-    "clears the %s receipt on empty selection or cancellation",
-    (media) => {
-      const { container } = render(view())
-      const input =
-        container.querySelectorAll<HTMLInputElement>('input[type="file"]')[
-          media === "avatar" ? 0 : 1
-        ]!
-      const upload = media === "avatar" ? profileState.uploadAvatar : profileState.uploadCover
-      const file = new File(["image"], "image.png", { type: "image/png" })
+  it("clears the avatar receipt on empty selection or cancellation", () => {
+    const { container } = render(view())
+    const input = avatarInput(container)
+    const file = new File(["image"], "image.png", { type: "image/png" })
 
-      openPicker(media)
-      fireEvent.change(input, { target: { files: [] } })
-      fireEvent.change(input, { target: { files: [file] } })
-      expect(upload).not.toHaveBeenCalled()
+    openPicker()
+    fireEvent.change(input, { target: { files: [] } })
+    fireEvent.change(input, { target: { files: [file] } })
+    expect(profileState.uploadAvatar).not.toHaveBeenCalled()
 
-      openPicker(media)
-      fireEvent(input, new Event("cancel", { bubbles: true }))
-      fireEvent.change(input, { target: { files: [file] } })
-      expect(upload).not.toHaveBeenCalled()
+    openPicker()
+    fireEvent(input, new Event("cancel", { bubbles: true }))
+    fireEvent.change(input, { target: { files: [file] } })
+    expect(profileState.uploadAvatar).not.toHaveBeenCalled()
 
-      openPicker(media)
-      fireEvent.change(input, { target: { files: [file] } })
-      expect(upload).toHaveBeenCalledOnce()
-    }
-  )
+    openPicker()
+    fireEvent.change(input, { target: { files: [file] } })
+    expect(profileState.uploadAvatar).toHaveBeenCalledOnce()
+  })
 
-  it.each(["avatar", "cover"] as const)(
-    "refuses to open %s with an outdated rendered session",
-    async (media) => {
-      render(view())
-      const title = screen.getByRole("button", {
-        name: media === "avatar" ? /settings:media\.avatar\.title/ : /settings:media\.cover\.title/,
-      })
-      fireEvent.click(title)
-      await act(async () => {
-        invalidateSessionEpoch()
-        fireEvent.click(screen.getByRole("button", { name: `settings:media.${media}.change` }))
-        expect(
-          media === "avatar" ? profileState.triggerAvatarPick : profileState.triggerCoverPick
-        ).not.toHaveBeenCalled()
-        await Promise.resolve()
-      })
-    }
-  )
+  it("refuses to open the avatar picker with an outdated rendered session", async () => {
+    render(view())
+    await act(async () => {
+      invalidateSessionEpoch()
+      openPicker()
+      expect(profileState.triggerAvatarPick).not.toHaveBeenCalled()
+      await Promise.resolve()
+    })
+  })
 
-  it.each(["avatar", "cover"] as const)(
-    "retains a %s receipt through temporary loading in the same session",
-    (media) => {
-      const { container, rerender } = render(view())
-      const input =
-        container.querySelectorAll<HTMLInputElement>('input[type="file"]')[
-          media === "avatar" ? 0 : 1
-        ]!
-      const upload = media === "avatar" ? profileState.uploadAvatar : profileState.uploadCover
-      const file = new File(["image"], "image.png", { type: "image/png" })
-      openPicker(media)
-      profileState.loading = true
-      rerender(view())
-      profileState.loading = false
-      rerender(view())
-      fireEvent.change(input, { target: { files: [file] } })
-      expect(upload).toHaveBeenCalledWith(file)
-    }
-  )
+  it("retains an avatar receipt through temporary loading in the same session", () => {
+    const { container, rerender } = render(view())
+    const file = new File(["image"], "image.png", { type: "image/png" })
+    openPicker()
+    profileState.loading = true
+    rerender(view())
+    profileState.loading = false
+    rerender(view())
+    fireEvent.change(avatarInput(container), { target: { files: [file] } })
+    expect(profileState.uploadAvatar).toHaveBeenCalledWith(file)
+  })
+
+  it("edits in place, moves focus between the editor and the edit button, and cancels", async () => {
+    const user = userEvent.setup()
+    const onEditEnd = vi.fn()
+    profileState.user = studentUser
+    render(view({ onEditEnd }))
+
+    await user.click(screen.getByRole("button", { name: "profile:buttons.edit" }))
+    const name = screen.getByRole("textbox", { name: "profile:form.name" })
+    expect(name).toHaveValue("Ada Lovelace")
+    expect(name).toHaveFocus()
+    expect(screen.getByRole("textbox", { name: "profile:form.about" })).toHaveValue("Analyst")
+
+    await user.clear(name)
+    await user.type(name, "Unsaved")
+    await user.click(screen.getByRole("button", { name: "profile:form.cancel" }))
+    expect(onEditEnd).toHaveBeenCalledOnce()
+    expect(profileState.put).not.toHaveBeenCalled()
+    expect(screen.queryByRole("textbox", { name: "profile:form.name" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "profile:buttons.edit" })).toHaveFocus()
+
+    await user.click(screen.getByRole("button", { name: "profile:buttons.edit" }))
+    expect(screen.getByRole("textbox", { name: "profile:form.name" })).toHaveValue("Ada Lovelace")
+  })
+
+  it("opens a requested editor without stealing focus and saves the profile payload", async () => {
+    const user = userEvent.setup()
+    const onEditEnd = vi.fn()
+    profileState.user = studentUser
+    profileState.put.mockResolvedValue({
+      data: { id: "user-1", ...studentUser, full_name: "Ada King" },
+    })
+    render(view({ editRequested: true, onEditEnd }))
+
+    const name = screen.getByRole("textbox", { name: "profile:form.name" })
+    expect(name).not.toHaveFocus()
+    await user.clear(name)
+    await user.type(name, "Ada King")
+    await user.click(screen.getByRole("button", { name: "profile:form.save" }))
+
+    await waitFor(() => expect(profileState.setUser).toHaveBeenCalledOnce())
+    expect(profileState.put).toHaveBeenCalledWith("/users/me", {
+      full_name: "Ada King",
+      profile_detail: {
+        about: "Analyst",
+        status: "Studying",
+        telegram: "@ada",
+        achievements: "",
+        department: "",
+        position: "",
+      },
+      education_path: {
+        record_book_number: "",
+        institute: "Engines",
+        course: "2",
+        education_level: "",
+        track: "",
+        program: "",
+      },
+    })
+    expect(onEditEnd).toHaveBeenCalledOnce()
+    const feedback = screen.getByTestId("profile-save-feedback")
+    expect(feedback).toHaveTextContent("profile:snackbar.profileUpdated")
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.close" }))
+    expect(feedback).toBeEmptyDOMElement()
+  })
+
+  it.each([
+    ["a string detail", { response: { data: { detail: "Too long" } } }, "Too long"],
+    [
+      "validation details",
+      { response: { data: { detail: [{ msg: "First" }, { message: "Second" }, {}] } } },
+      "First; Second",
+    ],
+    ["an unknown failure", new Error("network"), "profile:snackbar.error"],
+  ])("keeps the draft and reports %s when saving fails", async (_, failure, message) => {
+    const user = userEvent.setup()
+    profileState.user = studentUser
+    profileState.put.mockRejectedValue(failure)
+    render(view({ editRequested: true }))
+
+    await user.type(screen.getByRole("textbox", { name: "profile:form.about" }), "!")
+    await user.click(screen.getByRole("button", { name: "profile:form.save" }))
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent(message)
+    expect(profileState.setUser).not.toHaveBeenCalled()
+    expect(screen.getByRole("textbox", { name: "profile:form.about" })).toHaveValue("Analyst!")
+    expect(screen.getByRole("button", { name: "profile:form.save" })).toBeEnabled()
+  })
+
+  it("ignores a save response that belongs to another account", async () => {
+    const user = userEvent.setup()
+    const onEditEnd = vi.fn()
+    profileState.user = studentUser
+    profileState.put.mockResolvedValue({ data: { id: "someone-else" } })
+    render(view({ editRequested: true, onEditEnd }))
+
+    await user.click(screen.getByRole("button", { name: "profile:form.save" }))
+    await waitFor(() => expect(profileState.put).toHaveBeenCalledOnce())
+    expect(profileState.setUser).not.toHaveBeenCalled()
+    expect(onEditEnd).not.toHaveBeenCalled()
+    expect(screen.getByRole("textbox", { name: "profile:form.name" })).toBeInTheDocument()
+  })
+
+  it("copies contacts and reports clipboard failures", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    profileState.user = studentUser
+    render(view())
+
+    fireEvent.click(screen.getByRole("button", { name: "ada@example.test" }))
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("profile:snackbar.copied")
+    )
+    expect(writeText).toHaveBeenCalledWith("ada@example.test")
+
+    writeText.mockRejectedValueOnce(new Error("denied"))
+    fireEvent.click(screen.getByRole("button", { name: "@ada" }))
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("profile:snackbar.error")
+    )
+    expect(writeText).toHaveBeenLastCalledWith("@ada")
+
+    vi.stubGlobal("navigator", { ...navigator, clipboard: undefined })
+    fireEvent.click(screen.getByRole("button", { name: "ada@example.test" }))
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("profile:snackbar.error")
+    )
+  })
+
+  it("shows the contact QR code in a labelled dialog", async () => {
+    const user = userEvent.setup()
+    profileState.user = studentUser
+    render(view())
+
+    await user.click(screen.getByRole("button", { name: "profile:buttons.viewQR" }))
+    const dialog = screen.getByRole("dialog", { name: "profile:dialog.qr.title" })
+    expect(dialog).toHaveAccessibleDescription("profile:dialog.qr.hint")
+    await user.click(screen.getByRole("button", { name: "common:buttons.done" }))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
 })

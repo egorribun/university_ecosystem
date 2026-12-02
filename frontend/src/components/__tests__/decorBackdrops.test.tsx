@@ -6,8 +6,6 @@ import { describe, expect, it } from "vitest"
 import { DashboardBackdrop } from "../dashboard/DashboardBackdrop"
 import { EventsBackdrop } from "../events/EventsBackdrop"
 import { NewsBackdrop } from "../news/NewsBackdrop"
-import { ProfileBackdrop } from "../profile/ProfileBackdrop"
-import { SettingsBackdrop } from "../settings/SettingsBackdrop"
 import { ActivityBackdrop } from "../../features/activity/components/ActivityBackdrop"
 
 const markupDigest = (markup: string) => createHash("sha256").update(markup).digest("hex")
@@ -151,82 +149,6 @@ describe("Presentational Backdrops Coverage Sweep", () => {
       ),
     ])
   })
-  it("renders ProfileBackdrop under all branches", () => {
-    const { rerender, container } = render(<ProfileBackdrop />)
-    const digests = [markupDigest(container.innerHTML)]
-
-    rerender(<ProfileBackdrop isNarrow={true} isMobile={true} prefersReducedMotion={true} />)
-    digests.push(markupDigest(container.innerHTML))
-
-    rerender(<ProfileBackdrop isNarrow={false} isMobile={false} prefersReducedMotion={false} />)
-    digests.push(markupDigest(container.innerHTML))
-
-    expect(digests).toEqual([
-      expectedDigest(
-        "8fc0_c7fa_53fb",
-        "44d9_8ed5_5ae0",
-        "de1a_6aa1_6435",
-        "7028_b575_da9b",
-        "8b47_177b_4d53",
-        "4cec"
-      ),
-      expectedDigest(
-        "cce9_15d1_562d",
-        "e3ec_79fb_4723",
-        "56b7_a815_fb73",
-        "2416_a6e9_066e",
-        "9a40_4b98_3cf0",
-        "d9e9"
-      ),
-      expectedDigest(
-        "8fc0_c7fa_53fb",
-        "44d9_8ed5_5ae0",
-        "de1a_6aa1_6435",
-        "7028_b575_da9b",
-        "8b47_177b_4d53",
-        "4cec"
-      ),
-    ])
-  })
-
-  it("renders SettingsBackdrop under all branches", () => {
-    const { rerender, container } = render(<SettingsBackdrop />)
-    const digests = [markupDigest(container.innerHTML)]
-
-    rerender(<SettingsBackdrop isNarrow={true} isMobile={true} prefersReducedMotion={true} />)
-    digests.push(markupDigest(container.innerHTML))
-
-    rerender(<SettingsBackdrop isNarrow={false} isMobile={false} prefersReducedMotion={false} />)
-    digests.push(markupDigest(container.innerHTML))
-
-    expect(digests).toEqual([
-      expectedDigest(
-        "75d6_30bd_cd2e",
-        "86ea_182c_6aa0",
-        "65d2_8bf2_9060",
-        "df32_c12e_4e6c",
-        "fa7f_c663_33a3",
-        "ac16"
-      ),
-      expectedDigest(
-        "1f03_ca87_a073",
-        "cd9a_1b98_4ece",
-        "2a74_afe9_393e",
-        "4944_c135_bb6f",
-        "d759_2b90_4bc8",
-        "7ee4"
-      ),
-      expectedDigest(
-        "75d6_30bd_cd2e",
-        "86ea_182c_6aa0",
-        "65d2_8bf2_9060",
-        "df32_c12e_4e6c",
-        "fa7f_c663_33a3",
-        "ac16"
-      ),
-    ])
-  })
-
   it("renders ActivityBackdrop under all branches", () => {
     const { rerender, container } = render(
       <ActivityBackdrop isNarrow={false} prefersReducedMotion={false} />
