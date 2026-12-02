@@ -232,7 +232,7 @@
 
 .admin-table th {
   font-size: var(--fs-admin-table-header);
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--text-secondary);
@@ -309,7 +309,7 @@
 
 .admin-hero-title {
   font-size: var(--fs-admin-hero);
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.1;
   color: var(--text-primary);

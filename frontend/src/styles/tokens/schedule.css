@@ -799,7 +799,6 @@
   left: 0;
   z-index: 3;
   background: var(--sched-card-bg);
-  backdrop-filter: blur(12px);
 }
 
 /* Sticky header row */
@@ -875,25 +874,16 @@
    BREAK INDICATOR — compact centered pill
    ═══════════════════════════════════════════════════════ */
 
-/* FIX-69-09: frosted glass break pill — backdrop-blur for depth */
+/* FIX-69-09: break pill — flat surface with a subtle border */
 .sched-break-pill {
   font-size: 0.625rem;
   font-weight: 600;
   padding: 0.1875rem 0.5rem;
   border-radius: 9999px;
-  background: color-mix(in srgb, var(--bg-surface) 75%, transparent);
+  background: var(--bg-surface);
   color: var(--text-secondary);
-  border: 1px solid color-mix(in srgb, var(--text-secondary) 12%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, white 20%, transparent);
-  backdrop-filter: blur(8px) saturate(1.2);
+  border: 1px solid var(--border-subtle);
   white-space: nowrap;
-}
-
-.dark .sched-break-pill {
-  background: color-mix(in srgb, var(--bg-surface) 60%, transparent);
-  color: var(--text-secondary);
-  border-color: color-mix(in srgb, var(--text-secondary) 10%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, white 5%, transparent);
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -1019,17 +1009,7 @@
   padding: 3px;
   border-radius: var(--radius-xl, 0.75rem);
   background: var(--sched-segment-bg);
-  border: 1px solid var(--glass-border);
-  box-shadow:
-    inset 0 1px 3px color-mix(in srgb, black 8%, transparent),
-    0 1px 0 color-mix(in srgb, white 50%, transparent);
-  backdrop-filter: blur(8px) saturate(1.2);
-}
-
-.dark .sched-segment {
-  box-shadow:
-    inset 0 1px 4px color-mix(in srgb, black 30%, transparent),
-    0 1px 0 color-mix(in srgb, white 4%, transparent);
+  border: 1px solid var(--border-subtle);
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -1235,7 +1215,7 @@
   border: 1px solid var(--sched-card-border);
   box-shadow: var(--sched-card-shadow);
   font-size: 1.5rem;
-  font-weight: 800;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
 }
@@ -1334,7 +1314,7 @@
 
 .sched-flip-colon {
   font-size: clamp(1.125rem, 2.5vw, 1.75rem);
-  font-weight: 800;
+  font-weight: 600;
   color: var(--color-brand);
   animation: sched-colon-blink 1s step-end infinite;
   font-variant-numeric: tabular-nums;
@@ -1379,7 +1359,7 @@
   align-items: center;
   gap: 0.1875rem;
   font-size: 0.625rem;
-  font-weight: 700;
+  font-weight: 600;
   padding: 0.0625rem 0.25rem;
   border-radius: 0.25rem;
   color: var(--sched-on-accent, white);
@@ -1595,7 +1575,7 @@
 .sched-cal-day[data-today="true"] {
   background: var(--primary-main);
   color: var(--text-inverse);
-  font-weight: 700;
+  font-weight: 600;
   box-shadow: 0 0 8px color-mix(in srgb, var(--color-brand) 40%, transparent);
 }
 

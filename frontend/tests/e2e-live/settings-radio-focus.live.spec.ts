@@ -136,10 +136,12 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           property: "box-shadow",
           expected: shadow("inset 0 1px 0", "white", 10),
         },
+        // Flat redesign: legacy glass aliases resolve to solid semantic
+        // surfaces (no alpha) in both themes.
         {
           name: "glass-bg-low",
           property: "background-color",
-          expected: mix("white", 10),
+          expected: "var(--bg-surface)",
         },
         {
           name: "glass-sheen",
@@ -166,17 +168,17 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
         {
           name: "glass-border",
           property: "background-color",
-          expected: mix(dark ? "var(--color-white)" : "white", dark ? 10 : 20),
+          expected: "var(--border-subtle)",
         },
         {
           name: "glass-tint3",
           property: "background-color",
-          expected: mix(dark ? "var(--color-black)" : "white", dark ? 30 : 5),
+          expected: "var(--bg-surface-hover)",
         },
         {
           name: "glass-bg-high",
           property: "background-color",
-          expected: mix("white", 20),
+          expected: "var(--bg-surface)",
         },
         { name: "grad-nav-light", property: "background-image", expected: navLight },
         { name: "grad-nav-dark", property: "background-image", expected: navDark },
@@ -249,21 +251,22 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
         {
           name: "glass-bg",
           property: "background-color",
-          expected: mix(dark ? "var(--color-slate-900)" : "white", 10),
+          expected: "var(--bg-surface)",
         },
         {
           name: "shadow-glass",
           property: "box-shadow",
-          expected: shadow(
-            "0 8px 32px 0",
-            dark ? "var(--color-black)" : "var(--color-slate-900)",
-            dark ? 30 : 10
-          ),
+          expected: "var(--raw-shadow-sm)",
+        },
+        {
+          name: "shadow-glass-strong",
+          property: "box-shadow",
+          expected: "var(--raw-shadow-md)",
         },
         {
           name: "glass-tint1",
           property: "background-color",
-          expected: mix(dark ? "var(--color-sky-400)" : "white", dark ? 5 : 10),
+          expected: "var(--bg-surface-hover)",
         },
         {
           name: "glass-tint2",
@@ -290,19 +293,14 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           property: "background-color",
           expected: dark ? mix("var(--primary-main)", 10) : "var(--color-blue-50)",
         },
-        // These two numeric-alpha declarations exist only in the dark scope.
-        // The light raw-shadow-glass-strong target is covered separately above.
+        // This numeric-alpha declaration exists only in the dark scope.
+        // The raw-shadow-glass-strong target is covered separately above.
         ...(dark
           ? [
               {
                 name: "overlay-bg",
                 property: "background-color",
                 expected: mix("black", 80),
-              },
-              {
-                name: "shadow-glass-strong",
-                property: "box-shadow",
-                expected: shadow("0 12px 48px 0", "var(--color-black)", 50),
               },
             ]
           : []),
@@ -384,7 +382,7 @@ test("Semantic tokens preserve percentage alpha in both themes", async ({ page }
       await expect(page.locator("body")).toHaveAttribute("data-color-scheme", scheme)
       await expect(systemRadio).toBeChecked()
       const tokens = await readSemanticTokens(page, scheme)
-      expect(tokens.cohort).toHaveLength(scheme === "dark" ? 39 : 37)
+      expect(tokens.cohort).toHaveLength(scheme === "dark" ? 39 : 38)
 
       // Controls establish the real stylesheet, theme, and independent expected values.
       expect(tokens.opacity).toBe("0.2")

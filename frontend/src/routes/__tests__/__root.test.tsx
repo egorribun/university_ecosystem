@@ -56,6 +56,8 @@ vi.mock("@/components/ui/SEO", async (importOriginal) => {
   return { ...actual, usePageSeoReady: mockedUsePageSeoReady }
 })
 
+// The UI font stylesheet would inject its own <style> ahead of the shell's.
+vi.mock("@fontsource-variable/onest", () => ({}))
 vi.mock("@/AppProviders", () => ({
   AppProviders: ({ children }: any) => <div data-testid="app-providers">{children}</div>,
 }))
@@ -157,6 +159,12 @@ describe("__root.tsx components", () => {
     if (originalSelectedLanguageDescriptor) {
       Object.defineProperty(window, "__UE_SELECTED_LANG__", originalSelectedLanguageDescriptor)
     }
+  })
+
+  it("loads the Onest UI font on every route", () => {
+    const rootSource = readFileSync(resolve(process.cwd(), "src/routes/__root.tsx"), "utf8")
+
+    expect(rootSource).toMatch(/^import "@fontsource-variable\/onest"$/mu)
   })
 
   it("returns campus timezone from the root route loader", async () => {

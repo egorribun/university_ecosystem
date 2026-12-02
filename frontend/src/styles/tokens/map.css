@@ -503,7 +503,7 @@
   background: var(--map-event-color);
   color: white;
   font-size: 9px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 16px;
   text-align: center;
   padding: 0 3px;
@@ -730,13 +730,13 @@
   align-items: center;
   justify-content: center;
   color: var(--map-on-accent, white);
-  font-weight: 900;
+  font-weight: 600;
   font-size: 16px;
   flex-shrink: 0;
 }
 
 .map-popup-name {
-  font-weight: 700;
+  font-weight: 600;
   font-size: 13px;
   line-height: 1.3;
   color: var(--text-primary);
@@ -848,23 +848,19 @@
   gap: 2px;
   padding: 4px;
   /* Explicit white — not var(--bg-surface) which may not track theme inside MapLibre */
-  background: color-mix(in srgb, white 92%, transparent);
-  backdrop-filter: blur(14px) saturate(1.3);
-  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  background: var(--color-white);
   box-shadow:
     0 2px 8px color-mix(in srgb, black 12%, transparent),
-    0 0 0 1px color-mix(in srgb, black 8%, transparent),
-    inset 0 0.5px 0 color-mix(in srgb, white 40%, transparent);
+    0 0 0 1px color-mix(in srgb, black 8%, transparent);
   border-radius: var(--radius-sm);
   animation: map-controls-enter 0.4s var(--ease-premium, ease-out) 0.8s both;
 }
 
 .dark .map-control-panel {
-  background: color-mix(in srgb, #1e293b 82%, transparent);
+  background: var(--color-slate-800);
   box-shadow:
     0 2px 12px color-mix(in srgb, black 30%, transparent),
-    0 0 0 1px color-mix(in srgb, white 6%, transparent),
-    inset 0 0.5px 0 color-mix(in srgb, white 8%, transparent);
+    0 0 0 1px var(--border-subtle);
 }
 
 .map-control-btn {
@@ -1241,7 +1237,7 @@
    ═══════════════════════════════════════════════════════ */
 
 .map-theme .maplibregl-map {
-  font-family: var(--font-ui), Inter, system-ui, sans-serif;
+  font-family: var(--font-ui);
 }
 
 /* Popup → matte card style */
@@ -1273,9 +1269,7 @@
   font-size: 1rem;
   line-height: 1;
   color: var(--text-primary);
-  background: color-mix(in srgb, white 85%, transparent);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: var(--color-white);
   border: none;
   border-radius: 50%;
   cursor: pointer;
@@ -1294,7 +1288,7 @@
   inset: -9px;
 }
 .map-theme .maplibregl-popup-close-button:hover {
-  background: color-mix(in srgb, white 95%, transparent);
+  background: var(--color-slate-100);
   box-shadow:
     0 2px 6px color-mix(in srgb, black 16%, transparent),
     0 0 0 1px color-mix(in srgb, black 8%, transparent);
@@ -1306,14 +1300,14 @@
 .dark .map-theme .maplibregl-popup-close-button,
 .dark.map-theme .maplibregl-popup-close-button {
   color: var(--text-primary);
-  background: color-mix(in srgb, #334155 75%, transparent);
+  background: var(--color-slate-700);
   box-shadow:
     0 1px 4px color-mix(in srgb, black 30%, transparent),
-    0 0 0 1px color-mix(in srgb, white 6%, transparent);
+    0 0 0 1px var(--border-strong);
 }
 .dark .map-theme .maplibregl-popup-close-button:hover,
 .dark.map-theme .maplibregl-popup-close-button:hover {
-  background: color-mix(in srgb, #334155 90%, transparent);
+  background: var(--color-slate-600);
 }
 
 /* Built-in attribution removed (attributionControl={false}) — custom © OSM in JSX.

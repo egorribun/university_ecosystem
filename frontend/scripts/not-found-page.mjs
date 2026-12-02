@@ -63,7 +63,7 @@ export function renderNotFoundPage(language = "ru") {
     <style>
       :root {
         color-scheme: light;
-        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         background: #f7f8fc;
         color: #172033;
       }
@@ -93,7 +93,7 @@ export function renderNotFoundPage(language = "ru") {
         margin: 0 0 12px;
         color: #4b5fc3;
         font-size: clamp(3.5rem, 17vw, 6.5rem);
-        font-weight: 760;
+        font-weight: 600;
         letter-spacing: -.07em;
         line-height: .9;
       }
@@ -101,6 +101,7 @@ export function renderNotFoundPage(language = "ru") {
         margin: 0;
         color: #172033;
         font-size: clamp(1.45rem, 5vw, 2rem);
+        font-weight: 600;
         line-height: 1.2;
       }
       .not-found-description {
@@ -128,7 +129,7 @@ export function renderNotFoundPage(language = "ru") {
         color: #fff;
         background: #4b5fc3;
         font-size: .95rem;
-        font-weight: 650;
+        font-weight: 600;
         line-height: 1.25;
         text-decoration: none;
         transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;

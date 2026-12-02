@@ -49,7 +49,6 @@
 
     /* ── Sticky category nav ──────────────────────────── */
     --events-sticky-top: 64px;
-    --events-sticky-blur: 16px;
 
     /* ── Featured card gradient mesh ───────────────────── */
     --events-featured-mesh:
@@ -116,15 +115,13 @@
   z-index: var(--z-sticky, 100);
   padding-block: var(--space-2, 0.5rem);
   transition:
-    backdrop-filter var(--motion-duration-base, 0.3s) var(--ease-premium, ease),
     background-color var(--motion-duration-base, 0.3s) var(--ease-premium, ease),
     box-shadow var(--motion-duration-base, 0.3s) var(--ease-premium, ease);
 }
 
 .events-sticky-categories[data-stuck="true"] {
-  backdrop-filter: blur(var(--events-sticky-blur)) saturate(1.3);
   background-color: var(--bg-surface, #fff);
-  box-shadow: 0 1px 0 var(--glass-border);
+  box-shadow: 0 1px 0 var(--border-subtle);
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -364,7 +361,6 @@
   .events-theme.events-theme .glass-layer-surface,
   .events-theme.events-theme .glass-layer-elevated,
   .events-theme.events-theme .glass-layer-floating {
-    backdrop-filter: none;
     background: transparent;
     border: none;
     box-shadow: none;
