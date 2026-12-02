@@ -710,21 +710,20 @@ describe("NotificationsBell", () => {
     expect(chatRow).toHaveClass("relative", "group", "bg-brand/[calc(var(--opacity-faint)*100%)]")
     expect(readRow).not.toHaveClass("bg-brand/[calc(var(--opacity-faint)*100%)]")
     expect(readRow.className).toBe(
-      "relative group border-b border-glass-border last:border-0 p-4 transition-all hover:bg-(--text-secondary)/[calc(var(--opacity-faint)*100%)]"
+      "relative group border-b border-(--border-popover) last:border-0 p-4 transition-colors hover:bg-(--bg-popover-hover)"
     )
     expect(chatLink.children[0]).toHaveClass(
       "w-8",
       "h-8",
       "rounded-full",
-      "bg-brand/[calc(var(--opacity-subtle)*100%)]",
-      "text-brand",
-      "dark:text-brand"
+      "bg-brand-subtle",
+      "text-brand"
     )
     expect(readLink.children[0]).toHaveClass(
       "w-8",
       "h-8",
       "rounded-full",
-      "bg-(--border-subtle)",
+      "bg-(--bg-popover-hover)",
       "text-(--text-secondary)"
     )
     expect(chatLink.querySelector("svg")).toHaveClass("lucide-message-circle")
@@ -991,9 +990,9 @@ describe("NotificationsBell", () => {
     expect(trigger).toHaveClass(
       "bg-(--primary-main)/[calc(var(--opacity-subtle)*100%)]",
       "!border-(--primary-main)/[calc(var(--opacity-soft)*100%)]",
-      "shadow-sm",
       "text-(--primary-main)"
     )
+    expect(trigger).not.toHaveClass("shadow-sm")
     expect(bell).toHaveClass("rotate-[-10deg]")
 
     await user.click(trigger)
@@ -1157,7 +1156,9 @@ describe("NotificationsBell", () => {
 
     expect(screen.getByText("Nothing yet")).toBeInTheDocument()
     const emptyMessage = screen.getByText("Nothing yet")
-    expect(emptyMessage).toHaveClass("text-sm", "opacity-medium", "font-medium")
+    expect(emptyMessage).toHaveClass("text-sm", "font-medium")
+    // Full-opacity secondary text keeps the empty state at AA contrast.
+    expect(emptyMessage).not.toHaveClass("opacity-medium")
     expect(emptyMessage.parentElement).toHaveClass(
       "p-12",
       "text-center",
@@ -1192,15 +1193,17 @@ describe("NotificationsBell", () => {
       "origin-top-right",
       "max-sm:left-1/2",
       "sm:w-96",
-      "bg-glass",
-      "backdrop-blur-xl",
-      "border",
-      "border-glass-border",
-      "rounded-2xl",
-      "shadow-glass",
       "overflow-hidden",
-      "ring-1",
-      "ring-black/[calc(var(--opacity-faint)*100%)]"
+      "rounded-xl",
+      "border",
+      "border-(--border-popover)",
+      "bg-(--bg-popover)",
+      "text-text-primary",
+      "shadow-md"
+    )
+    // Solid popover tokens only: no blur and no palette ring.
+    expect(screen.getByRole("dialog", { name: "Notifications" }).className).not.toMatch(
+      /blur|ring-/u
     )
     expect(screen.getByTitle("Mark all as read")).toHaveClass(
       "min-h-11",
@@ -1208,7 +1211,7 @@ describe("NotificationsBell", () => {
       "p-2",
       "text-(--text-secondary)",
       "hover:text-text-primary",
-      "hover:bg-(--text-secondary)/[calc(var(--opacity-faint)*100%)]",
+      "hover:bg-(--bg-popover-hover)",
       "rounded-lg",
       "transition-colors",
       "focus-ring-premium",
@@ -1221,7 +1224,7 @@ describe("NotificationsBell", () => {
       "p-2",
       "text-(--text-secondary)",
       "hover:text-error-text",
-      "hover:bg-error-bg/[calc(var(--opacity-subtle)*100%)]",
+      "hover:bg-error-bg",
       "rounded-lg",
       "transition-colors",
       "focus-ring-premium",

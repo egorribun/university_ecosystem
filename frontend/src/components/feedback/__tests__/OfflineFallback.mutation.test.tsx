@@ -117,27 +117,30 @@ describe("OfflineFallback mutation contracts", () => {
     })
 
     expect(motionDivs[0]).toHaveClass(
-      "mb-8",
+      "mb-6",
       "flex",
-      "h-24",
-      "w-24",
+      "h-16",
+      "w-16",
       "items-center",
       "justify-center",
       "rounded-full",
-      "bg-warning-bg/[calc(var(--opacity-dim)*100%)]",
+      "bg-warning-bg",
       "text-warning-text"
     )
-    expect(screen.getByTestId("offline-fallback-wifi")).toHaveAttribute("data-size", "48")
+    expect(screen.getByTestId("offline-fallback-wifi")).toHaveAttribute("data-size", "32")
     expect(screen.getByRole("heading")).toHaveClass(
-      "mb-4",
+      "mb-3",
       "text-2xl",
-      "font-bold",
+      "font-semibold",
       "tracking-tight",
-      "text-text-primary",
-      "sm:text-3xl"
+      "text-text-primary"
     )
+    // One weight utility only: the shared 600 heading weight.
+    expect(screen.getByRole("heading").className.match(/\bfont-[a-z]+/gu)).toEqual([
+      "font-semibold",
+    ])
     expect(screen.getByText("offlineFallback.description")).toHaveClass(
-      "mb-10",
+      "mb-8",
       "max-w-[28rem]",
       "leading-relaxed",
       "text-(--text-secondary)"
@@ -154,7 +157,9 @@ describe("OfflineFallback mutation contracts", () => {
     // The shared Button's solid variant is a flat brand fill (no gradient or glow).
     expect(retry).toHaveClass("bg-brand", "text-inverse-text", "hover:bg-brand-hover")
     expect(retry).not.toHaveClass("bg-(image:--gradient-brand)")
-    expect(backHome).toHaveClass("border", "border-white/[calc(var(--opacity-subtle)*100%)]")
+    // The outline variant keeps the shared subtle token border, no palette override.
+    expect(backHome).toHaveClass("border", "border-border-subtle")
+    expect(backHome.className).not.toMatch(/border-white/u)
     expect(screen.getByTestId("offline-fallback-refresh")).toHaveAttribute("data-size", "18")
     expect(screen.getByTestId("offline-fallback-home")).toHaveAttribute("data-size", "18")
 

@@ -252,17 +252,17 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
   const handleDelete = () => setShowDeleteConfirm(true)
 
   return (
-    <Card className="overflow-hidden border-glass-border bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)] shadow-glass backdrop-blur-md">
-      <div className="px-6 py-5 border-b border-glass-border/[calc(var(--opacity-soft)*100%)]">
-        <h3 className="text-lg font-extrabold text-text-primary">{story.title}</h3>
-        <p className="text-sm text-(--text-secondary) mt-0.5">{story.short_text}</p>
+    <Card padding="none" className="overflow-hidden">
+      <div className="border-b border-border-subtle px-5 py-4 sm:px-6">
+        <h3 className="text-base font-semibold text-text-primary">{story.title}</h3>
+        <p className="mt-0.5 text-sm text-text-secondary">{story.short_text}</p>
       </div>
-      <div className="p-6">
+      <div className="p-5 sm:p-6">
         <div className="flex flex-col gap-6">
           <div className="flex flex-col md:flex-row gap-8">
             <div className="flex-1 flex flex-col gap-3">
               <div className="space-y-1">
-                <p className="text-xs font-bold uppercase tracking-wider text-brand opacity-strong">
+                <p className="text-xs font-medium text-text-secondary">
                   {t("stories:list.details.published", { date: "" }).split(":")[0]}
                 </p>
                 <p className="text-sm font-medium text-text-primary">
@@ -275,7 +275,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                 </p>
               </div>
               <div className="space-y-1">
-                <p className="text-xs font-bold uppercase tracking-wider text-brand opacity-strong">
+                <p className="text-xs font-medium text-text-secondary">
                   {t("stories:list.details.expires", { date: "" }).split(":")[0]}
                 </p>
                 <p className="text-sm font-medium text-text-primary">
@@ -287,12 +287,12 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                   )}
                 </p>
               </div>
-              <Badge tone="primary" className="w-fit text-sm font-bold mt-2">
+              <Badge tone="info" className="mt-2 w-fit text-sm">
                 {timeLeft}
               </Badge>
               {story.cta_url && (
-                <div className="mt-2 p-3 rounded-sm bg-(--bg-surface)/[calc(var(--opacity-dim)*100%)] border border-glass-border/[calc(var(--opacity-dim)*100%)]">
-                  <p className="text-xs font-bold uppercase tracking-widest text-(--text-secondary) opacity-medium mb-1">
+                <div className="mt-2 rounded-lg border border-border-subtle bg-surface-hover p-3">
+                  <p className="mb-1 text-xs font-medium text-text-secondary">
                     {t("stories:list.details.cta")}
                   </p>
                   <p className="text-xs font-mono break-all text-brand">{story.cta_url}</p>
@@ -302,7 +302,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
 
             <div className="w-full md:w-56 flex flex-col items-center gap-4">
               <div
-                className="relative w-full rounded-md overflow-hidden bg-(--bg-surface)/[calc(var(--opacity-dim)*100%)] border border-glass-border shadow-inner group"
+                className="relative w-full overflow-hidden rounded-lg border border-border-subtle bg-surface-hover"
                 style={{ aspectRatio: "9/16" }}
               >
                 {coverPreview ? (
@@ -318,8 +318,8 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center p-6 text-center bg-(--grad-admin-conic) transition-all duration-base">
-                    <p className="text-xs font-medium text-(--text-secondary) opacity-strong">
+                  <div className="flex h-full w-full items-center justify-center p-6 text-center">
+                    <p className="text-xs font-medium text-text-secondary">
                       {t("stories:list.noCover")}
                     </p>
                   </div>
@@ -355,7 +355,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                       onClick={handleCoverReset}
                       aria-label={t("stories:list.actions.clearCover")}
                       startIcon={<RestartAltIcon className="h-4 w-4" />}
-                      className="text-(--text-secondary)"
+                      className="text-text-secondary"
                     />
                   )}
                 </div>
@@ -373,7 +373,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
             </div>
           </div>
 
-          <Divider className="opacity-subtle" />
+          <Divider />
 
           <div className="flex flex-col gap-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -401,7 +401,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
               </Button>
               <Button
                 variant="outline"
-                className="text-(--warning-text) border-(--warning-text)/[calc(var(--opacity-soft)*100%)] hover:bg-(--warning-text)/[calc(var(--opacity-subtle)*100%)]"
+                className="text-warning-text hover:bg-warning-bg"
                 onClick={handleUnpublish}
                 disabled={unpublishing}
                 loading={unpublishing}
@@ -410,7 +410,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
               </Button>
               <Button
                 variant="outline"
-                className="text-(--error-text) border-(--error-text)/[calc(var(--opacity-soft)*100%)] hover:bg-(--error-text)/[calc(var(--opacity-subtle)*100%)] ml-auto"
+                className="ml-auto text-error-text hover:bg-error-bg"
                 onClick={handleDelete}
                 disabled={deleting}
                 loading={deleting}
@@ -420,11 +420,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
               </Button>
             </div>
           </div>
-          {actionError && (
-            <Alert severity="error" className="shadow-sm">
-              {actionError}
-            </Alert>
-          )}
+          {actionError && <Alert severity="error">{actionError}</Alert>}
         </div>
       </div>
       <ConfirmDialog
@@ -603,7 +599,9 @@ function StoriesAdminSession({
       <Layout>
         <PageFadeIn>
           <div className="flex items-center justify-center px-4" style={{ minHeight: "70vh" }}>
-            <h2 className="text-2xl font-bold opacity-medium">{t("stories:notAuthorized")}</h2>
+            <h2 className="text-xl font-semibold text-text-secondary">
+              {t("stories:notAuthorized")}
+            </h2>
           </div>
         </PageFadeIn>
       </Layout>
@@ -613,22 +611,19 @@ function StoriesAdminSession({
   return (
     <Layout>
       <PageFadeIn>
-        <div className="mx-auto max-w-(--layout-max-page) px-fluid-x py-(--space-8) md:py-12">
-          <div className="mb-10 flex items-center gap-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-md bg-brand/[calc(var(--opacity-subtle)*100%)] text-brand">
-              <RestartAltIcon className="h-7 w-7" />
-            </div>
-            <h1 className="text-3xl font-extrabold tracking-tight text-text-primary">
-              {t("stories:pageTitle")}
-            </h1>
-          </div>
+        <div className="mx-auto max-w-(--layout-max-page) px-fluid-x py-(--fluid-py) pb-12">
+          <h1 className="mb-6 text-2xl font-semibold tracking-tight text-text-primary">
+            {t("stories:pageTitle")}
+          </h1>
 
-          <SectionCard className="mb-12">
-            <div className="px-6 py-5 border-b border-glass-border/[calc(var(--opacity-soft)*100%)]">
-              <h2 className="text-lg font-bold text-text-primary">{t("stories:form.title")}</h2>
-              <p className="text-sm text-(--text-secondary) mt-0.5">{t("stories:form.subtitle")}</p>
+          <SectionCard className="mb-8 gap-5">
+            <div>
+              <h2 className="text-base font-semibold tracking-tight text-text-primary">
+                {t("stories:form.title")}
+              </h2>
+              <p className="mt-0.5 text-sm text-text-secondary">{t("stories:form.subtitle")}</p>
             </div>
-            <div className="p-6">
+            <div>
               <div className="flex flex-col gap-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <TextField
@@ -703,7 +698,7 @@ function StoriesAdminSession({
                         variant="ghost"
                         onClick={resetCoverOnly}
                         startIcon={<RestartAltIcon className="h-4 w-4" />}
-                        className="text-(--text-secondary)"
+                        className="text-text-secondary"
                       >
                         {t("stories:form.resetCover")}
                       </Button>
@@ -711,28 +706,27 @@ function StoriesAdminSession({
                   </div>
 
                   {coverPreview && (
-                    <div
-                      className="relative w-full sm:w-80 rounded-lg overflow-hidden border border-glass-border shadow-2xl mt-2 group mx-auto md:mx-0"
-                      style={{ aspectRatio: "9/16" }}
-                    >
-                      <SmartImage
-                        srcRaw={coverPreview}
-                        alt={t("stories:form.previewAlt")}
-                        className="w-full h-full object-cover"
-                      />
-                      <div className="absolute inset-x-0 bottom-0 p-6 bg-linear-to-t from-black/[calc(var(--opacity-hover)*100%)] to-transparent">
-                        <h4 className="text-[var(--text-inverse)] font-bold text-lg">
+                    <figure className="mx-auto mt-2 w-full overflow-hidden rounded-lg border border-border-subtle bg-surface sm:w-80 md:mx-0">
+                      <div className="relative w-full" style={{ aspectRatio: "9/16" }}>
+                        <SmartImage
+                          srcRaw={coverPreview}
+                          alt={t("stories:form.previewAlt")}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <figcaption className="border-t border-border-subtle px-4 py-3">
+                        <h4 className="text-sm font-semibold text-text-primary">
                           {formState.titleRu || "Title"}
                         </h4>
-                        <p className="text-[var(--text-inverse)]/[calc(var(--opacity-strong)*100%)] text-sm line-clamp-2">
+                        <p className="line-clamp-2 text-sm text-text-secondary">
                           {formState.shortTextRu || "Text"}
                         </p>
-                      </div>
-                    </div>
+                      </figcaption>
+                    </figure>
                   )}
                 </div>
 
-                <div className="flex flex-wrap gap-3 pt-4 border-t border-glass-border/[calc(var(--opacity-dim)*100%)]">
+                <div className="flex flex-wrap gap-3 border-t border-border-subtle pt-4">
                   <Button
                     onClick={handleSubmit}
                     disabled={submitting}
@@ -756,11 +750,11 @@ function StoriesAdminSession({
             </div>
           </SectionCard>
 
-          <div className="space-y-6">
-            <div className="flex items-center justify-between px-2">
-              <h2 className="text-2xl font-extrabold text-text-primary flex items-center gap-3">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight text-text-primary">
                 {t("stories:list.title")}
-                <span className="px-2 py-0.5 rounded-full bg-brand/[calc(var(--opacity-subtle)*100%)] border border-brand/[calc(var(--opacity-dim)*100%)] text-xs font-bold tabular-nums text-brand">
+                <span className="rounded-full bg-surface-hover px-2 py-0.5 text-xs font-medium tabular-nums text-text-secondary">
                   {stories.length}
                 </span>
               </h2>
@@ -774,19 +768,15 @@ function StoriesAdminSession({
               </Button>
             </div>
 
-            {listError && (
-              <Alert severity="error" className="shadow-sm">
-                {listError}
-              </Alert>
-            )}
+            {listError && <Alert severity="error">{listError}</Alert>}
 
             {loading && stories.length === 0 ? (
               <div className="flex justify-center py-20">
-                <CircularProgress size={40} />
+                <CircularProgress size={32} />
               </div>
             ) : stories.length === 0 ? (
-              <div className="text-center py-20 bg-(--bg-surface)/[calc(var(--opacity-subtle)*100%)] rounded-lg border border-dashed border-glass-border/[calc(var(--opacity-soft)*100%)]">
-                <p className="text-(--text-secondary) italic">{t("stories:list.empty")}</p>
+              <div className="rounded-xl border border-dashed border-border-subtle py-16 text-center">
+                <p className="text-sm text-text-secondary">{t("stories:list.empty")}</p>
               </div>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

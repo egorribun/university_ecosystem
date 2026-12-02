@@ -163,7 +163,7 @@ export const StepUpDialog = ({
     <>
       <button
         type="button"
-        className="mobile-drawer-backdrop fixed inset-0 z-overlay flex items-center justify-center p-4 bg-black/[calc(var(--opacity-medium)*100%)] border-none w-full h-full text-left outline-none cursor-default"
+        className="fixed inset-0 z-overlay flex items-center justify-center p-4 bg-drawer-overlay border-none w-full h-full text-left outline-none cursor-default"
         onClick={onClose}
         aria-label={t("common:buttons.close")}
         tabIndex={-1}
@@ -179,13 +179,13 @@ export const StepUpDialog = ({
         className="fixed inset-0 z-overlay flex items-center justify-center pointer-events-none"
       >
         <div
-          className="bg-surface rounded-2xl shadow-2xl w-full max-w-[24rem] pointer-events-auto"
+          className="mx-4 w-full max-w-[24rem] rounded-xl border border-border-subtle bg-surface text-text-primary pointer-events-auto"
           // Removed onKeyDown, handled by useEffect
           tabIndex={-1}
         >
           <h2
             id="step-up-dialog-title"
-            className="text-xl font-bold text-text-primary px-6 pt-6 pb-2"
+            className="px-6 pt-6 pb-2 text-lg font-semibold tracking-tight text-text-primary"
           >
             {title ?? t("mfa.stepUp.title")}
           </h2>
@@ -203,7 +203,7 @@ export const StepUpDialog = ({
                   onSubmit={handleOtpSubmit}
                 />
               ) : error ? (
-                <p role="alert" className="text-sm font-bold text-error-text">
+                <p role="alert" className="text-sm font-medium text-error-text">
                   {error}
                 </p>
               ) : null}
@@ -212,7 +212,7 @@ export const StepUpDialog = ({
           <div className="flex gap-2 justify-end px-6 pb-6 pt-2">
             <button
               onClick={onClose}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2 text-base font-bold rounded-lg transition-all duration-fast text-text-primary hover:bg-(--text-primary)/[calc(var(--opacity-subtle)*100%)]"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-text-primary transition-colors duration-fast hover:bg-surface-hover"
             >
               {t("common:buttons.cancel")}
             </button>

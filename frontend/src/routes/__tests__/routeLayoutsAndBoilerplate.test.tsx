@@ -59,10 +59,6 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
   }
 })
 
-vi.mock("@/features/admin/components/AdminBackdrop", () => ({
-  AdminBackdrop: () => <div data-testid="admin-backdrop" />,
-}))
-
 vi.mock("@/pages/AdminAudit", () => ({ default: () => <div data-testid="route-admin-audit" /> }))
 vi.mock("@/pages/AdminFeatureFlags", () => ({
   default: () => <div data-testid="route-admin-feature-flags" />,
@@ -122,7 +118,8 @@ describe("Routes layouts and boilerplate", () => {
       useAuthStore.setState({ user: { role: "admin" } as any, loading: false })
     })
     const view = render(<AdminComponent />)
-    expect(screen.getByTestId("admin-backdrop")).toBeInTheDocument()
+    expect(screen.getByTestId("outlet")).toBeInTheDocument()
+    expect(screen.getByTestId("outlet").parentElement).toHaveClass("admin-theme")
 
     act(() => {
       useAuthStore.setState({ user: { role: "student" } as any, loading: false })
@@ -142,7 +139,7 @@ describe("Routes layouts and boilerplate", () => {
       useAuthStore.setState({ user: null, loading: true })
     })
     view.rerender(<AdminComponent />)
-    expect(screen.getByTestId("admin-backdrop")).toBeInTheDocument()
+    expect(screen.getByTestId("outlet")).toBeInTheDocument()
     view.unmount()
   })
 

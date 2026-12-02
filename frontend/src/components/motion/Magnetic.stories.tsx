@@ -14,14 +14,13 @@ function DemoButton() {
     <button
       type="button"
       style={{
-        padding: "0.85rem 1.75rem",
-        borderRadius: 9999,
+        padding: "0.75rem 1.5rem",
+        borderRadius: 8,
         border: "none",
-        fontWeight: 700,
+        fontWeight: 500,
         color: "var(--text-inverse)",
         background: "var(--color-brand)",
         cursor: "pointer",
-        boxShadow: "0 10px 30px rgba(0,0,0,0.18)",
       }}
     >
       Hover me

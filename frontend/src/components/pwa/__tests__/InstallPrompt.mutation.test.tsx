@@ -507,9 +507,9 @@ describe("InstallPrompt mutation contracts", () => {
   it("keeps feedback severity styles and icons distinct", async () => {
     render(<InstallPrompt />)
     const severities = [
-      ["error", "bg-error-bg/[calc(var(--opacity-dim)*100%)]", "lucide-triangle-alert"],
-      ["success", "bg-success-bg/[calc(var(--opacity-dim)*100%)]", "lucide-circle-check"],
-      ["info", "bg-brand/[calc(var(--opacity-subtle)*100%)]", "lucide-circle-check"],
+      ["error", "bg-error-bg text-error-text", "lucide-triangle-alert"],
+      ["success", "bg-success-bg text-success-text", "lucide-circle-check"],
+      ["info", "bg-surface-raised text-text-primary", "lucide-circle-check"],
     ] as const
 
     for (const [severity, expectedClass, iconClass] of severities) {
@@ -520,6 +520,8 @@ describe("InstallPrompt mutation contracts", () => {
       const text = await screen.findByText(`feedback-${severity}`)
       const container = text.closest("div")
       expect(container).toHaveClass(...expectedClass.split(" "))
+      // Solid fills only: no translucent brand tint or blur behind the toast.
+      expect(container?.className).not.toMatch(/blur|bg-brand\//u)
       expect(container?.querySelector("svg")).toHaveClass(iconClass)
       const closeButton = container?.querySelector("button")
       expect(closeButton).toBeInTheDocument()
