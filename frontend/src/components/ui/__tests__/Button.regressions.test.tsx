@@ -63,28 +63,28 @@ describe("Button semantic CSS", () => {
   })
 
   it.each([undefined, "gradient"] as const)(
-    "uses the existing hover opacity token for variant %s",
+    "uses the solid brand hover token for variant %s",
     (variant) => {
       render(<Button variant={variant}>Continue</Button>)
       const button = screen.getByRole("button", { name: "Continue" })
       expect(button).toBeEnabled()
       expectUtility(
         button,
-        "hover:opacity-(--opacity-heavy)",
-        "opacity",
-        "var(--opacity-heavy)",
+        "hover:bg-brand-hover",
+        "background-color",
+        "var(--color-brand-hover)",
         ":hover"
       )
+      expect(button.className).not.toMatch(/hover:(?:opacity|scale|shadow|saturate)/)
     }
   )
 
   it.each(["disabled", "loading"] as const)(
-    "exposes the neutral solid background while %s and restores the enabled gradient",
+    "exposes the neutral solid background while %s and restores the enabled brand fill",
     (state) => {
       const { rerender } = render(<Button {...{ [state]: true }}>Save changes</Button>)
       const button = screen.getByRole("button", { name: "Save changes" })
       expect(button).toBeDisabled()
-      expectUtility(button, "disabled:bg-none", "background-image", "none", ":disabled")
       expectUtility(
         button,
         "disabled:bg-(--border-subtle)",
@@ -96,26 +96,17 @@ describe("Button semantic CSS", () => {
       rerender(<Button>Save changes</Button>)
       expect(button).toBeEnabled()
       expect(button.matches(":disabled")).toBe(false)
-      expectUtility(
-        button,
-        "bg-(image:--gradient-brand)",
-        "background-image",
-        "var(--gradient-brand)"
-      )
+      expectUtility(button, "bg-brand", "background-color", "var(--color-brand)")
     }
   )
 
   it.each([undefined, "gradient"] as const)(
-    "renders the existing brand gradient for variant %s",
+    "renders the flat brand fill without a gradient for variant %s",
     (variant) => {
       render(<Button variant={variant}>Continue</Button>)
       const button = screen.getByRole("button", { name: "Continue" })
-      expectUtility(
-        button,
-        "bg-(image:--gradient-brand)",
-        "background-image",
-        "var(--gradient-brand)"
-      )
+      expectUtility(button, "bg-brand", "background-color", "var(--color-brand)")
+      expect(button.className).not.toMatch(/gradient|bg-\(image:/)
       expectUtility(button, "text-inverse-text", "color", "var(--color-inverse-text)")
     }
   )

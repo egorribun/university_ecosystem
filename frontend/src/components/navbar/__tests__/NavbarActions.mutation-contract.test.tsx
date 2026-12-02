@@ -58,6 +58,10 @@ vi.mock("lucide-react", () => ({
   X: ({ className, strokeWidth }: { className?: string; strokeWidth?: number }) => (
     <svg className={className} data-stroke-width={strokeWidth} data-testid="close-icon" />
   ),
+  LogOut: () => <svg data-testid="logout-icon" />,
+  MoreVertical: () => <svg data-testid="more-icon" />,
+  Settings: () => <svg data-testid="settings-icon" />,
+  UserRound: () => <svg data-testid="account-icon" />,
 }))
 
 vi.mock("@/components/feedback/NotificationsBell", () => ({
@@ -126,6 +130,7 @@ vi.mock("../UserMenu", () => ({
   ),
 }))
 
+import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
 import { NavbarActions } from "@/components/navbar/NavbarActions"
 
 const createLogic = (overrides: Record<string, unknown> = {}) =>
@@ -136,11 +141,7 @@ const createLogic = (overrides: Record<string, unknown> = {}) =>
     isAuth: false,
     user: null,
     loading: false,
-    avatarSource: "",
-    avatarFallback: "/fallback.png",
-    avatarCacheV: 42,
-    profileAlt: "Profile avatar",
-    profileTitle: "Open profile",
+    onLogout: vi.fn(),
     go: vi.fn(),
     isActive: vi.fn(() => false),
     isSameTarget: vi.fn(() => false),
@@ -160,15 +161,17 @@ const createMorph = (overrides: Record<string, unknown> = {}) =>
     ...overrides,
   }) as never
 
+const ACCOUNT_MENU = "navigation:aria.accountMenu"
+
 describe("NavbarActions mutation contracts", () => {
-  it("renders the mobile profile only for an authenticated, loaded user", () => {
-    const { rerender } = render(
+  it("renders the mobile account menu only for an authenticated, loaded user", () => {
+    const { container, rerender } = render(
       <NavbarActions
         logic={createLogic({ isMobile: true, isAuth: true, user: { id: "user-1" } })}
         morph={createMorph()}
       />
     )
-    expect(screen.getByRole("button", { name: "Open profile" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: ACCOUNT_MENU })).toBeInTheDocument()
 
     rerender(
       <NavbarActions
@@ -176,8 +179,13 @@ describe("NavbarActions mutation contracts", () => {
         morph={createMorph()}
       />
     )
-    expect(screen.queryByRole("button", { name: "Open profile" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: ACCOUNT_MENU })).not.toBeInTheDocument()
     expect(screen.queryByTestId("smart-image")).not.toBeInTheDocument()
+    expect(container.querySelector(".animate-pulse")).toHaveClass(
+      "size-11",
+      "rounded-full",
+      "bg-(--bg-surface-hover)"
+    )
 
     rerender(
       <NavbarActions
@@ -185,7 +193,7 @@ describe("NavbarActions mutation contracts", () => {
         morph={createMorph()}
       />
     )
-    expect(screen.queryByRole("button", { name: "Open profile" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: ACCOUNT_MENU })).not.toBeInTheDocument()
 
     rerender(
       <NavbarActions
@@ -193,10 +201,10 @@ describe("NavbarActions mutation contracts", () => {
         morph={createMorph()}
       />
     )
-    expect(screen.queryByRole("button", { name: "Open profile" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: ACCOUNT_MENU })).not.toBeInTheDocument()
   })
 
-  it("publishes the mobile profile image contract and routes profile clicks", async () => {
+  it("publishes the mobile avatar image contract and routes the account item", async () => {
     const go = vi.fn()
     const actions = userEvent.setup()
     render(
@@ -204,11 +212,7 @@ describe("NavbarActions mutation contracts", () => {
         logic={createLogic({
           isMobile: true,
           isAuth: true,
-          user: { id: "user-1" },
-          avatarSource: "/avatar.webp",
-          avatarCacheV: 7,
-          profileAlt: "Named profile avatar",
-          profileTitle: "Open profile",
+          user: { id: "user-1", avatar_url: "/avatar.webp", avatar_version: 7 },
           go,
         })}
         morph={createMorph()}
@@ -218,16 +222,17 @@ describe("NavbarActions mutation contracts", () => {
     const image = screen.getByTestId("smart-image")
     expect(image).toHaveAttribute("src", "/avatar.webp")
     expect(image).toHaveAttribute("data-cache-v", "7")
-    expect(image).toHaveAttribute("data-fallback", "/fallback.png")
-    expect(image).toHaveAttribute("title", "Open profile")
+    expect(image).toHaveAttribute("data-fallback", AVATAR_PLACEHOLDER_URL)
+    expect(image).toHaveAttribute("alt", "navigation:aria.profileAvatar")
     expect(image).toHaveClass("size-8", "rounded-full", "object-cover")
-    expect(screen.getByRole("button", { name: "Open profile" })).toHaveClass("size-11")
+    expect(screen.getByRole("button", { name: ACCOUNT_MENU })).toHaveClass("h-11", "w-11")
 
-    await actions.click(screen.getByRole("button", { name: "Open profile" }))
+    await actions.click(screen.getByRole("button", { name: ACCOUNT_MENU }))
+    await actions.click(screen.getByRole("menuitem", { name: "navigation:menu.account" }))
     expect(go).toHaveBeenCalledWith("/profile")
   })
 
-  it("uses spring profile tap and deterministic menu-icon animations when motion is enabled", () => {
+  it("keeps the account trigger flat and the menu-icon animations deterministic", () => {
     const { rerender } = render(
       <NavbarActions
         logic={createLogic({ isMobile: true, isAuth: true, user: { id: "user-1" } })}
@@ -235,12 +240,9 @@ describe("NavbarActions mutation contracts", () => {
       />
     )
 
-    const profile = screen.getByRole("button", { name: "Open profile" })
-    expect(profile).toHaveAttribute("data-while-tap", JSON.stringify({ scale: 0.95 }))
-    expect(profile).toHaveAttribute(
-      "data-transition",
-      JSON.stringify({ type: "spring", stiffness: 260, damping: 25, mass: 1 })
-    )
+    const account = screen.getByRole("button", { name: ACCOUNT_MENU })
+    expect(account).not.toHaveAttribute("data-while-tap")
+    expect(account).not.toHaveAttribute("data-transition")
     const animated = [...document.querySelectorAll<HTMLElement>("[data-animate]")]
     expect(animated).toHaveLength(2)
     expect(animated[0]).toHaveAttribute(
@@ -291,13 +293,7 @@ describe("NavbarActions mutation contracts", () => {
       />
     )
 
-    expect(screen.getByRole("button", { name: "Open profile" })).not.toHaveAttribute(
-      "data-while-tap"
-    )
-    expect(screen.getByRole("button", { name: "Open profile" })).toHaveAttribute(
-      "data-transition",
-      JSON.stringify({ duration: 0 })
-    )
+    expect(screen.getByRole("button", { name: ACCOUNT_MENU })).not.toHaveAttribute("data-while-tap")
     for (const animated of document.querySelectorAll<HTMLElement>("[data-animate]")) {
       expect(animated).toHaveAttribute("data-transition", JSON.stringify({ duration: 0 }))
     }

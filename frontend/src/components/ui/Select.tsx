@@ -239,12 +239,11 @@ const Select = ({
         onClick={() => (isOpen ? closeListbox() : openListbox())}
         onKeyDown={handleKeyDown}
         className={cn(
-          "flex min-h-12 w-full items-center justify-between gap-2 rounded-xl border-2 px-4 py-2 text-left transition-colors duration-base",
-          "border-glass-border bg-glass backdrop-blur-glass shadow-glass",
-          "hover:border-brand/[calc(var(--opacity-medium)*100%)] hover:bg-glass-tint1",
+          "flex min-h-12 w-full items-center justify-between gap-2 rounded-lg border px-4 py-2 text-left transition-colors duration-base",
+          "border-border-subtle bg-surface",
+          "hover:border-border-strong",
           "focus:outline-none focus:ring-4 focus:ring-brand/[calc(var(--opacity-subtle)*100%)]",
-          isOpen &&
-            "border-brand ring-4 ring-brand/[calc(var(--opacity-subtle)*100%)] shadow-glow-primary",
+          isOpen && "border-brand ring-4 ring-brand/[calc(var(--opacity-subtle)*100%)]",
           error &&
             "border-error-text bg-error-bg focus:ring-error-text/[calc(var(--opacity-subtle)*100%)]",
           disabled && "cursor-not-allowed opacity-medium grayscale",
@@ -278,7 +277,7 @@ const Select = ({
               prefersReducedMotion ? { duration: 0 } : { duration: 0.2, ease: [0.16, 1, 0.3, 1] }
             }
             className={cn(
-              "absolute z-dropdown mt-1 w-full overflow-hidden rounded-xl border border-glass-border-subtle bg-glass-elevated shadow-lg backdrop-blur-xl",
+              "absolute z-dropdown mt-1 w-full overflow-hidden rounded-lg border border-border-subtle bg-surface shadow-md",
               "p-1.5"
             )}
           >
@@ -305,10 +304,10 @@ const Select = ({
                     className={cn(
                       "flex min-h-11 w-full cursor-pointer items-center rounded-lg px-3 py-2.5 text-sm font-medium transition-colors duration-fast",
                       isSelected
-                        ? "bg-brand text-inverse-text shadow-sm"
+                        ? "bg-brand text-inverse-text"
                         : isActive
-                          ? "bg-brand/[calc(var(--opacity-subtle)*100%)] text-brand"
-                          : "text-text-primary hover:bg-brand/[calc(var(--opacity-subtle)*100%)] hover:text-brand"
+                          ? "bg-(--bg-surface-hover) text-text-primary"
+                          : "text-text-primary hover:bg-(--bg-surface-hover)"
                     )}
                   >
                     {option.label}

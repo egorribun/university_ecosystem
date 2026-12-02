@@ -81,7 +81,7 @@ describe("MediaSlot mutation contracts", () => {
       "relative",
       "w-full",
       "overflow-hidden",
-      "bg-(--glass-bg)",
+      "bg-(--bg-surface-hover)",
       "custom-container"
     )
     expect(wrapper).toHaveStyle({ aspectRatio: "4/3" })

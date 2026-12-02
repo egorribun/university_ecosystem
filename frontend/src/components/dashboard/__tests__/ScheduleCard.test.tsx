@@ -520,12 +520,14 @@ describe("ScheduleCard", () => {
     expect(screen.getByRole("list")).toBeInTheDocument()
     expect(listItems[0]).toHaveClass("dash-list-item", "px-0", "py-0")
     expect(listItems[0]?.firstElementChild).toHaveClass(
-      "list-item-blue",
-      "list-item-blue-hover",
+      "rounded-lg",
+      "border-border-subtle",
+      "bg-surface",
       "flex",
       "flex-col",
       "cursor-default"
     )
+    expect(listItems[0]?.firstElementChild?.className).not.toMatch(/list-item-blue|hover:/)
     expect(listItems[0]).toHaveTextContent("Earlier subject")
     expect(listItems[1]).toHaveTextContent("Later subject")
 
@@ -560,32 +562,22 @@ describe("ScheduleCard", () => {
     )
 
     const card = screen.getByRole("article")
-    expect(card).toHaveClass(
-      "glass-noise",
-      "refetch-shimmer",
-      "dash-border-shimmer",
-      "dash-panel-schedule",
-      "custom-card"
-    )
+    expect(card).toHaveClass("refetch-shimmer", "p-6", "md:p-7", "custom-card")
+    expect(card.className).not.toMatch(/glass|dash-panel|dash-border-shimmer/)
     expect(card).toHaveAttribute("aria-busy", "false")
     expect(card).toHaveAttribute("data-refetching", "false")
     expect(card).toHaveAttribute("data-fade", "true")
     expect(card).toHaveStyle({ color: "rgb(255, 0, 0)" })
-    expect(screen.getByRole("heading")).toHaveClass("font-extrabold")
+    expect(screen.getByRole("heading")).toHaveClass("font-semibold")
     expect(screen.getByRole("heading")).toHaveAttribute(
       "style",
       expect.stringContaining("font-size: clamp(1.35rem, 2.5vw, 1.75rem)")
     )
     expect(screen.getByText("dashboard:fullSchedule")).toBeInTheDocument()
     expect(translationNamespaces.calls).toContainEqual(["dashboard", "common"])
-    expect(screen.getByRole("link", { name: "dashboard:aria.openFullSchedule" })).toHaveClass(
-      "btn-dash",
-      "whitespace-nowrap",
-      "px-5",
-      "transition-transform",
-      "duration-base",
-      "hover:-translate-y-0.5"
-    )
+    const fullSchedule = screen.getByRole("link", { name: "dashboard:aria.openFullSchedule" })
+    expect(fullSchedule).toHaveClass("whitespace-nowrap", "px-5")
+    expect(fullSchedule.className).not.toMatch(/btn-dash|translate-y/)
   })
 
   it("uses the English fallback weekday arrays and shows an empty day", () => {

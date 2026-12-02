@@ -49,17 +49,15 @@ export function DateBullet({ date, locale, size, descriptionId }: DateBulletProp
         className={cn(
           "relative flex flex-col items-center justify-center rounded-full",
           outerSize,
-          // Premium layered background — radial gradient for depth
-          "date-bullet-premium",
-          // Transition for hover lift + keyboard focus ring
-          "transition-transform duration-base hover:scale-105",
+          // Flat solid token surface with a 1px subtle border
+          "border border-border-subtle bg-(--bg-surface-hover)",
           "focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 focus-visible:rounded-full"
         )}
       >
         {/* Day number */}
         <span
           className={cn(
-            "relative z-[1] font-black tracking-tight text-brand",
+            "relative z-[1] font-semibold tracking-tight text-brand",
             isCompact ? "text-sm" : "text-base",
             // Keep line-height after the text-size utility so Tailwind's
             // merge does not discard the explicit vertical rhythm.
@@ -71,7 +69,7 @@ export function DateBullet({ date, locale, size, descriptionId }: DateBulletProp
         {/* Month abbreviation */}
         <span
           className={cn(
-            "relative z-[1] font-bold uppercase text-brand/[calc(var(--opacity-strong)*100%)]",
+            "relative z-[1] font-medium uppercase text-brand",
             isCompact ? "text-[0.5rem]" : "text-[0.6rem]",
             "leading-tight"
           )}

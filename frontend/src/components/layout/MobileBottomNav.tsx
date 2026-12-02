@@ -6,7 +6,6 @@ import {
   Newspaper as ArticleIcon,
   Calendar as EventNoteIcon,
   CalendarDays as TodayIcon,
-  User as PersonIcon,
 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { markIfFromBottom, smoothToTop, getScrollRoot } from "@/utils/scrollUtils"
@@ -134,7 +133,6 @@ export function createMobileNavItems(t: Translation) {
     { to: "/news", label: t("navigation:menu.news"), icon: ArticleIcon },
     { to: "/events", label: t("navigation:menu.events"), icon: EventNoteIcon },
     { to: "/schedule", label: t("navigation:menu.schedule"), icon: TodayIcon },
-    { to: "/profile", label: t("navigation:menu.profile"), icon: PersonIcon },
   ]
 }
 
@@ -191,7 +189,7 @@ export default function MobileBottomNav() {
   return (
     <>
       <nav
-        className={`fixed inset-x-0 bottom-0 z-(--z-navbar) grid h-[calc(var(--bottom-nav-h)+var(--safe-area-bottom))] w-full grid-cols-5 items-stretch border-t border-glass-border bottom-nav-glass pb-(--safe-area-bottom) shadow-up transition-[transform,opacity] duration-200 motion-reduce:transition-none md:hidden ${isVirtualKeyboardOpen ? "pointer-events-none translate-y-full opacity-0" : "translate-y-0 opacity-100"}`}
+        className={`fixed inset-x-0 bottom-0 z-(--z-navbar) grid h-[calc(var(--bottom-nav-h)+var(--safe-area-bottom))] w-full grid-cols-4 items-stretch border-t border-border-subtle bg-surface pb-(--safe-area-bottom) transition-[transform,opacity] duration-200 motion-reduce:transition-none md:hidden ${isVirtualKeyboardOpen ? "pointer-events-none translate-y-full opacity-0" : "translate-y-0 opacity-100"}`}
         role="navigation"
         aria-label={t("navigation:aria.mainNavigation")}
         aria-hidden={mobileNavAriaHidden(isVirtualKeyboardOpen)}
@@ -202,12 +200,12 @@ export default function MobileBottomNav() {
           <span
             aria-hidden="true"
             data-nav-indicator
-            className="pointer-events-none absolute left-0 top-0 h-(--bottom-nav-h) w-1/5 p-1.5 transition-[transform,opacity] duration-300 motion-reduce:transition-none"
+            className="pointer-events-none absolute left-0 top-0 h-(--bottom-nav-h) w-1/4 p-1.5 transition-[transform,opacity] duration-300 motion-reduce:transition-none"
             style={{
               transform: `translate3d(${activeIndex * 100}%, 0, 0)`,
             }}
           >
-            <span className="block h-full w-full rounded-(--bottom-nav-pill-radius) border border-(--bottom-pill-border) bg-(--bottom-pill-bg)" />
+            <span className="block h-full w-full rounded-(--bottom-nav-pill-radius) bg-(--bg-surface-hover)" />
           </span>
         )}
         {items.map((it) => {
@@ -241,7 +239,7 @@ export default function MobileBottomNav() {
               <span
                 data-nav-label
                 aria-hidden="true"
-                className={`relative z-surface mt-0.5 h-3 text-[10px] font-bold uppercase leading-3 tracking-tight text-(--nav-active-color) transition-opacity duration-200 motion-reduce:transition-none ${isActive ? "opacity-100" : "opacity-0"}`}
+                className={`relative z-surface mt-0.5 h-3 text-[10px] font-medium uppercase leading-3 tracking-tight text-(--nav-active-color) transition-opacity duration-200 motion-reduce:transition-none ${isActive ? "opacity-100" : "opacity-0"}`}
               >
                 {it.label}
               </span>

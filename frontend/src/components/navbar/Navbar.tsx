@@ -55,7 +55,9 @@ const Navbar = () => {
           // FIXED height — never changes, no layout shift
           "h-(--navbar-height)",
           "flex items-center justify-center",
-          showPill ? "bg-transparent" : "bg-page/[calc(var(--opacity-hover)*100%)]"
+          showPill
+            ? "border-b border-transparent bg-transparent"
+            : "border-b border-border-subtle bg-page"
         )}
       >
         <NavbarPill

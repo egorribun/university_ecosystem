@@ -7,6 +7,7 @@ import { m } from "framer-motion"
 import { cn } from "@/utils/cn"
 import { useAppShell } from "@/contexts/AppShellContext"
 import { useSwipeGesture } from "@/hooks/useSwipeGesture"
+import { ACCOUNT_MENU_PATHS } from "./AccountMenu"
 import { MobileDrawerProfile } from "./MobileDrawerProfile"
 import { MobileDrawerQuickActions } from "./MobileDrawerQuickActions"
 import { springSoft } from "@/utils/animations"
@@ -70,12 +71,13 @@ export function MobileMenu({
     enabled: isOpen,
   })
 
-  // Prevent scrolling and manage overlay blur
+  // Lock page scrolling while open; the drawer and its scrim stay solid, so
+  // the page behind is never blurred.
   useEffect(() => {
     if (isOpen) {
       setOverlayState("mobile-drawer", {
         scrollLocked: true,
-        blurred: !prefersReducedMotion,
+        blurred: false,
       })
     } else {
       setOverlayState("mobile-drawer", null)
@@ -83,7 +85,7 @@ export function MobileMenu({
     return () => {
       setOverlayState("mobile-drawer", null)
     }
-  }, [isOpen, prefersReducedMotion, setOverlayState])
+  }, [isOpen, setOverlayState])
 
   // Handle Escape key globally
   useEffect(() => {
@@ -108,13 +110,13 @@ export function MobileMenu({
 
   return createPortal(
     <>
-      {/* Backdrop */}
+      {/* Scrim */}
       <m.button
         type="button"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2 }}
-        className="fixed inset-0 z-overlay h-full w-full border-none p-0 cursor-default outline-none bg-(--drawer-overlay) backdrop-blur-sm"
+        className="fixed inset-0 z-overlay h-full w-full border-none p-0 cursor-default outline-none bg-(--drawer-overlay)"
         onClick={onClose}
         aria-label={t("navigation:aria.closeMenu")}
         data-testid="mobile-menu-backdrop"
@@ -136,8 +138,7 @@ export function MobileMenu({
           "fixed inset-y-0 right-0 z-overlay flex h-dvh max-h-dvh flex-col",
           "w-(--drawer-w) max-w-(--drawer-w-max)",
           "pt-[env(safe-area-inset-top,0px)] pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)]",
-          "drawer-glass glass-noise",
-          "shadow-glass-strong"
+          "border-l border-border-subtle bg-surface text-text-primary shadow-md"
         )}
         tabIndex={-1}
         {...handlers}
@@ -145,12 +146,6 @@ export function MobileMenu({
         <p id="mobile-drawer-description" className="sr-only">
           {t("navigation:aria.mobileMenuDescription")}
         </p>
-        {/* Decorative accent gradient line */}
-        <div
-          className="h-0.5 w-full shrink-0"
-          style={{ background: "var(--drawer-accent-gradient)" }}
-          aria-hidden="true"
-        />
 
         {/* Close button */}
         <div className="flex items-center justify-end px-4 pt-3 pb-1">
@@ -166,14 +161,14 @@ export function MobileMenu({
           </m.button>
         </div>
 
-        {/* Profile card */}
+        {/* Account card — /profile redirects to Settings → Account */}
         {isAuth && user && (
           <div className="px-2 pb-2">
             <MobileDrawerProfile
               user={user}
               onProfileClick={() => {
                 onClose()
-                go("/profile")
+                go(ACCOUNT_MENU_PATHS.account)
               }}
               t={t}
             />
@@ -195,13 +190,7 @@ export function MobileMenu({
           t={t}
         />
 
-        {/* Separator — gradient fade */}
-        <div
-          className="mx-4 my-2 h-px"
-          style={{
-            background: "linear-gradient(90deg, transparent, var(--glass-border), transparent)",
-          }}
-        />
+        <div className="mx-4 my-2 h-px bg-border-subtle" aria-hidden="true" />
 
         {/* Navigation items */}
         <div className="flex-1 overflow-y-auto px-3 py-2">
@@ -241,8 +230,8 @@ export function MobileMenu({
         </div>
 
         {/* Footer */}
-        <div className="border-t border-(--glass-border) px-6 py-4">
-          <div className="text-center text-xs font-medium text-(--text-tertiary)">
+        <div className="border-t border-border-subtle px-6 py-4">
+          <div className="text-center text-xs text-(--text-tertiary)">
             © {new Date().getFullYear()} {t("navigation:brandName")}
           </div>
         </div>

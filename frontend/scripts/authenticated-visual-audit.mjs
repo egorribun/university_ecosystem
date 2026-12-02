@@ -2797,25 +2797,22 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   })
 }
 
-// Numeric/boolean-only evidence: names and DOM content stay in the page.
+// Numeric/boolean-only evidence: names and DOM content stay in the page. The
+// header row holds messenger, notifications and the account menu trigger; the
+// signed-in identity lives inside the account menu, not in the header.
 export function measureAuthenticatedNavbarGeometry() {
   const nav = globalThis.document.querySelector("nav.vt-navbar")
-  const name = nav?.querySelector(".navbar-user-name")
-  const label = name?.querySelector("button")
-  const avatar = name?.parentElement?.querySelector(":scope > button")
-  const icons = [
-    avatar,
-    ...["global-messenger-btn", "global-notifications-btn", "navbar-settings-btn"].map((id) =>
-      globalThis.document.getElementById(id)
-    ),
-  ]
+  const account = globalThis.document.getElementById("navbar-account-btn")
+  const icons = ["global-messenger-btn", "global-notifications-btn", "navbar-account-btn"].map(
+    (id) => globalThis.document.getElementById(id)
+  )
   const navigation = [
     nav?.querySelector('#navbar-logo-link[href="/dashboard"]'),
     ...["dashboard", "news", "schedule", "events", "activity", "map"].map((route) =>
       nav?.querySelector(`.navbar-desktop-nav #navbar-link-${route}[href="/${route}"]`)
     ),
   ]
-  if (!nav || !name || !label || [...icons, ...navigation].some((element) => !element)) return null
+  if (!nav || [...icons, ...navigation].some((element) => !element)) return null
   const visible = (element) => {
     for (let node = element; node; node = node.parentElement) {
       const style = globalThis.window.getComputedStyle(node)
@@ -2851,16 +2848,6 @@ export function measureAuthenticatedNavbarGeometry() {
             Math.min(rect.bottom, other.bottom) - Math.max(rect.top, other.top) <= 0.5
         )
     )
-  const range = globalThis.document.createRange()
-  range.selectNodeContents(label)
-  const textRect = range.getBoundingClientRect()
-  const labelRect = label.getBoundingClientRect()
-  const nameRect = name.getBoundingClientRect()
-  const compact = label.disabled && label.getAttribute("aria-hidden") === "true"
-  const nameHidden = globalThis.window.getComputedStyle(name).display === "none" || compact
-  const description = avatar.getAttribute("aria-describedby")
-  const described = description ? globalThis.document.getElementById(description) : null
-  const fullName = label.textContent?.trim() ?? ""
   return {
     controlsValid,
     headerContained:
@@ -2868,42 +2855,22 @@ export function measureAuthenticatedNavbarGeometry() {
       navRect.right <= globalThis.document.documentElement.clientWidth + 0.5 &&
       nav.scrollWidth <= nav.clientWidth + 1 &&
       navigation.every((link) => visible(link) && contained(link.getBoundingClientRect())),
-    nameHidden,
-    nameVisible: visible(label) && !label.disabled,
-    naturalWidth: textRect.width,
-    visibleWidth: Math.max(
-      0,
-      Math.min(labelRect.right, nameRect.right, navRect.right) -
-        Math.max(labelRect.left, nameRect.left, navRect.left)
-    ),
-    fallbackComplete: fullName.length > 0 && described?.textContent?.trim() === fullName,
-    labelExpected:
-      !compact &&
-      name.parentElement.parentElement.getBoundingClientRect().width >=
-        18 *
-          Number.parseFloat(
-            globalThis.window.getComputedStyle(globalThis.document.documentElement).fontSize
-          ),
+    headerIdentityAbsent:
+      nav.querySelector(".navbar-user-name") === null &&
+      globalThis.document.getElementById("navbar-settings-btn") === null,
+    accountMenuLabelled:
+      account.getAttribute("aria-haspopup") === "menu" &&
+      (account.getAttribute("aria-label")?.trim().length ?? 0) > 0,
   }
 }
 
 export function isAuthenticatedNavbarGeometryValid(state) {
-  if (
-    !state ||
-    state.controlsValid !== true ||
-    state.headerContained !== true ||
-    !Number.isFinite(state.naturalWidth) ||
-    state.naturalWidth < 0 ||
-    !Number.isFinite(state.visibleWidth) ||
-    state.visibleWidth < 0
-  )
-    return false
-  if (state.nameHidden === true)
-    return state.labelExpected === false && state.fallbackComplete === true
   return (
-    state.nameHidden === false &&
-    state.nameVisible === true &&
-    state.visibleWidth + 0.5 >= Math.min(state.naturalWidth, 44)
+    Boolean(state) &&
+    state.controlsValid === true &&
+    state.headerContained === true &&
+    state.headerIdentityAbsent === true &&
+    state.accountMenuLabelled === true
   )
 }
 

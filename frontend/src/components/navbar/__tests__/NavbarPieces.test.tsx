@@ -1,4 +1,3 @@
-import { expectInlineBackground } from "@/tests/helpers/expectInlineBackground"
 /**
  * Render coverage tests (testing session 10) for the small, prop-driven navbar
  * pieces that prior sessions left untested: DesktopNav, NavbarLogo,
@@ -359,11 +358,12 @@ describe("MobileDrawerProfile", () => {
     })
     expect(screen.getByText(testUser.full_name as string)).toBeInTheDocument()
     expect(screen.getByText("navigation:role.student")).toBeInTheDocument()
-    const profileButton = screen.getByRole("button", { name: "navigation:aria.openProfile" })
-    expectInlineBackground(
-      profileButton,
-      "linear-gradient(135deg, var(--quick-action-icon-bg), transparent 60%)"
-    )
+    const profileButton = screen.getByRole("button", {
+      name: `navigation:menu.account: ${testUser.full_name}`,
+    })
+    // Flat surface: no gradient wash on the card and no gradient avatar ring.
+    expect(profileButton).not.toHaveAttribute("style")
+    expect(profileButton).toHaveClass("bg-transparent", "hover:bg-(--bg-surface-hover)")
     await userEvent.click(profileButton)
     expect(onProfileClick).toHaveBeenCalledOnce()
   })
@@ -447,7 +447,8 @@ describe("MobileDrawerProfile", () => {
     })
     const image = screen.getByAltText("navigation:aria.profileAvatar")
     expect(image).toHaveAttribute("src", expect.stringContaining(`_v=${Date.parse(firstAvatar)}`))
-    expectInlineBackground(image.previousElementSibling, "var(--drawer-accent-gradient)")
+    expect(image.previousElementSibling).toBeNull()
+    expect(screen.getByRole("button", { name: "navigation:menu.account" })).toBeInTheDocument()
   })
 
   it("updates avatar cache metadata when user timestamps change", async () => {
@@ -521,14 +522,13 @@ describe("MobileDrawerQuickActions", () => {
         "justify-center",
         "gap-1",
         "rounded-xl",
+        "border-border-subtle",
+        "bg-surface",
         "cursor-pointer",
         "duration-0"
       )
-      expectInlineBackground(
-        button.querySelector("span"),
-        "var(--quick-action-icon-bg)",
-        "background-color"
-      )
+      expect(button.querySelector("span")).not.toHaveAttribute("style")
+      expect(button.querySelector("span")).toHaveClass("text-(--text-secondary)")
     }
     await userEvent.click(searchButton)
     await userEvent.click(notificationButton)
@@ -538,7 +538,7 @@ describe("MobileDrawerQuickActions", () => {
     expect(onSettings).toHaveBeenCalledOnce()
   })
 
-  it("keeps the active press affordance when motion is enabled", async () => {
+  it("keeps a flat colour transition without a press scale when motion is enabled", async () => {
     await renderWithRouter({
       ui: () => (
         <MobileDrawerQuickActions
@@ -553,51 +553,66 @@ describe("MobileDrawerQuickActions", () => {
     })
     const buttons = screen.getAllByRole("button")
     for (const button of buttons) {
-      expect(button).toHaveClass("duration-200", "active:scale-[0.97]")
+      expect(button).toHaveClass("duration-200", "transition-colors")
+      expect(button).not.toHaveClass("active:scale-[0.97]")
       expect(button).not.toHaveClass("duration-0")
     }
   })
 })
 
 describe("UserMenu", () => {
+  const plainT = (key: string) => key
+
   it("renders the loading skeleton when loading", async () => {
     await renderWithRouter({
-      ui: () => <UserMenu user={null} isAuth={false} loading go={vi.fn()} t={(key) => key} />,
+      ui: () => (
+        <UserMenu user={null} isAuth={false} loading go={vi.fn()} onLogout={vi.fn()} t={plainT} />
+      ),
     })
     expect(screen.getByLabelText("common:aria.loadingUserMenu")).toBeInTheDocument()
   })
 
-  it("renders the authenticated profile affordance + routes to /profile", async () => {
+  it("renders the authenticated account menu + routes Account and Settings", async () => {
     const go = vi.fn()
+    const onLogout = vi.fn()
     await renderWithRouter({
-      ui: () => <UserMenu user={testUser} isAuth loading={false} go={go} t={(key) => key} />,
+      ui: () => (
+        <UserMenu user={testUser} isAuth loading={false} go={go} onLogout={onLogout} t={plainT} />
+      ),
     })
-    const avatarButton = screen.getByRole("button", { name: "navigation:aria.openProfile" })
-    const profileNameButton = screen.getByRole("button", {
-      name: `navigation:aria.openProfile: ${testUser.full_name}`,
-    })
-    expect(document.querySelector(".navbar-user-name")).toBeInTheDocument()
-    expect(avatarButton).toHaveClass("size-11")
-    await userEvent.click(avatarButton)
+    const accountButton = screen.getByRole("button", { name: "navigation:aria.accountMenu" })
+    expect(document.querySelector(".navbar-user-name")).toBeNull()
+    expect(document.querySelector("#navbar-settings-btn")).toBeNull()
+    expect(accountButton).toHaveClass("h-11", "w-11")
+    await userEvent.click(accountButton)
+    expect(screen.getByText(testUser.full_name as string)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("menuitem", { name: "navigation:menu.account" }))
     expect(go).toHaveBeenCalledWith("/profile")
-    await userEvent.click(profileNameButton)
-    expect(go).toHaveBeenLastCalledWith("/profile")
-    await userEvent.click(screen.getByAltText("navigation:aria.profileAvatarNamed"))
-    expect(go).toHaveBeenLastCalledWith("/profile")
-    await userEvent.click(screen.getByRole("button", { name: "navigation:menu.settings" }))
+    await userEvent.click(accountButton)
+    await userEvent.click(screen.getByRole("menuitem", { name: "navigation:menu.settings" }))
     expect(go).toHaveBeenLastCalledWith("/settings")
+    await userEvent.click(accountButton)
+    await userEvent.click(screen.getByRole("menuitem", { name: "navigation:menu.logout" }))
+    expect(onLogout).toHaveBeenCalledOnce()
   })
 
   it("renders nothing for a settled unauthenticated state", async () => {
     const { container } = await renderWithRouter({
       ui: () => (
-        <UserMenu user={null} isAuth={false} loading={false} go={vi.fn()} t={(key) => key} />
+        <UserMenu
+          user={null}
+          isAuth={false}
+          loading={false}
+          go={vi.fn()}
+          onLogout={vi.fn()}
+          t={plainT}
+        />
       ),
     })
     expect(container).toBeEmptyDOMElement()
   })
 
-  it("passes avatar URL cache metadata through the authenticated profile", async () => {
+  it("passes avatar URL cache metadata through the authenticated account menu", async () => {
     await renderWithRouter({
       ui: () => (
         <UserMenu
@@ -609,11 +624,15 @@ describe("UserMenu", () => {
           isAuth
           loading={false}
           go={vi.fn()}
-          t={(key) => key}
+          onLogout={vi.fn()}
+          t={plainT}
         />
       ),
     })
-    expect(screen.getByAltText("navigation:aria.profileAvatarNamed")).toBeInTheDocument()
+    expect(screen.getByAltText("navigation:aria.profileAvatarNamed")).toHaveAttribute(
+      "src",
+      expect.stringContaining(`_v=${Date.parse("2026-08-04T12:00:00Z")}`)
+    )
   })
 
   it("renders the compact reduced-motion variant", async () => {
@@ -624,17 +643,17 @@ describe("UserMenu", () => {
           isAuth
           loading={false}
           go={vi.fn()}
-          t={(key) => key}
+          onLogout={vi.fn()}
+          t={plainT}
           isCompact
           prefersReducedMotion
         />
       ),
     })
 
-    expect(screen.getByAltText("navigation:aria.profileAvatarNamed")).toHaveClass("h-7", "w-7")
-    expect(screen.getByRole("button", { name: "navigation:menu.settings" })).toHaveClass(
-      "size-11",
-      "duration-0"
-    )
+    const accountButton = screen.getByRole("button", { name: "navigation:aria.accountMenu" })
+    expect(screen.getByAltText("navigation:aria.profileAvatarNamed")).toHaveClass("size-7")
+    expect(accountButton.closest(".ml-auto")).toHaveClass("duration-0", "gap-2")
+    expect(accountButton).toHaveClass("h-11", "w-11")
   })
 })

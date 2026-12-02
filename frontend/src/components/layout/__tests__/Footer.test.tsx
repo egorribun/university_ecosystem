@@ -104,12 +104,13 @@ describe("Footer", () => {
     expect(container.querySelector(".footer-stagger-item")).not.toBeInTheDocument()
   })
 
-  it("marks the static accent divider as decorative", async () => {
+  it("drops the decorative gradient accent divider", async () => {
     const { container } = await renderWithRouter({ ui: Footer, path: "/", authProvider: false })
 
-    expect(container.querySelector("footer > .footer-accent-stripe")).toHaveAttribute(
-      "aria-hidden",
-      "true"
+    expect(container.querySelector(".footer-accent-stripe")).not.toBeInTheDocument()
+    expect(container.querySelector("footer")?.firstElementChild).toHaveClass(
+      "relative",
+      "z-surface"
     )
   })
 

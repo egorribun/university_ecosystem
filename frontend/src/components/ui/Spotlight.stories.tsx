@@ -27,9 +27,9 @@ const themed = (dark: boolean): Decorator => {
 }
 
 const SampleCard = () => (
-  <Spotlight className="rounded-2xl border border-glass-border bg-surface p-6 shadow-sm">
+  <Spotlight className="rounded-2xl border border-border-subtle bg-surface p-6 shadow-sm">
     <div style={{ width: 280 }}>
-      <h3 className="text-base font-bold text-text-primary">Spotlight card</h3>
+      <h3 className="text-base font-semibold text-text-primary">Spotlight card</h3>
       <p className="mt-2 text-sm text-(--text-secondary)">
         Move the cursor over this card to reveal the brand-tinted radial spotlight.
       </p>

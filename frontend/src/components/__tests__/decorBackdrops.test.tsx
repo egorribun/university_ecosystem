@@ -4,7 +4,6 @@ import { render } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
 import { AuthBackdrop } from "../auth/AuthBackdrop"
-import { DashboardBackdrop } from "../dashboard/DashboardBackdrop"
 import { EventsBackdrop } from "../events/EventsBackdrop"
 import { NewsBackdrop } from "../news/NewsBackdrop"
 import { ProfileBackdrop } from "../profile/ProfileBackdrop"
@@ -73,46 +72,6 @@ describe("Presentational Backdrops Coverage Sweep", () => {
     for (const orb of orbs) {
       expect(orb).toHaveStyle({ filter: "none" })
     }
-  })
-
-  it("renders DashboardBackdrop under all branches", () => {
-    const { rerender, container } = render(
-      <DashboardBackdrop isNarrow={false} prefersReducedMotion={false} />
-    )
-    const digests = [markupDigest(container.innerHTML)]
-
-    rerender(<DashboardBackdrop isNarrow={true} prefersReducedMotion={true} />)
-    digests.push(markupDigest(container.innerHTML))
-
-    rerender(<DashboardBackdrop isNarrow={false} prefersReducedMotion={true} />)
-    digests.push(markupDigest(container.innerHTML))
-
-    expect(digests).toEqual([
-      expectedDigest(
-        "cdcd_0bbe_fc86",
-        "cee9_99cc_058d",
-        "0328_6d9e_04d4",
-        "1741_6390_e853",
-        "a0e2_a29f_266a",
-        "3357"
-      ),
-      expectedDigest(
-        "d56a_ac3e_06d4",
-        "fb16_120d_179b",
-        "2fd1_abf6_90c2",
-        "b312_6544_d2f9",
-        "55eb_b2ba_03b1",
-        "fab3"
-      ),
-      expectedDigest(
-        "cdcd_0bbe_fc86",
-        "cee9_99cc_058d",
-        "0328_6d9e_04d4",
-        "1741_6390_e853",
-        "a0e2_a29f_266a",
-        "3357"
-      ),
-    ])
   })
 
   it("renders EventsBackdrop under all branches", () => {

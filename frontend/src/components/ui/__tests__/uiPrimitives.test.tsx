@@ -301,12 +301,9 @@ describe("Switch", () => {
     const checked = renderMotion(<Switch checked aria-label="checked" />)
     const checkedDigest = digest(checked.container.innerHTML)
     const checkedTrack = checked.container.firstElementChild?.children.item(1)
-    expect(checkedTrack).toHaveClass(
-      "bg-brand/[calc(var(--opacity-dim)*100%)]",
-      "border-brand/[calc(var(--opacity-soft)*100%)]"
-    )
-    expect(checkedTrack).not.toHaveClass("bg-brand/(--opacity-dim)")
-    expect(checkedTrack).not.toHaveClass("border-brand/(--opacity-soft)")
+    // The checked track is a solid brand fill, not a translucent tint.
+    expect(checkedTrack).toHaveClass("bg-brand", "border-brand")
+    expect(checkedTrack?.className).not.toMatch(/bg-brand\/|border-brand\/|backdrop-blur/)
     checked.unmount()
 
     const disabled = renderMotion(<Switch checked={false} disabled aria-label="disabled" />)
@@ -315,16 +312,16 @@ describe("Switch", () => {
 
     expect({ baselineDigest, interactiveDigest, checkedDigest, disabledDigest }).toEqual({
       baselineDigest: expectedDigest(
-        "2d28_6809_f643_90dc_ff83_d296_922c_511a_ab9b_0771_9f2a_a10b_65ce_2aaf_1276_88c5"
+        "9b0d_6f89_3366_754b_2cc5_d659_ebc7_2421_4f15_8121_de2a_b8a0_4eb5_26c0_242d_33d0"
       ),
       interactiveDigest: expectedDigest(
-        "8df3_70d0_6524_5a41_4b71_a14a_c75c_f840_81ee_9639_a1f2_f431_2be2_d69e_871d_b338"
+        "9e1f_13e6_0065_8266_0351_5360_12c7_9e74_c34c_e7d6_9946_a68c_a246_a0ea_856c_37de"
       ),
       checkedDigest: expectedDigest(
-        "85e1_649f_87ad_ed6f_18c2_d0e5_d90e_a5b1_ad34_25d8_bc5f_d707_d8e8_6f2f_beb1_d17d"
+        "f9c3_fb26_3d11_1b97_661e_cb4e_c533_e4d3_00b2_541e_bed6_dfd2_e6f8_eb52_d599_6ddb"
       ),
       disabledDigest: expectedDigest(
-        "5c06_7440_2f1a_9fad_198f_9be1_fe68_91fe_ec1e_268f_40a7_37d2_b670_265b_554d_95f6"
+        "697d_2462_56e6_7ad0_5dd1_deda_544d_8852_a836_d202_d19e_0815_3149_ad5f_3087_60e7"
       ),
     })
   })

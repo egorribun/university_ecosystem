@@ -23,7 +23,7 @@ function cardVariants(props?: CardVariantProps): string {
           lg: "p-6",
         },
         hoverable: {
-          true: "hover:-translate-y-1.5 hover:scale-hover-lift hover:shadow-premium-lift focus-ring-premium motion-reduce:hover:translate-y-0 motion-reduce:hover:scale-100 motion-reduce:transition-shadow",
+          true: "hover:border-border-strong focus-ring-premium",
           false: "",
         },
       },

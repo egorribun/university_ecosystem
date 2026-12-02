@@ -42,12 +42,11 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
         />
         <div
           className={cn(
-            "flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg border-2 transition-all duration-base",
-            "border-(--border-control) bg-glass backdrop-blur-glass shadow-glass",
-            "hover:border-brand/[calc(var(--opacity-medium)*100%)] hover:bg-glass-tint1",
+            "flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-2 transition-colors duration-base",
+            "border-(--border-control) bg-surface",
+            "hover:border-brand",
             "peer-focus-visible:ring-4 peer-focus-visible:ring-brand/[calc(var(--opacity-dim)*100%)]",
-            isChecked &&
-              "border-brand bg-brand/[calc(var(--opacity-dim)*100%)] shadow-glow-primary",
+            isChecked && "border-brand bg-brand",
             disabled && "cursor-not-allowed grayscale",
             className
           )}
@@ -60,7 +59,7 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.5, opacity: 0 }}
                 transition={{ type: "spring", stiffness: 500, damping: 30 }}
-                className="text-brand check-celebrate"
+                className="text-inverse-text"
               >
                 {isIndeterminate ? (
                   <Minus className="h-4 w-4" style={{ strokeWidth: 3 }} />

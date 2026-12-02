@@ -30,7 +30,14 @@ describe("Dialog mutation contracts", () => {
     const defaultDialog = await screen.findByRole("dialog", { name: "Default size" })
     expect(defaultDialog).toHaveClass("relative", "z-surface", "w-full", "max-w-(--dialog-max-w)")
     expect(defaultDialog).toHaveClass("sm:max-w-[32rem]", "focus:outline-none")
-    expect(defaultDialog).toHaveClass("glass-layer-elevated")
+    expect(defaultDialog).toHaveClass(
+      "rounded-xl",
+      "border",
+      "border-border-subtle",
+      "bg-surface",
+      "shadow-md"
+    )
+    expect(defaultDialog.className).not.toMatch(/glass|backdrop-blur|ring-white/)
     expect(defaultDialog).not.toHaveClass("h-dvh")
     expect(defaultDialog).not.toHaveAttribute("aria-describedby")
 
@@ -69,8 +76,15 @@ describe("Dialog mutation contracts", () => {
     )
 
     const dialog = await screen.findByRole("dialog", { name: "Full screen" })
-    expect(dialog).toHaveClass("h-dvh", "max-h-dvh", "rounded-none", "bg-(--bg-surface)")
-    expect(dialog).not.toHaveClass("glass-layer-elevated")
+    expect(dialog).toHaveClass("h-dvh", "max-h-dvh", "rounded-none", "bg-surface")
+    expect(dialog).toHaveClass("sm:rounded-xl", "sm:border", "sm:shadow-md")
+    expect(dialog.className).not.toMatch(/glass|backdrop-blur|ring-white/)
+    expect(document.querySelector("[data-dialog-root] [aria-hidden='true']")).toHaveClass(
+      "bg-drawer-overlay"
+    )
+    expect(
+      document.querySelector("[data-dialog-root] [aria-hidden='true']")?.className
+    ).not.toMatch(/backdrop-blur/)
     expect(dialog.querySelector(".body-contract")).toHaveClass("mt-5", "space-y-5")
     expect(dialog.querySelector(".footer-contract")).toHaveClass(
       "mt-6",

@@ -21,7 +21,7 @@ export const Default: Story = {
     <div className="max-w-sm">
       <CardActionArea {...args}>
         <Card className="p-6">
-          <h3 className="text-lg font-bold">Interactive Card</h3>
+          <h3 className="text-lg font-semibold">Interactive Card</h3>
           <p className="text-text-secondary">Click or hover to see the animation effect.</p>
         </Card>
       </CardActionArea>

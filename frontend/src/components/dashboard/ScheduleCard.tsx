@@ -199,10 +199,7 @@ export const ScheduleCard = memo(function ScheduleCard({
 
   return (
     <Card
-      className={cn(
-        "glass-noise refetch-shimmer dash-border-shimmer dash-panel-schedule p-6 md:p-7",
-        className
-      )}
+      className={cn("refetch-shimmer p-6 md:p-7", className)}
       padding="none"
       aria-busy={loadingSched}
       data-refetching={dashboardScheduleQuery.isFetching && !dashboardScheduleQuery.isLoading}
@@ -211,7 +208,7 @@ export const ScheduleCard = memo(function ScheduleCard({
     >
       <div className="relative z-base space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-extrabold" style={{ fontSize: "clamp(1.35rem, 2.5vw, 1.75rem)" }}>
+          <h2 className="font-semibold" style={{ fontSize: "clamp(1.35rem, 2.5vw, 1.75rem)" }}>
             {t("dashboard:todaySchedule")}
           </h2>
           <div className="flex items-center gap-2">
@@ -220,7 +217,7 @@ export const ScheduleCard = memo(function ScheduleCard({
               to="/schedule"
               size="sm"
               variant="outline"
-              className="btn-dash whitespace-nowrap px-5 transition-transform duration-base hover:-translate-y-0.5"
+              className="whitespace-nowrap px-5"
               aria-label={t("dashboard:aria.openFullSchedule")}
               onPointerDown={warmScheduleRoute}
             >
@@ -229,9 +226,9 @@ export const ScheduleCard = memo(function ScheduleCard({
           </div>
         </div>
 
-        {/* Current lesson — premium blue panel */}
+        {/* Current lesson — highlighted flat panel */}
         {currentLesson ? (
-          <div className="list-item-blue rounded-xl p-4">
+          <div className="rounded-lg border border-brand bg-surface p-4">
             <div className="mb-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <Badge size="sm" tone="primary" label={t("dashboard:now")} />
@@ -252,12 +249,12 @@ export const ScheduleCard = memo(function ScheduleCard({
         ) : null}
 
         {nextLessonToDisplay ? (
-          <div className="list-item-blue flex items-center gap-3 rounded-xl p-4">
+          <div className="flex items-center gap-3 rounded-lg border border-border-subtle bg-surface p-4">
             <Badge
               size="sm"
               variant="outline"
               tone="primary"
-              className="shrink-0 text-[0.625rem] font-bold uppercase tracking-wide"
+              className="shrink-0 text-[0.625rem] font-medium uppercase tracking-wide"
               label={t("dashboard:next")}
             />
             <span className="min-w-0 flex-1 text-base font-semibold leading-tight text-text-primary truncate">
@@ -274,7 +271,7 @@ export const ScheduleCard = memo(function ScheduleCard({
             {[1, 2, 3].map((i) => (
               <div
                 key={i}
-                className="flex flex-col gap-2 rounded-xl bg-(--bg-matte-list) px-4 py-3 opacity-medium"
+                className="flex flex-col gap-2 rounded-lg bg-(--bg-surface-hover) px-4 py-3 opacity-medium"
               >
                 <div className="flex items-center gap-2">
                   <Skeleton width={80} height={18} />
@@ -305,7 +302,7 @@ export const ScheduleCard = memo(function ScheduleCard({
               <li key={l.id} className="dash-list-item px-0 py-0">
                 <div
                   className={cn(
-                    "list-item-blue list-item-blue-hover",
+                    "w-full rounded-lg border border-border-subtle bg-surface px-4 py-3.5 text-left",
                     "flex flex-col gap-2 sm:gap-2.5",
                     "cursor-default"
                   )}

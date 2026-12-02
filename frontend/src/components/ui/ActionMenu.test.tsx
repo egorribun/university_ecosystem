@@ -7,6 +7,7 @@ import {
   ActionMenu,
   focusElementIfPresent,
   focusFirstEnabledMenuItem,
+  focusLastEnabledMenuItem,
   getEnabledMenuItems,
   type ActionMenuItem,
 } from "./ActionMenu"
@@ -82,7 +83,16 @@ describe("ActionMenu — trigger", () => {
     await user.click(trigger)
 
     const menu = screen.getByRole("menu")
-    expect(menu).toHaveClass("absolute", "right-0", "w-40", "bg-glass-elevated", "backdrop-blur-md")
+    expect(menu).toHaveClass(
+      "absolute",
+      "right-0",
+      "w-40",
+      "bg-surface",
+      "border-border-subtle",
+      "shadow-md"
+    )
+    expect(menu.className).not.toMatch(/glass|backdrop-blur/)
+    expect(menu).not.toHaveAttribute("aria-describedby")
   })
 
   it("keeps the trigger and menu items at least 44px tall", async () => {
@@ -634,9 +644,184 @@ describe("ActionMenu — interactions", () => {
     expect(disabled).toHaveClass("cursor-not-allowed", "opacity-medium")
     expect(screen.getByTestId("edit-icon").parentElement).toHaveClass(
       "shrink-0",
-      "text-(--text-secondary)",
-      "transition-transform"
+      "text-(--text-secondary)"
     )
+    expect(screen.getByTestId("edit-icon").parentElement).not.toHaveClass("transition-transform")
+  })
+})
+
+describe("ActionMenu — header and menu-button keys", () => {
+  it("renders a header above the items on one solid surface and describes the menu", async () => {
+    const user = userEvent.setup()
+    render(
+      <ActionMenu
+        items={items}
+        menuId="account-menu"
+        menuClassName="w-64"
+        placement="bottom-start"
+        header={<p>Ada Lovelace</p>}
+        menuDataAttributes={{ "data-account-menu": "true" }}
+      />
+    )
+
+    await user.click(screen.getByRole("button", { name: /open menu/i }))
+
+    const menu = screen.getByRole("menu")
+    const header = document.getElementById("account-menu-header")
+    expect(header).toHaveTextContent("Ada Lovelace")
+    expect(header).toHaveClass("border-b", "border-border-subtle")
+    expect(menu).toHaveAttribute("aria-describedby", "account-menu-header")
+    expect(menu).toHaveAttribute("data-account-menu", "true")
+    expect(menu).toHaveClass("py-1")
+    expect(menu).not.toHaveClass("absolute")
+    expect(menu).not.toContainElement(header)
+
+    const surface = menu.parentElement
+    expect(surface).toHaveAttribute("data-action-menu-surface")
+    expect(surface).toContainElement(header)
+    expect(surface).toHaveClass("absolute", "left-0", "w-64", "bg-surface", "shadow-md")
+    expect(surface).not.toHaveClass("w-40")
+  })
+
+  it("treats a null header as absent", async () => {
+    const user = userEvent.setup()
+    render(<ActionMenu items={items} header={null} />)
+
+    await user.click(screen.getByRole("button", { name: /open menu/i }))
+
+    expect(screen.getByRole("menu")).toHaveClass("absolute", "w-40")
+    expect(screen.getByRole("menu")).not.toHaveAttribute("aria-describedby")
+  })
+
+  it("has no axe violations when open with a header", async () => {
+    const user = userEvent.setup()
+    const { container } = render(<ActionMenu items={items} header={<p>Ada Lovelace</p>} />)
+    await user.click(screen.getByRole("button", { name: /open menu/i }))
+
+    const results = await axe(container)
+    expect(results).toHaveNoViolations()
+  })
+
+  it("opens a closed menu on ArrowDown and focuses the first enabled item", () => {
+    render(
+      <ActionMenu
+        items={[
+          { label: "Unavailable", onClick: vi.fn(), disabled: true },
+          { label: "Account", onClick: vi.fn() },
+          { label: "Sign out", onClick: vi.fn() },
+        ]}
+      />
+    )
+    const trigger = screen.getByRole("button", { name: /open menu/i })
+    trigger.focus()
+
+    const dispatched = fireEvent.keyDown(trigger, {
+      key: "ArrowDown",
+      bubbles: true,
+      cancelable: true,
+    })
+
+    expect(dispatched).toBe(false)
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("menuitem", { name: "Account" })).toHaveFocus()
+  })
+
+  it("opens a closed menu on ArrowUp and focuses the last enabled item", () => {
+    render(
+      <ActionMenu
+        items={[
+          { label: "Account", onClick: vi.fn() },
+          { label: "Sign out", onClick: vi.fn() },
+          { label: "Unavailable", onClick: vi.fn(), disabled: true },
+        ]}
+      />
+    )
+    const trigger = screen.getByRole("button", { name: /open menu/i })
+    trigger.focus()
+
+    const dispatched = fireEvent.keyDown(trigger, {
+      key: "ArrowUp",
+      bubbles: true,
+      cancelable: true,
+    })
+
+    expect(dispatched).toBe(false)
+    expect(screen.getByRole("menuitem", { name: "Sign out" })).toHaveFocus()
+  })
+
+  it("keeps trigger focus when an arrow key opens a menu without enabled items", () => {
+    render(<ActionMenu items={[{ label: "Unavailable", onClick: vi.fn(), disabled: true }]} />)
+    const trigger = screen.getByRole("button", { name: /open menu/i })
+    trigger.focus()
+
+    fireEvent.keyDown(trigger, { key: "ArrowUp", bubbles: true, cancelable: true })
+
+    expect(screen.getByRole("menu")).toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+  })
+
+  it("does not autofocus on a later pointer open after an arrow-key open", async () => {
+    const user = userEvent.setup()
+    render(<ActionMenu items={items} />)
+    const trigger = screen.getByRole("button", { name: /open menu/i })
+    trigger.focus()
+
+    fireEvent.keyDown(trigger, { key: "ArrowDown", bubbles: true, cancelable: true })
+    expect(screen.getByRole("menuitem", { name: "Edit" })).toHaveFocus()
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: "Edit" }), { key: "Escape" })
+    expect(trigger).toHaveFocus()
+
+    await user.click(trigger)
+    expect(trigger).toHaveFocus()
+  })
+
+  it("lets a closed trigger ignore unrelated keys", () => {
+    render(<ActionMenu items={items} />)
+    const trigger = screen.getByRole("button", { name: /open menu/i })
+
+    const dispatched = fireEvent.keyDown(trigger, { key: "a", bubbles: true, cancelable: true })
+
+    expect(dispatched).toBe(true)
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+  })
+
+  it("moves to the first and last enabled items with Home and End", async () => {
+    const user = userEvent.setup()
+    render(
+      <ActionMenu
+        items={[
+          { label: "First", onClick: vi.fn() },
+          { label: "Middle", onClick: vi.fn() },
+          { label: "Last", onClick: vi.fn() },
+          { label: "Disabled", onClick: vi.fn(), disabled: true },
+        ]}
+      />
+    )
+    await user.click(screen.getByRole("button", { name: /open menu/i }))
+    const first = screen.getByRole("menuitem", { name: "First" })
+    const middle = screen.getByRole("menuitem", { name: "Middle" })
+    const last = screen.getByRole("menuitem", { name: "Last" })
+
+    middle.focus()
+    expect(fireEvent.keyDown(middle, { key: "End", bubbles: true, cancelable: true })).toBe(false)
+    expect(last).toHaveFocus()
+    expect(fireEvent.keyDown(last, { key: "Home", bubbles: true, cancelable: true })).toBe(false)
+    expect(first).toHaveFocus()
+  })
+
+  it("focuses the last enabled item through the exported helper", () => {
+    const menu = document.createElement("div")
+    const first = document.createElement("button")
+    const last = document.createElement("button")
+    const disabled = document.createElement("button")
+    disabled.disabled = true
+    menu.append(first, last, disabled)
+    document.body.append(menu)
+
+    focusLastEnabledMenuItem(menu)
+    expect(last).toHaveFocus()
+    expect(() => focusLastEnabledMenuItem(null)).not.toThrow()
+    menu.remove()
   })
 })
 

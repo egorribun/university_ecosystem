@@ -110,11 +110,7 @@ export function Dialog({
       className="fixed inset-0 z-overlay flex items-center justify-center overflow-y-auto px-fluid-x py-fluid-y"
       role="presentation"
     >
-      <div
-        className="absolute inset-0 bg-drawer-overlay backdrop-blur-overlay"
-        aria-hidden="true"
-        onClick={onClose}
-      />
+      <div className="absolute inset-0 bg-drawer-overlay" aria-hidden="true" onClick={onClose} />
       <div
         ref={dialogRef}
         role="dialog"
@@ -126,8 +122,8 @@ export function Dialog({
           "relative z-surface w-full max-w-(--dialog-max-w)",
           getDialogSizeClass(size),
           fullScreenOnMobile
-            ? "h-dvh max-h-dvh overflow-y-auto rounded-none bg-(--bg-surface) pb-6 pt-5 text-(--text-primary) shadow-surface-strong ring-1 ring-white/[calc(var(--opacity-subtle)*100%)] sm:h-auto sm:rounded-2xl sm:px-6 sm:pb-7"
-            : "glass-layer-elevated overflow-y-auto rounded-2xl pb-6 pt-5 text-(--text-primary) ring-1 ring-white/[calc(var(--opacity-subtle)*100%)] sm:px-6 sm:pb-7",
+            ? "h-dvh max-h-dvh overflow-y-auto rounded-none border-border-subtle bg-surface pb-6 pt-5 text-text-primary sm:h-auto sm:rounded-xl sm:border sm:px-6 sm:pb-7 sm:shadow-md"
+            : "overflow-y-auto rounded-xl border border-border-subtle bg-surface pb-6 pt-5 text-text-primary shadow-md sm:px-6 sm:pb-7",
           "focus:outline-none",
           className
         )}
@@ -140,7 +136,7 @@ export function Dialog({
               </h2>
             ) : null}
             {subtitle ? (
-              <p id={dialogSubtitleId} className="text-sm font-medium text-(--text-secondary)">
+              <p id={dialogSubtitleId} className="text-sm text-text-secondary">
                 {subtitle}
               </p>
             ) : null}
@@ -149,10 +145,10 @@ export function Dialog({
             ref={closeButtonRef}
             type="button"
             onClick={onClose}
-            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/[calc(var(--opacity-subtle)*100%)] bg-(--glass-bg)/[calc(var(--opacity-hover)*100%)] text-(--primary-main) shadow-surface transition hover:bg-(--glass-bg) focus-ring-premium"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-ring-premium"
           >
             <span className="sr-only">{closeLabel}</span>
-            <X className="h-4 w-4 text-(--primary-main)" aria-hidden />
+            <X className="h-4 w-4" aria-hidden />
           </button>
         </div>
         <div className={cn("mt-5 space-y-5", bodyClassName)}>{children}</div>

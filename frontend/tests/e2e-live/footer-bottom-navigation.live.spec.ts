@@ -2,7 +2,7 @@ import { expect, loginAs, test } from "./fixtures"
 import type { ConsoleMessage, Page } from "@playwright/test"
 import { reportLiveFooterGeometry, createFooterConsoleDiagnostic } from "./live-ui-diagnostic"
 
-const NAVIGATION_PATHS = ["/dashboard", "/news", "/events", "/schedule", "/profile"] as const
+const NAVIGATION_PATHS = ["/dashboard", "/news", "/events", "/schedule"] as const
 const SHORT_ACTIVITY_EMPTY_STATE = '.activity-theme section[aria-live="polite"]'
 const SEEDED_LONG_ARTICLE =
   /ГУУ вошёл в топ-20 лучших университетов страны|GUU ranks among the country's top 20 universities/u
@@ -352,7 +352,10 @@ async function verifyRapidMobileNavigation(page: Page, hasTouch: boolean): Promi
     expect(await page.evaluate(() => window.history.length)).toBe(historyLength)
   }
   await verifyHeldPressFeedback()
-  const rapidPaths = ["/events", "/schedule", "/profile", "/news"] as const
+  // The account moved to the header avatar menu: the bar keeps four section tabs.
+  await expect(bottomNavigation.locator("a[data-tab-key]")).toHaveCount(NAVIGATION_PATHS.length)
+  await expect(bottomNavigation.locator('a[data-tab-key="/profile"]')).toHaveCount(0)
+  const rapidPaths = ["/events", "/schedule", "/dashboard", "/news"] as const
   const points = []
   for (const path of rapidPaths) {
     const link = bottomNavigation.locator(`a[data-tab-key="${path}"]`)
