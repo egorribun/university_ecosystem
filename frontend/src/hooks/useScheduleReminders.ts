@@ -2,15 +2,19 @@
  * useScheduleReminders — Notification reminders for schedule lessons.
  * Wave 66 (Idea #11). Uses Notification API + Service Worker.
  * Reminder preferences stored in IndexedDB via idb-keyval.
+ * Lesson times and the reminder day follow the campus zone, as the schedule grid does.
  */
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { get, set } from "idb-keyval"
 import { type Lesson, parseMinutes } from "@/components/schedule/scheduleUtils"
 import { logError } from "@/app/logger"
+import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
+import { getCampusClockParts, getCampusDateKey } from "@/utils/campusTimezone"
 
 const REMINDER_PREFS_KEY = "schedule:reminder-prefs"
 const REMINDED_TODAY_KEY = "schedule:reminded-today"
+const DAY_MS = 24 * 60 * 60 * 1000
 
 type ReminderTiming = 0 | 5 | 10 | 15 | 30
 
@@ -26,34 +30,43 @@ const DEFAULT_PREFS: ReminderPrefs = {
   overrides: {},
 }
 
-const localDateKey = (date: Date) =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
-    date.getDate()
-  ).padStart(2, "0")}`
+/** The campus calendar day and wall-clock milliseconds since campus midnight. */
+function readCampusClock(now: Date, timeZone: string | null) {
+  const clock = getCampusClockParts(now, timeZone)
+  if (clock === null) return null
+  const wallSeconds = (clock.hour * 60 + clock.minute) * 60 + clock.second
+  return { dayKey: clock.dateKey, msOfDay: wallSeconds * 1000 + (now.getTime() % 1000) }
+}
 
 export function useScheduleReminders(todayLessons: Lesson[]) {
   const { t } = useTranslation(["schedule"])
+  const timeZone = useCampusTimezone()
   const [prefs, setPrefsState] = useState<ReminderPrefs>(DEFAULT_PREFS)
   const [permission, setPermission] = useState<NotificationPermission>("default")
-  const [dayKey, setDayKey] = useState(() => localDateKey(new Date()))
+  const [dayKey, setDayKey] = useState(() => getCampusDateKey(new Date(), timeZone))
   const [hydratedDay, setHydratedDay] = useState<string | null>(null)
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([])
   const remindedRef = useRef<Set<string>>(new Set())
 
-  // Roll the day scope at the next local midnight. A fresh one-shot timeout is
-  // scheduled after each rollover so DST-length days do not accumulate drift.
+  // Follow the campus calendar day. Each check re-reads the campus clock, so a
+  // newly known zone, a late timer (sleep) or a DST-length day that fires the
+  // midnight timer early never leaves a stale day scope.
   useEffect(() => {
-    const now = new Date()
-    const nextMidnight = new Date(now)
-    nextMidnight.setHours(24, 0, 0, 0)
-    const timer = setTimeout(() => {
-      setDayKey(localDateKey(new Date()))
-    }, nextMidnight.getTime() - now.getTime())
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const followCampusDay = () => {
+      const campusNow = readCampusClock(new Date(), timeZone)
+      if (campusNow === null || campusNow.dayKey !== dayKey) {
+        setDayKey(campusNow === null ? null : campusNow.dayKey)
+        return
+      }
+      timer = setTimeout(followCampusDay, DAY_MS - campusNow.msOfDay)
+    }
+    followCampusDay()
 
     return () => clearTimeout(timer)
-  }, [dayKey])
+  }, [dayKey, timeZone])
 
-  // Load prefs and the current local day's reminded IDs from IndexedDB.
+  // Load prefs and the current campus day's reminded IDs from IndexedDB.
   useEffect(() => {
     let cancelled = false
     setHydratedDay(null)
@@ -63,10 +76,14 @@ export function useScheduleReminders(todayLessons: Lesson[]) {
       logError("[schedule:reminders]", err)
       return undefined
     })
-    const remindedIds = get<string[]>(`${REMINDED_TODAY_KEY}:${dayKey}`).catch((err) => {
-      logError("[schedule:reminders]", err)
-      return undefined
-    })
+    // Without the campus zone there is no campus day whose reminders to restore.
+    const remindedIds =
+      dayKey === null
+        ? undefined
+        : get<string[]>(`${REMINDED_TODAY_KEY}:${dayKey}`).catch((err) => {
+            logError("[schedule:reminders]", err)
+            return undefined
+          })
 
     void Promise.all([storedPrefs, remindedIds]).then(([stored, ids]) => {
       if (cancelled) return
@@ -114,7 +131,13 @@ export function useScheduleReminders(todayLessons: Lesson[]) {
   // new ones. This prevents the race condition where old timers fire after a
   // preference change (FIX-68-04).
   useEffect(() => {
-    if (hydratedDay !== dayKey) return
+    // Lesson times are campus wall-clock times: measure "now" on the campus
+    // clock, like the schedule grid, never in the browser's own zone. Remind
+    // only for the campus day whose reminded IDs are loaded; none without the
+    // campus zone, and none until the day scope has caught up with midnight.
+    const campusNow = readCampusClock(new Date(), timeZone)
+    if (campusNow === null || hydratedDay !== campusNow.dayKey) return
+    const campusDay = campusNow.dayKey
     if (prefs.minutesBefore === 0) return
     if (permission !== "granted") {
       if (prefs.minutesBefore > 0 && todayLessons.length > 0) {
@@ -125,8 +148,6 @@ export function useScheduleReminders(todayLessons: Lesson[]) {
     }
     if (todayLessons.length === 0) return
 
-    const now = new Date()
-    const nowMinutes = now.getHours() * 60 + now.getMinutes()
     const scheduledIds = new Set<string>()
 
     for (const lesson of todayLessons) {
@@ -136,8 +157,8 @@ export function useScheduleReminders(todayLessons: Lesson[]) {
       const startMin = parseMinutes(lesson.start_time)
       if (startMin == null) continue
 
-      const remindAt = startMin - lessonMinutesBefore
-      const delayMs = (remindAt - nowMinutes) * 60_000
+      const remindAtMs = (startMin - lessonMinutesBefore) * 60_000
+      const delayMs = remindAtMs - campusNow.msOfDay
 
       // Skip if already past or already reminded
       if (delayMs <= 0) continue
@@ -148,7 +169,7 @@ export function useScheduleReminders(todayLessons: Lesson[]) {
       const timer = setTimeout(async () => {
         // Mark as reminded
         remindedRef.current.add(lesson.id)
-        set(`${REMINDED_TODAY_KEY}:${dayKey}`, [...remindedRef.current]).catch((err) =>
+        set(`${REMINDED_TODAY_KEY}:${campusDay}`, [...remindedRef.current]).catch((err) =>
           logError("[schedule:reminders]", err)
         )
 
@@ -184,7 +205,7 @@ export function useScheduleReminders(todayLessons: Lesson[]) {
       for (const timer of timersRef.current) clearTimeout(timer)
       timersRef.current = []
     }
-  }, [todayLessons, prefs, permission, hydratedDay, dayKey, t])
+  }, [todayLessons, prefs, permission, hydratedDay, timeZone, t])
 
   return {
     prefs,
