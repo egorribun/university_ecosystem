@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react"
-import { formatRelativeTime, formatForInput, add, isAfter, toDate } from "@/utils/date"
+import { formatRelativeTime } from "@/utils/date"
 import { useTranslation } from "react-i18next"
 import { isAxiosError } from "axios"
 import "@/styles/tokens/admin.css"
@@ -14,6 +14,7 @@ import Layout from "@/components/Layout"
 import PageFadeIn from "@/components/motion/PageFadeIn"
 import SmartImage from "@/components/media/SmartImage"
 import { useAuth } from "@/contexts/AuthContext"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { useScheduleClock } from "@/hooks/useScheduleClock"
 import { useSessionIdentity } from "@/hooks/useSessionIdentity"
@@ -29,7 +30,9 @@ import {
 } from "@/api/stories"
 import apiClient from "@/api/client"
 import { useLocaleFormatters } from "@/i18n/formatters"
+import { formatCampusDate } from "@/utils/campusTimezone"
 import { cn } from "@/utils/cn"
+import { formatEventDateInput, resolveCampusEventDateRange } from "@/utils/eventDateTime"
 import {
   Alert,
   Button,
@@ -43,16 +46,34 @@ import { Card } from "@/components/ui/Card"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 
-// dayjs extensions removed
-
-function formatInputDate(value: Date | string | number) {
-  return formatForInput(value)
+// Publish and expiry form a campus wall-time range, exactly like an event's start
+// and end. A field holds either an absolute instant (from the API, or the default)
+// shown in the campus display zone, or the wall value the administrator typed,
+// which is resolved in that same zone. The API always receives absolute instants.
+const STORY_DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
+  dateStyle: "medium",
+  timeStyle: "short",
 }
+// Like the server default, a new story lasts 24 hours.
+const STORY_DEFAULT_LIFETIME_MS = 24 * 60 * 60 * 1000
 
-function toIso(date: string) {
-  const d = toDate(date)
-  if (isNaN(d.getTime())) return null
-  return d.toISOString()
+type StoryDateErrorKey = "stories:errors.invalidDate" | "stories:errors.expirationAfterPublish"
+type StoryDates = { published_at: string; expires_at: string } | { error: StoryDateErrorKey }
+
+function resolveStoryDates(
+  publishedAt: string,
+  expiresAt: string,
+  timeZone: string | null,
+  original?: { startsAt: string; endsAt: string }
+): StoryDates {
+  const range = resolveCampusEventDateRange(publishedAt, expiresAt, timeZone, original)
+  if (range.valid) return { published_at: range.startsAt!, expires_at: range.endsAt! }
+  return {
+    error:
+      range.endError === "endsBeforeStarts"
+        ? "stories:errors.expirationAfterPublish"
+        : "stories:errors.invalidDate",
+  }
 }
 
 function formatTimeLeft(expiresAt: string, now: Date, locale: string) {
@@ -82,34 +103,32 @@ type StoryFormState = {
   expiresAt: string
 }
 
-const createInitialFormState = (): StoryFormState => ({
-  titleRu: "",
-  titleEn: "",
-  shortTextRu: "",
-  shortTextEn: "",
-  ctaUrl: "",
-  publishedAt: formatInputDate(new Date()),
-  expiresAt: formatInputDate(add(new Date(), 1, "day")),
-})
+const createInitialFormState = (): StoryFormState => {
+  // Start at the current whole minute, the precision the datetime-local field shows.
+  const publishedAt = Math.floor(Date.now() / 60_000) * 60_000
+  return {
+    titleRu: "",
+    titleEn: "",
+    shortTextRu: "",
+    shortTextEn: "",
+    ctaUrl: "",
+    publishedAt: new Date(publishedAt).toISOString(),
+    expiresAt: new Date(publishedAt + STORY_DEFAULT_LIFETIME_MS).toISOString(),
+  }
+}
 
 type StoryAdminItemProps = {
   story: StoryItem
   nowTick: Date
   localeCode: string
-  formatDate: (value: Date | string | number) => string
+  timeZone: string | null
   onRefresh: () => void
 }
 
-function StoryAdminItem({
-  story,
-  nowTick,
-  localeCode,
-  formatDate,
-  onRefresh,
-}: StoryAdminItemProps) {
+function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: StoryAdminItemProps) {
   const { t } = useTranslation(["stories", "common"])
-  const [publishedAt, setPublishedAt] = useState(() => formatInputDate(story.published_at))
-  const [expiresAt, setExpiresAt] = useState(() => formatInputDate(story.expires_at))
+  const [publishedAt, setPublishedAt] = useState(story.published_at)
+  const [expiresAt, setExpiresAt] = useState(story.expires_at)
   const [actionError, setActionError] = useState<string | null>(null)
   const [savingTime, setSavingTime] = useState(false)
   const [coverFile, setCoverFile] = useState<File | null>(null)
@@ -121,8 +140,8 @@ function StoryAdminItem({
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
-    setPublishedAt(formatInputDate(story.published_at))
-    setExpiresAt(formatInputDate(story.expires_at))
+    setPublishedAt(story.published_at)
+    setExpiresAt(story.expires_at)
   }, [story.published_at, story.expires_at])
 
   useEffect(() => {
@@ -138,14 +157,12 @@ function StoryAdminItem({
 
   const handleTimeSave = async () => {
     setActionError(null)
-    const publishIso = toIso(publishedAt)
-    const expiresIso = toIso(expiresAt)
-    if (!publishIso || !expiresIso) {
-      setActionError(t("stories:errors.invalidDate"))
-      return
-    }
-    if (!isAfter(expiresIso, publishIso)) {
-      setActionError(t("stories:errors.expirationAfterPublish"))
+    const dates = resolveStoryDates(publishedAt, expiresAt, timeZone, {
+      startsAt: story.published_at,
+      endsAt: story.expires_at,
+    })
+    if ("error" in dates) {
+      setActionError(t(dates.error))
       return
     }
     const telemetryContext = captureActiveTelemetryContext()
@@ -153,8 +170,8 @@ function StoryAdminItem({
     try {
       await telemetryContext.run(() =>
         updateStory(story.id, {
-          published_at: publishIso,
-          expires_at: expiresIso,
+          published_at: dates.published_at,
+          expires_at: dates.expires_at,
         })
       )
       telemetryContext.run(onRefresh)
@@ -249,7 +266,12 @@ function StoryAdminItem({
                   {t("stories:list.details.published", { date: "" }).split(":")[0]}
                 </p>
                 <p className="text-sm font-medium text-text-primary">
-                  {formatDate(new Date(story.published_at))}
+                  {formatCampusDate(
+                    story.published_at,
+                    STORY_DATE_TIME_OPTIONS,
+                    localeCode,
+                    timeZone
+                  )}
                 </p>
               </div>
               <div className="space-y-1">
@@ -257,7 +279,12 @@ function StoryAdminItem({
                   {t("stories:list.details.expires", { date: "" }).split(":")[0]}
                 </p>
                 <p className="text-sm font-medium text-text-primary">
-                  {formatDate(new Date(story.expires_at))}
+                  {formatCampusDate(
+                    story.expires_at,
+                    STORY_DATE_TIME_OPTIONS,
+                    localeCode,
+                    timeZone
+                  )}
                 </p>
               </div>
               <Badge tone="primary" className="w-fit text-sm font-bold mt-2">
@@ -353,13 +380,13 @@ function StoryAdminItem({
               <TextField
                 label={t("stories:form.publishedAt")}
                 type="datetime-local"
-                value={publishedAt}
+                value={formatEventDateInput(publishedAt, timeZone)}
                 onChange={(event) => setPublishedAt(event.target.value)}
               />
               <TextField
                 label={t("stories:form.expiresAt")}
                 type="datetime-local"
-                value={expiresAt}
+                value={formatEventDateInput(expiresAt, timeZone)}
                 onChange={(event) => setExpiresAt(event.target.value)}
               />
             </div>
@@ -439,7 +466,8 @@ function StoriesAdminSession({
   sessionSnapshot: string
 }) {
   const { t } = useTranslation(["stories", "common"])
-  const { formatDate, localeCode } = useLocaleFormatters()
+  const { localeCode } = useLocaleFormatters()
+  const timeZone = useCampusDisplayTimezone()
   const isAdmin = user?.role === "admin"
   const nowTick = useScheduleClock(isAdmin)
   const [stories, setStories] = useState<StoryItem[]>([])
@@ -533,14 +561,9 @@ function StoriesAdminSession({
       setFormError(t("stories:errors.required"))
       return
     }
-    const publishIso = toIso(formState.publishedAt)
-    const expiresIso = toIso(formState.expiresAt)
-    if (!publishIso || !expiresIso) {
-      setFormError(t("stories:errors.invalidDate"))
-      return
-    }
-    if (!isAfter(expiresIso, publishIso)) {
-      setFormError(t("stories:errors.expirationAfterPublish"))
+    const dates = resolveStoryDates(formState.publishedAt, formState.expiresAt, timeZone)
+    if ("error" in dates) {
+      setFormError(t(dates.error))
       return
     }
     const telemetryContext = captureActiveTelemetryContext()
@@ -559,8 +582,8 @@ function StoriesAdminSession({
           ...(formState.titleEn.trim() ? { title_en: formState.titleEn.trim() } : {}),
           ...(formState.shortTextEn.trim() ? { short_text_en: formState.shortTextEn.trim() } : {}),
           ...(formState.ctaUrl.trim() ? { cta_url: formState.ctaUrl.trim() } : {}),
-          published_at: publishIso,
-          expires_at: expiresIso,
+          published_at: dates.published_at,
+          expires_at: dates.expires_at,
           ...(coverUrl ? { cover_url: coverUrl } : {}),
           is_active: true,
         })
@@ -644,13 +667,13 @@ function StoriesAdminSession({
                   <TextField
                     label={t("stories:form.publishedAt")}
                     type="datetime-local"
-                    value={formState.publishedAt}
+                    value={formatEventDateInput(formState.publishedAt, timeZone)}
                     onChange={(event) => handleFormChange("publishedAt")(event.target.value)}
                   />
                   <TextField
                     label={t("stories:form.expiresAt")}
                     type="datetime-local"
-                    value={formState.expiresAt}
+                    value={formatEventDateInput(formState.expiresAt, timeZone)}
                     onChange={(event) => handleFormChange("expiresAt")(event.target.value)}
                   />
                 </div>
@@ -773,7 +796,7 @@ function StoriesAdminSession({
                     story={story}
                     nowTick={nowTick}
                     localeCode={localeCode}
-                    formatDate={(value) => formatDate(value, { preset: "datetime" })}
+                    timeZone={timeZone}
                     onRefresh={() => void fetchStories()}
                   />
                 ))}
