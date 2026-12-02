@@ -3,9 +3,10 @@ import { useSessionProfileRefresh } from "./useSessionProfileRefresh"
 import { useState, useCallback, useEffect, useEffectEvent, useMemo, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { extractApiError } from "@/utils/error"
-import { formatDate } from "@/utils/date"
+import { formatCampusDate } from "@/utils/campusTimezone"
 
 import { useAuth } from "@/contexts/AuthContext"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { useConfirmedIdentityPending } from "@/hooks/useConfirmedIdentityPending"
 import {
   startTotpEnrollment,
@@ -60,6 +61,7 @@ export function useTotpEnrollment({
 }: UseTotpEnrollmentOptions): UseTotpEnrollmentReturn {
   const { t } = useTranslation(["settings", "common"])
   const { user, setUser } = useAuth()
+  const displayTimeZone = useCampusDisplayTimezone()
   const identityReady = !useConfirmedIdentityPending()
   const captureOperation = useProfileSessionGuard()
   const refreshUser = useSessionProfileRefresh()
@@ -86,17 +88,25 @@ export function useTotpEnrollment({
     return fallback
   }, [])
 
-  const formatDateTime = useCallback((value: string | null) => {
-    if (!value) return null
-    return formatDate(value, {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    })
-  }, [])
+  const formatDateTime = useCallback(
+    (value: string | null) => {
+      if (!value) return null
+      return formatCampusDate(
+        value,
+        {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        },
+        "en-US",
+        displayTimeZone
+      )
+    },
+    [displayTimeZone]
+  )
 
   // Computed values
   const activeTotp = useMemo(

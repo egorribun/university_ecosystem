@@ -6,7 +6,8 @@
 import { m, AnimatePresence } from "framer-motion"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { Calendar, MessageCircle, Heart } from "lucide-react"
-import { getMoscowDate } from "@/utils/date"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
+import { formatCampusDateTime } from "@/utils/campusTimezone"
 import { useTranslation } from "react-i18next"
 import { NewsCategoryBadge } from "./NewsCategoryBadge"
 import type { NewsCategory } from "@/features/news/categories"
@@ -54,8 +55,9 @@ export function NewsQuickView({
 }: NewsQuickViewProps) {
   const { t, i18n } = useTranslation(["news"])
   const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")
+  const timeZone = useCampusDisplayTimezone()
   const dateLabel = created_at
-    ? getMoscowDate(created_at, i18n.language === "ru" ? "ru-RU" : "en-US")
+    ? formatCampusDateTime(created_at, i18n.language === "ru" ? "ru-RU" : "en-US", timeZone)
     : ""
   const motion = getNewsQuickViewMotion(position, prefersReduced)
 

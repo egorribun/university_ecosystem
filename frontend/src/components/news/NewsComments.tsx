@@ -28,6 +28,7 @@ interface NewsCommentsProps {
   updateComment: (id: string, content: string) => void | Promise<unknown>
   deleteComment: (id: string) => void | Promise<unknown>
   t: (key: string) => string
+  /** Formats a comment instant; NewsDetail passes its campus-zone formatter (legacy prop name). */
   getMoscowDate: (date: string) => string
 }
 

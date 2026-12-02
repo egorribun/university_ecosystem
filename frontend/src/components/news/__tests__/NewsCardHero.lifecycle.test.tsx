@@ -20,8 +20,10 @@ vi.mock("react-i18next", () => ({
   },
 }))
 vi.mock("@/utils/date", () => ({
-  getMoscowDate: (value: string) => `moscow:${value}`,
   formatRelativeTime: mocks.formatRelativeTime,
+}))
+vi.mock("@/utils/campusTimezone", () => ({
+  formatCampusDateTime: (value: string) => `campus:${value}`,
 }))
 vi.mock("@/utils/newsTransition", () => ({
   getNewsHeroId: () => mocks.heroId,
@@ -103,7 +105,7 @@ describe("NewsCardHero lifecycle", () => {
     expect(screen.getByRole("img")).toHaveAttribute("src", "https://example.test/b.png")
     const time = screen.getByText(`relative:${LATER}:en-US`)
     expect(time).toHaveAttribute("datetime", LATER)
-    expect(time).toHaveAttribute("title", `moscow:${LATER}`)
+    expect(time).toHaveAttribute("title", `campus:${LATER}`)
   })
 
   it("formats the relative date with the English locale outside Russian", () => {

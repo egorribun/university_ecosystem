@@ -23,6 +23,7 @@ import {
   getNewsQuickViewPlacement,
   NewsQuickView,
 } from "@/components/news/NewsQuickView"
+import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { NewsCategoryBadge } from "@/components/news/NewsCategoryBadge"
 
 const baseProps = {
@@ -98,7 +99,7 @@ describe("NewsQuickView", () => {
   it("renders the formatted date when created_at is set", () => {
     render(<NewsQuickView visible {...baseProps} />)
     const tooltip = screen.getByRole("tooltip", { hidden: true })
-    // getMoscowDate produces a non-empty Moscow-localized string.
+    // Without a campus zone the browser zone still yields a non-empty date.
     expect(tooltip.textContent).not.toBe("")
     expect(tooltip.textContent ?? "").toContain(baseProps.preview)
     // The calendar icon is rendered only alongside a non-empty date label;
@@ -109,16 +110,23 @@ describe("NewsQuickView", () => {
   it.each([
     ["ru", "15 января 2026", "13:00"],
     ["en", "January 15, 2026", "01:00 PM"],
-  ])("formats the Moscow date in the %s interface language", (language, day, time) => {
-    translation.useTranslation.mockReturnValueOnce({
-      t: (key: string) => key,
-      i18n: { language, changeLanguage: () => Promise.resolve() },
-    })
-    render(<NewsQuickView visible {...baseProps} />)
-    const text = screen.getByRole("tooltip", { hidden: true }).textContent ?? ""
-    expect(text).toContain(day)
-    expect(text).toContain(time)
-  })
+  ])(
+    "formats the campus date (Moscow campus) in the %s interface language",
+    (language, day, time) => {
+      translation.useTranslation.mockReturnValueOnce({
+        t: (key: string) => key,
+        i18n: { language, changeLanguage: () => Promise.resolve() },
+      })
+      render(
+        <CampusTimezoneProvider timeZone="Europe/Moscow">
+          <NewsQuickView visible {...baseProps} />
+        </CampusTimezoneProvider>
+      )
+      const text = screen.getByRole("tooltip", { hidden: true }).textContent ?? ""
+      expect(text).toContain(day)
+      expect(text).toContain(time)
+    }
+  )
 
   it("renders nothing when created_at is empty (no date label branch)", () => {
     render(<NewsQuickView visible {...baseProps} created_at="" />)

@@ -2,7 +2,9 @@ import { memo, useEffect, useState } from "react"
 import { m, AnimatePresence } from "framer-motion"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { useTranslation } from "react-i18next"
-import { formatDate, presets } from "@/utils/date"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
+import { formatCampusDate } from "@/utils/campusTimezone"
+import { presets } from "@/utils/date"
 import {
   ChevronDown,
   ChevronUp,
@@ -68,6 +70,7 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
   const [open, setOpen] = useState(false)
   const { t } = useTranslation("admin")
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
+  const timeZone = useCampusDisplayTimezone()
   const signatureState = getSignatureState(log)
   const signatureTitle = (() => {
     switch (signatureState) {
@@ -132,10 +135,10 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
         <td className="px-4 py-4">
           <div className="flex flex-col">
             <span className="text-sm font-bold text-text-primary">
-              {formatDate(log.created_at, presets.auditDate)}
+              {formatCampusDate(log.created_at, presets.auditDate, "en-US", timeZone)}
             </span>
             <span className="text-xs text-(--text-secondary) opacity-strong">
-              {formatDate(log.created_at, presets.auditTime)}
+              {formatCampusDate(log.created_at, presets.auditTime, "en-US", timeZone)}
             </span>
           </div>
         </td>

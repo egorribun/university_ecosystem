@@ -1,7 +1,9 @@
 import SmartImage from "@/components/media/SmartImage"
 import { useOnlineStatus } from "@/hooks/useOnlineStatus"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
+import { formatCampusDateTime } from "@/utils/campusTimezone"
 import { cn } from "@/utils/cn"
-import { getMoscowDate, formatRelativeTime } from "@/utils/date"
+import { formatRelativeTime } from "@/utils/date"
 import { getNewsHeroId, clearNewsHeroId } from "@/utils/newsTransition"
 import { Cloud, FileText as ArticleIcon } from "lucide-react"
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
@@ -28,6 +30,7 @@ const NewsCardHero = ({
 }: NewsCardHeroProps) => {
   const { t, i18n } = useTranslation(["news", "common"])
   const isOnline = useOnlineStatus()
+  const timeZone = useCampusDisplayTimezone()
   const [ready, setReady] = useState(!image_url)
   const containerRef = useRef<HTMLDivElement>(null)
 
@@ -66,8 +69,8 @@ const NewsCardHero = ({
   )
   const dateLocale = i18n.language === "ru" ? "ru-RU" : "en-US"
   const label = useMemo(
-    () => (created_at ? getMoscowDate(created_at, dateLocale) : ""),
-    [created_at, dateLocale]
+    () => (created_at ? formatCampusDateTime(created_at, dateLocale, timeZone) : ""),
+    [created_at, dateLocale, timeZone]
   )
   const relativeLabel = useMemo(
     () => (created_at ? formatRelativeTime(created_at, dateLocale) : ""),

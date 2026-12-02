@@ -6,8 +6,9 @@ import { localizeField } from "@/utils/localize"
 import { Link } from "@tanstack/react-router"
 import { ArrowUpRight } from "lucide-react"
 import { useTranslation } from "react-i18next"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { useLanguage } from "@/contexts/LanguageContext"
-import { getMoscowDate } from "@/utils/date"
+import { formatCampusDateTime } from "@/utils/campusTimezone"
 import { NewsCategoryBadge } from "./NewsCategoryBadge"
 import { inferNewsCategory } from "@/features/news/categories"
 
@@ -38,11 +39,12 @@ export function RelatedNews({ items }: RelatedNewsProps) {
 
 function RelatedCard({ item, language }: { item: NewsItem; language: string }) {
   const { t } = useTranslation(["news", "common"])
+  const timeZone = useCampusDisplayTimezone()
 
   const title = localizeField(item.title, item.title_en, language)
   const category = inferNewsCategory(item)
   const dateLabel = item.created_at
-    ? getMoscowDate(item.created_at, language === "ru" ? "ru-RU" : "en-US")
+    ? formatCampusDateTime(item.created_at, language === "ru" ? "ru-RU" : "en-US", timeZone)
     : ""
 
   return (

@@ -14,7 +14,8 @@ import {
 } from "@/components/settings"
 import { useNewsInteraction } from "@/hooks/useNewsInteraction"
 import { resolveSiteShareUrl, useShare } from "@/hooks/useShare"
-import { toDate, getMoscowDate } from "@/utils/date"
+import { toDate } from "@/utils/date"
+import { formatCampusDateTime } from "@/utils/campusTimezone"
 import { localizeField } from "@/utils/localize"
 import { deleteNews, NewsRequestError, type NewsItem } from "@/api/news"
 import { newsDetailQueryOptions, useAnonymousReadMode } from "@/api/hooks/news"
@@ -37,6 +38,7 @@ import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 import { useSwipe } from "@/hooks/useSwipe"
 import { inferNewsCategory } from "@/features/news/categories"
 import { useAuth } from "@/contexts/AuthContext"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { useLanguage } from "@/contexts/LanguageContext"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
@@ -252,13 +254,16 @@ function NewsDetailArticle({ id }: { id: string }) {
     [createdAt]
   )
   const dateLocale = language === "ru" ? "ru-RU" : "en-US"
+  // The article and its comments use the campus zone, like the news list and
+  // the dashboard, so one instant shows the same calendar date everywhere.
+  const timeZone = useCampusDisplayTimezone()
   const createdAtLabel = useMemo(
-    () => (createdAt ? getMoscowDate(createdAt, dateLocale) : ""),
-    [createdAt, dateLocale]
+    () => (createdAt ? formatCampusDateTime(createdAt, dateLocale, timeZone) : ""),
+    [createdAt, dateLocale, timeZone]
   )
   const formatCommentDate = useCallback(
-    (value: string) => getMoscowDate(value, dateLocale),
-    [dateLocale]
+    (value: string) => formatCampusDateTime(value, dateLocale, timeZone),
+    [dateLocale, timeZone]
   )
 
   const category = useMemo(

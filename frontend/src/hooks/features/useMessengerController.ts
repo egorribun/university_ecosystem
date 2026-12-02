@@ -11,9 +11,11 @@ import {
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
-import { formatDate, presets } from "@/utils/date"
+import { presets } from "@/utils/date"
+import { formatCampusDate, getCampusDateKey, getCampusRelativeDay } from "@/utils/campusTimezone"
 import { compareMessageOrder } from "@/utils/messageOrder"
 import { useAuth } from "@/contexts/AuthContext"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { useMessenger } from "@/contexts/MessengerContext"
 import {
   chatApi,
@@ -59,9 +61,11 @@ type ReceiptCarrier = { [OPERATION_RECEIPT]?: object }
 
 // dayjs.extend(utc) removed in favor of native Intl utility
 
-const formatMessageTime = (dateString: string) => {
+// Message times and day dividers use the campus display zone, like the rest of
+// the app, so a message and a news item from the same instant show the same day.
+const formatMessageTime = (dateString: string, timeZone: string | null) => {
   if (!dateString) return ""
-  return formatDate(dateString, presets.chatTime)
+  return formatCampusDate(dateString, presets.chatTime, "en-US", timeZone)
 }
 
 // Wave 208 SW5 — group consecutive messages from the same sender within this
@@ -88,13 +92,6 @@ const mergeMessageVersions = (live: ApiMessage, fetched: ApiMessage): ApiMessage
     ? { ...merged, content: fetched.content, edited_at: fetched.edited_at }
     : merged
 }
-
-// Wave 208 SW5 — same-calendar-day check (local time) for date dividers + group
-// boundaries. Pure (no locale / t) so it stays a module-level helper.
-const isSameCalendarDay = (a: Date, b: Date): boolean =>
-  a.getFullYear() === b.getFullYear() &&
-  a.getMonth() === b.getMonth() &&
-  a.getDate() === b.getDate()
 
 const mergeOlderMessagePage = (
   current: MessagesListResponse | undefined,
@@ -195,6 +192,7 @@ const hasSameSendPayload = (left: SendPayloadIdentity, right: SendPayloadIdentit
 export const useMessengerController = () => {
   const { t, i18n } = useTranslation(["messenger", "common"])
   const { user } = useAuth()
+  const displayTimeZone = useCampusDisplayTimezone()
   const accountId = user?.id ?? null
   const sessionIsCurrent = isCurrentBrowserSession()
   // W145 SW2 — `as` cast removed; TanStack v1 `useParams({ strict: false })`
@@ -604,8 +602,6 @@ export const useMessengerController = () => {
       }
     }
     const now = new Date()
-    const yesterdayStart = new Date(now)
-    yesterdayStart.setDate(yesterdayStart.getDate() - 1)
     return messages.map((m, i) => {
       const isMe = m.sender_id === user?.id
       // Wave 208 SW5 — date dividers + sender grouping. `prev` is the previous
@@ -613,21 +609,31 @@ export const useMessengerController = () => {
       // divider AND always starts a new group (the avatar reappears); a different
       // sender or a > GROUP_GAP_MS gap also starts a new group. The absolute-date
       // label MUST pass i18n.language (formatMessageTime above is locale-less →
-      // always en-US; the divider must localize). `now`/`yesterdayStart` are
-      // current-time snapshots computed once per memo run — intentionally NOT in
-      // the dep array (they'd defeat memoization; the relative labels refresh on
-      // the next message/auth/language change, which is sufficient).
+      // always en-US; the divider must localize). Calendar days are those of the
+      // campus display zone. `now` is a current-time snapshot computed once per
+      // memo run — intentionally NOT in the dep array (it would defeat
+      // memoization; the relative labels refresh on the next message/auth/
+      // language/zone change, which is sufficient).
       const prev = i > 0 ? messages[i - 1] : undefined
       const createdAt = new Date(m.created_at)
-      const showDateDivider = !prev || !isSameCalendarDay(createdAt, new Date(prev.created_at))
+      const showDateDivider =
+        !prev ||
+        getCampusDateKey(createdAt, displayTimeZone) !==
+          getCampusDateKey(prev.created_at, displayTimeZone)
       let dateLabel: string | undefined
       if (showDateDivider) {
-        if (isSameCalendarDay(createdAt, now)) {
+        const relativeDay = getCampusRelativeDay(createdAt, now, displayTimeZone)
+        if (relativeDay === "today") {
           dateLabel = t("messenger:dateDivider.today")
-        } else if (isSameCalendarDay(createdAt, yesterdayStart)) {
+        } else if (relativeDay === "yesterday") {
           dateLabel = t("messenger:dateDivider.yesterday")
         } else {
-          dateLabel = formatDate(m.created_at, presets.chatGroup, i18n.language)
+          dateLabel = formatCampusDate(
+            m.created_at,
+            presets.chatGroup,
+            i18n.language,
+            displayTimeZone
+          )
         }
       }
       const isGroupStart =
@@ -654,18 +660,18 @@ export const useMessengerController = () => {
         senderName: isMe ? (user?.full_name ?? "Me") : (m.sender?.full_name ?? "User"),
         senderAvatar: isMe ? user?.avatar_url || "" : m.sender?.avatar_url || "",
         text: m.content,
-        timestamp: formatMessageTime(m.created_at),
+        timestamp: formatMessageTime(m.created_at, displayTimeZone),
         isMe,
         status: (m.read_status ? "read" : "sent") as "read" | "sent",
         readAt: m.read_at ?? null,
-        readAtLabel: m.read_at ? formatMessageTime(m.read_at) : undefined,
+        readAtLabel: m.read_at ? formatMessageTime(m.read_at, displayTimeZone) : undefined,
         isLastRead: m.id === lastReadId,
         seenByCount,
         seenByTotal,
         // Wave 205 SW6 — edit/soft-delete UI fields. editedAtLabel feeds the
         // "(edited)" tooltip; deletedAt set => ChatWindow renders the tombstone.
         editedAt: m.edited_at ?? null,
-        editedAtLabel: m.edited_at ? formatMessageTime(m.edited_at) : undefined,
+        editedAtLabel: m.edited_at ? formatMessageTime(m.edited_at, displayTimeZone) : undefined,
         deletedAt: m.deleted_at ?? null,
         attachments: m.attachments?.map((a) => ({
           id: a.id,
@@ -704,7 +710,16 @@ export const useMessengerController = () => {
         isGroupStart,
       }
     })
-  }, [messages, user?.id, user?.full_name, user?.avatar_url, t, i18n.language, activeChat])
+  }, [
+    messages,
+    user?.id,
+    user?.full_name,
+    user?.avatar_url,
+    t,
+    i18n.language,
+    activeChat,
+    displayTimeZone,
+  ])
 
   // --- Optimistic UI ---
 
@@ -1126,7 +1141,7 @@ export const useMessengerController = () => {
       senderName: user?.full_name ?? undefined,
       senderAvatar: user?.avatar_url || "",
       text,
-      timestamp: formatMessageTime(now.toISOString()),
+      timestamp: formatMessageTime(now.toISOString(), displayTimeZone),
       isMe: true,
       status: "sent",
       // Wave 207 — optimistic reply preview from the in-compose replyingTo state
@@ -1490,14 +1505,16 @@ export const useMessengerController = () => {
           name: display.name,
           avatar: display.avatar,
           lastMessage: chat.last_message?.content || "",
-          lastMessageTime: chat.last_message ? formatMessageTime(chat.last_message.created_at) : "",
+          lastMessageTime: chat.last_message
+            ? formatMessageTime(chat.last_message.created_at, displayTimeZone)
+            : "",
           unread: chat.unread_count,
           online: display.isGroup ? false : (status?.active ?? false),
           isGroup: display.isGroup,
           memberCount: display.memberCount,
         }
       }),
-    [chats, user?.id, t, presenceMap]
+    [chats, user?.id, t, presenceMap, displayTimeZone]
   )
 
   // Wave 211 G4 — the active chat's resolved identity for the ChatArea header
