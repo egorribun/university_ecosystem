@@ -235,7 +235,7 @@ async function registrationScenario(options = {}) {
     },
     locator(selector) {
       if (selector === "#register-submit") return submitButton
-      if (selector === "section.auth-shell--login") return { visible: true }
+      if (selector === "section[data-auth-screen='login']") return { visible: true }
       return {
         async fill(value) {
           fields.set(selector, value)

@@ -1,41 +1,34 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { useState } from "react"
 import { useForm } from "react-hook-form"
-import { LazyMotion, domAnimation } from "framer-motion"
+import { AuthLayout } from "./AuthLayout"
 import { LoginCredentialForm } from "./LoginCredentialForm"
 import type { useLoginForm } from "@/hooks/auth/useLoginFlow"
 import type { LoginValues } from "@/features/auth/schemas"
 
-// Wave 194 SW2 — LoginCredentialForm Storybook fixture.
+// LoginCredentialForm Storybook fixture.
 //
 // The component consumes the entire `useLoginForm()` return as a single `form`
-// prop (LoginCredentialForm.tsx:11-12) — it never calls the coupled hook
-// itself, so a story just supplies a tsc-typed mock object. The one field that
-// must be live is `form.form` (a react-hook-form instance: register/control/
-// formState power the inputs), so the harness calls a real `useForm<LoginValues>`
-// + real useState for caps/showPassword (the component uses functional updaters).
-// The `<Link>`s need RouterProvider (global preview decorator ✓); `<FadeIn>`
-// uses framer-motion `m.*` → the decorator adds LazyMotion (W124 SW1 mirror).
+// prop — it never calls the coupled hook itself, so a story supplies a
+// tsc-typed mock object. The one field that must be live is `form.form` (a
+// react-hook-form instance: register/control/formState power the inputs), so
+// the harness calls a real `useForm<LoginValues>` + real useState for
+// caps/showPassword (the component uses functional updaters). The `<Link>`s
+// need RouterProvider (global preview decorator). The decorator renders the
+// production `AuthLayout` card so the story matches /login.
 //
 // Variants: Default, WithError, WithEmailSuggestion, and DarkMode.
 
-const themed = (dark: boolean): Decorator => {
-  // eslint-disable-next-line react/display-name -- Storybook decorator, not a render component
-  return (Story) => (
-    <LazyMotion features={domAnimation}>
+const themed = (dark: boolean): Decorator =>
+  function LoginStoryFrame(Story) {
+    return (
       <div className={dark ? "dark" : undefined}>
-        <div
-          className="auth-theme flex items-center justify-center"
-          style={{ background: "var(--bg-page)", minHeight: "100vh", padding: "2rem" }}
-        >
-          <div style={{ width: "100%", maxWidth: 480 }}>
-            <Story />
-          </div>
-        </div>
+        <AuthLayout screen="login" labelledBy="login-heading">
+          <Story />
+        </AuthLayout>
       </div>
-    </LazyMotion>
-  )
-}
+    )
+  }
 
 function LoginHarness({ overrides }: { overrides?: Partial<ReturnType<typeof useLoginForm>> }) {
   const form = useForm<LoginValues>({

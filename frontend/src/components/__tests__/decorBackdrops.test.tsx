@@ -3,7 +3,6 @@ import { createHash } from "node:crypto"
 import { render } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
-import { AuthBackdrop } from "../auth/AuthBackdrop"
 import { DashboardBackdrop } from "../dashboard/DashboardBackdrop"
 import { EventsBackdrop } from "../events/EventsBackdrop"
 import { NewsBackdrop } from "../news/NewsBackdrop"
@@ -16,65 +15,6 @@ const markupDigest = (markup: string) => createHash("sha256").update(markup).dig
 const expectedDigest = (...chunks: readonly string[]) => chunks.join("").replaceAll("_", "")
 
 describe("Presentational Backdrops Coverage Sweep", () => {
-  it("renders AuthBackdrop under all branches", () => {
-    const { rerender, container } = render(<AuthBackdrop />)
-    const digests = [markupDigest(container.innerHTML)]
-
-    rerender(<AuthBackdrop isNarrow={true} isMobile={true} prefersReducedMotion={true} />)
-    digests.push(markupDigest(container.innerHTML))
-
-    rerender(<AuthBackdrop isNarrow={false} isMobile={false} prefersReducedMotion={false} />)
-    digests.push(markupDigest(container.innerHTML))
-
-    rerender(<AuthBackdrop isNarrow={true} isMobile={false} prefersReducedMotion={false} />)
-    digests.push(markupDigest(container.innerHTML))
-
-    expect(digests).toEqual([
-      expectedDigest(
-        "846f_5367_0834",
-        "dcb6_5c78_fd0d",
-        "5a65_a929_5498",
-        "02d0_0f3d_827f",
-        "1c2c_c21f_f02f",
-        "4622"
-      ),
-      expectedDigest(
-        "f0b2_5a79_bb80",
-        "8a5f_de9a_8b8e",
-        "c31e_eeb0_4678",
-        "28cd_bea3_2691",
-        "59f9_ee9f_9179",
-        "c970"
-      ),
-      expectedDigest(
-        "846f_5367_0834",
-        "dcb6_5c78_fd0d",
-        "5a65_a929_5498",
-        "02d0_0f3d_827f",
-        "1c2c_c21f_f02f",
-        "4622"
-      ),
-      expectedDigest(
-        "8e0d_217b_bd20",
-        "352d_a43a_dabc",
-        "68e3_a71a_3940",
-        "8375_158f_0568",
-        "ca82_ef9d_0c4d",
-        "9cd1"
-      ),
-    ])
-  })
-
-  it("drops expensive orb blur on mobile even without reduced motion", () => {
-    const { container } = render(<AuthBackdrop isMobile prefersReducedMotion={false} />)
-
-    const orbs = container.querySelectorAll("[aria-hidden='true'] > div")
-    expect(orbs).toHaveLength(3)
-    for (const orb of orbs) {
-      expect(orb).toHaveStyle({ filter: "none" })
-    }
-  })
-
   it("renders DashboardBackdrop under all branches", () => {
     const { rerender, container } = render(
       <DashboardBackdrop isNarrow={false} prefersReducedMotion={false} />
