@@ -165,12 +165,7 @@ export function BuildingMarker({
               loading="lazy"
             />
           ) : (
-            <div
-              className="map-photo-placeholder"
-              style={{
-                background: `linear-gradient(135deg, ${building.colorHex}, color-mix(in srgb, ${building.colorHex} 60%, black))`,
-              }}
-            >
+            <div className="map-photo-placeholder" style={{ backgroundColor: building.colorHex }}>
               <Icon size={32} strokeWidth={1.5} />
             </div>
           )}
@@ -200,13 +195,11 @@ export function BuildingMarker({
               <span className="map-popup-stats-dot" />
               {isBuildingOpenNow !== null && (
                 <span
-                  className="font-bold text-[10px] px-1.5 py-0.5 rounded-full"
-                  style={{
-                    backgroundColor: isBuildingOpenNow
-                      ? "color-mix(in srgb, var(--color-emerald-500) 15%, transparent)"
-                      : "color-mix(in srgb, var(--color-rose-500) 15%, transparent)",
-                    color: isBuildingOpenNow ? "var(--color-emerald-500)" : "var(--color-rose-500)",
-                  }}
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                    isBuildingOpenNow
+                      ? "bg-success-bg text-success-text"
+                      : "bg-error-bg text-error-text"
+                  }`}
                 >
                   {isBuildingOpenNow ? t("hours.openNow") : t("hours.closedNow")}
                 </span>

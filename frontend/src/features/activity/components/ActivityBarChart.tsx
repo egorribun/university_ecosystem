@@ -3,6 +3,7 @@ import { m } from "framer-motion"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { useTranslation } from "react-i18next"
 import { motion as motionTokens } from "@/theme/tokens"
+import { Card } from "@/components/ui/Card"
 
 type BarData = { label: string; value: number; max?: number }
 
@@ -60,18 +61,19 @@ export function ActivityBarChart({
 
   if (data.length === 0) {
     return (
-      <div
-        className="activity-chart-card flex items-center justify-center"
+      <Card
+        padding="none"
+        className="items-center justify-center overflow-clip p-4 md:p-6"
         style={{ minHeight: "var(--activity-chart-min-h, 120px)" }}
       >
         <p className="text-sm text-text-secondary">{t("activity:charts.noChartData")}</p>
-      </div>
+      </Card>
     )
   }
 
   return (
-    <div className="activity-chart-card">
-      <h3 className="mb-3 text-sm font-bold uppercase tracking-wider text-text-tertiary">
+    <Card padding="none" className="overflow-clip p-4 md:p-6">
+      <h3 className="mb-3 text-sm font-medium text-text-secondary">
         {title ?? t("activity:charts.gradesBySubject")}
       </h3>
       <svg
@@ -156,6 +158,6 @@ export function ActivityBarChart({
           ))}
         </tbody>
       </table>
-    </div>
+    </Card>
   )
 }

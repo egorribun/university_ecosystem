@@ -8,7 +8,7 @@ import { ExportDropdown } from "./ExportDropdown"
 // opens on click via internal state, so the static story shows the trigger
 // button in its closed state. Uses framer-motion `m.div` inside AnimatePresence
 // → LazyMotion decorator (preview.tsx has no global LazyMotion). `.schedule-theme`
-// supplies the `.sched-export-dropdown` / `.sched-matte-card` token values.
+// supplies the `.sched-export-dropdown` positioning.
 //
 // Variants: Default (idle trigger) / Exporting (spinner) / DarkMode.
 

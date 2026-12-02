@@ -1,5 +1,6 @@
 import { memo, useCallback, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
+import { Card } from "@/components/ui/Card"
 import { ActivityTimelineItem } from "./ActivityTimelineItem"
 import type { AttendanceStats, GradeStats, ParticipationStats, TimelineEntry } from "../types"
 
@@ -121,19 +122,19 @@ export const ActivityTimeline = memo(function ActivityTimeline({
   if (allEntries.length === 0) {
     return (
       <section aria-label={t("activity:a11y.timeline")}>
-        <h2 className="mb-4 text-lg font-extrabold text-text-primary">
+        <h2 className="mb-4 text-lg font-semibold text-text-primary">
           {t("activity:timeline.title")}
         </h2>
-        <div className="activity-card-matte p-6 text-center">
+        <Card padding="none" className="p-6 text-center">
           <p className="text-sm text-text-secondary">{t("activity:timeline.noActivity")}</p>
-        </div>
+        </Card>
       </section>
     )
   }
 
   return (
     <section aria-label={t("activity:a11y.timeline")}>
-      <h2 className="mb-4 text-lg font-extrabold text-text-primary">
+      <h2 className="mb-4 text-lg font-semibold text-text-primary">
         {t("activity:timeline.title")}
       </h2>
 
@@ -150,7 +151,7 @@ export const ActivityTimeline = memo(function ActivityTimeline({
             {item.showDateHeader && (
               <div className="relative mb-2 mt-4 pl-10 first:mt-0">
                 {/* M4: semantic heading for screen reader section navigation */}
-                <h3 className="text-xs font-bold uppercase tracking-wider text-text-tertiary">
+                <h3 className="text-xs font-medium text-text-secondary">
                   {item.dateGroup === item.dateKey ? formatDate(item.dateKey) : item.dateGroup}
                 </h3>
               </div>
@@ -170,7 +171,7 @@ export const ActivityTimeline = memo(function ActivityTimeline({
           <button
             type="button"
             onClick={() => setVisibleCount((c) => c + LOAD_MORE_COUNT)}
-            className="matte-chip min-h-[44px] px-6 py-2 text-sm font-semibold text-text-primary transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="min-h-[44px] rounded-lg border border-border-subtle bg-surface px-6 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           >
             {t("activity:timeline.showMore")}
           </button>

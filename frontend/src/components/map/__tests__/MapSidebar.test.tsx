@@ -1,4 +1,3 @@
-import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
 import { act, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, it, expect, vi } from "vitest"
@@ -117,20 +116,20 @@ describe("MapSidebar", () => {
 
     try {
       const closedBeforeOpening = screen.getByText("hours.closedNow")
-      expectInlineStyle(closedBeforeOpening, { color: "var(--color-rose-500)" })
+      expect(closedBeforeOpening).toHaveClass("text-error-text")
 
       // Let the panel's unrelated entrance timer finish before testing the clock.
       act(() => vi.advanceTimersByTime(260))
       act(() => vi.advanceTimersByTime(59_740))
 
       const openDuringHours = screen.getByText("hours.openNow")
-      expectInlineStyle(openDuringHours, { color: "var(--color-emerald-500)" })
+      expect(openDuringHours).toHaveClass("text-success-text")
 
       vi.setSystemTime(new Date(Date.UTC(2026, 6, 6, 18, 59)))
       act(() => vi.advanceTimersByTime(60_000))
 
       const closedAtClosingTime = screen.getByText("hours.closedNow")
-      expectInlineStyle(closedAtClosingTime, { color: "var(--color-rose-500)" })
+      expect(closedAtClosingTime).toHaveClass("text-error-text")
     } finally {
       view.unmount()
     }

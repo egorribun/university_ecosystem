@@ -128,7 +128,7 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
       {open && (
         <m.div
           ref={panelRef}
-          className="map-weather-panel"
+          className="map-weather-panel border border-border-subtle"
           role="dialog"
           aria-label={t("weather.hourlyForecast")}
           {...motionProps}
@@ -162,7 +162,7 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
           {/* Hourly forecast */}
           {data.hourlyForecast.length > 0 && (
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] mb-2">
+              <p className="mb-2 text-xs font-medium text-text-secondary">
                 {t("weather.hourlyForecast")}
               </p>
               <div className="map-weather-panel-hourly">
@@ -193,7 +193,7 @@ function StatCard({
       <Icon className="h-3.5 w-3.5 text-[var(--map-accent-icon)] shrink-0" />
       <div className="min-w-0">
         <p className="text-[9px] text-[var(--text-tertiary)] truncate">{label}</p>
-        <p className="text-xs font-bold text-text-primary">{value}</p>
+        <p className="text-xs font-medium text-text-primary">{value}</p>
       </div>
     </div>
   )
@@ -209,7 +209,7 @@ function HourlyColumn({ point, isDay }: { point: HourlyPoint; isDay: boolean }) 
         {String(point.hour).padStart(2, "0")}
       </span>
       <Icon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-      <span className="text-[10px] font-bold text-text-primary">
+      <span className="text-[10px] font-medium text-text-primary">
         {point.temperature > 0 ? "+" : ""}
         {point.temperature}°
       </span>

@@ -1,4 +1,3 @@
-import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
 import { expectInlineBackground } from "@/tests/helpers/expectInlineBackground"
 import { fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -272,10 +271,9 @@ describe("BuildingMarker", () => {
     )
 
     const placeholder = document.querySelector(".map-photo-placeholder")
-    expectInlineBackground(
-      placeholder,
-      `linear-gradient(135deg, ${BUILDING.colorHex}, color-mix(in srgb, ${BUILDING.colorHex} 60%, black))`
-    )
+    // A flat building-colour fill, not a gradient.
+    expectInlineBackground(placeholder, BUILDING.colorHex, "background-color")
+    expect((placeholder as HTMLElement).style.backgroundImage).toBe("")
     expect(screen.getByText("Open building")).toHaveClass("map-popup-desc")
     expect(document.querySelector(".map-popup-badge")).toHaveStyle({
       backgroundColor: BUILDING.colorHex,
@@ -284,14 +282,8 @@ describe("BuildingMarker", () => {
     expect(screen.getByText("sidebar.roomCount")).toBeInTheDocument()
 
     const status = screen.getByText("hours.openNow")
-    expectInlineBackground(
-      status,
-      "color-mix(in srgb, var(--color-emerald-500) 15%, transparent)",
-      "background-color"
-    )
-    expectInlineStyle(status, {
-      color: "var(--color-emerald-500)",
-    })
+    expect(status).toHaveClass("bg-success-bg", "text-success-text", "font-medium")
+    expect(status).not.toHaveAttribute("style")
     expect(document.querySelectorAll(".map-popup-chip")).toHaveLength(4)
     expect(screen.queryByText("Overflow")).not.toBeInTheDocument()
 
@@ -320,14 +312,8 @@ describe("BuildingMarker", () => {
     expect(document.querySelector(".map-popup-desc")).toBeNull()
     expect(document.querySelector(".map-popup-amenities")).toBeNull()
     const status = screen.getByText("hours.closedNow")
-    expectInlineBackground(
-      status,
-      "color-mix(in srgb, var(--color-rose-500) 15%, transparent)",
-      "background-color"
-    )
-    expectInlineStyle(status, {
-      color: "var(--color-rose-500)",
-    })
+    expect(status).toHaveClass("bg-error-bg", "text-error-text", "font-medium")
+    expect(status).not.toHaveAttribute("style")
     screen.getByRole("button", { name: "close-popup" }).click()
   })
 })
