@@ -4,7 +4,7 @@ import { Skeleton } from "@/components/ui/Skeleton"
 
 export const EventCardSkeleton: FC = () => {
   return (
-    <ContentCard className="card-glass w-full rounded-fluid-lg">
+    <ContentCard className="w-full">
       <ContentCard.Body className="p-fluid-card-p flex flex-col h-full">
         {/* Media Skeleton */}
         <div className="mb-4">
@@ -38,7 +38,7 @@ export const EventCardSkeleton: FC = () => {
             </div>
           </div>
 
-          <div className="my-3 h-px bg-linear-to-r from-transparent via-event-divider/[calc(var(--opacity-dim)*100%)] to-transparent" />
+          <div className="my-3 h-px bg-border-subtle" />
 
           {/* Description */}
           <div className="space-y-2 mb-4">

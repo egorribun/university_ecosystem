@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import postcss from "postcss"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { MotionValue } from "framer-motion"
 import eventStyles from "@/styles/tokens/events.css?inline"
 
 const previewState = vi.hoisted(() => ({ exiting: false }))
@@ -43,10 +42,6 @@ vi.mock("@/components/ui/Snackbar", () => ({
         {message}
       </button>
     ) : null,
-}))
-
-vi.mock("@/components/ui/Spotlight", () => ({
-  SpotlightOverlay: () => <div data-testid="spotlight-overlay" />,
 }))
 
 vi.mock("@/components/events/EventCard/EventCardContent", () => ({
@@ -209,11 +204,6 @@ const makeProps = (overrides: Partial<EventCardViewProps> = {}): EventCardViewPr
   editOpen: false,
   confirmDeleteOpen: false,
   editData: {},
-  spotlight: {
-    mouseX: {} as MotionValue<number>,
-    mouseY: {} as MotionValue<number>,
-    onMouseMove: vi.fn(),
-  },
   menuAnchor: null,
   setMenuAnchor: vi.fn(),
   menuId: "event-menu-1",
@@ -273,6 +263,13 @@ describe("EventCardView closure paths", () => {
     expect(quickView).toHaveAttribute("data-position", "top")
     expect(card).toHaveClass("events-card-container", "cursor-pointer")
     expect(card).toHaveClass("overflow-hidden")
+    expect(card).toHaveClass(
+      "rounded-xl",
+      "border",
+      "border-border-subtle",
+      "bg-surface",
+      "hover:border-border-strong"
+    )
     expect(quickView.parentElement).toBe(card.parentElement)
     expect(card).not.toContainElement(quickView)
     fireEvent.mouseEnter(card)
@@ -327,6 +324,7 @@ describe("EventCardView closure paths", () => {
     const card = screen.getByTestId("event-card")
 
     expect(card).toHaveClass("cursor-default")
+    expect(card).not.toHaveClass("hover:border-border-strong")
 
     fireEvent.mouseEnter(card)
     fireEvent.pointerDown(card)

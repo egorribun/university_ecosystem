@@ -16,7 +16,9 @@ vi.mock("react-i18next", () => ({
 import { EventCategoryBadge } from "@/components/events/EventCategoryBadge"
 
 function badgeElement(): HTMLElement {
-  const badge = document.querySelector<HTMLElement>("span.events-badge-matte")
+  const badge = document.querySelector<HTMLElement>(
+    "span.rounded-full.border-border-subtle.bg-surface"
+  )
   if (!badge) throw new Error("Expected an event category badge")
   return badge
 }
@@ -27,7 +29,7 @@ describe("EventCategoryBadge", () => {
 
     expect(screen.getByText("events:categories.conference")).toBeInTheDocument()
     const badge = badgeElement()
-    expect(badge).toHaveClass("px-2.5", "py-0.5", "text-[10px]")
+    expect(badge).toHaveClass("px-2.5", "py-0.5", "text-xs")
     expectInlineStyle(badge, { "--_badge-accent": "var(--cat-amber-text)" })
     expect(useTranslationMock).toHaveBeenCalledWith(["events"])
     expectInlineStyle(badge.querySelector("span[aria-hidden='true']"), {
@@ -39,7 +41,7 @@ describe("EventCategoryBadge", () => {
     render(<EventCategoryBadge category="workshop" size="md" />)
 
     expect(screen.getByText("events:categories.workshop")).toBeInTheDocument()
-    expect(badgeElement()).toHaveClass("px-3", "py-1", "text-xs")
+    expect(badgeElement()).toHaveClass("px-3", "py-1", "text-sm")
     expectInlineStyle(badgeElement().querySelector("span[aria-hidden='true']"), {
       backgroundColor: "var(--cat-emerald-text)",
     })

@@ -1,8 +1,6 @@
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
-const backdrop = vi.hoisted(() => vi.fn())
-
 vi.mock("@/components/ui/Skeleton", () => ({
   Skeleton: ({
     width,
@@ -25,20 +23,12 @@ vi.mock("@/components/ui/Skeleton", () => ({
   ),
 }))
 
-vi.mock("../NewsBackdrop", () => ({
-  NewsBackdrop: (props: { isNarrow: boolean; prefersReducedMotion: boolean }) => {
-    backdrop(props)
-    return <div data-testid="news-detail-backdrop" />
-  },
-}))
-
 import { NewsDetailSkeleton } from "@/components/news/NewsDetailSkeleton"
 
 describe("NewsDetailSkeleton mutation contracts", () => {
-  it("preserves responsive backdrop props and the non-rounded hero media placeholder", () => {
-    render(<NewsDetailSkeleton isNarrow={true} prefersReducedMotion={true} />)
+  it("keeps flat surfaces and the non-rounded hero media placeholder", () => {
+    render(<NewsDetailSkeleton />)
 
-    expect(backdrop).toHaveBeenCalledWith({ isNarrow: true, prefersReducedMotion: true })
     const cells = screen.getAllByTestId("news-detail-skeleton-cell")
     expect(cells).toHaveLength(9)
 
@@ -46,5 +36,21 @@ describe("NewsDetailSkeleton mutation contracts", () => {
     expect(heroMedia).toBeDefined()
     expect(heroMedia).toHaveAttribute("data-rounded", "false")
     expect(heroMedia).toHaveClass("w-full")
+    expect(heroMedia?.parentElement).toHaveClass(
+      "overflow-hidden",
+      "rounded-xl",
+      "border",
+      "border-border-subtle",
+      "bg-surface",
+      "shadow-xs"
+    )
+
+    const bodyLine = cells.find((cell) => cell.getAttribute("data-width") === "96%")
+    expect(bodyLine?.parentElement).toHaveClass(
+      "rounded-xl",
+      "border-border-subtle",
+      "bg-surface",
+      "p-8"
+    )
   })
 })

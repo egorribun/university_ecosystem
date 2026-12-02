@@ -24,7 +24,7 @@ export function RelatedNews({ items }: RelatedNewsProps) {
 
   return (
     <section aria-label={t("news:related.title")}>
-      <h2 className="text-lg font-bold tracking-tight text-text-primary mb-4">
+      <h2 className="text-lg font-semibold tracking-tight text-text-primary mb-4">
         {t("news:related.title")}
       </h2>
 
@@ -52,9 +52,8 @@ function RelatedCard({ item, language }: { item: NewsItem; language: string }) {
       to="/news/$id"
       params={{ id: item.id }}
       className={cn(
-        "group flex flex-col rounded-xl overflow-hidden card-matte glass-noise",
-        "border border-glass-border/[calc(var(--opacity-soft)*100%)]",
-        "transition-all duration-base hover:shadow-premium-lift hover:-translate-y-1"
+        "group flex flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-xs",
+        "transition-colors duration-base hover:border-border-strong"
       )}
     >
       {/* Compact image */}
@@ -67,7 +66,7 @@ function RelatedCard({ item, language }: { item: NewsItem; language: string }) {
             className="h-full w-full object-cover transition-transform duration-slower group-hover:scale-105"
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-brand/[calc(var(--opacity-subtle)*100%)] to-transparent">
+          <div className="flex h-full w-full items-center justify-center bg-surface-hover">
             <ArrowUpRight size={24} className="text-brand/[calc(var(--opacity-medium)*100%)]" />
           </div>
         )}
@@ -83,9 +82,7 @@ function RelatedCard({ item, language }: { item: NewsItem; language: string }) {
           {title}
         </h3>
         {dateLabel && (
-          <span className="text-[11px] font-medium text-(--text-secondary) uppercase tracking-wider">
-            {dateLabel}
-          </span>
+          <span className="text-xs font-medium text-(--text-secondary)">{dateLabel}</span>
         )}
       </div>
     </Link>

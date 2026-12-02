@@ -3,8 +3,6 @@ import { createHash } from "node:crypto"
 import { render } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
-import { EventsBackdrop } from "../events/EventsBackdrop"
-import { NewsBackdrop } from "../news/NewsBackdrop"
 import { ActivityBackdrop } from "../../features/activity/components/ActivityBackdrop"
 
 const markupDigest = (markup: string) => createHash("sha256").update(markup).digest("hex")
@@ -12,102 +10,6 @@ const markupDigest = (markup: string) => createHash("sha256").update(markup).dig
 const expectedDigest = (...chunks: readonly string[]) => chunks.join("").replaceAll("_", "")
 
 describe("Presentational Backdrops Coverage Sweep", () => {
-  it("renders EventsBackdrop under all branches", () => {
-    const { rerender, container } = render(<EventsBackdrop />)
-    const digests = [markupDigest(container.innerHTML)]
-    rerender(<EventsBackdrop isNarrow={true} prefersReducedMotion={true} />)
-    digests.push(markupDigest(container.innerHTML))
-
-    rerender(<EventsBackdrop isNarrow={false} prefersReducedMotion={true} />)
-    digests.push(markupDigest(container.innerHTML))
-
-    rerender(<EventsBackdrop isNarrow={true} prefersReducedMotion={false} />)
-    digests.push(markupDigest(container.innerHTML))
-
-    expect(digests).toEqual([
-      expectedDigest(
-        "e341_6f8e_1b48",
-        "b4a9_8080_10dc",
-        "07bd_3eb4_7b07",
-        "2e2e_c505_8646",
-        "8062_4158_6839",
-        "8aae"
-      ),
-      expectedDigest(
-        "d9fb_9164_6abe",
-        "549e_c18b_8819",
-        "802d_01d2_7b36",
-        "0033_9ed8_65b5",
-        "8bcd_bb9e_e45c",
-        "e3e5"
-      ),
-      expectedDigest(
-        "6d5e_6aa0_1fe4",
-        "6186_9759_3af7",
-        "500d_07c7_0dfd",
-        "cbaf_921a_2ee4",
-        "4728_f5ae_051f",
-        "6ee5"
-      ),
-      expectedDigest(
-        "8d33_7ee9_3a45",
-        "2d1a_ef7f_8317",
-        "13c6_7824_44fe",
-        "33da_5c02_35c9",
-        "4038_d6f6_d09d",
-        "05b0"
-      ),
-    ])
-  })
-
-  it("renders NewsBackdrop under all branches", () => {
-    const { rerender, container } = render(<NewsBackdrop isNarrow={false} />)
-    const digests = [markupDigest(container.innerHTML)]
-
-    rerender(<NewsBackdrop isNarrow={true} prefersReducedMotion={true} />)
-    digests.push(markupDigest(container.innerHTML))
-
-    rerender(<NewsBackdrop isNarrow={false} prefersReducedMotion={true} />)
-    digests.push(markupDigest(container.innerHTML))
-
-    rerender(<NewsBackdrop isNarrow={true} prefersReducedMotion={false} />)
-    digests.push(markupDigest(container.innerHTML))
-
-    expect(digests).toEqual([
-      expectedDigest(
-        "91ab_dc89_ccb2",
-        "953b_59a2_a2b1",
-        "c060_fdc5_a260",
-        "89c9_c88f_74e2",
-        "ca23_a417_6da6",
-        "9f75"
-      ),
-      expectedDigest(
-        "0906_492b_c405",
-        "a98d_6e92_a259",
-        "c1f0_935c_f1c3",
-        "44e5_0543_6bdb",
-        "e060_6628_d0b7",
-        "811c"
-      ),
-      expectedDigest(
-        "a59d_eb0c_785a",
-        "ad41_85a6_ebb9",
-        "14db_618f_ffb9",
-        "f5ed_d492_d631",
-        "fe8a_42ab_ccc9",
-        "ed7e"
-      ),
-      expectedDigest(
-        "86fe_c22e_c564",
-        "8c68_a638_6c98",
-        "efad_51ea_c168",
-        "90aa_5253_7aea",
-        "7696_6edc_586a",
-        "c840"
-      ),
-    ])
-  })
   it("renders ActivityBackdrop under all branches", () => {
     const { rerender, container } = render(
       <ActivityBackdrop isNarrow={false} prefersReducedMotion={false} />

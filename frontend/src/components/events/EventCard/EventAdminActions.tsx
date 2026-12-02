@@ -100,14 +100,14 @@ export function EventAdminActions({
       <Button
         ref={triggerRef}
         id={triggerId}
-        variant="glass"
+        variant="outline"
         size="sm"
         disabled={disabled}
         aria-label={t("events:card.aria.actions")}
         aria-controls={menuOpen ? menuId : undefined}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
-        className="absolute top-3 right-3 z-decor min-h-11 min-w-11 p-2! rounded-full"
+        className="absolute top-3 right-3 z-decor min-h-11 min-w-11 p-2! rounded-full bg-surface hover:bg-surface-hover"
         onClick={(e) => {
           e.stopPropagation()
           if (menuAnchor) closeMenu()
@@ -121,7 +121,7 @@ export function EventAdminActions({
           ref={menuRef}
           id={menuId}
           aria-labelledby={triggerId}
-          className="absolute right-0 top-12 z-navbar min-w-(--min-w-dropdown) rounded-xl border border-(--glass-border) bg-(--bg-surface) shadow-surface-strong"
+          className="absolute right-0 top-12 z-navbar min-w-(--min-w-dropdown) rounded-xl border border-border-subtle bg-surface shadow-xs"
           onClick={(e) => e.stopPropagation()}
           onKeyDown={handleMenuKeyDown}
           role="menu"
@@ -131,7 +131,7 @@ export function EventAdminActions({
             <button
               type="button"
               role="menuitem"
-              className="flex min-h-11 w-full items-center gap-2 px-4 py-2 text-sm text-text-primary transition-colors hover:bg-(--glass-bg)/[calc(var(--opacity-heavy)*100%)]"
+              className="flex min-h-11 w-full items-center gap-2 px-4 py-2 text-sm text-text-primary transition-colors hover:bg-surface-hover"
               onClick={() => {
                 closeMenu()
                 onEdit()
@@ -143,7 +143,7 @@ export function EventAdminActions({
             <button
               type="button"
               role="menuitem"
-              className="flex min-h-11 w-full items-center gap-2 px-4 py-2 text-sm text-text-primary transition-colors hover:bg-(--glass-bg)/[calc(var(--opacity-heavy)*100%)]"
+              className="flex min-h-11 w-full items-center gap-2 px-4 py-2 text-sm text-text-primary transition-colors hover:bg-surface-hover"
               onClick={() => {
                 closeMenu()
                 onDelete()

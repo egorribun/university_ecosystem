@@ -68,11 +68,10 @@ describe("EventDetailHero closure", () => {
       "relative",
       "w-full",
       "overflow-hidden",
-      "rounded-2xl",
-      "glass-layer-elevated",
-      "glass-noise",
+      "rounded-xl",
       "border",
-      "border-glass-border/[calc(var(--opacity-soft)*100%)]",
+      "border-border-subtle",
+      "bg-surface-hover",
       "aspect-video"
     )
     expect(hero).toHaveStyle({ viewTransitionName: "events-hero" })

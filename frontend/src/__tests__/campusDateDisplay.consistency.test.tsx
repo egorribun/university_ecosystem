@@ -115,8 +115,7 @@ vi.mock("@/hooks/useArticleNavigation", () => ({
 }))
 vi.mock("@/hooks/useSwipe", () => ({ useSwipe: () => ({}) }))
 vi.mock("@/hooks/useMediaQuery", () => ({ default: () => false, useMediaQuery: () => false }))
-// Visual-only article parts (image, sanitized body, backdrop, pager) carry no dates.
-vi.mock("@/components/news/NewsBackdrop", () => ({ NewsBackdrop: () => null }))
+// Visual-only article parts (image, sanitized body, pager) carry no dates.
 vi.mock("@/components/news/NewsDetailHero", () => ({ NewsDetailHero: () => null }))
 vi.mock("@/components/news/NewsDetailBody", () => ({ NewsDetailBody: () => null }))
 vi.mock("@/components/news/NewsDetailNavigation", () => ({ NewsDetailNavigation: () => null }))

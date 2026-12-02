@@ -1124,7 +1124,6 @@ test("isolates every source from the observed UI and auth timeout shards", async
     "src/components/ui/Snackbar.tsx",
     "src/components/ui/Spinner.tsx",
     "src/components/ui/SpotifyConnect.tsx",
-    "src/components/ui/Spotlight.tsx",
     "src/components/ui/StoryCircle.tsx",
     "src/components/ui/Switch.tsx",
     "src/components/ui/TextField.tsx",

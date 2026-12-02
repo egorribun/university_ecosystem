@@ -20,8 +20,8 @@ export function EventCategoryBadge({ category, size = "sm" }: EventCategoryBadge
     <span
       className={
         size === "sm"
-          ? "events-badge-matte inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider"
-          : "events-badge-matte inline-flex items-center rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider"
+          ? "inline-flex items-center rounded-full border border-border-subtle bg-surface px-2.5 py-0.5 text-xs font-medium text-text-primary"
+          : "inline-flex items-center rounded-full border border-border-subtle bg-surface px-3 py-1 text-sm font-medium text-text-primary"
       }
       style={
         {

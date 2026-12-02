@@ -73,10 +73,6 @@ vi.mock("@/hooks/useBookmarks", () => ({
   }),
 }))
 
-vi.mock("@/components/ui/Spotlight", () => ({
-  useSpotlight: () => ({ mouseX: {}, mouseY: {}, onMouseMove: vi.fn() }),
-}))
-
 vi.mock("@/utils/sanitize", () => ({
   sanitizeNewsText: mocks.sanitizeNewsText,
 }))

@@ -50,7 +50,6 @@ vi.mock("@/hooks/useShare", async (importOriginal) => ({
 }))
 vi.mock("@/utils/newsTransition", () => ({ setNewsHeroId: vi.fn() }))
 vi.mock("@/components/ui/SEO", () => ({ SEO: () => null }))
-vi.mock("@/components/news/NewsBackdrop", () => ({ NewsBackdrop: () => null }))
 vi.mock("@/components/news/NewsDetailHeader", () => ({ NewsDetailHeader: () => null }))
 vi.mock("@/components/news/NewsDetailHero", () => ({ NewsDetailHero: () => null }))
 vi.mock("@/components/news/NewsDetailBody", () => ({ NewsDetailBody: () => null }))

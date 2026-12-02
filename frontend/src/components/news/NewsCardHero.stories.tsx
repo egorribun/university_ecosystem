@@ -4,14 +4,14 @@ import NewsCardHero from "./NewsCardHero"
 const IMG = "https://picsum.photos/seed/news-hero/720/400"
 const CREATED = "2026-05-20T09:00:00Z"
 
-/** Card-sized frame + `.news-theme` scope (news-badge-matte token). */
+/** Card-sized frame + `.news-theme` token scope. */
 const framed = (dark: boolean): Decorator => {
   // eslint-disable-next-line react/display-name -- Storybook decorator, not a render component
   return (Story) => (
     <div className={dark ? "dark" : undefined}>
       <div className="news-theme" style={{ background: "var(--bg-page)", padding: "2rem" }}>
         <div
-          className="group relative overflow-hidden rounded-2xl"
+          className="group relative overflow-hidden rounded-xl"
           style={{ width: 360, height: 200 }}
         >
           <Story />

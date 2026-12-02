@@ -107,17 +107,20 @@ export function NewsComments({
   return (
     <section
       aria-labelledby="comments-heading"
-      className="w-full glass-layer-surface glass-noise rounded-2xl p-6 sm:p-8"
+      className="w-full rounded-xl border border-border-subtle bg-surface p-6 shadow-xs sm:p-8"
     >
       {/* ── Section header ── */}
       <div className="flex items-center gap-3 mb-8">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand/[calc(var(--opacity-subtle)*100%)] border border-brand/[calc(var(--opacity-dim)*100%)] text-brand">
+        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-subtle text-brand">
           <CommentIcon size={20} />
         </div>
-        <h2 id="comments-heading" className="text-xl sm:text-2xl font-extrabold text-text-primary">
+        <h2
+          id="comments-heading"
+          className="text-xl sm:text-2xl font-semibold tracking-tight text-text-primary"
+        >
           {t("news:sections.comments")}
         </h2>
-        <span className="px-2.5 py-0.5 rounded-full bg-brand/[calc(var(--opacity-subtle)*100%)] border border-brand/[calc(var(--opacity-dim)*100%)] text-xs font-bold tabular-nums text-brand">
+        <span className="px-2.5 py-0.5 rounded-full bg-brand-subtle text-xs font-medium tabular-nums text-brand">
           {displayedCount}
         </span>
       </div>
@@ -139,7 +142,7 @@ export function NewsComments({
             {t("news:states.commentsLoadError")}
           </p>
           <Button
-            variant="glass"
+            variant="outline"
             onClick={loadState.retry}
             disabled={loadState.isRetrying}
             aria-busy={loadState.isRetrying}
@@ -158,16 +161,16 @@ export function NewsComments({
           : comments.map((comment) => (
               <div
                 key={comment.id}
-                className="flex flex-col gap-2 p-4 rounded-xl bg-(--bg-matte-list) border border-glass-border/[calc(var(--opacity-soft)*100%)] transition-colors hover:border-glass-border"
+                className="flex flex-col gap-2 p-4 rounded-lg border border-border-subtle bg-surface transition-colors hover:border-border-strong"
               >
                 {/* Comment header */}
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-sm text-text-primary truncate">
+                  <span className="font-medium text-sm text-text-primary truncate">
                     {comment.user_name}
                   </span>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    <time className="text-xs text-(--text-secondary) uppercase font-semibold tracking-wide">
+                    <time className="text-xs font-medium text-(--text-secondary)">
                       {getMoscowDate(comment.created_at)}
                     </time>
 
@@ -183,7 +186,7 @@ export function NewsComments({
                             setEditingComment({ id: comment.id, trigger: event.currentTarget })
                             setEditingCommentText(comment.content)
                           }}
-                          className="inline-flex size-11 items-center justify-center rounded-lg hover:bg-(--bg-surface)/[calc(var(--opacity-strong)*100%)] text-(--text-secondary) hover:text-text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/[calc(var(--opacity-medium)*100%)]"
+                          className="inline-flex size-11 items-center justify-center rounded-lg hover:bg-surface-hover text-(--text-secondary) hover:text-text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/[calc(var(--opacity-medium)*100%)]"
                           title={t("news:actions.editComment")}
                           aria-label={t("news:actions.editComment")}
                         >
@@ -226,9 +229,9 @@ export function NewsComments({
                         className={cn(
                           "text-[11px] tabular-nums transition-colors",
                           editingCommentText.length >= COMMENT_MAX_LENGTH * 0.95
-                            ? "text-(--error-text) font-bold"
+                            ? "text-(--error-text) font-medium"
                             : editingCommentText.length >= COMMENT_MAX_LENGTH * 0.8
-                              ? "text-warning-text font-semibold"
+                              ? "text-warning-text font-medium"
                               : "text-(--text-secondary)/[calc(var(--opacity-medium)*100%)]"
                         )}
                       >
@@ -237,7 +240,7 @@ export function NewsComments({
                     </div>
                     <div className="flex justify-end gap-2">
                       <Button
-                        variant="glass"
+                        variant="outline"
                         size="sm"
                         onClick={() => {
                           setEditingComment(null)
@@ -267,7 +270,7 @@ export function NewsComments({
 
       {/* ── New comment form ── */}
       {user && (
-        <div className="flex flex-col gap-4 p-4 rounded-xl bg-(--bg-matte-list) border border-glass-border/[calc(var(--opacity-soft)*100%)]">
+        <div className="flex flex-col gap-4 p-4 rounded-lg border border-border-subtle bg-surface">
           <Textarea
             value={commentText}
             onChange={(event) => setCommentText(event.target.value)}
@@ -281,9 +284,9 @@ export function NewsComments({
               className={cn(
                 "text-[11px] tabular-nums transition-colors",
                 commentText.length >= COMMENT_MAX_LENGTH * 0.95
-                  ? "text-(--error-text) font-bold"
+                  ? "text-(--error-text) font-medium"
                   : commentText.length >= COMMENT_MAX_LENGTH * 0.8
-                    ? "text-warning-text font-semibold"
+                    ? "text-warning-text font-medium"
                     : "text-(--text-secondary)/[calc(var(--opacity-medium)*100%)]"
               )}
             >

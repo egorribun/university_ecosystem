@@ -74,12 +74,12 @@ export function EventDetailHeader({
       <EventCategoryBadge category={category} size="md" />
 
       {/* Title */}
-      <h1 className="text-fluid-h1 font-extrabold tracking-tight text-text-primary">{title}</h1>
+      <h1 className="text-fluid-h1 font-semibold tracking-tight text-text-primary">{title}</h1>
 
       {/* Meta pills row */}
       <div className="flex flex-wrap items-center gap-2">
         {/* Participants */}
-        <span className="matte-chip flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold">
+        <span className="matte-chip flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium">
           <Users size={13} className="text-brand" />
           <span className="tabular-nums">
             {t("events:card.participants", { count: participantCount })}
@@ -90,7 +90,7 @@ export function EventDetailHeader({
         {startsAt && timeZone && (
           <time
             dateTime={new Date(startsAt).toISOString()}
-            className="matte-chip flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold"
+            className="matte-chip flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium"
           >
             <Calendar size={13} className="text-brand" />
             <span>
@@ -102,7 +102,7 @@ export function EventDetailHeader({
 
         {/* Location */}
         {location && (
-          <span className="matte-chip flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold">
+          <span className="matte-chip flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium">
             <MapPin size={13} className="text-brand" />
             <span className="max-w-[12rem] truncate">{location}</span>
           </span>
@@ -110,7 +110,7 @@ export function EventDetailHeader({
 
         {/* Speaker */}
         {speaker && (
-          <span className="matte-chip flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold">
+          <span className="matte-chip flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium">
             <Mic2 size={13} className="text-brand" />
             <span>{speaker}</span>
           </span>
@@ -121,7 +121,7 @@ export function EventDetailHeader({
       <div className="flex flex-wrap items-center gap-2 pt-1">
         {/* Share */}
         <Button
-          variant="glass"
+          variant="outline"
           size="sm"
           onClick={onShare}
           leadingIcon={<Share2 size={15} />}
@@ -152,9 +152,9 @@ export function EventDetailHeader({
         {/* Admin actions */}
         {isAdmin && (
           <>
-            <div className="hidden sm:block h-5 w-px bg-(--glass-border)" aria-hidden="true" />
+            <div className="hidden sm:block h-5 w-px bg-border-subtle" aria-hidden="true" />
             <Button
-              variant="glass"
+              variant="outline"
               size="sm"
               onClick={onEditOpen}
               leadingIcon={<Pencil size={14} />}
@@ -162,7 +162,7 @@ export function EventDetailHeader({
               {t("common:buttons.edit")}
             </Button>
             <Button
-              variant="glass"
+              variant="outline"
               size="sm"
               onClick={onDeleteOpen}
               leadingIcon={<Trash2 size={14} />}
