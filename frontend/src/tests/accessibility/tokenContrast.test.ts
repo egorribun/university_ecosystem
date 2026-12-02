@@ -345,3 +345,33 @@ describe("brand mark plate", () => {
     expect(contrast(plate, opaque(`var(${surface})`, tokens))).toBeGreaterThanOrEqual(3)
   })
 })
+
+describe.each(THEMES)("raised popover in %s mode", (theme) => {
+  const tokens = themeTokens(theme)
+
+  it.each(["--bg-popover", "--bg-popover-hover"])(
+    "keeps the menu text and its secondary icons at least 4.5:1 on %s",
+    (fill) => {
+      for (const text of ["--text-primary", "--text-secondary"]) {
+        expect(
+          contrast(opaque(`var(${text})`, tokens), opaque(`var(${fill})`, tokens))
+        ).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  )
+})
+
+describe("raised popover over dark cards", () => {
+  // The account menu opens over the slate-800 hero card: its fill steps up a
+  // slate shade and its border another, instead of matching the card.
+  const tokens = themeTokens("dark")
+  const card = opaque("var(--bg-surface)", tokens)
+
+  it("lifts the fill and the border off the card", () => {
+    expect(contrast(opaque("var(--bg-popover)", tokens), card)).toBeGreaterThanOrEqual(1.3)
+    expect(contrast(opaque("var(--border-popover)", tokens), card)).toBeGreaterThanOrEqual(1.8)
+    expect(
+      contrast(opaque("var(--bg-popover-hover)", tokens), opaque("var(--bg-popover)", tokens))
+    ).toBeGreaterThan(1.2)
+  })
+})

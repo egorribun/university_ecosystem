@@ -78,6 +78,13 @@ export interface ActionMenuProps {
   menuDataAttributes?: DataAttributes
   /** Non-interactive context rendered above the items; it also describes the menu */
   header?: ReactNode
+  /**
+   * `raised` paints the menu with the popover tokens: one step lighter than
+   * the cards in dark mode, so a menu that opens over a card separates from
+   * it. Its danger text would fall below 4.5:1 there, so use it for menus
+   * without danger items (the account menu).
+   */
+  surface?: "flat" | "raised"
 }
 
 const ENABLED_MENU_ITEM_SELECTOR = "button:not(:disabled)"
@@ -89,6 +96,20 @@ const ENABLED_MENU_ITEM_SELECTOR = "button:not(:disabled)"
  */
 const MENU_SURFACE_CLASS =
   "absolute top-full z-overlay mt-1 w-40 overflow-hidden rounded-lg border border-border-subtle bg-surface shadow-md dark:border-border-strong dark:shadow-lg"
+
+/** Fill, hover and divider classes of each menu surface. */
+const MENU_SURFACE_TONES = {
+  flat: {
+    surface: "",
+    item: "hover:bg-(--bg-surface-hover) focus-visible:bg-(--bg-surface-hover)",
+    divider: "border-border-subtle",
+  },
+  raised: {
+    surface: "border-(--border-popover) bg-(--bg-popover) dark:border-(--border-popover)",
+    item: "hover:bg-(--bg-popover-hover) focus-visible:bg-(--bg-popover-hover)",
+    divider: "border-(--border-popover)",
+  },
+} as const
 
 type PendingFocus = "first" | "last" | null
 
@@ -134,7 +155,9 @@ export const ActionMenu = ({
   triggerDataAttributes,
   menuDataAttributes,
   header,
+  surface = "flat",
 }: ActionMenuProps) => {
+  const tone = MENU_SURFACE_TONES[surface]
   const { t } = useTranslation("navigation")
   const resolvedAriaLabel = ariaLabel ?? t("aria.openMenu")
   const generatedId = useId()
@@ -253,7 +276,12 @@ export const ActionMenu = ({
     "bottom-end": "right-0",
     "bottom-start": "left-0",
   }
-  const surfaceClassName = cn(MENU_SURFACE_CLASS, placementStyles[placement], menuClassName)
+  const surfaceClassName = cn(
+    MENU_SURFACE_CLASS,
+    tone.surface,
+    placementStyles[placement],
+    menuClassName
+  )
 
   const menu = (
     <div
@@ -278,7 +306,8 @@ export const ActionMenu = ({
           aria-label={item.ariaLabel}
           className={cn(
             "flex min-h-11 w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-medium transition-fast",
-            "hover:bg-(--bg-surface-hover) focus-visible:bg-(--bg-surface-hover) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus",
+            tone.item,
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus",
             item.variant === "danger" ? "text-error-text hover:bg-error-bg" : "text-text-primary",
             item.disabled && "cursor-not-allowed opacity-medium"
           )}
@@ -323,7 +352,7 @@ export const ActionMenu = ({
       {isOpen &&
         (hasHeader ? (
           <div className={surfaceClassName} data-action-menu-surface="">
-            <div id={headerId} className="border-b border-border-subtle px-4 py-3">
+            <div id={headerId} className={cn("border-b px-4 py-3", tone.divider)}>
               {header}
             </div>
             {menu}

@@ -27,12 +27,16 @@ export const AchievementsSection = ({
         {achievements.map((ach, index) => {
           const date = formatAchievementDate(ach.date, i18n.language, timeZone)
           return (
-            <li key={ach.key} className="flex min-w-0 flex-col py-2 first:pt-0 last:pb-0">
+            // Name and organizer sit 4px apart as one entry; entries are
+            // 16px from the divider on each side. The name button keeps a
+            // 44px target through padding that a negative margin takes back
+            // out of the flow (so a wrapped name still pushes the line down).
+            <li key={ach.key} className="flex min-w-0 flex-col gap-1 py-4 first:pt-1 last:pb-0">
               <h3 className="m-0 text-sm font-medium">
                 <button
                   type="button"
                   aria-describedby={`${titleId}-issuer-${index}`}
-                  className="-mx-1 inline-flex min-h-11 min-w-11 items-center rounded-md px-1 text-left text-text-primary transition-colors duration-fast hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  className="-mx-1 -my-3 inline-flex min-w-11 items-center rounded-md px-1 py-3 text-left text-text-primary transition-colors duration-fast hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   onClick={() => onAchievementClick(ach)}
                 >
                   {ach.name}

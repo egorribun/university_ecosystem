@@ -101,6 +101,8 @@ export function AccountMenu({
       menuId={ACCOUNT_MENU_ID}
       ariaLabel={t("navigation:aria.accountMenu")}
       placement="bottom-end"
+      // It opens over the hero card: the raised surface separates it in dark.
+      surface="raised"
       menuClassName="w-64 max-w-[calc(100vw-2rem)]"
       triggerClassName="shrink-0 p-0"
       header={hasIdentity ? <AccountMenuIdentity user={user} /> : undefined}

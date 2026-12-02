@@ -9,7 +9,12 @@ vi.mock("react-i18next", () => ({
 }))
 
 vi.mock("@/components/settings", () => ({
-  SectionTitle: ({ children }: any) => <h2>{children}</h2>,
+  SectionCard: ({ children, component: Component = "div", ...props }: any) => (
+    <Component data-testid="section-card" {...props}>
+      {children}
+    </Component>
+  ),
+  SectionTitle: ({ children, id }: any) => <h2 id={id}>{children}</h2>,
   Chip: ({ label }: any) => <span>{label}</span>,
   Button: ({ children, onClick, disabled }: any) => (
     <button onClick={onClick} disabled={disabled}>
@@ -44,6 +49,24 @@ describe("SpotifySection component", () => {
     const connectBtn = screen.getByText("settings:integrations.spotify.connect")
     fireEvent.click(connectBtn)
     expect(onConnect).toHaveBeenCalled()
+  })
+
+  it("sits in the same section card as the other Settings tabs", () => {
+    render(
+      <SpotifySection
+        connected={false}
+        displayName=""
+        identityPending={false}
+        onConnect={vi.fn()}
+        onDisconnect={vi.fn()}
+        setSnackbar={vi.fn()}
+      />
+    )
+
+    const card = screen.getByRole("region", { name: "settings:integrations.spotify.title" })
+    expect(card).toBe(screen.getByTestId("section-card"))
+    expect(card.tagName).toBe("SECTION")
+    expect(card).toContainElement(screen.getByText("settings:integrations.spotify.connect"))
   })
 
   it("renders connected state with display name", () => {

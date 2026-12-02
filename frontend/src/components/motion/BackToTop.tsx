@@ -73,9 +73,12 @@ export default function BackToTop({ footerVisible = true }: { footerVisible?: bo
 
   return (
     <AnimatePresence>
+      {/* z-sidebar: above page content, below the navbar, the bottom nav and
+          every modal layer. The wrap's CSS lifts it over the bottom nav on
+          phones and hides it while a modal is open. */}
       {show && (
         <div
-          className="fixed right-6 z-tooltip back-to-top-wrap"
+          className="fixed right-6 z-(--z-sidebar) back-to-top-wrap"
           style={{
             bottom: BASE_BOTTOM + footerOffset,
             pointerEvents: "auto",

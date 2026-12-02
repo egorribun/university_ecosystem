@@ -260,6 +260,8 @@ export default function Dashboard() {
                   stories={stories}
                   loading={loadingStories}
                   maxVisibleStories={9}
+                  // Beside the greeting: whole circles only, none cut at the edge.
+                  fitWholeStories
                 />
               ) : undefined
             }

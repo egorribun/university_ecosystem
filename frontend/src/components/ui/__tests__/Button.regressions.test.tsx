@@ -52,6 +52,21 @@ describe("Button semantic CSS", () => {
     }
   )
 
+  // The stage-1 review read the dark primary label («Войти», dark slate on
+  // sky) as regular weight. It is the same 500 as in light: one class, no
+  // theme override, resolving to the medium token of the variable Onest face.
+  it("sets the solid label at the 500 weight in both themes", () => {
+    render(<Button variant="solid">Войти</Button>)
+    const button = screen.getByRole("button", { name: "Войти" })
+    expectUtility(button, "font-medium", "font-weight", "var(--font-weight-medium)")
+    expect(button.className).not.toMatch(/(?:^|\s)(?:dark:)?font-(?:normal|light|semibold)\b/u)
+    const mediumWeights: string[] = []
+    stylesheet.walkDecls("--font-weight-medium", (declaration) => {
+      mediumWeights.push(declaration.value)
+    })
+    expect(mediumWeights).toEqual(["500"])
+  })
+
   it("preserves the primitive opacity value without emitting a self-referential theme alias", () => {
     const opacitySoftValues: string[] = []
     stylesheet.walkDecls("--opacity-soft", (declaration) => {

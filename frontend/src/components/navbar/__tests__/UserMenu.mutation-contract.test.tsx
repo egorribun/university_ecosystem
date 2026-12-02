@@ -232,7 +232,13 @@ describe("UserMenu mutation contracts", () => {
     expect(menu).toHaveAccessibleDescription(`Ada Lovelace ${user.email}`)
     expect(screen.getByText("Ada Lovelace")).toHaveClass("font-medium", "text-text-primary")
     expect(screen.getByText(user.email)).toHaveClass("text-xs", "text-text-secondary")
-    expect(menu.parentElement).toHaveClass("w-64", "bg-surface", "border-border-subtle")
+    // The raised popover surface: the card colours in light, one slate step
+    // above the cards (with its own border) in dark.
+    expect(menu.parentElement).toHaveClass("w-64", "bg-(--bg-popover)", "border-(--border-popover)")
+    expect(menu.parentElement).not.toHaveClass("bg-surface", "border-border-subtle")
+    for (const item of screen.getAllByRole("menuitem")) {
+      expect(item).toHaveClass("hover:bg-(--bg-popover-hover)")
+    }
   })
 
   it("uses the full-size motion-friendly visual contract by default", () => {

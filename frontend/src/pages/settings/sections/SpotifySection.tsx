@@ -1,6 +1,7 @@
+import { useId } from "react"
 import { useTranslation } from "react-i18next"
 
-import { Button, Chip, SectionTitle } from "@/components/settings"
+import { Button, Chip, SectionCard, SectionTitle } from "@/components/settings"
 import type { SettingsSectionProps } from "@/pages/settings/types"
 
 const SpotifyLogo = ({ className, ...props }: React.SVGProps<SVGSVGElement>) => (
@@ -32,16 +33,18 @@ export function SpotifySection({
   onDisconnect,
 }: SpotifySectionProps) {
   const { t } = useTranslation(["settings"])
+  const titleId = useId()
 
+  // The same card as every other Settings tab section.
   return (
-    <div className="flex w-full flex-col gap-6 sm:gap-7 xl:max-w-(--layout-max-content)">
+    <SectionCard component="section" aria-labelledby={titleId}>
       <div className="flex flex-col gap-4">
         <div className="flex items-center gap-2">
           <SpotifyLogo
             className="rounded-full"
             aria-label={t("settings:integrations.spotify.alt")}
           />
-          <SectionTitle variant="subtitle1" className="text-lg">
+          <SectionTitle id={titleId} variant="subtitle1" className="text-lg">
             {t("settings:integrations.spotify.title")}
           </SectionTitle>
         </div>
@@ -77,6 +80,6 @@ export function SpotifySection({
           </Button>
         )}
       </div>
-    </div>
+    </SectionCard>
   )
 }

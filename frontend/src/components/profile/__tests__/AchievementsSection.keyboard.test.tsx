@@ -16,7 +16,11 @@ describe("AchievementsSection keyboard access", () => {
     const heading = screen.getByRole("heading", { level: 3, name: "Dean's list" })
     const button = within(heading).getByRole("button", { name: "Dean's list" })
     expect(button.tagName).toBe("BUTTON")
-    expect(button).toHaveClass("focus-visible:ring-2", "min-h-11", "min-w-11")
+    // A 44px target (20px line + 12px padding each side) whose padding is
+    // taken back out of the flow, so the organizer line sits right under it.
+    expect(button).toHaveClass("focus-visible:ring-2", "py-3", "-my-3", "min-w-11")
+    expect(button).not.toHaveClass("min-h-11")
+    expect(button.closest("li")).toHaveClass("gap-1", "py-4")
 
     await user.tab()
     expect(button).toHaveFocus()

@@ -232,6 +232,12 @@
     --nav-hover-bg: var(--bg-surface-hover);
     --nav-hover-border: var(--border-subtle);
 
+    /* Raised popovers (the account menu): in light the card surface with its
+       border; in dark one slate step lighter than the cards it opens over. */
+    --bg-popover: var(--bg-surface);
+    --bg-popover-hover: var(--bg-surface-hover);
+    --border-popover: var(--border-subtle);
+
     /* Mobile Drawer — Wave 51. Solid surface; the accent bar is a flat
        brand line (legacy token name kept for markup). */
     --drawer-bg: var(--bg-surface);
@@ -435,6 +441,9 @@
     --pill-border: var(--border-subtle);
     --nav-hover-bg: var(--bg-surface-hover);
     --nav-hover-border: var(--border-subtle);
+    --bg-popover: var(--color-slate-700);
+    --bg-popover-hover: var(--color-slate-600);
+    --border-popover: var(--color-slate-600);
     --drawer-bg: var(--bg-surface);
     --drawer-accent-gradient: var(--primary-main);
     --bottom-nav-bg: var(--bg-surface);

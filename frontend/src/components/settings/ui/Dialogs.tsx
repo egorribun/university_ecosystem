@@ -4,6 +4,20 @@ import { m } from "framer-motion"
 import { cn } from "@/utils/cn"
 import useFocusTrap from "@/hooks/useFocusTrap"
 
+/**
+ * Width caps by `maxWidth`; every dialog is centred and never wider than its
+ * cap. The steps follow MUI's xs-xl intent at calmer sizes: `xs` for a short
+ * detail (achievement, QR), `sm`/`md` for small forms and pickers, `lg` for
+ * the two-column create/edit forms (news, events).
+ */
+export const DIALOG_MAX_WIDTH: Readonly<Record<string, string>> = {
+  xs: "max-w-[22rem]",
+  sm: "max-w-[30rem]",
+  md: "max-w-[40rem]",
+  lg: "max-w-[52rem]",
+  xl: "max-w-[64rem]",
+}
+
 // A11Y-65-01: Added useFocusTrap — traps Tab inside dialog, Escape calls onClose
 // Wave 175 SW5: Added optional ariaLabelledBy + ariaDescribedBy for proper
 // screen-reader announcements (parent supplies DialogTitle/Content IDs via
@@ -16,7 +30,7 @@ export function Dialog({
   open,
   onClose,
   maxWidth = "md",
-  fullWidth = false,
+  fullWidth: _fullWidth = false,
   children,
   ariaLabelledBy,
   ariaDescribedBy,
@@ -24,6 +38,7 @@ export function Dialog({
   open: boolean
   onClose: () => void
   maxWidth?: string
+  /** Kept for MUI-style callers: the dialog always fills up to `maxWidth`. */
   fullWidth?: boolean
   children: React.ReactNode
   ariaLabelledBy?: string
@@ -47,23 +62,15 @@ export function Dialog({
 
   if (!open) return null
 
-  const maxWidthClasses =
-    {
-      xs: "max-w-xs",
-      sm: "max-w-[24rem]",
-      md: "max-w-[28rem]",
-      lg: "max-w-[32rem]",
-      xl: "max-w-[36rem]",
-    }[maxWidth] || "max-w-[28rem]"
+  const maxWidthClasses = DIALOG_MAX_WIDTH[maxWidth] ?? DIALOG_MAX_WIDTH.md
 
   // Check if document is available (SSR check)
   if (typeof document === "undefined") return null
 
+  // The modal layer sits above the navbar, the bottom nav and the floating
+  // scroll-to-top button (`z-modal` > `--z-navbar` > the button's layer).
   return ReactDOM.createPortal(
-    <div
-      role="presentation"
-      className="fixed inset-0 z-overlay flex items-center justify-center p-4"
-    >
+    <div role="presentation" className="fixed inset-0 z-modal flex items-center justify-center p-4">
       <m.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -80,9 +87,12 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={ariaLabelledBy}
         aria-describedby={ariaDescribedBy}
+        // Every dialog fills the width up to its `maxWidth` cap. `fullWidth`
+        // used to drop the cap, so `maxWidth="xs" fullWidth` dialogs spanned
+        // the page. A tall dialog scrolls inside the viewport.
         className={cn(
-          "relative z-surface w-full overflow-hidden rounded-xl border border-border-subtle bg-surface",
-          fullWidth ? "w-full" : maxWidthClasses
+          "relative z-surface max-h-[calc(100dvh-2rem)] w-full overflow-y-auto rounded-xl border border-border-subtle bg-surface",
+          maxWidthClasses
         )}
       >
         {children}

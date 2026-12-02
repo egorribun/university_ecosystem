@@ -986,6 +986,30 @@
   transition: bottom 0.2s var(--ease-premium, ease);
 }
 
+/* Below `md` the fixed bottom nav (md:hidden) owns the bottom edge: the
+   margin lifts the FAB above it, so it never covers a tab. */
+@media (width < 48rem) {
+  .back-to-top-wrap {
+    margin-bottom: calc(var(--bottom-nav-h) + var(--safe-area-bottom));
+  }
+}
+
+/* While a modal is open it owns the screen; the FAB also sits below the
+   modal layers (z-sidebar), so it can never cover a dialog's controls. */
+body:has([aria-modal="true"]) .back-to-top-wrap {
+  visibility: hidden;
+}
+
+/* Story strip sized to a whole number of circles (circle + gap pitch), so no
+   circle is cut at its edge; snap-start stops keep whole circles in view.
+   Browsers without round() keep the full width (the previous behaviour). */
+@utility story-strip-whole {
+  width: calc(
+    round(down, 100% + var(--fluid-gap), var(--size-story-md) + var(--fluid-gap)) - var(--fluid-gap)
+  );
+  max-width: 100%;
+}
+
 .back-to-top-fab {
   width: 52px;
   height: 52px;

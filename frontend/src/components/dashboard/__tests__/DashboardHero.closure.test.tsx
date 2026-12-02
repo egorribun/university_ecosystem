@@ -119,8 +119,8 @@ describe("DashboardHero closure", () => {
     expect(unbreakable).toHaveTextContent(/^Ada!🎉$/u)
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^Happy birthday, Ada!🎉$/u)
     expect(screen.getByTestId("stories-slot")).toBeInTheDocument()
-    // Beside the greeting the strip runs through the card's right padding.
-    expect(screen.getByTestId("stories-slot").parentElement).toHaveClass("min-[1220px]:-mr-10")
+    // The strip stays inside the card's padding (it no longer bleeds into it).
+    expect(screen.getByTestId("stories-slot").parentElement?.className).not.toMatch(/-mr-/u)
     expect(screen.getByLabelText("common:ariaCurrentTime")).toHaveTextContent("09")
     expect(screen.getByText(/dashboard:academicWeek:/)).toBeInTheDocument()
     expect(screen.getByText("dashboard:parityEven")).toBeInTheDocument()

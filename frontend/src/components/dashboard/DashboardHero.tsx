@@ -141,11 +141,10 @@ export function DashboardHero({
             </div>
 
             {/* Wave 54: Stories — flex-1 with min-w-0 for scroll, NO overflow-hidden (FIX-54-01).
-                Beside the greeting the strip runs through the card's right
-                padding (-mr-10 = md:px-10), so the next circle meets the card
-                edge instead of being cut off 40px inside it. */}
+                The strip stays inside the card's padding; beside the greeting
+                it shows whole circles only (`fitWholeStories` in the slot). */}
             {storiesSlot && (
-              <div className="relative z-10 min-[1220px]:-mr-10 min-[1220px]:flex-1 min-[1220px]:min-w-0 min-[1220px]:self-center">
+              <div className="relative z-10 min-[1220px]:flex-1 min-[1220px]:min-w-0 min-[1220px]:self-center">
                 {storiesSlot}
               </div>
             )}
