@@ -29,6 +29,7 @@ import { fetchCampusTimezone } from "@/api/hooks/campusConfig"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { createTrustedScriptURL } from "@/utils/trustedTypes"
 import i18n from "@/i18n/config"
+import "@fontsource-variable/onest"
 
 // React's TypeScript DOM props accept only strings for `src`, while the
 // installed React DOM runtime forwards this value unchanged to setAttribute.

@@ -4,7 +4,7 @@
 // before post-process logic in the same process can run.
 //
 // Five things happen here:
-//   1. Inject critical `inter-cyrillic` and `outfit-latin` font preloads.
+//   1. Inject critical `onest-cyrillic` and `onest-latin` font preloads.
 //      The Vite plugin
 //      `withFontPreload()` in `vite.config.mts` only fires on
 //      `transformIndexHtml`, which TanStack Start's spa shell skips
@@ -32,7 +32,7 @@ import process from "node:process"
 import { renderNotFoundPage } from "./not-found-page.mjs"
 import { CSP_NONCE_PLACEHOLDER } from "./server-csp.mjs"
 
-const FONT_PRELOAD_PATTERN = /^(inter-cyrillic-wght-normal-|outfit-latin-wght-normal-)[^/]*\.woff2$/
+const FONT_PRELOAD_PATTERN = /^onest-(cyrillic|latin)-wght-normal-[^/]*\.woff2$/
 
 const NOT_FOUND_SCRIPT_TAG = '<script type="module" src="/not-found-i18n.js" defer></script>'
 

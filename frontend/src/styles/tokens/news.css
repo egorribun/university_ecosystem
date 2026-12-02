@@ -42,7 +42,6 @@
 
     /* ── Sticky category nav (Wave 57) ────────────────── */
     --news-sticky-top: 64px;
-    --news-sticky-blur: 16px;
 
     /* ── Featured card gradient mesh ───────────────────── */
     --news-featured-mesh:
@@ -128,7 +127,7 @@
     font-size: var(--fs-news-dropcap);
     line-height: 0.8;
     padding-right: 0.1em;
-    font-weight: 800;
+    font-weight: 600;
     color: var(--color-brand);
   }
 
@@ -152,7 +151,7 @@
   /* Headings */
   .news-article-body h2 {
     font-size: clamp(1.375rem, 2.2vw, 1.75rem);
-    font-weight: 800;
+    font-weight: 600;
     letter-spacing: -0.01em;
     color: var(--text-primary);
     margin-block: 2em 0.75em;
@@ -161,7 +160,7 @@
 
   .news-article-body h3 {
     font-size: clamp(1.125rem, 1.8vw, 1.375rem);
-    font-weight: 700;
+    font-weight: 600;
     color: var(--text-primary);
     margin-block: 1.5em 0.5em;
     scroll-margin-top: 5rem;
@@ -169,7 +168,7 @@
 
   .news-article-body h4 {
     font-size: 1.0625rem;
-    font-weight: 700;
+    font-weight: 600;
     color: var(--text-primary);
     margin-block: 1.25em 0.5em;
     scroll-margin-top: 5rem;
@@ -262,7 +261,7 @@
   }
 
   .news-article-body th {
-    font-weight: 700;
+    font-weight: 600;
     color: var(--text-primary);
     background: var(--bg-matte-list, oklch(0.95 0 0));
   }
@@ -281,7 +280,7 @@
 
   /* Strong / em */
   .news-article-body strong {
-    font-weight: 700;
+    font-weight: 600;
     color: var(--text-primary);
   }
 
@@ -315,15 +314,13 @@
     /* Above card badges (z-surface) so a stuck bar stays readable and clickable. */
     z-index: var(--z-sticky, 100);
     transition:
-      backdrop-filter var(--motion-duration-base, 0.3s) var(--ease-premium, ease),
       background-color var(--motion-duration-base, 0.3s) var(--ease-premium, ease),
       box-shadow var(--motion-duration-base, 0.3s) var(--ease-premium, ease);
   }
 
   .news-sticky-categories[data-stuck="true"] {
-    backdrop-filter: blur(var(--news-sticky-blur)) saturate(1.3);
     background-color: var(--bg-surface, #fff);
-    box-shadow: 0 1px 0 var(--glass-border);
+    box-shadow: 0 1px 0 var(--border-subtle);
   }
 }
 
@@ -572,7 +569,6 @@
   .news-theme.news-theme .glass-layer-surface,
   .news-theme.news-theme .glass-layer-elevated,
   .news-theme.news-theme .glass-layer-floating {
-    backdrop-filter: none;
     background: transparent;
     border: none;
     box-shadow: none;

@@ -10,7 +10,7 @@ to every component, every Tailwind utility, and exported to TypeScript via
 The token system has three layers, each with a clear responsibility:
 
 ```
-primitives.css     — raw values: color scales, blurs, opacities, motion timings
+primitives.css     — raw values: color scales, spacing, opacities, motion timings
        │             (no semantic intent; just numeric constants)
        ▼
 semantics.css      — semantic mappings: --bg-page, --text-primary, --color-brand,
@@ -23,9 +23,16 @@ scoped tokens      — feature-page tokens scoped to .{events,news,schedule,...}
 ```
 
 The complementary `../partials/` directory holds primitives that aren't
-semantic mappings but cross-cut layers — `_glass-layers.css` for frosted
-glass surfaces, `_modern-css.css` for `@property` registrations and
-modern-CSS utilities, `_micro-interactions.css` for hover/focus animations.
+semantic mappings but cross-cut layers — `_glass-layers.css` for the flat
+surface layers behind the legacy `glass-*` / `matte-*` class names (solid
+fill, 1px subtle border, no blur or texture), `_modern-css.css` for
+`@property` registrations and modern-CSS utilities, `_micro-interactions.css`
+for hover/focus animations.
+
+Typography is a single variable family, Onest (`--font-ui`, with
+`--font-display` and Tailwind's `--font-sans` aliased to it), at three
+weights: 400 body, 500 labels/buttons, 600 headings. Tailwind's `bold`,
+`extrabold` and `black` weights resolve to 600.
 
 ## Override Pattern (intentional, NOT drift)
 

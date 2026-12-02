@@ -186,4 +186,5 @@ export const icon = {
 
 export const letterSpacing = {
   body: "var(--tracking-body)",
+  heading: "var(--tracking-heading)",
 } as const

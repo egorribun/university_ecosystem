@@ -169,17 +169,14 @@
   .stagger-item {
     opacity: 0;
     transform: translateY(12px);
-    filter: blur(4px);
     transition:
       opacity var(--motion-duration-base) var(--ease-premium),
-      transform var(--motion-duration-base) var(--ease-premium),
-      filter var(--motion-duration-base) var(--ease-premium);
+      transform var(--motion-duration-base) var(--ease-premium);
   }
 
   .stagger-item[data-visible="true"] {
     opacity: 1;
     transform: translateY(0);
-    filter: blur(0);
   }
 
   /*

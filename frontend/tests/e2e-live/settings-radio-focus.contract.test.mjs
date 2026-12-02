@@ -24,10 +24,7 @@ test("radio focus acceptance uses native keyboard and actual computed styles", a
   assert.match(spec, /ancestor::label/u)
   assert.match(spec, /peer-focus-visible:shadow-focus/u)
   assert.match(spec, /getComputedStyle\(element\)\.boxShadow/u)
-  assert.match(
-    spec,
-    /keyboard\.press\(["']Tab["']\)[\s\S]*expect\(systemRadio\)\.toBeFocused\(\)/u
-  )
+  assert.match(spec, /keyboard\.press\(["']Tab["']\)[\s\S]*expect\(systemRadio\)\.toBeFocused\(\)/u)
   assert.match(spec, /matches\(["']:focus-visible["']\)/u)
   assert.match(spec, /expect\.poll\(boxShadow\)\.not\.toBe\(unfocusedShadow\)/u)
   assert.match(
@@ -85,7 +82,10 @@ test("semantic tokens use production CSS without changing saved theme", async ()
   ]) {
     assert.ok(spec.includes(`name: "${token}"`), `Remaining token ${token} must be compared`)
   }
-  assert.match(spec, /expected: mix\("white", 20\)/u)
+  assert.match(
+    spec,
+    /name: "glass-bg-high",\s*property: "background-color",\s*expected: "var\(--bg-surface\)"/u
+  )
   assert.match(spec, /radial\("var\(--color-blue-400\)", 50, 58\)/u)
   assert.match(spec, /radial\("var\(--color-sky-400\)", 20, 58\)/u)
   assert.match(spec, /radial\("var\(--color-blue-400\)", 15, 60\)/u)
@@ -108,7 +108,7 @@ test("semantic tokens use production CSS without changing saved theme", async ()
   assert.ok(casesStart >= 0 && dashboardStart > casesStart && returnStart > dashboardStart)
   const globalSource = spec.slice(casesStart, dashboardStart)
   const darkOnly = globalSource.match(/\.\.\.\(dark\s*\?\s*\[([\s\S]*?)\]\s*:\s*\[\]\)/u)
-  assert.ok(darkOnly, "The two dark-only declarations must remain inside the dark guard")
+  assert.ok(darkOnly, "The dark-only declaration must remain inside the dark guard")
   const scopes = {
     global: globalSource.slice(0, globalSource.indexOf("...(dark")),
     dark: darkOnly[1],
@@ -158,24 +158,10 @@ test("semantic tokens use production CSS without changing saved theme", async ()
       "background-color",
       `mix(dark ? "var(--color-emerald-400)" : "var(--success-text)", 30)`,
     ],
-    [
-      "global",
-      "glass-bg",
-      "background-color",
-      `mix(dark ? "var(--color-slate-900)" : "white", 10)`,
-    ],
-    [
-      "global",
-      "shadow-glass",
-      "box-shadow",
-      `shadow("0 8px 32px 0", dark ? "var(--color-black)" : "var(--color-slate-900)", dark ? 30 : 10)`,
-    ],
-    [
-      "global",
-      "glass-tint1",
-      "background-color",
-      `mix(dark ? "var(--color-sky-400)" : "white", dark ? 5 : 10)`,
-    ],
+    ["global", "glass-bg", "background-color", `"var(--bg-surface)"`],
+    ["global", "shadow-glass", "box-shadow", `"var(--raw-shadow-sm)"`],
+    ["global", "shadow-glass-strong", "box-shadow", `"var(--raw-shadow-md)"`],
+    ["global", "glass-tint1", "background-color", `"var(--bg-surface-hover)"`],
     [
       "global",
       "glass-tint2",
@@ -208,12 +194,6 @@ test("semantic tokens use production CSS without changing saved theme", async ()
     ],
     ["dark", "overlay-bg", "background-color", `mix("black", 80)`],
     [
-      "dark",
-      "shadow-glass-strong",
-      "box-shadow",
-      `shadow("0 12px 48px 0", "var(--color-black)", 50)`,
-    ],
-    [
       "dashboard",
       "dash-hero-radial-top",
       "background-color",
@@ -239,7 +219,7 @@ test("semantic tokens use production CSS without changing saved theme", async ()
       `Token ${name} must retain its ${scope} property and independent reference`
     )
   }
-  assert.match(spec, /expect\(tokens\.cohort\)\.toHaveLength\(scheme === "dark" \? 39 : 37\)/u)
+  assert.match(spec, /expect\(tokens\.cohort\)\.toHaveLength\(scheme === "dark" \? 39 : 38\)/u)
   assert.match(spec, /dashboardCohort:\s*dashboard\s*\?\s*dashboardCases\.map/u)
   assert.match(spec, /expect\(tokens\.dashboardCohort\)\.toHaveLength\(3\)/u)
   assert.match(spec, /for \(const probe of tokens\.dashboardCohort\)/u)

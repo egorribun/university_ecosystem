@@ -46,9 +46,10 @@
     );
     --flare-schedule-orb: radial-gradient(circle, var(--dash-card-schedule-orb), transparent);
 
-    /* ── Light Theme — must match dashboard-theme.css (no hardcoded hex) ── */
-    --hero-grad-start: var(--color-slate-50);
-    --hero-grad-end: var(--color-sky-100);
+    /* ── Light Theme — must match dashboard-theme.css (no hardcoded hex) ──
+       Flat page fill: both stops resolve to the page colour in either theme. */
+    --hero-grad-start: var(--bg-page);
+    --hero-grad-end: var(--bg-page);
 
     --dash-hero-radial-top: color-mix(
       in srgb,
@@ -86,28 +87,21 @@
 
     --dash-border: color-mix(in srgb, var(--color-slate-200) 80%, transparent);
     --dash-border-hover: var(--color-sky-400);
-    --dash-accent-line: linear-gradient(
-      to right,
-      transparent 10%,
-      var(--color-sky-400) 50%,
-      transparent 90%
-    );
+    /* Flat hairline accent (formerly a fading gradient). */
+    --dash-accent-line: var(--color-sky-400);
     --dash-btn-bg: var(--color-slate-50);
     --dash-btn-border: var(--color-slate-200);
   }
 
   .dark .dashboard-theme {
     /* ── Dark Theme — Deep Navy Matte ─────────────────────── */
-    --hero-grad-start: #070b15;
-    --hero-grad-end: #0a1020;
-
     --dash-hero-radial-top: color-mix(in srgb, var(--color-sky-400) 15%, transparent);
     --dash-hero-orb: color-mix(in srgb, var(--color-sky-400) 18%, transparent);
     --dash-hero-highlight: color-mix(in srgb, var(--color-indigo-400) 10%, transparent);
     --dash-hero-highlight-soft: color-mix(in srgb, var(--color-sky-400) 6%, transparent);
 
-    /* Hero: solid dark with subtle gradient for depth */
-    --hero-card-bg: linear-gradient(145deg, #111927, #0f1520);
+    /* Hero: flat solid dark, same fill as the dashboard cards */
+    --hero-card-bg: var(--dash-card-bg);
 
     /* Cards: solid dark matte — NOT transparent, NOT glassy */
     --dash-card-bg: #131c2d;
@@ -121,12 +115,7 @@
     /* Border: desaturated slate with faint blue, NOT cyan glow */
     --dash-border: #1e2a3e;
     --dash-border-hover: color-mix(in srgb, var(--color-sky-400) 50%, #1e2a3e 50%);
-    --dash-accent-line: linear-gradient(
-      to right,
-      transparent 10%,
-      color-mix(in srgb, var(--color-sky-400) 60%, transparent) 50%,
-      transparent 90%
-    );
+    --dash-accent-line: color-mix(in srgb, var(--color-sky-400) 60%, transparent);
 
     /* Buttons: clearly lighter than card bg */
     --dash-btn-bg: #1a2540;

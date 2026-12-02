@@ -98,13 +98,6 @@
     --color-rose-500: #f43f5e;
     --color-rose-600: #e11d48;
 
-    /* Matte Palette — desaturated variants for frosted glass surfaces (Wave 45) */
-    --color-matte-sky: #c4dff0;
-    --color-matte-indigo: #b8bdd4;
-    --color-matte-violet: #c5b8d4;
-    --color-matte-rose: #d4c0c8;
-    --color-matte-amber: #d4cdb8;
-
     /* Sky tone extras for card tinting */
     --color-sky-50: #f0f9ff;
     --color-indigo-50: #eef2ff;
@@ -164,11 +157,11 @@
     --fs-xl: 1.25rem;
     --fs-2xl: 1.5rem;
 
-    /* Letter Spacing */
-    --tracking-body: -0.011em;
-
-    /* Font Stacks */
-    --font-sf: "SF Pro Display", "SF Pro Icons", "Helvetica Neue", "Helvetica", "Arial", sans-serif;
+    /* Letter Spacing — tuned for Onest. Its text sizes are spaced for
+       neutral tracking (the old -0.011em compensated for Inter's wide
+       default fit); 600-weight headings read best slightly tightened. */
+    --tracking-body: 0em;
+    --tracking-heading: -0.02em;
 
     /* Z-Index Scale (ordered: background → foreground) */
     --z-negative: -10;

@@ -5,15 +5,11 @@
     --accent: var(--primary-main);
     --primary-dark: var(--primary-hover);
     --error-border: var(--error-text);
-    /* Semantic Blurs (always px — blur must not scale with font-size) */
+    /* Semantic Blurs — the flat UI does not blur. These remain only for the
+       motion variants that still reference them, and resolve to no blur. */
     --blur-none: 0px;
-    --blur-xs: 4px;
-    --blur-sm: 8px;
-    --blur-md: 12px;
-    --blur-lg: 16px;
-    --blur-xl: 24px;
-    --blur-2xl: 40px;
-    --blur-3xl: 64px;
+    --blur-xs: 0px;
+    --blur-sm: 0px;
     --blur-glass: var(--glass-blur);
 
     /* Touch Targets */
@@ -139,11 +135,10 @@
     --error-text: var(--color-red-600);
     --error-text-rgb: 153, 27, 27;
 
-    /* Matte Glass System — Wave 45 */
-    --bg-matte-card: color-mix(in srgb, var(--bg-surface) 92%, var(--color-matte-sky) 8%);
-    --bg-matte-list: color-mix(in srgb, var(--bg-surface) 95%, var(--color-matte-sky) 5%);
-    --border-matte: color-mix(in srgb, var(--color-slate-300) 40%, transparent);
-    --border-inner-glow: inset 0 1px 0 0 color-mix(in srgb, white 50%, transparent);
+    /* Matte surfaces — flat aliases of the solid semantic surfaces. */
+    --bg-matte-card: var(--bg-surface);
+    --bg-matte-list: var(--bg-surface-mix);
+    --border-matte: var(--border-subtle);
     --shadow-matte-card:
       0 4px 20px
         color-mix(in srgb, var(--color-slate-400) calc(var(--opacity-subtle) * 100%), transparent),
@@ -153,8 +148,9 @@
         color-mix(in srgb, var(--color-slate-400) calc(var(--opacity-dim) * 100%), transparent),
       0 2px 6px color-mix(in srgb, black calc(var(--opacity-subtle) * 100%), transparent);
 
-    /* Brand Gradients */
-    --gradient-brand: linear-gradient(135deg, var(--primary-main), var(--primary-hover));
+    /* Brand fill. Consumed as a background-image, so the flat brand colour is
+       expressed as a single-colour image (no decorative gradient). */
+    --gradient-brand: linear-gradient(var(--primary-main), var(--primary-main));
 
     /* Shadows */
     --raw-shadow-xs: 0 1px 2px
@@ -199,10 +195,11 @@
     --glass-alpha-low: 0.1;
     --glass-alpha-med: 0.15;
     --glass-alpha-high: 0.2;
-    --glass-blur: 12px;
-    --glass-bg-low: color-mix(in srgb, white calc(var(--glass-alpha-low) * 100%), transparent);
-    --glass-bg-high: color-mix(in srgb, white calc(var(--glass-alpha-high) * 100%), transparent);
-    --glass-bg-low-dark: color-mix(in srgb, var(--bg-surface) 60%, transparent);
+    /* Flat: no blur radius and solid fills for every legacy glass surface. */
+    --glass-blur: 0px;
+    --glass-bg-low: var(--bg-surface);
+    --glass-bg-high: var(--bg-surface);
+    --glass-bg-low-dark: var(--bg-surface);
 
     /* Core Layout Gradients */
     --grad-nav-light:
@@ -225,8 +222,8 @@
       linear-gradient(112deg, var(--color-slate-950) 0%, var(--color-slate-900) 100%);
 
     /* Semantic Transparency */
-    --glass-border-subtle: color-mix(in srgb, var(--border-subtle) 40%, transparent);
-    --glass-bg-elevated: color-mix(in srgb, var(--bg-surface) 90%, transparent);
+    --glass-border-subtle: var(--border-subtle);
+    --glass-bg-elevated: var(--bg-surface-raised);
     --glass-sheen: linear-gradient(
       135deg,
       color-mix(in srgb, white calc(var(--opacity-dim) * 100%), transparent) 0%,
@@ -242,45 +239,32 @@
       color-mix(in srgb, var(--color-slate-900) calc(var(--opacity-strong) * 100%), transparent) 95%
     );
 
-    /* Morphing Navbar Pill — Wave 51 (Light) */
-    --pill-bg: color-mix(in srgb, var(--color-white) 82%, transparent);
-    --pill-border: color-mix(in srgb, var(--color-white) 40%, transparent);
-    --pill-gradient: linear-gradient(
-      180deg,
-      color-mix(in srgb, white 8%, transparent) 0%,
-      transparent 60%
-    );
+    /* Morphing Navbar Pill — Wave 51. Flat solid surface + subtle border in
+       both themes; the former sheen overlay is gone. */
+    --pill-bg: var(--bg-surface);
+    --pill-border: var(--border-subtle);
+    --pill-gradient: none;
     --pill-glow: color-mix(in srgb, var(--color-blue-500) 10%, transparent);
 
     /* Active Indicator — Wave 51 (Light) */
     --nav-active-color: var(--color-blue-600);
     --nav-active-glow: color-mix(in srgb, var(--color-blue-600) 15%, transparent);
 
-    /* Nav hover — iOS glass button (Light) */
-    --nav-hover-bg: color-mix(in srgb, white 8%, transparent);
-    --nav-hover-border: color-mix(in srgb, white 12%, transparent);
+    /* Nav hover — flat solid hover fill + subtle border (both themes) */
+    --nav-hover-bg: var(--bg-surface-hover);
+    --nav-hover-border: var(--border-subtle);
 
-    /* Mobile Drawer — Wave 51 (Light) */
-    --drawer-bg: color-mix(in srgb, var(--color-white) 92%, transparent);
+    /* Mobile Drawer — Wave 51. Solid surface; the accent bar is a flat
+       brand line (legacy token name kept for markup). */
+    --drawer-bg: var(--bg-surface);
     --drawer-overlay: color-mix(in srgb, black 20%, transparent);
-    --drawer-accent-gradient: linear-gradient(
-      90deg,
-      var(--color-blue-500),
-      var(--color-blue-400),
-      var(--color-blue-500)
-    );
+    --drawer-accent-gradient: var(--primary-main);
     --quick-action-icon-bg: color-mix(in srgb, var(--color-blue-500) 8%, transparent);
 
-    /* Bottom Nav Pill — Wave 51 (Light) */
+    /* Bottom Nav — Wave 51. Solid bar; flat tinted active pill. */
     --bottom-pill-bg: var(--color-blue-50);
     --bottom-pill-border: color-mix(in srgb, var(--color-blue-600) 20%, transparent);
-    --bottom-nav-bg: color-mix(in srgb, var(--color-white) 90%, transparent);
-    --bottom-nav-pill-glow: 0 2px 12px color-mix(in srgb, var(--color-blue-500) 20%, transparent);
-    --bottom-nav-pill-gradient: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--color-blue-500) 15%, transparent),
-      color-mix(in srgb, var(--color-blue-600) 10%, transparent)
-    );
+    --bottom-nav-bg: var(--bg-surface);
 
     /* Notification Badge — Wave 50 (Light) */
     --notif-badge: var(--color-red-500);
@@ -306,18 +290,9 @@
       linear-gradient(112deg, var(--primary-main) 0%, var(--primary-hover) 100%);
     --bg-footer-dark: var(--grad-nav-dark);
 
-    /* Top accent stripe — gradient bar sitting at top of footer to soften
-       visual abruptness between page content + footer. Constant white →
-       primary-main → constant white in light; sky-300 → sky-400 → sky-300
-       in dark. */
-    --footer-accent-line: linear-gradient(
-      90deg,
-      transparent 0%,
-      color-mix(in srgb, var(--color-white) 35%, transparent) 20%,
-      color-mix(in srgb, var(--color-white) 65%, transparent) 50%,
-      color-mix(in srgb, var(--color-white) 35%, transparent) 80%,
-      transparent 100%
-    );
+    /* Top accent stripe — a flat 1px line at the top edge of the footer:
+       light blue on the brand footer in light, the subtle border in dark. */
+    --footer-accent-line: color-mix(in srgb, var(--color-white) 35%, var(--primary-hover));
 
     /* Messenger Semantic Colors (Light) */
     --msg-sidebar-bg: var(--color-slate-50);
@@ -333,14 +308,15 @@
       transparent
     );
 
-    /* Glass Tints (Default Light) */
-    --glass-bg: color-mix(in srgb, white calc(var(--opacity-subtle) * 100%), transparent);
-    --glass-border: color-mix(in srgb, white calc(var(--opacity-dim) * 100%), transparent);
-    --shadow-glass: 0 8px 32px 0
-      color-mix(in srgb, var(--color-slate-900) calc(var(--opacity-subtle) * 100%), transparent);
-    --glass-tint1: color-mix(in srgb, white calc(var(--opacity-subtle) * 100%), transparent);
+    /* Legacy glass tokens — flat aliases in both themes: solid surface fill,
+       1px subtle border, small shadow, solid hover fill. No translucency. */
+    --glass-bg: var(--bg-surface);
+    --glass-border: var(--border-subtle);
+    --shadow-glass: var(--raw-shadow-sm);
+    --shadow-glass-strong: var(--raw-shadow-md);
+    --glass-tint1: var(--bg-surface-hover);
     --glass-tint2: color-mix(in srgb, white calc(var(--opacity-faint) * 100%), transparent);
-    --glass-tint3: color-mix(in srgb, white calc(var(--opacity-faint) * 100%), transparent);
+    --glass-tint3: var(--bg-surface-hover);
 
     /*
      * Category badge colors — Wave 121 SW4
@@ -430,16 +406,10 @@
     --error-text-rgb: 248, 113, 113;
 
     /* Semantic Transparency */
-    --glass-border-subtle: color-mix(in srgb, var(--border-subtle) 30%, transparent);
-    --glass-bg-elevated: color-mix(in srgb, var(--bg-surface) 92%, transparent);
     --text-muted-subtle: color-mix(in srgb, var(--text-secondary) 70%, transparent);
     --primary-subtle-bg: color-mix(in srgb, var(--primary-main) 12%, transparent);
 
-    /* Matte Glass System — Wave 45 (Dark) */
-    --bg-matte-card: color-mix(in srgb, var(--bg-surface) 88%, var(--color-matte-indigo) 12%);
-    --bg-matte-list: color-mix(in srgb, var(--bg-surface) 93%, var(--color-matte-indigo) 7%);
-    --border-matte: color-mix(in srgb, var(--color-slate-600) 30%, transparent);
-    --border-inner-glow: inset 0 1px 0 0 color-mix(in srgb, white 8%, transparent);
+    /* Matte shadows (Dark) — the flat surface aliases are re-declared below. */
     --shadow-matte-card:
       0 4px 20px color-mix(in srgb, black calc(var(--opacity-dim) * 100%), transparent),
       0 1px 3px color-mix(in srgb, black calc(var(--opacity-subtle) * 100%), transparent);
@@ -458,44 +428,19 @@
     );
 
     /* Morphing Navbar Pill — Wave 51 (Dark) */
-    --pill-bg: color-mix(in srgb, var(--color-slate-900) 85%, transparent);
-    --pill-border: color-mix(in srgb, var(--color-white) 14%, transparent);
-    --pill-gradient: linear-gradient(
-      180deg,
-      color-mix(in srgb, white 4%, transparent) 0%,
-      transparent 60%
-    );
     --pill-glow: color-mix(in srgb, var(--color-sky-400) 8%, transparent);
 
     /* Active Indicator — Wave 51 (Dark) */
     --nav-active-color: var(--color-sky-400);
     --nav-active-glow: color-mix(in srgb, var(--color-sky-400) 20%, transparent);
 
-    /* Nav hover — iOS glass button (Dark) */
-    --nav-hover-bg: color-mix(in srgb, white 6%, transparent);
-    --nav-hover-border: color-mix(in srgb, white 8%, transparent);
-
     /* Mobile Drawer — Wave 51 (Dark) */
-    --drawer-bg: color-mix(in srgb, var(--color-slate-900) 88%, transparent);
     --drawer-overlay: color-mix(in srgb, black 40%, transparent);
-    --drawer-accent-gradient: linear-gradient(
-      90deg,
-      var(--color-sky-400),
-      var(--color-blue-500),
-      var(--color-sky-400)
-    );
     --quick-action-icon-bg: color-mix(in srgb, var(--color-sky-400) 10%, transparent);
 
-    /* Bottom Nav Pill — Wave 51 (Dark) */
-    --bottom-pill-bg: color-mix(in srgb, var(--color-sky-950) 80%, transparent);
+    /* Bottom Nav Pill — Wave 51 (Dark): solid deep-sky active pill. */
+    --bottom-pill-bg: var(--color-sky-950);
     --bottom-pill-border: color-mix(in srgb, var(--color-sky-400) 20%, transparent);
-    --bottom-nav-bg: color-mix(in srgb, var(--color-slate-950) 88%, transparent);
-    --bottom-nav-pill-glow: 0 2px 12px color-mix(in srgb, var(--color-sky-400) 15%, transparent);
-    --bottom-nav-pill-gradient: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--color-sky-400) 12%, transparent),
-      color-mix(in srgb, var(--color-blue-500) 8%, transparent)
-    );
 
     /* Notification Badge — Wave 50 (Dark) */
     --notif-badge: var(--color-red-400);
@@ -517,45 +462,33 @@
     );
     --msg-online-color: var(--color-emerald-400);
 
-    /* Glass Tints (Dark Mode) */
-    --glass-bg: color-mix(
-      in srgb,
-      var(--color-slate-900) calc(var(--opacity-subtle) * 100%),
-      transparent
-    );
-    --glass-border: color-mix(
-      in srgb,
-      var(--color-white) calc(var(--opacity-subtle) * 100%),
-      transparent
-    );
-    --shadow-glass: 0 8px 32px 0
-      color-mix(in srgb, var(--color-black) calc(var(--opacity-soft) * 100%), transparent);
-    --shadow-glass-strong: 0 12px 48px 0
-      color-mix(in srgb, var(--color-black) calc(var(--opacity-medium) * 100%), transparent);
-    --glass-tint1: color-mix(
-      in srgb,
-      var(--color-sky-400) calc(var(--opacity-faint) * 100%),
-      transparent
-    );
+    /* Flat surface aliases, re-declared so nested `.dark` scopes (e.g.
+       Storybook theme wrappers) resolve them against the dark surfaces. */
+    --glass-bg: var(--bg-surface);
+    --glass-bg-elevated: var(--bg-surface-raised);
+    --glass-border: var(--border-subtle);
+    --glass-border-subtle: var(--border-subtle);
+    --glass-tint1: var(--bg-surface-hover);
+    --glass-tint3: var(--bg-surface-hover);
+    --bg-matte-card: var(--bg-surface);
+    --bg-matte-list: var(--bg-surface-mix);
+    --border-matte: var(--border-subtle);
+    --pill-bg: var(--bg-surface);
+    --pill-border: var(--border-subtle);
+    --nav-hover-bg: var(--bg-surface-hover);
+    --nav-hover-border: var(--border-subtle);
+    --drawer-bg: var(--bg-surface);
+    --drawer-accent-gradient: var(--primary-main);
+    --bottom-nav-bg: var(--bg-surface);
+
+    /* Unused legacy tint (no theme utility); kept for the AUD-072 token probe. */
     --glass-tint2: color-mix(
       in srgb,
       var(--color-indigo-400) calc(var(--opacity-faint) * 100%),
       transparent
     );
-    --glass-tint3: color-mix(
-      in srgb,
-      var(--color-black) calc(var(--opacity-soft) * 100%),
-      transparent
-    );
-    /* Dark accent stripe — slightly less bright + cooler. */
-    --footer-accent-line: linear-gradient(
-      90deg,
-      transparent 0%,
-      color-mix(in srgb, var(--color-sky-300) 25%, transparent) 20%,
-      color-mix(in srgb, var(--color-sky-300) 55%, transparent) 50%,
-      color-mix(in srgb, var(--color-sky-300) 25%, transparent) 80%,
-      transparent 100%
-    );
+    /* Dark footer shares the page colour; the stripe is the subtle border. */
+    --footer-accent-line: var(--border-subtle);
 
     /* Category badge colors — Wave 121 SW4 (dark overrides) */
     --cat-blue-bg: color-mix(in srgb, var(--color-blue-400) 16%, transparent);

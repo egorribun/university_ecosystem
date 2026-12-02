@@ -114,25 +114,24 @@ const withStrictCspNonce = (): PluginOption => ({
   },
 })
 
-// Inter + Outfit ship via fontsource as side-effect CSS imports in
-// src/main.tsx. Their @font-face rules reference woff2 files which
-// the browser only discovers AFTER CSS parse + text-render rule match.
-// Audit of dist/index.html confirmed 0 font preload links → ~50-150 ms
-// FOIT on cold cache.
+// Onest ships via fontsource as a side-effect CSS import in src/routes/__root.tsx.
+// Its @font-face rules reference woff2 files which the browser only
+// discovers AFTER CSS parse + text-render rule match. Audit of
+// dist/index.html confirmed 0 font preload links → ~50-150 ms FOIT on
+// cold cache.
 //
 // This plugin scans the build bundle for the two LCP-relevant variants
 // and injects `<link rel="preload" as="font" type="font/woff2" crossorigin>`
 // into dist/index.html. Hashes change per build, so we match by stable
 // filename pattern and read the actual hashed name from the bundle.
 //
-// - inter-cyrillic-wght-normal-*.woff2 (~19 KB) — RU body text
-// - outfit-latin-wght-normal-*.woff2 (~32 KB) — display headings
+// - onest-cyrillic-wght-normal-*.woff2 (~16 KB) — RU text
+// - onest-latin-wght-normal-*.woff2 (~34 KB) — digits, punctuation, EN text
 //
-// Extended variants (cyrillic-ext, latin-ext) intentionally stay lazy —
-// rare characters, not above-the-fold. EN-only inter-latin also stays
-// lazy: browser still discovers it via @font-face matching when needed.
-const FONT_PRELOAD_PATTERN =
-  /^assets\/(inter-cyrillic-wght-normal-|outfit-latin-wght-normal-)[^/]*\.woff2$/
+// Extended variants (cyrillic-ext, latin-ext, math, symbols) intentionally
+// stay lazy — rare characters, not above-the-fold. The browser still
+// discovers them via @font-face unicode-range matching when needed.
+const FONT_PRELOAD_PATTERN = /^assets\/onest-(cyrillic|latin)-wght-normal-[^/]*\.woff2$/
 const FONT_PRELOAD_ANCHOR = /(\n\s*<!--\n\s*External image fallback connection hints)/
 const withFontPreload = (): PluginOption => ({
   name: "critical-font-preload",
