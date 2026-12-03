@@ -173,7 +173,7 @@ test("the page follows the app's stored theme, and the system theme without scri
 
 test("the page runs only the two controlled static scripts and no inline script", () => {
   const html = renderNotFoundPage("ru", BUILD_ASSETS)
-  const scripts = html.match(/<script\b[^>]*>[\s\S]*?<\/script>/gu)
+  const scripts = html.match(/<script\b[^>]*>[\s\S]*?<\/script[^>]*>/giu)
 
   assert.deepEqual(scripts, [...NOT_FOUND_SCRIPT_TAGS])
   assert.deepEqual(NOT_FOUND_SCRIPT_TAGS, [

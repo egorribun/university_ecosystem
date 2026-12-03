@@ -86,7 +86,7 @@ test("post-build writes the 404 document with the build's Onest, logo and nonce 
     assert.doesNotMatch(notFound, /latin-ext|index-I9e0/u)
     assert.match(notFound, /<img src="\/assets\/guu_logo-G7d8\.png" alt=""/u)
     // Both controlled scripts, and only they, carry the per-request nonce marker.
-    assert.deepEqual(notFound.match(/<script\b[^>]*>/gu), [
+    assert.deepEqual(notFound.match(/<script\b[^>]*>/giu), [
       '<script nonce="__CSP_NONCE__" src="/theme-init.js">',
       '<script nonce="__CSP_NONCE__" type="module" src="/not-found-i18n.js" defer>',
     ])
