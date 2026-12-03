@@ -537,7 +537,7 @@ describe("ChatWindow — W184 SW3 error-state render path", () => {
     // Retry CTA button present with i18n label
     const retryBtn = screen.getByRole("button", { name: /messenger:error.retry/ })
     expect(retryBtn).toBeTruthy()
-    expect(retryBtn).toHaveClass("bg-brand", "text-inverse-text")
+    expect(retryBtn).toHaveClass("bg-brand-solid", "text-on-brand")
     expect(retryBtn.classList.contains("messenger-send-btn")).toBe(false)
   })
 

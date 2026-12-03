@@ -374,7 +374,7 @@ export const ChatWindow = memo(function ChatWindow({
               whileHover={prefersReducedMotion ? undefined : { scale: 1.04 }}
               whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
               onClick={onRetry}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-brand px-5 text-sm font-medium text-inverse-text transition-colors hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-brand-solid px-5 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
             >
               <RotateCcw className="size-4" strokeWidth={2.5} aria-hidden="true" />
               <span>{t("messenger:error.retry")}</span>
@@ -710,7 +710,7 @@ export const ChatWindow = memo(function ChatWindow({
                           <button
                             type="button"
                             onClick={() => handleSaveEdit(message.id)}
-                            className="-my-0.5 inline-flex min-h-[44px] min-w-[44px] items-center rounded-lg bg-brand px-5 text-sm font-medium text-inverse-text transition-colors hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                            className="-my-0.5 inline-flex min-h-[44px] min-w-[44px] items-center rounded-lg bg-brand-solid px-5 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                           >
                             {t("common:buttons.save")}
                           </button>

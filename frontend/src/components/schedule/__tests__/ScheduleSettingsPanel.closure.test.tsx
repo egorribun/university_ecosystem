@@ -138,7 +138,7 @@ describe("ScheduleSettingsPanel closure paths", () => {
       />
     )
     const currentWeek = screen.getByRole("button", { name: "schedule:toolbar.thisWeek" })
-    expect(currentWeek).toHaveClass("bg-brand")
+    expect(currentWeek).toHaveClass("bg-brand-solid", "text-on-brand")
     expect(
       screen.queryByRole("button", { name: "schedule:toolbar.goToToday" })
     ).not.toBeInTheDocument()

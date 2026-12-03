@@ -100,17 +100,6 @@ export const focusRing = {
   thick: "var(--focus-ring-thick)",
 } as const
 
-export const shadows = {
-  glass: "var(--shadow-glass)",
-} as const
-
-export const glass = {
-  bg: "var(--glass-bg)",
-  blur: "var(--glass-blur)",
-  border: "var(--glass-border)",
-  tint3: "var(--glass-tint3)",
-} as const
-
 export const fluidTypography = {
   display: "var(--fs-fluid-display)",
   h1: "var(--fs-fluid-h1)",

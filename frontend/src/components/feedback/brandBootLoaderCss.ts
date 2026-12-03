@@ -8,14 +8,14 @@ export const BRAND_BOOT_LOADER_CSS = String.raw`
   --brand-boot-loader-size: clamp(9rem, 22vmin, 30rem);
   --brand-boot-loader-gap: clamp(1.125rem, 3vmin, 3rem);
   --brand-boot-loader-status-size: clamp(0.6875rem, 1.4vmin, 1.125rem);
-  --brand-boot-loader-status-color: #334155;
+  --brand-boot-loader-status-color: #44403c;
   --brand-boot-loader-draw-ease: cubic-bezier(0.61, 0.06, 0.35, 1);
   --brand-boot-loader-exit-ease: cubic-bezier(0.4, 0, 0.2, 1);
   --z-boot-loader: 999998;
 }
 
 .dark {
-  --brand-boot-loader-status-color: #aeb8c7;
+  --brand-boot-loader-status-color: #aea8a1;
 }
 
 html:has(.brand-boot-loader) {
@@ -48,7 +48,7 @@ html:has(.brand-boot-loader) {
     max(1rem, env(safe-area-inset-bottom))
     max(1rem, env(safe-area-inset-left));
   color: var(--brand-boot-loader-status-color);
-  background: var(--initial-bg, #f8fafc);
+  background: var(--initial-bg, #fafaf9);
   isolation: isolate;
   opacity: 1;
   pointer-events: auto;
@@ -181,11 +181,9 @@ html:has(.brand-boot-loader) {
   gap: 0.125rem;
   color: var(--brand-boot-loader-status-color);
   font-size: var(--brand-boot-loader-status-size);
-  font-weight: 600;
-  letter-spacing: 0.16em;
+  font-weight: 500;
   line-height: 1.35;
   text-align: center;
-  text-transform: uppercase;
 }
 
 .brand-boot-loader__dots {

@@ -208,7 +208,7 @@ export function ScheduleMiniCalendar({
               setInternalMonth(currentDay)
               onMonthChange?.(currentDay)
             }}
-            className="ml-1 rounded-md bg-brand px-2 py-0.5 text-[0.5625rem] font-medium text-inverse-text transition-colors hover:bg-brand-hover focus-visible:ring-2 focus-visible:ring-brand"
+            className="ml-1 rounded-md bg-brand-solid px-2 py-0.5 text-[0.5625rem] font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:ring-2 focus-visible:ring-brand"
           >
             {t("common:today")}
           </button>

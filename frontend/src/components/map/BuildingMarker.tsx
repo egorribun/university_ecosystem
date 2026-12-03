@@ -106,7 +106,8 @@ export function BuildingMarker({
             }
           }}
         >
-          {/* SVG pin shape */}
+          {/* SVG pin shape. Marker artwork sits on the map tiles in both themes,
+              so its ground shadow, white rim and icon plate stay raw values. */}
           <svg
             width={isActive ? 48 : 40}
             height={isActive ? 60 : 50}

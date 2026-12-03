@@ -119,7 +119,7 @@ describe("LessonCard", () => {
   it.each([
     ["ГУК-305", "ГУК", "var(--color-blue-700)"],
     ["Б-201", "Б", "var(--color-rose-600)"],
-    ["В-112", "В", "var(--color-slate-600)"],
+    ["В-112", "В", "var(--color-stone-600)"],
   ])(
     "paints the %s building badge with its AA badge shade, not the identity color",
     (room, building, badgeVar) => {

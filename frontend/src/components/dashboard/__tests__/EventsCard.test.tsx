@@ -369,7 +369,12 @@ describe("EventsCard", () => {
       const scopeGroup = todayToggle.parentElement!
       expect(scopeGroup).toHaveClass("bg-(--bg-surface-hover)")
       expect(scopeGroup).not.toHaveAttribute("style")
-      expect(todayToggle).toHaveClass("rounded-md", "bg-brand", "font-medium")
+      expect(todayToggle).toHaveClass(
+        "rounded-md",
+        "bg-brand-solid",
+        "text-on-brand",
+        "font-medium"
+      )
       expect(todayToggle).not.toHaveClass("shadow-sm")
       expect(screen.getByRole("button", { name: "dashboard:scope.week" })).toHaveClass(
         "rounded-md",

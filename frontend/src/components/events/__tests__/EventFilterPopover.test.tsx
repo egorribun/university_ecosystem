@@ -103,7 +103,7 @@ describe("useEventFilterPopover", () => {
     expectBaseUtility(today, "min-width", "44px")
     expect(screen.getByText("events:filters.thisWeek")).toBeInTheDocument()
     expect(screen.getByText("events:filters.thisMonth")).toBeInTheDocument()
-    expect(screen.getByText("events:filters.allDates")).toHaveClass("bg-brand")
+    expect(screen.getByText("events:filters.allDates")).toHaveClass("bg-brand-solid")
     const dialog = screen.getByRole("dialog")
     expect(dialog).toHaveClass(
       "z-modal",
@@ -125,8 +125,8 @@ describe("useEventFilterPopover", () => {
       "duration-fast",
       "focus-visible:ring-2",
       "focus-visible:ring-brand",
-      "bg-brand",
-      "text-inverse-text"
+      "bg-brand-solid",
+      "text-on-brand"
     )
     expect(useTranslationMock).toHaveBeenCalledWith(["events", "common"])
     expect(translationMock).toHaveBeenCalledWith("events:filters.dateRange")
@@ -169,7 +169,7 @@ describe("useEventFilterPopover", () => {
 
     await user.click(screen.getByText("events:filters.today"))
     expect(onDateRangeChange).toHaveBeenLastCalledWith("today")
-    expect(screen.getByText("events:filters.today")).toHaveClass("bg-brand")
+    expect(screen.getByText("events:filters.today")).toHaveClass("bg-brand-solid")
     expect(screen.getByText("events:filters.allDates")).toHaveClass("matte-chip")
 
     await user.click(screen.getByText("events:filters.thisWeek"))

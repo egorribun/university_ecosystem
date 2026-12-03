@@ -13,11 +13,7 @@
       var(--primary-main) calc(var(--opacity-dim) * 100%),
       transparent
     );
-    --dash-hero-orb: color-mix(
-      in srgb,
-      var(--primary-main) calc(var(--glass-alpha-med) * 100%),
-      transparent
-    );
+    --dash-hero-orb: color-mix(in srgb, var(--primary-main) 15%, transparent);
     --dash-hero-highlight: color-mix(
       in srgb,
       var(--color-indigo-500) calc(var(--opacity-subtle) * 100%),
@@ -56,17 +52,18 @@
      Pre-W188, Dashboard was the only themed surface without
      @media print coverage (per W188 Phase 1 Path D audit;
      all 10 other themed surfaces have @media print blocks).
-     Pattern mirrors admin.css:366-396
-     using FIX-72-04 doubled-class specificity (.theme.theme)
-     to avoid !important. Targets the shared .card-matte widget
-     surface + hides decoratives (aria-hidden orbs/flares).
+     Uses FIX-72-04 doubled-class specificity (.theme.theme)
+     to avoid !important. Targets the dashboard panel surfaces
+     and hides decorative aria-hidden marks.
      ═══════════════════════════════════════════════════════ */
   @media print {
     .dashboard-theme.dashboard-theme {
       background: white;
       color: black;
     }
-    .dashboard-theme.dashboard-theme .card-matte {
+    .dashboard-theme.dashboard-theme .dash-panel-schedule,
+    .dashboard-theme.dashboard-theme .dash-panel-news,
+    .dashboard-theme.dashboard-theme .dash-panel-events {
       background: white;
       box-shadow: 0 0 0 1px var(--color-stone-200, #e7e5e4);
       break-inside: avoid;

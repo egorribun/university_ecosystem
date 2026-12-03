@@ -1,6 +1,5 @@
 @import "tailwindcss";
 @import "./theme.css";
-@import "./partials/_glass-layers.css";
 @import "./partials/_micro-interactions.css";
 @import "./partials/_modern-css.css";
 
@@ -18,10 +17,8 @@
   --color-surface-hover: var(--bg-surface-hover);
   --color-surface-raised: var(--bg-surface-raised);
   --color-panel: var(--bg-panel);
-  --color-glass: var(--glass-bg);
   --color-surface-mix: var(--bg-surface-mix);
   --color-input-mix: var(--bg-input-mix);
-  --color-glass-elevated: var(--glass-bg-elevated);
 
   /* Typography */
   --color-text-primary: var(--text-primary);
@@ -35,8 +32,6 @@
   --color-border-subtle: var(--border-subtle);
   --color-border-strong: var(--border-strong);
   --color-border-focus: var(--border-focus);
-  --color-glass-border: var(--glass-border);
-  --color-glass-border-subtle: var(--glass-border-subtle);
 
   /* Brand / Primary */
   --color-brand: var(--primary-main);
@@ -136,12 +131,9 @@
   --font-display: var(--font-ui);
   --font-sans: var(--font-ui);
 
-  /* Font Weight — 400 body, 500 labels/buttons, 600 headings; nothing
-     heavier. Heavier named weights resolve to 600 so legacy markup cannot
-     exceed the scale. */
-  --font-weight-bold: 600;
-  --font-weight-extrabold: 600;
-  --font-weight-black: 600;
+  /* Font weights: 400 body (font-normal), 500 labels and buttons
+     (font-medium), 600 headings (font-semibold); markup uses nothing
+     heavier. */
 
   /* Micro-Label Typography (mirrors theme.css tokens) */
   --text-label-xs: var(--fs-label-xs);
@@ -165,8 +157,6 @@
   --shadow-md: var(--raw-shadow-md);
   --shadow-premium: var(--raw-shadow-premium);
   --shadow-premium-lift: var(--raw-shadow-premium-lift);
-  --shadow-glass: var(--raw-shadow-glass);
-  --shadow-glass-strong: var(--raw-shadow-glass-strong);
   --shadow-up: var(--raw-shadow-up);
   --shadow-surface: var(--raw-shadow-surface);
   --shadow-focus: var(--raw-shadow-focus);
@@ -214,13 +204,9 @@
   --breakpoint-desktop: 80rem;
   --breakpoint-wide: 84.375rem;
 
-  /* Legacy glass tints — flattened to solid surfaces in semantics.css. */
-  --color-glass-tint1: var(--glass-tint1);
-  --color-glass-tint3: var(--glass-tint3);
-
   /* Flat surfaces: no blur. Clearing both namespaces leaves every named
      `backdrop-blur-*` / `blur-*` utility without a value, so Tailwind emits
-     nothing for the legacy class names still present in markup. */
+     nothing for them. */
   --blur-*: initial;
   --backdrop-blur-*: initial;
 
@@ -231,12 +217,6 @@
   --scale-hover-lift: 1.015;
 
   /* Messenger Utilities */
-  --color-msg-sidebar: var(--msg-sidebar-bg);
-  --color-msg-chat: var(--msg-chat-bg);
-  --color-msg-header: var(--msg-header-bg);
-  --color-msg-border: var(--msg-header-border);
-  --color-msg-hover: var(--msg-sidebar-hover);
-  --color-msg-active: var(--msg-sidebar-active);
   --color-msg-online: var(--msg-online-color);
 
   /* Glow & Positioning */
@@ -266,7 +246,6 @@
   --color-event-media-tint-to: var(--event-media-tint-to);
   --color-event-media-border: var(--event-media-border);
   --color-event-media-pulse: var(--event-media-pulse);
-  --color-event-divider: var(--event-divider);
 
   /* Animations & Keyframes */
   --animate-fade-in: fade-in var(--motion-duration-base, 0.3s) cubic-bezier(0.42, 0, 0.58, 1) both;
@@ -279,8 +258,6 @@
   --animate-msg-online-pulse: msg-online-pulse var(--motion-duration-pulse-slow, 2s) ease-in-out
     infinite;
   --animate-msg-typing: msg-typing var(--motion-duration-typing, 1.4s) ease-in-out infinite;
-  --animate-msg-bubble-in: msg-bubble-in var(--motion-duration-fast, 0.2s) ease-out;
-  --animate-msg-send-pulse: msg-send-pulse var(--motion-duration-rapid, 0.15s) ease-out;
   --animate-dash-colon-blink: dash-colon-blink var(--motion-duration-pulse-slow, 2s)
     var(--ease-premium) infinite;
   --animate-pulse-shadow: pulse-shadow var(--motion-duration-pulse-slow, 2s) ease-in-out infinite;
@@ -492,20 +469,6 @@
   30% {
     opacity: 1;
     transform: translateY(calc(-1 * var(--space-1, 0.25rem)));
-  }
-}
-
-@keyframes msg-send-pulse {
-  0% {
-    transform: scale(1);
-  }
-
-  50% {
-    transform: scale(0.9);
-  }
-
-  100% {
-    transform: scale(1);
   }
 }
 
@@ -857,11 +820,9 @@
   }
 }
 
-/* Wave 176 SW3 — Footer social button. Replaces `<Button variant="glass"
-   size="icon">` for the Telegram + Email icons. Glass + backdrop-blur on
-   the footer's already-dark surface read as invisible — this utility uses
-   a white-tinted overlay with thin border for clear edge on both blue
-   (light) + nav-dark (dark) backgrounds. WCAG 2.5.8 touch target (44px).
+/* Wave 176 SW3 — Footer social button for the Telegram + Email icons. A
+   white-tinted fill with a thin border gives a clear edge on the always-dark
+   footer in both themes. WCAG 2.5.8 touch target (44px).
    Focus ring via `--focus-ring-isolated` (W121 SW5) — same as
    footer-link-premium. */
 @utility footer-social-btn {
@@ -1016,39 +977,10 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
   max-width: 100%;
 }
 
-.back-to-top-fab {
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  border: none;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background-color: var(--text-primary);
-  color: var(--bg-page);
-  box-shadow:
-    0 4px 14px color-mix(in srgb, var(--text-primary) 25%, transparent),
-    0 2px 4px color-mix(in srgb, var(--text-primary) 12%, transparent),
-    inset 0 1px 0 color-mix(in srgb, white 15%, transparent);
-}
-
-.dark .back-to-top-fab {
-  box-shadow:
-    0 4px 16px color-mix(in srgb, black 50%, transparent),
-    0 2px 4px color-mix(in srgb, black 30%, transparent),
-    inset 0 1px 0 color-mix(in srgb, white 40%, transparent);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .back-to-top-wrap {
     transition: none;
   }
-}
-
-/* Legacy name kept for markup; renders as a flat surface. */
-@utility glass-high-fidelity {
-  @apply border border-border-subtle bg-surface shadow-sm;
 }
 
 /* Wave 45: Dashboard — overflow clip prevents horizontal scroll from hero decor. */
@@ -1060,17 +992,6 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
 
 @utility surface-raised {
   @apply bg-(--bg-surface-raised) shadow-sm border border-border-subtle;
-}
-
-/* Wave 45: Dashboard card — flat solid surface with a 1px subtle border. */
-@utility card-matte {
-  @apply relative overflow-hidden rounded-2xl text-text-primary;
-  background: var(--dash-card-bg, var(--bg-matte-card));
-  border: 1px solid var(--dash-border, var(--border-matte));
-  transition:
-    box-shadow var(--motion-duration-base) var(--ease-premium),
-    border-color var(--motion-duration-base) var(--ease-premium),
-    transform var(--motion-duration-base) var(--ease-premium);
 }
 
 @layer utilities {
@@ -1132,22 +1053,6 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
     100% {
       transform: translateX(100%);
     }
-  }
-
-  @keyframes msg-bubble-in {
-    from {
-      opacity: 0;
-      transform: translateY(0.75rem) scale(0.96);
-    }
-
-    to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-  }
-
-  .animate-msg-bubble-in {
-    animation: msg-bubble-in var(--motion-duration-slow, 0.5s) var(--ease-back-out) forwards;
   }
 
   /* Fluid Padding Utility */
@@ -1266,10 +1171,6 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
   @apply relative flex flex-col transition-shadow duration-300 ease-out w-full transform-gpu h-(--news-card-h-mobile) md:h-(--news-card-h-desktop);
 }
 
-@utility card-interactive {
-  @apply cursor-pointer hover:shadow-glass-strong active:scale-(--scale-active);
-}
-
 @utility focus-ring-premium {
   @apply focus-visible:outline-none focus-visible:shadow-focus;
 }
@@ -1280,23 +1181,6 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
 
 @utility badge-brand {
   @apply inline-flex items-center gap-2 rounded-full border border-brand/[calc(var(--opacity-dim)*100%)] px-4 py-2 text-xs font-semibold uppercase tracking-widest text-brand transition hover:bg-brand/[calc(var(--opacity-subtle)*100%)];
-}
-
-/* Legacy glass names kept for markup; they render as flat solid surfaces. */
-@utility card-glass {
-  @apply relative overflow-hidden rounded-4xl border border-border-subtle bg-surface shadow-sm transition-premium text-text-primary;
-}
-
-@utility card-glass-interactive {
-  @apply cursor-pointer hover:border-border-strong hover:bg-surface-hover active:scale-(--scale-active) motion-reduce:active:transform-none;
-}
-
-@utility panel-glass {
-  @apply border-r border-border-subtle bg-surface-raised transition-premium;
-}
-
-@utility header-glass {
-  @apply sticky top-0 z-deep border-b border-border-subtle bg-surface;
 }
 
 @utility transition-premium {
@@ -1317,6 +1201,37 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
 
   .before-rounded-inherit::before {
     border-radius: inherit;
+  }
+
+  /* Flat control surfaces shared by the news and events filters: a solid
+     fill with a 1px subtle border. Chips are filter pills and meta pills;
+     the input is the search field. */
+  .matte-chip {
+    background: var(--bg-surface-mix);
+    border: 1px solid var(--border-subtle);
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      color 0.15s ease;
+  }
+
+  .matte-chip:hover {
+    background: var(--bg-surface-hover);
+    border-color: var(--border-strong);
+  }
+
+  .matte-input {
+    background: var(--bg-surface-mix);
+    border: 1px solid var(--border-subtle);
+    transition:
+      box-shadow 0.15s ease,
+      border-color 0.15s ease;
+  }
+
+  .matte-input:focus,
+  .matte-input:focus-visible {
+    border-color: var(--border-focus);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 40%, transparent);
   }
 
   @media (min-width: 1024px) {

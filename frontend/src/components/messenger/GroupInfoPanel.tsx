@@ -212,7 +212,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                       onClick={saveRename}
                       disabled={isRenaming || !nameDraft?.trim()}
                       aria-label={t("common:buttons.save")}
-                      className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-brand text-inverse-text transition-colors hover:bg-brand-hover disabled:opacity-medium disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                      className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-brand-solid text-on-brand transition-colors hover:bg-brand-solid-hover disabled:opacity-medium disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                     >
                       <Check className="size-5" strokeWidth={2.5} aria-hidden="true" />
                     </button>

@@ -108,7 +108,8 @@ export function EventMarker({
             }
           }}
         >
-          {/* SVG pin shape — smaller than building pins */}
+          {/* SVG pin shape — smaller than building pins. Like the building pins,
+              the marker artwork keeps raw shadow/rim/plate values over the tiles. */}
           <svg
             width={36}
             height={45}

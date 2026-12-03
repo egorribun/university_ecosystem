@@ -54,7 +54,7 @@ const STYLE_LIGHT = "https://tiles.openfreemap.org/styles/bright"
 const STYLE_DARK = "https://tiles.openfreemap.org/styles/dark"
 
 /**
- * Generic 3D buildings from vector tiles (gray, surrounding).
+ * Generic 3D buildings from vector tiles (warm neutral, surrounding).
  * NOTE: MapLibre GL paint properties are WebGL-based — they cannot read CSS
  * custom properties. Hex values here are intentional, with token equivalents
  * documented in comments for design system traceability.
@@ -71,11 +71,11 @@ const GENERIC_BUILDINGS_LAYER: LayerProps = {
       ["linear"],
       ["get", "render_height"],
       0,
-      "#d1d5db", // --color-gray-300
+      "#d6d3d1", // --color-stone-300
       50,
-      "#9ca3af", // --color-gray-400
+      "#a8a29e", // --color-stone-400
       100,
-      "#6b7280", // --color-gray-500
+      "#78716c", // --color-stone-500
     ],
     "fill-extrusion-height": [
       "interpolate",
@@ -95,7 +95,9 @@ const GENERIC_BUILDINGS_LAYER: LayerProps = {
 /**
  * Sky/fog configuration — MapLibre GL doesn't support CSS variables in paint
  * properties, so hex values are used with token equivalents documented.
- * Wave 108: period-aware sky colors (dawn=warm, dusk=orange, night=deep navy).
+ * Wave 108: period-aware sky colors (dawn=warm, dusk=orange, night=graphite).
+ * Day presets are scene colors (a sky, not UI chrome); the night preset also
+ * backs dark mode, so it uses the warm graphite ramp of the dark theme.
  */
 type TimePeriod = "dawn" | "morning" | "afternoon" | "dusk" | "night"
 
@@ -104,11 +106,11 @@ const SKY_PRESETS: Record<TimePeriod, { sky: string; horizon: string; fog: strin
   morning: { sky: "#87ceeb", horizon: "#f0f4ff", fog: "#e8edf5" }, // default bright blue
   afternoon: { sky: "#87ceeb", horizon: "#f0f4ff", fog: "#e8edf5" }, // same as morning
   dusk: { sky: "#f59e0b", horizon: "#a78bfa", fog: "#fde68a" }, // orange-violet sunset
-  night: { sky: "#0f172a", horizon: "#1e293b", fog: "#1e293b" }, // deep navy
+  night: { sky: "#100f0e", horizon: "#1a1917", fog: "#1a1917" }, // --color-graphite-950 / -900
 }
 
 function getSkyConfig(isDark: boolean, period?: TimePeriod) {
-  // Dark mode always uses deep navy regardless of period
+  // Dark mode always uses the graphite night sky regardless of period
   const preset = isDark ? SKY_PRESETS.night : SKY_PRESETS[period ?? "afternoon"]
   return {
     "sky-color": preset.sky,

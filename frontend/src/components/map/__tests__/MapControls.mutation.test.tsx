@@ -201,7 +201,7 @@ describe("MapControls mutation contracts", () => {
     expect(getMap).toHaveBeenCalledOnce()
   })
 
-  it("keeps fullscreen safe when the map container or matte is unavailable", async () => {
+  it("keeps fullscreen safe when the map container or fullscreen root is unavailable", async () => {
     const user = userEvent.setup()
     const noContainerMap = { getContainer: vi.fn(() => null) }
     const noContainerRef = {

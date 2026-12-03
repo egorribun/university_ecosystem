@@ -301,11 +301,11 @@ describe("MapLibreMap", () => {
           ["linear"],
           ["get", "render_height"],
           0,
-          "#d1d5db",
+          "#d6d3d1",
           50,
-          "#9ca3af",
+          "#a8a29e",
           100,
-          "#6b7280",
+          "#78716c",
         ],
         "fill-extrusion-height": [
           "interpolate",
@@ -672,11 +672,11 @@ describe("MapLibreMap", () => {
       rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} isDark={true} timePeriod="dawn" />)
       await waitFor(() =>
         expect(map.setSky).toHaveBeenCalledWith({
-          "sky-color": "#0f172a",
+          "sky-color": "#100f0e",
           "sky-horizon-blend": 0.3,
-          "horizon-color": "#1e293b",
+          "horizon-color": "#1a1917",
           "horizon-fog-blend": 0.8,
-          "fog-color": "#1e293b",
+          "fog-color": "#1a1917",
           "fog-ground-blend": 0.5,
         })
       )
@@ -708,11 +708,11 @@ describe("MapLibreMap", () => {
       map.setSky.mockClear()
       rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} isDark timePeriod="night" />)
       expect(map.setSky).toHaveBeenCalledWith({
-        "sky-color": "#0f172a",
+        "sky-color": "#100f0e",
         "sky-horizon-blend": 0.3,
-        "horizon-color": "#1e293b",
+        "horizon-color": "#1a1917",
         "horizon-fog-blend": 0.8,
-        "fog-color": "#1e293b",
+        "fog-color": "#1a1917",
         "fog-ground-blend": 0.5,
       })
     } finally {

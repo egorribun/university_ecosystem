@@ -1,96 +1,22 @@
-/* ═══════════════════════════════════════════════════════
-   @PROPERTY — smooth dark↔light transitions for animated vars
-   Parity with activity.css / schedule.css pattern.
-   ═══════════════════════════════════════════════════════ */
-@property --map-orb-1 {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-@property --map-orb-2 {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-@property --map-orb-3 {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-/* --map-card-glow + --map-atmosphere-hue removed (Wave 109 + Wave 120 SW6) —
-   registered but never consumed. Orphan @property registrations bloat the
-   CSSOM with no behavior change; their sibling @keyframes / actual rules
-   (e.g. .map-card-matte:hover box-shadow) inline color-mix() expressions. */
-
 @layer base {
   /* ═══════════════════════════════════════════════════════
      MAP PAGE TOKENS
      Scoped under .map-theme — mirrors activity.css structure.
-     Teal/cyan palette — navigation, wayfinding, campus.
-     Distinct from Dashboard (blue), News (indigo), Events (amber),
-     Activity (emerald), Schedule (sky).
+     Teal palette — navigation, wayfinding, campus.
      ═══════════════════════════════════════════════════════ */
   .map-theme {
-    /* ── Typography ─────────────────────────────────── */
-    --fs-map-hero: clamp(1.875rem, 3.2vw, 2.75rem);
-    --fs-map-subtitle: clamp(0.9375rem, 1vw, 1.125rem);
-    --fs-map-card-title: clamp(1.05rem, 1.8vw, 1.25rem);
-
-    /* ── Orbs (teal/cyan palette) ───────────────────── */
-    --map-hero-orb: color-mix(in srgb, var(--color-teal-400) 10%, transparent);
-    --map-hero-highlight: color-mix(in srgb, var(--color-cyan-400) 6%, transparent);
-    --map-orb-1: color-mix(in srgb, var(--color-teal-400) 12%, transparent);
-    --map-orb-2: color-mix(in srgb, var(--color-cyan-400) 8%, transparent);
-    --map-orb-3: color-mix(in srgb, var(--color-teal-500) 6%, transparent);
-
-    /* ── Gradients & Flares ────────────────────────── */
-    --grad-map-conic: conic-gradient(
-      from 180deg at 50% 50%,
-      var(--map-orb-1),
-      var(--map-orb-2),
-      transparent 85%
-    );
-    --map-accent-line: linear-gradient(
-      to right,
-      transparent 10%,
-      var(--color-teal-400) 50%,
-      transparent 90%
-    );
-
-    /* ── Matte card system ────────────────────────── */
+    /* ── Card surface (popups) ─────────────────────── */
     --map-card-bg: color-mix(in srgb, var(--bg-surface) 96%, var(--color-teal-50) 4%);
     --map-popup-link-color: var(--color-teal-900);
     --map-card-shadow:
       0 1px 2px color-mix(in srgb, black 5%, transparent),
-      0 4px 12px color-mix(in srgb, black 4%, transparent),
-      inset 0 1px 0 color-mix(in srgb, white 60%, transparent);
-    --map-card-shadow-hover:
-      0 2px 4px color-mix(in srgb, black 6%, transparent),
-      0 8px 24px color-mix(in srgb, black 5%, transparent),
-      inset 0 1px 0 color-mix(in srgb, white 70%, transparent);
+      0 4px 12px color-mix(in srgb, black 4%, transparent);
 
     /* ── Sidebar ──────────────────────────────────── */
     --map-sidebar-bg: var(--bg-surface);
-    --map-sidebar-shadow:
-      -4px 0 16px color-mix(in srgb, black 6%, transparent),
-      -1px 0 4px color-mix(in srgb, black 3%, transparent);
-
-    /* ── Search ───────────────────────────────────── */
-    --map-search-bg: color-mix(in srgb, var(--bg-surface) 90%, var(--color-stone-100) 10%);
-    --map-search-shadow: var(--map-card-shadow);
-
-    /* ── Tooltip ──────────────────────────────────── */
-    --map-tooltip-bg: var(--bg-surface);
-    --map-tooltip-shadow:
-      0 2px 8px color-mix(in srgb, black 10%, transparent),
-      0 1px 2px color-mix(in srgb, black 6%, transparent);
-
-    /* ── Skeleton ─────────────────────────────────── */
-    --map-skeleton-bg: color-mix(in srgb, var(--color-teal-200) 20%, var(--color-stone-200) 80%);
 
     /* ── Badge / accent ───────────────────────────── */
     --map-badge-bg: color-mix(in srgb, var(--color-teal-500) 12%, var(--bg-surface));
-    --fs-map-badge: 0.45em;
     /* Small-text teal for the title badge: teal-700 is 5.24:1 on stone-50
        (teal-500 measured ~2.4:1). Icons keep the brighter --map-accent-icon. */
     --map-badge-text: var(--color-teal-700);
@@ -98,14 +24,12 @@
        tint (its old teal-500 copy measured ~2.2:1 on this fill). */
     --map-chip-active-bg: color-mix(in srgb, var(--color-teal-500) 15%, var(--bg-surface));
     --map-accent-icon: var(--color-teal-500);
-    --map-layer-active-bg: var(--color-teal-500);
-    /* --map-layer-active-text removed (Wave 109) — defined but never consumed */
     --map-on-accent: var(--text-inverse);
     --map-accent: var(--color-teal-500);
     --map-event-color: var(--color-amber-500);
 
     /* Building colors defined inline via building.colorVar/colorHex (campusBuildings.ts) */
-    /* 9 buildings: ГУК (blue), ПА (amber), ЛК (emerald), А (slate), Б (rose), СК (indigo), О2 (sky), О6 (violet), ЦИТ (orange) */
+    /* 9 buildings: ГУК (blue), ПА (amber), ЛК (emerald), А (stone), Б (rose), СК (indigo), О2 (sky), О6 (violet), ЦИТ (orange) */
 
     /* ── POI tokens ────────────────────────────────── */
     --map-poi-transport: var(--color-blue-500);
@@ -115,203 +39,25 @@
     --map-poi-campus: var(--color-teal-500);
     --map-poi-popup-bg: var(--map-card-bg);
     --map-poi-popup-shadow: var(--map-card-shadow);
-    --map-poi-marker-size: 32px;
-
-    /* ── MapLibre overrides ─────────────────────── */
-    --map-attribution-bg: color-mix(in srgb, var(--bg-surface) 80%, transparent);
   }
 
   /* ── Dark Theme Overrides ──────────────────────── */
   .dark .map-theme {
-    --map-hero-orb: color-mix(in srgb, var(--color-teal-400) 16%, transparent);
-    --map-hero-highlight: color-mix(in srgb, var(--color-cyan-400) 10%, transparent);
-    --map-orb-1: color-mix(in srgb, var(--color-teal-400) 18%, transparent);
-    --map-orb-2: color-mix(in srgb, var(--color-cyan-400) 14%, transparent);
-    --map-orb-3: color-mix(in srgb, var(--color-teal-500) 10%, transparent);
     --map-card-bg: color-mix(in srgb, var(--bg-surface) 95%, var(--color-teal-900) 5%);
     --map-popup-link-color: var(--color-teal-400);
     --map-card-shadow:
       0 1px 2px color-mix(in srgb, black 20%, transparent),
-      0 4px 12px color-mix(in srgb, black 15%, transparent),
-      inset 0 1px 0 color-mix(in srgb, white 4%, transparent);
-    --map-card-shadow-hover:
-      0 2px 4px color-mix(in srgb, black 25%, transparent),
-      0 8px 24px color-mix(in srgb, black 20%, transparent),
-      inset 0 1px 0 color-mix(in srgb, white 5%, transparent);
-    --map-accent-line: linear-gradient(
-      to right,
-      transparent 10%,
-      var(--color-teal-500) 50%,
-      transparent 90%
-    );
-
-    /* Sidebar dark */
-    --map-sidebar-shadow:
-      -4px 0 16px color-mix(in srgb, black 20%, transparent),
-      -1px 0 4px color-mix(in srgb, black 12%, transparent);
-
-    /* Search dark */
-    --map-search-bg: color-mix(in srgb, var(--bg-surface) 85%, var(--color-graphite-700) 15%);
-
-    /* Tooltip dark */
-    --map-tooltip-shadow:
-      0 2px 8px color-mix(in srgb, black 25%, transparent),
-      0 1px 2px color-mix(in srgb, black 15%, transparent);
-
-    /* Skeleton dark */
-    --map-skeleton-bg: color-mix(in srgb, var(--color-teal-900) 20%, var(--color-graphite-700) 80%);
+      0 4px 12px color-mix(in srgb, black 15%, transparent);
 
     /* Badge / accent dark */
     --map-badge-bg: color-mix(in srgb, var(--color-teal-400) 18%, var(--bg-surface));
     --map-badge-text: var(--color-teal-400);
     --map-chip-active-bg: color-mix(in srgb, var(--color-teal-400) 20%, var(--bg-surface));
     --map-accent-icon: var(--color-teal-400);
-    --map-layer-active-bg: var(--color-teal-400);
     --map-accent: var(--color-teal-400);
     --map-event-color: var(--color-amber-400);
   }
 }
-
-/* ═══════════════════════════════════════════════════════
-   SEASONAL PALETTE (Wave 108)
-   Lowest specificity — overridden by time-of-day and weather.
-   ═══════════════════════════════════════════════════════ */
-
-.map-theme[data-season="spring"] {
-  --map-orb-1: color-mix(in srgb, var(--color-emerald-400) 12%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-pink-300) 8%, transparent);
-  --map-hero-orb: color-mix(in srgb, var(--color-emerald-400) 10%, transparent);
-}
-.map-theme[data-season="autumn"] {
-  --map-orb-1: color-mix(in srgb, var(--color-amber-400) 12%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-orange-400) 8%, transparent);
-  --map-hero-orb: color-mix(in srgb, var(--color-amber-400) 10%, transparent);
-}
-.map-theme[data-season="winter"] {
-  --map-orb-1: color-mix(in srgb, var(--color-sky-300) 15%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-sky-200) 10%, transparent);
-  --map-hero-orb: color-mix(in srgb, var(--color-sky-300) 12%, transparent);
-}
-/* summer = default teal/cyan palette — no overrides needed */
-
-.dark .map-theme[data-season="spring"] {
-  --map-orb-1: color-mix(in srgb, var(--color-emerald-500) 14%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-pink-400) 10%, transparent);
-}
-.dark .map-theme[data-season="autumn"] {
-  --map-orb-1: color-mix(in srgb, var(--color-amber-500) 14%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-orange-500) 10%, transparent);
-}
-.dark .map-theme[data-season="winter"] {
-  --map-orb-1: color-mix(in srgb, var(--color-sky-400) 18%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-sky-300) 12%, transparent);
-}
-
-/* ═══════════════════════════════════════════════════════
-   TIME-OF-DAY ATMOSPHERE (Wave 108)
-   Medium specificity — overrides season, overridden by weather.
-   ═══════════════════════════════════════════════════════ */
-
-.map-theme[data-time-period="dawn"] {
-  --map-orb-1: color-mix(in srgb, var(--color-amber-300) 14%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-rose-300) 10%, transparent);
-  --map-hero-orb: color-mix(in srgb, var(--color-amber-300) 12%, transparent);
-}
-.map-theme[data-time-period="dusk"] {
-  --map-orb-1: color-mix(in srgb, var(--color-orange-400) 14%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-violet-400) 10%, transparent);
-  --map-hero-orb: color-mix(in srgb, var(--color-orange-400) 12%, transparent);
-}
-.map-theme[data-time-period="night"] {
-  --map-orb-1: color-mix(in srgb, var(--color-stone-500) 8%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-stone-400) 6%, transparent);
-  --map-hero-orb: color-mix(in srgb, var(--color-stone-500) 6%, transparent);
-}
-/* Night building pin glow — "lit windows" effect */
-.map-theme[data-time-period="night"] .map-building-pin {
-  filter: drop-shadow(
-    0 0 6px color-mix(in srgb, var(--_pin-color, var(--color-teal-400)) 40%, transparent)
-  );
-}
-
-.dark .map-theme[data-time-period="dawn"] {
-  --map-orb-1: color-mix(in srgb, var(--color-amber-400) 16%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-rose-400) 12%, transparent);
-}
-.dark .map-theme[data-time-period="dusk"] {
-  --map-orb-1: color-mix(in srgb, var(--color-orange-500) 16%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-violet-500) 12%, transparent);
-}
-.dark .map-theme[data-time-period="night"] {
-  --map-orb-1: color-mix(in srgb, var(--color-graphite-600) 10%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-graphite-500) 8%, transparent);
-}
-
-/* ═══════════════════════════════════════════════════════
-   WEATHER ATMOSPHERE (Open-Meteo)
-   Highest specificity — overrides both season and time-of-day.
-   data-weather attr set by MapFeature from useMapWeather.
-   ═══════════════════════════════════════════════════════ */
-
-.map-theme[data-weather="cloudy"] {
-  --map-orb-1: color-mix(in srgb, var(--color-stone-400) 8%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-stone-300) 6%, transparent);
-  --map-hero-orb: color-mix(in srgb, var(--color-stone-400) 8%, transparent);
-}
-
-.map-theme[data-weather="rain"] {
-  --map-orb-1: color-mix(in srgb, var(--color-blue-400) 12%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-blue-300) 8%, transparent);
-  --map-hero-orb: color-mix(in srgb, var(--color-blue-400) 10%, transparent);
-}
-
-.map-theme[data-weather="snow"] {
-  --map-orb-1: color-mix(in srgb, var(--color-sky-200) 15%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-sky-100) 10%, transparent);
-  --map-hero-orb: color-mix(in srgb, var(--color-sky-300) 12%, transparent);
-}
-
-.map-theme[data-weather="fog"] {
-  --map-orb-1: color-mix(in srgb, var(--color-stone-300) 6%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-stone-200) 4%, transparent);
-  --map-hero-orb: color-mix(in srgb, var(--color-stone-300) 5%, transparent);
-}
-
-.map-theme[data-weather="storm"] {
-  --map-orb-1: color-mix(in srgb, var(--color-violet-400) 12%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-violet-300) 8%, transparent);
-  --map-hero-orb: color-mix(in srgb, var(--color-violet-400) 10%, transparent);
-}
-
-/* Dark mode weather adjustments (Wave 109 — complete orb coverage) */
-.dark .map-theme[data-weather="cloudy"] {
-  --map-orb-1: color-mix(in srgb, var(--color-graphite-500) 12%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-graphite-400) 8%, transparent);
-  --map-hero-orb: color-mix(in srgb, var(--color-graphite-500) 10%, transparent);
-}
-
-.dark .map-theme[data-weather="rain"] {
-  --map-orb-1: color-mix(in srgb, var(--color-blue-500) 14%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-blue-400) 10%, transparent);
-  --map-hero-orb: color-mix(in srgb, var(--color-blue-500) 12%, transparent);
-}
-
-.dark .map-theme[data-weather="snow"] {
-  --map-orb-1: color-mix(in srgb, var(--color-sky-300) 18%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-sky-200) 12%, transparent);
-}
-
-.dark .map-theme[data-weather="storm"] {
-  --map-orb-1: color-mix(in srgb, var(--color-violet-500) 16%, transparent);
-  --map-orb-2: color-mix(in srgb, var(--color-violet-400) 12%, transparent);
-  --map-hero-orb: color-mix(in srgb, var(--color-violet-500) 14%, transparent);
-}
-
-/* ═══════════════════════════════════════════════════════
-   MATTE CARD
-   Shadow-based depth — no borders, no backdrop-blur.
-   --_accent scopes top gradient color per card type.
-   ═══════════════════════════════════════════════════════ */
 
 /* ── Map viewport sizing (FIX-111-01) ──────── */
 /* Mobile: fill available viewport; desktop: fixed minimum. */
@@ -330,56 +76,9 @@
   }
 }
 
-.map-card-matte {
-  background: var(--map-card-bg);
-  box-shadow: var(--map-card-shadow);
-  border-radius: var(--radius-xl, 1rem);
-  overflow: clip;
-  position: relative;
-}
-
-.map-card-matte::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 3px;
-  background: linear-gradient(to right, var(--_accent, var(--color-teal-500)), transparent 80%);
-  opacity: 0.7;
-}
-
-/* ═══════════════════════════════════════════════════════
-   BADGE MATTE (header icon)
-   ═══════════════════════════════════════════════════════ */
-
-.map-badge-matte {
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, white 40%, transparent),
-    0 1px 3px color-mix(in srgb, black 8%, transparent),
-    0 2px 8px color-mix(in srgb, black 4%, transparent);
-  border-radius: var(--radius-lg, 0.75rem);
-}
-
-.dark .map-badge-matte {
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, white 6%, transparent),
-    0 1px 3px color-mix(in srgb, black 30%, transparent),
-    0 2px 8px color-mix(in srgb, black 20%, transparent);
-}
-
-/* ── Weather badge ───────────────────────────── */
-.map-weather-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 9999px;
-  font-size: 0.75rem;
-  background: var(--map-card-bg);
-  box-shadow: var(--map-card-shadow);
-  color: var(--text-primary);
-}
-
 /* ── Expanded weather panel (Wave 108) ────── */
+/* Edge comes from the panel's 1px border utility; the panel floats over the
+   map, so it keeps only the small shared shadow. */
 .map-weather-panel {
   position: absolute;
   top: calc(100% + 8px);
@@ -391,7 +90,7 @@
   padding: 16px;
   border-radius: var(--radius-sm);
   background: var(--map-card-bg);
-  box-shadow: var(--map-card-shadow-hover);
+  box-shadow: var(--raw-shadow-sm);
 }
 /* Flip panel upward on short viewports (FIX-110-03) */
 @media (max-height: 600px) {
@@ -442,14 +141,18 @@
 .map-building-pin:hover {
   transform: scale(1.1) translateY(-2px);
   filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.3))
-    drop-shadow(0 0 8px color-mix(in srgb, var(--_pin-color, #94a3b8) 50%, transparent));
+    drop-shadow(
+      0 0 8px color-mix(in srgb, var(--_pin-color, var(--text-tertiary)) 50%, transparent)
+    );
 }
 
 /* Selected building — glow + ring */
 .map-building-pin--active {
   transform: scale(1.15) translateY(-3px);
   filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.35))
-    drop-shadow(0 0 12px color-mix(in srgb, var(--_pin-color, #94a3b8) 40%, transparent));
+    drop-shadow(
+      0 0 12px color-mix(in srgb, var(--_pin-color, var(--text-tertiary)) 40%, transparent)
+    );
   z-index: 10;
 }
 
@@ -559,7 +262,7 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: var(--_poi-color, #94a3b8);
+  background: var(--_poi-color, var(--text-tertiary));
   border: 2px solid var(--text-inverse, white);
   display: flex;
   align-items: center;
@@ -577,7 +280,7 @@
   transform: scale(1.2);
   box-shadow:
     0 2px 10px color-mix(in srgb, black 35%, transparent),
-    0 0 0 3px color-mix(in srgb, var(--_poi-color, var(--color-stone-400)) 30%, transparent);
+    0 0 0 3px color-mix(in srgb, var(--_poi-color, var(--text-tertiary)) 30%, transparent);
 }
 
 .map-poi-pin:active {
@@ -710,7 +413,7 @@
   position: relative;
 }
 
-/* Accent top bar */
+/* Accent top bar — flat building color */
 .map-popup-header::before {
   content: "";
   position: absolute;
@@ -718,7 +421,7 @@
   left: -14px;
   right: -14px;
   height: 3px;
-  background: linear-gradient(90deg, var(--_popup-accent, var(--color-teal-500)), transparent);
+  background: var(--_popup-accent, var(--map-accent));
   border-radius: 3px 3px 0 0;
 }
 
@@ -810,7 +513,7 @@
   background: var(--map-card-bg);
   border-radius: 6px;
   padding: 4px 8px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--raw-shadow-sm);
 }
 
 .map-poi-tooltip .maplibregl-popup-tip {
@@ -847,20 +550,14 @@
   flex-direction: column;
   gap: 2px;
   padding: 4px;
-  /* Explicit white — not var(--bg-surface) which may not track theme inside MapLibre */
-  background: var(--color-white);
+  /* Floats over the map tiles: theme surface, a 1px ring as its edge and the
+     small shared shadow. */
+  background: var(--bg-surface);
   box-shadow:
-    0 2px 8px color-mix(in srgb, black 12%, transparent),
-    0 0 0 1px color-mix(in srgb, black 8%, transparent);
+    var(--raw-shadow-sm),
+    0 0 0 1px var(--border-subtle);
   border-radius: var(--radius-sm);
   animation: map-controls-enter 0.4s var(--ease-premium, ease-out) 0.8s both;
-}
-
-.dark .map-control-panel {
-  background: var(--color-graphite-900);
-  box-shadow:
-    0 2px 12px color-mix(in srgb, black 30%, transparent),
-    0 0 0 1px var(--border-subtle);
 }
 
 .map-control-btn {
@@ -1022,15 +719,8 @@
   }
 
   /* Merged from second reduced-motion block (Wave 109) */
-  .map-card-matte:hover {
-    transform: none;
-  }
   .map-category-chip:hover {
     transform: none;
-  }
-  .map-stagger-item {
-    animation-duration: 0.01s;
-    animation-delay: 0s;
   }
   .map-category-chip[data-active="true"] {
     animation: none;
@@ -1052,26 +742,20 @@
 
 .map-category-chip {
   background: color-mix(in srgb, var(--bg-surface-hover) 60%, transparent);
-  box-shadow:
-    0 1px 3px color-mix(in srgb, black 6%, transparent),
-    0 2px 6px color-mix(in srgb, black 4%, transparent),
-    inset 0 1px 0 color-mix(in srgb, white 5%, transparent);
+  border: 1px solid var(--border-subtle);
   border-radius: 9999px;
   padding: 6px 14px;
   font-size: var(--fs-sm, 0.875rem);
   font-weight: 600;
   transition:
-    box-shadow 0.15s ease,
+    border-color 0.15s ease,
     background-color 0.15s ease,
     transform 0.15s ease;
 }
 
 .map-category-chip:hover {
   background: color-mix(in srgb, var(--bg-surface-hover) 80%, transparent);
-  box-shadow:
-    0 2px 6px color-mix(in srgb, black 8%, transparent),
-    0 4px 12px color-mix(in srgb, black 5%, transparent),
-    inset 0 1px 0 color-mix(in srgb, white 6%, transparent);
+  border-color: var(--border-strong);
   transform: translateY(-1px);
 }
 
@@ -1106,31 +790,6 @@
 }
 .map-accent-tint-medium {
   background-color: color-mix(in srgb, var(--_bldg-color) 15%, var(--bg-surface));
-}
-
-/* ═══════════════════════════════════════════════════════
-   STAGGER ANIMATION (CSS-only)
-   Stagger units intentionally vary: 60ms (pins, stagger-item),
-   80ms (map-pin-enter delay in BuildingMarker), 360ms max cap.
-   ═══════════════════════════════════════════════════════ */
-
-.map-stagger-item {
-  animation: map-card-enter 0.4s var(--ease-premium, ease-out) both;
-  animation-delay: min(calc(var(--stagger-index, 0) * 60ms), 360ms);
-}
-
-@keyframes map-card-enter {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-}
-
-@starting-style {
-  .map-stagger-item {
-    opacity: 0;
-    transform: translateY(12px);
-  }
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -1184,22 +843,6 @@
   animation: map-sidebar-fade-in 0.3s ease-out both;
 }
 
-@container map-sidebar (max-width: 280px) {
-  .map-card-matte .map-amenities {
-    display: none;
-  }
-  .map-card-matte .map-hours {
-    display: none;
-  }
-}
-
-@container map-sidebar (max-width: 320px) {
-  .map-card-matte .map-amenities {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-}
-
 /* Second reduced-motion block merged into main block above (Wave 109) */
 
 /* ═══════════════════════════════════════════════════════
@@ -1211,17 +854,8 @@
     background: white;
     color: black;
   }
-  .map-theme.map-theme .aurora-mesh::before,
-  .map-theme.map-theme .aurora-mesh::after,
   .map-theme.map-theme [aria-hidden="true"]:not([role="img"]) {
     display: none;
-  }
-  .map-card-matte.map-card-matte {
-    box-shadow: 0 0 0 1px var(--color-stone-200);
-    break-inside: avoid;
-  }
-  .map-card-matte.map-card-matte:hover {
-    transform: none;
   }
   .map-theme.map-theme svg {
     color-adjust: exact;
@@ -1240,7 +874,7 @@
   font-family: var(--font-ui);
 }
 
-/* Popup → matte card style */
+/* Popup → card style */
 .map-theme .maplibregl-popup-content {
   background: var(--map-poi-popup-bg, var(--bg-surface));
   color: var(--text-primary);
@@ -1269,7 +903,7 @@
   font-size: 1rem;
   line-height: 1;
   color: var(--text-primary);
-  background: var(--color-white);
+  background: var(--bg-surface);
   border: none;
   border-radius: 50%;
   cursor: pointer;
@@ -1288,7 +922,7 @@
   inset: -9px;
 }
 .map-theme .maplibregl-popup-close-button:hover {
-  background: var(--color-stone-100);
+  background: var(--bg-surface-hover);
   box-shadow:
     0 2px 6px color-mix(in srgb, black 16%, transparent),
     0 0 0 1px color-mix(in srgb, black 8%, transparent);
@@ -1314,32 +948,4 @@
    Hide default navigation/compass controls (we use MapControls). */
 .map-theme .maplibregl-ctrl-group {
   display: none;
-}
-
-.map-poi-chip {
-  font-size: 0.75rem;
-  font-weight: 600;
-  padding: 4px 10px;
-  border-radius: 9999px;
-  background: color-mix(in srgb, var(--bg-surface) 80%, transparent);
-  color: var(--text-secondary);
-  border: none;
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s;
-  white-space: nowrap;
-}
-.map-poi-chip:hover {
-  background: var(--bg-surface-hover);
-}
-.map-poi-chip[data-active] {
-  background: var(--map-layer-active-bg);
-  color: var(--map-on-accent);
-}
-
-/* Popup content styling */
-.map-popup-content {
-  min-width: 160px;
-  max-width: 240px;
 }

@@ -5,12 +5,6 @@
     --accent: var(--primary-main);
     --primary-dark: var(--primary-hover);
     --error-border: var(--error-text);
-    /* Semantic Blurs — the flat UI does not blur. These remain only for the
-       motion variants that still reference them, and resolve to no blur. */
-    --blur-none: 0px;
-    --blur-xs: 0px;
-    --blur-sm: 0px;
-    --blur-glass: var(--glass-blur);
 
     /* Touch Targets */
     --size-touch-target: 44px;
@@ -54,20 +48,6 @@
     --event-media-tint-to: color-mix(in srgb, var(--primary-main) 10%, var(--bg-surface) 90%);
     --event-media-border: color-mix(in srgb, var(--primary-main) 12%, transparent 88%);
     --event-media-pulse: color-mix(in srgb, var(--primary-main) 15%, var(--bg-surface) 85%);
-    --event-divider: color-mix(in srgb, var(--primary-main) 20%, transparent 80%);
-    /* Stories play on a dark stage in both themes, so their white copy,
-       progress bars and controls keep AA contrast over any image. */
-    --grad-story-fade: linear-gradient(
-      180deg,
-      transparent 0%,
-      color-mix(in srgb, var(--color-graphite-950) 65%, transparent) 30%,
-      color-mix(in srgb, var(--color-graphite-950) 90%, transparent) 100%
-    );
-    --story-stage-fallback: linear-gradient(
-      160deg,
-      var(--color-blue-700) 0%,
-      var(--color-graphite-950) 100%
-    );
   }
 
   /*
@@ -153,19 +133,6 @@
     --error-text: var(--color-red-700);
     --error-text-rgb: 185, 28, 28;
 
-    /* Matte surfaces — flat aliases of the solid semantic surfaces. */
-    --bg-matte-card: var(--bg-surface);
-    --bg-matte-list: var(--bg-surface-mix);
-    --border-matte: var(--border-subtle);
-    --shadow-matte-card:
-      0 4px 20px
-        color-mix(in srgb, var(--color-stone-400) calc(var(--opacity-subtle) * 100%), transparent),
-      0 1px 3px color-mix(in srgb, black calc(var(--opacity-faint) * 100%), transparent);
-    --shadow-matte-card-hover:
-      0 8px 30px
-        color-mix(in srgb, var(--color-stone-400) calc(var(--opacity-dim) * 100%), transparent),
-      0 2px 6px color-mix(in srgb, black calc(var(--opacity-subtle) * 100%), transparent);
-
     /* Brand fill. Consumed as a background-image, so the flat brand colour is
        expressed as a single-colour image (no decorative gradient). */
     --gradient-brand: linear-gradient(var(--primary-main), var(--primary-main));
@@ -185,10 +152,6 @@
       0 8px 16px color-mix(in srgb, black calc(var(--opacity-faint) * 100%), transparent);
     --raw-shadow-premium-lift: 0 20px 40px -12px
       color-mix(in srgb, var(--primary-main) calc(var(--opacity-dim) * 100%), transparent);
-    --raw-shadow-glass: 0 35px 80px
-      color-mix(in srgb, black calc(var(--opacity-dim) * 100%), transparent);
-    --raw-shadow-glass-strong: 0 45px 90px
-      color-mix(in srgb, black calc(var(--opacity-medium) * 100%), transparent);
     --raw-shadow-up: 0 -4px 12px
       color-mix(in srgb, black calc(var(--opacity-faint) * 100%), transparent);
     --raw-shadow-inner-premium: inset 0 1px 0
@@ -209,19 +172,7 @@
     --color-spotify: var(--color-emerald-500);
     --color-spotify-hover: var(--color-emerald-400);
 
-    /* Glass System Extensions */
-    --glass-alpha-low: 0.1;
-    --glass-alpha-med: 0.15;
-    --glass-alpha-high: 0.2;
-    /* Flat: no blur radius and solid fills for every legacy glass surface. */
-    --glass-blur: 0px;
-    --glass-bg-low: var(--bg-surface);
-    --glass-bg-high: var(--bg-surface);
-    --glass-bg-low-dark: var(--bg-surface);
-
     /* Semantic Transparency */
-    --glass-border-subtle: var(--border-subtle);
-    --glass-bg-elevated: var(--bg-surface-raised);
     --text-muted-subtle: color-mix(in srgb, var(--text-secondary) 60%, transparent);
     --primary-subtle-bg: color-mix(in srgb, var(--primary-main) 10%, transparent);
 
@@ -286,15 +237,6 @@
       var(--success-text) calc(var(--opacity-soft) * 100%),
       transparent
     );
-
-    /* Legacy glass tokens — flat aliases in both themes: solid surface fill,
-       1px subtle border, small shadow, solid hover fill. No translucency. */
-    --glass-bg: var(--bg-surface);
-    --glass-border: var(--border-subtle);
-    --shadow-glass: var(--raw-shadow-sm);
-    --shadow-glass-strong: var(--raw-shadow-md);
-    --glass-tint1: var(--bg-surface-hover);
-    --glass-tint3: var(--bg-surface-hover);
 
     /*
      * Category badge colors — Wave 121 SW4
@@ -399,17 +341,8 @@
     --text-muted-subtle: color-mix(in srgb, var(--text-secondary) 70%, transparent);
     --primary-subtle-bg: var(--color-cobalt-950);
 
-    /* Matte shadows (Dark) — the flat surface aliases are re-declared below. */
-    --shadow-matte-card:
-      0 4px 20px color-mix(in srgb, black calc(var(--opacity-dim) * 100%), transparent),
-      0 1px 3px color-mix(in srgb, black calc(var(--opacity-subtle) * 100%), transparent);
-    --shadow-matte-card-hover:
-      0 8px 30px color-mix(in srgb, black calc(var(--opacity-soft) * 100%), transparent),
-      0 2px 6px color-mix(in srgb, black calc(var(--opacity-dim) * 100%), transparent);
-
-    /* Overlay & Backdrop */
+    /* Overlay */
     --overlay-bg: color-mix(in srgb, black calc(var(--opacity-hover) * 100%), transparent);
-    --overlay-blur: 16px;
 
     --msg-online-pulse: color-mix(
       in srgb,
@@ -449,17 +382,8 @@
     );
     --msg-online-color: var(--color-emerald-400);
 
-    /* Flat surface aliases, re-declared so nested `.dark` scopes (e.g.
+    /* Surface aliases, re-declared so nested `.dark` scopes (e.g.
        Storybook theme wrappers) resolve them against the dark surfaces. */
-    --glass-bg: var(--bg-surface);
-    --glass-bg-elevated: var(--bg-surface-raised);
-    --glass-border: var(--border-subtle);
-    --glass-border-subtle: var(--border-subtle);
-    --glass-tint1: var(--bg-surface-hover);
-    --glass-tint3: var(--bg-surface-hover);
-    --bg-matte-card: var(--bg-surface);
-    --bg-matte-list: var(--bg-surface-mix);
-    --border-matte: var(--border-subtle);
     --pill-bg: var(--bg-surface);
     --pill-border: var(--border-subtle);
     --nav-hover-bg: var(--bg-surface-hover);

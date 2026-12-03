@@ -77,7 +77,7 @@ describe("Button semantic CSS", () => {
     expect(opacitySoftValues).not.toContain("var(--opacity-soft)")
   })
 
-  it.each([undefined, "gradient"] as const)(
+  it.each([undefined, "solid"] as const)(
     "uses the solid brand hover token for variant %s",
     (variant) => {
       render(<Button variant={variant}>Continue</Button>)
@@ -122,7 +122,7 @@ describe("Button semantic CSS", () => {
     }
   )
 
-  it.each([undefined, "gradient"] as const)(
+  it.each([undefined, "solid"] as const)(
     "renders the flat brand fill without a gradient for variant %s",
     (variant) => {
       render(<Button variant={variant}>Continue</Button>)

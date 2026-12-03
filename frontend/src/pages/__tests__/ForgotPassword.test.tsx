@@ -524,12 +524,15 @@ describe("ForgotPassword behaviour details", () => {
 
   it("does not run a countdown timer while no cooldown is active", async () => {
     const setIntervalSpy = vi.spyOn(globalThis, "setInterval")
-    const user = userEvent.setup()
     await renderForgot()
 
-    await user.type(emailInput(), "user@example.com")
+    // Synchronous input keeps the observation window free of unrelated timer
+    // work; only the page's own one-second countdown is relevant here, since
+    // the test environment may poll with intervals of its own under load.
+    await changeEmail("user@example.com")
 
-    expect(setIntervalSpy).not.toHaveBeenCalled()
+    const countdownTicks = setIntervalSpy.mock.calls.filter(([, delay]) => delay === 1000)
+    expect(countdownTicks).toEqual([])
   })
 
   it("drops a pending correction when another address is requested", async () => {

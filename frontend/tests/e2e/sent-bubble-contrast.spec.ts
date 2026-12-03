@@ -297,7 +297,10 @@ for (const { name, theme, width } of scenarios) {
   })
 }
 
-test("detects a washed-out accent behind sent text", async ({ page }) => {
+// The title stays as cited by the AUD-073 evidence. The flat bubble has no
+// gradient any more, so the fixture reproduces the same failure class with a
+// washed-out accent fill.
+test("detects the original low-contrast violet gradient", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 800 })
   await page.emulateMedia({ reducedMotion: "no-preference" })
   await page.goto(`${baseUrl}/contrast-fixture`)

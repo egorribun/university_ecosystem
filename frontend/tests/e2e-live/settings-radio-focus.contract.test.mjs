@@ -57,7 +57,6 @@ test("semantic tokens use production CSS without changing saved theme", async ()
   assert.match(spec, /expect\(systemRadio\)\.toBeChecked\(\)/u)
   for (const token of [
     "--bg-panel",
-    "--raw-shadow-glass",
     "--shadow-glow-primary",
     "--opacity-dim",
     "--raw-shadow-focus",
@@ -65,24 +64,15 @@ test("semantic tokens use production CSS without changing saved theme", async ()
     assert.ok(spec.includes(`var(${token})`), `Actual token ${token} must be observed`)
   }
   assert.match(spec, /70%, transparent/u)
-  assert.match(spec, /black 20%, transparent/u)
   assert.match(spec, /var\(--primary-main\) 20%, transparent/u)
   assert.match(spec, /getComputedStyle\(probe\)\.getPropertyValue\(property\)/u)
   assert.match(spec, /expect\(tokens\.opacity\)\.toBe\("0\.2"\)/u)
   assert.match(spec, /expect\(tokens\.focus\)\.toBe\(tokens\.focusExpected\)/u)
   assert.match(spec, /expect\.soft\(tokens\.panel,[^\n]+\.toBe\(tokens\.panelExpected\)/u)
-  assert.match(spec, /expect\.soft\(tokens\.glass,[^\n]+\.toBe\(tokens\.glassExpected\)/u)
   assert.match(spec, /expect\.soft\(tokens\.glow,[^\n]+\.toBe\(tokens\.glowExpected\)/u)
-  assert.ok(
-    spec.includes('name: "glass-bg-high"'),
-    "Remaining token glass-bg-high must be compared"
-  )
-  assert.match(
-    spec,
-    /name: "glass-bg-high",\s*property: "background-color",\s*expected: "var\(--bg-surface\)"/u
-  )
-  // Flat redesign: the nav/footer gradients, the sheen and the second glass
-  // tint were deleted from the token sheet, so the probe no longer reads them.
+  assert.doesNotMatch(spec, /tokens\.glass|raw-shadow-glass/u)
+  // Flat redesign: the nav/footer gradients and every legacy glass and matte
+  // token were deleted from the token sheet, so the probe no longer reads them.
   const semantics = await readFile(
     new URL("../../src/styles/tokens/semantics.css", import.meta.url),
     "utf8"
@@ -96,6 +86,18 @@ test("semantic tokens use production CSS without changing saved theme", async ()
     "bg-nav-dark",
     "glass-sheen",
     "glass-tint2",
+    "glass-bg",
+    "glass-bg-low",
+    "glass-bg-high",
+    "glass-border",
+    "glass-tint1",
+    "glass-tint3",
+    "shadow-glass",
+    "shadow-glass-strong",
+    "raw-shadow-glass",
+    "raw-shadow-glass-strong",
+    "shadow-matte-card",
+    "shadow-matte-card-hover",
   ]) {
     assert.ok(!spec.includes(`name: "${token}"`), `Deleted token ${token} must not be probed`)
     assert.ok(!semantics.includes(`--${token}:`), `Deleted token ${token} must stay deleted`)
@@ -147,7 +149,6 @@ test("semantic tokens use production CSS without changing saved theme", async ()
       "box-shadow",
       `shadow("0 20px 40px -12px", "var(--primary-main)", 20)`,
     ],
-    ["global", "raw-shadow-glass-strong", "box-shadow", `shadow("0 45px 90px", "black", 50)`],
     ["global", "raw-shadow-up", "box-shadow", `shadow("0 -4px 12px", "black", 5)`],
     ["global", "shadow-glow-error", "box-shadow", `shadow("0 0 12px", "var(--error-text)", 20)`],
     [
@@ -168,10 +169,6 @@ test("semantic tokens use production CSS without changing saved theme", async ()
       "background-color",
       `mix(dark ? "var(--color-emerald-400)" : "var(--success-text)", 30)`,
     ],
-    ["global", "glass-bg", "background-color", `"var(--bg-surface)"`],
-    ["global", "shadow-glass", "box-shadow", `"var(--raw-shadow-sm)"`],
-    ["global", "shadow-glass-strong", "box-shadow", `"var(--raw-shadow-md)"`],
-    ["global", "glass-tint1", "background-color", `"var(--bg-surface-hover)"`],
     [
       "global",
       "primary-subtle",
@@ -223,7 +220,7 @@ test("semantic tokens use production CSS without changing saved theme", async ()
       `Token ${name} must retain its ${scope} property and independent reference`
     )
   }
-  assert.match(spec, /expect\(tokens\.cohort\)\.toHaveLength\(scheme === "dark" \? 31 : 30\)/u)
+  assert.match(spec, /expect\(tokens\.cohort\)\.toHaveLength\(scheme === "dark" \? 20 : 19\)/u)
   assert.match(spec, /dashboardCohort:\s*dashboard\s*\?\s*dashboardCases\.map/u)
   assert.match(spec, /expect\(tokens\.dashboardCohort\)\.toHaveLength\(3\)/u)
   assert.match(spec, /for \(const probe of tokens\.dashboardCohort\)/u)

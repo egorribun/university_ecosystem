@@ -138,13 +138,7 @@ export function EventDetailHeader({
               {t("events:card.actions.unregister")}
             </Button>
           ) : (
-            <Button
-              variant="solid"
-              size="sm"
-              onClick={onRegister}
-              disabled={registering}
-              className="events-register-pulse"
-            >
+            <Button variant="solid" size="sm" onClick={onRegister} disabled={registering}>
               {t("events:card.actions.register")}
             </Button>
           ))}

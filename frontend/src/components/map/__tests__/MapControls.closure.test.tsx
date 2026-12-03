@@ -125,7 +125,7 @@ describe("MapControls closure", () => {
     expect(mockLogError).toHaveBeenCalledTimes(2)
   })
 
-  it("does nothing when the map container is outside the fullscreen matte", async () => {
+  it("does nothing when the map container is outside the fullscreen root", async () => {
     const user = userEvent.setup()
     const mapContainer = document.createElement("div")
     const map = { getContainer: vi.fn(() => mapContainer) }

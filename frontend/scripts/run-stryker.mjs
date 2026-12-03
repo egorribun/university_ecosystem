@@ -625,7 +625,6 @@ const firstAttemptSourceCostWeights = new Map([
   ["src/components/ui/ContentSummary.tsx", 8],
   ["src/components/ui/Dialog.tsx", 8],
   ["src/components/ui/EmptyState.tsx", 8],
-  ["src/components/ui/GlassCard.tsx", 8],
   ["src/components/ui/GlobalHapticsListener.tsx", 8],
   ["src/components/ui/Input.tsx", 8],
   ["src/components/ui/LiveRegionProvider.tsx", 8],

@@ -9,28 +9,6 @@
     --fs-news-subtitle: clamp(0.9375rem, 1vw, 1.125rem);
     --fs-news-card-title: clamp(1.05rem, 1.8vw, 1.25rem);
 
-    /* ── Gradients & Flares ────────────────────────────── */
-    --grad-news-conic: conic-gradient(
-      from 140deg at 50% 50%,
-      var(--news-orb-1),
-      var(--news-orb-2),
-      transparent 85%
-    );
-
-    /* ── Light Theme ───────────────────────────────────── */
-    --news-hero-orb: color-mix(in srgb, var(--color-sky-400) 10%, transparent);
-    --news-hero-highlight: color-mix(in srgb, var(--color-indigo-500) 6%, transparent);
-    --news-orb-1: color-mix(in srgb, var(--color-sky-400) 12%, transparent);
-    --news-orb-2: color-mix(in srgb, var(--color-indigo-400) 8%, transparent);
-    --news-orb-3: color-mix(in srgb, var(--color-purple-400) 6%, transparent);
-    --news-accent-line: linear-gradient(
-      to right,
-      transparent 10%,
-      var(--color-sky-400) 50%,
-      transparent 90%
-    );
-    --news-card-glow: color-mix(in srgb, var(--color-sky-400) 8%, transparent);
-
     /* Category badge colors moved to semantics.css :root (Wave 121 SW4) */
 
     /* ── Editorial typography (Wave 57) ────────────────── */
@@ -42,64 +20,10 @@
 
     /* ── Sticky category nav (Wave 57) ────────────────── */
     --news-sticky-top: 64px;
-
-    /* ── Featured card gradient mesh ───────────────────── */
-    --news-featured-mesh:
-      radial-gradient(
-        ellipse at 20% 50%,
-        color-mix(in srgb, var(--color-sky-400) 8%, transparent) 0%,
-        transparent 60%
-      ),
-      radial-gradient(
-        ellipse at 80% 20%,
-        color-mix(in srgb, var(--color-indigo-400) 6%, transparent) 0%,
-        transparent 50%
-      );
   }
 
-  /* Dark mode overrides for code blocks / tables */
-  .dark .news-article-body code {
-    background: oklch(0.25 0 0);
-  }
-
-  .dark .news-article-body pre {
-    background: oklch(0.2 0 0);
-  }
-
-  .dark .news-article-body th {
-    background: oklch(0.25 0 0);
-  }
-
-  .dark .news-theme {
-    /* ── Dark Theme — Brighter orbs for visibility ────── */
-    --news-hero-orb: color-mix(in srgb, var(--color-sky-400) 16%, transparent);
-    --news-hero-highlight: color-mix(in srgb, var(--color-indigo-400) 10%, transparent);
-    --news-orb-1: color-mix(in srgb, var(--color-sky-400) 18%, transparent);
-    --news-orb-2: color-mix(in srgb, var(--color-indigo-400) 14%, transparent);
-    --news-orb-3: color-mix(in srgb, var(--color-purple-400) 10%, transparent);
-    --news-accent-line: linear-gradient(
-      to right,
-      transparent 10%,
-      var(--color-sky-500) 50%,
-      transparent 90%
-    );
-    --news-card-glow: color-mix(in srgb, var(--color-sky-400) 12%, transparent);
-
-    /* Category badge colors (dark) moved to semantics.css .dark (Wave 121 SW4) */
-
-    /* ── Featured card gradient mesh (dark — brighter) ─── */
-    --news-featured-mesh:
-      radial-gradient(
-        ellipse at 20% 50%,
-        color-mix(in srgb, var(--color-sky-400) 12%, transparent) 0%,
-        transparent 60%
-      ),
-      radial-gradient(
-        ellipse at 80% 20%,
-        color-mix(in srgb, var(--color-indigo-400) 10%, transparent) 0%,
-        transparent 50%
-      );
-  }
+  /* Category badge colors (dark) live in semantics.css .dark (Wave 121 SW4).
+     Code blocks and tables use the shared surface tokens in both themes. */
 
   /* ═══════════════════════════════════════════════════════
      EDITORIAL TYPOGRAPHY (Wave 57)
@@ -222,8 +146,8 @@
     font-size: 0.875em;
     padding: 0.15em 0.4em;
     border-radius: 0.375rem;
-    background: var(--bg-matte-list, oklch(0.95 0 0));
-    border: 1px solid var(--glass-border);
+    background: var(--bg-surface-mix);
+    border: 1px solid var(--border-subtle);
   }
 
   /* Code blocks */
@@ -231,8 +155,8 @@
     margin-block: var(--news-paragraph-spacing);
     padding: 1rem 1.25rem;
     border-radius: var(--radius-sm);
-    background: var(--bg-matte-list, oklch(0.95 0 0));
-    border: 1px solid var(--glass-border);
+    background: var(--bg-surface-mix);
+    border: 1px solid var(--border-subtle);
     overflow-x: auto;
     scrollbar-width: thin;
   }
@@ -256,14 +180,14 @@
   .news-article-body th,
   .news-article-body td {
     padding: 0.625rem 0.875rem;
-    border: 1px solid var(--glass-border);
+    border: 1px solid var(--border-subtle);
     text-align: left;
   }
 
   .news-article-body th {
     font-weight: 600;
     color: var(--text-primary);
-    background: var(--bg-matte-list, oklch(0.95 0 0));
+    background: var(--bg-surface-mix);
   }
 
   .news-article-body tr:hover td {
@@ -275,7 +199,7 @@
     border: none;
     height: 1px;
     margin-block: 2.5em;
-    background: linear-gradient(to right, transparent 5%, var(--glass-border) 50%, transparent 95%);
+    background: var(--border-subtle);
   }
 
   /* Strong / em */
@@ -378,7 +302,6 @@
   to {
     opacity: 0;
     transform: scale(1.03);
-    filter: blur(4px);
   }
 }
 
@@ -386,7 +309,6 @@
   from {
     opacity: 0;
     transform: scale(0.97);
-    filter: blur(4px);
   }
 }
 
@@ -433,33 +355,6 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   MATTE BADGE — opaque, volumetric, theme-adaptive (Wave 59)
-   Light: white bg, dark text, subtle lift shadow
-   Dark:  charcoal bg, white text, deeper shadow
-   ═══════════════════════════════════════════════════════ */
-
-.news-badge-matte {
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  box-shadow:
-    0 1px 3px rgb(0 0 0 / 0.12),
-    0 0 0 1px rgb(0 0 0 / 0.06),
-    inset 0 1px 0 rgb(255 255 255 / 0.6);
-  transition:
-    box-shadow 0.2s,
-    transform 0.2s;
-}
-
-.dark .news-badge-matte {
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  box-shadow:
-    0 1px 4px rgb(0 0 0 / 0.4),
-    0 0 0 1px rgb(255 255 255 / 0.06),
-    inset 0 1px 0 rgb(255 255 255 / 0.08);
-}
-
-/* ═══════════════════════════════════════════════════════
    HEART CELEBRATE — like pulse (Wave 59, W59-07)
    ═══════════════════════════════════════════════════════ */
 
@@ -481,8 +376,6 @@
 .news-heart-celebrate {
   animation: news-heart-celebrate 0.35s var(--ease-premium) both;
 }
-
-/* Scroll-to-top FAB visual styles in tailwind.css (.back-to-top-fab) — Wave 60 */
 
 /* ═══════════════════════════════════════════════════════
    FIREFOX SCROLL-DRIVEN FALLBACK (Wave 59, W59-19)
@@ -521,7 +414,6 @@
     color: black;
   }
 
-  .news-theme.news-theme .aurora-mesh,
   .news-theme.news-theme [aria-hidden="true"],
   .news-theme.news-theme .news-reading-progress,
   .news-theme.news-theme .news-sticky-categories {
@@ -547,8 +439,8 @@
   /* Code blocks visible on paper */
   .news-theme.news-theme .news-article-body pre,
   .news-theme.news-theme .news-article-body code {
-    background: var(--bg-matte-list, #f5f5f5);
-    border: 1px solid var(--glass-border, #ccc);
+    background: var(--bg-surface-mix);
+    border: 1px solid var(--border-subtle);
   }
 
   /* Prevent breaking inside block-level elements */
@@ -563,15 +455,6 @@
   .news-theme.news-theme .news-article-body h3,
   .news-theme.news-theme .news-article-body h4 {
     break-after: avoid;
-  }
-
-  /* Hide non-content sections */
-  .news-theme.news-theme .glass-layer-surface,
-  .news-theme.news-theme .glass-layer-elevated,
-  .news-theme.news-theme .glass-layer-floating {
-    background: transparent;
-    border: none;
-    box-shadow: none;
   }
 }
 

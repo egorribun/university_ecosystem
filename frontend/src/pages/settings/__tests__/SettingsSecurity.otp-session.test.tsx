@@ -113,6 +113,12 @@ async function beginChallenge(kind: "totp" | "email") {
   )
   const inputs = await screen.findAllByRole("textbox")
   expect(inputs).toHaveLength(6)
+  // The digits mount when the mocked request settles, outside act(), so their
+  // passive effects (the OtpEntry autofocus) stay queued until React's next
+  // render. Render once more now: otherwise that late autofocus can land
+  // inside a test's own focus steps and move focus back into the digits.
+  rendered.rerender(view())
+  expect(inputs[0]).toHaveFocus()
   return {
     ...rendered,
     view,

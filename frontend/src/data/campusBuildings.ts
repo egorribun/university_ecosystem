@@ -97,6 +97,9 @@ export interface CampusBuilding {
  * Canonical building→color mapping. Single source of truth — imported by buildingIcons.ts.
  * `colorVar`/`colorHex` are the identity colors (map pins, accents); `badgeVar` is
  * the darker shade of the same hue that carries white badge text at >= 4.5:1.
+ * This is a categorical data palette, so the raw hues stay: the nine buildings
+ * must remain distinguishable, and `colorHex` feeds MapLibre/SVG fills that
+ * cannot resolve CSS variables. The neutral building uses the warm stone ramp.
  */
 export const BUILDING_COLORS: Record<
   BuildingId,
@@ -118,9 +121,9 @@ export const BUILDING_COLORS: Record<
     badgeVar: "var(--color-emerald-700)",
   },
   А: {
-    colorVar: "var(--color-slate-500)",
-    colorHex: "#64748b",
-    badgeVar: "var(--color-slate-600)",
+    colorVar: "var(--color-stone-500)",
+    colorHex: "#78716c",
+    badgeVar: "var(--color-stone-600)",
   },
   Б: { colorVar: "var(--color-rose-500)", colorHex: "#f43f5e", badgeVar: "var(--color-rose-600)" },
   СК: {

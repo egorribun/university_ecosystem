@@ -204,9 +204,9 @@ describe("ChatWindow motion and layout mutation contract", () => {
 
     const retry = screen.getByRole("button", { name: "messenger:error.retry" })
     expect(retry).toHaveClass(
-      "bg-brand",
-      "text-inverse-text",
-      "hover:bg-brand-hover",
+      "bg-brand-solid",
+      "text-on-brand",
+      "hover:bg-brand-solid-hover",
       "inline-flex",
       "min-h-[44px]",
       "items-center",

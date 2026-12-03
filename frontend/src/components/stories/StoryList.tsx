@@ -288,7 +288,7 @@ export const StoryList = memo(function StoryList({
                     />
                   ) : (
                     <span
-                      className="flex h-full w-full items-center justify-center font-semibold uppercase text-white"
+                      className="flex h-full w-full items-center justify-center bg-brand-solid font-semibold uppercase text-on-brand"
                       style={{ fontSize: "var(--fs-fluid-h3)" }}
                     >
                       {story.title.slice(0, 2)}

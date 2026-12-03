@@ -246,18 +246,20 @@ describe("OtpEntry mutation contracts", () => {
       "border",
       "bg-surface",
       "font-medium",
-      "border-border-subtle",
-      "hover:border-border-strong",
+      "border-(--input-border)",
+      "hover:border-(--input-border-hover)",
       "focus:border-border-focus",
       "input-focus-glow",
       "disabled:cursor-not-allowed"
     )
-    expect(fields[1]!.className).not.toMatch(/font-(?:bold|extrabold|black)|blur|scale-|shadow/u)
+    // One weight utility only: the shared 500 control weight.
+    expect(fields[1]!.className.match(/\bfont-[a-z]+/gu)).toEqual(["font-medium"])
+    expect(fields[1]!.className).not.toMatch(/blur|scale-|shadow|border-border-subtle/u)
     fireEvent.focus(fields[1]!)
     fireEvent.change(fields[1]!, { target: { value: "7" } })
     fireEvent.focusOut(fields[1]!)
-    expect(fields[1]).toHaveClass("border-border-strong")
-    expect(fields[1]).not.toHaveClass("border-border-subtle")
+    expect(fields[1]).toHaveClass("border-(--input-border-hover)")
+    expect(fields[1]).not.toHaveClass("border-(--input-border)")
     expect(screen.getByText("hint")).toHaveClass("text-xs", "text-text-secondary")
     // The hint keeps the regular weight at full opacity.
     expect(screen.getByText("hint").className).not.toMatch(/\bfont-|opacity-/u)

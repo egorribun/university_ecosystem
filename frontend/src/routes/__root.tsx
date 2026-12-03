@@ -122,48 +122,8 @@ const CRITICAL_SHELL_CSS = `${INITIAL_PAINT_CSS}\n${BRAND_BOOT_LOADER_CSS}`
 // discarded during that mount.  The flag is replaced at build time and the
 // block is not rendered by normal production builds.
 const LHCI_STATIC_EFFECTS_CSS = `/* data-lhci-static-effects */
-.lhci-mode .aurora-mesh::after,
-.lhci-mode .sched-aurora-hero {
-  animation: none !important;
-  filter: none !important;
-  transform: none !important;
-}
-
-/* Lighthouse's mobile CPU profile makes paint-only glass decoration dominate
- * the critical task window.  Noise and backdrop blur carry no information or
- * interaction semantics, so disable them only in the synthetic audit shell;
- * the production design remains unchanged. */
-.lhci-mode .glass-noise::before,
-.lhci-mode .glass-layer-surface,
-.lhci-mode .glass-layer-elevated,
-.lhci-mode .glass-layer-floating,
-.lhci-mode [class*="backdrop-blur"] {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
-.lhci-mode .glass-noise::before {
-  display: none !important;
-}
-
-.lhci-mode .sched-current-glow,
-.lhci-mode .sched-progress-fill::after,
-.lhci-mode .sched-today-badge,
-.lhci-mode .sched-empty-icon,
-.lhci-mode .sched-empty-ring,
-.lhci-mode .sched-empty-orbit,
 .lhci-mode .sched-flip-colon,
-.lhci-mode .sched-drop-target,
-.lhci-mode .sched-skeleton-shimmer,
-.lhci-mode .messenger-typing-pulse,
-.lhci-mode .messenger-online-pulse::after,
-.lhci-mode .messenger-skeleton-shimmer,
-.lhci-mode .profile-skeleton-shimmer,
-.lhci-mode .settings-skeleton-shimmer,
-.lhci-mode .auth-skeleton-shimmer,
-.lhci-mode .events-register-pulse,
-.lhci-mode .refetch-shimmer::after,
-.lhci-mode .border-glow-pulse {
+.lhci-mode .refetch-shimmer::after {
   animation: none !important;
 }
 

@@ -186,7 +186,7 @@ export const NewsHeader = ({
             className={cn(
               "shrink-0 rounded-full px-3 py-2 min-h-[44px] min-w-[44px] text-xs font-medium transition-colors duration-fast whitespace-nowrap",
               activeCategory === "all"
-                ? "bg-brand text-inverse-text"
+                ? "bg-brand-solid text-on-brand"
                 : "matte-chip text-(--text-secondary)"
             )}
           >
@@ -228,7 +228,7 @@ export const NewsHeader = ({
               className={cn(
                 "shrink-0 rounded-full px-3 py-2 min-h-[44px] min-w-[44px] text-xs font-medium transition-colors duration-fast flex items-center gap-1.5 whitespace-nowrap",
                 activeCategory === "saved"
-                  ? "bg-brand text-inverse-text"
+                  ? "bg-brand-solid text-on-brand"
                   : "matte-chip text-(--text-secondary)"
               )}
             >

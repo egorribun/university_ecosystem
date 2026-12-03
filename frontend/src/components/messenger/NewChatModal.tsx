@@ -404,7 +404,7 @@ export function NewChatModal({
                       onClick={() => {
                         void refetchUsers()
                       }}
-                      className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-brand px-5 text-sm font-medium text-inverse-text transition-colors hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-brand-solid px-5 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                     >
                       <RotateCcw className="size-4" strokeWidth={2.5} aria-hidden="true" />
                       <span>{t("messenger:error.retry")}</span>
@@ -511,7 +511,7 @@ export function NewChatModal({
                     type="button"
                     onClick={handleSubmitGroup}
                     disabled={!canSubmitGroup}
-                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-brand px-5 text-sm font-medium text-inverse-text transition-colors hover:bg-brand-hover disabled:opacity-medium disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-brand-solid px-5 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover disabled:opacity-medium disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                   >
                     <Users className="size-4" strokeWidth={2.25} aria-hidden="true" />
                     <span>

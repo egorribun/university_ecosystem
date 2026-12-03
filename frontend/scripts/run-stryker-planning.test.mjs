@@ -1092,7 +1092,6 @@ test("isolates every source from the observed UI and auth timeout shards", async
     "src/components/ui/ContentSummary.tsx",
     "src/components/ui/Dialog.tsx",
     "src/components/ui/EmptyState.tsx",
-    "src/components/ui/GlassCard.tsx",
     "src/components/ui/GlobalHapticsListener.tsx",
     "src/components/ui/Input.tsx",
     "src/components/ui/LiveRegionProvider.tsx",

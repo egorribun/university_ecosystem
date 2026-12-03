@@ -9,6 +9,13 @@
  * Browsers without support get the existing behavior.
  */
 
+/* Registered so opacity fades driven by this token can transition. */
+@property --opacity-medium {
+  syntax: "<number>";
+  initial-value: 0.5;
+  inherits: true;
+}
+
 /* ═══════════════════════════════════════════════ */
 /* 1. CONTAINER QUERIES                           */
 /* ═══════════════════════════════════════════════ */

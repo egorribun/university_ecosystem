@@ -39,7 +39,6 @@ vi.mock("@/hooks/useFocusTrap", () => ({
 
 import { Card } from "@/components/ui/Card"
 import { Dialog } from "@/components/ui/Dialog"
-import { GlassCard } from "@/components/ui/GlassCard"
 import { Input } from "@/components/ui/Input"
 import { LiveRegionProvider, useAnnouncer } from "@/components/ui/LiveRegionProvider"
 import { MediaSlot } from "@/components/ui/MediaSlot"
@@ -267,7 +266,7 @@ describe("Switch survivor contracts", () => {
   })
 })
 
-describe("Card and GlassCard survivor contracts", () => {
+describe("Card survivor contracts", () => {
   it("keeps default and explicit Card hover states distinct", () => {
     const { container, rerender } = render(<Card>Card body</Card>)
     const card = container.firstElementChild as HTMLElement
@@ -301,40 +300,6 @@ describe("Card and GlassCard survivor contracts", () => {
       /translate-y|scale-hover|shadow-premium/
     )
     expect(Card.displayName).toBe("Card")
-  })
-
-  it("keeps GlassCard defaults, variants, flat surface, and interactive state observable", () => {
-    const { container, rerender } = render(<GlassCard>Glass body</GlassCard>)
-    const card = container.firstElementChild as HTMLElement
-    expect(card).toHaveClass(
-      "relative",
-      "overflow-hidden",
-      "rounded-xl",
-      "border",
-      "border-border-subtle",
-      "bg-surface",
-      "transition-colors",
-      "duration-fast"
-    )
-    expect(card).not.toHaveClass("cursor-pointer")
-    expect(card).not.toHaveClass("Stryker")
-    expect(card.className).not.toMatch(/glass|backdrop-blur|bg-linear/)
-    expect(card.querySelector(".pointer-events-none")).toBeNull()
-
-    rerender(
-      <GlassCard intensity="low" radius="3xl" interactive>
-        Glass body
-      </GlassCard>
-    )
-    expect(container.firstElementChild).toHaveClass(
-      "bg-surface",
-      "rounded-3xl",
-      "hover:border-border-strong",
-      "cursor-pointer"
-    )
-    expect((container.firstElementChild as HTMLElement).className).not.toMatch(
-      /glass|backdrop-blur/
-    )
   })
 })
 

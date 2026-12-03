@@ -420,7 +420,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
             "min-h-[44px] min-w-[44px] p-2.5 rounded-lg transition-colors duration-base",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
             sendCanFire
-              ? "bg-brand text-inverse-text hover:bg-brand-hover"
+              ? "bg-brand-solid text-on-brand hover:bg-brand-solid-hover"
               : "bg-surface-hover text-text-tertiary cursor-not-allowed"
           )}
         >

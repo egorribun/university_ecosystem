@@ -94,22 +94,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           expected: mix("var(--error-text)", 10),
         },
         {
-          name: "shadow-matte-card",
-          property: "box-shadow",
-          expected: [
-            shadow("0 4px 20px", dark ? "black" : "var(--color-stone-400)", dark ? 20 : 10),
-            shadow("0 1px 3px", "black", dark ? 10 : 5),
-          ].join(", "),
-        },
-        {
-          name: "shadow-matte-card-hover",
-          property: "box-shadow",
-          expected: [
-            shadow("0 8px 30px", dark ? "black" : "var(--color-stone-400)", dark ? 30 : 20),
-            shadow("0 2px 6px", "black", dark ? 20 : 10),
-          ].join(", "),
-        },
-        {
           name: "raw-shadow-sm",
           property: "box-shadow",
           expected: [shadow("0 1px 3px", "black", 10), shadow("0 1px 2px", "black", 5)].join(", "),
@@ -118,13 +102,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           name: "raw-shadow-inner-premium",
           property: "box-shadow",
           expected: shadow("inset 0 1px 0", "white", 10),
-        },
-        // Flat redesign: legacy glass aliases resolve to solid semantic
-        // surfaces (no alpha) in both themes.
-        {
-          name: "glass-bg-low",
-          property: "background-color",
-          expected: "var(--bg-surface)",
         },
         {
           name: "grad-news-hero",
@@ -138,21 +115,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           name: "msg-header-bg",
           property: "background-color",
           expected: mix(dark ? "var(--color-graphite-900)" : "white", 90),
-        },
-        {
-          name: "glass-border",
-          property: "background-color",
-          expected: "var(--border-subtle)",
-        },
-        {
-          name: "glass-tint3",
-          property: "background-color",
-          expected: "var(--bg-surface-hover)",
-        },
-        {
-          name: "glass-bg-high",
-          property: "background-color",
-          expected: "var(--bg-surface)",
         },
         // Remaining numeric-alpha inventory in semantics.css; percentages are
         // independent reference literals, not values read from alpha tokens.
@@ -177,11 +139,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           name: "raw-shadow-premium-lift",
           property: "box-shadow",
           expected: shadow("0 20px 40px -12px", "var(--primary-main)", 20),
-        },
-        {
-          name: "raw-shadow-glass-strong",
-          property: "box-shadow",
-          expected: shadow("0 45px 90px", "black", 50),
         },
         {
           name: "raw-shadow-up",
@@ -209,26 +166,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           expected: mix(dark ? "var(--color-emerald-400)" : "var(--success-text)", 30),
         },
         {
-          name: "glass-bg",
-          property: "background-color",
-          expected: "var(--bg-surface)",
-        },
-        {
-          name: "shadow-glass",
-          property: "box-shadow",
-          expected: "var(--raw-shadow-sm)",
-        },
-        {
-          name: "shadow-glass-strong",
-          property: "box-shadow",
-          expected: "var(--raw-shadow-md)",
-        },
-        {
-          name: "glass-tint1",
-          property: "background-color",
-          expected: "var(--bg-surface-hover)",
-        },
-        {
           name: "primary-subtle",
           property: "background-color",
           expected: dark ? "var(--color-cobalt-950)" : "var(--color-blue-50)",
@@ -249,7 +186,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           expected: dark ? mix("var(--primary-main)", 10) : "var(--color-blue-50)",
         },
         // This numeric-alpha declaration exists only in the dark scope.
-        // The raw-shadow-glass-strong target is covered separately above.
         ...(dark
           ? [
               {
@@ -301,8 +237,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           "background-color",
           `color-mix(in srgb, ${panelBase} 70%, transparent)`
         ),
-        glass: read("box-shadow", "var(--raw-shadow-glass)"),
-        glassExpected: read("box-shadow", "0 35px 80px color-mix(in srgb, black 20%, transparent)"),
         glow: read("box-shadow", "var(--shadow-glow-primary)"),
         glowExpected: read(
           "box-shadow",
@@ -337,13 +271,13 @@ test("Semantic tokens preserve percentage alpha in both themes", async ({ page }
       await expect(page.locator("body")).toHaveAttribute("data-color-scheme", scheme)
       await expect(systemRadio).toBeChecked()
       const tokens = await readSemanticTokens(page, scheme)
-      expect(tokens.cohort).toHaveLength(scheme === "dark" ? 31 : 30)
+      expect(tokens.cohort).toHaveLength(scheme === "dark" ? 20 : 19)
 
       // Controls establish the real stylesheet, theme, and independent expected values.
       expect(tokens.opacity).toBe("0.2")
       expect(tokens.panelExpected).not.toBe("")
       expect(tokens.panelExpected).not.toBe("rgba(0, 0, 0, 0)")
-      for (const shadow of [tokens.glassExpected, tokens.glowExpected, tokens.focusExpected]) {
+      for (const shadow of [tokens.glowExpected, tokens.focusExpected]) {
         expect(shadow).not.toBe("")
         expect(shadow).not.toBe("none")
       }
@@ -351,7 +285,6 @@ test("Semantic tokens preserve percentage alpha in both themes", async ({ page }
       expect(tokens.focus).not.toBe("none")
 
       expect.soft(tokens.panel, `${scheme} panel percentage`).toBe(tokens.panelExpected)
-      expect.soft(tokens.glass, `${scheme} glass percentage`).toBe(tokens.glassExpected)
       expect.soft(tokens.glow, `${scheme} glow percentage`).toBe(tokens.glowExpected)
       for (const probe of tokens.cohort) {
         const label = `${scheme} ${probe.name} percentage`

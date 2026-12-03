@@ -23,11 +23,11 @@ scoped tokens      — feature-page tokens scoped to .{events,news,schedule,...}
 ```
 
 The complementary `../partials/` directory holds primitives that aren't
-semantic mappings but cross-cut layers — `_glass-layers.css` for the flat
-surface layers behind the legacy `glass-*` / `matte-*` class names (solid
-fill, 1px subtle border, no blur or texture), `_modern-css.css` for
-`@property` registrations and modern-CSS utilities, `_micro-interactions.css`
-for hover/focus animations.
+semantic mappings but cross-cut layers — `_modern-css.css` for `@property`
+registrations and modern-CSS utilities, `_micro-interactions.css` for
+hover/focus animations. Surfaces are flat: a solid semantic fill and a 1px
+subtle border, with no glass, blur, noise, orbs or decorative gradients
+([ADR-057](../../../../docs/adr/ADR-057-flat-minimal-design-system.md)).
 
 ## Palette
 
@@ -73,13 +73,13 @@ plate), so a palette edit that drops below WCAG AA fails the suite.
 
 Typography is a single variable family, Onest (`--font-ui`, with
 `--font-display` and Tailwind's `--font-sans` aliased to it), at three
-weights: 400 body, 500 labels/buttons, 600 headings. Tailwind's `bold`,
-`extrabold` and `black` weights resolve to 600.
+weights: 400 body (`font-normal`), 500 labels/buttons (`font-medium`), 600
+headings (`font-semibold`). Markup uses no heavier weight utility.
 
 ## Override Pattern (intentional, NOT drift)
 
 Some tokens are **deliberately redefined** in scoped contexts to give a
-themed page bigger typography, custom orbs, or distinct accent colors. The
+themed page bigger typography or a scoped value. The
 canonical example:
 
 ```css
@@ -180,7 +180,7 @@ The sync script:
 
 1. Reads ALL CSS variables in `partials/` + `tokens/` (regex-based)
 2. Categorizes them into TS export groups (colors, motion, fontSize,
-   focusRing, shadows, glass, etc.) by name pattern
+   focusRing, fluidTypography, etc.) by name pattern
 3. Writes typed `as const` exports to `src/theme/tokens.ts`
 
 To add a new token:

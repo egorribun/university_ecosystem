@@ -241,8 +241,9 @@ export const OtpEntry = ({
                 derivedError
                   ? "border-error-text focus:border-error-text"
                   : digit
-                    ? "border-border-strong"
-                    : "border-border-subtle hover:border-border-strong"
+                    ? // Form-control boundaries keep 3:1 against the page and card.
+                      "border-(--input-border-hover)"
+                    : "border-(--input-border) hover:border-(--input-border-hover)"
               )}
               aria-invalid={derivedError ? "true" : "false"}
             />

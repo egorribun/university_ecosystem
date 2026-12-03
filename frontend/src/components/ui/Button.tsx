@@ -29,13 +29,6 @@ const buttonVariants = cva(
           "hover:bg-(--bg-surface-hover) hover:text-text-primary",
           "active:bg-(--bg-surface-hover)"
         ),
-        // Legacy variant names kept for existing callers; both render flat
-        // token surfaces (a bordered neutral surface and the solid brand fill).
-        glass: cn(
-          "border border-border-subtle bg-surface text-text-primary",
-          "hover:bg-(--bg-surface-hover)"
-        ),
-        gradient: cn("bg-brand-solid text-on-brand border-none", "hover:bg-brand-solid-hover"),
       },
       size: {
         sm: "min-h-11 min-w-11 px-3 py-2 text-(length:--fs-sm)",

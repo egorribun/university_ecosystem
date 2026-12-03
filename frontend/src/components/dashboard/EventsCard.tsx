@@ -161,7 +161,7 @@ const EventsCardContent = memo(function EventsCardContent({
               className={cn(
                 "min-h-11 min-w-11 rounded-md px-4 py-1.5 text-sm font-medium transition-colors duration-base focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1",
                 eventsScope === scope
-                  ? "bg-brand text-inverse-text"
+                  ? "bg-brand-solid text-on-brand"
                   : "text-text-secondary hover:text-text-primary"
               )}
               onClick={() => setEventsScope(scope)}

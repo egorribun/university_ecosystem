@@ -418,7 +418,7 @@ function serverErrorDocument(cookie, nonce) {
   const retry = english ? "Try again" : "Попробовать снова"
   return `<!doctype html><html lang="${language}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f8fafc;color:#0f172a;font:1rem system-ui,sans-serif}main{max-width:28rem;margin:1rem;padding:2rem;text-align:center;border:1px solid #cbd5e1;border-radius:1rem;background:white}button{min-width:44px;min-height:44px;padding:.75rem 1rem;border:0;border-radius:.5rem;background:#1d4ed8;color:white;font:inherit;cursor:pointer}button:focus-visible{outline:3px solid #0f172a;outline-offset:3px}</style>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#fafaf9;color:#1c1917;font:1rem system-ui,sans-serif}main{max-width:28rem;margin:1rem;padding:2rem;text-align:center;border:1px solid #e7e5e4;border-radius:1rem;background:white}button{min-width:44px;min-height:44px;padding:.75rem 1rem;border:0;border-radius:.5rem;background:#2563eb;color:white;font:inherit;cursor:pointer}button:focus-visible{outline:3px solid #1c1917;outline-offset:3px}</style>
 </head><body><main aria-labelledby="error-title"><p>500</p><h1 id="error-title">${title}</h1><p>${description}</p><button type="button" id="retry">${retry}</button></main>
 <script nonce="${nonce}">document.getElementById("retry").addEventListener("click",function(){this.disabled=true;location.reload()})</script></body></html>`
 }

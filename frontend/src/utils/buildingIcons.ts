@@ -19,10 +19,12 @@ export interface BuildingRoom {
   badgeVar: string
 }
 
+// Unknown buildings get the neutral member of the building category palette
+// (warm stone ramp); colorHex stays raw for SVG/canvas fills.
 const DEFAULT_COLOR = {
-  colorVar: "var(--color-slate-400)",
-  colorHex: "#94a3b8",
-  badgeVar: "var(--color-slate-600)",
+  colorVar: "var(--color-stone-400)",
+  colorHex: "#a8a29e",
+  badgeVar: "var(--color-stone-600)",
 }
 
 /**

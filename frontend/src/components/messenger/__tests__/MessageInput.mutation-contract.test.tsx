@@ -254,7 +254,7 @@ describe("MessageInput motion and DOM contract", () => {
       "cursor-not-allowed",
       "focus-visible:ring-2"
     )
-    expect(send).not.toHaveClass("bg-brand", "opacity-soft")
+    expect(send).not.toHaveClass("bg-brand-solid", "opacity-soft")
 
     fireEvent.click(attach)
     expect(attach).toHaveClass(
@@ -267,7 +267,7 @@ describe("MessageInput motion and DOM contract", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "messenger:typeMessage" }), {
       target: { value: "ready" },
     })
-    expect(send).toHaveClass("bg-brand", "text-inverse-text", "hover:bg-brand-hover")
+    expect(send).toHaveClass("bg-brand-solid", "text-on-brand", "hover:bg-brand-solid-hover")
     expect(send).not.toHaveClass("bg-surface-hover", "cursor-not-allowed", "messenger-send-btn")
   })
 

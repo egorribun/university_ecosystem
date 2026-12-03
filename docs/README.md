@@ -71,6 +71,7 @@ This scoped decision does not imply full scan coverage, general CI or release ac
   - [ADR-053 single-organization authentication](adr/ADR-053-operator-scoped-mvp-authentication.md)
   - [ADR-054 Docker Compose deployment target](adr/ADR-054-mvp-docker-compose-deployment-target.md)
   - [ADR-055 retention under tenant RLS](adr/ADR-055-retention-cleanup-under-tenant-rls.md)
+  - [ADR-057 flat, minimal design system](adr/ADR-057-flat-minimal-design-system.md)
 - Testing guides:
   - [quality dashboard](testing/dashboard.md)
   - [CI check catalog runbook](testing/ci-check-catalog-runbook.md)

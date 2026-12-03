@@ -139,7 +139,7 @@ export function ScheduleSettingsPanel({
                     className={cn(
                       "relative min-h-11 flex-1 rounded-lg border px-4 py-2.5 text-center text-sm font-medium transition-colors",
                       weekOffset === 0
-                        ? "border-transparent bg-brand text-inverse-text"
+                        ? "border-transparent bg-brand-solid text-on-brand"
                         : "border-border-subtle bg-surface text-text-primary hover:bg-surface-hover"
                     )}
                   >

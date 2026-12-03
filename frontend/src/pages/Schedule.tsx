@@ -360,7 +360,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                     <button
                       type="button"
                       onClick={resetPreferences}
-                      className="ml-auto min-h-11 shrink-0 rounded-lg bg-brand px-3 py-1 text-xs font-medium text-inverse-text transition-colors hover:bg-brand-hover focus-visible:ring-2 focus-visible:ring-brand"
+                      className="ml-auto min-h-11 shrink-0 rounded-lg bg-brand-solid px-3 py-1 text-xs font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:ring-2 focus-visible:ring-brand"
                     >
                       {t("schedule:empty.resetFilters")}
                     </button>
@@ -373,7 +373,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                     <button
                       type="button"
                       onClick={refresh}
-                      className="ml-auto min-h-11 shrink-0 rounded-lg bg-brand px-3 py-1 text-xs font-medium text-inverse-text transition-colors hover:bg-brand-hover focus-visible:ring-2 focus-visible:ring-brand"
+                      className="ml-auto min-h-11 shrink-0 rounded-lg bg-brand-solid px-3 py-1 text-xs font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:ring-2 focus-visible:ring-brand"
                     >
                       {t("schedule:error.retry")}
                     </button>
