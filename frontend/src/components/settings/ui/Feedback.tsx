@@ -179,11 +179,16 @@ export function Snackbar({
 
   if (!open) return null
 
+  // Edge-anchored toasts clear the shell chrome instead of overlapping it: a page's
+  // content renders inside MainLayout's <main>, a stacking context (its
+  // view-transition-name), so a toast there paints under the sticky navbar and the
+  // phone's bottom navigation whatever its z-index. Below `md` the bottom offset
+  // adds the bottom navigation and the safe area, as the shared ui Snackbar does.
   const positionClasses =
     anchorOrigin?.vertical === "bottom"
-      ? "bottom-8"
+      ? "bottom-[calc(var(--bottom-nav-h)+var(--safe-area-bottom)+1rem)] md:bottom-8"
       : anchorOrigin?.vertical === "top"
-        ? "top-8"
+        ? "top-[calc(var(--navbar-height)+1rem)]"
         : "top-1/2 -translate-y-1/2"
   const horizontalClasses =
     anchorOrigin?.horizontal === "center"

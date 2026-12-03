@@ -179,16 +179,18 @@ const Register = () => {
         title={t("auth:register.title")}
         subtitle={t("auth:register.hero.description")}
       />
+      {/* The longest auth form keeps a tighter rhythm (6px label to field, 14px
+          between fields) so the whole card fits a 1440x900 screen. */}
       <form
         {...API_SUBMITTED_FORM}
         method="post"
         onSubmit={handleTelemetrySubmit}
         autoComplete="on"
-        className="flex flex-col gap-6"
+        className="flex flex-col gap-5"
         noValidate
       >
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-1.5">
             <label htmlFor="full_name" className={authLabelClassName}>
               {t("auth:fields.name")}
             </label>
@@ -209,7 +211,7 @@ const Register = () => {
             )}
           </div>
 
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1.5">
             <label
               id="register-role-label"
               htmlFor="register-role-trigger"
@@ -244,7 +246,7 @@ const Register = () => {
             </p>
           </div>
 
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1.5">
             <label htmlFor="email" className={authLabelClassName}>
               {t("auth:fields.email")}
             </label>
@@ -287,7 +289,7 @@ const Register = () => {
           </div>
 
           {needsInvite ? (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-1.5">
               <label htmlFor="invite_code" className={authLabelClassName}>
                 {t("auth:fields.inviteCode")}
               </label>
@@ -309,7 +311,7 @@ const Register = () => {
             </div>
           ) : null}
 
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1.5">
             <label htmlFor="password" className={authLabelClassName}>
               {t("auth:fields.password")}
             </label>
@@ -385,7 +387,7 @@ const Register = () => {
             )}
           </div>
 
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1.5">
             <label htmlFor="confirmPassword" className={authLabelClassName}>
               {t("auth:fields.confirmPassword")}
             </label>

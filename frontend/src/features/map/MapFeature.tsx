@@ -61,6 +61,13 @@ function getIsDark() {
 }
 const SERVER_SNAPSHOT = false
 
+/* ── Focus handed to the map viewport when the map replaces its placeholder ── */
+const MAP_FOCUS_OPTIONS: FocusOptions = { preventScroll: true }
+// A press activates the map before the browser's own mouse focus, so this focus
+// is scripted with nothing focused before it, and Chrome would draw the
+// keyboard focus ring for it. A press is not keyboard navigation.
+const POINTER_MAP_FOCUS_OPTIONS: FocusOptions = { ...MAP_FOCUS_OPTIONS, focusVisible: false }
+
 /**
  * MapFeature — central orchestrator for the campus map page.
  * Single view mode: MapLibre GL 3D map.
@@ -104,17 +111,21 @@ export function MapFeature() {
   const mapViewportRef = useRef<HTMLDivElement | null>(null)
   const [mapReady, setMapReady] = useState(false)
   const mapPlaceholderRef = useRef<HTMLButtonElement | null>(null)
-  const restoreMapFocusRef = useRef(false)
-  const activateMap = useCallback((preserveFocus = false) => {
-    restoreMapFocusRef.current =
-      preserveFocus || document.activeElement === mapPlaceholderRef.current
+  const restoreMapFocusRef = useRef<FocusOptions | null>(null)
+  const activateMap = useCallback((preserveFocus = false, byPointer = false) => {
+    let focusOptions: FocusOptions | null = null
+    if (preserveFocus || document.activeElement === mapPlaceholderRef.current) {
+      focusOptions = byPointer ? POINTER_MAP_FOCUS_OPTIONS : MAP_FOCUS_OPTIONS
+    }
+    restoreMapFocusRef.current = focusOptions
     setMapReady(true)
   }, [])
 
   useEffect(() => {
-    if (!mapReady || !restoreMapFocusRef.current) return
-    restoreMapFocusRef.current = false
-    mapViewportRef.current?.focus({ preventScroll: true })
+    const focusOptions = restoreMapFocusRef.current
+    if (!mapReady || !focusOptions) return
+    restoreMapFocusRef.current = null
+    mapViewportRef.current?.focus(focusOptions)
   }, [mapReady])
 
   /* ── URL-state sync (Wave 120 SW5 — Item #2) ──
@@ -283,12 +294,12 @@ export function MapFeature() {
           <div className={`flex gap-4 ${!isNarrow && currentBuilding ? "flex-row" : "flex-col"}`}>
             <div
               ref={mapViewportRef}
-              className="map-viewport relative min-w-0 flex-1 overflow-hidden rounded-xl border border-border-subtle bg-surface"
+              className="map-viewport relative min-w-0 flex-1 overflow-hidden rounded-xl border border-border-subtle bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               data-map-fullscreen-root=""
               role="region"
               aria-label={t("campusMap.ariaLabel")}
               tabIndex={-1}
-              onPointerDown={() => activateMap(!mapReady)}
+              onPointerDown={() => activateMap(!mapReady, true)}
             >
               <WidgetErrorBoundary
                 widgetName="MapLibreGL"

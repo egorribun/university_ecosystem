@@ -56,3 +56,60 @@ test("post-build retains the Nitro shell fallback when no current Vite shell exi
     await rm(temporaryRoot, { recursive: true, force: true })
   }
 })
+
+test("post-build writes the 404 document with the build's Onest, logo and nonce markers", async () => {
+  const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), "post-build-shell-not-found-"))
+  try {
+    await writeShell(temporaryRoot, "dist/client/_shell.html")
+    const assetsDir = path.join(temporaryRoot, "dist", "client", "assets")
+    await mkdir(assetsDir, { recursive: true })
+    for (const asset of [
+      "onest-cyrillic-wght-normal-C1a2.woff2",
+      "onest-latin-wght-normal-L3b4.woff2",
+      "onest-latin-ext-wght-normal-X5c6.woff2",
+      "guu_logo-G7d8.png",
+      "index-I9e0.js",
+    ]) {
+      await writeFile(path.join(assetsDir, asset), "")
+    }
+
+    const output = runPostBuildShell(temporaryRoot)
+    const notFound = await readFile(
+      path.join(temporaryRoot, "dist", "client", "not-found.html"),
+      "utf8"
+    )
+
+    assert.match(output, /generated lightweight 404 document/u)
+    assert.match(notFound, /<html lang="ru" data-not-found-page>/u)
+    assert.match(notFound, /url\("\/assets\/onest-cyrillic-wght-normal-C1a2\.woff2"\)/u)
+    assert.match(notFound, /url\("\/assets\/onest-latin-wght-normal-L3b4\.woff2"\)/u)
+    assert.doesNotMatch(notFound, /latin-ext|index-I9e0/u)
+    assert.match(notFound, /<img src="\/assets\/guu_logo-G7d8\.png" alt=""/u)
+    // Both controlled scripts, and only they, carry the per-request nonce marker.
+    assert.deepEqual(notFound.match(/<script\b[^>]*>/gu), [
+      '<script nonce="__CSP_NONCE__" src="/theme-init.js">',
+      '<script nonce="__CSP_NONCE__" type="module" src="/not-found-i18n.js" defer>',
+    ])
+  } finally {
+    await rm(temporaryRoot, { recursive: true, force: true })
+  }
+})
+
+test("post-build falls back to the public logo and the platform font without build assets", async () => {
+  const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), "post-build-shell-not-found-bare-"))
+  try {
+    await writeShell(temporaryRoot, "dist/client/_shell.html")
+
+    runPostBuildShell(temporaryRoot)
+    const notFound = await readFile(
+      path.join(temporaryRoot, "dist", "client", "not-found.html"),
+      "utf8"
+    )
+
+    assert.match(notFound, /<img src="\/guu_logo\.png" alt=""/u)
+    assert.doesNotMatch(notFound, /@font-face/u)
+    assert.equal((notFound.match(/nonce="__CSP_NONCE__"/gu) ?? []).length, 2)
+  } finally {
+    await rm(temporaryRoot, { recursive: true, force: true })
+  }
+})

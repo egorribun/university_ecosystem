@@ -129,6 +129,26 @@ describe("Register page", () => {
     }
   })
 
+  it("keeps the compact field rhythm and one 48px control height", async () => {
+    await renderRegister()
+
+    const form = screen
+      .getByRole("region", { name: tAuth("register.title") })
+      .querySelector("form") as HTMLFormElement
+    expect(form).toHaveClass("gap-5")
+    const fields = form.firstElementChild as HTMLElement
+    expect(fields).toHaveClass("gap-3.5")
+    expect([...fields.children].map((field) => field.className)).toEqual(
+      Array.from({ length: fields.children.length }, () => "flex flex-col gap-1.5")
+    )
+    for (const control of [
+      ...form.querySelectorAll("input"),
+      document.getElementById("register-role-trigger"),
+    ]) {
+      expect(control).toHaveClass("h-12", "py-0")
+    }
+  })
+
   it("uses POST for native registration and names each credential control", async () => {
     await renderRegister()
 

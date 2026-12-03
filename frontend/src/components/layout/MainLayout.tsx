@@ -9,6 +9,13 @@ import { cn } from "@/utils/cn"
 
 interface MainLayoutProps {
   children: React.ReactNode
+  /**
+   * Shell-level overlays (search, toasts, install prompt). They render after the
+   * chrome, outside `<main>`: its view-transition-name makes it a stacking
+   * context, and a fixed overlay inside it paints under the sticky navbar and
+   * the bottom navigation whatever its own z-index.
+   */
+  overlays?: React.ReactNode
 }
 
 // Wave 116 SW1 — reduced chrome for e2e accessibility scans. The iPhone 15
@@ -34,7 +41,7 @@ export function handleMainSkipLink(event: React.MouseEvent<HTMLAnchorElement>): 
   mainContent?.scrollIntoView({ block: "start" })
 }
 
-export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
+export const MainLayout: React.FC<MainLayoutProps> = ({ children, overlays }) => {
   const { t } = useTranslation(["navigation", "common"])
   const { isCompactPage, hideFooter, isMessenger } = useRouteType()
 
@@ -101,6 +108,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
       {!isCompactPage && E2E_MODE && (
         <nav data-e2e-stub="mobile-bottom-nav" aria-label={t("navigation:aria.mainNavigation")} />
       )}
+      {overlays}
     </div>
   )
 }

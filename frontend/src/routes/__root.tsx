@@ -525,12 +525,12 @@ function RootComponent() {
             */}
             <BrandBootLoader />
             <RootSeoGapFallback />
-            <MainLayout>
+            {/* The overlays render outside <main>, whose stacking context would
+                keep them under the navbar and the bottom navigation. */}
+            <MainLayout overlays={<DeferredGlobalOverlays />}>
               <PageErrorBoundary>
                 <Outlet />
               </PageErrorBoundary>
-
-              <DeferredGlobalOverlays />
             </MainLayout>
           </AppProviders>
         </ThemeProvider>
@@ -568,12 +568,10 @@ function SsrRoot() {
               and can transition out after AppProviders publishes hydration. */}
           <BrandBootLoader />
           <RootSeoGapFallback />
-          <MainLayout>
+          <MainLayout overlays={<DeferredGlobalOverlays />}>
             <PageErrorBoundary>
               <Outlet />
             </PageErrorBoundary>
-
-            <DeferredGlobalOverlays />
           </MainLayout>
         </AppProviders>
       </ThemeProvider>
