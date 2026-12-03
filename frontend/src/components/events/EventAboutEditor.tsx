@@ -18,7 +18,7 @@ interface EventAboutEditorProps {
 }
 
 const inputClass =
-  "w-full rounded-sm border border-glass-border bg-surface/[calc(var(--opacity-medium)*100%)] px-4 py-3 text-input font-medium text-text-primary shadow-sm transition-all duration-fast focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-brand placeholder:text-text-secondary/[calc(var(--opacity-medium)*100%)]"
+  "w-full rounded-lg border border-border-subtle bg-surface px-4 py-3 text-input text-text-primary transition-colors duration-fast focus:border-border-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-brand placeholder:text-text-tertiary"
 
 export function EventAboutEditor({
   event,
@@ -84,7 +84,7 @@ export function EventAboutEditor({
           id="event-about-heading"
           ref={sectionRef}
           tabIndex={-1}
-          className="text-fluid-h2 font-bold text-text-primary"
+          className="text-fluid-h2 font-semibold text-text-primary"
         >
           {t("events:detail.sections.about.title")}
         </h2>

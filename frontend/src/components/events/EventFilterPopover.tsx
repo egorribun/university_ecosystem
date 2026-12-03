@@ -92,12 +92,12 @@ export function useEventFilterPopover({
           style={floatingStyles}
           {...getFloatingProps()}
           aria-label={t("events:filters.title")}
-          className="z-modal min-w-64 rounded-xl border border-glass-border bg-(--bg-surface)/[calc(var(--opacity-heavy)*100%)] p-4 shadow-glass backdrop-blur-xl"
+          className="z-modal min-w-64 rounded-xl border border-border-subtle bg-surface p-4 shadow-xs"
         >
           <div className="space-y-4">
             {/* Date range quick buttons */}
             <fieldset>
-              <legend className="text-xs font-semibold text-(--text-secondary) mb-2">
+              <legend className="text-xs font-medium text-(--text-secondary) mb-2">
                 {t("events:filters.dateRange")}
               </legend>
               <div className="flex flex-wrap gap-1.5">
@@ -108,9 +108,9 @@ export function useEventFilterPopover({
                     aria-pressed={dateRange === opt.value}
                     onClick={() => onDateRangeChange(opt.value)}
                     className={cn(
-                      "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-3 py-1.5 text-xs font-semibold transition-colors duration-fast focus-visible:ring-2 focus-visible:ring-brand",
+                      "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-3 py-1.5 text-xs font-medium transition-colors duration-fast focus-visible:ring-2 focus-visible:ring-brand",
                       dateRange === opt.value
-                        ? "bg-brand text-[var(--text-inverse)] shadow-sm"
+                        ? "bg-brand text-inverse-text"
                         : "matte-chip text-(--text-secondary) hover:text-text-primary"
                     )}
                   >

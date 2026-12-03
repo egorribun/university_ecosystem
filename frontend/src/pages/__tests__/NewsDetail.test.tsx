@@ -201,7 +201,6 @@ vi.mock("@/components/settings", async (importOriginal) => ({
   ),
 }))
 
-vi.mock("@/components/news/NewsBackdrop", () => ({ NewsBackdrop: () => <div /> }))
 vi.mock("@/components/news/NewsDetailSkeleton", () => ({
   NewsDetailSkeleton: () => <div data-testid="news-detail-skeleton" />,
 }))

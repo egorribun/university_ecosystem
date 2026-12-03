@@ -87,17 +87,17 @@ export const NewsHeader = ({
         {/* Row 1: Title + search + admin button */}
         <FadeSection delay="60ms" className="flex items-center gap-3 flex-wrap">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-3 min-w-0 max-w-full text-fluid-h1">
-            <div className="news-badge-matte hidden sm:flex h-11 w-11 items-center justify-center rounded-xl text-text-primary shrink-0">
+            <div className="hidden sm:flex h-11 w-11 items-center justify-center rounded-xl border border-border-subtle bg-surface text-text-primary shrink-0">
               <Newspaper size={20} strokeWidth={2.2} />
             </div>
-            <h1 className="min-w-0 max-w-full break-words font-extrabold tracking-tight text-text-primary">
+            <h1 className="min-w-0 max-w-full break-words font-semibold tracking-tight text-text-primary">
               {t("news:pageTitle")}
             </h1>
             {newsCount != null && (
               <span
                 role="status"
                 aria-label={t("news:pageTitle") + ": " + newsCount}
-                className="news-badge-matte ml-2 inline-flex items-center justify-center rounded-full px-2 py-0.5 align-middle font-bold tabular-nums leading-none"
+                className="ml-2 inline-flex items-center justify-center rounded-full border border-border-subtle bg-surface px-2 py-0.5 align-middle font-medium tabular-nums leading-none text-text-primary"
                 style={{ fontSize: "0.45em" }}
               >
                 {newsCount}
@@ -138,7 +138,7 @@ export const NewsHeader = ({
           {isAdmin && (
             <Button
               id="news-header-add-btn"
-              variant="glass"
+              variant="outline"
               size="sm"
               onClick={onAddClick}
               leadingIcon={<Plus size={16} />}
@@ -184,9 +184,9 @@ export const NewsHeader = ({
             onClick={() => onCategoryChange("all")}
             aria-current={activeCategory === "all" ? "page" : undefined}
             className={cn(
-              "shrink-0 rounded-full px-3 py-2 min-h-[44px] min-w-[44px] text-xs font-semibold tracking-wide transition-all duration-fast whitespace-nowrap",
+              "shrink-0 rounded-full px-3 py-2 min-h-[44px] min-w-[44px] text-xs font-medium transition-colors duration-fast whitespace-nowrap",
               activeCategory === "all"
-                ? "bg-brand text-[var(--text-inverse)] shadow-sm"
+                ? "bg-brand text-inverse-text"
                 : "matte-chip text-(--text-secondary)"
             )}
           >
@@ -202,8 +202,8 @@ export const NewsHeader = ({
               onClick={() => onCategoryChange(cat.id)}
               aria-current={activeCategory === cat.id ? "page" : undefined}
               className={cn(
-                "shrink-0 rounded-full px-3 py-2 min-h-[44px] min-w-[44px] text-xs font-semibold tracking-wide transition-all duration-fast whitespace-nowrap",
-                activeCategory === cat.id ? "shadow-sm" : "matte-chip text-(--text-secondary)"
+                "shrink-0 rounded-full px-3 py-2 min-h-[44px] min-w-[44px] text-xs font-medium transition-colors duration-fast whitespace-nowrap",
+                activeCategory === cat.id ? undefined : "matte-chip text-(--text-secondary)"
               )}
               style={
                 activeCategory === cat.id
@@ -226,9 +226,9 @@ export const NewsHeader = ({
               onClick={() => onCategoryChange("saved")}
               aria-current={activeCategory === "saved" ? "page" : undefined}
               className={cn(
-                "shrink-0 rounded-full px-3 py-2 min-h-[44px] min-w-[44px] text-xs font-semibold tracking-wide transition-all duration-fast flex items-center gap-1.5 whitespace-nowrap",
+                "shrink-0 rounded-full px-3 py-2 min-h-[44px] min-w-[44px] text-xs font-medium transition-colors duration-fast flex items-center gap-1.5 whitespace-nowrap",
                 activeCategory === "saved"
-                  ? "bg-brand text-inverse-text shadow-sm"
+                  ? "bg-brand text-inverse-text"
                   : "matte-chip text-(--text-secondary)"
               )}
             >
@@ -249,7 +249,7 @@ export const NewsHeader = ({
               <button
                 type="button"
                 onClick={() => onSortChange(sortMode === "newest" ? "popular" : "newest")}
-                className="ml-auto flex min-h-[44px] items-center gap-1.5 rounded-full matte-chip px-3 py-2 text-xs font-semibold text-(--text-secondary) shrink-0"
+                className="ml-auto flex min-h-[44px] items-center gap-1.5 rounded-full matte-chip px-3 py-2 text-xs font-medium text-(--text-secondary) shrink-0"
                 aria-label={`${sortPrefix}: ${currentSortLabel}`}
               >
                 <ArrowUpDown size={13} />

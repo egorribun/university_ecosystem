@@ -16,10 +16,6 @@ vi.mock("react-i18next", () => ({
   useTranslation: vi.fn(() => ({ t: (s: string) => s })),
 }))
 
-vi.mock("@/components/ui/Spotlight", () => ({
-  useSpotlight: vi.fn(() => ({})),
-}))
-
 const mockRegistration = {
   isRegistered: false,
   participantCount: 0,

@@ -15,8 +15,8 @@ export function NewsCategoryBadge({ category, size = "sm" }: NewsCategoryBadgePr
     <span
       className={
         size === "sm"
-          ? "news-badge-matte inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider"
-          : "news-badge-matte inline-flex items-center rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider"
+          ? "inline-flex items-center rounded-full border border-border-subtle bg-surface px-2.5 py-0.5 text-xs font-medium text-text-primary"
+          : "inline-flex items-center rounded-full border border-border-subtle bg-surface px-3 py-1 text-sm font-medium text-text-primary"
       }
       style={
         {

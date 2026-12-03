@@ -244,9 +244,9 @@ describe("NewsComments", () => {
     expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeDisabled()
 
     fireEvent.change(editBox, { target: { value: "x".repeat(400) } })
-    expect(screen.getByText("400/500")).toHaveClass("text-warning-text", "font-semibold")
+    expect(screen.getByText("400/500")).toHaveClass("text-warning-text", "font-medium")
     fireEvent.change(editBox, { target: { value: "x".repeat(475) } })
-    expect(screen.getByText("475/500")).toHaveClass("text-(--error-text)", "font-bold")
+    expect(screen.getByText("475/500")).toHaveClass("text-(--error-text)", "font-medium")
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
     expect(updateComment).toHaveBeenCalledWith("c1", "x".repeat(475))
     expect(screen.queryByLabelText("news:form.editCommentAriaLabel")).not.toBeInTheDocument()
@@ -259,9 +259,9 @@ describe("NewsComments", () => {
       "text-(--text-secondary)/[calc(var(--opacity-medium)*100%)]"
     )
     fireEvent.change(newComment, { target: { value: "x".repeat(400) } })
-    expect(screen.getByText("400/500")).toHaveClass("text-warning-text", "font-semibold")
+    expect(screen.getByText("400/500")).toHaveClass("text-warning-text", "font-medium")
     fireEvent.change(newComment, { target: { value: "x".repeat(475) } })
-    expect(screen.getByText("475/500")).toHaveClass("text-(--error-text)", "font-bold")
+    expect(screen.getByText("475/500")).toHaveClass("text-(--error-text)", "font-medium")
   })
 
   it("closes the delete confirmation and clears the composer after actions", async () => {

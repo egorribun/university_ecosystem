@@ -7,7 +7,7 @@ import EventCard from "./EventCard"
 //
 // EventCard is a logic-only layer: it takes Partial<Event> props, runs
 // useEventCardLogic (NO network on mount — register/unregister are click-only and
-// try/catch-guarded; useSpotlight/useNavigate/useAuth/i18n are ambient), and
+// try/catch-guarded; useNavigate/useAuth/i18n are ambient), and
 // delegates rendering to EventCardView via its OWN <Suspense>. So no module mocking
 // is needed — pure prop fixtures, same as the EventCardView story.
 //

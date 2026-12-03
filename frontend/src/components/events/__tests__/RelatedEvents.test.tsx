@@ -64,7 +64,7 @@ describe("RelatedEvents", () => {
     expect(section).toHaveClass("mt-10")
     expect(screen.getByRole("heading", { level: 2 })).toHaveClass(
       "text-lg",
-      "font-bold",
+      "font-semibold",
       "text-text-primary",
       "mb-4"
     )
@@ -109,13 +109,13 @@ describe("RelatedEvents", () => {
       "group",
       "relative",
       "rounded-xl",
-      "card-matte",
-      "glass-noise",
       "border",
+      "border-border-subtle",
+      "bg-surface",
       "overflow-hidden",
-      "transition-all",
-      "duration-slower",
-      "hover:-translate-y-1"
+      "transition-colors",
+      "duration-fast",
+      "hover:border-border-strong"
     )
     expect(screen.queryByRole("img")).not.toBeInTheDocument()
     expect(link.querySelector("svg")).toHaveClass(

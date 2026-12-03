@@ -104,7 +104,7 @@ const NewsCardHero = ({
   return (
     <div
       ref={containerRef}
-      className="relative h-full w-full overflow-hidden bg-linear-to-br from-brand/[calc(var(--opacity-subtle)*100%)] to-transparent"
+      className="relative h-full w-full overflow-hidden bg-surface-hover"
       style={transitioning ? { viewTransitionName: "news-hero" } : undefined}
     >
       {/* Loading shimmer */}
@@ -117,28 +117,20 @@ const NewsCardHero = ({
       />
 
       {src ? (
-        <>
-          <SmartImage
-            data-parallax-img
-            srcRaw={src}
-            alt={title ? t("news:alt.hero", { title }) : t("news:alt.heroFallback")}
-            sizes="(min-width: 75rem) 33vw, (min-width: 40rem) 50vw, 100vw"
-            className="absolute inset-0 h-full w-full object-cover will-change-transform transition-transform duration-slower ease-out scale-[1.12] group-hover:scale-[1.16]"
-            onLoad={onLoad}
-            onError={onLoad}
-            // First-card LCP override (Wave 113 PERF-113-01).
-            {...(priority ? { loading: "eager" as const, fetchPriority: "high" as const } : {})}
-          />
-
-          {/* Bottom gradient */}
-          <div
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-linear-to-t from-black/[calc(var(--opacity-heavy)*100%)] to-transparent"
-            aria-hidden="true"
-          />
-        </>
+        <SmartImage
+          data-parallax-img
+          srcRaw={src}
+          alt={title ? t("news:alt.hero", { title }) : t("news:alt.heroFallback")}
+          sizes="(min-width: 75rem) 33vw, (min-width: 40rem) 50vw, 100vw"
+          className="absolute inset-0 h-full w-full object-cover will-change-transform transition-transform duration-slower ease-out scale-[1.12] group-hover:scale-[1.16]"
+          onLoad={onLoad}
+          onError={onLoad}
+          // First-card LCP override (Wave 113 PERF-113-01).
+          {...(priority ? { loading: "eager" as const, fetchPriority: "high" as const } : {})}
+        />
       ) : (
         <div className="flex h-full w-full items-center justify-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl glass-layer-surface border border-glass-border/[calc(var(--opacity-soft)*100%)] text-brand shadow-glass">
+          <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-border-subtle bg-surface text-brand">
             <ArticleIcon className="h-7 w-7" />
           </div>
         </div>
@@ -150,13 +142,13 @@ const NewsCardHero = ({
           <time
             dateTime={isoDate}
             title={label}
-            className="news-badge-matte rounded-full px-3 py-1 text-[11px] font-semibold tracking-wider"
+            className="rounded-full border border-border-subtle bg-surface px-3 py-1 text-xs font-medium text-text-primary"
           >
             {relativeLabel}
           </time>
         )}
         {!isOnline && (
-          <div className="flex items-center gap-1 rounded-full bg-warning-bg/[calc(var(--opacity-heavy)*100%)] px-2 py-0.5 text-micro font-bold uppercase tracking-wider text-warning-text backdrop-blur-sm">
+          <div className="flex items-center gap-1 rounded-full bg-warning-bg px-2 py-0.5 text-xs font-medium text-warning-text">
             <Cloud size={11} />
             <span>{t("common:statuses.cached")}</span>
           </div>

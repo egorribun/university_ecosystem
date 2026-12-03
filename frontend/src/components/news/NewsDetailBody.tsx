@@ -543,7 +543,7 @@ export function NewsDetailBody({ content }: NewsDetailBodyProps) {
   return (
     <section
       className={cn(
-        "glass-layer-surface glass-noise rounded-2xl p-6 sm:p-8 md:p-10",
+        "rounded-xl border border-border-subtle bg-surface p-6 shadow-xs sm:p-8 md:p-10",
         showToc && isDesktop && "flex gap-8"
       )}
     >

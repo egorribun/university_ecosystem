@@ -57,16 +57,16 @@ export function NewsDetailHeader({
   const { t } = useTranslation(["news", "common"])
   return (
     <header className="space-y-4">
-      <h1 className="text-fluid-h1 font-extrabold tracking-tight text-text-primary leading-tight">
+      <h1 className="text-fluid-h1 font-semibold tracking-tight text-text-primary leading-tight">
         {displayTitle}
       </h1>
 
       {/* Meta pills */}
       <div className="flex flex-wrap items-center gap-2">
         {createdAt && (
-          <span className="inline-flex items-center gap-2 rounded-full matte-chip px-3 py-1.5 text-xs font-semibold">
+          <span className="inline-flex items-center gap-2 rounded-full matte-chip px-3 py-1.5 text-xs font-medium">
             <Calendar size={13} className="text-brand" aria-hidden="true" />
-            <time dateTime={createdAtIso} className="text-text-primary uppercase tracking-wide">
+            <time dateTime={createdAtIso} className="text-text-primary">
               {createdAtLabel}
             </time>
           </span>
@@ -85,7 +85,7 @@ export function NewsDetailHeader({
       {/* Action buttons */}
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          variant="glass"
+          variant="outline"
           size="sm"
           onClick={onShare}
           leadingIcon={<ShareIcon size={16} />}
@@ -96,7 +96,7 @@ export function NewsDetailHeader({
         </Button>
 
         <Button
-          variant="glass"
+          variant="outline"
           size="sm"
           onClick={onToggleLike}
           leadingIcon={
@@ -120,7 +120,7 @@ export function NewsDetailHeader({
 
         {/* Bookmark */}
         <Button
-          variant="glass"
+          variant="outline"
           size="sm"
           onClick={onToggleBookmark}
           leadingIcon={
@@ -143,10 +143,7 @@ export function NewsDetailHeader({
         {/* Admin actions — separated by border */}
         {isAdmin && (
           <>
-            <span
-              className="h-6 w-px bg-glass-border/[calc(var(--opacity-soft)*100%)] mx-1 hidden sm:block"
-              aria-hidden="true"
-            />
+            <span className="h-6 w-px bg-border-subtle mx-1 hidden sm:block" aria-hidden="true" />
             <button
               type="button"
               onClick={onEditOpen}

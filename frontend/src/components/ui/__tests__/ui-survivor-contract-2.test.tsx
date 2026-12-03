@@ -1,20 +1,6 @@
-import { cleanup, fireEvent, render, renderHook, screen, act } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, act } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-
-const motionValueFactory = () => {
-  let value = 0
-  return {
-    get: () => value,
-    set: (next: number) => {
-      value = next
-    },
-    on: () => () => undefined,
-    destroy: () => undefined,
-    clearListeners: () => undefined,
-    toString: () => String(value),
-  }
-}
 
 vi.mock("framer-motion", () => ({
   m: {
@@ -45,14 +31,6 @@ vi.mock("framer-motion", () => ({
       )
     },
   },
-  // Snapshot-only mock; the separate real-motion suite verifies subscriptions.
-  useMotionTemplate: (strings: TemplateStringsArray, ...values: Array<{ get: () => number }>) =>
-    strings.reduce(
-      (result, fragment, index) => `${result}${fragment}${values[index]?.get() ?? ""}`,
-      ""
-    ),
-  useMotionValue: () => motionValueFactory(),
-  MotionValue: class MotionValue {},
 }))
 
 vi.mock("@/hooks/useFocusTrap", () => ({
@@ -67,7 +45,6 @@ import { LiveRegionProvider, useAnnouncer } from "@/components/ui/LiveRegionProv
 import { MediaSlot } from "@/components/ui/MediaSlot"
 import { ProgressBar } from "@/components/ui/ProgressBar"
 import { SkeletonMorph } from "@/components/ui/SkeletonMorph"
-import { Spotlight, SpotlightOverlay, useSpotlight } from "@/components/ui/Spotlight"
 import { Switch } from "@/components/ui/Switch"
 
 afterEach(() => {
@@ -361,7 +338,7 @@ describe("Card and GlassCard survivor contracts", () => {
   })
 })
 
-describe("ProgressBar, MediaSlot, Dialog, Spotlight survivor contracts", () => {
+describe("ProgressBar, MediaSlot, Dialog survivor contracts", () => {
   it("keeps the numeric type guard fail-closed", () => {
     const isFinite = vi.spyOn(Number, "isFinite").mockReturnValue(true)
     render(<ProgressBar value={"50" as unknown as number} ariaLabel="Progress" />)
@@ -388,44 +365,6 @@ describe("ProgressBar, MediaSlot, Dialog, Spotlight survivor contracts", () => {
     fireEvent.error(image)
     expect(onError).toHaveBeenCalledOnce()
     expect(container.querySelector("img")).toBeNull()
-  })
-
-  it("publishes the Spotlight overlay geometry and follows fresh motion values", () => {
-    const { result, rerender } = renderHook(() => useSpotlight())
-    const firstX = result.current.mouseX
-    rerender()
-    const secondX = result.current.mouseX
-    expect(secondX).not.toBe(firstX)
-
-    act(() => {
-      result.current.onMouseMove({
-        currentTarget: { getBoundingClientRect: () => ({ left: 10, top: 20 }) },
-        clientX: 45,
-        clientY: 65,
-      } as never)
-    })
-    expect(secondX.get()).toBe(35)
-    expect(firstX.get()).toBe(0)
-
-    const { container } = render(
-      <SpotlightOverlay mouseX={secondX} mouseY={result.current.mouseY} />
-    )
-    const overlay = container.firstElementChild as HTMLElement
-    expect(overlay.style.borderRadius).toBe("inherit")
-    expect(overlay.style.background).toContain("radial-gradient")
-    expect(overlay.style.background).toContain("35px")
-
-    const spotlight = render(
-      <Spotlight className="custom-spotlight">
-        <span>child</span>
-      </Spotlight>
-    )
-    expect(spotlight.container.firstElementChild).toHaveClass(
-      "group",
-      "relative",
-      "overflow-hidden",
-      "custom-spotlight"
-    )
   })
 
   it("removes a Dialog portal when its owner unmounts", async () => {

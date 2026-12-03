@@ -18,7 +18,7 @@ import {
 } from "@/utils/telemetryContext"
 
 const inputClass =
-  "w-full rounded-md border border-glass-border bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)] px-4 py-2.5 text-input text-text-primary shadow-sm focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition placeholder:text-(--text-secondary)/[calc(var(--opacity-medium)*100%)]"
+  "w-full rounded-lg border border-border-subtle bg-surface px-4 py-2.5 text-input text-text-primary focus:border-border-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-colors placeholder:text-text-tertiary"
 const textareaClass = cn(inputClass, "min-h-36 resize-y leading-relaxed")
 const errorClass = "text-error-text text-xs mt-1 font-medium"
 
@@ -33,12 +33,9 @@ type FieldProps = {
 function Field({ label, htmlFor, children, error, required = false }: FieldProps) {
   return (
     <div className="space-y-2">
-      <label
-        htmlFor={htmlFor}
-        className="text-sm font-semibold tracking-wide text-(--text-secondary)/[calc(var(--opacity-hover)*100%)]"
-      >
+      <label htmlFor={htmlFor} className="text-sm font-medium text-(--text-secondary)">
         {label}
-        {required ? <span className="ml-1 text-error-text text-sm font-bold">*</span> : null}
+        {required ? <span className="ml-1 text-error-text text-sm font-medium">*</span> : null}
       </label>
       {children}
       {error ? <p className={errorClass}>{error}</p> : null}
@@ -240,7 +237,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
             </Field>
 
             <div className="space-y-3">
-              <label className="block text-sm font-semibold text-(--text-secondary)">
+              <label className="block text-sm font-medium text-(--text-secondary)">
                 {t("news:form.image")}
               </label>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -255,7 +252,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                         variant="outline"
                         size="sm"
                         className={cn(
-                          "w-full sm:w-auto bg-(--bg-surface)/[calc(var(--opacity-dim)*100%)] border-glass-border",
+                          "w-full sm:w-auto",
                           errors.image && "border-error-text/50 text-error-text"
                         )}
                         disabled={isSubmitting}
@@ -287,7 +284,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                 />
 
                 {imagePreview ? (
-                  <div className="overflow-hidden rounded-md border border-glass-border shadow-sm">
+                  <div className="overflow-hidden rounded-lg border border-border-subtle">
                     <SmartImage
                       srcRaw={imagePreview}
                       alt={t("news:alt.newCover")}

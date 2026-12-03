@@ -5,7 +5,7 @@ import { EventCardSkeleton } from "./EventCardSkeleton"
 //
 // Loading placeholder for EventCard (media + title + speaker + date/location +
 // description + actions). Pure visual — ContentCard + Skeleton primitives. Scoped
-// in `.events-theme` for the event-divider token.
+// in `.events-theme` like the live card grid.
 //
 // Variants: Default / DarkMode.
 

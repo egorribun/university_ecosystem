@@ -179,8 +179,11 @@ describe("NewsDetailBody", () => {
     expect(screen.getByRole("heading", { name: "Background" })).toHaveAttribute("id", "background")
     expect(screen.getByText("news:toc.title")).toBeInTheDocument()
     expect(container.querySelector("section")).toHaveClass(
-      "glass-layer-surface",
-      "glass-noise",
+      "rounded-xl",
+      "border",
+      "border-border-subtle",
+      "bg-surface",
+      "shadow-xs",
       "flex",
       "gap-8"
     )

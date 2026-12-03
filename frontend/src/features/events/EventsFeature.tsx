@@ -17,11 +17,8 @@ import { EventsHeader } from "./components/EventsHeader"
 import { EventsList } from "./components/EventsList"
 import { EventFormDialog } from "./components/EventFormDialog"
 import { EventsShortcutsOverlay } from "./components/EventsShortcutsOverlay"
-import { EventsBackdrop } from "@/components/events/EventsBackdrop"
 import { inferEventCategory, type EventCategory } from "./categories"
 import { useEventsKeyboardNav } from "@/hooks/useEventsKeyboardNav"
-import useMediaQuery from "@/hooks/useMediaQuery"
-import { breakpoints } from "@/theme/tokens"
 import type { EventDateRange, EventSortMode, EventTabKey } from "./types"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import {
@@ -56,8 +53,6 @@ export const EventsFeature = () => {
   const queryClient = useQueryClient()
   const isOnline = useOnlineStatus()
   const campusTimezone = useCampusTimezone()
-  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
-  const isNarrow = useMediaQuery(`(max-width: ${breakpoints.content})`)
 
   /* ── URL-synced state ── */
   const searchParams = useSearch({ strict: false }) as Record<string, string | undefined>
@@ -325,8 +320,7 @@ export const EventsFeature = () => {
   const isAdmin = user?.role === "admin" || user?.role === "teacher"
 
   return (
-    <div className="events-theme aurora-mesh relative w-full text-text-primary py-6 sm:py-8 md:py-10 px-4 sm:px-6 md:px-10 lg:px-14 overflow-x-clip">
-      <EventsBackdrop isNarrow={isNarrow} prefersReducedMotion={prefersReducedMotion} />
+    <div className="events-theme relative w-full text-text-primary py-6 sm:py-8 md:py-10 px-4 sm:px-6 md:px-10 lg:px-14 overflow-x-clip">
       <div className="relative z-[1]">
         <EventsHeader
           onAddClick={() => setCreateOpen(true)}

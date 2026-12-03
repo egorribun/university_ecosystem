@@ -116,9 +116,6 @@ vi.mock("@/hooks/useEventsKeyboardNav", () => ({
 }))
 
 /* Lightweight child stubs that surface props as observable DOM. */
-vi.mock("@/components/events/EventsBackdrop", () => ({
-  EventsBackdrop: () => <div data-testid="backdrop" />,
-}))
 vi.mock("../components/EventsHeader", () => ({
   EventsHeader: (props: Record<string, unknown>) => (
     <div data-testid="header">

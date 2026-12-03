@@ -70,7 +70,7 @@ export function NewsQuickView({
           {...motion}
           className={`absolute left-0 right-0 z-floating pointer-events-none ${getNewsQuickViewPlacement(position)}`}
         >
-          <div className="glass-layer-floating glass-noise rounded-xl p-4 shadow-premium-lift border border-glass-border/[calc(var(--opacity-soft)*100%)] max-w-[24rem] mx-auto">
+          <div className="mx-auto max-w-[24rem] rounded-xl border border-border-subtle bg-surface p-4 shadow-xs">
             {/* Category + date */}
             <div className="flex items-center gap-2 mb-2">
               {category && <NewsCategoryBadge category={category} size="sm" />}
@@ -83,7 +83,7 @@ export function NewsQuickView({
             </div>
 
             {/* Title */}
-            <h4 className="text-sm font-bold text-text-primary line-clamp-2 mb-1.5">{title}</h4>
+            <h4 className="text-sm font-semibold text-text-primary line-clamp-2 mb-1.5">{title}</h4>
 
             {/* Extended preview */}
             <p className="text-xs leading-relaxed text-(--text-secondary) line-clamp-4 mb-3">
@@ -100,9 +100,7 @@ export function NewsQuickView({
                 <MessageCircle size={11} />
                 {commentsCount}
               </span>
-              <span className="ml-auto text-brand font-semibold">
-                {t("news:quickView.readMore")}
-              </span>
+              <span className="ml-auto text-brand font-medium">{t("news:quickView.readMore")}</span>
             </div>
           </div>
         </m.div>

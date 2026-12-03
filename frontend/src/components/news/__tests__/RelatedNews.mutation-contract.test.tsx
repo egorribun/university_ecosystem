@@ -102,24 +102,23 @@ describe("RelatedNews mutation contracts", () => {
       "flex-col",
       "rounded-xl",
       "overflow-hidden",
-      "card-matte",
-      "glass-noise",
       "border",
-      "border-glass-border/[calc(var(--opacity-soft)*100%)]",
-      "transition-all",
+      "border-border-subtle",
+      "bg-surface",
+      "shadow-xs",
+      "transition-colors",
       "duration-base",
-      "hover:shadow-premium-lift",
-      "hover:-translate-y-1"
+      "hover:border-border-strong"
     )
+    expect(links[0]).not.toHaveClass("card-matte")
     expect(screen.getByRole("img", { name: "news:alt.hero:Laboratory" })).toHaveAttribute(
       "sizes",
       "(min-width: 640px) 33vw, 100vw"
     )
     expect(screen.getByText("DATE:2026-05-20T09:00:00Z")).toHaveClass(
-      "text-[11px]",
+      "text-xs",
       "font-medium",
-      "uppercase",
-      "tracking-wider"
+      "text-(--text-secondary)"
     )
     expect(screen.getAllByTestId("category-badge")).toHaveLength(2)
     expect(screen.getAllByTestId("category-badge")[0]).toHaveTextContent("science")

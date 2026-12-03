@@ -43,10 +43,6 @@ vi.mock("@/contexts/CampusTimezoneContext", () => ({
   useCampusTimezone: () => campusTimezone.current,
 }))
 
-vi.mock("@/components/ui/Spotlight", () => ({
-  useSpotlight: vi.fn(() => ({})),
-}))
-
 const mockRegistration = {
   isRegistered: false,
   participantCount: 0,

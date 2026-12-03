@@ -171,7 +171,7 @@ describe("NewsQuickView", () => {
 
     const label = screen.getByText("news:categories.science")
     const badge = label.closest("span")
-    expect(badge).toHaveClass("px-2.5", "text-[10px]")
+    expect(badge).toHaveClass("px-2.5", "text-xs")
     expectInlineStyle(badge, { "--_badge-accent": "var(--cat-purple-text)" })
     expectInlineStyle(badge?.querySelector('[aria-hidden="true"]'), {
       backgroundColor: "var(--cat-purple-text)",
