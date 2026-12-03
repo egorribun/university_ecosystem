@@ -245,7 +245,7 @@ async def test_dishka_fresh_mfa_guard_uses_the_same_session() -> None:
     ):
         await implementation(request, user, db)
 
-    load.assert_awaited_once_with(db, user)
+    load.assert_awaited_once_with(db, user, auth_deps.USER_TOTP_RELATIONSHIP_NAMES)
     has_totp.assert_awaited_once_with(db, user)
 
 

@@ -336,7 +336,9 @@ async def test_get_current_user_dto_helpers_and_full_loader():
 
     make_dto.assert_called_once_with(user)
     make_auth_dto.assert_called_once_with(user)
-    ensure_loaded.assert_awaited_once_with(db, user)
+    ensure_loaded.assert_awaited_once_with(
+        db, user, module.USER_TOTP_RELATIONSHIP_NAMES
+    )
 
 
 @pytest.mark.asyncio

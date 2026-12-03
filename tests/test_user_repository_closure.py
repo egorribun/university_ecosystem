@@ -44,9 +44,6 @@ class _Result:
     def scalar_one_or_none(self):
         return self.first()
 
-    def scalar_one(self):
-        return self.first()
-
     def all(self):
         return list(self.objects) if self.obj is None else [self.obj]
 
