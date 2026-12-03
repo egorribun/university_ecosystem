@@ -693,7 +693,7 @@ describe("StoryViewer", () => {
       "bg-black/[calc(var(--opacity-heavy)*100%)]"
     )
     // One theme-independent definition each: the white copy, progress bars and
-    // controls sit on slate-950 and blue-700, never on the light page colour.
+    // controls sit on graphite-950 and blue-700, never on the light page colour.
     // Lightning CSS adds a hex fallback for browsers without color-mix().
     const declarations = new Map<string, { selector: string; value: string }[]>()
     postcss.parse(compiledCss).walkDecls(/^--(grad-story-fade|story-stage-fallback)$/, (decl) => {
@@ -708,7 +708,7 @@ describe("StoryViewer", () => {
       expect(entries.length, name).toBeGreaterThan(0)
       for (const { selector, value } of entries) {
         expect(selector, name).toBe(":root")
-        expect(value).toMatch(/var\(--color-slate-950\)|#020618/)
+        expect(value).toMatch(/var\(--color-graphite-950\)|#100f0e/)
         expect(value).not.toMatch(/--bg-page|--primary-subtle-bg|--primary-main/)
       }
     }

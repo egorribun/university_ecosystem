@@ -57,17 +57,17 @@ const getThemeInitScriptSrc = (): string => {
 // Inline CSS that ran in <head> via index.html — preserved verbatim so
 // the initial paint background + visibility behavior matches pre-W125.
 const INITIAL_PAINT_CSS = `:root {
-  --initial-bg: #f8fafc;
+  --initial-bg: #fafaf9;
   --z-debug: 999999;
 }
 
 .dark {
-  --initial-bg: #020617;
+  --initial-bg: #100f0e;
 }
 
 html {
-  background: var(--initial-bg, #060b14) !important;
-  background-color: var(--initial-bg, #060b14) !important;
+  background: var(--initial-bg, #100f0e) !important;
+  background-color: var(--initial-bg, #100f0e) !important;
   min-height: 100vh;
   min-height: 100svh;
   min-height: 100dvh;
@@ -78,8 +78,8 @@ html {
 }
 
 body {
-  background: var(--initial-bg, #060b14) !important;
-  background-color: var(--initial-bg, #060b14) !important;
+  background: var(--initial-bg, #100f0e) !important;
+  background-color: var(--initial-bg, #100f0e) !important;
   margin: 0;
   overscroll-behavior-y: none;
   min-height: 100vh;
@@ -91,8 +91,8 @@ body {
 }
 
 #root {
-  background: var(--initial-bg, #060b14) !important;
-  background-color: var(--initial-bg, #060b14) !important;
+  background: var(--initial-bg, #100f0e) !important;
+  background-color: var(--initial-bg, #100f0e) !important;
   min-height: 100dvh;
   height: auto;
   opacity: 0;
@@ -146,7 +146,6 @@ const LHCI_STATIC_EFFECTS_CSS = `/* data-lhci-static-effects */
   display: none !important;
 }
 
-.lhci-mode .weather-ambient,
 .lhci-mode .sched-current-glow,
 .lhci-mode .sched-progress-fill::after,
 .lhci-mode .sched-today-badge,
@@ -166,10 +165,6 @@ const LHCI_STATIC_EFFECTS_CSS = `/* data-lhci-static-effects */
 .lhci-mode .refetch-shimmer::after,
 .lhci-mode .border-glow-pulse {
   animation: none !important;
-}
-
-.lhci-mode .weather-ambient {
-  display: none !important;
 }
 
 /* Loading placeholders are a graceful SSR fallback when the audit backend is
@@ -232,8 +227,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
         { charSet: "UTF-8" },
         { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
         { name: "color-scheme", content: "light dark" },
-        { name: "theme-color", media: "(prefers-color-scheme: light)", content: "#f8fafc" },
-        { name: "theme-color", media: "(prefers-color-scheme: dark)", content: "#020617" },
+        { name: "theme-color", media: "(prefers-color-scheme: light)", content: "#fafaf9" },
+        { name: "theme-color", media: "(prefers-color-scheme: dark)", content: "#100f0e" },
         ...(includeRootSeo
           ? [
               { name: "description", content: getRootMetadataText("navigation:brandDescription") },

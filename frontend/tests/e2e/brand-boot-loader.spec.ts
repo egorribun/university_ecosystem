@@ -259,8 +259,8 @@ test("matches the pre-paint dark theme without a background flash", async ({ pag
       initial: getComputedStyle(document.documentElement).getPropertyValue("--initial-bg").trim(),
       loader: getComputedStyle(element).backgroundColor,
     }))
-    expect(colors.loader).toBe("rgb(2, 6, 23)")
-    expect(colors.initial).toBe("#020617")
+    expect(colors.loader).toBe("rgb(16, 15, 14)")
+    expect(colors.initial).toBe("#100f0e")
   } finally {
     await releaseScripts()
   }

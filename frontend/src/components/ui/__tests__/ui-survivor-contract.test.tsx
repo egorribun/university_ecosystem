@@ -263,7 +263,7 @@ describe("ContentCard and RadioGroup survivor contracts", () => {
     expect(screen.getByText("Success")).toHaveClass("bg-success-bg", "text-success-text")
     expect(screen.getByText("Warning")).toHaveClass("bg-warning-bg", "text-warning-text")
     expect(screen.getByText("Error")).toHaveClass("bg-error-bg", "text-error-text")
-    expect(screen.getByText("Info")).toHaveClass("bg-brand-subtle", "text-brand")
+    expect(screen.getByText("Info")).toHaveClass("bg-brand-subtle", "text-brand-subtle-text")
     expect(ContentCard.Badge.displayName).toBe("ContentCard.Badge")
   })
 
@@ -916,16 +916,23 @@ describe("ConfirmDialog survivor contract", () => {
   })
 
   it.each([
-    ["default", "bg-brand"],
-    ["warning", "bg-warning-text"],
-    ["danger", "bg-error-text"],
-  ] as const)("keeps the %s confirm color contract", (variant, colorClass) => {
+    ["default", "bg-brand-solid", "text-on-brand"],
+    ["warning", "bg-warning-text", "text-inverse-text"],
+    ["danger", "bg-error-text", "text-inverse-text"],
+  ] as const)("keeps the %s confirm color contract", (variant, colorClass, textClass) => {
     render(<ConfirmDialog {...makeProps()} variant={variant} />)
     const confirm = screen.getByRole("button", { name: "Delete" })
-    expect(confirm).toHaveClass(colorClass, "min-h-11", "px-5", "py-2.5", "focus-ring-premium")
+    expect(confirm).toHaveClass(
+      colorClass,
+      textClass,
+      "min-h-11",
+      "px-5",
+      "py-2.5",
+      "focus-ring-premium"
+    )
     expect(confirm.className).not.toMatch(/shadow-glow/)
     expect(confirm).not.toHaveClass(
-      ...(["bg-brand", "bg-warning-text", "bg-error-text"].filter(
+      ...(["bg-brand-solid", "bg-warning-text", "bg-error-text"].filter(
         (candidate) => candidate !== colorClass
       ) as [string, ...string[]])
     )

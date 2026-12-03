@@ -107,7 +107,7 @@ test("semantic tokens use production CSS without changing saved theme", async ()
   assert.match(spec, /await page\.goto\("\/dashboard"\)/u)
   assert.match(spec, /page\.locator\("\.dashboard-theme"\)\)\.toBeVisible\(\)/u)
   assert.match(spec, /read\("background-color", "var\(--dash-hero-orb\)"\)/u)
-  assert.match(spec, /mix\("var\(--color-sky-400\)", dark \? 18 : 15\)/u)
+  assert.match(spec, /mix\("var\(--primary-main\)", dark \? 18 : 15\)/u)
   assert.match(
     spec,
     /expect\.soft\(tokens\.dashboardOrb, label\)\.toBe\(tokens\.dashboardOrbExpected\)/u
@@ -176,7 +176,7 @@ test("semantic tokens use production CSS without changing saved theme", async ()
       "global",
       "primary-subtle",
       "background-color",
-      `dark ? mix("var(--color-sky-400)", 10) : "var(--color-blue-50)"`,
+      `dark ? "var(--color-cobalt-950)" : "var(--color-blue-50)"`,
     ],
     [
       "global",
@@ -201,7 +201,7 @@ test("semantic tokens use production CSS without changing saved theme", async ()
       "dashboard",
       "dash-hero-radial-top",
       "background-color",
-      `mix("var(--color-sky-400)", dark ? 15 : 20)`,
+      `mix("var(--primary-main)", dark ? 15 : 20)`,
     ],
     [
       "dashboard",
@@ -213,7 +213,7 @@ test("semantic tokens use production CSS without changing saved theme", async ()
       "dashboard",
       "dash-hero-highlight-soft",
       "background-color",
-      `mix(dark ? "var(--color-sky-400)" : "var(--primary-main)", dark ? 6 : 5)`,
+      `mix("var(--primary-main)", dark ? 6 : 5)`,
     ],
   ]
   for (const [scope, name, property, expected] of references) {

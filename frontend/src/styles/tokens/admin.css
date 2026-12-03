@@ -40,9 +40,9 @@
 
     /* ── Orbs (indigo palette) ──────────────────────── */
     --admin-hero-orb: color-mix(in srgb, var(--color-indigo-500) 10%, transparent);
-    --admin-hero-highlight: color-mix(in srgb, var(--color-slate-500) 6%, transparent);
+    --admin-hero-highlight: color-mix(in srgb, var(--color-stone-500) 6%, transparent);
     --admin-orb-1: color-mix(in srgb, var(--color-indigo-500) 12%, transparent);
-    --admin-orb-2: color-mix(in srgb, var(--color-slate-400) 8%, transparent);
+    --admin-orb-2: color-mix(in srgb, var(--color-stone-400) 8%, transparent);
     --admin-orb-3: color-mix(in srgb, var(--color-indigo-400) 6%, transparent);
 
     /* ── Gradients & Flares ────────────────────────── */
@@ -76,7 +76,7 @@
     --admin-warning-accent: var(--color-amber-500);
     --admin-error-accent: var(--color-rose-500);
     --admin-info-accent: var(--color-indigo-500);
-    --admin-neutral-accent: var(--color-slate-500);
+    --admin-neutral-accent: var(--color-stone-500);
 
     /* ── Tables ───────────────────────────────────── */
     --admin-table-bg: color-mix(in srgb, var(--bg-surface) 94%, var(--color-indigo-50) 6%);
@@ -93,13 +93,13 @@
     --admin-table-border: color-mix(in srgb, var(--color-indigo-200) 40%, transparent);
 
     /* ── Badge / Chip / Pill ──────────────────────── */
-    --admin-badge-bg: color-mix(in srgb, var(--bg-surface) 90%, var(--color-slate-100) 10%);
+    --admin-badge-bg: color-mix(in srgb, var(--bg-surface) 90%, var(--color-stone-100) 10%);
 
     /* ── Skeleton placeholder ─────────────────────── */
     --admin-skeleton-bg: color-mix(
       in srgb,
       var(--color-indigo-200) 20%,
-      var(--color-slate-200) 80%
+      var(--color-stone-200) 80%
     );
 
     /* ── Featured mesh (background fill) ─────────── */
@@ -111,7 +111,7 @@
       ),
       radial-gradient(
         ellipse at 80% 20%,
-        color-mix(in srgb, var(--color-slate-400) 6%, transparent) 0%,
+        color-mix(in srgb, var(--color-stone-400) 6%, transparent) 0%,
         transparent 50%
       );
   }
@@ -119,9 +119,9 @@
   /* ── Dark Theme Overrides ──────────────────────── */
   .dark .admin-theme {
     --admin-hero-orb: color-mix(in srgb, var(--color-indigo-400) 16%, transparent);
-    --admin-hero-highlight: color-mix(in srgb, var(--color-slate-400) 10%, transparent);
+    --admin-hero-highlight: color-mix(in srgb, var(--color-graphite-400) 10%, transparent);
     --admin-orb-1: color-mix(in srgb, var(--color-indigo-400) 18%, transparent);
-    --admin-orb-2: color-mix(in srgb, var(--color-slate-400) 14%, transparent);
+    --admin-orb-2: color-mix(in srgb, var(--color-graphite-400) 14%, transparent);
     --admin-orb-3: color-mix(in srgb, var(--color-indigo-300) 10%, transparent);
 
     --admin-card-bg: color-mix(in srgb, var(--bg-surface) 95%, var(--color-indigo-900) 5%);
@@ -146,7 +146,7 @@
     --admin-table-header-bg: color-mix(
       in srgb,
       var(--bg-surface-hover) 85%,
-      var(--color-slate-800) 15%
+      var(--color-graphite-800) 15%
     );
     --admin-table-row-hover: color-mix(
       in srgb,
@@ -155,12 +155,12 @@
     );
     --admin-table-border: color-mix(in srgb, var(--color-indigo-700) 50%, transparent);
 
-    --admin-badge-bg: color-mix(in srgb, var(--bg-surface) 85%, var(--color-slate-700) 15%);
+    --admin-badge-bg: color-mix(in srgb, var(--bg-surface) 85%, var(--color-graphite-700) 15%);
 
     --admin-skeleton-bg: color-mix(
       in srgb,
       var(--color-indigo-900) 20%,
-      var(--color-slate-700) 80%
+      var(--color-graphite-700) 80%
     );
 
     --admin-featured-mesh:
@@ -171,7 +171,7 @@
       ),
       radial-gradient(
         ellipse at 80% 20%,
-        color-mix(in srgb, var(--color-slate-400) 10%, transparent) 0%,
+        color-mix(in srgb, var(--color-graphite-400) 10%, transparent) 0%,
         transparent 50%
       );
   }
@@ -374,20 +374,20 @@
     display: none;
   }
   .admin-card-matte.admin-card-matte {
-    box-shadow: 0 0 0 1px var(--color-slate-200, #e5e7eb);
+    box-shadow: 0 0 0 1px var(--color-stone-200, #e7e5e4);
     break-inside: avoid;
   }
   .admin-card-matte.admin-card-matte:hover {
     transform: none;
   }
   .admin-table.admin-table {
-    box-shadow: 0 0 0 1px var(--color-slate-200, #e5e7eb);
+    box-shadow: 0 0 0 1px var(--color-stone-200, #e7e5e4);
   }
   .admin-table.admin-table tbody tr {
     background: transparent;
   }
   .admin-badge-matte.admin-badge-matte {
-    box-shadow: 0 0 0 1px var(--color-slate-200, #e5e7eb);
+    box-shadow: 0 0 0 1px var(--color-stone-200, #e7e5e4);
   }
   .admin-theme.admin-theme svg {
     color-adjust: exact;

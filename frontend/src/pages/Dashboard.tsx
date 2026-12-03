@@ -25,17 +25,15 @@ import { breakpoints } from "@/theme/tokens"
 import { useDashboardSchedule } from "@/hooks/useDashboardSchedule"
 import { useDashboardNews } from "@/hooks/useDashboardNews"
 import { useDashboardEvents } from "@/hooks/useDashboardEvents"
-import { WeatherAmbient } from "@/components/dashboard/WeatherAmbient"
 import { WidgetErrorBoundary } from "@/components/error/WidgetErrorBoundary"
-import { useWeather } from "@/hooks/useWeather"
 
 /** Wave 48: Session key for cascade reveal — module-level constant */
 const CASCADE_KEY = "dash-cascade-done"
 
 // Wave 142 SW1 — Path C (content render reduction). Extends W116 SW1 reduced
 // MainLayout pattern (MainLayout.tsx:30) one level down to the page root,
-// suppressing decorative subtrees (WeatherAmbient, DashboardHero card,
-// DashboardStories carousel) under
+// suppressing decorative subtrees (DashboardHero card, DashboardStories
+// carousel) under
 // VITE_E2E_MODE so the heavy /dashboard DOM (~800-1000 nodes pre-fix) drops
 // below axe-core's 60s analyze threshold in the visual-audit.yml CI workflow.
 // W141 SW1 propagated VITE_E2E_MODE=1 to the visual-audit build (verified by
@@ -127,10 +125,6 @@ export default function Dashboard() {
   const { language } = useLanguage()
   const locale = getLocaleForLanguage(language)
   const { hh, mm, dateStr, time, isReady: clockReady } = useClock(locale)
-
-  // Wave 47: Weather-aware ambient particles
-  const weatherResult = useWeather()
-  const weatherAnimation = weatherResult.data?.animation ?? "none"
 
   // Keep the server and first browser render visible and identical. The
   // session-scoped entrance starts through controls only after hydration.
@@ -225,19 +219,10 @@ export default function Dashboard() {
     <PageLayout variant="full" className="dashboard-theme py-0 md:py-0">
       <SEO title={t("dashboard:pageTitle")} />
 
-      {/* Flat page surface; no per-scroll work or layout-affecting motion. */}
+      {/* Flat page surface; no per-scroll work or layout-affecting motion.
+          The weather appears only as data (icon and temperature) in the
+          hero; there is no weather backdrop. */}
       <div className="relative w-full">
-        <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
-          {/* Wave 142 SW1 — Path C: suppress the weather particles under
-              VITE_E2E_MODE; the aria-hidden parent stays empty there. */}
-          {!E2E_MODE && (
-            <WeatherAmbient
-              animation={weatherAnimation}
-              disabled={prefersReducedMotion || isNarrow}
-            />
-          )}
-        </div>
-
         {/* Hero — greeting card + stories inside hero at ≥1220px */}
         {/* Wave 142 SW1 — Path C: suppress DashboardHero (large greeting card
             + ~150-200 nodes including time/date layout, badges, decorative

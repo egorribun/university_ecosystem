@@ -75,7 +75,7 @@
     /* ── Orbs (teal/cyan palette) ──────────────
        Opacity tuned for visibility against light --bg-page; dark
        theme overrides below double the opacity per W181 SW6 polish
-       lesson (orbs against near-black slate-950 need ~2× to register). */
+       lesson (orbs against near-black graphite-950 need ~2× to register). */
     --auth-hero-orb: color-mix(in srgb, var(--color-teal-500) 10%, transparent);
     --auth-hero-highlight: color-mix(in srgb, var(--color-cyan-400) 7%, transparent);
     --auth-orb-1: color-mix(in srgb, var(--color-teal-500) 10%, transparent);
@@ -118,12 +118,12 @@
     --auth-input-ring-active: color-mix(in srgb, var(--color-teal-500) 50%, transparent);
 
     /* ── Skeleton placeholders ────────────────────── */
-    --auth-skeleton-bg: color-mix(in srgb, var(--color-teal-400) 12%, var(--color-slate-200) 88%);
+    --auth-skeleton-bg: color-mix(in srgb, var(--color-teal-400) 12%, var(--color-stone-200) 88%);
   }
 
   /* ── Dark Theme Overrides ──────────────────────── */
   .dark .auth-theme {
-    /* Per W181 SW6 polish: orbs against near-black --bg-page = slate-950
+    /* Per W181 SW6 polish: orbs against near-black --bg-page = graphite-950
        need ~2× the light-mode opacity to register. Same calibration as
        the messenger.css dark overrides. */
     --auth-hero-orb: color-mix(in srgb, var(--color-teal-500) 22%, transparent);
@@ -134,15 +134,15 @@
 
     /* W181 SW6 polish pattern: matte card bg was indistinguishable from
        bg-page in dark mode; bumped tint mix from 4% (light) to 12% (dark)
-       for visible elevation against slate-950. */
+       for visible elevation against graphite-950. */
     --auth-card-bg: color-mix(in srgb, var(--bg-surface) 88%, var(--color-teal-500) 12%);
 
     /* Section accent bg needs higher tint in dark too. */
     --auth-section-accent-bg: color-mix(in srgb, var(--color-teal-500) 12%, var(--bg-surface));
 
-    /* Skeleton bg uses darker slate base in dark mode (mirror
+    /* Skeleton bg uses a darker graphite base in dark mode (mirror
        profile-skeleton-bg dark override). */
-    --auth-skeleton-bg: color-mix(in srgb, var(--color-teal-500) 8%, var(--color-slate-800) 92%);
+    --auth-skeleton-bg: color-mix(in srgb, var(--color-teal-500) 8%, var(--color-graphite-800) 92%);
   }
 
   /* ═══════════════════════════════════════════════════════
@@ -249,7 +249,7 @@
     }
     .auth-theme.auth-theme .auth-card-matte {
       background: white;
-      box-shadow: 0 0 0 1px var(--color-slate-200, #e5e7eb);
+      box-shadow: 0 0 0 1px var(--color-stone-200, #e7e5e4);
     }
   }
 }

@@ -81,7 +81,11 @@ const badgeVariants = cva(
       { tone: "danger", variant: "solid", class: "bg-error-bg text-error-text" },
       { tone: "danger", variant: "outline", class: "border-error-text text-error-text" },
       // Info
-      { tone: "info", variant: "solid", class: "bg-brand-subtle text-brand shadow-none" },
+      {
+        tone: "info",
+        variant: "solid",
+        class: "bg-brand-subtle text-brand-subtle-text shadow-none",
+      },
       { tone: "info", variant: "outline", class: "border-brand text-brand" },
     ],
     defaultVariants: {

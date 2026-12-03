@@ -281,7 +281,7 @@ describe("__root.tsx components", () => {
       // mounted by both RootComponent and SsrRoot so React also owns its
       // lifecycle during static-SPA mounts and hydration.
       expect(document.querySelectorAll("[data-brand-boot-loader]")).toHaveLength(0)
-      expect(document.head.textContent).toContain("--initial-bg: #f8fafc")
+      expect(document.head.textContent).toContain("--initial-bg: #fafaf9")
       expect(document.head.textContent).toContain("#root.ready")
       expect(document.head.textContent).toContain("@keyframes brand-boot-loader-mark-exit")
       expect(document.head.textContent).not.toContain("@keyframes status-exit")
@@ -884,12 +884,12 @@ describe("__root.tsx components", () => {
             {
               name: "theme-color",
               media: "(prefers-color-scheme: light)",
-              content: "#f8fafc",
+              content: "#fafaf9",
             },
             {
               name: "theme-color",
               media: "(prefers-color-scheme: dark)",
-              content: "#020617",
+              content: "#100f0e",
             },
             {
               name: "description",

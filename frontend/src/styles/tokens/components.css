@@ -127,13 +127,13 @@
     /* Lesson-type badge fills. They carry white --sched-on-accent text in
        both themes, so each shade keeps at least 4.5:1 against white:
        blue-600 5.17, emerald-700 5.48, amber-700 5.02, indigo-700 7.90,
-       slate-600 7.58. The lighter 400/500 shades measured 1.9–3.7:1. */
+       stone-600 7.63. The lighter 400/500 shades measured 1.9–3.7:1. */
     --badge-lec: var(--color-blue-600);
     --badge-prac: var(--color-emerald-700);
     --badge-lab: var(--color-amber-700);
     --badge-proj: var(--color-indigo-700);
 
     /* Feature Specific */
-    --lesson-type-default: var(--color-slate-600);
+    --lesson-type-default: var(--color-stone-600);
   }
 }

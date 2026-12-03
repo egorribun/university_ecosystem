@@ -49,7 +49,7 @@
     /* Scrim under the white name/status on the profile cover. The copy is
        white in both themes, so the fade is dark in both (like --text-on-footer);
        the former light-theme fade to --bg-page left that copy near 1.1:1. */
-    --cover-scrim: color-mix(in srgb, var(--color-slate-950) 92%, transparent);
+    --cover-scrim: color-mix(in srgb, var(--color-graphite-950) 92%, transparent);
     --event-media-tint-from: color-mix(in srgb, var(--primary-main) 20%, var(--bg-surface) 80%);
     --event-media-tint-to: color-mix(in srgb, var(--primary-main) 10%, var(--bg-surface) 90%);
     --event-media-border: color-mix(in srgb, var(--primary-main) 12%, transparent 88%);
@@ -60,24 +60,26 @@
     --grad-story-fade: linear-gradient(
       180deg,
       transparent 0%,
-      color-mix(in srgb, var(--color-slate-950) 65%, transparent) 30%,
-      color-mix(in srgb, var(--color-slate-950) 90%, transparent) 100%
+      color-mix(in srgb, var(--color-graphite-950) 65%, transparent) 30%,
+      color-mix(in srgb, var(--color-graphite-950) 90%, transparent) 100%
     );
     --story-stage-fallback: linear-gradient(
       160deg,
       var(--color-blue-700) 0%,
-      var(--color-slate-950) 100%
+      var(--color-graphite-950) 100%
     );
   }
 
   /*
-   * LIGHT THEME (Default)
+   * LIGHT THEME (Default) — warm stone neutrals with the blue-600 accent.
+   * Every text token keeps WCAG AA 4.5:1 and every control boundary 3:1 on
+   * the page, surface and hover fills (src/tests/accessibility/tokenContrast).
    */
   :root {
     /* Backgrounds */
-    --bg-page: var(--color-slate-50);
+    --bg-page: var(--color-stone-50);
     --bg-surface: var(--color-white);
-    --bg-surface-hover: var(--color-slate-100);
+    --bg-surface-hover: var(--color-stone-100);
     --bg-surface-active: var(--bg-surface-hover);
     --bg-surface-raised: var(--color-white);
     --bg-surface-tint: color-mix(
@@ -88,13 +90,13 @@
     --bg-panel: color-mix(in srgb, white calc(var(--opacity-strong) * 100%), transparent);
 
     /* Text */
-    --text-primary: var(--color-slate-900);
-    /* slate-600 (not slate-500) — WCAG 2.2 AA 4.5:1 on --bg-page slate-50 (A11Y-113-01, Wave 113) */
-    --text-secondary: var(--color-slate-600);
-    --text-tertiary: var(--color-slate-500);
+    --text-primary: var(--color-stone-900);
+    --text-secondary: var(--color-stone-600);
+    /* stone-550, not stone-500: 4.5:1 on the stone-100 hover fill too. */
+    --text-tertiary: var(--color-stone-550);
     --text-inverse: var(--color-white);
     /* Wave 175 SW1 — Footer is theme-agnostic always-dark (blue gradient in
-       light / nav-dark gradient in dark); --text-inverse would be slate-950
+       light / page graphite in dark); --text-inverse would be graphite-950
        in dark → low contrast. --text-on-footer = white in BOTH themes,
        communicates intent "constant white on always-dark surface". */
     --text-on-footer: var(--color-white);
@@ -104,29 +106,41 @@
     --brand-mark-plate: var(--color-white);
 
     /* Borders */
-    --border-subtle: var(--color-slate-200);
-    --border-strong: var(--color-slate-300);
-    --border-focus: var(--color-blue-500);
-    /* Boundary of unchecked form controls (checkbox box). WCAG 1.4.11 needs
-       3:1 against the page and card surfaces; slate-500 is 4.55:1 on slate-50. */
-    --border-control: var(--color-slate-500);
+    --border-subtle: var(--color-stone-200);
+    --border-strong: var(--color-stone-300);
+    --border-focus: var(--primary-main);
+    /* Boundary of form controls (checkbox, radio, switch, text fields).
+       WCAG 1.4.11 needs 3:1 against the page, card and hover fills. */
+    --border-control: var(--color-stone-450);
+    --border-control-hover: var(--color-stone-550);
 
     /* Composite Surfaces */
-    --bg-surface-mix: color-mix(in srgb, var(--bg-surface) 96%, var(--color-slate-900) 4%);
+    --bg-surface-mix: color-mix(in srgb, var(--bg-surface) 96%, var(--color-stone-900) 4%);
     --bg-input-mix: color-mix(in srgb, var(--bg-surface) 94%, white 6%);
     --input-bg: var(--bg-input-mix);
-    --input-border: var(--border-subtle);
+    --input-border: var(--border-control);
+    --input-border-hover: var(--border-control-hover);
     --input-placeholder: var(--text-tertiary);
 
-    /* Brand / Primary */
+    /* Disabled controls keep their label legible (4.5:1) on a flat fill. */
+    --bg-disabled: var(--color-stone-200);
+    --text-disabled: var(--color-stone-600);
+
+    /* Brand / Primary. --primary-main is the accent of links, icons, focus
+       rings and selection marks; --primary-solid fills primary buttons under
+       --text-on-primary. In light both are blue-600. */
     --primary-main: var(--color-blue-600);
     --primary-main-rgb: 37, 99, 235;
     --primary-hover: var(--color-blue-700);
     --primary-hover-rgb: 29, 78, 216;
     --primary-subtle: var(--color-blue-50);
+    --primary-subtle-text: var(--color-blue-700);
     --primary-text: var(--color-blue-600);
+    --primary-solid: var(--color-blue-600);
+    --primary-solid-hover: var(--color-blue-700);
+    --text-on-primary: var(--color-white);
 
-    /* Status */
+    /* Status — red-700 (not red-600) keeps 4.5:1 on its own tinted fill. */
     --success-bg: var(--color-green-100);
     --success-text: var(--color-green-800);
     --warning-bg: var(--color-amber-100);
@@ -136,8 +150,8 @@
       var(--error-text) calc(var(--opacity-subtle) * 100%),
       transparent
     );
-    --error-text: var(--color-red-600);
-    --error-text-rgb: 153, 27, 27;
+    --error-text: var(--color-red-700);
+    --error-text-rgb: 185, 28, 28;
 
     /* Matte surfaces — flat aliases of the solid semantic surfaces. */
     --bg-matte-card: var(--bg-surface);
@@ -145,11 +159,11 @@
     --border-matte: var(--border-subtle);
     --shadow-matte-card:
       0 4px 20px
-        color-mix(in srgb, var(--color-slate-400) calc(var(--opacity-subtle) * 100%), transparent),
+        color-mix(in srgb, var(--color-stone-400) calc(var(--opacity-subtle) * 100%), transparent),
       0 1px 3px color-mix(in srgb, black calc(var(--opacity-faint) * 100%), transparent);
     --shadow-matte-card-hover:
       0 8px 30px
-        color-mix(in srgb, var(--color-slate-400) calc(var(--opacity-dim) * 100%), transparent),
+        color-mix(in srgb, var(--color-stone-400) calc(var(--opacity-dim) * 100%), transparent),
       0 2px 6px color-mix(in srgb, black calc(var(--opacity-subtle) * 100%), transparent);
 
     /* Brand fill. Consumed as a background-image, so the flat brand colour is
@@ -214,7 +228,7 @@
     --grad-news-hero: linear-gradient(
       180deg,
       transparent 30%,
-      color-mix(in srgb, var(--color-slate-900) calc(var(--opacity-strong) * 100%), transparent) 95%
+      color-mix(in srgb, var(--color-stone-900) calc(var(--opacity-strong) * 100%), transparent) 95%
     );
 
     /* Morphing Navbar Pill — Wave 51. Flat solid surface + subtle border in
@@ -222,18 +236,19 @@
     --pill-bg: var(--bg-surface);
     --pill-border: var(--border-subtle);
     --pill-gradient: none;
-    --pill-glow: color-mix(in srgb, var(--color-blue-500) 10%, transparent);
+    --pill-glow: color-mix(in srgb, var(--primary-main) 10%, transparent);
 
     /* Active Indicator — Wave 51 (Light) */
-    --nav-active-color: var(--color-blue-600);
-    --nav-active-glow: color-mix(in srgb, var(--color-blue-600) 15%, transparent);
+    --nav-active-color: var(--primary-main);
+    --nav-active-glow: color-mix(in srgb, var(--primary-main) 15%, transparent);
 
     /* Nav hover — flat solid hover fill + subtle border (both themes) */
     --nav-hover-bg: var(--bg-surface-hover);
     --nav-hover-border: var(--border-subtle);
 
     /* Raised popovers (the account menu): in light the card surface with its
-       border; in dark one slate step lighter than the cards it opens over. */
+       border; in dark an elevated graphite step above the cards it opens
+       over, with its own stronger border. */
     --bg-popover: var(--bg-surface);
     --bg-popover-hover: var(--bg-surface-hover);
     --border-popover: var(--border-subtle);
@@ -243,27 +258,28 @@
     --drawer-bg: var(--bg-surface);
     --drawer-overlay: color-mix(in srgb, black 20%, transparent);
     --drawer-accent-gradient: var(--primary-main);
-    --quick-action-icon-bg: color-mix(in srgb, var(--color-blue-500) 8%, transparent);
+    --quick-action-icon-bg: color-mix(in srgb, var(--primary-main) 8%, transparent);
 
     /* Bottom Nav — Wave 51. Solid bar; flat tinted active pill. */
-    --bottom-pill-bg: var(--color-blue-50);
-    --bottom-pill-border: color-mix(in srgb, var(--color-blue-600) 20%, transparent);
+    --bottom-pill-bg: var(--primary-subtle);
+    --bottom-pill-border: color-mix(in srgb, var(--primary-main) 20%, transparent);
     --bottom-nav-bg: var(--bg-surface);
 
-    /* Notification Badge — Wave 50 (Light) */
-    --notif-badge: var(--color-red-500);
+    /* Notification Badge — Wave 50. red-600 holds white count text at 4.5:1
+       and the dot at 3:1 on every surface, in both themes. */
+    --notif-badge: var(--color-red-600);
 
     /* Top accent stripe — a flat 1px line at the top edge of the footer:
        light blue on the brand footer in light, the subtle border in dark. */
     --footer-accent-line: color-mix(in srgb, var(--color-white) 35%, var(--primary-hover));
 
     /* Messenger Semantic Colors (Light) */
-    --msg-sidebar-bg: var(--color-slate-50);
-    --msg-chat-bg: var(--color-white);
+    --msg-sidebar-bg: var(--bg-page);
+    --msg-chat-bg: var(--bg-surface);
     --msg-header-bg: color-mix(in srgb, white calc(var(--opacity-heavy) * 100%), transparent);
-    --msg-header-border: var(--color-slate-200);
-    --msg-sidebar-hover: var(--color-slate-100);
-    --msg-sidebar-active: var(--color-blue-50);
+    --msg-header-border: var(--border-subtle);
+    --msg-sidebar-hover: var(--bg-surface-hover);
+    --msg-sidebar-active: var(--primary-subtle);
     --msg-online-color: var(--color-green-500);
     --msg-online-pulse: color-mix(
       in srgb,
@@ -285,73 +301,83 @@
      * Previously duplicated identically across events.css + news.css
      * (24 lines × 2 themes). Consolidated here so future themed pages can
      * reuse without re-declaring. .events-theme + .news-theme inherit via
-     * cascade.
+     * cascade. The light text shades are the 700/800 steps that keep 4.5:1
+     * on their own 12% tint over the page; the 600 steps measured 3.2–4.5:1.
+     * "slate" is the category name; it renders in the warm neutral.
      */
     --cat-blue-bg: color-mix(in srgb, var(--color-blue-500) 12%, transparent);
-    --cat-blue-text: var(--color-blue-600);
+    --cat-blue-text: var(--color-blue-700);
     --cat-purple-bg: color-mix(in srgb, var(--color-purple-500) 12%, transparent);
-    --cat-purple-text: var(--color-purple-600);
+    --cat-purple-text: var(--color-purple-700);
     --cat-amber-bg: color-mix(in srgb, var(--color-amber-500) 12%, transparent);
-    --cat-amber-text: var(--color-amber-700);
+    --cat-amber-text: var(--color-amber-800);
     --cat-emerald-bg: color-mix(in srgb, var(--color-emerald-500) 12%, transparent);
-    --cat-emerald-text: var(--color-emerald-600);
+    --cat-emerald-text: var(--color-emerald-700);
     --cat-sky-bg: color-mix(in srgb, var(--color-sky-500) 12%, transparent);
-    --cat-sky-text: var(--color-sky-600);
+    --cat-sky-text: var(--color-sky-700);
     --cat-rose-bg: color-mix(in srgb, var(--color-rose-500) 12%, transparent);
-    --cat-rose-text: var(--color-rose-600);
-    --cat-slate-bg: color-mix(in srgb, var(--color-slate-400) 12%, transparent);
-    --cat-slate-text: var(--color-slate-600);
+    --cat-rose-text: var(--color-rose-700);
+    --cat-slate-bg: color-mix(in srgb, var(--color-stone-400) 12%, transparent);
+    --cat-slate-text: var(--color-stone-600);
   }
 
   /*
-   * DARK THEME
+   * DARK THEME — "warm graphite": neutral greys with a faint warm tint and
+   * no blue cast. Primary buttons fill with cobalt-500 under white text;
+   * links, focus rings and the selected tab use the lighter cobalt-300.
    */
   .dark {
     /* Backgrounds */
-    --bg-page: var(--color-slate-950);
-    --bg-surface: var(--color-slate-800);
-    --bg-surface-hover: var(--color-slate-700);
-    --bg-surface-raised: var(--color-slate-800);
+    --bg-page: var(--color-graphite-950);
+    --bg-surface: var(--color-graphite-900);
+    --bg-surface-hover: var(--color-graphite-850);
+    --bg-surface-raised: var(--color-graphite-850);
     --bg-panel: color-mix(
       in srgb,
-      var(--color-slate-800) calc(var(--opacity-strong) * 100%),
+      var(--color-graphite-900) calc(var(--opacity-strong) * 100%),
       transparent
     );
 
     /* Text */
-    --text-primary: var(--color-slate-50);
-    /* slate-300 (not slate-400) — WCAG 2.2 AA 4.5:1 even with semi-transparent glass overlays on slate-950 (A11Y-113-01, Wave 113) */
-    --text-secondary: var(--color-slate-300);
-    --text-tertiary: var(--color-slate-400);
-    --text-inverse: var(--color-slate-950);
+    --text-primary: var(--color-graphite-100);
+    --text-secondary: var(--color-graphite-300);
+    --text-tertiary: var(--color-graphite-400);
+    /* Dark copy on light accent fills (bg-brand). */
+    --text-inverse: var(--color-graphite-950);
     /* Wave 175 SW1 — see :root block; --text-on-footer = white in BOTH
        themes (constant white on always-dark footer surface). */
     --text-on-footer: var(--color-white);
-    /* A soft light tile: the navy half of the mark disappears on dark slate. */
-    --brand-mark-plate: var(--color-slate-100);
+    /* A soft light tile: the navy half of the mark disappears on graphite. */
+    --brand-mark-plate: var(--color-graphite-50);
 
     /* Borders */
-    --border-subtle: var(--color-slate-700);
-    --border-strong: var(--color-slate-600);
-    --border-focus: var(--color-sky-400);
-    /* slate-400 is 5.71:1 on the slate-800 surface (WCAG 1.4.11). */
-    --border-control: var(--color-slate-400);
+    --border-subtle: var(--color-graphite-800);
+    --border-strong: var(--color-graphite-700);
+    --border-focus: var(--primary-main);
+    /* graphite-500 holds 3:1 on the page, surface and hover fills. */
+    --border-control: var(--color-graphite-500);
+    --border-control-hover: var(--color-graphite-400);
 
-    /* Composite Surfaces */
-    --bg-surface-mix: color-mix(in srgb, var(--bg-surface) 92%, white 8%);
-    --bg-input-mix: color-mix(in srgb, var(--bg-surface) 94%, white 6%);
+    /* Composite Surfaces. Solid graphite steps instead of a white mix, so the
+       tertiary text and placeholders on them keep 4.5:1. */
+    --bg-surface-mix: var(--color-graphite-850);
+    --bg-input-mix: var(--color-graphite-850);
+
+    /* Disabled controls */
+    --bg-disabled: var(--color-graphite-800);
+    --text-disabled: var(--color-graphite-300);
 
     /* Brand / Primary */
-    --primary-main: var(--color-sky-400);
-    --primary-main-rgb: 56, 189, 248;
-    --primary-hover: var(--color-sky-300);
-    --primary-hover-rgb: 125, 211, 252;
-    --primary-subtle: color-mix(
-      in srgb,
-      var(--color-sky-400) calc(var(--opacity-subtle) * 100%),
-      transparent
-    );
-    --primary-text: var(--color-sky-400);
+    --primary-main: var(--color-cobalt-300);
+    --primary-main-rgb: 122, 167, 255;
+    --primary-hover: var(--color-cobalt-200);
+    --primary-hover-rgb: 169, 196, 255;
+    --primary-subtle: var(--color-cobalt-950);
+    --primary-subtle-text: var(--color-cobalt-200);
+    --primary-text: var(--color-cobalt-300);
+    --primary-solid: var(--color-cobalt-500);
+    --primary-solid-hover: var(--color-cobalt-600);
+    --text-on-primary: var(--color-white);
 
     /* Status */
     --success-bg: color-mix(
@@ -371,7 +397,7 @@
 
     /* Semantic Transparency */
     --text-muted-subtle: color-mix(in srgb, var(--text-secondary) 70%, transparent);
-    --primary-subtle-bg: color-mix(in srgb, var(--primary-main) 12%, transparent);
+    --primary-subtle-bg: var(--color-cobalt-950);
 
     /* Matte shadows (Dark) — the flat surface aliases are re-declared below. */
     --shadow-matte-card:
@@ -392,33 +418,30 @@
     );
 
     /* Morphing Navbar Pill — Wave 51 (Dark) */
-    --pill-glow: color-mix(in srgb, var(--color-sky-400) 8%, transparent);
+    --pill-glow: color-mix(in srgb, var(--primary-main) 8%, transparent);
 
     /* Active Indicator — Wave 51 (Dark) */
-    --nav-active-color: var(--color-sky-400);
-    --nav-active-glow: color-mix(in srgb, var(--color-sky-400) 20%, transparent);
+    --nav-active-color: var(--primary-main);
+    --nav-active-glow: color-mix(in srgb, var(--primary-main) 20%, transparent);
 
     /* Mobile Drawer — Wave 51 (Dark) */
     --drawer-overlay: color-mix(in srgb, black 40%, transparent);
-    --quick-action-icon-bg: color-mix(in srgb, var(--color-sky-400) 10%, transparent);
+    --quick-action-icon-bg: color-mix(in srgb, var(--primary-main) 10%, transparent);
 
-    /* Bottom Nav Pill — Wave 51 (Dark): solid deep-sky active pill. */
-    --bottom-pill-bg: var(--color-sky-950);
-    --bottom-pill-border: color-mix(in srgb, var(--color-sky-400) 20%, transparent);
-
-    /* Notification Badge — Wave 50 (Dark) */
-    --notif-badge: var(--color-red-400);
+    /* Bottom Nav Pill — Wave 51 (Dark): the solid soft-accent chip fill. */
+    --bottom-pill-bg: var(--color-cobalt-950);
+    --bottom-pill-border: color-mix(in srgb, var(--primary-main) 20%, transparent);
 
     /* Messenger Semantic Colors (Dark) */
-    --msg-sidebar-bg: var(--color-slate-900);
-    --msg-chat-bg: var(--color-slate-950);
+    --msg-sidebar-bg: var(--bg-surface);
+    --msg-chat-bg: var(--bg-page);
     --msg-header-bg: color-mix(
       in srgb,
-      var(--color-slate-900) calc(var(--opacity-heavy) * 100%),
+      var(--color-graphite-900) calc(var(--opacity-heavy) * 100%),
       transparent
     );
-    --msg-header-border: var(--color-slate-700);
-    --msg-sidebar-hover: var(--color-slate-800);
+    --msg-header-border: var(--border-subtle);
+    --msg-sidebar-hover: var(--bg-surface-hover);
     --msg-sidebar-active: color-mix(
       in srgb,
       var(--primary-main) calc(var(--opacity-subtle) * 100%),
@@ -441,12 +464,16 @@
     --pill-border: var(--border-subtle);
     --nav-hover-bg: var(--bg-surface-hover);
     --nav-hover-border: var(--border-subtle);
-    --bg-popover: var(--color-slate-700);
-    --bg-popover-hover: var(--color-slate-600);
-    --border-popover: var(--color-slate-600);
+    --bg-popover: var(--color-graphite-750);
+    --bg-popover-hover: var(--color-graphite-700);
+    --border-popover: var(--color-graphite-600);
     --drawer-bg: var(--bg-surface);
     --drawer-accent-gradient: var(--primary-main);
     --bottom-nav-bg: var(--bg-surface);
+    --input-bg: var(--bg-input-mix);
+    --input-border: var(--border-control);
+    --input-border-hover: var(--border-control-hover);
+    --input-placeholder: var(--text-tertiary);
 
     /* Dark footer shares the page colour; the stripe is the subtle border. */
     --footer-accent-line: var(--border-subtle);
@@ -464,8 +491,8 @@
     --cat-sky-text: var(--color-sky-400);
     --cat-rose-bg: color-mix(in srgb, var(--color-rose-400) 16%, transparent);
     --cat-rose-text: var(--color-rose-400);
-    --cat-slate-bg: color-mix(in srgb, var(--color-slate-500) 16%, transparent);
-    --cat-slate-text: var(--color-slate-400);
+    --cat-slate-bg: color-mix(in srgb, var(--color-graphite-500) 16%, transparent);
+    --cat-slate-text: var(--color-graphite-300);
   }
 }
 

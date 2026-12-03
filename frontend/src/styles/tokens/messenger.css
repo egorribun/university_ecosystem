@@ -65,7 +65,7 @@
     /* W183 polish-v3: light theme needs higher divider opacity than dark
        (0.55 was empirically too subtle against light --bg-surface white;
        blended ~#dddbf7 violet-on-white vs much higher contrast against
-       slate-950 in dark). Theme-scoped so dark mode keeps its current
+       graphite-950 in dark). Theme-scoped so dark mode keeps its current
        balance (0.55 = visible + subtle on near-black). */
     --messenger-divider-opacity: 0.8;
 
@@ -164,16 +164,16 @@
     --messenger-status-away-text: var(--color-amber-500);
     --messenger-status-offline-bg: color-mix(
       in srgb,
-      var(--color-slate-400) 16%,
+      var(--color-stone-400) 16%,
       var(--bg-surface)
     );
-    --messenger-status-offline-text: var(--color-slate-500);
+    --messenger-status-offline-text: var(--color-stone-600);
 
     /* ── Skeleton placeholders ────────────────────── */
     --messenger-skeleton-bg: color-mix(
       in srgb,
       var(--color-violet-300) 12%,
-      var(--color-slate-200) 88%
+      var(--color-stone-200) 88%
     );
 
     /* ── Featured mesh (empty state hero) ─────────── */
@@ -196,7 +196,7 @@
   /* ── Dark Theme Overrides ──────────────────────── */
   .dark .messenger-theme {
     /* W181 SW6 polish: orb opacities bumped from light-mode ratio.
-       bg-msg-chat in dark = var(--color-slate-950) ≈ #020617 (near-black),
+       bg-msg-chat in dark = var(--color-graphite-950) ≈ #100f0e (near-black),
        so orbs need ~2× the light-mode opacity to register at all against
        that surface. Empirical chrome-devtools-mcp screenshot showed
        12-16% orbs were invisible. Bumped to 22/18/15%. */
@@ -207,7 +207,7 @@
     --messenger-orb-3: color-mix(in srgb, var(--color-indigo-400) 15%, transparent);
 
     /* W183 polish-v3: dark mode keeps 0.55 (already verified visible against
-       slate-950 near-black surface; light mode override at 0.8). */
+       graphite-950 near-black surface; light mode override at 0.8). */
     --messenger-divider-opacity: 0.55;
 
     /* W181 SW6 polish: matte card bg was indistinguishable from bg-msg-chat
@@ -274,15 +274,15 @@
     --messenger-status-away-text: var(--color-amber-400);
     --messenger-status-offline-bg: color-mix(
       in srgb,
-      var(--color-slate-600) 30%,
+      var(--color-graphite-600) 30%,
       var(--bg-surface)
     );
-    --messenger-status-offline-text: var(--color-slate-400);
+    --messenger-status-offline-text: var(--color-graphite-300);
 
     --messenger-skeleton-bg: color-mix(
       in srgb,
       var(--color-violet-500) 14%,
-      var(--color-slate-700) 86%
+      var(--color-graphite-700) 86%
     );
 
     --messenger-featured-mesh:
@@ -719,7 +719,7 @@
     display: none;
   }
   .messenger-card-matte.messenger-card-matte {
-    box-shadow: 0 0 0 1px var(--color-slate-200);
+    box-shadow: 0 0 0 1px var(--color-stone-200);
     break-inside: avoid;
   }
   .messenger-send-btn.messenger-send-btn,

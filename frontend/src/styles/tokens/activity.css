@@ -70,12 +70,12 @@
     --activity-participation-accent: var(--color-amber-500);
 
     /* ── Period selector ──────────────────────────── */
-    --activity-selector-bg: color-mix(in srgb, var(--bg-surface) 90%, var(--color-slate-100) 10%);
+    --activity-selector-bg: color-mix(in srgb, var(--bg-surface) 90%, var(--color-stone-100) 10%);
     --activity-period-indicator-shadow: 0 2px 8px
       color-mix(in srgb, var(--activity-present-accent) 30%, transparent);
 
     /* ── Timeline ─────────────────────────────────── */
-    --activity-timeline-line: color-mix(in srgb, var(--color-slate-300) 50%, transparent);
+    --activity-timeline-line: color-mix(in srgb, var(--color-stone-300) 50%, transparent);
     --activity-timeline-dot-size: 10px;
 
     /* ── Motivation ───────────────────────────────── */
@@ -85,19 +85,19 @@
     --activity-skeleton-bg: color-mix(
       in srgb,
       var(--color-emerald-200) 20%,
-      var(--color-slate-200) 80%
+      var(--color-stone-200) 80%
     );
 
     /* ── Heatmap levels ──────────────────────────── */
-    --activity-heat-0: color-mix(in srgb, var(--color-slate-200) 60%, var(--bg-surface) 40%);
+    --activity-heat-0: color-mix(in srgb, var(--color-stone-200) 60%, var(--bg-surface) 40%);
     --activity-heat-1: color-mix(in srgb, var(--color-emerald-300) 35%, var(--bg-surface) 65%);
     --activity-heat-2: color-mix(in srgb, var(--color-emerald-400) 55%, var(--bg-surface) 45%);
     --activity-heat-3: color-mix(in srgb, var(--color-emerald-500) 75%, var(--bg-surface) 25%);
     --activity-heat-4: var(--color-emerald-500);
 
     /* ── Charts ───────────────────────────────────── */
-    --activity-chart-grid: color-mix(in srgb, var(--color-slate-300) 30%, transparent);
-    --activity-chart-label: var(--color-slate-500);
+    --activity-chart-grid: color-mix(in srgb, var(--color-stone-300) 30%, transparent);
+    --activity-chart-label: var(--color-stone-500);
     --activity-chart-min-h: 120px;
 
     /* ── Comparative trend colors ────────────────── */
@@ -140,20 +140,24 @@
       var(--color-emerald-500) 50%,
       transparent 90%
     );
-    --activity-timeline-line: color-mix(in srgb, var(--color-slate-600) 50%, transparent);
-    --activity-selector-bg: color-mix(in srgb, var(--bg-surface) 85%, var(--color-slate-700) 15%);
+    --activity-timeline-line: color-mix(in srgb, var(--color-graphite-600) 50%, transparent);
+    --activity-selector-bg: color-mix(
+      in srgb,
+      var(--bg-surface) 85%,
+      var(--color-graphite-700) 15%
+    );
     --activity-skeleton-bg: color-mix(
       in srgb,
       var(--color-emerald-900) 20%,
-      var(--color-slate-700) 80%
+      var(--color-graphite-700) 80%
     );
-    --activity-heat-0: color-mix(in srgb, var(--color-slate-700) 60%, var(--bg-surface) 40%);
+    --activity-heat-0: color-mix(in srgb, var(--color-graphite-700) 60%, var(--bg-surface) 40%);
     --activity-heat-1: color-mix(in srgb, var(--color-emerald-700) 35%, var(--bg-surface) 65%);
     --activity-heat-2: color-mix(in srgb, var(--color-emerald-600) 55%, var(--bg-surface) 45%);
     --activity-heat-3: color-mix(in srgb, var(--color-emerald-500) 75%, var(--bg-surface) 25%);
     --activity-heat-4: var(--color-emerald-400);
-    --activity-chart-grid: color-mix(in srgb, var(--color-slate-600) 30%, transparent);
-    --activity-chart-label: var(--color-slate-400);
+    --activity-chart-grid: color-mix(in srgb, var(--color-graphite-600) 30%, transparent);
+    --activity-chart-label: var(--color-graphite-400);
 
     --activity-featured-mesh:
       radial-gradient(
@@ -486,7 +490,7 @@
     display: none;
   }
   .activity-card-matte.activity-card-matte {
-    box-shadow: 0 0 0 1px var(--color-slate-200);
+    box-shadow: 0 0 0 1px var(--color-stone-200);
     break-inside: avoid;
   }
   .activity-card-matte.activity-card-matte:hover {
@@ -506,6 +510,6 @@
     print-color-adjust: exact;
   }
   .activity-motivation-chip.activity-motivation-chip {
-    box-shadow: 0 0 0 1px var(--color-slate-200);
+    box-shadow: 0 0 0 1px var(--color-stone-200);
   }
 }

@@ -129,10 +129,15 @@ describe("auth control classes", () => {
       </>
     )
     const button = screen.getByRole("button", { name: "Continue" })
-    expect(button).toHaveClass("rounded-xs", "bg-brand", "hover:bg-brand-hover", "font-medium")
+    expect(button).toHaveClass(
+      "rounded-xs",
+      "bg-brand-solid",
+      "hover:bg-brand-solid-hover",
+      "font-medium"
+    )
     expect(button).not.toHaveClass("rounded-lg")
     const input = screen.getByRole("textbox", { name: "Email" })
-    expect(input).toHaveClass("rounded-xs", "font-normal", "border-border-subtle", "bg-surface")
+    expect(input).toHaveClass("rounded-xs", "font-normal", "border-(--input-border)", "bg-surface")
     expect(input).not.toHaveClass("rounded-lg")
     for (const control of [button, input]) {
       expect(control.className).not.toMatch(HEAVY_WEIGHT_CLASS)

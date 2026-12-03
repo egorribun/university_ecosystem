@@ -28,7 +28,7 @@ describe("small UI primitive mutation contracts", () => {
     expect(allClasses(input)).toContain("min-h-12")
     expect(allClasses(input)).toContain("w-full")
     expect(allClasses(input)).toContain("rounded-lg")
-    expect(allClasses(input)).toContain("border-border-subtle")
+    expect(allClasses(input)).toContain("border-(--input-border)")
     expect(allClasses(input)).toContain("bg-surface")
     expect(allClasses(input)).toContain("px-4")
     expect(allClasses(input)).toContain("py-3")
@@ -137,7 +137,7 @@ describe("small UI primitive mutation contracts", () => {
       "justify-center",
       "overflow-visible",
       "rounded-full",
-      "text-white",
+      "text-inverse-text",
       "bg-brand",
       "transition-opacity",
       "duration-base",

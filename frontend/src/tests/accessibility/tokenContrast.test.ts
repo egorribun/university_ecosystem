@@ -84,8 +84,18 @@ function splitTopLevel(args: string): string[] {
   return parts
 }
 
-/** A color-mix() stop: a colour with an optional trailing "<n>%" weight. */
-function colorStop(stop: string): { color: string; weight: number | undefined } {
+/**
+ * A color-mix() stop: a colour with an optional trailing "<n>%" weight or a
+ * token-driven "calc(var(--opacity-*) * 100%)" weight.
+ */
+function colorStop(
+  stop: string,
+  tokens: ReadonlyMap<string, string>
+): { color: string; weight: number | undefined } {
+  const calcWeight = /^(.*) calc\(var\((--[\w-]+)\) \* 100%\)$/.exec(stop)
+  if (calcWeight) {
+    return { color: calcWeight[1]!, weight: resolveNumber(`var(${calcWeight[2]!})`, tokens) }
+  }
   const space = stop.lastIndexOf(" ")
   const suffix = space === -1 ? "" : stop.slice(space + 1)
   if (!suffix.endsWith("%")) return { color: stop, weight: undefined }
@@ -95,7 +105,8 @@ function colorStop(stop: string): { color: string; weight: number | undefined } 
 }
 
 function resolveColor(value: string, tokens: ReadonlyMap<string, string>): Rgba {
-  const source = value.trim()
+  // Multi-line declarations: collapse the formatter's line breaks.
+  const source = value.replace(/\s+/g, " ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")").trim()
   const named = NAMED[source]
   if (named) return named
   if (/^#[0-9a-f]{6}$/i.test(source)) {
@@ -114,8 +125,8 @@ function resolveColor(value: string, tokens: ReadonlyMap<string, string>): Rgba 
     if (!firstStop || !secondStop || extra.length > 0) {
       throw new Error(`Unsupported color-mix "${source}"`)
     }
-    const firstPart = colorStop(firstStop)
-    const secondPart = colorStop(secondStop)
+    const firstPart = colorStop(firstStop, tokens)
+    const secondPart = colorStop(secondStop, tokens)
     const first = resolveColor(firstPart.color, tokens)
     const second = resolveColor(secondPart.color, tokens)
     const firstWeight = firstPart.weight ?? 1 - (secondPart.weight ?? 0.5)
@@ -373,5 +384,232 @@ describe("raised popover over dark cards", () => {
     expect(
       contrast(opaque("var(--bg-popover-hover)", tokens), opaque("var(--bg-popover)", tokens))
     ).toBeGreaterThan(1.2)
+  })
+})
+
+/*
+ * Palette key pairs (redesign stage 2: warm stone light theme, warm graphite
+ * dark theme). Every text pair keeps 4.5:1 and every control boundary 3:1 on
+ * each opaque surface it is drawn over; translucent fills are composited
+ * over those surfaces first.
+ */
+const TEXT_SURFACES = [
+  "--bg-page",
+  "--bg-surface",
+  "--bg-surface-hover",
+  "--bg-surface-raised",
+  "--bg-surface-mix",
+]
+
+/** A token's colour composited over an opaque backdrop token. */
+function onBackdrop(token: string, backdrop: string, tokens: ReadonlyMap<string, string>): Rgb {
+  return over(resolveColor(`var(${token})`, tokens), opaque(`var(${backdrop})`, tokens))
+}
+
+describe.each(THEMES)("palette text tokens in %s mode", (theme) => {
+  const tokens = themeTokens(theme)
+
+  describe.each(["--text-primary", "--text-secondary", "--text-tertiary", "--primary-main"])(
+    "%s",
+    (text) => {
+      it.each(TEXT_SURFACES)("keeps at least 4.5:1 on %s", (surface) => {
+        const color = opaque(`var(${text})`, tokens)
+        expect(contrast(color, opaque(`var(${surface})`, tokens))).toBeGreaterThanOrEqual(4.5)
+      })
+    }
+  )
+
+  it.each(["--bg-surface", "--input-bg"])("keeps placeholders at least 4.5:1 on %s", (field) => {
+    const placeholder = opaque("var(--input-placeholder)", tokens)
+    expect(contrast(placeholder, opaque(`var(${field})`, tokens))).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it("keeps the disabled label at least 4.5:1 on the disabled fill", () => {
+    const label = opaque("var(--text-disabled)", tokens)
+    expect(contrast(label, opaque("var(--bg-disabled)", tokens))).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it.each(["--text-primary", "--text-secondary"])(
+    "keeps %s at least 4.5:1 on the disabled fill",
+    (text) => {
+      const label = opaque(`var(${text})`, tokens)
+      expect(contrast(label, opaque("var(--bg-disabled)", tokens))).toBeGreaterThanOrEqual(4.5)
+    }
+  )
+})
+
+describe.each(THEMES)("palette control boundaries in %s mode", (theme) => {
+  const tokens = themeTokens(theme)
+  const controlSurfaces = ["--bg-page", "--bg-surface", "--bg-surface-hover"]
+
+  describe.each([
+    "--border-control",
+    "--border-control-hover",
+    "--input-border",
+    "--input-border-hover",
+    "--border-focus",
+    "--primary-main",
+    "--primary-solid",
+    "--notif-badge",
+  ])("%s", (boundary) => {
+    it.each(controlSurfaces)("keeps at least 3:1 against %s", (surface) => {
+      const color = opaque(`var(${boundary})`, tokens)
+      expect(contrast(color, opaque(`var(${surface})`, tokens))).toBeGreaterThanOrEqual(3)
+    })
+  })
+
+  it("keeps the focus ring at least 3:1 on the double-ring gap", () => {
+    const ring = opaque("var(--primary-main)", tokens)
+    expect(contrast(ring, opaque("var(--bg-page)", tokens))).toBeGreaterThanOrEqual(3)
+  })
+})
+
+describe.each(THEMES)("palette fills and their copy in %s mode", (theme) => {
+  const tokens = themeTokens(theme)
+
+  it.each(["--primary-solid", "--primary-solid-hover"])(
+    "keeps primary button copy at least 4.5:1 on %s",
+    (fill) => {
+      const copy = opaque("var(--text-on-primary)", tokens)
+      expect(contrast(copy, opaque(`var(${fill})`, tokens))).toBeGreaterThanOrEqual(4.5)
+    }
+  )
+
+  it.each(["--primary-main", "--error-text", "--warning-text"])(
+    "keeps inverse copy at least 4.5:1 on the %s fill",
+    (fill) => {
+      const copy = opaque("var(--text-inverse)", tokens)
+      expect(contrast(copy, opaque(`var(${fill})`, tokens))).toBeGreaterThanOrEqual(4.5)
+    }
+  )
+
+  it("keeps the white notification count at least 4.5:1 on its badge", () => {
+    expect(contrast([255, 255, 255], opaque("var(--notif-badge)", tokens))).toBeGreaterThanOrEqual(
+      4.5
+    )
+  })
+
+  it.each(["--bg-page", "--bg-surface"])(
+    "keeps soft accent chips at least 4.5:1 over %s",
+    (backdrop) => {
+      const text = opaque("var(--primary-subtle-text)", tokens)
+      for (const fill of ["--primary-subtle", "--primary-subtle-bg"]) {
+        expect(contrast(text, onBackdrop(fill, backdrop, tokens))).toBeGreaterThanOrEqual(4.5)
+      }
+      // The selected bottom-nav pill carries the accent and primary text.
+      for (const copy of ["--primary-main", "--text-primary"]) {
+        const fill = onBackdrop("--bottom-pill-bg", backdrop, tokens)
+        expect(contrast(opaque(`var(${copy})`, tokens), fill)).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  )
+})
+
+describe.each(THEMES)("palette status colours in %s mode", (theme) => {
+  const tokens = themeTokens(theme)
+
+  describe.each([
+    ["success", "--success-text", "--success-bg"],
+    ["warning", "--warning-text", "--warning-bg"],
+    ["danger", "--error-text", "--error-bg"],
+    ["info", "--primary-subtle-text", "--primary-subtle"],
+  ])("%s", (_status, text, fill) => {
+    it.each(["--bg-page", "--bg-surface"])(
+      "keeps the status copy at least 4.5:1 on its own fill over %s",
+      (backdrop) => {
+        const copy = opaque(`var(${text})`, tokens)
+        expect(contrast(copy, onBackdrop(fill, backdrop, tokens))).toBeGreaterThanOrEqual(4.5)
+      }
+    )
+  })
+
+  describe.each(["--success-text", "--warning-text", "--error-text"])("%s", (text) => {
+    it.each(TEXT_SURFACES)("keeps the status copy at least 4.5:1 on %s", (surface) => {
+      const copy = opaque(`var(${text})`, tokens)
+      expect(contrast(copy, opaque(`var(${surface})`, tokens))).toBeGreaterThanOrEqual(4.5)
+    })
+  })
+})
+
+describe.each(THEMES)("category badges in %s mode", (theme) => {
+  const tokens = themeTokens(theme)
+
+  describe.each(["blue", "purple", "amber", "emerald", "sky", "rose", "slate"])(
+    "%s badge",
+    (category) => {
+      it.each(["--bg-page", "--bg-surface", "--bg-surface-hover"])(
+        "keeps its label at least 4.5:1 on its tint over %s",
+        (backdrop) => {
+          const copy = opaque(`var(--cat-${category}-text)`, tokens)
+          const fill = onBackdrop(`--cat-${category}-bg`, backdrop, tokens)
+          expect(contrast(copy, fill)).toBeGreaterThanOrEqual(4.5)
+        }
+      )
+    }
+  )
+})
+
+describe("warm neutral scales", () => {
+  const scale = (family: string) =>
+    [...declarations(primitives, ":root")].filter(([name]) => name.startsWith(`--color-${family}-`))
+
+  it.each(["stone", "graphite"])("keeps every %s step free of a blue cast", (family) => {
+    const steps = scale(family)
+    expect(steps.length).toBeGreaterThan(8)
+    for (const [name, value] of steps) {
+      const [red, green, blue] = opaque(value, themeTokens("light"))
+      expect(blue, name).toBeLessThanOrEqual(green)
+      expect(green, name).toBeLessThanOrEqual(red)
+    }
+  })
+
+  it("routes every theme neutral through the warm scales, never slate", () => {
+    for (const block of [":root", ".dark"]) {
+      for (const [name, value] of declarations(semantics, block)) {
+        expect(value, `${block} ${name}`).not.toMatch(/--color-(?:slate|gray|zinc|neutral)-/)
+      }
+    }
+  })
+})
+
+describe("owner palette decisions (2026-12-03)", () => {
+  const hex = (token: string, theme: Theme) => {
+    const [red, green, blue] = opaque(`var(${token})`, themeTokens(theme))
+    return `#${[red, green, blue].map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")}`
+  }
+
+  it.each([
+    ["--bg-page", "#100f0e"],
+    ["--bg-surface", "#1a1917"],
+    ["--bg-surface-raised", "#22201e"],
+    ["--bg-surface-hover", "#22201e"],
+    ["--border-subtle", "#2e2b28"],
+    ["--text-primary", "#eeebe7"],
+    ["--text-secondary", "#aea8a1"],
+    ["--text-tertiary", "#8f8981"],
+    ["--primary-solid", "#2f6bed"],
+    ["--text-on-primary", "#ffffff"],
+    ["--primary-main", "#7aa7ff"],
+    ["--border-focus", "#7aa7ff"],
+    ["--nav-active-color", "#7aa7ff"],
+    ["--primary-subtle", "#1c2438"],
+    ["--primary-subtle-text", "#a9c4ff"],
+  ])("dark %s is %s", (token, value) => {
+    expect(hex(token, "dark")).toBe(value)
+  })
+
+  it.each([
+    ["--bg-page", "#fafaf9"],
+    ["--bg-surface", "#ffffff"],
+    ["--bg-surface-hover", "#f5f5f4"],
+    ["--border-subtle", "#e7e5e4"],
+    ["--border-strong", "#d6d3d1"],
+    ["--text-primary", "#1c1917"],
+    ["--text-secondary", "#57534e"],
+    ["--primary-main", "#2563eb"],
+    ["--primary-solid", "#2563eb"],
+    ["--primary-hover", "#1d4ed8"],
+  ])("light %s is %s", (token, value) => {
+    expect(hex(token, "light")).toBe(value)
   })
 })
