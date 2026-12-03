@@ -221,7 +221,9 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={prefersReducedMotion ? { duration: 0 } : undefined}
-        className="fixed inset-0 z-modal flex items-start justify-center pt-[15vh] bg-drawer-overlay"
+        // px-fluid-x is the page gutter: on a phone the panel keeps the page's side
+        // margins instead of running edge to edge.
+        className="fixed inset-0 z-modal flex items-start justify-center px-fluid-x pt-[15vh] bg-drawer-overlay"
         onClick={() => setOpen(false)}
         role="presentation"
       >

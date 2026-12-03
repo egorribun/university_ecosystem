@@ -88,6 +88,34 @@ describe("MainLayout", () => {
     expect(screen.queryByTestId("footer")).not.toBeInTheDocument()
   })
 
+  it("renders shell overlays after the chrome, outside the main stacking context", () => {
+    // <main> carries view-transition-name: page-content, so it is a stacking context:
+    // a fixed overlay inside it paints under the sticky navbar and the bottom
+    // navigation at any z-index. Shell overlays are siblings of the chrome instead.
+    render(
+      <MainLayout overlays={<div data-testid="shell-overlay" />}>
+        <p>page content</p>
+      </MainLayout>
+    )
+
+    const main = screen.getByRole("main")
+    const overlay = screen.getByTestId("shell-overlay")
+    expect(main).not.toContainElement(overlay)
+    expect(main).toContainElement(screen.getByText("page content"))
+    expect(overlay.parentElement).toBe(main.parentElement)
+    expect(overlay.previousElementSibling).toBe(screen.getByTestId("mobile-bottom-nav"))
+    expect(overlay.nextElementSibling).toBeNull()
+  })
+
+  it("keeps shell overlays on compact routes without the chrome", () => {
+    mocks.routeType = { isCompactPage: true, hideFooter: true, isMessenger: false }
+    render(<MainLayout overlays={<div data-testid="shell-overlay" />}>compact content</MainLayout>)
+
+    const overlay = screen.getByTestId("shell-overlay")
+    expect(screen.getByRole("main")).not.toContainElement(overlay)
+    expect(overlay.previousElementSibling).toBe(screen.getByRole("main"))
+  })
+
   it("renders lightweight landmark stubs in E2E mode", async () => {
     vi.stubEnv("VITE_E2E_MODE", "1")
     vi.resetModules()

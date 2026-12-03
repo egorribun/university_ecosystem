@@ -57,6 +57,8 @@ describe("AuthLayout", () => {
     // Same round light plate as the navbar and footer marks: the navy half
     // of the logo stays visible on the dark card. The brand colours are kept.
     expect(logo).toHaveClass("rounded-full", "bg-(--brand-mark-plate)", "border-border-subtle")
+    // A 48px plate keeps the 34px mark of the earlier 56px plate.
+    expect(logo).toHaveClass("size-12", "p-1.5", "mb-4")
     expect(logo.className).not.toMatch(/invert|filter|brightness|grayscale/u)
   })
 
@@ -76,6 +78,10 @@ describe("AuthLayout", () => {
       "pr-[max(1.25rem,env(safe-area-inset-right))]",
       "pl-[max(1.25rem,env(safe-area-inset-left))]"
     )
+    // Compact vertical padding lets the registration card fit 1440x900.
+    expect(page).toHaveClass("sm:py-6")
+    expect(card).toHaveClass("sm:px-8", "sm:py-6")
+    expect(card.querySelector("header")).toHaveClass("mb-6")
     for (const element of [page, card]) {
       expect(element.className).not.toMatch(DECORATIVE_CLASS)
     }
@@ -117,9 +123,10 @@ describe("AuthHeader", () => {
 
 describe("auth control classes", () => {
   it("use one flat accent, one control radius and 400/500 weights", () => {
-    // The flat primitives carry the accent and weights; auth only sets the radius.
+    // The flat primitives carry the accent and weights; auth sets the radius
+    // and gives text fields the button's 48px height.
     expect(authPrimaryButtonClassName).toBe("rounded-xs")
-    expect(authInputClassName).toBe("rounded-xs")
+    expect(authInputClassName).toBe("h-12 rounded-xs py-0")
     render(
       <>
         <Button variant="solid" size="md" fullWidth className={authPrimaryButtonClassName}>
@@ -139,6 +146,9 @@ describe("auth control classes", () => {
     const input = screen.getByRole("textbox", { name: "Email" })
     expect(input).toHaveClass("rounded-xs", "font-normal", "border-(--input-border)", "bg-surface")
     expect(input).not.toHaveClass("rounded-lg")
+    expect(input).toHaveClass("h-12", "min-h-12", "py-0", "text-base")
+    expect(input).not.toHaveClass("py-3")
+    expect(button).toHaveClass("min-h-12")
     for (const control of [button, input]) {
       expect(control.className).not.toMatch(HEAVY_WEIGHT_CLASS)
       expect(control.className).not.toMatch(DECORATIVE_CLASS)

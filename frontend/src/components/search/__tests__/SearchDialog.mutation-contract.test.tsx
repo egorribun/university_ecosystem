@@ -281,7 +281,9 @@ describe("SearchDialog mutation contracts", () => {
       "fixed",
       "inset-0",
       "z-modal",
-      "bg-drawer-overlay"
+      "bg-drawer-overlay",
+      // The page gutter keeps the panel off the screen edges on a phone.
+      "px-fluid-x"
     )
     expect(screen.getByRole("textbox")).toHaveAttribute("type", "text")
     expect(screen.getByText("common:search.navigate")).toBeInTheDocument()

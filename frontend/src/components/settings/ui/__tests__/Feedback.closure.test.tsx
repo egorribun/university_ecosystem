@@ -143,14 +143,24 @@ describe("Feedback primitives", () => {
           Bottom
         </Snackbar>
       )
-      expect(screen.getByText("Bottom")).toHaveClass("bottom-8", "left-1/2", "toast")
+      // Edge anchors clear the chrome: <main> is a stacking context, so a toast under
+      // the bottom navigation or the navbar would be painted beneath them.
+      expect(screen.getByText("Bottom")).toHaveClass(
+        "bottom-[calc(var(--bottom-nav-h)+var(--safe-area-bottom)+1rem)]",
+        "md:bottom-8",
+        "left-1/2",
+        "toast"
+      )
 
       rerender(
         <Snackbar open onClose={vi.fn()} anchorOrigin={{ vertical: "top", horizontal: "right" }}>
           Top
         </Snackbar>
       )
-      expect(screen.getByText("Top")).toHaveClass("top-8", "right-8")
+      expect(screen.getByText("Top")).toHaveClass(
+        "top-[calc(var(--navbar-height)+1rem)]",
+        "right-8"
+      )
 
       rerender(
         <Snackbar open onClose={vi.fn()}>
