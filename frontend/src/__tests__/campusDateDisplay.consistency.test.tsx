@@ -179,8 +179,8 @@ function modelBrowserZone() {
   })
 }
 
-function renderSurfaces(campusZone: string | null) {
-  return render(
+async function renderSurfaces(campusZone: string | null) {
+  const view = render(
     <CampusTimezoneProvider timeZone={campusZone}>
       <section aria-label="dashboard news">
         <NewsCardList news={[article]} loading={false} locale="ru-RU" />
@@ -206,6 +206,11 @@ function renderSurfaces(campusZone: string | null) {
       </section>
     </CampusTimezoneProvider>
   )
+  // The dashboard excerpt arrives once the sanitizer settles.
+  expect(
+    await within(screen.getByRole("region", { name: "dashboard news" })).findByText(article.content)
+  ).toBeInTheDocument()
+  return view
 }
 
 const region = (name: string) => screen.getByRole("region", { name })
@@ -252,8 +257,8 @@ describe("absolute dates across the dashboard, news and admin surfaces", () => {
       auditDate: "Dec 2",
       auditTime: "02:46:00",
     },
-  ])("shows one calendar date: $case", (expected) => {
-    renderSurfaces(expected.campusZone)
+  ])("shows one calendar date: $case", async (expected) => {
+    await renderSurfaces(expected.campusZone)
 
     // Dashboard news list (DateBullet): day, month and the full description.
     const dashboard = region("dashboard news")
@@ -286,8 +291,8 @@ describe("absolute dates across the dashboard, news and admin surfaces", () => {
     expect(screen.queryByTitle(expected.otherDate)).not.toBeInTheDocument()
   })
 
-  it("follows the browser zone on every news surface while the campus zone is unknown", () => {
-    renderSurfaces(null)
+  it("follows the browser zone on every news surface while the campus zone is unknown", async () => {
+    await renderSurfaces(null)
 
     // Nothing pretends to know the campus day; the browser (UTC+2) is the fallback.
     const browserDate = "2 декабря 2026 г. в 01:46"

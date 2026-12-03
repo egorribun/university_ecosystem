@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next"
 import { ArrowRight } from "lucide-react"
 import { cn } from "@/utils/cn"
 import { Skeleton } from "@/components/ui/Skeleton"
+import { useNewsPreviewText } from "@/hooks/useNewsPreviewText"
 import { DateBullet } from "./DateBullet"
 import type { NewsItem } from "@/api/news"
 
@@ -11,6 +12,33 @@ interface NewsCardListProps {
   news: NewsItem[]
   loading: boolean
   locale: string
+}
+
+const EXCERPT_LIMIT = 110
+
+/** The start of a preview, cut on code points so an emoji is never split. */
+function truncateExcerpt(text: string): string {
+  const characters = Array.from(text)
+  if (characters.length <= EXCERPT_LIMIT) return text
+  return `${characters.slice(0, EXCERPT_LIMIT).join("").trimEnd()}…`
+}
+
+/**
+ * A news body as plain words: the same sanitizer and Markdown pipeline as the
+ * news feed cards, so "## Итоги" or "**18-е место**" shows its text, not its
+ * syntax.
+ */
+function NewsExcerpt({ id, content }: { id: string; content: string }) {
+  const preview = useNewsPreviewText(content)
+  return (
+    <span
+      id={id}
+      aria-hidden="true"
+      className="text-sm text-(--text-secondary) leading-relaxed line-clamp-2"
+    >
+      {truncateExcerpt(preview)}
+    </span>
+  )
 }
 
 export const NewsCardList = memo(function NewsCardList({
@@ -69,14 +97,7 @@ export const NewsCardList = memo(function NewsCardList({
                   {n.title}
                 </span>
                 {/* The title alone names the row; the excerpt is its description. */}
-                <span
-                  id={`${rowId}-excerpt`}
-                  aria-hidden="true"
-                  className="text-sm text-(--text-secondary) leading-relaxed line-clamp-2"
-                >
-                  {(n.content ?? String()).slice(0, 110)}
-                  {(n.content ?? String()).length > 110 ? "…" : ""}
-                </span>
+                <NewsExcerpt id={`${rowId}-excerpt`} content={n.content ?? String()} />
               </div>
               <span
                 aria-hidden="true"
