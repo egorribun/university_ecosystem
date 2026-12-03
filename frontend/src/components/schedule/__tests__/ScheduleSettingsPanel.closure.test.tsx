@@ -52,7 +52,7 @@ describe("ScheduleSettingsPanel closure paths", () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
     const setCurrentParity = vi.fn()
-    const { container, rerender } = render(
+    const { baseElement, rerender } = render(
       <ScheduleSettingsPanel
         open
         onClose={onClose}
@@ -101,7 +101,7 @@ describe("ScheduleSettingsPanel closure paths", () => {
     await user.click(screen.getByRole("button", { name: "Tuesday" }))
     await user.click(screen.getByRole("checkbox", { name: "schedule:settings.compactMode" }))
     await user.click(screen.getByRole("checkbox", { name: "schedule:settings.showPast" }))
-    fireEvent.click(container.querySelector("div.absolute.inset-0")!)
+    fireEvent.click(baseElement.querySelector("div.absolute.inset-0")!)
 
     expect(actions.previousWeek).toHaveBeenCalledOnce()
     expect(actions.nextWeek).toHaveBeenCalledOnce()

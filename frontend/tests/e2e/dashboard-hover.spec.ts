@@ -57,7 +57,7 @@ test("dashboard panels stay flat and centered and an event row tints on hover", 
     }
   }
 
-  const event = page.getByRole("list", { name: "События сегодня" }).getByRole("button", {
+  const event = page.getByRole("list", { name: "Мероприятия сегодня" }).getByRole("button", {
     name: "Событие uuid-10",
   })
   await expect(event).toBeVisible()

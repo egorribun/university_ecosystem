@@ -57,8 +57,8 @@ describe("ScheduleShortcutsOverlay", () => {
 
   it("fires onClose when the backdrop is clicked", () => {
     const onClose = vi.fn()
-    const { container } = render(<ScheduleShortcutsOverlay {...baseProps} onClose={onClose} />)
-    const backdrop = container.querySelector('div[aria-hidden="true"]')
+    const { baseElement } = render(<ScheduleShortcutsOverlay {...baseProps} onClose={onClose} />)
+    const backdrop = baseElement.querySelector('div[aria-hidden="true"]')
     expect(backdrop).not.toBeNull()
     fireEvent.click(backdrop!)
     expect(onClose).toHaveBeenCalled()

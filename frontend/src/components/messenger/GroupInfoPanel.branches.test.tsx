@@ -754,12 +754,12 @@ describe("GroupInfoPanel branch coverage (W211 G4)", () => {
         { id: MEMBER, full_name: "Mike Member", avatar_url: null, is_active: false },
       ] as never,
     } as Chat
-    const { container } = render(
+    const { baseElement } = render(
       <GroupInfoPanel {...baseProps} chat={chat} currentUserId={OWNER} />,
       { wrapper }
     )
 
-    const memberImages = container.querySelectorAll("img")
+    const memberImages = baseElement.querySelectorAll("img")
     expect(memberImages).toHaveLength(2)
     expect(memberImages[0]).toHaveAttribute("src", "owner.png")
     expect(memberImages[1]).toHaveAttribute("src", AVATAR_PLACEHOLDER_URL)

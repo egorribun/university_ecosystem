@@ -8,6 +8,7 @@ import type { Chat, PresenceStatus } from "@/api/chat"
 import type { User } from "@/types/User"
 import SmartImage from "@/components/media/SmartImage"
 import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
+import { BodyPortal } from "@/components/ui/BodyPortal"
 import { useDebounced } from "@/hooks/useDebounced"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -142,263 +143,265 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
   return (
     <AnimatePresence>
       {open && chat && (
-        <m.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay p-4"
-          role="presentation"
-          onClick={onClose}
-        >
+        <BodyPortal key="group-info-panel" className="messenger-theme">
           <m.div
-            ref={containerRef}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={titleId}
-            initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.92, y: 20 }}
-            animate={{ scale: 1, opacity: 1, y: 0 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.92, opacity: 0, y: 20 }}
-            transition={prefersReducedMotion ? { duration: 0 } : undefined}
-            className="z-modal flex max-h-[85vh] w-full max-w-[28rem] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary md:max-w-[32rem]"
-            onClick={(event) => event.stopPropagation()}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay p-4"
+            role="presentation"
+            onClick={onClose}
           >
-            {/* Header — group identity + rename + close */}
-            <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
-              <div className="flex min-w-0 items-center gap-3">
-                <GroupAvatar className="size-11" iconSize={20} />
-                <div className="min-w-0">
-                  <h3 id={titleId} className="truncate text-lg font-semibold tracking-tight">
-                    {chat.name?.trim() || t("messenger:group.untitled")}
-                  </h3>
-                  <p className="text-xs text-text-secondary">
-                    {t("messenger:group.members", { count: members.length })}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label={t("common:buttons.close")}
-                className="min-h-[44px] min-w-[44px] shrink-0 rounded-md p-2 flex items-center justify-center text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto custom-scrollbar p-6">
-              {/* Rename (any member) */}
-              <div className="mb-5">
-                {isEditingName ? (
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={nameDraft ?? ""}
-                      onChange={(e) => setNameDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") saveRename()
-                        if (e.key === "Escape") {
-                          e.stopPropagation()
-                          setIsEditingName(false)
-                        }
-                      }}
-                      maxLength={128}
-                      aria-label={t("messenger:groupName")}
-                      // eslint-disable-next-line jsx-a11y/no-autofocus
-                      autoFocus
-                      className="matte-input flex-1 min-h-[44px] rounded-lg px-4 text-sm"
-                    />
-                    <button
-                      type="button"
-                      onClick={saveRename}
-                      disabled={isRenaming || !nameDraft?.trim()}
-                      aria-label={t("common:buttons.save")}
-                      className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-brand-solid text-on-brand transition-colors hover:bg-brand-solid-hover disabled:opacity-medium disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-                    >
-                      <Check className="size-5" strokeWidth={2.5} aria-hidden="true" />
-                    </button>
+            <m.div
+              ref={containerRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={titleId}
+              initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.92, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.92, opacity: 0, y: 20 }}
+              transition={prefersReducedMotion ? { duration: 0 } : undefined}
+              className="z-modal flex max-h-[85vh] w-full max-w-[28rem] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary md:max-w-[32rem]"
+              onClick={(event) => event.stopPropagation()}
+            >
+              {/* Header — group identity + rename + close */}
+              <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <GroupAvatar className="size-11" iconSize={20} />
+                  <div className="min-w-0">
+                    <h3 id={titleId} className="truncate text-lg font-semibold tracking-tight">
+                      {chat.name?.trim() || t("messenger:group.untitled")}
+                    </h3>
+                    <p className="text-xs text-text-secondary">
+                      {t("messenger:group.members", { count: members.length })}
+                    </p>
                   </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => startRename(chat)}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg px-3 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                  >
-                    <Pencil className="size-4" strokeWidth={2} aria-hidden="true" />
-                    {t("messenger:renameGroup")}
-                  </button>
-                )}
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label={t("common:buttons.close")}
+                  className="min-h-[44px] min-w-[44px] shrink-0 rounded-md p-2 flex items-center justify-center text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                >
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
               </div>
 
-              {/* Add members (any member) */}
-              <div className="mb-4">
-                {showAddSearch ? (
-                  <div className="space-y-2">
+              <div className="flex-1 overflow-y-auto custom-scrollbar p-6">
+                {/* Rename (any member) */}
+                <div className="mb-5">
+                  {isEditingName ? (
                     <div className="flex items-center gap-2">
-                      <div className="relative flex-1">
-                        <Search
-                          className="pointer-events-none absolute inset-y-0 left-3.5 my-auto size-4 text-text-secondary"
-                          aria-hidden="true"
-                        />
-                        <input
-                          type="text"
-                          value={search}
-                          onChange={(e) => setSearch(e.target.value)}
-                          placeholder={t("messenger:searchUsers")}
-                          aria-label={t("messenger:searchUsers")}
-                          // eslint-disable-next-line jsx-a11y/no-autofocus
-                          autoFocus
-                          className="matte-input w-full min-h-[44px] rounded-lg pl-10 pr-4 text-sm"
-                        />
-                      </div>
+                      <input
+                        type="text"
+                        value={nameDraft ?? ""}
+                        onChange={(e) => setNameDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") saveRename()
+                          if (e.key === "Escape") {
+                            e.stopPropagation()
+                            setIsEditingName(false)
+                          }
+                        }}
+                        maxLength={128}
+                        aria-label={t("messenger:groupName")}
+                        // eslint-disable-next-line jsx-a11y/no-autofocus
+                        autoFocus
+                        className="matte-input flex-1 min-h-[44px] rounded-lg px-4 text-sm"
+                      />
                       <button
                         type="button"
-                        onClick={() => {
-                          setShowAddSearch(false)
-                          setSearch("")
-                        }}
-                        aria-label={t("common:buttons.cancel")}
-                        className="flex size-11 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                        onClick={saveRename}
+                        disabled={isRenaming || !nameDraft?.trim()}
+                        aria-label={t("common:buttons.save")}
+                        className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-brand-solid text-on-brand transition-colors hover:bg-brand-solid-hover disabled:opacity-medium disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                       >
-                        <X className="size-5" aria-hidden="true" />
+                        <Check className="size-5" strokeWidth={2.5} aria-hidden="true" />
                       </button>
                     </div>
-                    {isCurrentSearch && searchError && (
-                      <p
-                        role="alert"
-                        className="px-2 py-3 text-center text-xs font-medium text-error-text"
-                      >
-                        {t("messenger:error.failedToLoadUsers")}
-                      </p>
-                    )}
-                    {isCurrentSearch &&
-                      !searchError &&
-                      !searchLoading &&
-                      addableResults.length === 0 && (
-                        <p className="px-2 py-3 text-center text-xs text-text-secondary">
-                          {t("messenger:noUsersFound")}
-                        </p>
-                      )}
-                    {addableResults.map((u) => (
-                      <button
-                        key={u.id}
-                        type="button"
-                        disabled={isAddingMember}
-                        onClick={() => onAddMember(String(u.id))}
-                        className="flex w-full min-h-[52px] items-center gap-3 rounded-lg p-2.5 text-left transition-colors hover:bg-surface-hover disabled:opacity-medium disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
-                      >
-                        <SmartImage
-                          srcRaw={u.avatar_url || AVATAR_PLACEHOLDER_URL}
-                          fallback={AVATAR_PLACEHOLDER_URL}
-                          alt=""
-                          className="size-9 rounded-full border border-border-subtle object-cover"
-                        />
-                        <span className="flex-1 truncate text-sm font-medium text-text-primary">
-                          {u.full_name}
-                        </span>
-                        <UserPlus
-                          className="size-4 shrink-0 text-brand"
-                          strokeWidth={2}
-                          aria-hidden="true"
-                        />
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setShowAddSearch(true)}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 text-sm font-medium text-brand transition-colors hover:bg-brand-subtle-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                  >
-                    <UserPlus className="size-4" strokeWidth={2.25} aria-hidden="true" />
-                    {t("messenger:addMember")}
-                  </button>
-                )}
-              </div>
-
-              {/* Member list */}
-              <ul
-                className="space-y-1"
-                aria-label={t("messenger:group.members", { count: members.length })}
-              >
-                {members.map((member) => {
-                  const id = String(member.id)
-                  const isSelf = id === currentUserId
-                  const isMemberOwner = ownerId === id
-                  const online = presenceMap[id]?.active
-                  // Owner can kick anyone but themselves; everyone can leave (self).
-                  const canRemove = isSelf || (isOwner && !isMemberOwner)
-                  return (
-                    <li
-                      key={id}
-                      className="flex items-center gap-3 rounded-lg p-2.5 transition-colors hover:bg-surface-hover"
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => startRename(chat)}
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-lg px-3 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                     >
-                      <div className="relative shrink-0">
-                        <SmartImage
-                          srcRaw={member.avatar_url || AVATAR_PLACEHOLDER_URL}
-                          fallback={AVATAR_PLACEHOLDER_URL}
-                          alt=""
-                          className="size-10 rounded-full border border-border-subtle object-cover"
-                        />
-                        {online && (
-                          <span
-                            className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-surface bg-msg-online"
+                      <Pencil className="size-4" strokeWidth={2} aria-hidden="true" />
+                      {t("messenger:renameGroup")}
+                    </button>
+                  )}
+                </div>
+
+                {/* Add members (any member) */}
+                <div className="mb-4">
+                  {showAddSearch ? (
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <div className="relative flex-1">
+                          <Search
+                            className="pointer-events-none absolute inset-y-0 left-3.5 my-auto size-4 text-text-secondary"
                             aria-hidden="true"
                           />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-text-primary">
-                          {member.full_name}
-                          {isSelf && (
-                            <span className="ml-1.5 text-xs text-text-secondary">
-                              {t("messenger:memberYou")}
-                            </span>
-                          )}
-                        </p>
-                        {isMemberOwner && (
-                          <span className="inline-flex items-center gap-1 text-xs font-medium text-brand">
-                            <Crown className="size-3" strokeWidth={2.25} aria-hidden="true" />
-                            {t("messenger:groupOwner")}
-                          </span>
-                        )}
-                      </div>
-                      {canRemove && (
+                          <input
+                            type="text"
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            placeholder={t("messenger:searchUsers")}
+                            aria-label={t("messenger:searchUsers")}
+                            // eslint-disable-next-line jsx-a11y/no-autofocus
+                            autoFocus
+                            className="matte-input w-full min-h-[44px] rounded-lg pl-10 pr-4 text-sm"
+                          />
+                        </div>
                         <button
                           type="button"
-                          onClick={() => onRemoveMember(id)}
-                          aria-label={
-                            isSelf
-                              ? t("messenger:leaveGroup")
-                              : t("messenger:removeMember", { name: member.full_name })
-                          }
-                          className="flex size-9 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-error-bg hover:text-error-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error-text"
+                          onClick={() => {
+                            setShowAddSearch(false)
+                            setSearch("")
+                          }}
+                          aria-label={t("common:buttons.cancel")}
+                          className="flex size-11 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                         >
-                          {isSelf ? (
-                            <LogOut className="size-4" strokeWidth={2} aria-hidden="true" />
-                          ) : (
-                            <Trash2 className="size-4" strokeWidth={2} aria-hidden="true" />
-                          )}
+                          <X className="size-5" aria-hidden="true" />
                         </button>
+                      </div>
+                      {isCurrentSearch && searchError && (
+                        <p
+                          role="alert"
+                          className="px-2 py-3 text-center text-xs font-medium text-error-text"
+                        >
+                          {t("messenger:error.failedToLoadUsers")}
+                        </p>
                       )}
-                    </li>
-                  )
-                })}
-              </ul>
-            </div>
+                      {isCurrentSearch &&
+                        !searchError &&
+                        !searchLoading &&
+                        addableResults.length === 0 && (
+                          <p className="px-2 py-3 text-center text-xs text-text-secondary">
+                            {t("messenger:noUsersFound")}
+                          </p>
+                        )}
+                      {addableResults.map((u) => (
+                        <button
+                          key={u.id}
+                          type="button"
+                          disabled={isAddingMember}
+                          onClick={() => onAddMember(String(u.id))}
+                          className="flex w-full min-h-[52px] items-center gap-3 rounded-lg p-2.5 text-left transition-colors hover:bg-surface-hover disabled:opacity-medium disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+                        >
+                          <SmartImage
+                            srcRaw={u.avatar_url || AVATAR_PLACEHOLDER_URL}
+                            fallback={AVATAR_PLACEHOLDER_URL}
+                            alt=""
+                            className="size-9 rounded-full border border-border-subtle object-cover"
+                          />
+                          <span className="flex-1 truncate text-sm font-medium text-text-primary">
+                            {u.full_name}
+                          </span>
+                          <UserPlus
+                            className="size-4 shrink-0 text-brand"
+                            strokeWidth={2}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowAddSearch(true)}
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 text-sm font-medium text-brand transition-colors hover:bg-brand-subtle-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    >
+                      <UserPlus className="size-4" strokeWidth={2.25} aria-hidden="true" />
+                      {t("messenger:addMember")}
+                    </button>
+                  )}
+                </div>
 
-            {/* Leave group (always) */}
-            <div className="border-t border-border-subtle px-6 py-4">
-              <button
-                type="button"
-                onClick={() => currentUserId && onRemoveMember(currentUserId)}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-border-subtle px-5 text-sm font-medium text-error-text transition-colors hover:bg-error-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error-text"
-              >
-                <LogOut className="size-4" strokeWidth={2.25} aria-hidden="true" />
-                {t("messenger:leaveGroup")}
-              </button>
-            </div>
+                {/* Member list */}
+                <ul
+                  className="space-y-1"
+                  aria-label={t("messenger:group.members", { count: members.length })}
+                >
+                  {members.map((member) => {
+                    const id = String(member.id)
+                    const isSelf = id === currentUserId
+                    const isMemberOwner = ownerId === id
+                    const online = presenceMap[id]?.active
+                    // Owner can kick anyone but themselves; everyone can leave (self).
+                    const canRemove = isSelf || (isOwner && !isMemberOwner)
+                    return (
+                      <li
+                        key={id}
+                        className="flex items-center gap-3 rounded-lg p-2.5 transition-colors hover:bg-surface-hover"
+                      >
+                        <div className="relative shrink-0">
+                          <SmartImage
+                            srcRaw={member.avatar_url || AVATAR_PLACEHOLDER_URL}
+                            fallback={AVATAR_PLACEHOLDER_URL}
+                            alt=""
+                            className="size-10 rounded-full border border-border-subtle object-cover"
+                          />
+                          {online && (
+                            <span
+                              className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-surface bg-msg-online"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-text-primary">
+                            {member.full_name}
+                            {isSelf && (
+                              <span className="ml-1.5 text-xs text-text-secondary">
+                                {t("messenger:memberYou")}
+                              </span>
+                            )}
+                          </p>
+                          {isMemberOwner && (
+                            <span className="inline-flex items-center gap-1 text-xs font-medium text-brand">
+                              <Crown className="size-3" strokeWidth={2.25} aria-hidden="true" />
+                              {t("messenger:groupOwner")}
+                            </span>
+                          )}
+                        </div>
+                        {canRemove && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoveMember(id)}
+                            aria-label={
+                              isSelf
+                                ? t("messenger:leaveGroup")
+                                : t("messenger:removeMember", { name: member.full_name })
+                            }
+                            className="flex size-9 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-error-bg hover:text-error-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error-text"
+                          >
+                            {isSelf ? (
+                              <LogOut className="size-4" strokeWidth={2} aria-hidden="true" />
+                            ) : (
+                              <Trash2 className="size-4" strokeWidth={2} aria-hidden="true" />
+                            )}
+                          </button>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+
+              {/* Leave group (always) */}
+              <div className="border-t border-border-subtle px-6 py-4">
+                <button
+                  type="button"
+                  onClick={() => currentUserId && onRemoveMember(currentUserId)}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-border-subtle px-5 text-sm font-medium text-error-text transition-colors hover:bg-error-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error-text"
+                >
+                  <LogOut className="size-4" strokeWidth={2.25} aria-hidden="true" />
+                  {t("messenger:leaveGroup")}
+                </button>
+              </div>
+            </m.div>
           </m.div>
-        </m.div>
+        </BodyPortal>
       )}
     </AnimatePresence>
   )

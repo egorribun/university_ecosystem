@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react"
 import { X } from "lucide-react"
 import { useTranslation } from "react-i18next"
+import { BodyPortal } from "@/components/ui/BodyPortal"
 import useFocusTrap from "@/hooks/useFocusTrap"
 
 const shortcuts = [
@@ -44,7 +45,7 @@ export function NewsShortcutsOverlay() {
 
   if (!open) return null
 
-  return (
+  const overlay = (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- backdrop with dialog semantics; Escape key handled for WCAG 2.1 1.4.13
     <div
       ref={dialogRef}
@@ -101,4 +102,6 @@ export function NewsShortcutsOverlay() {
       </div>
     </div>
   )
+
+  return <BodyPortal>{overlay}</BodyPortal>
 }

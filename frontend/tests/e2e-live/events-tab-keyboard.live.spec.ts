@@ -12,7 +12,7 @@ test("Events status tabs are keyboard navigable", async ({ page }) => {
   const tablist = page.getByRole("tablist", { name: /Мероприятия|Events/u })
   const activeTab = tablist.getByRole("tab", { name: /Актуальные|Current/u })
   const archiveTab = tablist.getByRole("tab", { name: /Прошедшие|Past events/u })
-  const myTab = tablist.getByRole("tab", { name: /Мои события|My events/u })
+  const myTab = tablist.getByRole("tab", { name: /Мои мероприятия|My events/u })
   const tabpanel = page.getByRole("tabpanel")
 
   const indicator = tablist.locator(":scope > div > div[aria-hidden='true']")

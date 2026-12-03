@@ -12,6 +12,7 @@ import { useCallback } from "react"
 import { useTranslation } from "react-i18next"
 import { X as CloseIcon, Keyboard as KeyboardIcon } from "lucide-react"
 import { AnimatePresence, m } from "framer-motion"
+import { BodyPortal } from "@/components/ui/BodyPortal"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
 
@@ -59,71 +60,75 @@ export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps)
   return (
     <AnimatePresence>
       {open && (
-        <m.div
-          className="fixed inset-0 z-modal flex items-center justify-center p-4"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
-        >
-          {/* Scrim */}
-          <div
-            className="absolute inset-0 bg-drawer-overlay"
-            onClick={onClose}
-            aria-hidden="true"
-          />
-
-          {/* Dialog */}
+        <BodyPortal key="map-shortcuts">
           <m.div
-            ref={dialogRef}
-            role="dialog"
-            data-map-shortcuts-dialog=""
-            aria-modal="true"
-            aria-label={t("shortcuts.title")}
-            className="relative w-full max-w-[24rem] overflow-hidden rounded-xl border border-border-subtle bg-surface p-6 shadow-xs"
-            initial={prefersReduced ? false : { scale: 0.95, y: 8 }}
-            animate={{ scale: 1, y: 0 }}
-            exit={prefersReduced ? { opacity: 0 } : { scale: 0.95, y: 8 }}
-            transition={
-              prefersReduced ? { duration: 0 } : { type: "spring", stiffness: 400, damping: 30 }
-            }
+            className="fixed inset-0 z-modal flex items-center justify-center p-4"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
           >
-            {/* Header */}
-            <div className="mb-5 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <KeyboardIcon size={18} className="text-brand" aria-hidden="true" />
-                <h2 className="text-lg font-semibold text-text-primary">{t("shortcuts.title")}</h2>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label={t("sidebar.close")}
-                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-              >
-                <CloseIcon size={16} aria-hidden="true" />
-              </button>
-            </div>
+            {/* Scrim */}
+            <div
+              className="absolute inset-0 bg-drawer-overlay"
+              onClick={onClose}
+              aria-hidden="true"
+            />
 
-            {/* Shortcut list */}
-            <dl className="space-y-3">
-              {SHORTCUTS.map(({ keys, labelKey }) => (
-                <div key={labelKey} className="flex items-center justify-between gap-4">
-                  <dt className="text-sm text-text-secondary">{t(labelKey)}</dt>
-                  <dd className="flex items-center gap-1">
-                    {keys.map((key) => (
-                      <kbd
-                        key={key}
-                        className="inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-border-subtle bg-surface-hover px-1.5 text-xs font-medium text-text-primary"
-                      >
-                        {key}
-                      </kbd>
-                    ))}
-                  </dd>
+            {/* Dialog */}
+            <m.div
+              ref={dialogRef}
+              role="dialog"
+              data-map-shortcuts-dialog=""
+              aria-modal="true"
+              aria-label={t("shortcuts.title")}
+              className="relative w-full max-w-[24rem] overflow-hidden rounded-xl border border-border-subtle bg-surface p-6 shadow-xs"
+              initial={prefersReduced ? false : { scale: 0.95, y: 8 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={prefersReduced ? { opacity: 0 } : { scale: 0.95, y: 8 }}
+              transition={
+                prefersReduced ? { duration: 0 } : { type: "spring", stiffness: 400, damping: 30 }
+              }
+            >
+              {/* Header */}
+              <div className="mb-5 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <KeyboardIcon size={18} className="text-brand" aria-hidden="true" />
+                  <h2 className="text-lg font-semibold text-text-primary">
+                    {t("shortcuts.title")}
+                  </h2>
                 </div>
-              ))}
-            </dl>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label={t("sidebar.close")}
+                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                >
+                  <CloseIcon size={16} aria-hidden="true" />
+                </button>
+              </div>
+
+              {/* Shortcut list */}
+              <dl className="space-y-3">
+                {SHORTCUTS.map(({ keys, labelKey }) => (
+                  <div key={labelKey} className="flex items-center justify-between gap-4">
+                    <dt className="text-sm text-text-secondary">{t(labelKey)}</dt>
+                    <dd className="flex items-center gap-1">
+                      {keys.map((key) => (
+                        <kbd
+                          key={key}
+                          className="inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-border-subtle bg-surface-hover px-1.5 text-xs font-medium text-text-primary"
+                        >
+                          {key}
+                        </kbd>
+                      ))}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </m.div>
           </m.div>
-        </m.div>
+        </BodyPortal>
       )}
     </AnimatePresence>
   )

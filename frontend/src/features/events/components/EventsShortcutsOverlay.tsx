@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/Button"
+import { BodyPortal } from "@/components/ui/BodyPortal"
 import useFocusTrap from "@/hooks/useFocusTrap"
 
 const shortcuts = [
@@ -47,7 +48,7 @@ export function EventsShortcutsOverlay() {
 
   if (!open) return null
 
-  return (
+  const overlay = (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events -- backdrop overlay, keyboard handled via window listener
     <div
       ref={dialogRef}
@@ -97,4 +98,6 @@ export function EventsShortcutsOverlay() {
       </div>
     </div>
   )
+
+  return <BodyPortal>{overlay}</BodyPortal>
 }

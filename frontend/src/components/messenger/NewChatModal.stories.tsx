@@ -1,9 +1,9 @@
-import { useEffect, type ReactNode } from "react"
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { AppShellProvider } from "@/contexts/AppShellContext"
 import type { User } from "@/types/User"
+import { DocumentTheme } from "../../../.storybook/DocumentTheme"
 import { NewChatModal } from "./NewChatModal"
 
 // Wave 198 SW1 — NewChatModal Storybook fixture (CONTEXT-tier; ex-"A" card).
@@ -37,17 +37,6 @@ const seededClientDecorator: Decorator = (Story) => (
     <Story />
   </QueryClientProvider>
 )
-
-// Dark mode goes on the document root, as ThemeContext does: a wrapper class does
-// not reach the portalled modal.
-function DocumentTheme({ dark, children }: { dark: boolean; children: ReactNode }) {
-  useEffect(() => {
-    if (!dark) return
-    document.documentElement.classList.add("dark")
-    return () => document.documentElement.classList.remove("dark")
-  }, [dark])
-  return <>{children}</>
-}
 
 const themed = (dark: boolean): Decorator => {
   // eslint-disable-next-line react/display-name -- Storybook decorator, not a render component

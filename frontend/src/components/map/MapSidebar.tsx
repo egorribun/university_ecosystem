@@ -8,6 +8,7 @@ import { getRoomStatus } from "@/utils/roomStatus"
 import { useAppShell } from "@/contexts/AppShellContext"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { useMinuteClock } from "@/hooks/useMinuteClock"
+import { BodyPortal } from "@/components/ui/BodyPortal"
 import useFocusTrap from "@/hooks/useFocusTrap"
 
 interface TodayLesson {
@@ -557,48 +558,54 @@ export function MapSidebar({
     </div>
   )
 
-  /* ── Mobile bottom sheet ── */
+  /* ── Mobile bottom sheet ──
+     A viewport sheet, not part of the map's box: it is portalled to <body> with
+     the page's `.map-theme` tokens (see BodyPortal). z-overlay lifts it over the
+     bottom navigation (z-navbar) and keeps it under modal dialogs such as the
+     shortcuts help. */
   if (isMobile) {
     return (
-      <div
-        key={scrollKey}
-        ref={sheetRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={sidebarTitleId}
-        aria-describedby={sidebarDescriptionId}
-        className="fixed inset-x-0 bottom-0 z-50 rounded-t-xl border-t border-border-subtle bg-[var(--map-sidebar-bg)] shadow-xs map-sheet-slide-up"
-        style={{
-          height: `${sheetHeight}px`,
-          paddingBottom: getMobileSheetSafeAreaPadding(),
-        }}
-      >
-        {/* Drag handle */}
+      <BodyPortal className="map-theme">
         <div
-          aria-roledescription="drag handle"
-          aria-label={t("sidebar.dragToResize")}
-          role="slider"
-          tabIndex={0}
-          aria-orientation="vertical"
-          aria-valuemin={Math.round(sheetBounds.min)}
-          aria-valuemax={Math.round(sheetBounds.max)}
-          aria-valuenow={Math.round(sheetHeight)}
-          className="flex min-h-[44px] justify-center py-3 cursor-grab active:cursor-grabbing touch-none"
-          onPointerDown={handleDragStart}
-          onPointerMove={(e) => handleDragMove(e.clientY)}
-          onPointerUp={handleDragEnd}
-          onPointerCancel={handleDragEnd}
-          onKeyDown={handleResizeKeyDown}
+          key={scrollKey}
+          ref={sheetRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={sidebarTitleId}
+          aria-describedby={sidebarDescriptionId}
+          className="fixed inset-x-0 bottom-0 z-overlay rounded-t-xl border-t border-border-subtle bg-[var(--map-sidebar-bg)] shadow-xs map-sheet-slide-up"
+          style={{
+            height: `${sheetHeight}px`,
+            paddingBottom: getMobileSheetSafeAreaPadding(),
+          }}
         >
-          <div className="w-10 h-1 rounded-full bg-[var(--text-tertiary)] opacity-30" />
+          {/* Drag handle */}
+          <div
+            aria-roledescription="drag handle"
+            aria-label={t("sidebar.dragToResize")}
+            role="slider"
+            tabIndex={0}
+            aria-orientation="vertical"
+            aria-valuemin={Math.round(sheetBounds.min)}
+            aria-valuemax={Math.round(sheetBounds.max)}
+            aria-valuenow={Math.round(sheetHeight)}
+            className="flex min-h-[44px] justify-center py-3 cursor-grab active:cursor-grabbing touch-none"
+            onPointerDown={handleDragStart}
+            onPointerMove={(e) => handleDragMove(e.clientY)}
+            onPointerUp={handleDragEnd}
+            onPointerCancel={handleDragEnd}
+            onKeyDown={handleResizeKeyDown}
+          >
+            <div className="w-10 h-1 rounded-full bg-[var(--text-tertiary)] opacity-30" />
+          </div>
+          <div
+            className={`${sheetReady ? "overflow-y-auto" : "overflow-hidden"} scrollbar-hide`}
+            style={{ height: `${sheetHeight - 40}px` }}
+          >
+            {content}
+          </div>
         </div>
-        <div
-          className={`${sheetReady ? "overflow-y-auto" : "overflow-hidden"} scrollbar-hide`}
-          style={{ height: `${sheetHeight - 40}px` }}
-        >
-          {content}
-        </div>
-      </div>
+      </BodyPortal>
     )
   }
 
