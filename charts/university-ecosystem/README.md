@@ -31,6 +31,11 @@ public frontend. `backend.config.frontendOrigin` may override the derived value
 in development; staging and production fail rendering unless it is empty or
 equal to the ingress origin.
 
+`backend.config.campusTimezone` renders `CAMPUS_TIMEZONE` for the backend and
+the outbox worker. It is empty by default, which keeps the application default
+`UTC`; `.github/scripts/deploy-helm.sh` sets `Europe/Moscow` for production
+releases only.
+
 The dependency trust boundary is deliberately narrow: the cache-compatible
 Redis image must render as `docker.io/redis:7.4.11-alpine`, its metrics sidecar as
 `docker.io/oliver006/redis_exporter`, and NATS as `docker.io/nats`. The cache is

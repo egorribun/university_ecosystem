@@ -1157,6 +1157,11 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 65535
+            },
+            "campusTimezone": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^$|^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$"
             }
           }
         }
