@@ -272,6 +272,13 @@ describe("ProfileSection closure", () => {
       "First; Second",
     ],
     ["an unknown failure", new Error("network"), "profile:snackbar.error"],
+    ["a failure response without a detail", { response: { data: {} } }, "profile:snackbar.error"],
+    ["an empty detail", { response: { data: { detail: "" } } }, "profile:snackbar.error"],
+    [
+      "an unrecognised detail shape",
+      { response: { data: { detail: { unexpected: true } } } },
+      "profile:snackbar.error",
+    ],
   ])("keeps the draft and reports %s when saving fails", async (_, failure, message) => {
     const user = userEvent.setup()
     profileState.user = studentUser
@@ -287,6 +294,38 @@ describe("ProfileSection closure", () => {
     expect(screen.getByRole("textbox", { name: "profile:form.about" })).toHaveValue("Analyst!")
     expect(screen.getByRole("button", { name: "profile:form.save" })).toBeEnabled()
   })
+
+  it.each([false, true])(
+    "returns focus to the edit button after a save only if focus was lost (moved away: %s)",
+    async (movedAway) => {
+      let resolvePut!: (value: unknown) => void
+      profileState.put.mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolvePut = resolve
+        })
+      )
+      profileState.user = studentUser
+      const user = userEvent.setup()
+      render(
+        <>
+          {view()}
+          <button type="button">Elsewhere</button>
+        </>
+      )
+
+      await user.click(screen.getByRole("button", { name: "profile:buttons.edit" }))
+      await user.click(screen.getByRole("button", { name: "profile:form.save" }))
+      const elsewhere = screen.getByRole("button", { name: "Elsewhere" })
+      if (movedAway) await user.click(elsewhere)
+
+      await act(async () => {
+        resolvePut({ data: { id: "user-1", ...studentUser } })
+      })
+
+      const edit = screen.getByRole("button", { name: "profile:buttons.edit" })
+      expect(movedAway ? elsewhere : edit).toHaveFocus()
+    }
+  )
 
   it("ignores a save response that belongs to another account", async () => {
     const user = userEvent.setup()

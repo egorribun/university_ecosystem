@@ -333,6 +333,46 @@ describe("SettingsAccount", () => {
     localStorage.removeItem("ecosystem.session.generation.v1")
   })
 
+  it("does not copy a contact when another tab changes the session before a rerender", () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } })
+    render(view())
+    const copyEmail = screen.getByRole("button", { name: "ada@example.com" })
+    localStorage.setItem(
+      "ecosystem.session.generation.v1",
+      JSON.stringify({ nonce: "other-tab", hash: null })
+    )
+
+    // The rendered button is still enabled, so the session guard drops the click.
+    expect(copyEmail).toBeEnabled()
+    fireEvent.click(copyEmail)
+    expect(writeText).not.toHaveBeenCalled()
+    expect(screen.getByTestId("profile-save-feedback")).toBeEmptyDOMElement()
+    localStorage.removeItem("ecosystem.session.generation.v1")
+  })
+
+  it("does not show a clipboard failure after the session changes", async () => {
+    let rejectWrite: ((reason: unknown) => void) | undefined
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectWrite = reject
+        })
+    )
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } })
+    const { rerender } = render(view())
+    fireEvent.click(screen.getByRole("button", { name: "ada@example.com" }))
+    expect(writeText).toHaveBeenCalledWith("ada@example.com")
+
+    rotateBrowserSession()
+    authState.user = { ...user, id: "user-2", email: "grace@example.com" } as User
+    rerender(view())
+    await act(async () => {
+      rejectWrite!(new Error("clipboard denied"))
+    })
+    expect(screen.getByTestId("profile-save-feedback")).toBeEmptyDOMElement()
+  })
+
   it("ignores a completed clipboard write after the session changes", async () => {
     let resolveWrite: (() => void) | undefined
     const writeText = vi.fn(
