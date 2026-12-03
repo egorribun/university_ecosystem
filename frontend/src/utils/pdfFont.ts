@@ -2,8 +2,8 @@ import type { jsPDF } from "jspdf"
 import i18n from "@/i18n/config"
 
 const PDF_FONT_LOAD_TIMEOUT_MS = 10_000
-const PDF_FONT_FILE = "inter-latin-cyrillic-400.ttf"
-const PDF_FONT_FAMILY = "InterLatinCyrillic"
+const PDF_FONT_FILE = "onest-latin-cyrillic-400.ttf"
+const PDF_FONT_FAMILY = "OnestLatinCyrillic"
 const BASE64_CHUNK_SIZE = 0x4000
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
@@ -44,7 +44,7 @@ async function loadPdfFont(fontUrl: string, label: string): Promise<ArrayBuffer>
 }
 
 export async function registerPdfFont(pdf: jsPDF, label = i18n.t("activity:title")): Promise<void> {
-  const { default: fontUrl } = await import("@/assets/fonts/inter-latin-cyrillic-400.ttf?url")
+  const { default: fontUrl } = await import("@/assets/fonts/onest-latin-cyrillic-400.ttf?url")
   const fontBase64 = arrayBufferToBase64(await loadPdfFont(fontUrl, label))
   pdf.addFileToVFS(PDF_FONT_FILE, fontBase64)
   pdf.addFont(PDF_FONT_FILE, PDF_FONT_FAMILY, "normal")

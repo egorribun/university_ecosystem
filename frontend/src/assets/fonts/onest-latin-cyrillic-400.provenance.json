@@ -1,0 +1,53 @@
+{
+  "generatedOn": "2026-12-03",
+  "artifact": {
+    "file": "onest-latin-cyrillic-400.ttf",
+    "weight": 400,
+    "format": "static TrueType",
+    "sha256": "217174efa8611b2b9aa456ff6eb06e5c79f47df92bae9554b6c2d2bb96826c4e",
+    "bytes": 95756,
+    "unicodeCodepoints": 732,
+    "glyphs": 942,
+    "createdAndModifiedTimestamp": "2025-01-01T00:00:00Z"
+  },
+  "source": {
+    "package": "@fontsource/onest",
+    "version": "5.3.1",
+    "registryTarball": "https://registry.npmjs.org/@fontsource/onest/-/onest-5.3.1.tgz",
+    "packageIntegrity": "sha512-2uA9HUzQHBB8H7T2R6inmrnqPofB6+svATHM/huIG640duJr4rm+uanmAIheTTlbZvRC0ujMtf2T4U4RX51oEQ==",
+    "license": "SIL Open Font License 1.1",
+    "licenseFile": "OFL.txt",
+    "licenseFileSha256": "a2a09da98a3d0d1ec79fc2d6deeac748b20a8153e26699552e7b59b5a40b63a3",
+    "reservedFontNameDeclared": false,
+    "stylesheet": "400.css",
+    "stylesheetSha256": "08f721ce2fa9c24985eca9062ba7d13612b2f230f391f66f488225dd3078e477",
+    "subsets": {
+      "onest-latin-400-normal.woff2": "93dfb945d217bb541c46e5cdef85bb86095009522fcede783215827e7ca14439",
+      "onest-latin-ext-400-normal.woff2": "f16900be5007dc33d6b0acbd45c4338522445dd0ff10367be4f8ca3299c6c210",
+      "onest-vietnamese-400-normal.woff2": "a88043ba6f065597c8038f69aec64aa2694ad09237d8f488972b9fbbd67227c4",
+      "onest-cyrillic-400-normal.woff2": "51adb4c8c5dc00b8a1974b32754665e5cc7522de621fdd3cb233e6834d98b480",
+      "onest-cyrillic-ext-400-normal.woff2": "8b11cd62dffe13e5220df8889fd50b0247150302617b1b0f73dee25f061eea8d"
+    }
+  },
+  "toolchain": {
+    "python": "3.14.7",
+    "fontTools": {
+      "version": "4.66.1",
+      "wheel": "fonttools-4.66.1-cp314-cp314-win_amd64.whl",
+      "wheelSha256": "05aeb146451f37289f782c3c861f3d0f4b86c2dd2e4620b46683544c7406640e",
+      "pypiUploaded": "2026-09-29",
+      "pypiTrustedPublishing": true,
+      "source": "https://pypi.org/project/fonttools/4.66.1/"
+    },
+    "Brotli": {
+      "version": "1.2.0",
+      "wheel": "brotli-1.2.0-cp314-cp314-win_amd64.whl",
+      "wheelSha256": "e7c0af964e0b4e3412a0ebf341ea26ec767fa0b4cf81abb5e897c9338b5ad6a3",
+      "pypiUploaded": "2025-11-05",
+      "pypiTrustedPublishing": false,
+      "purpose": "WOFF2 decoding only",
+      "source": "https://pypi.org/project/brotli/1.2.0/"
+    }
+  },
+  "generator": "frontend/scripts/generate-activity-pdf-font.py"
+}

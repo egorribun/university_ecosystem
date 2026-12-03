@@ -79,7 +79,7 @@ def build_reset_email_content(
         "color:#fff;border-radius:8px;text-decoration:none"
     )
     html = (
-        f'<div style="font-family:Inter,Arial,sans-serif">\n'
+        f'<div style="font-family:Onest,Arial,sans-serif">\n'
         f"  <h2>{heading}</h2>\n"
         f"  <p>{greeting}</p>\n"
         f"  <p>{instructions}</p>\n"
@@ -211,7 +211,7 @@ def build_lockout_email_content(
     action = translate("email.lockout.action", locale=resolved_locale)
 
     html = (
-        f'<div style="font-family:Inter,Arial,sans-serif">\n'
+        f'<div style="font-family:Onest,Arial,sans-serif">\n'
         f"  <h2>{heading}</h2>\n"
         f"  <p>{greeting}</p>\n"
         f"  <p>{body}</p>\n"

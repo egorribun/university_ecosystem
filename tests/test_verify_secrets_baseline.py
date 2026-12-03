@@ -16,6 +16,8 @@ import sys
 import tarfile
 import tomllib
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -981,9 +983,12 @@ def _nov13_verify_dispositions(
             **policy_or_document,
             "records": _nov13_trivy_current_view(records),
         }
-    return verifier.validate_false_positive_dispositions(
-        policy_or_document, *args, **kwargs
-    )
+    # A policy generation restored by the PDF font layer is judged with the
+    # path/type scope its own verifier revision used.
+    with _pdf_font_scope_for(records if isinstance(records, list) else []):
+        return verifier.validate_false_positive_dispositions(
+            policy_or_document, *args, **kwargs
+        )
 
 
 def _nov13_trivy_predecessor_identities() -> frozenset[
@@ -9956,7 +9961,7 @@ def test_independent_contract_fingerprint_category_remains_exact() -> None:
         ),
         (
             "public_package_integrity_metadata",
-            "frontend/src/assets/fonts/inter-latin-cyrillic-400.provenance.json",
+            "frontend/src/assets/fonts/onest-latin-cyrillic-400.provenance.json",
             "Base64 High Entropy String",
         ),
         (
@@ -10065,7 +10070,7 @@ def test_non_hex_dispositions_are_scoped_to_reviewed_path_and_type(
         ),
         (
             "public_package_integrity_metadata",
-            "frontend/src/assets/fonts/inter-latin-cyrillic-400.provenance.json",
+            "frontend/src/assets/fonts/onest-latin-cyrillic-400.provenance.json",
             "Hex High Entropy String",
         ),
         (
@@ -17999,17 +18004,20 @@ def test_trusted_pre_retirement_policy_keeps_only_exact_live_survivors(
         today=today,
     )
     assert len(expected) == 349
-    assert (
-        verifier.load_trusted_base_false_positive_dispositions(
-            accepted_sha, repository_root=repository, today=today
+    with _pdf_font_scope_for(policy["records"]):
+        assert (
+            verifier.load_trusted_base_false_positive_dispositions(
+                accepted_sha, repository_root=repository, today=today
+            )
+            == expected
         )
-        == expected
-    )
-    # Retired records are validated before filtering, never silently forgiven.
-    with pytest.raises(verifier.BaselineArtifactError):
-        verifier.load_trusted_base_false_positive_dispositions(
-            accepted_sha, repository_root=repository, today=verifier.date(2027, 1, 11)
-        )
+        # Retired records are validated before filtering, never silently forgiven.
+        with pytest.raises(verifier.BaselineArtifactError):
+            verifier.load_trusted_base_false_positive_dispositions(
+                accepted_sha,
+                repository_root=repository,
+                today=verifier.date(2027, 1, 11),
+            )
 
 
 @pytest.mark.parametrize("record", _nov2_chart_reference_records())
@@ -42656,7 +42664,8 @@ def _redesign_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _redesign_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = copy.deepcopy(policy)
+    # The newer PDF font layer restores its exact predecessor rows first.
+    restored = _pdf_font_policy_predecessor(policy)
     records = restored["records"]
     for _row, record, _path, previous_pin, current_pin in _REDESIGN_COMPANIONS:
         if len(records) <= record:
@@ -42680,8 +42689,10 @@ def _redesign_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _redesign_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    return _pdf_font_policy_predecessor(
+        json.loads(
+            (root / "quality/security-false-positive-dispositions.json").read_bytes()
+        )
     )
 
 
@@ -42871,3 +42882,702 @@ def test_redesign_rejects_unrecognized_source(path: str) -> None:
             _aud154_combined_source_predecessor(path, actual + b"\n")
         else:
             _visual_package_source_predecessor(path, actual + b"\n")
+
+
+# Owner decision, 2026-12-03: the activity and schedule PDF export font moves from
+# Inter to Onest. The generator frontend/scripts/generate-activity-pdf-font.py keeps
+# its path and now reads the locked @fontsource/onest package; the provenance record
+# is renamed from inter-latin-cyrillic-400 to onest-latin-cyrillic-400. The 18
+# existing font-provenance records 264-281 (approved 2026-10-20) are rebound
+# one-to-one: only each record's identity (path and finding digest) and evidence
+# change; type, category, owner, review date and expiry stay. The fontTools and
+# Brotli wheel digests (records 280 and 281) keep their finding digest and move to
+# the renamed provenance path. This newest layer restores the exact predecessor
+# policy rows before every older layer runs. No identity is added: the inventory
+# stays 524/242/27/15.
+_PDF_FONT_GENERATOR = "frontend/scripts/generate-activity-pdf-font.py"
+_PDF_FONT_PREVIOUS_PROVENANCE = (
+    "frontend/src/assets/fonts/inter-latin-cyrillic-400.provenance.json"
+)
+_PDF_FONT_PROVENANCE = (
+    "frontend/src/assets/fonts/onest-latin-cyrillic-400.provenance.json"
+)
+# record -> (previous path, previous identity, current path, current identity)
+_PDF_FONT_IDENTITIES = {
+    264: (
+        _PDF_FONT_GENERATOR,
+        bytes.fromhex("74 e8 3a 30 a3 e1 4b 9d e1 56 3f d0 ef ba 7b c2 7b 05 88 55"),
+        _PDF_FONT_GENERATOR,
+        bytes.fromhex("31 99 e0 3f a7 ac 63 26 36 0a 75 a8 63 fd ad 6d 88 53 9c 0c"),
+    ),
+    265: (
+        _PDF_FONT_GENERATOR,
+        bytes.fromhex("22 0d 61 c1 07 2b 96 7e 77 df 54 38 d5 3a 53 d2 37 ae 98 8d"),
+        _PDF_FONT_GENERATOR,
+        bytes.fromhex("65 40 4c c1 6c b0 49 c1 11 ad fd 91 4a 4f f8 af af a6 bd 55"),
+    ),
+    266: (
+        _PDF_FONT_GENERATOR,
+        bytes.fromhex("0c ef 64 4c 02 df 03 f9 c4 75 47 a5 8e 56 17 95 5d bd 37 ea"),
+        _PDF_FONT_GENERATOR,
+        bytes.fromhex("78 ac f2 64 27 19 58 f9 80 e4 b5 da 51 78 b0 1f d1 5b 66 65"),
+    ),
+    267: (
+        _PDF_FONT_GENERATOR,
+        bytes.fromhex("83 68 d6 8b 49 39 d8 58 2d a8 6f 38 91 b2 70 43 d7 84 79 80"),
+        _PDF_FONT_GENERATOR,
+        bytes.fromhex("f6 ef 19 b8 d5 08 a6 15 28 f3 91 be 5b b1 63 b3 15 6f ad d3"),
+    ),
+    268: (
+        _PDF_FONT_GENERATOR,
+        bytes.fromhex("f6 ae d7 81 bf cf 21 2f 93 b6 78 11 c7 b3 c5 55 76 01 d2 83"),
+        _PDF_FONT_GENERATOR,
+        bytes.fromhex("f7 5e 0d 60 34 1e 9d ce 71 42 33 e0 fb c2 8c 10 bb 16 b7 01"),
+    ),
+    269: (
+        _PDF_FONT_GENERATOR,
+        bytes.fromhex("aa 76 e0 83 79 72 0f 6c fb 52 e7 14 ee 9f cd d6 68 9b ad d6"),
+        _PDF_FONT_GENERATOR,
+        bytes.fromhex("7d dc 90 5e 29 4e bc 77 43 77 49 e8 53 18 9c a8 38 2f a7 eb"),
+    ),
+    270: (
+        _PDF_FONT_GENERATOR,
+        bytes.fromhex("62 29 5f f9 8d c8 d4 75 59 5e 9f a4 e0 5a 78 d5 84 7d 14 c5"),
+        _PDF_FONT_GENERATOR,
+        bytes.fromhex("13 bf 1e 1c c5 d3 e3 44 b2 7b e9 b4 3e 41 1e 9a 04 c0 49 c1"),
+    ),
+    271: (
+        _PDF_FONT_PREVIOUS_PROVENANCE,
+        bytes.fromhex("f3 fc e2 56 55 9b 3c 49 d9 a9 16 ef a2 f1 4c 6f 59 fa 1f 48"),
+        _PDF_FONT_PROVENANCE,
+        bytes.fromhex("12 b0 92 19 7a 69 28 41 5e c4 20 00 76 c7 62 e9 1f 7a c1 5d"),
+    ),
+    272: (
+        _PDF_FONT_PREVIOUS_PROVENANCE,
+        bytes.fromhex("62 29 5f f9 8d c8 d4 75 59 5e 9f a4 e0 5a 78 d5 84 7d 14 c5"),
+        _PDF_FONT_PROVENANCE,
+        bytes.fromhex("13 bf 1e 1c c5 d3 e3 44 b2 7b e9 b4 3e 41 1e 9a 04 c0 49 c1"),
+    ),
+    273: (
+        _PDF_FONT_PREVIOUS_PROVENANCE,
+        bytes.fromhex("ca 42 8a 7d de 51 b7 97 bf 6f 03 a5 96 bc 4b cf 43 44 66 65"),
+        _PDF_FONT_PROVENANCE,
+        bytes.fromhex("ec a1 8d a5 38 20 d9 04 45 1c be 99 4f fb ee 85 f5 5d e7 e7"),
+    ),
+    274: (
+        _PDF_FONT_PREVIOUS_PROVENANCE,
+        bytes.fromhex("74 e8 3a 30 a3 e1 4b 9d e1 56 3f d0 ef ba 7b c2 7b 05 88 55"),
+        _PDF_FONT_PROVENANCE,
+        bytes.fromhex("31 99 e0 3f a7 ac 63 26 36 0a 75 a8 63 fd ad 6d 88 53 9c 0c"),
+    ),
+    275: (
+        _PDF_FONT_PREVIOUS_PROVENANCE,
+        bytes.fromhex("22 0d 61 c1 07 2b 96 7e 77 df 54 38 d5 3a 53 d2 37 ae 98 8d"),
+        _PDF_FONT_PROVENANCE,
+        bytes.fromhex("65 40 4c c1 6c b0 49 c1 11 ad fd 91 4a 4f f8 af af a6 bd 55"),
+    ),
+    276: (
+        _PDF_FONT_PREVIOUS_PROVENANCE,
+        bytes.fromhex("0c ef 64 4c 02 df 03 f9 c4 75 47 a5 8e 56 17 95 5d bd 37 ea"),
+        _PDF_FONT_PROVENANCE,
+        bytes.fromhex("78 ac f2 64 27 19 58 f9 80 e4 b5 da 51 78 b0 1f d1 5b 66 65"),
+    ),
+    277: (
+        _PDF_FONT_PREVIOUS_PROVENANCE,
+        bytes.fromhex("83 68 d6 8b 49 39 d8 58 2d a8 6f 38 91 b2 70 43 d7 84 79 80"),
+        _PDF_FONT_PROVENANCE,
+        bytes.fromhex("f6 ef 19 b8 d5 08 a6 15 28 f3 91 be 5b b1 63 b3 15 6f ad d3"),
+    ),
+    278: (
+        _PDF_FONT_PREVIOUS_PROVENANCE,
+        bytes.fromhex("f6 ae d7 81 bf cf 21 2f 93 b6 78 11 c7 b3 c5 55 76 01 d2 83"),
+        _PDF_FONT_PROVENANCE,
+        bytes.fromhex("f7 5e 0d 60 34 1e 9d ce 71 42 33 e0 fb c2 8c 10 bb 16 b7 01"),
+    ),
+    279: (
+        _PDF_FONT_PREVIOUS_PROVENANCE,
+        bytes.fromhex("aa 76 e0 83 79 72 0f 6c fb 52 e7 14 ee 9f cd d6 68 9b ad d6"),
+        _PDF_FONT_PROVENANCE,
+        bytes.fromhex("7d dc 90 5e 29 4e bc 77 43 77 49 e8 53 18 9c a8 38 2f a7 eb"),
+    ),
+    280: (
+        _PDF_FONT_PREVIOUS_PROVENANCE,
+        bytes.fromhex("55 19 9e 79 df 6a 4a df 0a bc 01 5e 49 93 78 96 fd ca de bf"),
+        _PDF_FONT_PROVENANCE,
+        bytes.fromhex("55 19 9e 79 df 6a 4a df 0a bc 01 5e 49 93 78 96 fd ca de bf"),
+    ),
+    281: (
+        _PDF_FONT_PREVIOUS_PROVENANCE,
+        bytes.fromhex("27 26 40 91 54 a4 25 58 d5 70 d2 59 44 fe 78 33 70 6d ce 70"),
+        _PDF_FONT_PROVENANCE,
+        bytes.fromhex("27 26 40 91 54 a4 25 58 d5 70 d2 59 44 fe 78 33 70 6d ce 70"),
+    ),
+}
+# policy record -> canonical SHA-256 of the record (before, after)
+_PDF_FONT_ROWS = {
+    264: (
+        bytes.fromhex(
+            "c4 1e d6 6e ba c7 6a 72 c6 68 e5 5b 8d c2 26 a8"
+            " bd 87 d0 71 e4 3d 39 8b 96 2f 12 73 87 d3 12 c9"
+        ),
+        bytes.fromhex(
+            "d3 aa 71 bc 6f 12 19 2b d1 a2 fd dc 37 db c5 b9"
+            " 82 8a db 3a 76 06 e0 e0 48 04 6d f7 a0 1d 65 20"
+        ),
+    ),
+    265: (
+        bytes.fromhex(
+            "a6 d7 f2 d9 2c b2 b3 02 28 10 2a 1b c4 cf 67 ae"
+            " ff 97 53 70 6e 8b 5b 8f af ae 97 59 fd 03 a3 e9"
+        ),
+        bytes.fromhex(
+            "66 54 eb 9d 52 b7 b0 a9 fc be c9 6b 36 d3 57 3e"
+            " 25 29 b0 ef 1e 46 79 e8 ee 23 19 f3 63 5a 06 49"
+        ),
+    ),
+    266: (
+        bytes.fromhex(
+            "4a 64 e4 68 1f cc 06 b8 af 60 a7 9a fd 00 c1 58"
+            " c0 d6 98 33 f6 d6 18 3a eb 20 65 8f bf 21 8f 1b"
+        ),
+        bytes.fromhex(
+            "1b 8b 53 ff cb b4 f0 a2 8f 4a 4c cf 45 6e 23 42"
+            " f9 72 7d 8a e4 fd e1 af d6 06 0d e9 aa 0a aa 79"
+        ),
+    ),
+    267: (
+        bytes.fromhex(
+            "df c0 0a 3c 66 48 f7 9a 41 3e 09 18 61 c2 d6 03"
+            " e5 95 47 bf e1 62 b2 56 3c be 81 7e 9f c7 53 dd"
+        ),
+        bytes.fromhex(
+            "8d 00 23 26 c2 d4 89 8b f0 26 35 42 8a 45 ee 2a"
+            " 76 02 ab cf 73 38 c4 14 5d f6 92 a5 1b 1e 21 af"
+        ),
+    ),
+    268: (
+        bytes.fromhex(
+            "37 3d d6 09 ab 2c a6 65 d8 37 e2 7a 8e 44 eb c0"
+            " d8 47 5a 8e 73 53 2b 33 a3 eb 1d a4 6e 7e dd 17"
+        ),
+        bytes.fromhex(
+            "60 ac 50 e4 6d d9 ac 3d 06 cd 1a 91 fd 70 c6 56"
+            " f9 fe d5 94 64 8b b3 89 c7 c2 46 95 5d 81 27 4c"
+        ),
+    ),
+    269: (
+        bytes.fromhex(
+            "7a 05 af 52 ec 0e 68 c1 8f d6 1f 28 50 70 a9 d2"
+            " 8c 4f 2d e8 83 a6 75 38 ee 87 9a 15 6d b3 07 03"
+        ),
+        bytes.fromhex(
+            "cd ec 86 6b 35 d2 75 0b 69 0e 6a 72 06 1b c9 9d"
+            " 52 a0 9b 1f 7f 4d 86 45 62 37 bf f7 0b 71 ba 2b"
+        ),
+    ),
+    270: (
+        bytes.fromhex(
+            "b5 0d 86 23 8d ed 86 b9 41 15 2e f1 46 5d e3 b7"
+            " 24 09 3b 9b b3 a5 1d 7f 39 0f a1 34 26 c2 76 5f"
+        ),
+        bytes.fromhex(
+            "66 db f7 56 91 1c 84 30 75 5c fb a6 d5 fc 95 48"
+            " 39 a0 15 5d 38 e2 c7 22 b4 bf 33 94 57 36 ce 27"
+        ),
+    ),
+    271: (
+        bytes.fromhex(
+            "02 7c ec c4 55 59 d6 69 4b 38 66 ce f7 de 81 d6"
+            " 50 f4 dd c1 d0 25 9f 7e 79 c3 04 6a 5e ef 79 27"
+        ),
+        bytes.fromhex(
+            "9d fe 43 4a 82 00 fa ca b8 a4 80 ae 16 e3 ed b8"
+            " d6 28 1b 75 ac 29 b5 36 fa d4 bd b3 48 56 07 07"
+        ),
+    ),
+    272: (
+        bytes.fromhex(
+            "60 b8 9d ca 74 37 74 af 2a f2 30 6d 6b 76 1a d0"
+            " ca 19 03 1a 9b 7c 92 52 c0 d5 c2 26 84 2c d3 c5"
+        ),
+        bytes.fromhex(
+            "c1 18 df 8e 01 7f 0c 85 4b fc 90 40 b7 19 e6 60"
+            " e1 60 19 2f 75 67 2c 9e 52 34 48 7d f1 c7 7b 44"
+        ),
+    ),
+    273: (
+        bytes.fromhex(
+            "48 f8 dc 2d 86 23 fc 32 20 97 a3 7a 9a 60 48 18"
+            " 19 99 f1 60 62 d6 cb 87 61 18 62 27 c8 88 a8 84"
+        ),
+        bytes.fromhex(
+            "f9 65 82 1d 07 ef 9a 2c 2c 65 a1 26 db 81 0e 25"
+            " fd ae 83 6f 9c df c1 65 a3 3b 6d 70 7d 0b 14 0b"
+        ),
+    ),
+    274: (
+        bytes.fromhex(
+            "92 91 dd 6c dd 11 f8 61 3b 21 34 4c 22 f3 2f 7d"
+            " a6 2a 30 d3 78 98 ef 6b 64 ac 5c 44 6c a6 f2 b3"
+        ),
+        bytes.fromhex(
+            "12 92 d5 59 5e 01 94 54 26 36 67 6f 40 a9 02 7e"
+            " 39 f2 6c 68 1b 5c 39 0b 52 06 1c 26 d0 47 58 b3"
+        ),
+    ),
+    275: (
+        bytes.fromhex(
+            "07 4f 6e 6b 2e 2b 8c 5d 09 04 55 45 97 dc 1e 82"
+            " ec ca 4e 2a 0b 07 a3 3b f6 f3 6d f7 57 3c 79 ca"
+        ),
+        bytes.fromhex(
+            "ad fa 32 65 42 c8 1b fe 5a ab 28 91 55 e7 ea 43"
+            " 0d 0c dc 74 97 39 56 90 a5 28 9d d8 c0 9b 50 78"
+        ),
+    ),
+    276: (
+        bytes.fromhex(
+            "75 8d c6 9a 72 81 ac 4c 53 87 86 6d 70 48 d3 69"
+            " ff 08 e3 39 33 d2 57 08 b2 a4 37 25 99 52 5e 9f"
+        ),
+        bytes.fromhex(
+            "80 bd e0 37 e4 f0 bd 2f 78 ef 21 f3 dc 14 70 55"
+            " eb a2 16 0e f6 9f 61 86 c7 33 e5 d8 0d f9 4f a3"
+        ),
+    ),
+    277: (
+        bytes.fromhex(
+            "4e df e5 8a 98 b4 37 2b de dd 75 81 ee 9a 24 4e"
+            " d6 40 03 3e ca 8c ca bd e9 2f 09 88 a1 30 e5 4b"
+        ),
+        bytes.fromhex(
+            "20 be 4d 17 a1 35 d2 fc f4 6b 3d 16 f5 00 46 91"
+            " 29 aa 0b f3 7a bf 55 15 89 9d 04 63 67 2b 18 6d"
+        ),
+    ),
+    278: (
+        bytes.fromhex(
+            "bc 35 78 fd 29 b0 c6 d9 0c cf d1 57 8e b7 71 77"
+            " c3 69 c4 a7 38 5c a8 28 76 8f 5a 51 a7 20 f7 84"
+        ),
+        bytes.fromhex(
+            "3f ce a8 35 9e e1 7e c3 52 d7 5a f5 01 85 a2 24"
+            " 68 ce 6d 2d 7e e7 55 90 50 88 4b 8e 6d 5d 5f 5f"
+        ),
+    ),
+    279: (
+        bytes.fromhex(
+            "66 3e e7 1e a5 67 62 d2 50 18 6b e2 f9 2c 71 24"
+            " 02 ac 55 52 58 59 58 39 c1 5e 22 b3 40 80 8f b5"
+        ),
+        bytes.fromhex(
+            "fb 86 ad b3 11 1b b0 b7 fe 56 1a 35 b2 85 14 59"
+            " 2e a6 72 90 47 9d 6d 69 e8 f1 7e 26 da c1 d1 7b"
+        ),
+    ),
+    280: (
+        bytes.fromhex(
+            "d1 b3 38 5c 41 f7 50 8f 41 26 b9 16 f9 10 e6 52"
+            " d2 58 6a 99 36 9a 9b ca a9 6c 87 5b 6a 89 e3 52"
+        ),
+        bytes.fromhex(
+            "e5 4d 41 00 f3 6a d9 fe 30 0d 34 a8 3d 8f d7 cb"
+            " dd 26 b5 1c 9f 25 af 8d aa fa 5c b3 57 7d 01 09"
+        ),
+    ),
+    281: (
+        bytes.fromhex(
+            "c7 54 b7 8e fe e6 d8 a1 07 d0 ae 72 76 8d dd eb"
+            " 55 5f 6b 29 b8 bb d2 22 67 de af a2 86 8e be c4"
+        ),
+        bytes.fromhex(
+            "5c b2 7e d5 83 cb de 54 07 7a 69 49 4d 35 c2 11"
+            " 83 37 5a 75 0b 4a 37 9c 9f b1 c4 35 79 80 6e c9"
+        ),
+    ),
+}
+_PDF_FONT_EVIDENCE_BEFORE = {
+    **{
+        record: (
+            "Public integrity digest used by the Inter font generator; exact source "
+            f"reference {_PDF_FONT_GENERATOR}:{line}; matches the corresponding locked "
+            "source, retained tool, or deterministic output record; not credential "
+            "material."
+        )
+        for record, line in zip(range(264, 270), (22, 24, 25, 26, 27, 28), strict=True)
+    },
+    270: (
+        "Public npm package integrity metadata; exact source reference "
+        f"{_PDF_FONT_GENERATOR}:31; matches the locked @fontsource-variable/inter "
+        "package integrity record; not credential material."
+    ),
+    272: (
+        "Public npm package integrity metadata; exact source reference "
+        f"{_PDF_FONT_PREVIOUS_PROVENANCE}:17; matches the locked npm package integrity "
+        "field; not credential material."
+    ),
+    **{
+        record: (
+            "Public Inter font source, license, tool, or output integrity digest; exact "
+            f"source reference {_PDF_FONT_PREVIOUS_PROVENANCE}:{line}; matches "
+            f"{subject}; no external origin is inferred; not credential material."
+        )
+        for record, line, subject in (
+            (271, 7, "the included generated TTF"),
+            (273, 20, "the included OFL license file"),
+            *(
+                (record, line, "the referenced installed Inter WOFF2 subset")
+                for record, line in zip(
+                    range(274, 280), (23, 25, 26, 27, 28, 29), strict=True
+                )
+            ),
+            (280, 37, "the retained local tool wheel"),
+            (281, 45, "the retained local tool wheel"),
+        )
+    },
+}
+_PDF_FONT_EVIDENCE_REBOUND = (
+    "rebound after the owner decision of 2026-12-03 moved the PDF export font from "
+    "Inter to Onest."
+)
+
+
+def _pdf_font_row_digest(row: dict[str, Any]) -> bytes:
+    return hashlib.sha256(
+        json.dumps(
+            row, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+    ).digest()
+
+
+def _pdf_font_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    restored = copy.deepcopy(policy)
+    records = restored["records"]
+    for record, (
+        previous_path,
+        previous,
+        current_path,
+        current,
+    ) in _PDF_FONT_IDENTITIES.items():
+        if len(records) <= record:
+            continue
+        identity = records[record]["identity"]
+        digest = bytes(identity["hashed_secret_bytes"])
+        if digest != current or (identity["path"], digest) == (previous_path, previous):
+            # Historical layers validate any earlier or unrecognized identity.
+            continue
+        assert len(records) == 524, "PDF font disposition count changed"
+        before, after = _PDF_FONT_ROWS[record]
+        assert _pdf_font_row_digest(records[record]) == after, (
+            "PDF font disposition approval metadata changed"
+        )
+        identity["path"] = previous_path
+        identity["hashed_secret_bytes"] = list(previous)
+        records[record]["evidence"] = _PDF_FONT_EVIDENCE_BEFORE[record]
+        assert _pdf_font_row_digest(records[record]) == before, (
+            "PDF font predecessor approval metadata changed"
+        )
+    return restored
+
+
+def _pdf_font_live_policy() -> dict[str, Any]:
+    root = Path(__file__).resolve().parents[1]
+    return json.loads(
+        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    )
+
+
+_PDF_FONT_SRI_CATEGORY = "public_package_integrity_metadata"
+_PDF_FONT_SRI_TYPE = "Base64 High Entropy String"
+
+
+def _pdf_font_predecessor_scope(
+    records: list[Any],
+) -> dict[str, frozenset[tuple[str, str]]]:
+    """Return the non-hex path/type scope of the verifier revision for ``records``.
+
+    The live verifier admits the provenance SRI finding only at the renamed Onest
+    path. Its predecessor admitted the Inter path instead, so a policy carrying
+    that exact predecessor record (restored by the PDF font layer) is judged with
+    the predecessor pair. Any other policy keeps the live scope unchanged.
+    """
+    live_scope = verifier._FALSE_POSITIVE_NON_HEX_CATEGORY_PATH_TYPES
+    previous_path, previous, current_path, _current = _PDF_FONT_IDENTITIES[272]
+    carries_predecessor = any(
+        isinstance(record, dict)
+        and isinstance(record.get("identity"), dict)
+        and record["identity"].get("path") == previous_path
+        and record["identity"].get("type") == _PDF_FONT_SRI_TYPE
+        and record["identity"].get("hashed_secret_bytes") == list(previous)
+        and record.get("category") == _PDF_FONT_SRI_CATEGORY
+        for record in records
+    )
+    if not carries_predecessor:
+        return live_scope
+    pairs = live_scope[_PDF_FONT_SRI_CATEGORY]
+    assert (current_path, _PDF_FONT_SRI_TYPE) in pairs, "PDF font SRI scope changed"
+    historical = (pairs - {(current_path, _PDF_FONT_SRI_TYPE)}) | {
+        (previous_path, _PDF_FONT_SRI_TYPE)
+    }
+    return {**live_scope, _PDF_FONT_SRI_CATEGORY: frozenset(historical)}
+
+
+@contextmanager
+def _pdf_font_scope_for(records: list[Any]) -> Iterator[None]:
+    """Judge ``records`` with the non-hex scope of their own verifier revision."""
+    live_scope = verifier._FALSE_POSITIVE_NON_HEX_CATEGORY_PATH_TYPES
+    verifier._FALSE_POSITIVE_NON_HEX_CATEGORY_PATH_TYPES = _pdf_font_predecessor_scope(
+        records
+    )
+    try:
+        yield
+    finally:
+        verifier._FALSE_POSITIVE_NON_HEX_CATEGORY_PATH_TYPES = live_scope
+
+
+def _pdf_font_source_identities() -> dict[str, set[bytes]]:
+    """Recompute each live finding digest from the public values in its source."""
+    root = Path(__file__).resolve().parents[1]
+    generator = (root / _PDF_FONT_GENERATOR).read_text(encoding="utf-8")
+    provenance = json.loads((root / _PDF_FONT_PROVENANCE).read_bytes())
+    source = provenance["source"]
+    generator_values = re.findall(r'"([0-9a-f]{64})"', generator)
+    generator_values += re.findall(r'"(sha512-[A-Za-z0-9+/=]+)"', generator)
+    provenance_values = [
+        provenance["artifact"]["sha256"],
+        source["packageIntegrity"],
+        source["licenseFileSha256"],
+        source["stylesheetSha256"],
+        *source["subsets"].values(),
+        *(
+            tool["wheelSha256"]
+            for tool in provenance["toolchain"].values()
+            if isinstance(tool, dict)
+        ),
+    ]
+
+    def identities(values: list[str]) -> set[bytes]:
+        return {
+            hashlib.sha1(value.encode("ascii"), usedforsecurity=False).digest()
+            for value in values
+        }
+
+    return {
+        _PDF_FONT_GENERATOR: identities(generator_values),
+        _PDF_FONT_PROVENANCE: identities(provenance_values),
+    }
+
+
+def test_pdf_font_rebind_binds_the_live_font_sources() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = _pdf_font_live_policy()
+    assert len(policy["records"]) == 524
+    assert not (root / _PDF_FONT_PREVIOUS_PROVENANCE).exists()
+    expected: dict[str, set[bytes]] = {}
+    for record, (
+        _path,
+        previous,
+        current_path,
+        current,
+    ) in _PDF_FONT_IDENTITIES.items():
+        row = policy["records"][record]
+        assert row["identity"]["path"] == current_path
+        assert bytes(row["identity"]["hashed_secret_bytes"]) == current
+        assert row["approval_status"] == "approved"
+        assert row["owner"] == "egorribun"
+        assert row["reviewed_on"] == "2026-10-20"
+        assert row["expires_on"] == "2027-01-10"
+        assert _PDF_FONT_EVIDENCE_REBOUND in row["evidence"]
+        assert "one-to-one rebind" in row["evidence"]
+        assert "Inter font" not in row["evidence"]
+        expected.setdefault(current_path, set()).add(current)
+        # Only the two retained tool wheels keep their finding digest.
+        assert (previous == current) == (record in {280, 281})
+    assert expected == _pdf_font_source_identities()
+    # Base64 SRI findings stay in the reviewed package-metadata category.
+    assert {
+        record
+        for record in _PDF_FONT_IDENTITIES
+        if policy["records"][record]["identity"]["type"] == "Base64 High Entropy String"
+    } == {270, 272}
+    for record in _PDF_FONT_IDENTITIES:
+        row = policy["records"][record]
+        expected_category = (
+            "public_package_integrity_metadata"
+            if record in {270, 272}
+            else "public_integrity_digest"
+        )
+        assert row["category"] == expected_category
+
+
+def test_pdf_font_rebind_is_owner_approved() -> None:
+    policy = _pdf_font_live_policy()
+    pending = [
+        record
+        for record in _PDF_FONT_IDENTITIES
+        if "The owner approved the one-to-one rebind on 2026-12-03"
+        not in policy["records"][record]["evidence"]
+        or "pending owner approval" in policy["records"][record]["evidence"]
+    ]
+    assert pending == [], "PDF font one-to-one rebind is not recorded as owner approved"
+
+
+def test_pdf_font_rebind_changes_only_the_font_identities() -> None:
+    policy = _pdf_font_live_policy()
+    unchanged = copy.deepcopy(policy)
+    restored = _pdf_font_policy_predecessor(policy)
+    assert policy == unchanged
+    assert len(restored["records"]) == len(policy["records"]) == 524
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == sorted(_PDF_FONT_ROWS)
+    for record, (
+        previous_path,
+        previous,
+        _path,
+        _current,
+    ) in _PDF_FONT_IDENTITIES.items():
+        live_row = policy["records"][record]
+        before = restored["records"][record]
+        assert {key for key in live_row if live_row[key] != before[key]} == {
+            "identity",
+            "evidence",
+        }
+        assert before["identity"]["path"] == previous_path
+        assert bytes(before["identity"]["hashed_secret_bytes"]) == previous
+        assert before["identity"]["type"] == live_row["identity"]["type"]
+        assert before["evidence"] == _PDF_FONT_EVIDENCE_BEFORE[record]
+        assert _pdf_font_row_digest(before) == _PDF_FONT_ROWS[record][0]
+    assert _pdf_font_policy_predecessor(restored) == restored
+    # The older redesign layer accepts the restored rows and changes only its own.
+    redesign = _redesign_policy_predecessor(restored)
+    assert [
+        index
+        for index, (current, previous) in enumerate(
+            zip(restored["records"], redesign["records"], strict=True)
+        )
+        if current != previous
+    ] == sorted(_REDESIGN_ROWS)
+    assert _redesign_policy_predecessor(policy) == redesign
+    _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_PDF_FONT_ROWS))
+@pytest.mark.parametrize(
+    "field",
+    [
+        "path",
+        "type",
+        "category",
+        "evidence",
+        "owner",
+        "expires_on",
+        "reviewed_on",
+        "approval",
+    ],
+)
+def test_pdf_font_policy_rejects_approval_drift(record: int, field: str) -> None:
+    policy = _pdf_font_live_policy()
+    row = policy["records"][record]
+    if field in {"path", "type"}:
+        row["identity"][field] += " changed"
+    elif field == "approval":
+        row["approval_status"] = "pending"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _pdf_font_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_pdf_font_policy_rejects_inventory_drift(change: str) -> None:
+    policy = _pdf_font_live_policy()
+    if change == "missing":
+        policy["records"].pop()
+    else:
+        policy["records"].append(copy.deepcopy(policy["records"][-1]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _pdf_font_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_PDF_FONT_ROWS))
+def test_pdf_font_full_chain_rejects_identity_drift(record: int) -> None:
+    policy = _pdf_font_live_policy()
+    policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
+    with pytest.raises(AssertionError):
+        _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_PDF_FONT_ROWS))
+def test_pdf_font_full_chain_rejects_previous_path_with_current_digest(
+    record: int,
+) -> None:
+    policy = _pdf_font_live_policy()
+    previous_path, _previous, current_path, _current = _PDF_FONT_IDENTITIES[record]
+    policy["records"][record]["identity"]["path"] = (
+        previous_path if previous_path != current_path else previous_path + " changed"
+    )
+    with pytest.raises(AssertionError):
+        _aud154_historical_policy(policy)
+
+
+def test_pdf_font_scope_judges_each_generation_with_its_own_pair() -> None:
+    live_scope = verifier._FALSE_POSITIVE_NON_HEX_CATEGORY_PATH_TYPES
+    previous_path, _previous, current_path, _current = _PDF_FONT_IDENTITIES[272]
+    live_pair = (current_path, _PDF_FONT_SRI_TYPE)
+    previous_pair = (previous_path, _PDF_FONT_SRI_TYPE)
+    assert live_pair in live_scope[_PDF_FONT_SRI_CATEGORY]
+    assert previous_pair not in live_scope[_PDF_FONT_SRI_CATEGORY]
+    policy = _pdf_font_live_policy()
+    assert _pdf_font_predecessor_scope(policy["records"]) is live_scope
+    restored = _pdf_font_policy_predecessor(policy)
+    historical = _pdf_font_predecessor_scope(restored["records"])
+    assert historical[_PDF_FONT_SRI_CATEGORY] == (
+        live_scope[_PDF_FONT_SRI_CATEGORY] - {live_pair}
+    ) | {previous_pair}
+    assert {
+        category: pairs
+        for category, pairs in historical.items()
+        if category != _PDF_FONT_SRI_CATEGORY
+    } == {
+        category: pairs
+        for category, pairs in live_scope.items()
+        if category != _PDF_FONT_SRI_CATEGORY
+    }
+    # The live verifier itself never admits the predecessor path.
+    today = verifier.date(2026, 12, 3)
+    with pytest.raises(verifier.BaselineArtifactError, match="category does not allow"):
+        verifier.validate_false_positive_dispositions(restored, today=today)
+    assert len(_nov13_verify_dispositions(restored, today=today)) == 524
+    with _pdf_font_scope_for(restored["records"]):
+        assert verifier._FALSE_POSITIVE_NON_HEX_CATEGORY_PATH_TYPES == historical
+        # ...and the predecessor verifier never admitted the renamed path.
+        renamed = copy.deepcopy(restored)
+        renamed["records"][272] = policy["records"][272]
+        with pytest.raises(
+            verifier.BaselineArtifactError, match="category does not allow"
+        ):
+            verifier.validate_false_positive_dispositions(
+                renamed,
+                today=today,
+            )
+    assert verifier._FALSE_POSITIVE_NON_HEX_CATEGORY_PATH_TYPES is live_scope
+    # A record that only resembles the predecessor keeps the live scope.
+    for field, value in (
+        ("category", "public_integrity_digest"),
+        ("type", "Hex High Entropy String"),
+        ("bytes", [0] * 20),
+    ):
+        near = copy.deepcopy(restored["records"])
+        if field == "category":
+            near[272]["category"] = value
+        elif field == "type":
+            near[272]["identity"]["type"] = value
+        else:
+            near[272]["identity"]["hashed_secret_bytes"] = value
+        assert _pdf_font_predecessor_scope(near) is live_scope

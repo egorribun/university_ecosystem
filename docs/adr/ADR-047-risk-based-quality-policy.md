@@ -3294,3 +3294,27 @@ projection restores the NATS diagnostic source, ledger and policy before the
 earlier layers. The inventory remains 242 baseline identities, 524 dispositions
 and 15 Semgrep rows. This record is not scanner, hosted-check or live-acceptance
 evidence; AUD-154 remains open.
+
+## Decisions recorded on 2026-12-03
+
+### PDF export font provenance rebind (owner approved 2026-12-03)
+
+The owner moved the activity PDF export font from Inter to Onest on
+2026-12-03. The generator now reads the locked `@fontsource/onest` package,
+and the subset and its provenance file are renamed to
+`onest-latin-cyrillic-400.*`. The 18 font-provenance records 264-281 approved
+on 2026-10-20 are rebound one-to-one: 16 public checksums and the two npm SRI
+findings in records 270 and 272. Only the identity and the evidence change.
+Records 271-281 move to the renamed provenance path. Records 280 and 281 keep
+their finding digests because the tool wheels are unchanged. Category, owner,
+review date and the 2027-01-10 expiry are unchanged. The verifier's
+`public_package_integrity_metadata` scope swaps the Inter provenance path for
+the Onest path instead of adding one.
+
+A newest `_pdf_font` projection layer heads the chain. It restores the exact
+predecessor rows, each checked by its before and after digest, before the
+redesign layer runs. A restored historical policy is judged with the
+predecessor path scope. The inventory remains 242 baseline identities,
+524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. The owner
+approved the one-to-one rebind on 2026-12-03. This record is not scanner,
+hosted-check or release evidence.
