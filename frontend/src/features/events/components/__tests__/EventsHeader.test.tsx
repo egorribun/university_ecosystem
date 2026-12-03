@@ -147,7 +147,7 @@ describe("EventsHeader", () => {
 
   it.each([
     ["en", ["Current", "Past events", "My events"]],
-    ["ru", ["Актуальные", "Прошедшие", "Мои события"]],
+    ["ru", ["Актуальные", "Прошедшие", "Мои мероприятия"]],
   ] as const)(
     "allows %s tab text to reflow inside the capsule without reducing targets",
     async (language, labels) => {

@@ -251,10 +251,10 @@ describe("MapSidebar mutation contracts", () => {
 
   it("renders deterministic initial mobile geometry and safe-area styles", () => {
     vi.useFakeTimers()
-    const { container } = render(<MapSidebar {...baseProps} isMobile />)
+    const { baseElement } = render(<MapSidebar {...baseProps} isMobile />)
     const dialog = screen.getByRole("dialog")
     const handle = screen.getByRole("slider", { name: "sidebar.dragToResize" })
-    const scrollArea = container.querySelector(".scrollbar-hide") as HTMLElement
+    const scrollArea = baseElement.querySelector(".scrollbar-hide") as HTMLElement
 
     expect(dialog.style.height).toBe("400px")
     expect(getMobileSheetSafeAreaPadding()).toBe("env(safe-area-inset-bottom, 0px)")
@@ -324,7 +324,7 @@ describe("MapSidebar mutation contracts", () => {
   })
 
   it("snaps a drag to the lower point on a midpoint and keeps the nearest point arithmetic", () => {
-    const { container } = render(<MapSidebar {...baseProps} isMobile />)
+    const { baseElement } = render(<MapSidebar {...baseProps} isMobile />)
     const handle = screen.getByRole("slider", { name: "sidebar.dragToResize" })
     const setPointerCapture = vi.fn()
     const releasePointerCapture = vi.fn()
@@ -348,7 +348,7 @@ describe("MapSidebar mutation contracts", () => {
     fireEvent.pointerMove(handle, { pointerId: 2, clientY: 500 })
     fireEvent.pointerUp(handle, { pointerId: 2, clientY: 500 })
     expect(handle).toHaveAttribute("aria-valuenow", "160")
-    expect(container.querySelector('[aria-valuenow="160"]')).toBe(handle)
+    expect(baseElement.querySelector('[aria-valuenow="160"]')).toBe(handle)
   })
 
   it("supports every bounded keyboard resize direction and ignores unknown keys", () => {
@@ -611,9 +611,9 @@ describe("MapSidebar mutation contracts", () => {
   })
 
   it("keeps the mobile sheet scroll area dimensions and classes stable", () => {
-    const { container } = render(<MapSidebar {...baseProps} isMobile />)
+    const { baseElement } = render(<MapSidebar {...baseProps} isMobile />)
     const dialog = screen.getByRole("dialog")
-    const scrollArea = container.querySelector(".scrollbar-hide") as HTMLElement
+    const scrollArea = baseElement.querySelector(".scrollbar-hide") as HTMLElement
 
     expect(dialog).toHaveAttribute("aria-modal", "true")
     expect(dialog).toHaveAttribute("aria-labelledby")

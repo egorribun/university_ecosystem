@@ -1,6 +1,6 @@
-import { useId, type ReactNode } from "react"
-import { createPortal } from "react-dom"
+import { useId } from "react"
 import { cn } from "@/utils/cn"
+import { BodyPortal } from "@/components/ui/BodyPortal"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import { AnimatePresence, m } from "framer-motion"
 
@@ -111,18 +111,4 @@ export function ConfirmDialog({
       )}
     </AnimatePresence>
   )
-}
-
-/**
- * Renders the open dialog at the end of <body>. Pages render inside MainLayout's
- * <main>, whose view-transition-name makes it a stacking context: there even a
- * z-modal overlay paints under the sticky navbar and the bottom navigation, which
- * stay bright and clickable beside an aria-modal dialog. The portal exists only
- * while the dialog is open or exiting (AnimatePresence keeps this child mounted for
- * the exit animation), so a closed dialog renders nothing on the server or the
- * client, and the server never renders a portal.
- */
-function BodyPortal({ children }: { children: ReactNode }) {
-  if (typeof document === "undefined") return null
-  return createPortal(children, document.body)
 }

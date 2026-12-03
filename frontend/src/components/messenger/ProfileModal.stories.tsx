@@ -1,14 +1,16 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
 import type { User } from "@/types/User"
+import { DocumentTheme } from "../../../.storybook/DocumentTheme"
 import { ProfileModal } from "./ProfileModal"
 
 // Wave 197 SW3 — ProfileModal Storybook fixture (CONTEXT-tier, cheap/ambient).
 //
 // Messenger profile dialog: avatar + name + status. Opens when any of
-// user/loading/error is truthy (`fixed inset-0` overlay — inline, NOT a portal,
-// so the .dark/.messenger-theme wrapper themes it). Uses framer-motion `m.*` →
-// needs <LazyMotion features={domAnimation}> (preview has no global LazyMotion).
+// user/loading/error is truthy (`fixed inset-0` overlay portalled to <body> in
+// its own `.messenger-theme` wrapper, so dark mode goes on the document root via
+// DocumentTheme). Uses framer-motion `m.*` → needs
+// <LazyMotion features={domAnimation}> (preview has no global LazyMotion).
 //
 // Variants: WithUser / Loading / ErrorState / DarkMode.
 
@@ -27,14 +29,14 @@ const themed = (dark: boolean): Decorator => {
   // eslint-disable-next-line react/display-name -- Storybook decorator, not a render component
   return (Story) => (
     <LazyMotion features={domAnimation}>
-      <div className={dark ? "dark" : undefined}>
+      <DocumentTheme dark={dark}>
         <div
           className="messenger-theme"
           style={{ background: "var(--bg-page)", minHeight: "100vh" }}
         >
           <Story />
         </div>
-      </div>
+      </DocumentTheme>
     </LazyMotion>
   )
 }

@@ -18,9 +18,9 @@
     "newsList": "Лента новостей",
     "storiesList": "Истории",
     "storyItem": "История: {{title}}",
-    "viewAllEvents": "Посмотреть все события",
-    "eventsToday": "События сегодня",
-    "eventsWeek": "События на этой неделе"
+    "viewAllEvents": "Посмотреть все мероприятия",
+    "eventsToday": "Мероприятия сегодня",
+    "eventsWeek": "Мероприятия на этой неделе"
   },
   "weather": {
     "label": "Погода",
@@ -80,8 +80,8 @@
     }
   },
   "events": {
-    "heading": "События",
-    "empty": "Пока нет событий"
+    "heading": "Мероприятия",
+    "empty": "Пока нет мероприятий"
   },
   "academicWeek": "{{week}} нед.",
   "parityEven": "чётная",
