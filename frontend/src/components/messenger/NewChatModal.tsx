@@ -315,7 +315,7 @@ export function NewChatModal({
                     placeholder={t("messenger:groupName")}
                     aria-label={t("messenger:groupName")}
                     maxLength={MAX_GROUP_NAME_LENGTH}
-                    className="w-full"
+                    fullWidth
                   />
                   {selectedUsers.length > 0 && (
                     <div className="flex flex-wrap gap-2" aria-label={t("messenger:selectMembers")}>
@@ -348,7 +348,9 @@ export function NewChatModal({
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t("messenger:searchUsers")}
                 aria-label={t("messenger:searchUsers")}
-                className="w-full"
+                // fullWidth widens the input itself to the width of the mode
+                // switch above; a wrapper className left it at ~20ch.
+                fullWidth
                 onKeyDown={handleUserSearchKeyDown}
                 ref={searchInputRef}
               />

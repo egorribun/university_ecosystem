@@ -3129,6 +3129,7 @@ itself or from the one listed host:
   - Those keys match no upload ownership pattern, so ownership-based cleanup
     never deletes an image that several rows share.
   - The demo user no longer has an external avatar.
+  - Neither do the admin and the six extra users from the admin seed.
   - The live E2E and authenticated visual-audit stubs for picsum, and the
     preconnect hints, are removed because nothing requests that host.
 
