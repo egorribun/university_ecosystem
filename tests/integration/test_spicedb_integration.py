@@ -286,3 +286,62 @@ def test_spicedb_event_file_permission_preserves_independent_grants(
                 )
         finally:
             channel.close()
+
+
+async def test_spicedb_creator_write_is_visible_to_fresh_event_mutation_checks(
+    spicedb_container: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The creator's confirmed grant authorizes the very next edit and delete."""
+    from pathlib import Path
+    from uuid import uuid4
+
+    from authzed.api import v1
+
+    from app.auth import rbac, relationships
+    from app.auth.rbac import PermissionChecker
+    from app.auth.relationships import EventRelationshipWriter
+    from app.core.spicedb import create_async_spicedb_channel
+
+    # The suite keeps relationship writes off gRPC; this cell needs the real write.
+    monkeypatch.setattr(
+        relationships, "PermissionsServiceStub", v1.PermissionsServiceStub
+    )
+    event_id, creator_id, other_id = uuid4(), uuid4(), uuid4()
+    channel = create_async_spicedb_channel(
+        spicedb_container["endpoint"], spicedb_container["token"], use_ssl=False
+    )
+    try:
+        schema = (Path(__file__).resolve().parents[2] / "schema.zed").read_text()
+        await v1.SchemaServiceStub(channel).WriteSchema(
+            v1.WriteSchemaRequest(schema=schema), timeout=5
+        )
+        await EventRelationshipWriter(channel).touch_creator(event_id, creator_id)
+        checker = PermissionChecker(channel)
+        for permission in ("edit", "delete"):
+            for user_id, expected in ((creator_id, True), (other_id, False)):
+                assert (
+                    await checker.check_permission(
+                        "event",
+                        str(event_id),
+                        permission,
+                        str(user_id),
+                        fully_consistent=True,
+                    )
+                    is expected
+                ), (permission, expected)
+    finally:
+        try:
+            await v1.PermissionsServiceStub(channel).DeleteRelationships(
+                v1.DeleteRelationshipsRequest(
+                    relationship_filter=v1.RelationshipFilter(
+                        resource_type="event", optional_resource_id=str(event_id)
+                    )
+                ),
+                timeout=5,
+            )
+        finally:
+            cached = [key for key in rbac._permission_cache if key[2] == str(event_id)]
+            for key in cached:
+                del rbac._permission_cache[key]
+            await channel.close()

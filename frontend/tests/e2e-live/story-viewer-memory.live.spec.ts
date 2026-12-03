@@ -11,6 +11,12 @@ import {
   recordStorySetupFailure,
   storyVisibilityTest,
 } from "./story-visibility-fixtures"
+import {
+  RETAINED_HEAP_SNAPSHOT_CYCLES,
+  retainedHeapPlateau,
+  takeHeapSnapshotSummary,
+  type HeapSnapshotSummary,
+} from "./heap-plateau"
 
 const SEEDED_STORY_TITLE = /(?:Сессия: советы по подготовке|Exam season: preparation tips)/u
 const WARM_UP_CYCLES = 1
@@ -415,6 +421,26 @@ async function settleViewerCleanup(page: Page, cdp: CDPSession): Promise<MemoryS
   return snapshot
 }
 
+// Like the counters, a retained-heap snapshot counts only if no API request was in flight
+// or started while V8 wrote it.
+async function settleHeapSummary(page: Page, cdp: CDPSession): Promise<HeapSnapshotSummary> {
+  const inFlight = inFlightApiRequests.get(page)
+  if (inFlight === undefined) throw new Error("API request tracking must start before snapshots")
+  let summary: HeapSnapshotSummary | undefined
+  await expect
+    .poll(async () => {
+      if (inFlight.pending.size !== 0) return false
+      const generation = inFlight.generation
+      const candidate = await takeHeapSnapshotSummary(cdp)
+      if (inFlight.pending.size !== 0 || inFlight.generation !== generation) return false
+      summary = candidate
+      return true
+    })
+    .toBe(true)
+  if (summary === undefined) throw new Error("No settled retained-heap snapshot")
+  return summary
+}
+
 storyVisibilityTest(
   "a seeded story viewer reaches a memory plateau after 20 open-close cycles",
   async ({ page }, testInfo) => {
@@ -555,7 +581,7 @@ storyVisibilityTest(
           hiddenResumed: null,
           afterCloseSettled: null,
         }
-        const measuredHeapSamples: number[] = []
+        const retainedHeap: HeapSnapshotSummary[] = []
         for (let cycle = 0; cycle < MEASURED_CYCLES; cycle += 1) {
           markStorySetupStage(page, cycle === 0 ? "cycle0" : "measured-cycle")
           const snapshot = await openAndClose(cycle === 0, cycle === 0 ? cycle0Trace : undefined)
@@ -583,16 +609,17 @@ storyVisibilityTest(
             }
             throw error
           }
-          measuredHeapSamples.push(snapshot.jsHeapUsedBytes)
+          if (RETAINED_HEAP_SNAPSHOT_CYCLES.includes(cycle)) {
+            retainedHeap.push(await settleHeapSummary(page, cdp))
+          }
         }
         markStorySetupStage(page, "acceptance")
         expect(storyWriteRequests).toEqual([])
 
-        const earlyHeapMean =
-          measuredHeapSamples.slice(0, 5).reduce((total, bytes) => total + bytes, 0) / 5
-        const lateHeapMean =
-          measuredHeapSamples.slice(-5).reduce((total, bytes) => total + bytes, 0) / 5
-        expect(lateHeapMean).toBeLessThanOrEqual(earlyHeapMean + HEAP_PLATEAU_TOLERANCE_BYTES)
+        const { earlyRetainedBytes, lateRetainedBytes } = retainedHeapPlateau(retainedHeap)
+        expect(lateRetainedBytes).toBeLessThanOrEqual(
+          earlyRetainedBytes + HEAP_PLATEAU_TOLERANCE_BYTES
+        )
       } catch (error) {
         recordStorySetupFailure(page, error)
         if (cycle0Trace !== undefined) {

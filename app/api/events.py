@@ -524,6 +524,8 @@ async def upload_event_file(
         resource_id=str(event.id),
         permission="edit",
         user_id=str(user.id),
+        # A creator's committed grant must be visible to this mutation check.
+        fully_consistent=True,
     ):
         raise_forbidden(locale)
     await scan_for_malware(file, locale=locale, size_bytes=file.size)
@@ -686,6 +688,8 @@ async def upload_event_image(
         resource_id=str(event.id),
         permission="edit",
         user_id=str(user.id),
+        # A creator's committed grant must be visible to this mutation check.
+        fully_consistent=True,
     ):
         raise_forbidden(locale)
 
@@ -723,6 +727,8 @@ async def update_event(
         resource_id=str(event_id),
         permission="edit",
         user_id=str(user.id),
+        # A creator's committed grant must be visible to this mutation check.
+        fully_consistent=True,
     ):
         raise_forbidden(locale)
 
@@ -860,6 +866,8 @@ async def delete_event_file(
         resource_id=str(event.id),
         permission="edit",
         user_id=str(user.id),
+        # A creator's committed grant must be visible to this mutation check.
+        fully_consistent=True,
     ):
         raise_forbidden(locale)
     file_url = ef.file_url

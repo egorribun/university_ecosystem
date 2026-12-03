@@ -21,6 +21,8 @@ do not go through the outbox.
 Authentication is carried by the shared channel (see ``app.core.spicedb``), so
 no per-call metadata is attached here. Permission checks use SpiceDB's default
 consistency, so a relation written just now can take a few seconds to be seen.
+The event ``edit`` and ``delete`` checks ask for a fully consistent answer, so
+a creator can change or delete an event right after creating it.
 """
 
 from __future__ import annotations

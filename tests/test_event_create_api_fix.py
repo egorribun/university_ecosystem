@@ -430,6 +430,7 @@ async def test_event_title_only_http_patch_preserves_persisted_times(
         resource_id=str(record.id),
         permission="edit",
         user_id=str(teacher.id),
+        fully_consistent=True,
     )
     await db_session.refresh(record)
     assert record.title == "After"

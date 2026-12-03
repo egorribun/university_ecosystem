@@ -3,11 +3,14 @@ import type { CDPSession, Page } from "@playwright/test"
 import {
   HEAP_PLATEAU_TOLERANCE_BYTES,
   MEASURED_CYCLES,
+  RETAINED_HEAP_SNAPSHOT_CYCLES,
   WARM_UP_CYCLES,
   counterGrowthWindows,
-  heapPlateauMeans,
+  retainedHeapPlateau,
+  settleHeapSummary,
   settleViewerCleanup,
   trackInFlightApiRequests,
+  type HeapSnapshotSummary,
   type MemorySnapshot,
 } from "./heap-plateau"
 import {
@@ -17,15 +20,12 @@ import {
   trackMapResourceRequests,
 } from "./map-live-resources"
 
-// R86 (§13 «протестирован на утечки памяти при анимациях», outside Stories). The
-// traceability gap asks to "open and close the messenger and the map 20 times, then assert
-// the heap plateau with the same helper as story-viewer-memory.live.spec.ts" at 390 and
-// 1440, RU, light; the row also records that no listener-leak check exists. The cycle
-// counts, the 512 KiB tolerance and the plateau rule therefore come from that helper.
-//
-// One warm-up plus 20 measured cycles of SPA navigation, each followed by a forced-GC
-// snapshot, does not fit the 60 s default; the same per-test override is used by the
-// other multi-cycle live specs.
+// R86 (§13 «протестирован на утечки памяти при анимациях», outside Stories): open and close
+// the messenger and the map 20 times at 390 and 1440, RU, light, with the cycle counts, the
+// 512 KiB tolerance and the plateau rule of story-viewer-memory.live.spec.ts, and check that
+// listeners and documents do not grow. The plateau compares retained heap without V8
+// compiled code, which keeps growing while repeated navigation tiers the app's code up.
+// One warm-up plus 20 measured SPA cycles with forced-GC snapshots needs this override.
 const MEMORY_CYCLE_TEST_TIMEOUT_MS = 180_000
 const DEFERRED_OVERLAYS_READY_EVENT = "ue:deferred-global-overlays-ready"
 
@@ -46,7 +46,7 @@ test("messenger open-close cycles reach a heap plateau without listener growth",
   await expect(trigger).toBeVisible()
   const cdp = await page.context().newCDPSession(page)
   try {
-    const snapshots = await measureOpenCloseCycles(page, cdp, async () => {
+    const measured = await measureOpenCloseCycles(page, cdp, async () => {
       await trigger.click()
       await expect.poll(() => new URL(page.url()).pathname).toBe("/messenger")
       await expect(newChat).toBeVisible()
@@ -55,7 +55,7 @@ test("messenger open-close cycles reach a heap plateau without listener growth",
       await expect(newChat).toHaveCount(0)
       await expect(trigger).toBeVisible()
     })
-    expectMemoryPlateau(snapshots, "messenger")
+    expectMemoryPlateau(measured, "messenger")
   } finally {
     await cdp.detach()
   }
@@ -81,7 +81,7 @@ test("map open-close cycles reach a heap plateau without listener growth", async
 
   const cdp = await page.context().newCDPSession(page)
   try {
-    const snapshots = await measureOpenCloseCycles(page, cdp, async () => {
+    const measured = await measureOpenCloseCycles(page, cdp, async () => {
       await page.goBack()
       await expect.poll(() => new URL(page.url()).pathname).toBe("/map")
       await activateLiveMap(page, pendingMapRequests)
@@ -90,7 +90,7 @@ test("map open-close cycles reach a heap plateau without listener growth", async
       await expect(canvas).toHaveCount(0)
       await expect(page.getByTestId("map-activation-placeholder")).toHaveCount(0)
     })
-    expectMemoryPlateau(snapshots, "map")
+    expectMemoryPlateau(measured, "map")
   } finally {
     await cdp.detach()
   }
@@ -127,13 +127,14 @@ async function expectRussianLightDocument(page: Page, pathname: string): Promise
 
 /**
  * Run the warm-up cycle, wait until the deferred global overlays have mounted (the
- * warm-up click promotes them), then take one settled snapshot after every measured cycle.
+ * warm-up click promotes them), then take one settled snapshot after every measured cycle
+ * and a retained-heap snapshot after the last cycle of the first and the last window.
  */
 async function measureOpenCloseCycles(
   page: Page,
   cdp: CDPSession,
   openAndClose: () => Promise<void>
-): Promise<MemorySnapshot[]> {
+): Promise<MeasuredCycles> {
   for (let cycle = 0; cycle < WARM_UP_CYCLES; cycle += 1) {
     await openAndClose()
   }
@@ -143,20 +144,27 @@ async function measureOpenCloseCycles(
   await settleViewerCleanup(page, cdp)
 
   const snapshots: MemorySnapshot[] = []
+  const retainedHeap: HeapSnapshotSummary[] = []
   for (let cycle = 0; cycle < MEASURED_CYCLES; cycle += 1) {
     await openAndClose()
     snapshots.push(await settleViewerCleanup(page, cdp))
+    if (RETAINED_HEAP_SNAPSHOT_CYCLES.includes(cycle)) {
+      retainedHeap.push(await settleHeapSummary(page, cdp))
+    }
   }
-  return snapshots
+  return { snapshots, retainedHeap }
 }
 
-function expectMemoryPlateau(snapshots: readonly MemorySnapshot[], surface: string): void {
+type MeasuredCycles = {
+  snapshots: MemorySnapshot[]
+  retainedHeap: HeapSnapshotSummary[]
+}
+
+function expectMemoryPlateau({ snapshots, retainedHeap }: MeasuredCycles, surface: string): void {
   expect(snapshots, surface + " measured cycles").toHaveLength(MEASURED_CYCLES)
-  const { earlyHeapMean, lateHeapMean } = heapPlateauMeans(
-    snapshots.map((snapshot) => snapshot.jsHeapUsedBytes)
-  )
-  expect(lateHeapMean, surface + " heap plateau").toBeLessThanOrEqual(
-    earlyHeapMean + HEAP_PLATEAU_TOLERANCE_BYTES
+  const { earlyRetainedBytes, lateRetainedBytes } = retainedHeapPlateau(retainedHeap)
+  expect(lateRetainedBytes, surface + " retained heap plateau").toBeLessThanOrEqual(
+    earlyRetainedBytes + HEAP_PLATEAU_TOLERANCE_BYTES
   )
   for (const counter of ["jsEventListeners", "documents"] as const) {
     const { earlyMax, lateMin } = counterGrowthWindows(
