@@ -615,3 +615,57 @@ is semver 3.1.0 to 3.1.3, and `uv lock --check` passes. After the seven-day
 window reaches the cutoff at 2026-12-03T09:59:27Z, remove the cutoff and the
 temporary exact constraint and keep the floor. No other package receives an
 exception.
+
+## Exact busybox security exception, 2026-12-03
+
+CVE-2026-140044 (HIGH in the required Trivy image scans) reports that the
+BusyBox `httpd` OpenRC service started without `-h` or `-u`, so it served its
+working directory (`/` at boot) as root. Alpine fixed it by setting an explicit
+document root and user. The fixed revision differs per branch: `1.37.0-r31` on
+3.23 in aports commit
+[8c52e018](https://github.com/alpinelinux/aports/commit/8c52e01869b),
+committed on 2026-12-01 at 09:54:00 UTC, and `1.37.0-r32` on 3.24 in commit
+[b52cea3a](https://github.com/alpinelinux/aports/commit/b52cea3aa82), committed
+at 09:54:04 UTC. Neither image runs `httpd` or OpenRC, so this does not
+establish exploitation or exposure of a live deployment.
+
+On 2026-12-02 the Trivy image scans of PR
+[#1777](https://github.com/egorribun/university_ecosystem/pull/1777) failed for
+`busybox`, `busybox-binsh` and `ssl_client` in two runtime images:
+
+- Caddy (`services/caddy/Dockerfile`, Alpine 3.23): installed `1.37.0-r30`,
+  fixed in `1.37.0-r31`;
+- frontend (`frontend.Dockerfile`, Alpine 3.24): installed `1.37.0-r31`, fixed
+  in `1.37.0-r32`.
+
+On 2026-12-03 owner egorribun explicitly approved early adoption of the BusyBox
+fix for PR #1777. The runtime `apk add` of each image now pins all three
+packages exactly: `1.37.0-r31` in Caddy and `1.37.0-r32` in the frontend, with
+matching contract expectations. The `v3.23/main` index does not offer `-r32`,
+so Caddy cannot share the frontend revision. The base image digests, the zlib
+backport, the other APK pins and the global maturity rule remain unchanged. The
+exception expires when the releases complete the seven-day maturity period: on
+2026-12-08 at 09:54:00 UTC (Caddy) and 09:54:04 UTC (frontend).
+
+On 2026-12-03 a local build of the Caddy runtime from this source upgraded all
+three packages from `1.37.0-r30` to `1.37.0-r31`, and `apk info -v` in the
+built image reported `1.37.0-r31`. On the pinned frontend base image,
+`apk add --simulate` resolved `1.37.0-r32` from `v3.24/main`. This is not a
+hosted Trivy result. The required image scans, the offline Caddy package check
+and all final-source hosted checks remain mandatory. No advisory suppression,
+`.trivyignore` entry, scanner bypass, merge or deployment is authorized by
+this exception.
+
+Closure procedure:
+
+1. Until 2026-12-08 09:54:04 UTC, keep these exact revisions. If Alpine removes
+   one from its index first, the build fails closed. Record a new
+   owner-approved entry for any replacement instead of unpinning.
+2. After that time both releases are mature. The exact pins remain as ordinary
+   reproducibility pins, like the other runtime APK pins; no source change is
+   required.
+3. Append a closing paragraph to this entry that records the expiry, as for the
+   2026-11-24 OpenSSL exception, and update the early-exception tracking in
+   `docs/superpowers/plans/STATUS.md`. Confirm on the then-current
+   source that the frontend and Caddy Trivy image scans report no
+   CVE-2026-140044 finding.

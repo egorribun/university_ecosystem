@@ -16,8 +16,9 @@ def test_ensure_provider_initializes_flagd_provider_successfully():
 
     with (
         patch.object(feature_flags, "_provider_initialized", False),
+        patch.object(feature_flags, "_provider_thread", None),
         patch.dict(sys.modules, {"openfeature.contrib.provider.flagd": flagd_module}),
-        patch("openfeature.api.set_provider") as set_provider,
+        patch("openfeature.api.set_provider_and_wait") as set_provider_and_wait,
         patch(
             "app.core.config.settings",
             SimpleNamespace(
@@ -26,9 +27,17 @@ def test_ensure_provider_initializes_flagd_provider_successfully():
         ),
     ):
         feature_flags._ensure_provider()
+        initializer = feature_flags._provider_thread
+        assert initializer is not None
+        assert initializer.name == "flagd-provider-init"
+        assert initializer.daemon is True
+        # The initializer is owned by the module so shutdown can join it.
+        initializer.join(timeout=5)
+        assert not initializer.is_alive()
+        assert feature_flags._provider_initialized is True
 
     flagd_module.FlagdProvider.assert_called_once_with(host="flagd", port=8013)
-    set_provider.assert_called_once_with(provider)
+    set_provider_and_wait.assert_called_once_with(provider)
 
 
 def test_ensure_provider_double_check_returns_after_another_initializer_wins():

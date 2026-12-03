@@ -3,6 +3,8 @@
 import subprocess
 import sys
 import textwrap
+import threading
+import time
 from collections.abc import Iterator
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -10,6 +12,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi import HTTPException
 from openfeature.evaluation_context import EvaluationContext
+from openfeature.exception import ProviderNotReadyError
 
 from app.core import feature_flags as feature_flags_module
 from app.core.feature_flags import (
@@ -300,33 +303,70 @@ def test_flagd_provider_is_a_required_runtime_dependency():
     assert FlagdProvider is not None
 
 
-def test_real_flagd_provider_shutdown_releases_background_resources():
-    """A configured gRPC resolver must not keep the interpreter alive."""
+def test_real_flagd_provider_shutdown_releases_background_resources() -> None:
+    """Shutting down mid-initialization leaves no flagd thread racing exit.
+
+    Closing the channel under an in-flight ``GrpcResolver.connect()`` let gRPC's
+    poll thread fail on the closed channel while the interpreter exited, which
+    printed ``Exception in thread`` and occasionally aborted the process.
+    """
     script = textwrap.dedent(
         """
         import asyncio
+        import threading
 
-        from openfeature import api as of_api
         from openfeature.contrib.provider.flagd import FlagdProvider
 
         from app.core import feature_flags
 
-        of_api.set_provider(FlagdProvider(host="127.0.0.1", port=65534))
-        feature_flags._provider_initialized = True
+        provider = FlagdProvider(host="127.0.0.1", port=65534)
+        with feature_flags._provider_lock:
+            feature_flags._start_provider(provider)
+            feature_flags._provider_initialized = True
         asyncio.run(feature_flags.shutdown_feature_flags())
+
         assert feature_flags._provider_initialized is False
+        assert feature_flags._provider_thread is None
+        resolver = provider.resolver
+        assert resolver.active is False
+        resolver_threads = [
+            getattr(resolver, name, None) for name in ("monitor_thread", "thread", "timer")
+        ]
+        live = [
+            thread.name
+            for thread in resolver_threads
+            if thread is not None and thread.is_alive()
+        ]
+        live += [
+            thread.name
+            for thread in threading.enumerate()
+            if thread.name == "flagd-provider-init"
+        ]
+        assert not live, live
+        asyncio.run(feature_flags.shutdown_feature_flags())
         """
     )
 
-    completed = subprocess.run(  # noqa: S603 - fixed interpreter and script
-        [sys.executable, "-c", script],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
+    try:
+        completed = subprocess.run(  # noqa: S603 - fixed interpreter and script
+            [sys.executable, "-X", "faulthandler", "-c", script],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+    except subprocess.TimeoutExpired as exc:
+        pytest.fail(
+            f"flagd shutdown subprocess timed out; stderr:\n{exc.stderr!s}",
+            pytrace=False,
+        )
 
-    assert completed.returncode == 0
+    # faulthandler dumps every thread's stack on an abort, so stderr explains it.
+    assert completed.returncode == 0, (
+        f"flagd shutdown subprocess exited with {completed.returncode}; "
+        f"stderr:\n{completed.stderr}"
+    )
+    assert "Exception in thread" not in completed.stderr, completed.stderr
 
 
 @pytest.mark.asyncio
@@ -344,6 +384,96 @@ async def test_shutdown_feature_flags_is_best_effort_and_resets_lifecycle():
 
     warning.assert_called_once_with(
         "Failed to shut down OpenFeature provider: %s", "RuntimeError"
+    )
+
+
+def test_initializer_registers_the_provider_and_waits_for_it() -> None:
+    provider = MagicMock()
+    with patch("openfeature.api.set_provider_and_wait") as set_provider_and_wait:
+        feature_flags_module._initialize_provider(provider)
+
+    set_provider_and_wait.assert_called_once_with(provider)
+
+
+def test_initializer_failure_logs_only_the_error_class() -> None:
+    with (
+        patch(
+            "openfeature.api.set_provider_and_wait",
+            side_effect=ProviderNotReadyError("flagd at 192.0.2.28 is not ready"),
+        ),
+        patch.object(feature_flags_module.logger, "warning") as warning,
+    ):
+        feature_flags_module._initialize_provider(MagicMock())
+
+    warning.assert_called_once_with(
+        "flagd provider is not ready: %s", "ProviderNotReadyError"
+    )
+
+
+def test_shutdown_joins_the_initializer_before_closing_then_resolver_threads() -> None:
+    """The channel closes only after initialization; then its threads are joined."""
+    order: list[str] = []
+    stop_listener = threading.Event()
+    initializer = threading.Thread(target=lambda: None, name="flagd-provider-init")
+    monitor = threading.Thread(target=lambda: None, name="monitor")
+    listener = threading.Thread(target=stop_listener.wait, args=(5,), name="listener")
+    timer = threading.Timer(60, lambda: None)
+    for thread in (initializer, monitor, listener, timer):
+        thread.start()
+    monitor.join(timeout=5)
+    provider = SimpleNamespace(
+        resolver=SimpleNamespace(monitor_thread=monitor, thread=listener, timer=timer)
+    )
+    join_before = feature_flags_module._join_before
+
+    def recording_join(thread: threading.Thread, deadline: float) -> None:
+        order.append(thread.name)
+        join_before(thread, deadline)
+
+    def close_channel() -> None:
+        order.append("shutdown")
+        stop_listener.set()
+
+    try:
+        with (
+            patch.object(feature_flags_module, "_provider_thread", initializer),
+            patch.object(
+                feature_flags_module, "_join_before", side_effect=recording_join
+            ),
+            patch(
+                "openfeature.api.get_client",
+                return_value=SimpleNamespace(provider=provider),
+            ),
+            patch("openfeature.api.shutdown", side_effect=close_channel),
+        ):
+            feature_flags_module._shutdown_provider()
+            assert feature_flags_module._provider_thread is None
+    finally:
+        stop_listener.set()
+        timer.cancel()
+
+    # A cancelled timer may finish before it is collected, so it is optional.
+    assert order[:3] == ["flagd-provider-init", "shutdown", "listener"]
+    assert order[3:] in ([], [timer.name])
+    assert timer.finished.is_set()
+    for thread in (initializer, listener, timer):
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+
+
+def test_join_before_warns_when_a_thread_outlives_the_deadline() -> None:
+    release = threading.Event()
+    blocked = threading.Thread(target=release.wait, args=(5,), name="stuck-resolver")
+    blocked.start()
+    try:
+        with patch.object(feature_flags_module.logger, "warning") as warning:
+            feature_flags_module._join_before(blocked, time.monotonic() - 1)
+    finally:
+        release.set()
+        blocked.join(timeout=5)
+
+    warning.assert_called_once_with(
+        "Feature flag provider thread outlived shutdown: %s", "stuck-resolver"
     )
 
 

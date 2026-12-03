@@ -12,11 +12,16 @@ Usage:
 
 from __future__ import annotations
 
+import asyncio
 import threading
+import time
 from dataclasses import dataclass
-from typing import Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 from app.core.logging import get_logger
+
+if TYPE_CHECKING:
+    from openfeature.provider import FeatureProvider
 
 logger = get_logger(__name__)
 
@@ -52,6 +57,80 @@ _FLAG_DEFINITIONS: tuple[_FlagDefinition, ...] = ()
 
 _provider_initialized = False
 _provider_lock = threading.Lock()  # RZ-33-29: DCL per RZ-30-01
+# OpenFeature's asynchronous set_provider() initializes on an anonymous daemon
+# thread. Shutdown could then close the gRPC channel while that thread is still
+# in GrpcResolver.connect(), which reactivates the resolver and subscribes to
+# the closed channel; gRPC's poll thread then fails during interpreter exit.
+# Owning the initializer lets shutdown wait for it before closing the channel.
+_provider_thread: threading.Thread | None = None
+# One budget covers the initializer (bounded by the flagd deadline, 500 ms by
+# default) and the resolver threads that stop once the channel is closed.
+_SHUTDOWN_TIMEOUT_SECONDS = 5.0
+_RESOLVER_THREAD_ATTRIBUTES = ("monitor_thread", "thread", "timer")
+
+
+def _initialize_provider(provider: FeatureProvider) -> None:
+    """Register ``provider`` and wait for its first flagd connection attempt."""
+    try:
+        from openfeature import api as of_api
+
+        of_api.set_provider_and_wait(provider)
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: external flagd control-plane failure degrades to defaults while the provider reconnects (reviewed TD-27-04)
+        logger.warning("flagd provider is not ready: %s", type(exc).__name__)
+
+
+def _start_provider(provider: FeatureProvider) -> None:
+    """Initialize ``provider`` on a thread that shutdown can join.
+
+    The caller holds ``_provider_lock``.
+    """
+    global _provider_thread
+    thread = threading.Thread(
+        target=_initialize_provider,
+        args=(provider,),
+        name="flagd-provider-init",
+        daemon=True,
+    )
+    thread.start()
+    _provider_thread = thread
+
+
+def _join_before(thread: threading.Thread, deadline: float) -> None:
+    thread.join(timeout=max(0.0, deadline - time.monotonic()))
+    if thread.is_alive():
+        logger.warning(
+            "Feature flag provider thread outlived shutdown: %s", thread.name
+        )
+
+
+def _resolver_threads(provider: object) -> list[threading.Thread]:
+    """Return the live flagd resolver threads, cancelling a pending error timer."""
+    resolver = getattr(provider, "resolver", None)
+    threads: list[threading.Thread] = []
+    for attribute in _RESOLVER_THREAD_ATTRIBUTES:
+        thread = getattr(resolver, attribute, None)
+        if isinstance(thread, threading.Timer):
+            thread.cancel()
+        if isinstance(thread, threading.Thread) and thread.is_alive():
+            threads.append(thread)
+    return threads
+
+
+def _shutdown_provider() -> None:
+    """Close the provider and its channel, then join its background threads."""
+    global _provider_thread
+    deadline = time.monotonic() + _SHUTDOWN_TIMEOUT_SECONDS
+    with _provider_lock:
+        initializer, _provider_thread = _provider_thread, None
+    if initializer is not None:
+        _join_before(initializer, deadline)
+
+    from openfeature import api as of_api
+
+    provider = of_api.get_client().provider
+    of_api.shutdown()
+    for thread in _resolver_threads(provider):
+        _join_before(thread, deadline)
 
 
 def _ensure_provider() -> None:
@@ -63,7 +142,6 @@ def _ensure_provider() -> None:
         if _provider_initialized:
             return  # type: ignore[unreachable]  # RZ-33-29: DCL — reachable under concurrent access
         try:
-            from openfeature import api as of_api
             from openfeature.contrib.provider.flagd import FlagdProvider
 
             from app.core.config import settings
@@ -71,10 +149,13 @@ def _ensure_provider() -> None:
             host = settings.integrations.flagd_host
             port = settings.integrations.flagd_port
 
-            provider = FlagdProvider(host=host, port=port)
-            of_api.set_provider(provider)
+            _start_provider(FlagdProvider(host=host, port=port))
             _provider_initialized = True
-            logger.info("OpenFeature flagd provider initialized", host=host, port=port)
+            logger.info(
+                "OpenFeature flagd provider initialization started",
+                host=host,
+                port=port,
+            )
         except ImportError:
             logger.error(
                 "Required OpenFeature flagd provider is unavailable; "
@@ -229,12 +310,15 @@ async def initialize_feature_flags() -> None:
 
 
 async def shutdown_feature_flags() -> None:
-    """Release provider resources and permit clean initialization in a new lifespan."""
+    """Release provider resources and permit clean initialization in a new lifespan.
+
+    Waits (bounded) for an in-flight initialization, closes the provider and its
+    gRPC channel, and joins the resolver threads, so no flagd background thread
+    is left to race interpreter shutdown. Calling it again is a no-op.
+    """
     global _provider_initialized
     try:
-        from openfeature import api as of_api
-
-        of_api.shutdown()
+        await asyncio.to_thread(_shutdown_provider)
     except Exception as exc:  # RZ-22-01-JUSTIFIED: best-effort shutdown must not prevent the rest of application teardown
         logger.warning(
             "Failed to shut down OpenFeature provider: %s", type(exc).__name__

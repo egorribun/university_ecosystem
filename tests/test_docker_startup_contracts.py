@@ -3145,12 +3145,20 @@ def test_caddy_build_uses_matching_current_builder_and_runtime_images() -> None:
         "apk-tools=3.0.11-r0",
         "libcrypto3=3.5.10-r0",
         "libssl3=3.5.10-r0",
+        "busybox=1.37.0-r31",
+        "busybox-binsh=1.37.0-r31",
+        "ssl_client=1.37.0-r31",
         "c-ares=1.34.9-r0",
         "brotli-libs=1.2.1-r0",
         "libcurl=8.23.0-r0",
         "curl=8.23.0-r0",
     ):
         assert package in runtime_stage
+    # CVE-2026-140044: r30 is the vulnerable base package and r32 is the
+    # Alpine 3.24 fix, which the Caddy runtime's 3.23 index does not offer.
+    for package in ("busybox", "busybox-binsh", "ssl_client"):
+        assert f"{package}=1.37.0-r30" not in dockerfile
+        assert f"{package}=1.37.0-r32" not in dockerfile
     assert "apk upgrade" not in dockerfile
     assert "build" in full_caddy
     assert full_caddy["build"]["context"] == "./services/caddy"

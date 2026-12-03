@@ -1,4 +1,4 @@
-"""Keep the CVE-2026-85091 backport in both final production images."""
+"""Keep the CVE-2026-85091 zlib and CVE-2026-140044 BusyBox fixes in both final images."""
 
 import re
 import shlex
@@ -11,6 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCKERFILES = (ROOT / "services/caddy/Dockerfile", ROOT / "frontend.Dockerfile")
 ZLIB_PIN = "zlib=1.3.2-r1"
 ARCHIVE_BRANCHES = {"services/caddy/Dockerfile": "3.23", "frontend.Dockerfile": "3.24"}
+# CVE-2026-140044: Alpine fixed BusyBox in a different revision on each branch.
+BUSYBOX_PACKAGES = ("busybox", "busybox-binsh", "ssl_client")
+BUSYBOX_VERSIONS = {"3.23": "1.37.0-r31", "3.24": "1.37.0-r32"}
+VULNERABLE_BUSYBOX_VERSIONS = {"3.23": "1.37.0-r30", "3.24": "1.37.0-r31"}
 # SHA256 of the official, signed October 6 backports, not the moving APKINDEX.
 ARCHIVE_SHA256 = {
     "3.23": {
@@ -209,6 +213,11 @@ def _assert_runtime_zlib_pin(source: str, archive_branch: str | None = None) -> 
             assert [pin for pin in installs[0] if pin.startswith(f"{package}=")] == [
                 f"{package}=3.0.11-r0"
             ], f"install the reviewed Caddy {package} version exactly once"
+    if archive_branch is not None:
+        for package in BUSYBOX_PACKAGES:
+            assert [pin for pin in installs[0] if pin.startswith(f"{package}=")] == [
+                f"{package}={BUSYBOX_VERSIONS[archive_branch]}"
+            ], f"install the fixed {package} for Alpine {archive_branch} exactly once"
 
 
 @pytest.mark.parametrize(
@@ -237,6 +246,59 @@ def test_caddy_runtime_rejects_changed_apk_tools_pins(
         altered_pin = package
     with pytest.raises(AssertionError):
         _assert_runtime_zlib_pin(source.replace(pin, altered_pin), "3.23")
+
+
+@pytest.mark.parametrize(
+    "dockerfile", DOCKERFILES, ids=lambda path: path.relative_to(ROOT).as_posix()
+)
+@pytest.mark.parametrize("package", BUSYBOX_PACKAGES)
+@pytest.mark.parametrize(
+    "replacement",
+    ["missing", "unversioned", "vulnerable", "wrong-branch", "mutable", "duplicate"],
+)
+def test_runtime_rejects_changed_busybox_pins(
+    dockerfile: Path, package: str, replacement: str
+) -> None:
+    source = dockerfile.read_text(encoding="utf-8")
+    branch = ARCHIVE_BRANCHES[dockerfile.relative_to(ROOT).as_posix()]
+    pin = f"{package}={BUSYBOX_VERSIONS[branch]}"
+    other_branch = {"3.23": "3.24", "3.24": "3.23"}[branch]
+    substitutions = {
+        "missing": "",
+        "unversioned": package,
+        "vulnerable": f"{package}={VULNERABLE_BUSYBOX_VERSIONS[branch]}",
+        "wrong-branch": f"{package}={BUSYBOX_VERSIONS[other_branch]}",
+        "mutable": f"{package}>={BUSYBOX_VERSIONS[branch]}",
+        "duplicate": f"{pin} {pin}",
+    }
+    assert source.count(pin) == 1
+    with pytest.raises(AssertionError):
+        _assert_runtime_zlib_pin(
+            source.replace(pin, substitutions[replacement]), branch
+        )
+
+
+@pytest.mark.parametrize(
+    "dockerfile", DOCKERFILES, ids=lambda path: path.relative_to(ROOT).as_posix()
+)
+@pytest.mark.parametrize("location", ["builder", "comment", "echo"])
+def test_runtime_rejects_busybox_pins_outside_the_install(
+    dockerfile: Path, location: str
+) -> None:
+    source = dockerfile.read_text(encoding="utf-8")
+    branch = ARCHIVE_BRANCHES[dockerfile.relative_to(ROOT).as_posix()]
+    pins = [f"{package}={BUSYBOX_VERSIONS[branch]}" for package in BUSYBOX_PACKAGES]
+    for pin in pins:
+        assert source.count(pin) == 1
+        source = source.replace(pin, "")
+    fake = {
+        "builder": "FROM node AS fake\nRUN apk add --no-cache " + " ".join(pins) + "\n",
+        "comment": "# " + " ".join(pins) + "\n",
+        "echo": "RUN echo '" + " ".join(pins) + "'\n",
+    }[location]
+    altered = fake + source if location == "builder" else source + "\n" + fake
+    with pytest.raises(AssertionError):
+        _assert_runtime_zlib_pin(altered, branch)
 
 
 @pytest.mark.parametrize(

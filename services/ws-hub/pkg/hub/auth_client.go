@@ -292,8 +292,8 @@ func (c *InternalAPIAuthClient) invalidateRoomAuthorizationCache(ctx context.Con
 		return c.redis.Del(ctx, "auth:perms:"+userID+":"+roomID).Err()
 	}
 	iter := c.redis.Scan(ctx, 0, "auth:perms:"+userID+":*", 100).Iterator()
-	for iter.Next(ctx) {
-		if err := c.redis.Del(ctx, iter.Val()).Err(); err != nil {
+	for key := range iter.Vals(ctx) {
+		if err := c.redis.Del(ctx, key).Err(); err != nil {
 			return err
 		}
 	}
@@ -429,8 +429,8 @@ func (c *InternalAPIAuthClient) ResetAuthorizationCache(ctx context.Context) err
 		return nil
 	}
 	iter := c.redis.Scan(ctx, 0, "auth:perms:*", 500).Iterator()
-	for iter.Next(ctx) {
-		if err := c.redis.Del(ctx, iter.Val()).Err(); err != nil {
+	for key := range iter.Vals(ctx) {
+		if err := c.redis.Del(ctx, key).Err(); err != nil {
 			return fmt.Errorf("delete shared authorization cache entry: %w", err)
 		}
 	}
