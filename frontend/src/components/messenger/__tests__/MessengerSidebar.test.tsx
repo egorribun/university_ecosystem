@@ -176,6 +176,18 @@ describe("MessengerSidebar", () => {
     expectBaseUtility(loadMore, "color", "var(--color-brand)")
   })
 
+  it("stretches the search input across the sidebar content width", () => {
+    render(<MessengerSidebar {...baseProps} />, { wrapper })
+    // The input itself must be full width: TextField's default leaves the
+    // <input> at `w-auto` (about 20ch), short of the sidebar's right padding.
+    const search = screen.getByPlaceholderText("messenger:search")
+    expect(search).toHaveAttribute("id", "messenger-sidebar-search")
+    expect(search).toHaveClass("w-full", "min-h-11", "py-2.5")
+    expect(search).not.toHaveClass("w-auto")
+    expectBaseUtility(search, "width", "100%")
+    expect(search.parentElement?.parentElement).toHaveClass("w-full")
+  })
+
   it("forwards all contacts to ContactList when search is empty", () => {
     render(<MessengerSidebar {...baseProps} />, { wrapper })
     const list = screen.getByTestId("mock-contact-list")

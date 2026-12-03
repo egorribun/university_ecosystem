@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AppShellProvider } from "@/contexts/AppShellContext"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 const state = vi.hoisted(() => ({
   reduced: false,
@@ -233,6 +234,25 @@ describe("NewChatModal motion/layout mutation contract", () => {
       "custom-scrollbar"
     )
     resolve?.({ data: [] })
+  })
+
+  it("stretches the user search and group name inputs to the dialog content width", () => {
+    render(<NewChatModal open onClose={() => {}} onSelect={() => {}} onCreateGroup={() => {}} />, {
+      wrapper,
+    })
+    // The input itself must be full width: TextField's default leaves the
+    // <input> at `w-auto` (about 20ch), narrower than the mode switch above.
+    const expectFullWidth = (input: HTMLElement) => {
+      expect(input).toHaveClass("w-full")
+      expect(input).not.toHaveClass("w-auto")
+      expectBaseUtility(input, "width", "100%")
+      expect(input.parentElement?.parentElement).toHaveClass("w-full")
+    }
+    expectFullWidth(screen.getByRole("textbox", { name: "messenger:searchUsers" }))
+
+    fireEvent.click(screen.getByRole("tab", { name: "messenger:modeGroup" }))
+    expectFullWidth(screen.getByRole("textbox", { name: "messenger:groupName" }))
+    expectFullWidth(screen.getByRole("textbox", { name: "messenger:searchUsers" }))
   })
 
   it("covers group mode selection, row motion, chips and create validation", async () => {

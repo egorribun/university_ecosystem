@@ -137,7 +137,9 @@ export function MessengerSidebar({
           inputClassName="min-h-11 py-2.5"
           leadingIcon={<Search className="h-4 w-4" />}
           placeholder={t("messenger:search")}
-          className="w-full"
+          // fullWidth widens the input itself. A wrapper className alone left
+          // TextField's default `w-auto` input at its intrinsic ~20ch width.
+          fullWidth
         />
       </div>
 
