@@ -1,6 +1,7 @@
 import { useState, useEffect, useId, type ChangeEvent, type FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 import api from "@/api/client"
+import type { ScheduleCreate } from "@/api/generated"
 import { logError } from "@/app/logger"
 import { Button } from "@/components/ui/Button"
 import { Input } from "@/components/ui/Input"
@@ -139,7 +140,8 @@ export function AddLessonDialog({
     // Resolve backend lesson type
     const backendType = resolveBackendLessonType(addFields.lessonType, lessonTypeConfigs)
 
-    const payload = {
+    // Typed by the backend create schema, so no field outside it can be posted.
+    const payload: ScheduleCreate = {
       subject: addFields.subject,
       teacher: addFields.teacher,
       room: addFields.room,
