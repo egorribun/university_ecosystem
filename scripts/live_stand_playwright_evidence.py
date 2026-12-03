@@ -28,10 +28,13 @@ _PLAYWRIGHT_FAILURE_DECLARATION_SOURCES = (
     "tests/e2e-live/admin-users-rbac.live.spec.ts",
     "tests/e2e-live/aud178-reset-referer-csp.live.spec.ts",
     "tests/e2e-live/auth-login-lockout.live.spec.ts",
+    "tests/e2e-live/auth-login-rate-limit.live.spec.ts",
     "tests/e2e-live/auth-roles.live.spec.ts",
     "tests/e2e-live/auth-safe-redirect.live.spec.ts",
+    "tests/e2e-live/avatar-object-isolation.live.spec.ts",
     "tests/e2e-live/avatar-persistence.live.spec.ts",
     "tests/e2e-live/chat-attachment-isolation.live.spec.ts",
+    "tests/e2e-live/chat-xss-render.live.spec.ts",
     "tests/e2e-live/core-a11y-live.live.spec.ts",
     "tests/e2e-live/email-otp-mfa-login.live.spec.ts",
     "tests/e2e-live/email-otp-verification.live.spec.ts",
@@ -65,12 +68,14 @@ _PLAYWRIGHT_FAILURE_DECLARATION_SOURCES = (
     "tests/e2e-live/push-delivery.live.spec.ts",
     "tests/e2e-live/push-permission-default.live.spec.ts",
     "tests/e2e-live/push-permission-denied.live.spec.ts",
+    "tests/e2e-live/push-permission-prompt-geometry.live.spec.ts",
     "tests/e2e-live/push-subscription.live.spec.ts",
     "tests/e2e-live/pwa-offline-shell-i18n.live.spec.ts",
     "tests/e2e-live/pwa-offline-shell.live.spec.ts",
     "tests/e2e-live/register-double-submit.live.spec.ts",
     "tests/e2e-live/register-standard.live.spec.ts",
     "tests/e2e-live/schedule-200-equivalent-reflow.live.spec.ts",
+    "tests/e2e-live/schedule-conflict.live.spec.ts",
     "tests/e2e-live/schedule-grid-keyboard.live.spec.ts",
     "tests/e2e-live/schedule-hydration-i18n.live.spec.ts",
     "tests/e2e-live/search-dialog-keyboard.live.spec.ts",
@@ -3291,7 +3296,7 @@ _PLAYWRIGHT_SKIPPED_ROW_HEADER = re.compile(
     r"(?P<source>[^ :\t]{1,160}):(?P<line>[1-9][0-9]{0,4}):"
     r"(?P<column>[1-9][0-9]{0,4}) \u203a (?=.)"
 )
-_PLAYWRIGHT_FULL_COLLECTION_COUNT = 244
+_PLAYWRIGHT_FULL_COLLECTION_COUNT = 274
 _PLAYWRIGHT_SKIP_IDENTITY_LIMIT = _PLAYWRIGHT_FULL_COLLECTION_COUNT
 _PLAYWRIGHT_SKIP_SCAN_LINE_LIMIT = 8192
 _PLAYWRIGHT_SKIP_LINE_LENGTH_LIMIT = 4096
