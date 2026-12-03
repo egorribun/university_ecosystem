@@ -1,7 +1,6 @@
 import json
 import re
 import tomllib
-from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -85,12 +84,10 @@ def _workflow_named_step(source: str, step_name: str) -> str:
     return source[start:] if end < 0 else source[start:end]
 
 
-# Owner egorribun approved semver 3.1.3 only (2026-12-01, CVE-2026-140095 /
-# GHSA-3qgw-g8j9-rcg4). The fixed cutoff admits the last 3.1.3 upload and stops
-# widening the rolling window at the boundary; remove it with the temporary exact
-# pin after that boundary and keep the floor.
-SEMVER_EXCLUDE_NEWER_PACKAGE = {"semver": "2026-11-26T09:59:27Z"}
-SEMVER_EXCEPTION_BOUNDARY = "2026-12-03T09:59:27Z"
+# The semver 3.1.3 exception (CVE-2026-140095 / GHSA-3qgw-g8j9-rcg4) closed on
+# 2026-12-03 after its boundary; no package-specific cutoff remains and the
+# ordinary seven-day window applies to every package.
+SEMVER_EXCLUDE_NEWER_PACKAGE: dict[str, str] = {}
 
 
 def test_dependency_resolution_policy_enforces_cooldown_and_security_visibility() -> (
@@ -354,6 +351,18 @@ def test_cooldown_lock_metadata_and_emergency_runbook_are_auditable() -> None:
     assert {"name": "brotli", "specifier": ">=1.2.1,<2"} in lock["manifest"][
         "constraints"
     ]
+
+    semver_packages = [
+        package for package in lock["package"] if package["name"] == "semver"
+    ]
+    assert len(semver_packages) == 1
+    assert semver_packages[0]["version"] == "3.1.3"
+    assert {"name": "semver", "specifier": "==3.1.3"} not in lock["manifest"][
+        "constraints"
+    ]
+    assert {"name": "semver", "specifier": ">=3.1.3,<4"} in lock["manifest"][
+        "constraints"
+    ]
     runbook = _read_text("docs/DEPENDENCY_COOLDOWN_EMERGENCY.md")
     assert TARGETED_EMERGENCY_COMMAND in runbook
     assert "`vulnerabilityAlerts`" in runbook
@@ -551,30 +560,8 @@ def test_closed_emergency_constraints_keep_all_security_floors() -> None:
     assert uv["exclude-newer"] == "7 days"
     assert uv.get("exclude-newer-package", {}) == SEMVER_EXCLUDE_NEWER_PACKAGE
     assert "pyasn1>=0.6.5,<0.7" in uv["constraint-dependencies"]
+    assert "semver==3.1.3" not in uv["constraint-dependencies"]
     assert "semver>=3.1.3,<4" in uv["constraint-dependencies"]
     assert "brotli>=1.2.1,<2" in uv["constraint-dependencies"]
     assert "pillow>=13.0.0,<14" in pyproject["project"]["dependencies"]
     assert "virtualenv>=21.14.13" in pyproject["dependency-groups"]["dev"]
-
-
-def test_semver_fixed_cutoff_admits_only_the_approved_release() -> None:
-    uv = _read_toml("pyproject.toml")["tool"]["uv"]
-    cutoff = datetime.fromisoformat(uv["exclude-newer-package"]["semver"])
-    boundary = datetime.fromisoformat(SEMVER_EXCEPTION_BOUNDARY)
-    assert cutoff + timedelta(days=7) == boundary
-    assert "semver==3.1.3" in uv["constraint-dependencies"]
-    assert "semver>=3.1.3,<4" in uv["constraint-dependencies"]
-
-    lock = _read_toml("uv.lock")
-    packages = [package for package in lock["package"] if package["name"] == "semver"]
-    assert len(packages) == 1
-    assert packages[0]["version"] == "3.1.3"
-    assert {"name": "semver", "specifier": "==3.1.3"} in lock["manifest"]["constraints"]
-    assert {"name": "semver", "specifier": ">=3.1.3,<4"} in lock["manifest"][
-        "constraints"
-    ]
-    artifacts = [packages[0]["sdist"], *packages[0]["wheels"]]
-    assert len(artifacts) == 2
-    for artifact in artifacts:
-        uploaded = datetime.fromisoformat(artifact["upload-time"])
-        assert uploaded <= cutoff, artifact["url"]
