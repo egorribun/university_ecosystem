@@ -341,3 +341,103 @@ test("seeded News core content reflows without page overflow in RU and EN", asyn
     await verifyNewsWidths(page, language)
   }
 })
+
+// R62 (§12 / §2 «200% zoom»). The traceability gap asks to "complete the News corrective
+// recheck" at 720x450 in RU and EN, light: the 200%-equivalent CSS viewport of a 1440x900
+// desktop. The earlier finding was a 36 px search field and a 39.23 px English "All" pill,
+// so the 44 px target from frontend/AGENTS.md is measured on the rendered controls.
+const REFLOW_VIEWPORT = { width: 720, height: 450 } as const
+const REFLOW_MIN_TARGET_PX = 44
+
+test("seeded News reflows at the 720x450 200%-equivalent viewport in RU and EN", async ({
+  page,
+}) => {
+  await page.setViewportSize(REFLOW_VIEWPORT)
+  await page.emulateMedia({ colorScheme: "light" })
+  await loginAs(page, "student")
+
+  for (const language of ["ru", "en"] as const) {
+    const locale = NEWS_LOCALIZATIONS[language]
+    await selectLanguageThroughSettings(page, language)
+    await page.goto("/news")
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/news")
+    await expect(page.locator("html")).toHaveAttribute("lang", locale.language)
+    await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light")
+    const heading = page.getByRole("heading", { name: locale.listHeading, exact: true })
+    await expect(heading).toBeVisible()
+    await waitForLayout(page)
+
+    const toolbar = page.getByRole("toolbar", { name: /Фильтр новостей|Filter news/u })
+    const scienceFilter = toolbar.getByRole("button", { name: locale.categoryOption })
+    await scienceFilter.focus()
+    await page.keyboard.press("ArrowLeft")
+    await expect(scienceFilter).not.toBeFocused()
+    await page.keyboard.press("ArrowRight")
+    await expect(scienceFilter).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect.poll(() => new URL(page.url()).searchParams.get("cat")).toBe("science")
+    await expect(scienceFilter).toHaveAttribute("aria-current", "page")
+    await waitForLayout(page)
+
+    const seededArticle = page.getByRole("link", { name: locale.articleTitle })
+    await expect(seededArticle).toBeVisible()
+    await expect(heading).toBeInViewport()
+
+    const metrics = await page.evaluate(() => {
+      const main = document.querySelector<HTMLElement>("#main-content")
+      if (!main) throw new Error("main content landmark is missing")
+      const rect = main.getBoundingClientRect()
+      return {
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        documentWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+        mainLeft: rect.left,
+        mainRight: rect.right,
+      }
+    })
+    const width = REFLOW_VIEWPORT.width
+    expect(metrics.viewportWidth, `${language} viewport width`).toBe(width)
+    expect(metrics.viewportHeight, `${language} viewport height`).toBe(REFLOW_VIEWPORT.height)
+    expect(
+      metrics.documentWidth,
+      `${language} document overflow at ${width}px`
+    ).toBeLessThanOrEqual(width + 1)
+    expect(metrics.mainLeft, `${language} main content starts in viewport`).toBeGreaterThanOrEqual(
+      0
+    )
+    expect(metrics.mainRight, `${language} main content ends in viewport`).toBeLessThanOrEqual(
+      width + 1
+    )
+    const articleBounds = await seededArticle.boundingBox()
+    expect(articleBounds, `${language} seeded article is rendered`).not.toBeNull()
+    if (articleBounds) {
+      expect(articleBounds.x, `${language} article starts in viewport`).toBeGreaterThanOrEqual(0)
+      expect(
+        articleBounds.x + articleBounds.width,
+        `${language} article ends in viewport`
+      ).toBeLessThanOrEqual(width + 1)
+    }
+
+    const search = page.getByRole("textbox", { name: /Поиск новостей|Search news/u })
+    await expect(search).toBeVisible()
+    const searchBounds = await search.boundingBox()
+    expect(searchBounds, `${language} search field is rendered`).not.toBeNull()
+    expect(searchBounds?.height ?? 0, `${language} search field height`).toBeGreaterThanOrEqual(
+      REFLOW_MIN_TARGET_PX
+    )
+    const categoryTargets = await toolbar.getByRole("button").evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const rect = button.getBoundingClientRect()
+        return { width: rect.width, height: rect.height }
+      })
+    )
+    expect(categoryTargets.length, `${language} category pills`).toBeGreaterThan(1)
+    expect(
+      categoryTargets.filter(
+        ({ width: targetWidth, height }) =>
+          targetWidth < REFLOW_MIN_TARGET_PX || height < REFLOW_MIN_TARGET_PX
+      ),
+      `${language} category pills are at least 44x44 px`
+    ).toEqual([])
+  }
+})

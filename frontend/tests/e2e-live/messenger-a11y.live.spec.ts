@@ -157,3 +157,120 @@ test("Messenger dialog supports keyboard access, restores scroll, and meets hit-
     .poll(() => page.locator("body").evaluate((body) => (body as HTMLElement).style.overflow))
     .toBe(overflowBeforeDialog)
 })
+
+// R62 (§12 / §2 «200% zoom»). The traceability gap asks to "execute the current-source
+// Messenger group-dialog check, add EN" at 720x450 in RU and EN, light: the
+// 200%-equivalent CSS viewport of a 1440x900 desktop, run by both projects here.
+const GROUP_DIALOG_REFLOW_LABELS = {
+  ru: {
+    newChat: "Новый чат",
+    close: "Закрыть",
+    search: "Поиск пользователей",
+    groupTab: "Группа",
+    groupName: "Название группы",
+    removeMember: "Удалить Иван Соколов",
+    createGroup: "Создать группу",
+  },
+  en: {
+    newChat: "New chat",
+    close: "Close",
+    search: "Search users",
+    groupTab: "Group",
+    groupName: "Group name",
+    removeMember: "Remove Иван Соколов",
+    createGroup: "Create group",
+  },
+} as const
+
+test("Messenger group dialog reflows at 720x450 in RU and EN", async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 450 })
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
+  await loginAs(page, "student")
+  const liveBaseUrl = process.env.LIVE_BASE_URL
+  if (!liveBaseUrl) throw new Error("LIVE_BASE_URL must be set by the live acceptance runner")
+
+  for (const language of ["ru", "en"] as const) {
+    const labels = GROUP_DIALOG_REFLOW_LABELS[language]
+    await page.context().addCookies([
+      { name: "ue:language", value: language, url: liveBaseUrl },
+      { name: "ue-mode", value: "light", url: liveBaseUrl },
+    ])
+    await page.evaluate((selectedLanguage) => {
+      localStorage.setItem("ue:language", selectedLanguage)
+      localStorage.setItem("ue-mode", "light")
+    }, language)
+    await page.goto("/messenger")
+    await expect(page.locator("html")).toHaveAttribute("lang", language)
+    await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light")
+
+    const newChatTrigger = page.getByRole("button", { name: labels.newChat, exact: true })
+    await expect(newChatTrigger).toBeVisible()
+    await newChatTrigger.click()
+    const dialog = page.getByRole("dialog")
+    await expect(dialog).toBeVisible()
+    const groupTab = dialog.getByRole("tab", { name: labels.groupTab, exact: true })
+    await groupTab.click()
+    await expect(groupTab).toHaveAttribute("aria-selected", "true")
+    await expect(dialog.getByRole("textbox", { name: labels.groupName, exact: true })).toBeVisible()
+    await dialog.getByRole("textbox", { name: labels.search, exact: true }).fill("Иван Соколов")
+    const member = dialog.getByRole("option").filter({ hasText: "Иван Соколов" })
+    await expect(member).toHaveCount(1)
+    await member.click()
+    await expect(
+      dialog.getByRole("button", { name: labels.removeMember, exact: true })
+    ).toBeVisible()
+    // One selected member keeps the create action disabled, so no group is written.
+    const groupCreate = dialog.getByRole("button", { name: labels.createGroup, exact: true })
+    await expect(groupCreate).toBeDisabled()
+
+    const viewport = await page.evaluate(() => ({
+      width: window.innerWidth,
+      height: window.innerHeight,
+      scrollWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+    }))
+    expect(viewport.width).toBe(720)
+    expect(viewport.height).toBe(450)
+    expect(viewport.scrollWidth, `${language} page overflow`).toBeLessThanOrEqual(
+      viewport.width + 1
+    )
+    const bounds = await dialog.boundingBox()
+    if (!bounds) throw new Error(`Expected visible ${language} group dialog bounds`)
+    expect(bounds.x).toBeGreaterThanOrEqual(0)
+    expect(bounds.y).toBeGreaterThanOrEqual(0)
+    expect(bounds.x + bounds.width, `${language} dialog right edge`).toBeLessThanOrEqual(720)
+    expect(bounds.y + bounds.height, `${language} dialog bottom edge`).toBeLessThanOrEqual(450)
+
+    const content = dialog.locator(".overflow-y-auto").filter({ has: groupCreate })
+    await expect(content).toHaveCount(1)
+    const dimensions = await content.evaluate((element) => ({
+      client: element.clientHeight,
+      scroll: element.scrollHeight,
+    }))
+    expect(dimensions.scroll, `${language} dialog body scrolls`).toBeGreaterThan(dimensions.client)
+    await groupCreate.scrollIntoViewIfNeeded()
+    await expect(groupCreate).toBeInViewport({ ratio: 1 })
+    await member.focus()
+    await expect(member).toBeFocused()
+    await expect(member).toBeInViewport({ ratio: 1 })
+    const close = dialog.getByRole("button", { name: labels.close, exact: true })
+    await expect(close).toBeInViewport({ ratio: 1 })
+
+    const undersizedTargets = await dialog
+      .locator('button, input, [role="tab"], [role="option"]')
+      .evaluateAll((elements) =>
+        elements.flatMap((element) => {
+          const style = window.getComputedStyle(element)
+          if (style.display === "none" || style.visibility === "hidden") return []
+          if (element.getClientRects().length === 0) return []
+          const rect = element.getBoundingClientRect()
+          return rect.width < 44 || rect.height < 44
+            ? [{ width: rect.width, height: rect.height }]
+            : []
+        })
+      )
+    expect(undersizedTargets, `${language} dialog controls stay at least 44x44 px`).toEqual([])
+
+    await close.click()
+    await expect(dialog).toBeHidden()
+  }
+})
