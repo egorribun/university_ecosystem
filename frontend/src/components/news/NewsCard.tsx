@@ -14,6 +14,28 @@ import { captureSessionEpoch } from "@/stores/sessionEpoch"
 
 const NewsCardView = lazy(() => import("./NewsCardView").then((m) => ({ default: m.NewsCardView })))
 
+/**
+ * Sanitized previews by their localized source text. Only the client effect
+ * below fills it, so server renders and the first hydration of the feed (which
+ * renders every card before any card effect runs) still start empty and match
+ * the server HTML. A card remounted by Back/Forward renders its known preview
+ * in the first commit instead of growing a frame later, so the router restores
+ * scroll on the final layout rather than having scroll anchoring shift it by
+ * the preview's height.
+ */
+const SANITIZED_PREVIEW_CACHE_LIMIT = 100
+const sanitizedPreviewCache = new Map<string, string>()
+
+function rememberSanitizedPreview(source: string, text: string): void {
+  // Re-inserting keeps the map in least-recently-sanitized order.
+  sanitizedPreviewCache.delete(source)
+  sanitizedPreviewCache.set(source, text)
+  if (sanitizedPreviewCache.size > SANITIZED_PREVIEW_CACHE_LIMIT) {
+    // The map is over its limit, so it always has an oldest entry.
+    sanitizedPreviewCache.delete(sanitizedPreviewCache.keys().next().value as string)
+  }
+}
+
 type NewsEditData = {
   title: string
   content: string
@@ -143,11 +165,14 @@ const NewsCardComponent: FC<NewsCardProps> = ({
   )
   const readingTime = useMemo(() => estimateReadingTime(localizedContent), [localizedContent])
 
-  const [sanitizedPreview, setSanitizedPreview] = useState("")
+  const [sanitizedPreview, setSanitizedPreview] = useState(
+    () => sanitizedPreviewCache.get(localizedContent) ?? ""
+  )
 
   useEffect(() => {
     let mounted = true
     void sanitizeNewsText(localizedContent).then((text) => {
+      rememberSanitizedPreview(localizedContent, text)
       if (mounted) setSanitizedPreview(text)
     })
     return () => {
