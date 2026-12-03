@@ -795,6 +795,28 @@ describe("NewsCard — derived state follows props", () => {
     )
   })
 
+  it("previews a Markdown body as plain text and replays that text after Back", async () => {
+    const props = {
+      ...baseProps,
+      content:
+        "## Итоги рейтинга\n\nГУУ занял **18-е место** по методике [RAEX](https://raex-rr.com).",
+    }
+    // Drop the "en:" prefix of the localize mock so the body reaches the
+    // preview exactly as strip_html would return it.
+    mocks.sanitizeNewsText.mockImplementation(async (value: string) => value.slice(3))
+    const { unmount } = render(<NewsCard {...props} />)
+    const expected = "Итоги рейтинга ГУУ занял 18-е место по методике RAEX."
+    await waitFor(() => expect(screen.getByTestId("card-preview")).toHaveTextContent(expected))
+    expect(lastViewProps().previewText).toBe(expected)
+    unmount()
+    mocks.viewRender.mockClear()
+    mocks.sanitizeNewsText.mockReturnValueOnce(new Promise<string>(() => undefined))
+
+    render(<NewsCard {...props} />)
+
+    expect(mocks.viewRender.mock.calls[0]?.[0].previewText).toBe(expected)
+  })
+
   it("keeps only the hundred most recently sanitized previews", async () => {
     const bodyAt = (index: number) => `Bounded body ${index}.`
     const bodies = Array.from({ length: 101 }, (_, index) => bodyAt(index))

@@ -20,6 +20,7 @@ import { cn } from "@/utils/cn"
 import { SectionCard, TextField, Button } from "@/components/settings"
 import { AuditLog } from "@/types/Admin"
 import { useDebounced } from "@/hooks/useDebounced"
+import { AdminTableScroll } from "./components/AdminTableScroll"
 
 type SignatureState =
   | "canonicalVerified"
@@ -400,7 +401,7 @@ export function AdminAuditFeature() {
                   {t("common:statuses.error")}
                 </div>
               )}
-              <div className="overflow-x-auto">
+              <AdminTableScroll label={t("audit.table.aria")}>
                 <table
                   className="w-full text-left border-collapse"
                   aria-label={t("audit.table.aria")}
@@ -438,7 +439,7 @@ export function AdminAuditFeature() {
                     </AnimatePresence>
                   </tbody>
                 </table>
-              </div>
+              </AdminTableScroll>
 
               <div className="flex items-center justify-between border-t border-border-subtle px-4 py-3">
                 <div className="text-sm text-text-secondary" aria-live="polite">

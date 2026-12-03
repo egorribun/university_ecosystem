@@ -57,6 +57,16 @@ describe("EventDetailNavigation", () => {
     expect(useTranslationMock).toHaveBeenCalledWith(["events"])
   })
 
+  it("stacks the cards on phones and wraps titles to two lines", () => {
+    render(<EventDetailNavigation {...baseProps} />)
+    expect(screen.getByRole("navigation", { name: "events:detail.nav.label" })).toHaveClass(
+      "flex-col",
+      "sm:flex-row"
+    )
+    expect(screen.getByText("Previous Event Title")).toHaveClass("line-clamp-2")
+    expect(screen.getByText("Next Event Title")).toHaveClass("line-clamp-2")
+  })
+
   it("renders only the prev link when nextId is null", () => {
     render(
       <EventDetailNavigation

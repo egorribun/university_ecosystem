@@ -88,14 +88,17 @@ export const StoryViewer = ({
     return () => setOverlayState(STORY_VIEWER_OVERLAY_ID, null)
   }, [isOpen, setOverlayState])
 
+  // Reduced motion stops auto-advance, so the current story's progress never
+  // moves. Its segment is then shown full, statically: the last filled
+  // segment marks the story on screen, as the moving fill does otherwise.
   const progressForIndex = useCallback(
     (index: number) => {
       const currentIndex = activeStoryIndex!
       if (index < currentIndex) return 100
       if (index > currentIndex) return 0
-      return progress
+      return prefersReducedMotion ? 100 : progress
     },
-    [activeStoryIndex, progress]
+    [activeStoryIndex, prefersReducedMotion, progress]
   )
 
   const swipeHandlers = useSwipe({
@@ -188,7 +191,14 @@ export const StoryViewer = ({
               releaseOnDetach
               srcRaw={viewerStory.cover_url}
               alt={viewerStory.title}
-              className="h-full w-full bg-black object-contain object-center"
+              // SmartImage defaults to an inline `object-fit: cover`, which
+              // cropped and upscaled portrait covers on the wide desktop stage.
+              // Contain keeps the cover's aspect ratio inside the stage, and
+              // `sizes` names the stage width so the proxy candidate is large
+              // enough not to be stretched.
+              style={{ objectFit: "contain" }}
+              sizes="(min-width: 62.5rem) 60rem, 96vw"
+              className="h-full w-full bg-black object-center"
             />
           ) : (
             <div className="flex w-full items-center justify-between px-fluid-x">

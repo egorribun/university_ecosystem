@@ -363,7 +363,10 @@ describe("EventDetail", () => {
     render(<EventDetail />)
 
     expect(screen.getByRole("heading", { name: event.title })).toBeInTheDocument()
-    expect(screen.getByText(event.description)).toBeInTheDocument()
+    // The description section of the (mocked) body shows the description once;
+    // the page itself no longer repeats it above that section.
+    expect(screen.queryByText(event.description)).not.toBeInTheDocument()
+    expect(screen.getByText("event-body")).toBeInTheDocument()
     expect(document.title).toBe("Open lecture | University Ecosystem")
     expect(document.head.querySelector('meta[name="description"]')).toHaveAttribute(
       "content",

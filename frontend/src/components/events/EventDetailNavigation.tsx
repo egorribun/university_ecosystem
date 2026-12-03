@@ -25,7 +25,12 @@ export function EventDetailNavigation({
   if (!prevId && !nextId) return null
 
   return (
-    <nav aria-label={t("events:detail.nav.label")} className="flex items-stretch gap-4 mt-10">
+    // Phones stack the two cards so each title has the full width; titles wrap
+    // to two lines before they are cut off.
+    <nav
+      aria-label={t("events:detail.nav.label")}
+      className="mt-10 flex flex-col gap-3 sm:flex-row sm:items-stretch sm:gap-4"
+    >
       {/* Previous event */}
       {prevId ? (
         <Link
@@ -41,13 +46,13 @@ export function EventDetailNavigation({
             <div className="text-xs font-medium text-(--text-secondary)">
               {t("events:detail.nav.prev")}
             </div>
-            <div className="text-sm font-semibold text-text-primary line-clamp-1 transition-colors duration-fast group-hover:text-brand">
+            <div className="text-sm font-semibold text-text-primary line-clamp-2 transition-colors duration-fast group-hover:text-brand">
               {prevTitle}
             </div>
           </div>
         </Link>
       ) : (
-        <div className="flex-1" />
+        <div className="hidden flex-1 sm:block" />
       )}
 
       {/* Next event */}
@@ -61,7 +66,7 @@ export function EventDetailNavigation({
             <div className="text-xs font-medium text-(--text-secondary)">
               {t("events:detail.nav.next")}
             </div>
-            <div className="text-sm font-semibold text-text-primary line-clamp-1 transition-colors duration-fast group-hover:text-brand">
+            <div className="text-sm font-semibold text-text-primary line-clamp-2 transition-colors duration-fast group-hover:text-brand">
               {nextTitle}
             </div>
           </div>
@@ -71,7 +76,7 @@ export function EventDetailNavigation({
           />
         </Link>
       ) : (
-        <div className="flex-1" />
+        <div className="hidden flex-1 sm:block" />
       )}
     </nav>
   )
