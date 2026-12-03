@@ -2,7 +2,7 @@ type _MockedModuleType1 = typeof import("jspdf")
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import fontUrl from "@/assets/fonts/inter-latin-cyrillic-400.ttf?url"
+import fontUrl from "@/assets/fonts/onest-latin-cyrillic-400.ttf?url"
 
 const { capturedPdfs } = vi.hoisted(() => ({ capturedPdfs: [] as Uint8Array[] }))
 const pngDataUrl =
@@ -39,8 +39,8 @@ describe("activity PDF font embedding", () => {
   })
 
   it("generates real jsPDF files with searchable English, Cyrillic, and extended Latin text", async () => {
-    const fontBytes = await readFile("src/assets/fonts/inter-latin-cyrillic-400.ttf")
-    const titles = ["Activity", "Активность", "École / Łódź / Việt Nam / Москва / ӿ"]
+    const fontBytes = await readFile("src/assets/fonts/onest-latin-cyrillic-400.ttf")
+    const titles = ["Activity", "Активность", "École / Łódź / Việt Nam / Москва / ә"]
     const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
       expect(String(input)).toBe(fontUrl)
       return new Response(fontBytes)

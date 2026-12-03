@@ -120,7 +120,7 @@ _FALSE_POSITIVE_NON_HEX_CATEGORY_PATH_TYPES = {
                 "Base64 High Entropy String",
             ),
             (
-                "frontend/src/assets/fonts/inter-latin-cyrillic-400.provenance.json",
+                "frontend/src/assets/fonts/onest-latin-cyrillic-400.provenance.json",
                 "Base64 High Entropy String",
             ),
             (

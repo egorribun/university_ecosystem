@@ -137,20 +137,20 @@ describe("activityExport closure", () => {
 
   it("registers the embedded Latin and Cyrillic font for arbitrary supported titles and dates", async () => {
     stubMicrotaskImage(600, 800)
-    const title = "École / Łódź / Việt Nam / Москва / ӿ"
+    const title = "École / Łódź / Việt Nam / Москва / ә"
 
     await expect(
       exportActivityAsPdf(document.createElement("section"), title, "unicode.pdf")
     ).resolves.toEqual({ success: true })
 
     expect(mockFetch).toHaveBeenCalledOnce()
-    expect(pdf.addFileToVFS).toHaveBeenCalledWith("inter-latin-cyrillic-400.ttf", "AAEC")
+    expect(pdf.addFileToVFS).toHaveBeenCalledWith("onest-latin-cyrillic-400.ttf", "AAEC")
     expect(pdf.addFont).toHaveBeenCalledWith(
-      "inter-latin-cyrillic-400.ttf",
-      "InterLatinCyrillic",
+      "onest-latin-cyrillic-400.ttf",
+      "OnestLatinCyrillic",
       "normal"
     )
-    expect(pdf.setFont).toHaveBeenCalledWith("InterLatinCyrillic", "normal")
+    expect(pdf.setFont).toHaveBeenCalledWith("OnestLatinCyrillic", "normal")
     expect(pdf.text).toHaveBeenCalledWith(title, 10, 12)
     expect(pdf.text).toHaveBeenCalledWith(new Date().toLocaleDateString(), 10, 17)
   })
