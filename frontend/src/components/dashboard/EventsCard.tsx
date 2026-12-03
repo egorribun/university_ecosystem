@@ -252,7 +252,7 @@ const EventsCardContent = memo(function EventsCardContent({
                           className="flex flex-wrap items-center gap-2"
                         >
                           {!isNaN(e.d.getTime()) && timeZone && (
-                            <span className="font-mono text-sm font-medium text-brand">
+                            <span className="text-sm font-medium tabular-nums text-brand">
                               {formatCampusDate(
                                 e.d,
                                 {

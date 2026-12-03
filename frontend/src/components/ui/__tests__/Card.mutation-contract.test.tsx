@@ -28,11 +28,12 @@ describe("Card mutation contracts", () => {
       "border-border-subtle",
       "bg-(--bg-surface)",
       "text-text-primary",
-      "shadow-surface",
       "transition-premium",
       "p-4",
       "custom-card"
     )
+    // Flat surface (ADR-057): a fill and a 1px border, no drop shadow.
+    expect(card.className).not.toMatch(/(^|\s)shadow-/)
     expect(card).toHaveStyle({ minHeight: "10px" })
     expect(screen.getByText("Card content")).toBeInTheDocument()
   })

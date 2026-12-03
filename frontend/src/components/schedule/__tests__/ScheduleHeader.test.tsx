@@ -173,9 +173,38 @@ describe("ScheduleHeader", () => {
     expect(screen.getByTestId("flip-countdown")).toHaveTextContent("615")
   })
 
+  it("sets lesson times and countdown chips in Onest with tabular figures", () => {
+    const { container, rerender } = render(
+      <ScheduleHeader
+        {...baseProps}
+        currentLesson={lesson({ subject: "Active Lecture" })}
+        timeLeftText="10 minutes"
+        timeLeftShort="10m"
+      />
+    )
+    // ADR-057 keeps one family; tabular figures hold the digits steady.
+    expect(screen.getByText("09:00–10:30")).toHaveClass("tabular-nums")
+    expect(screen.getByLabelText("10 minutes")).toHaveClass("tabular-nums")
+    expect(container.querySelector(".font-mono")).toBeNull()
+
+    rerender(
+      <ScheduleHeader
+        {...baseProps}
+        nextLesson={lesson({ subject: "Soon Seminar", start_time: "10:15" })}
+        timeLeftText="15 minutes"
+        timeLeftShort="15m"
+      />
+    )
+    expect(screen.getByText("10:15–10:30")).toHaveClass("tabular-nums")
+    expect(screen.getByLabelText("15 minutes")).toHaveClass("tabular-nums")
+    expect(container.querySelector(".font-mono")).toBeNull()
+  })
+
   it("shows a day-complete message when nothing is current or next", () => {
-    render(<ScheduleHeader {...baseProps} />)
+    const { container } = render(<ScheduleHeader {...baseProps} />)
     expect(screen.getByText("schedule:dayComplete")).toBeInTheDocument()
+    // The banner is a flat surface (ADR-057): a fill and a border, no shadow.
+    expect(container.querySelector("[class*='shadow']")).toBeNull()
   })
 
   it("uses the empty-day message when there are no lessons", () => {

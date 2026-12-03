@@ -383,9 +383,11 @@ export default function InstallPrompt() {
                 : undefined
             }
           >
+            {/* The prompt floats over the page, so it keeps the elevation
+                that the flat Card primitive no longer adds. */}
             <Card
               padding="lg"
-              className="z-toast w-auto max-w-[24rem] max-h-[calc(100dvh-env(safe-area-inset-bottom)-6rem)] overflow-y-auto overscroll-contain pointer-events-auto"
+              className="z-toast w-auto max-w-[24rem] max-h-[calc(100dvh-env(safe-area-inset-bottom)-6rem)] overflow-y-auto overscroll-contain pointer-events-auto shadow-surface"
             >
               <div
                 className={cn(

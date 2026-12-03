@@ -213,6 +213,46 @@ describe.each(THEMES)("on-accent badge text in %s mode", (theme) => {
   })
 })
 
+const LESSON_CARD_FILLS = [
+  "--sched-card-bg",
+  "--lt-lecture-bg",
+  "--lt-practice-bg",
+  "--lt-lab-bg",
+  "--lt-project-bg",
+  "--sched-conflict-bg",
+]
+
+describe.each(THEMES)("lesson card copy in %s mode", (theme) => {
+  const tokens = themeTokens(theme, [[schedule, ".schedule-theme"]])
+
+  describe.each(["--text-primary", "--text-secondary"])("%s", (text) => {
+    it.each(LESSON_CARD_FILLS)("keeps at least 4.5:1 on %s", (fill) => {
+      const color = opaque(`var(${text})`, tokens)
+      expect(contrast(color, opaque(`var(${fill})`, tokens))).toBeGreaterThanOrEqual(4.5)
+    })
+  })
+})
+
+describe("dark lesson-type tints", () => {
+  const tokens = themeTokens("dark", [[schedule, ".schedule-theme"]])
+  const card = opaque("var(--sched-card-bg)", tokens)
+  const tints = ["--lt-lecture-bg", "--lt-practice-bg", "--lt-lab-bg", "--lt-project-bg"]
+
+  // The cool blue-400 and emerald-400 washes drifted up to 18 levels off the
+  // graphite card and leaned blue-grey and bottle-green on the warm palette.
+  it.each(tints)("keeps %s within 14 levels of the card on every channel", (tint) => {
+    const color = opaque(`var(${tint})`, tokens)
+    for (const index of [0, 1, 2] as const) {
+      expect(Math.abs(color[index] - card[index])).toBeLessThanOrEqual(14)
+    }
+  })
+
+  it.each(tints)("keeps %s from leaning cool by more than 3 levels", (tint) => {
+    const [red, green, blue] = opaque(`var(${tint})`, tokens)
+    expect(Math.max(green, blue) - red).toBeLessThanOrEqual(3)
+  })
+})
+
 describe.each(THEMES)("control boundaries in %s mode", (theme) => {
   const tokens = themeTokens(theme)
 

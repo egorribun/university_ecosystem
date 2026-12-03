@@ -284,7 +284,7 @@ export const ScheduleCard = memo(function ScheduleCard({
                       <span className="text-base font-semibold leading-tight text-text-primary line-clamp-2">
                         {l.subject}
                       </span>
-                      <span className="shrink-0 font-mono text-sm font-medium text-brand">
+                      <span className="shrink-0 text-sm font-medium tabular-nums text-brand">
                         {fmtTime(l.start_time)}–{fmtTime(l.end_time)}
                       </span>
                     </div>

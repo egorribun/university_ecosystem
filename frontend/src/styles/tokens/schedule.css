@@ -6,6 +6,9 @@
   .schedule-theme {
     /* ── Typography ─────────────────────────────────────── */
     --fs-sched-card-title: clamp(0.9375rem, 1.6vw, 1.125rem);
+    /* Week-grid titles: 169px columns at 1440px leave a 135px line, which
+       holds "Программирование" at 14px but not at the fluid 18px. */
+    --fs-sched-grid-title: 0.875rem;
     --fs-sched-time: clamp(0.6875rem, 0.8vw, 0.8125rem);
 
     /* ── Card surface ───────────────────────────────────── */
@@ -50,10 +53,6 @@
     --sched-grid-header-w: 2.75rem;
     --sched-grid-border: color-mix(in srgb, var(--color-stone-300) 30%, transparent);
 
-    /* ── Empty cell ──────────────────────────────────────── */
-    --sched-empty-bg: color-mix(in srgb, var(--color-stone-200) 20%, transparent);
-    --sched-empty-border: color-mix(in srgb, var(--color-stone-300) 20%, transparent);
-
     /* ── On-accent text for lesson-type and building badges on their own
          colors. Brand surfaces (bg-brand) pair with text-inverse-text, which
          follows the theme's --primary-main. */
@@ -75,10 +74,16 @@
     --lt-practice-accent: var(--color-emerald-400);
     --lt-lab-accent: var(--color-amber-400);
 
-    --lt-lecture-bg: color-mix(in srgb, var(--color-blue-400) 8%, var(--sched-card-bg));
-    --lt-practice-bg: color-mix(in srgb, var(--color-emerald-400) 8%, var(--sched-card-bg));
-    --lt-lab-bg: color-mix(in srgb, var(--color-amber-400) 8%, var(--sched-card-bg));
-    --lt-project-bg: color-mix(in srgb, var(--color-violet-400) 8%, var(--sched-card-bg));
+    /* Lesson-type tints stay in the warm graphite family: a few percent of
+       each hue over the card. Lectures take the dark accent (cobalt) and
+       practice a sage green (emerald warmed with amber) instead of the cool
+       blue-400 and emerald washes that read as blue-grey and bottle-green
+       panels. Card text keeps WCAG AA on every tint (tokenContrast). */
+    --lt-sage: color-mix(in srgb, var(--color-emerald-400) 50%, var(--color-amber-400));
+    --lt-lecture-bg: color-mix(in srgb, var(--color-cobalt-300) 5%, var(--sched-card-bg));
+    --lt-practice-bg: color-mix(in srgb, var(--lt-sage) 5%, var(--sched-card-bg));
+    --lt-lab-bg: color-mix(in srgb, var(--color-amber-400) 4%, var(--sched-card-bg));
+    --lt-project-bg: color-mix(in srgb, var(--color-violet-400) 6%, var(--sched-card-bg));
 
     --lt-lecture-badge: var(--color-blue-400);
     --lt-practice-badge: var(--color-emerald-400);
@@ -94,9 +99,6 @@
     --sched-progress-track: color-mix(in srgb, var(--color-sky-400) 16%, transparent);
 
     --sched-grid-border: color-mix(in srgb, var(--color-graphite-600) 25%, transparent);
-
-    --sched-empty-bg: color-mix(in srgb, var(--color-graphite-700) 15%, transparent);
-    --sched-empty-border: color-mix(in srgb, var(--color-graphite-600) 15%, transparent);
 
     /* Lesson-type and building badges only; see the light-theme note. */
     --sched-on-accent: white;
@@ -376,25 +378,6 @@
   box-shadow: inset var(--focus-ring-default);
   border-radius: var(--radius-lg, 0.5rem);
   z-index: 1;
-}
-
-/* ═══════════════════════════════════════════════════════
-   EMPTY CELL — flat placeholder surface
-   ═══════════════════════════════════════════════════════ */
-
-.sched-empty-cell {
-  border: 1px solid var(--sched-empty-border);
-  border-radius: var(--radius-sm);
-  min-height: 4.5rem;
-  background: var(--sched-empty-bg);
-  transition:
-    background-color 0.15s,
-    border-color 0.15s;
-}
-
-.sched-empty-cell:hover {
-  border-color: var(--border-subtle);
-  background-color: var(--bg-surface-hover);
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -716,12 +699,21 @@
 
 .sched-card-title {
   font-size: var(--fs-sched-card-title);
-  /* A single long word ("Математический", "Программирование") is wider than
-     a 169px grid column. Hyphenate it in the title's lang, or break inside
-     it where no dictionary applies, so the line clamp ends the title with an
-     ellipsis instead of clipping it mid-glyph at the card edge. */
-  overflow-wrap: anywhere;
-  hyphens: auto;
+  /* Titles wrap only between words: no hyphenation and no break inside a
+     word. The line clamp ends a long title with an ellipsis, and a single
+     word wider than the card is cut with one on its own line instead of
+     being clipped at the card edge. The heading's title and the card's
+     accessible name keep the full subject. */
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+  text-overflow: ellipsis;
+}
+
+/* Week-grid columns are 169px at 1440px; at the fluid card size
+   "Математический" and "Программирование" do not fit on a line. */
+.sched-grid-cell .sched-card-title {
+  font-size: var(--fs-sched-grid-title);
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -927,7 +919,7 @@
    DOC-72-01: Covers ALL schedule animations —
    card/column entrance, list headers, flip countdown
    (flaps+colon+urgent), progress ring, type badge,
-   calendar hover, empty cell, confetti dots.
+   calendar hover, confetti dots.
    ═══════════════════════════════════════════════════════ */
 
 @media (prefers-reduced-motion: reduce) {
@@ -944,10 +936,6 @@
   }
 
   .sched-cal-day {
-    transition: none;
-  }
-
-  .sched-empty-cell {
     transition: none;
   }
 

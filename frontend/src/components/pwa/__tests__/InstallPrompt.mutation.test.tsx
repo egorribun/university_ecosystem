@@ -459,6 +459,11 @@ describe("InstallPrompt mutation contracts", () => {
     render(<InstallPrompt />)
     const pushOnlyRoot = findPromptRoot()
     expect(findPanelContent(pushOnlyRoot)).toHaveClass("gap-4")
+    // The flat Card primitive adds no shadow; the floating prompt keeps its own.
+    expect(pushOnlyRoot.querySelector(".z-toast.pointer-events-auto")).toHaveClass(
+      "shadow-surface",
+      "rounded-xl"
+    )
     expect(
       Array.from(pushOnlyRoot.querySelectorAll("div")).filter((el) =>
         String(el.className).includes("h-px")

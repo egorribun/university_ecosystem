@@ -401,6 +401,10 @@ describe("EventsCard", () => {
       )
       expect(eventButtons[0]!.className).not.toMatch(/list-item-blue|active:scale/)
       expect(eventButtons[0]).toHaveTextContent("10:00")
+      // Onest with tabular figures (ADR-057: one family), not a monospace face.
+      const eventTime = within(eventButtons[0]!).getByText("10:00")
+      expect(eventTime).toHaveClass("tabular-nums", "text-brand")
+      expect(eventTime).not.toHaveClass("font-mono")
       expect(eventButtons[0]).toHaveTextContent("Room 101")
       expect(eventButtons[1]).not.toHaveTextContent("Room 101")
 

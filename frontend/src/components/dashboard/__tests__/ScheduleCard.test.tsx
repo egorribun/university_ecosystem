@@ -338,6 +338,11 @@ describe("ScheduleCard", () => {
       expect(rows[1]).not.toHaveAttribute("data-lesson-status")
       expect(rows[2]).not.toHaveAttribute("data-lesson-status")
       expect(screen.queryByText("dashboard:now")).not.toBeInTheDocument()
+
+      // Onest with tabular figures (ADR-057: one family), not a monospace face.
+      const times = within(rows[0]!).getByText("09:00–10:30")
+      expect(times).toHaveClass("tabular-nums", "text-brand")
+      expect(times).not.toHaveClass("font-mono")
     })
 
     it("reads the campus clock, not the host clock, for the running lesson", () => {

@@ -136,4 +136,19 @@
     /* Feature Specific */
     --lesson-type-default: var(--color-stone-600);
   }
+
+  /* Dark theme: the same lesson-type hues muted toward graphite, so the
+     badges sit on the warm graphite cards instead of glowing on them.
+     Lectures use the dark accent (cobalt) and practice the sage of its card
+     tint. White text keeps at least 4.5:1 on each fill (tokenContrast). */
+  .dark {
+    --badge-lec: color-mix(in srgb, var(--color-cobalt-500) 70%, var(--color-graphite-700));
+    --badge-prac: color-mix(
+      in srgb,
+      color-mix(in srgb, var(--color-emerald-700) 60%, var(--color-amber-700)) 70%,
+      var(--color-graphite-700)
+    );
+    --badge-lab: color-mix(in srgb, var(--color-amber-700) 70%, var(--color-graphite-700));
+    --badge-proj: color-mix(in srgb, var(--color-indigo-700) 70%, var(--color-graphite-700));
+  }
 }

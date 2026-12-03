@@ -279,10 +279,10 @@ describe("Card survivor contracts", () => {
       "border-border-subtle",
       "bg-(--bg-surface)",
       "text-text-primary",
-      "shadow-surface",
       "transition-premium",
       "p-4"
     )
+    expect(card).not.toHaveClass("shadow-surface")
     expect(card).not.toHaveClass("hover:border-border-strong")
     expect(card).not.toHaveClass("focus-ring-premium")
 

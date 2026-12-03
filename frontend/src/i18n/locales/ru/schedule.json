@@ -104,7 +104,8 @@
   "table": {
     "rowNumber": "№",
     "noLessons": "Занятия не запланированы",
-    "emptyCell": "Нет занятия"
+    "emptyCell": "Нет занятия",
+    "emptyDay": "Нет занятий"
   },
   "mobile": {
     "noLessons": "В этот день занятий нет"

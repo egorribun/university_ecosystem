@@ -1,3 +1,13 @@
+import {
+  Cloud,
+  CloudFog,
+  CloudLightning,
+  CloudRain,
+  Snowflake,
+  Sun,
+  Thermometer,
+  type LucideIcon,
+} from "lucide-react"
 import { Badge } from "@/components/ui/Badge"
 import { Skeleton } from "@/components/ui/Skeleton"
 import { Tooltip } from "@/components/ui/Tooltip"
@@ -11,6 +21,26 @@ type WeatherWidgetProps = {
 }
 
 const TEMPERATURE_PRECISION = 0
+
+// Line icons in a text token colour, keyed by the condition suffix of
+// utils/weatherIcons. The colour emoji they replace (a pale lilac cloud, a
+// white snowflake) all but vanished on the light chip.
+const CONDITION_ICONS = new Map<string, LucideIcon>([
+  ["clear", Sun],
+  ["mostlyClear", Sun],
+  ["cloudy", Cloud],
+  ["fog", CloudFog],
+  ["drizzle", CloudRain],
+  ["freezingDrizzle", CloudRain],
+  ["rain", CloudRain],
+  ["freezingRain", CloudRain],
+  ["rainShowers", CloudRain],
+  ["snow", Snowflake],
+  ["snowGrains", Snowflake],
+  ["snowShowers", Snowflake],
+  ["thunderstorm", CloudLightning],
+  ["thunderstormHail", CloudLightning],
+])
 
 const isFiniteNumber = (value: number | null | undefined): value is number =>
   typeof value === "number" && Number.isFinite(value)
@@ -65,6 +95,8 @@ export default function WeatherWidget({ className }: WeatherWidgetProps) {
     defaultValue: `${conditionText}. Temperature ${signedTemperature}°C.`,
   })
 
+  const ConditionIcon = CONDITION_ICONS.get(data.translationKeySuffix) ?? Thermometer
+
   return (
     <span className={wrapperClassName}>
       <Tooltip content={tooltipContent}>
@@ -76,10 +108,14 @@ export default function WeatherWidget({ className }: WeatherWidgetProps) {
           role="status"
           tabIndex={0}
           data-animation={data.animation}
+          leadingIcon={
+            <ConditionIcon
+              size={16}
+              aria-hidden="true"
+              className="chip-weather__icon text-text-secondary"
+            />
+          }
         >
-          <span aria-hidden className="chip-weather__icon">
-            {data.icon}
-          </span>
           <span className="chip-weather__temp" aria-hidden>
             {displayTemperature}
           </span>

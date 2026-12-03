@@ -12,8 +12,11 @@ type CardVariantFn = (props?: CardVariantProps) => string
 let cardVariantsCache: CardVariantFn | null = null
 
 function cardVariants(props?: CardVariantProps): string {
+  // Flat surface (ADR-057): a solid fill and a 1px border, no drop shadow.
+  // Callers cannot strip a base shadow with a className: Tailwind emits
+  // shadow-surface after shadow-none and tailwind-merge keeps both.
   cardVariantsCache ??= cva(
-    "relative flex flex-col rounded-xl border border-border-subtle bg-(--bg-surface) text-text-primary shadow-surface transition-premium",
+    "relative flex flex-col rounded-xl border border-border-subtle bg-(--bg-surface) text-text-primary transition-premium",
     {
       variants: {
         padding: {
