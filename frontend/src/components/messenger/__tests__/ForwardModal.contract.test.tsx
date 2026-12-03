@@ -206,7 +206,7 @@ describe("ForwardModal contracts", () => {
   it("blocks destination dispatch while forwarding and closes only from modal boundaries", () => {
     const onSelect = vi.fn()
     const onClose = vi.fn()
-    const { container, rerender } = render(
+    const { baseElement, rerender } = render(
       <ForwardModal open onClose={onClose} contacts={contacts} onSelect={onSelect} isForwarding />
     )
 
@@ -222,7 +222,7 @@ describe("ForwardModal contracts", () => {
     fireEvent.click(screen.getByRole("button", { name: "common:buttons.close" }))
     expect(onClose).toHaveBeenCalledOnce()
 
-    fireEvent.click(container.querySelector("[aria-hidden='true']")!)
+    fireEvent.click(baseElement.querySelector("[aria-hidden='true']")!)
     expect(onClose).toHaveBeenCalledTimes(2)
     fireEvent.keyDown(document, { key: "Escape" })
     expect(onClose).toHaveBeenCalledTimes(3)

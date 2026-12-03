@@ -1,5 +1,6 @@
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useRef, useState } from "react"
 import { m, AnimatePresence } from "framer-motion"
+import { createPortal } from "react-dom"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { useTranslation } from "react-i18next"
 import { Check, RotateCcw, Search, TriangleAlert, Users, X } from "lucide-react"
@@ -208,7 +209,15 @@ export function NewChatModal({
   const showCurrentSearch = hasSearchQuery && search === debouncedSearch
   const isSearchLoading = hasSearchQuery && (!showCurrentSearch || isLoading)
 
-  return (
+  // The overlay is portalled to <body>. MainLayout's <main> has a view-transition-name,
+  // which makes it a stacking context: rendered inside it, even a z-modal overlay paints
+  // under the sticky navbar, which then covers the dialog's top edge (its close button
+  // on a short viewport) and stays clickable beside an aria-modal dialog. Nothing is
+  // rendered on the server; the dialog opens only after a user action, so hydration
+  // never meets portalled markup.
+  if (typeof document === "undefined") return null
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <m.div
@@ -533,6 +542,7 @@ export function NewChatModal({
           </m.div>
         </m.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   )
 }

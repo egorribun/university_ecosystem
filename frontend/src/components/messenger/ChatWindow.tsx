@@ -811,7 +811,18 @@ export const ChatWindow = memo(function ChatWindow({
                                       <File size={20} />
                                     </div>
                                     <div className="flex-1 min-w-0">
-                                      <p className="truncate text-sm font-medium">
+                                      {/* The name sets its colour like the size line below.
+                                        Inherited from the link, it would replay the link's
+                                        transition-colors on a theme switch and lag behind
+                                        the rest of the bubble. */}
+                                      <p
+                                        className={cn(
+                                          "truncate text-sm font-medium",
+                                          message.isMe
+                                            ? "text-[color:var(--text-inverse)]"
+                                            : "text-text-primary"
+                                        )}
+                                      >
                                         {attachment.name}
                                       </p>
                                       <p
