@@ -439,6 +439,54 @@ describe("MapFeature — orchestration handlers", () => {
     expect(urlState.setParams).toHaveBeenCalledOnce()
   })
 
+  it("does not rewrite the viewport the URL already holds", async () => {
+    // A same-location navigation runs as a router reload with a view
+    // transition whose overlay swallows the next map gesture.
+    urlState.params = { z: 17, lat: 55.7144, lng: 37.81478, p: 0, b: 0 }
+    const { rerender } = renderFeature()
+    await whenMapMounted()
+    vi.useFakeTimers()
+    const onMoveEnd = mapProps.current!.onMapMoveEnd as (state: {
+      zoom: number
+      latitude: number
+      longitude: number
+      pitch: number
+      bearing: number
+    }) => void
+
+    act(() => {
+      onMoveEnd({ zoom: 17, latitude: 55.7144, longitude: 37.81478, pitch: 0, bearing: 0 })
+    })
+    act(() => vi.advanceTimersByTime(500))
+    expect(urlState.setParams).not.toHaveBeenCalled()
+
+    act(() => {
+      onMoveEnd({ zoom: 18.6, latitude: 55.7144, longitude: 37.81478, pitch: 0, bearing: 0 })
+    })
+    act(() => vi.advanceTimersByTime(500))
+    expect(urlState.setParams).toHaveBeenCalledOnce()
+    expect(urlState.setParams).toHaveBeenCalledWith({
+      z: 18.6,
+      lat: 55.7144,
+      lng: 37.81478,
+      p: 0,
+      b: 0,
+    })
+
+    // Once the URL holds the written viewport, the same report is a no-op too.
+    urlState.params = { z: 18.6, lat: 55.7144, lng: 37.81478, p: 0, b: 0 }
+    rerender(
+      <Suspense fallback={null}>
+        <MapFeature />
+      </Suspense>
+    )
+    act(() => {
+      onMoveEnd({ zoom: 18.6, latitude: 55.7144, longitude: 37.81478, pitch: 0, bearing: 0 })
+    })
+    act(() => vi.advanceTimersByTime(500))
+    expect(urlState.setParams).toHaveBeenCalledOnce()
+  })
+
   it("latches the initial viewport from URL params and forwards it to MapLibre", async () => {
     urlState.params = { z: 16.5, lat: 55.714, lng: 37.818, p: 45, b: 120 }
     renderFeature()

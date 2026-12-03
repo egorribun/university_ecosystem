@@ -39,6 +39,7 @@ import {
   type MapSearch,
   type MapViewport,
 } from "@/features/map/schema"
+import { isSameMapViewportSearch } from "@/features/map/viewportSearch"
 import { WidgetErrorBoundary } from "@/components/error"
 import FadeSection from "@/components/motion/FadeSection"
 import type { MapRef } from "react-map-gl/maplibre"
@@ -132,10 +133,15 @@ export function MapFeature() {
 
   const moveEndDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const setUrlParamsRef = useRef(setUrlParams)
+  const urlParamsRef = useRef(urlParams)
 
   useEffect(() => {
     setUrlParamsRef.current = setUrlParams
   }, [setUrlParams])
+
+  useEffect(() => {
+    urlParamsRef.current = urlParams
+  }, [urlParams])
 
   useEffect(
     () => () => {
@@ -156,6 +162,12 @@ export function MapFeature() {
       const viewport = serializeMapViewport(state)
       moveEndDebounceRef.current = setTimeout(() => {
         moveEndDebounceRef.current = null
+        // The map reports its unchanged URL viewport after the initial resize.
+        // Writing it again is a same-location navigation, which the router
+        // runs as a reload with its default view transition (it ignores
+        // `viewTransition: false` there); the transition overlay then takes
+        // the next wheel or pinch away from the map.
+        if (isSameMapViewportSearch(urlParamsRef.current, viewport)) return
         setUrlParamsRef.current(viewport)
       }, 500)
     },

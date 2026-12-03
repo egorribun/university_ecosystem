@@ -11,6 +11,7 @@ const configUrl = new URL("../../playwright.live.config.ts", import.meta.url)
 const mapFeatureUrl = new URL("../../src/features/map/MapFeature.tsx", import.meta.url)
 const mapLibreUrl = new URL("../../src/components/map/MapLibreMap.tsx", import.meta.url)
 const mapSchemaUrl = new URL("../../src/features/map/schema.ts", import.meta.url)
+const viewportSearchUrl = new URL("../../src/features/map/viewportSearch.ts", import.meta.url)
 const masterPlanUrl = new URL("../../../docs/superpowers/plans/MVP_MASTER_PLAN.md", import.meta.url)
 
 test("live map gesture acceptance covers browser isolation and camera invariants", async () => {
@@ -21,11 +22,12 @@ test("live map gesture acceptance covers browser isolation and camera invariants
     assert.fail("a live MapLibre gesture-isolation scenario must exist")
   }
 
-  const [config, mapFeature, mapLibre, mapSchema, masterPlan] = await Promise.all([
+  const [config, mapFeature, mapLibre, mapSchema, viewportSearch, masterPlan] = await Promise.all([
     readFile(configUrl, "utf8"),
     readFile(mapFeatureUrl, "utf8"),
     readFile(mapLibreUrl, "utf8"),
     readFile(mapSchemaUrl, "utf8"),
+    readFile(viewportSearchUrl, "utf8"),
     readFile(masterPlanUrl, "utf8"),
   ])
 
@@ -208,10 +210,22 @@ test("live map gesture acceptance covers browser isolation and camera invariants
   )?.[0]
   assert.ok(moveEndHandler, "the move-end callback must remain stable")
   assert.match(
-    moveEndHandler,
-    /if \(moveEndDebounceRef\.current !== null\) clearTimeout\(moveEndDebounceRef\.current\)\s*const viewport = serializeMapViewport\(state\)\s*moveEndDebounceRef\.current = setTimeout\(\(\) => \{\s*moveEndDebounceRef\.current = null\s*setUrlParamsRef\.current\(viewport\)\s*\}, 500\)\s*\},\s*\[\]\s*\)/u,
-    "each move replaces the pending 500 ms write with its serialized final viewport"
+    mapFeature,
+    /const urlParamsRef = useRef\(urlParams\)[\s\S]*?useEffect\(\(\) => \{\s*urlParamsRef\.current = urlParams\s*\}, \[urlParams\]\)/u,
+    "the scheduled write compares against the latest URL viewport"
   )
+  assert.match(
+    moveEndHandler,
+    /if \(moveEndDebounceRef\.current !== null\) clearTimeout\(moveEndDebounceRef\.current\)\s*const viewport = serializeMapViewport\(state\)\s*moveEndDebounceRef\.current = setTimeout\(\(\) => \{\s*moveEndDebounceRef\.current = null\s*(?:\/\/[^\n]*\n\s*)*if \(isSameMapViewportSearch\(urlParamsRef\.current, viewport\)\) return\s*setUrlParamsRef\.current\(viewport\)\s*\}, 500\)\s*\},\s*\[\]\s*\)/u,
+    "each move replaces the pending 500 ms write with its serialized final viewport and skips a URL that already holds it"
+  )
+  for (const field of ["z", "lat", "lng", "p", "b"]) {
+    assert.match(
+      viewportSearch,
+      new RegExp(String.raw`current\.${field} === next\.${field}`, "u"),
+      `an unchanged URL viewport is detected on every serialized field, including ${field}`
+    )
+  }
   assert.match(mapLibre, /overscrollBehavior:\s*["']contain["']/u)
   assert.match(mapSchema, /z:\s*Number\(state\.zoom\.toFixed\(1\)\)/u)
   assert.match(mapSchema, /lat:\s*Number\(state\.latitude\.toFixed\(5\)\)/u)
