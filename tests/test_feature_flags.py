@@ -371,8 +371,12 @@ def test_real_flagd_provider_shutdown_releases_background_resources() -> None:
 
 @pytest.mark.asyncio
 async def test_shutdown_feature_flags_is_best_effort_and_resets_lifecycle():
+    # No initializer is in flight here. An initializer thread left by an earlier
+    # test in this worker would otherwise be joined by shutdown and could log
+    # its own warning into the mock below.
     with (
         patch.object(feature_flags_module, "_provider_initialized", True),
+        patch.object(feature_flags_module, "_provider_thread", None),
         patch(
             "openfeature.api.shutdown",
             side_effect=RuntimeError("resolver at 192.0.2.27 failed to stop"),
