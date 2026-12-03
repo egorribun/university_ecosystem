@@ -151,7 +151,7 @@ describe("GroupInfoPanel (W211 G4)", () => {
     const memberList = screen.getByRole("list", { name: /messenger:group.members/ })
     expect(screen.getByText("messenger:memberYou")).toBeInTheDocument()
     expect(screen.getByText("messenger:groupOwner")).toBeInTheDocument()
-    expect(memberList.querySelectorAll(".messenger-online-indicator")).toHaveLength(1)
+    expect(memberList.querySelectorAll(".bg-msg-online")).toHaveLength(1)
 
     fireEvent.click(screen.getByRole("button", { name: "messenger:removeMember" }))
     const leaveButtons = screen.getAllByRole("button", { name: "messenger:leaveGroup" })

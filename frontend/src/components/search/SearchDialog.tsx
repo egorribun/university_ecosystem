@@ -1,5 +1,5 @@
 /**
- * SearchDialog — Global Cmd+K search with glass morphism
+ * SearchDialog — Global Cmd+K search on a flat floating surface
  *
  * Features:
  * - Keyboard shortcut Cmd+K (Mac) / Ctrl+K (Windows)
@@ -7,7 +7,7 @@
  * - Results grouped by type (news, events)
  * - Keyboard navigation (Arrow keys + Enter)
  * - Recent searches in localStorage
- * - Glass morphism Layer 3 (floating)
+ * - Flat floating surface (solid fill, 1px subtle border)
  * - Accessible: role="dialog", aria-modal, focus trap
  *
  * Wave 38: AI-powered search foundation
@@ -221,7 +221,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={prefersReducedMotion ? { duration: 0 } : undefined}
-        className="fixed inset-0 z-modal flex items-start justify-center pt-[15vh] bg-drawer-overlay backdrop-blur-md"
+        className="fixed inset-0 z-modal flex items-start justify-center pt-[15vh] bg-drawer-overlay"
         onClick={() => setOpen(false)}
         role="presentation"
       >
@@ -235,14 +235,14 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
               ? { duration: 0 }
               : { type: "spring" as const, stiffness: 400, damping: 30 }
           }
-          className="glass-layer-floating w-full max-w-[36rem] rounded-2xl overflow-hidden"
+          className="w-full max-w-[36rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-xs"
           onClick={(e) => e.stopPropagation()}
           role="dialog"
           aria-modal="true"
           aria-label={t("common:search.title")}
         >
           {/* Search Input */}
-          <div className="flex items-center gap-3 border-b border-glass-border p-4">
+          <div className="flex items-center gap-3 border-b border-border-subtle p-4">
             <Search className="h-5 w-5 shrink-0 text-(--text-tertiary)" aria-hidden="true" />
             <input
               ref={inputRef}
@@ -254,7 +254,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
               }}
               onKeyDown={handleKeyDown}
               placeholder={t("common:search.placeholder")}
-              className="flex-1 bg-transparent text-base font-medium text-text-primary placeholder:text-text-tertiary outline-none"
+              className="flex-1 bg-transparent text-base text-text-primary placeholder:text-text-tertiary outline-none"
               aria-label={t("common:search.inputLabel")}
             />
             {query && (
@@ -265,13 +265,13 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
                   setActiveIndex(-1)
                   inputRef.current?.focus()
                 }}
-                className="p-1 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md hover:bg-(--bg-surface-hover) transition-colors"
+                className="p-1 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md hover:bg-surface-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 aria-label={t("common:search.clear")}
               >
                 <X className="h-4 w-4 text-(--text-tertiary)" aria-hidden="true" />
               </button>
             )}
-            <kbd className="hidden sm:flex items-center gap-0.5 rounded-md border border-glass-border bg-glass px-1.5 py-0.5 text-xs font-medium text-(--text-tertiary)">
+            <kbd className="hidden sm:flex items-center gap-0.5 rounded-md border border-border-subtle bg-page px-1.5 py-0.5 text-xs font-medium text-text-tertiary">
               Esc
             </kbd>
           </div>
@@ -285,7 +285,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
             {/* Recent Searches */}
             {showRecent && (
               <div className="p-2">
-                <p className="px-3 py-1.5 text-xs font-bold uppercase tracking-widest text-(--text-tertiary)">
+                <p className="px-3 py-1.5 text-xs font-medium text-text-tertiary">
                   {t("common:search.recent")}
                 </p>
                 {recentSearches.map((recent) => (
@@ -338,7 +338,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
                         <Icon className="h-4 w-4" aria-hidden="true" />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold">{result.title}</p>
+                        <p className="truncate text-sm font-medium">{result.title}</p>
                         {result.summary && (
                           <p className="truncate text-xs text-(--text-tertiary)">
                             {renderSearchSummary(result.summary)}
@@ -394,15 +394,15 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
           </div>
 
           {/* Footer */}
-          <div className="flex items-center justify-between border-t border-glass-border px-4 py-2 text-xs text-(--text-tertiary)">
+          <div className="flex items-center justify-between border-t border-border-subtle px-4 py-2 text-xs text-text-tertiary">
             <div className="flex items-center gap-2">
-              <kbd className="rounded border border-glass-border px-1.5 py-0.5 font-mono">↑↓</kbd>
+              <kbd className="rounded border border-border-subtle px-1.5 py-0.5 font-mono">↑↓</kbd>
               <span>{t("common:search.navigate")}</span>
-              <kbd className="rounded border border-glass-border px-1.5 py-0.5 font-mono">↵</kbd>
+              <kbd className="rounded border border-border-subtle px-1.5 py-0.5 font-mono">↵</kbd>
               <span>{t("common:search.select")}</span>
             </div>
             <span className="hidden sm:inline">
-              <kbd className="rounded border border-glass-border px-1.5 py-0.5 font-mono">
+              <kbd className="rounded border border-border-subtle px-1.5 py-0.5 font-mono">
                 {isMac ? "⌘" : "Ctrl"}+K
               </kbd>
             </span>

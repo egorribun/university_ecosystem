@@ -20,14 +20,14 @@ import type { Contact } from "./types"
 //     "Start new conversation" CTA.
 //   • WithContacts — 5 mock contacts with varied state (online/offline,
 //     read/unread badges). Demonstrates the W181 SW3 visual polish (active
-//     row .messenger-active-chip + entrance stagger via @starting-style).
+//     row accent tint + entrance stagger via @starting-style).
 //     Includes interactive selection (useState for selectedId).
 //   • SearchEmpty — `contacts: []` + `isSearchActive: true` +
 //     `searchQuery: "qwerty"`. Renders W183 SW1 search-empty variant with
 //     SearchX icon + interpolated query + "Clear search" CTA.
 //   • Loading — `isLoading: true` renders 6 skeleton rows (h-[60px] matching
-//     real ContactRow dimensions per W184 SW2; uses `.messenger-skeleton`
-//     shimmer class from W181 SW1). Prevents the W183 SW1 empty state
+//     real ContactRow dimensions per W184 SW2; uses flat pulsing
+//     placeholders). Prevents the W183 SW1 empty state
 //     flash during initial chats fetch.
 //   • WithError — `isError: true` + `onRetry` callback renders W184 SW3
 //     fetch-failure empty state with TriangleAlert + Retry CTA.
@@ -91,7 +91,7 @@ const meta: Meta<typeof ContactList> = {
   decorators: [
     (Story) => (
       <div
-        className="flex flex-col bg-msg-sidebar"
+        className="flex flex-col bg-surface"
         style={{ width: 360, height: 600, overflow: "auto" }}
       >
         <Story />
@@ -117,7 +117,7 @@ export const Empty: Story = {
     docs: {
       description: {
         story:
-          "Renders W183 SW1 'No conversations yet' empty state with MessagesSquare icon + violet 'Start new conversation' CTA. User-reported W183 issue #1 fix.",
+          "Renders W183 SW1 'No conversations yet' empty state with MessagesSquare icon + accent 'Start new conversation' CTA. User-reported W183 issue #1 fix.",
       },
     },
   },
@@ -140,7 +140,7 @@ export const WithContacts: Story = {
     docs: {
       description: {
         story:
-          "5 mock contacts with varied state. Active row (Alice) uses `.messenger-active-chip` left accent stripe per W181 SW3. Click any row to update selectedId via local useState — exercises the onSelect callback path.",
+          "5 mock contacts with varied state. Active row (Alice) uses the subtle accent tint. Click any row to update selectedId via local useState — exercises the onSelect callback path.",
       },
     },
   },
@@ -180,7 +180,7 @@ export const Loading: Story = {
     docs: {
       description: {
         story:
-          "Renders 6 skeleton rows (h-[60px] matching real ContactRow dimensions per W184 SW2). Uses `.messenger-skeleton` shimmer class from W181 SW1. Branch order: isLoading takes priority over contacts.length === 0.",
+          "Renders 6 skeleton rows (h-[60px] matching real ContactRow dimensions per W184 SW2). Uses flat pulsing placeholders. Branch order: isLoading takes priority over contacts.length === 0.",
       },
     },
   },

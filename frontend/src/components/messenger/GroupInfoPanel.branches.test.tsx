@@ -673,7 +673,7 @@ describe("GroupInfoPanel branch coverage (W211 G4)", () => {
       />,
       { wrapper }
     )
-    expect(document.querySelector(".messenger-online-indicator")).toBeTruthy()
+    expect(document.querySelector(".bg-msg-online")).toHaveClass("rounded-full", "border-surface")
   })
 
   it("keeps the self-member remove control explicitly labelled as leave", () => {
@@ -703,7 +703,7 @@ describe("GroupInfoPanel branch coverage (W211 G4)", () => {
       />,
       { wrapper }
     )
-    expect(document.querySelector(".messenger-online-indicator")).toBeNull()
+    expect(document.querySelector(".bg-msg-online")).toBeNull()
   })
 
   it("renders the reduced-motion variant (138 / 140-141 branches)", () => {

@@ -482,10 +482,10 @@ describe("ChatWindow — W184 SW2 loading skeleton render path", () => {
     expect(statusEl).toBeTruthy()
 
     // 6 skeleton bubbles per SKELETON_BUBBLE_COUNT const
-    const skeletons = container.querySelectorAll(".messenger-skeleton")
-    // Each skeleton row has 2 .messenger-skeleton elements (avatar + bubble),
+    const skeletons = container.querySelectorAll(".animate-pulse.bg-surface-hover")
+    // Each skeleton row has 2 flat pulse placeholders (avatar + bubble),
     // so 6 rows × 2 = 12 total. Verify avatar circles are 6.
-    const avatarSkeletons = container.querySelectorAll(".messenger-skeleton.size-9.rounded-full")
+    const avatarSkeletons = container.querySelectorAll(".animate-pulse.size-9.rounded-full")
     expect(avatarSkeletons.length).toBe(6)
     expect(skeletons.length).toBe(12)
   })
@@ -495,7 +495,7 @@ describe("ChatWindow — W184 SW2 loading skeleton render path", () => {
 
     // Bubble skeletons (NOT avatar circles) carry the inline style with widthPct
     const bubbleSkeletons = container.querySelectorAll<HTMLDivElement>(
-      ".messenger-skeleton.min-h-\\[44px\\]"
+      ".animate-pulse.min-h-\\[44px\\]"
     )
     expect(bubbleSkeletons.length).toBe(6)
 
@@ -537,7 +537,8 @@ describe("ChatWindow — W184 SW3 error-state render path", () => {
     // Retry CTA button present with i18n label
     const retryBtn = screen.getByRole("button", { name: /messenger:error.retry/ })
     expect(retryBtn).toBeTruthy()
-    expect(retryBtn.classList.contains("messenger-send-btn")).toBe(true)
+    expect(retryBtn).toHaveClass("bg-brand", "text-inverse-text")
+    expect(retryBtn.classList.contains("messenger-send-btn")).toBe(false)
   })
 
   it("Retry CTA fires onRetry callback on click", () => {
@@ -572,7 +573,7 @@ describe("ChatWindow — branch order priority", () => {
 
     // Skeleton branch does NOT fire (no role=status, no skeleton class)
     expect(container.querySelector('[role="status"][aria-live="polite"]')).toBeFalsy()
-    expect(container.querySelectorAll(".messenger-skeleton").length).toBe(0)
+    expect(container.querySelectorAll(".animate-pulse").length).toBe(0)
   })
 
   it("isLoading takes priority over no-messages-yet (skeleton shows, 'say hi' does NOT)", () => {
@@ -580,7 +581,7 @@ describe("ChatWindow — branch order priority", () => {
 
     // Skeleton branch fires
     expect(container.querySelector('[role="status"][aria-live="polite"]')).toBeTruthy()
-    expect(container.querySelectorAll(".messenger-skeleton").length).toBeGreaterThan(0)
+    expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0)
 
     // No-messages-yet branch does NOT fire
     expect(screen.queryByText("messenger:noMessages.title")).toBeFalsy()

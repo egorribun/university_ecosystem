@@ -1,5 +1,6 @@
 import type { TargetAndTransition, Transition } from "framer-motion"
 import { describe, expect, it } from "vitest"
+import * as animations from "@/utils/animations"
 import {
   easeBackOut,
   easeOutExpo,
@@ -7,8 +8,6 @@ import {
   fadeVariants,
   hoverLift,
   hoverScale,
-  revealVariants,
-  scaleInVariants,
   slideUpVariants,
   springBouncy,
   springHeavy,
@@ -27,12 +26,11 @@ describe("animation tokens and variants", () => {
     expect(springBouncy).toMatchObject({ type: "spring", stiffness: 400, damping: 15, mass: 0.8 })
   })
 
-  it("contains the reusable fade, slide, scale, and interaction variants", () => {
+  it("contains the reusable fade, slide, and interaction variants", () => {
     expect(fadeVariants).toHaveProperty("hidden")
     expect(fadeVariants).toHaveProperty("visible")
     expect(fadeVariants).toHaveProperty("exit")
     expect(slideUpVariants.hidden).toMatchObject({ opacity: 0, y: 30 })
-    expect(scaleInVariants.visible).toMatchObject({ opacity: 1, scale: 1 })
     expect(hoverScale.hover).toMatchObject({ scale: 1.02 })
     expect(hoverScale.tap).toMatchObject({ scale: 0.97 })
     expect(hoverLift.hover).toMatchObject({ y: -8 })
@@ -58,16 +56,10 @@ describe("animation tokens and variants", () => {
     }
   })
 
-  it("builds stagger and directional reveal variants for every direction", () => {
+  it("builds stagger container variants", () => {
     expect(staggerContainerVariants(0.2, 0.3).visible).toMatchObject({
       transition: { staggerChildren: 0.2, delayChildren: 0.3 },
     })
-
-    expect(revealVariants("up").hidden).toMatchObject({ x: 0, y: 40 })
-    expect(revealVariants("down").hidden).toMatchObject({ x: 0, y: -40 })
-    expect(revealVariants("left").hidden).toMatchObject({ x: 40, y: 0 })
-    expect(revealVariants("right").hidden).toMatchObject({ x: -40, y: 0 })
-    expect(revealVariants().hidden).toMatchObject({ x: 0, y: 40 })
   })
 
   it("defines complete enter and exit states for the reusable variants", () => {
@@ -88,11 +80,6 @@ describe("animation tokens and variants", () => {
         transition: { duration: motionTokens.durationBase, ease: "easeOut" },
       },
     })
-    expect(scaleInVariants).toStrictEqual({
-      hidden: { opacity: 0, scale: 0.94, filter: "blur(var(--blur-xs))" },
-      visible: { opacity: 1, scale: 1, filter: "blur(var(--blur-none))", transition: springHeavy },
-      exit: { opacity: 0, scale: 0.98, transition: { duration: motionTokens.durationMedium } },
-    })
     expect(staggerContainerVariants()).toStrictEqual({
       hidden: { opacity: 0 },
       visible: { opacity: 1, transition: { staggerChildren: 0.05, delayChildren: 0 } },
@@ -111,16 +98,20 @@ describe("animation tokens and variants", () => {
     })
   })
 
-  it("reveals from a blurred offset to a sharp resting position", () => {
-    expect(revealVariants("left")).toStrictEqual({
-      hidden: { opacity: 0, x: 40, y: 0, filter: "blur(var(--blur-sm))" },
-      visible: {
-        opacity: 1,
-        x: 0,
-        y: 0,
-        filter: "blur(var(--blur-none))",
-        transition: { duration: motionTokens.navTransition, ease: easePremium },
-      },
-    })
+  it("animates only opacity and transforms, never a blur filter", () => {
+    expect(animations).not.toHaveProperty("scaleInVariants")
+    expect(animations).not.toHaveProperty("revealVariants")
+    const variantSets = [
+      fadeVariants,
+      slideUpVariants,
+      staggerContainerVariants(),
+      hoverScale,
+      hoverLift,
+    ]
+    for (const variants of variantSets) {
+      for (const state of Object.values(variants)) {
+        expect(state).not.toHaveProperty("filter")
+      }
+    }
   })
 })

@@ -1,6 +1,4 @@
-import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
 type _MockedModuleType1 = typeof import("@/api/client")
-import { expectInlineBackground } from "@/tests/helpers/expectInlineBackground"
 import type { ReactNode } from "react"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -161,8 +159,7 @@ describe("NewChatModal motion/layout mutation contract", () => {
     expect(overlay).toHaveClass("fixed", "inset-0", "z-modal", "p-4")
     await waitFor(() => expect(document.body).not.toHaveClass("blurred"))
     expect(container.querySelector(".absolute.inset-0")).toHaveClass(
-      "bg-black/[calc(var(--opacity-strong)*100%)]",
-      "backdrop-blur-md",
+      "bg-drawer-overlay",
       "cursor-default"
     )
 
@@ -176,18 +173,21 @@ describe("NewChatModal motion/layout mutation contract", () => {
     )
     expect(attr(dialog, "data-motion-transition")).toBe("undefined")
     expect(dialog).toHaveClass(
-      "messenger-card-matte",
       "w-full",
       "max-w-[28rem]",
-      "backdrop-blur-2xl"
+      "rounded-xl",
+      "border",
+      "border-border-subtle",
+      "bg-surface"
     )
+    expect(dialog).not.toHaveClass("messenger-card-matte")
     expect(dialog).toHaveAttribute("aria-modal", "true")
     expect(screen.getByRole("heading", { name: "messenger:newChat" })).toHaveClass(
-      "text-xl",
-      "font-black",
-      "tracking-tight",
-      "sf-pro"
+      "text-lg",
+      "font-semibold",
+      "tracking-tight"
     )
+    expect(screen.getByRole("heading", { name: "messenger:newChat" })).not.toHaveClass("sf-pro")
   })
 
   it("uses reduced-motion dialog values and keeps close/backdrop handlers", () => {
@@ -204,7 +204,7 @@ describe("NewChatModal motion/layout mutation contract", () => {
     fireEvent.click(dialog.firstElementChild!)
     expect(onClose).not.toHaveBeenCalled()
     const close = screen.getByRole("button", { name: "common:buttons.close" })
-    expect(close).toHaveClass("min-h-[44px]", "min-w-[44px]", "rounded-xl")
+    expect(close).toHaveClass("min-h-[44px]", "min-w-[44px]", "rounded-md")
     fireEvent.click(close)
     fireEvent.click(container.querySelector(".absolute.inset-0")!)
     expect(onClose).toHaveBeenCalledTimes(2)
@@ -221,7 +221,7 @@ describe("NewChatModal motion/layout mutation contract", () => {
     })
     const status = await screen.findByRole("status", { name: "messenger:loading.users" })
     expect(status).toHaveAttribute("aria-live", "polite")
-    expect(status.querySelectorAll(".messenger-skeleton")).toHaveLength(15)
+    expect(status.querySelectorAll(".animate-pulse.bg-surface-hover")).toHaveLength(15)
     expect(screen.queryByText("messenger:noUsersFound")).toBeNull()
     expect(
       [...status.querySelectorAll<HTMLElement>("[style]")].map((node) => node.style.width)
@@ -239,13 +239,20 @@ describe("NewChatModal motion/layout mutation contract", () => {
       <NewChatModal open onClose={() => {}} onSelect={() => {}} onCreateGroup={onCreateGroup} />,
       { wrapper }
     )
-    expect(screen.getByRole("tablist")).toHaveClass("grid", "grid-cols-2", "rounded-2xl")
+    expect(screen.getByRole("tablist")).toHaveClass(
+      "grid",
+      "grid-cols-2",
+      "rounded-lg",
+      "border",
+      "bg-page"
+    )
     const direct = screen.getByRole("tab", { name: "messenger:modeDirect" })
     const group = screen.getByRole("tab", { name: "messenger:modeGroup" })
     expect(direct).toHaveAttribute("aria-selected", "true")
     expect(group).toHaveAttribute("aria-selected", "false")
-    expect(direct).toHaveClass("bg-(--color-violet-600)", "text-(--color-white)")
-    expect(group).toHaveClass("text-(--text-secondary)")
+    expect(direct).toHaveClass("bg-surface", "text-text-primary", "shadow-xs")
+    expect(group).toHaveClass("text-text-secondary")
+    expect(group).not.toHaveClass("bg-surface")
     fireEvent.click(group)
     expect(screen.getByRole("heading", { name: "messenger:newGroup" })).toBeInTheDocument()
     const groupName = screen.getByRole("textbox", { name: "messenger:groupName" })
@@ -254,8 +261,9 @@ describe("NewChatModal motion/layout mutation contract", () => {
     expect(groupName).toHaveAttribute("placeholder", "messenger:groupName")
     const searchInput = screen.getByRole("textbox", { name: "messenger:searchUsers" })
     expect(searchInput).toHaveAttribute("placeholder", "messenger:searchUsers")
-    expect(group).toHaveClass("bg-(--color-violet-600)", "text-(--color-white)")
-    expect(direct).toHaveClass("text-(--text-secondary)")
+    expect(group).toHaveClass("bg-surface", "text-text-primary", "shadow-xs")
+    expect(direct).toHaveClass("text-text-secondary")
+    expect(direct).not.toHaveClass("bg-surface")
     expect(screen.queryByLabelText("messenger:selectMembers")).toBeNull()
     fireEvent.change(groupName, { target: { value: "  Project  " } })
     fireEvent.change(searchInput, {
@@ -274,16 +282,22 @@ describe("NewChatModal motion/layout mutation contract", () => {
     )
     expect(attr(first, "data-motion-while-tap")).toBe(JSON.stringify({ scale: 0.98 }))
     expect(first).toHaveAttribute("aria-selected", "false")
-    expect(first).not.toHaveClass("bg-(--messenger-active-bg)")
+    expect(first).not.toHaveClass("bg-brand-subtle-bg")
     expect(within(first).queryByText("User one")).toBeInTheDocument()
     fireEvent.click(first)
     expect(first).toHaveAttribute("aria-selected", "true")
-    expect(first).toHaveClass("bg-(--messenger-active-bg)")
+    expect(first).toHaveClass("bg-brand-subtle-bg")
     const firstChip = screen.getByRole("button", {
       name: 'messenger:removeMember|{"name":"User one"}',
     })
     expect(screen.getByLabelText("messenger:selectMembers")).toBeInTheDocument()
-    expect(firstChip).toHaveClass("matte-chip", "min-h-[44px]", "rounded-full")
+    expect(firstChip).toHaveClass(
+      "min-h-[44px]",
+      "rounded-full",
+      "border",
+      "border-border-subtle",
+      "bg-page"
+    )
     expect(firstChip.querySelector("img")).toHaveAttribute("src", "https://cdn.example/avatar.png")
     expect(first.querySelector("img")).toBeInTheDocument()
     const create = screen.getByRole("button", { name: "messenger:createGroup" })
@@ -306,9 +320,9 @@ describe("NewChatModal motion/layout mutation contract", () => {
     expect(second.querySelector("img")).toBeInTheDocument()
     expect(second.querySelector('span[aria-hidden="true"]')).toBeInTheDocument()
     expect(second.querySelector('span[aria-hidden="true"]')).toHaveClass(
-      "border-(--color-violet-500)",
-      "bg-(--color-violet-500)",
-      "text-(--color-white)"
+      "border-brand",
+      "bg-brand",
+      "text-inverse-text"
     )
     expect(second.querySelector('span[aria-hidden="true"] svg')).toBeInTheDocument()
     expect(screen.getByLabelText("messenger:selectMembers")).toHaveTextContent("User one")
@@ -321,10 +335,10 @@ describe("NewChatModal motion/layout mutation contract", () => {
       screen.getByRole("button", { name: 'messenger:removeMember|{"name":"User two"}' })
     ).toBeInTheDocument()
     expect(screen.getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true")
-    expect(screen.getAllByRole("option")[0]).not.toHaveClass("bg-(--messenger-active-bg)")
+    expect(screen.getAllByRole("option")[0]).not.toHaveClass("bg-brand-subtle-bg")
     expect(screen.getAllByRole("option")[0]?.className).not.toContain("Stryker")
     expect(screen.getAllByRole("option")[0]?.querySelector('span[aria-hidden="true"]')).toHaveClass(
-      "border-(--glass-border)"
+      "border-border-strong"
     )
     expect(
       screen.getAllByRole("option")[0]?.querySelector('span[aria-hidden="true"] svg')
@@ -409,17 +423,13 @@ describe("NewChatModal motion/layout mutation contract", () => {
     const groupRow = screen.getByRole("option", { name: /User one/ })
     expect(groupRow).toHaveAttribute("aria-selected", "false")
     const checkbox = groupRow.querySelector('span[aria-hidden="true"]')!
-    expect(checkbox).toHaveClass("border-(--glass-border)")
+    expect(checkbox).toHaveClass("border-border-strong")
     expect(checkbox.querySelector("svg")).toBeNull()
 
     fireEvent.click(groupRow)
     expect(groupRow).toHaveAttribute("aria-selected", "true")
-    expect(groupRow).toHaveClass("bg-(--messenger-active-bg)")
-    expect(checkbox).toHaveClass(
-      "border-(--color-violet-500)",
-      "bg-(--color-violet-500)",
-      "text-(--color-white)"
-    )
+    expect(groupRow).toHaveClass("bg-brand-subtle-bg")
+    expect(checkbox).toHaveClass("border-brand", "bg-brand", "text-inverse-text")
     expect(checkbox.querySelector("svg")).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: /messenger:removeMember.*User one/ })
@@ -427,8 +437,8 @@ describe("NewChatModal motion/layout mutation contract", () => {
 
     fireEvent.click(groupRow)
     expect(groupRow).toHaveAttribute("aria-selected", "false")
-    expect(groupRow).not.toHaveClass("bg-(--messenger-active-bg)")
-    expect(checkbox).toHaveClass("border-(--glass-border)")
+    expect(groupRow).not.toHaveClass("bg-brand-subtle-bg")
+    expect(checkbox).toHaveClass("border-border-strong")
     expect(checkbox.querySelector("svg")).toBeNull()
     expect(screen.queryByRole("button", { name: /messenger:removeMember.*User one/ })).toBeNull()
   })
@@ -535,8 +545,12 @@ describe("NewChatModal motion/layout mutation contract", () => {
     expect(screen.queryByText("messenger:noUsersFound")).toBeNull()
     expect(alert.querySelector("h4")).toHaveTextContent("messenger:error.failedToLoadUsers")
     expect(alert).toHaveTextContent("messenger:error.failedToLoadUsersHint")
-    expectInlineBackground(alert.querySelector(".messenger-card-matte"), "var(--messenger-card-bg)")
-    expectInlineStyle(alert.querySelector("svg"), { opacity: "var(--opacity-strong)" })
+    expect(alert.querySelector(".bg-surface-hover.text-brand")).toHaveClass(
+      "rounded-full",
+      "size-16"
+    )
+    expect(alert.querySelector(".bg-surface-hover.text-brand")).not.toHaveAttribute("style")
+    expect(alert.querySelector("svg")).not.toHaveAttribute("style")
     const retry = screen.getByRole("button", { name: "messenger:error.retry" })
     expect(attr(retry, "data-motion-while-hover")).toBe(JSON.stringify({ scale: 1.04 }))
     expect(attr(retry, "data-motion-while-tap")).toBe(JSON.stringify({ scale: 0.96 }))
@@ -544,8 +558,8 @@ describe("NewChatModal motion/layout mutation contract", () => {
     fireEvent.click(retry)
     expect(await screen.findByText("messenger:noUsersFound")).toHaveClass(
       "text-sm",
-      "font-bold",
-      "text-(--text-secondary)"
+      "font-medium",
+      "text-text-secondary"
     )
   })
 

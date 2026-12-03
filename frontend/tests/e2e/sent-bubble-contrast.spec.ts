@@ -34,7 +34,7 @@ const entry = `
       h(QueryClientProvider, { client: new QueryClient() },
         h(LazyMotion, { features: domAnimation },
           h(MotionConfig, { reducedMotion: "never" },
-            h("div", { className: "messenger-theme flex flex-col bg-msg-chat text-text-primary", style: { height: 700, width: "100%", maxWidth: 800 } },
+            h("div", { className: "messenger-theme flex flex-col bg-page text-text-primary", style: { height: 700, width: "100%", maxWidth: 800 } },
               h(ChatWindow, { messages, onStartReply: () => {}, onForward: () => {} })
             )
           )
@@ -102,7 +102,7 @@ async function sampleText(name: string, locator: Locator): Promise<Sample> {
 async function renderedContrast(page: Page, samples: Sample[]) {
   // Hide the glyphs without hiding their backgrounds, then sample all rendered
   // background pixels under each text box. This includes the browser's actual
-  // gradient interpolation, white reply/attachment overlays and hover state.
+  // accent fill, inverse-tinted reply/attachment surfaces and hover state.
   const cover = await page.addStyleTag({
     content:
       "* { color: transparent !important; text-shadow: none !important; caret-color: transparent !important } " +
@@ -113,7 +113,7 @@ async function renderedContrast(page: Page, samples: Sample[]) {
   const backgroundImage = await page.screenshot({ animations: "disabled" })
   // Cover each text box with its computed color and take a second screenshot.
   // The browser itself composites text alpha and ancestor opacity, avoiding
-  // assumptions about nested transparency or gradient color interpolation.
+  // assumptions about nested transparency or color-mix interpolation.
   for (const sample of samples) {
     await sample.locator.evaluate((element, color) => {
       const html = element as HTMLElement
@@ -297,22 +297,23 @@ for (const { name, theme, width } of scenarios) {
   })
 }
 
-test("detects the original low-contrast violet gradient", async ({ page }) => {
+test("detects a washed-out accent behind sent text", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 800 })
   await page.emulateMedia({ reducedMotion: "no-preference" })
   await page.goto(`${baseUrl}/contrast-fixture`)
   const message = page.getByText("Sent body for contrast")
   await expect(message).toBeVisible()
-  // Historical stops from the original AUD-073 finding. Override only this
-  // fixture to prove that the browser contrast measurement catches regression.
+  // Lighten only this fixture's accent fill (the AUD-073 failure class: a pale
+  // sent bubble under light inverse text) to prove that the browser contrast
+  // measurement catches the regression.
   await page.locator(".messenger-theme").evaluate((element) => {
     ;(element as HTMLElement).style.setProperty(
-      "--messenger-bubble-sent-bg",
-      "linear-gradient(135deg, var(--color-violet-500) 0%, var(--color-violet-400) 100%)"
+      "--color-brand",
+      "color-mix(in srgb, var(--primary-main) 35%, white)"
     )
   })
-  const [result] = await renderedContrast(page, [await sampleText("original gradient", message)])
-  if (!result) throw new Error("Missing original gradient sample")
+  const [result] = await renderedContrast(page, [await sampleText("washed-out accent", message)])
+  if (!result) throw new Error("Missing washed-out accent sample")
   await test.info().attach("contrast-historical", {
     body: JSON.stringify(result),
     contentType: "application/json",

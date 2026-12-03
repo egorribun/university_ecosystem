@@ -151,8 +151,6 @@ export const StoryViewer = ({
     total: stories.length,
   })
 
-  const overlayBackdropFilter = viewerStory.cover_url ? "blur(var(--blur-glass))" : undefined
-
   return createPortal(
     // Wave 54: css-scale-in entrance animation via @starting-style (DESIGN-54-04)
     <div className="css-scale-in fixed inset-0 flex items-center justify-center p-(--fluid-px) z-overlay">
@@ -177,9 +175,7 @@ export const StoryViewer = ({
         <div
           className={cn(
             "relative z-decor flex aspect-9/16 max-h-[92vh] w-[min(96%,960px)] flex-col items-stretch justify-center overflow-hidden text-white touch-pan-y touch-pinch-zoom landscape:aspect-video landscape:max-h-[94vh] sm:aspect-video sm:w-[min(96%,60rem)]",
-            viewerStory.cover_url
-              ? "bg-black"
-              : "bg-(image:--story-stage-fallback) shadow-premium-lift",
+            viewerStory.cover_url ? "bg-black" : "bg-cover-scrim",
             viewerStory.cover_url ? "rounded-none" : "rounded-md sm:rounded-lg"
           )}
           onPointerDown={handlePointerDown}
@@ -196,7 +192,7 @@ export const StoryViewer = ({
             />
           ) : (
             <div className="flex w-full items-center justify-between px-fluid-x">
-              <span className="text-(--fs-fluid-display) font-extrabold uppercase">
+              <span className="text-(--fs-fluid-display) font-semibold">
                 {viewerStory.title.slice(0, 2).toUpperCase()}
               </span>
             </div>
@@ -209,19 +205,15 @@ export const StoryViewer = ({
 
           {(viewerStory.title || viewerStory.short_text || viewerStory.cta_url) && (
             <div
+              // A solid dark scrim keeps the white copy legible over any image.
               className={cn(
-                "absolute bottom-0 left-0 right-0 flex flex-col",
+                "absolute bottom-0 left-0 right-0 flex flex-col bg-cover-scrim",
                 viewerStory.cta_url ? "gap-5" : "gap-4",
-                "p-(--fluid-card-p) pt-12 sm:pt-16"
+                "p-(--fluid-card-p)"
               )}
-              style={{
-                backgroundImage: "var(--grad-story-fade)",
-                backdropFilter: overlayBackdropFilter,
-                WebkitBackdropFilter: overlayBackdropFilter,
-              }}
             >
               {viewerStory.title && (
-                <h2 id={dialogTitleId} className="text-(--fs-h2) font-extrabold leading-snug">
+                <h2 id={dialogTitleId} className="text-(--fs-h2) font-semibold leading-snug">
                   {viewerStory.title}
                 </h2>
               )}
@@ -282,28 +274,28 @@ export const StoryViewer = ({
             type="button"
             onClick={onClose}
             aria-label={t("stories.viewer.aria.close")}
-            className="absolute right-(--space-4) top-(--space-9) inline-flex h-(--space-11) w-(--space-11) items-center justify-center rounded-full bg-glass/[calc(var(--opacity-medium)*100%)] text-white transition-colors duration-fast ease-out hover:bg-glass/[calc(var(--opacity-strong)*100%)] focus-visible:outline focus-visible:ring-2 focus-visible:ring-white/[calc(var(--opacity-strong)*100%)] sm:right-(--space-6)"
+            className="absolute right-(--space-4) top-(--space-9) inline-flex h-(--space-11) w-(--space-11) items-center justify-center rounded-full bg-cover-scrim text-white transition-colors duration-fast ease-out hover:bg-black focus-visible:outline focus-visible:ring-2 focus-visible:ring-white sm:right-(--space-6)"
           >
             <X size={20} aria-hidden="true" />
           </button>
 
           <div className="pointer-events-none absolute inset-0">
-            <div className="pointer-events-auto absolute left-(--space-2) top-1/2 -translate-y-1/2 sm:left-(--space-6)">
+            <div className="pointer-events-auto absolute inset-y-0 left-(--space-2) my-auto h-12 sm:left-(--space-6)">
               <button
                 type="button"
                 onClick={onPrev}
                 aria-label={t("stories.viewer.aria.prev")}
-                className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-glass/[calc(var(--opacity-medium)*100%)] text-white transition-colors duration-fast ease-out hover:bg-glass/[calc(var(--opacity-strong)*100%)] focus-visible:outline focus-visible:ring-2 focus-visible:ring-white/[calc(var(--opacity-strong)*100%)]"
+                className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-cover-scrim text-white transition-colors duration-fast ease-out hover:bg-black focus-visible:outline focus-visible:ring-2 focus-visible:ring-white"
               >
                 <ChevronLeft size={20} aria-hidden="true" />
               </button>
             </div>
-            <div className="pointer-events-auto absolute right-2 top-1/2 -translate-y-1/2 sm:right-6">
+            <div className="pointer-events-auto absolute inset-y-0 right-2 my-auto h-12 sm:right-6">
               <button
                 type="button"
                 onClick={onNext}
                 aria-label={t("stories.viewer.aria.next")}
-                className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-glass/[calc(var(--opacity-medium)*100%)] text-white transition-colors duration-fast ease-out hover:bg-glass/[calc(var(--opacity-strong)*100%)] focus-visible:outline focus-visible:ring-2 focus-visible:ring-white/[calc(var(--opacity-strong)*100%)]"
+                className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-cover-scrim text-white transition-colors duration-fast ease-out hover:bg-black focus-visible:outline focus-visible:ring-2 focus-visible:ring-white"
               >
                 <ChevronRight size={20} aria-hidden="true" />
               </button>

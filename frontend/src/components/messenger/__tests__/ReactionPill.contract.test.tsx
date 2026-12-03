@@ -194,11 +194,22 @@ describe("ReactionPill integration contracts", () => {
 
     expect(button).toHaveAttribute("aria-pressed", "true")
     expect(button).toHaveAttribute("aria-label", "messenger:reactions.tally")
-    expect(button).toHaveClass(
-      "border-(--color-violet-500)/[calc(var(--opacity-medium)*100%)]",
-      "bg-(--color-violet-500)/[calc(var(--opacity-soft)*100%)]",
-      "text-(--text-primary)"
-    )
+    expect(button).toHaveClass("border-brand", "bg-brand-subtle-bg", "text-text-primary")
+    expect(button).not.toHaveClass("border-border-subtle", "bg-surface", "text-text-secondary")
     expect(container.querySelector("[data-reaction-ui]")).toBe(button)
+  })
+
+  it("paints an inactive pill on the bordered neutral surface", () => {
+    renderContract({ reactedByMe: false })
+    const button = screen.getByRole("button")
+
+    expect(button).toHaveAttribute("aria-pressed", "false")
+    expect(button).toHaveClass(
+      "border-border-subtle",
+      "bg-surface",
+      "text-text-secondary",
+      "hover:bg-surface-hover"
+    )
+    expect(button).not.toHaveClass("border-brand", "bg-brand-subtle-bg")
   })
 })

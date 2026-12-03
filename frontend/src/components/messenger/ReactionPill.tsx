@@ -156,14 +156,14 @@ export function ReactionPill({
         aria-label={t("messenger:reactions.tally", { emoji, count })}
         {...referenceProps}
         className={cn(
-          "-m-2 inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-full border px-2 py-0.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-1 focus-visible:ring-offset-(--bg-surface)",
+          "-m-2 inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-full border px-2 py-0.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 focus-visible:ring-offset-(--bg-surface)",
           reactedByMe
-            ? "border-(--color-violet-500)/[calc(var(--opacity-medium)*100%)] bg-(--color-violet-500)/[calc(var(--opacity-soft)*100%)] text-(--text-primary)"
-            : "border-(--color-violet-500)/[calc(var(--opacity-faint)*100%)] bg-(--bg-surface-raised)/[calc(var(--opacity-medium)*100%)] text-(--text-secondary) hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)]"
+            ? "border-brand bg-brand-subtle-bg text-text-primary"
+            : "border-border-subtle bg-surface text-text-secondary hover:bg-surface-hover"
         )}
       >
         <span aria-hidden="true">{emoji}</span>
-        <span className="text-micro font-semibold tabular-nums">{count}</span>
+        <span className="text-micro font-medium tabular-nums">{count}</span>
       </button>
       {isOpen ? (
         <FloatingPortal>
@@ -172,9 +172,9 @@ export function ReactionPill({
             style={floatingStyles}
             {...floatingProps}
             data-reaction-ui
-            className="z-popover max-w-[16rem] rounded-xl border border-glass-border bg-(--bg-surface)/[calc(var(--opacity-heavy)*100%)] p-2.5 shadow-glass backdrop-blur-xl"
+            className="z-popover max-w-[16rem] rounded-lg border border-border-subtle bg-surface p-2.5 shadow-xs"
           >
-            <p className="mb-1.5 px-1 text-micro font-semibold uppercase tracking-wider text-(--text-secondary)">
+            <p className="mb-1.5 px-1 text-micro font-medium text-text-secondary">
               {t("messenger:reactions.whoReacted", { emoji })}
             </p>
             {isLoading ? (

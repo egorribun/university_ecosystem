@@ -9,23 +9,18 @@ interface GroupAvatarProps {
 
 /**
  * Wave 211 G4 — the avatar glyph for a group chat (no per-user photo). A Users
- * icon centered in the messenger violet→pink gradient circle using the shared
- * `--messenger-send-bg` token, so groups read as "on-theme".
- *
- * The gradient is theme-INDEPENDENT (violet-400 → pink-400 are fixed primitives,
- * identical in light + dark), so the glyph is a CONSTANT `--color-white` — the
- * same rationale as the W175 `--text-on-footer` always-dark surface, NOT a
- * `--text-inverse` theme miss. `aria-hidden` — the chat row / header supplies the
+ * icon in the accent colour, centred in a flat neutral circle — the same
+ * treatment as the messenger empty-state icons — so groups read as on-theme in
+ * both colour schemes. `aria-hidden` — the chat row / header supplies the
  * accessible group name alongside it.
  */
 export function GroupAvatar({ className = "w-12 h-12", iconSize = 22 }: GroupAvatarProps) {
   return (
     <div
-      className={`${className} rounded-full flex items-center justify-center shadow-sm shrink-0`}
-      style={{ background: "var(--messenger-send-bg)" }}
+      className={`${className} rounded-full flex items-center justify-center shrink-0 bg-surface-hover text-brand`}
       aria-hidden="true"
     >
-      <Users size={iconSize} className="text-(--color-white)" strokeWidth={2} aria-hidden="true" />
+      <Users size={iconSize} strokeWidth={2} aria-hidden="true" />
     </div>
   )
 }

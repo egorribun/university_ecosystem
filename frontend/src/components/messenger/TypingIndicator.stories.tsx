@@ -8,7 +8,7 @@ import { TypingIndicator } from "./TypingIndicator"
 // supplies I18nextProvider + LanguageProvider for the `useTranslation` hook
 // inside TypingIndicator (W181 SW4 component). Wrapper decorator below
 // provides a chat-area-like container so the typing chip renders against
-// the appropriate `bg-msg-chat` surface with sufficient horizontal width.
+// the page surface (`bg-page`) with sufficient horizontal width.
 //
 // Variants:
 //   • Empty — `users: []` returns null (no DOM emitted). Demonstrates the
@@ -37,7 +37,7 @@ const meta: Meta<typeof TypingIndicator> = {
   tags: ["autodocs"],
   decorators: [
     (Story) => (
-      <div className="flex min-h-[120px] w-full max-w-[800px] items-end bg-msg-chat p-4">
+      <div className="flex min-h-[120px] w-full max-w-[800px] items-end bg-page p-4">
         <Story />
       </div>
     ),

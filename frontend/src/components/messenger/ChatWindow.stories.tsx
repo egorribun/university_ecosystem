@@ -29,7 +29,7 @@ import type { Message } from "./types"
 //     Note: `useDebounced("search", 200ms)` introduces ~200ms delay before
 //     filter applies — acceptable for visual review.
 //   • Loading — `isLoading: true` renders 6 skeleton bubbles (W184 SW2
-//     pattern with `.messenger-skeleton` shimmer class). Exercises the
+//     pattern with flat pulsing placeholders). Exercises the
 //     loading branch BEFORE messages.length === 0 check.
 //   • WithError — `isError: true` + `onRetry` callback renders the W184
 //     SW3 fetch-failure empty state with TriangleAlert + Retry CTA.
@@ -85,10 +85,7 @@ const meta: Meta<typeof ChatWindow> = {
   tags: ["autodocs"],
   decorators: [
     (Story) => (
-      <div
-        className="flex flex-col bg-msg-chat"
-        style={{ height: 600, width: "100%", maxWidth: 800 }}
-      >
+      <div className="flex flex-col bg-page" style={{ height: 600, width: "100%", maxWidth: 800 }}>
         <Story />
       </div>
     ),

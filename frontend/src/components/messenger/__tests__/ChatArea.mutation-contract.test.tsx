@@ -1,5 +1,3 @@
-import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
-import { expectInlineBackground } from "@/tests/helpers/expectInlineBackground"
 import type { ForwardRefExoticComponent, ReactNode, RefAttributes } from "react"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -213,14 +211,8 @@ describe("ChatArea motion and delegation contract", () => {
     expect(attr(root, "data-motion-transition")).toBe(
       JSON.stringify({ duration: 0.45, ease: [0.22, 1, 0.36, 1] })
     )
-    expect(root).toHaveClass(
-      "relative",
-      "z-base",
-      "flex",
-      "h-full",
-      "overflow-hidden",
-      "bg-msg-chat"
-    )
+    expect(root).toHaveClass("relative", "z-base", "flex", "h-full", "overflow-hidden", "bg-page")
+    expect(root).not.toHaveClass("bg-msg-chat")
     expect(screen.getByTestId("chat-window-mock")).toBeInTheDocument()
   })
 
@@ -312,25 +304,23 @@ describe("ChatArea motion and delegation contract", () => {
     )
     const root = container.firstElementChild!
     expect(attr(root, "data-motion-initial")).toBe("undefined")
-    const icon = container.querySelector(".messenger-card-matte")!
-    expectInlineBackground(icon, "var(--messenger-card-bg)")
-    expect(icon).toHaveClass("relative", "mb-7", "size-40", "items-center", "justify-center")
+    const icon = container.querySelector(".bg-surface-hover.text-brand")!
+    expect(icon).not.toHaveAttribute("style")
+    expect(icon).toHaveClass("mb-6", "size-16", "rounded-full", "items-center", "justify-center")
     expect(screen.getByRole("status", { name: "messenger:selectChat" })).toBeInTheDocument()
-    expect(attr(icon, "data-motion-initial")).toBe(
-      JSON.stringify({ scale: 0.85, opacity: 0, y: 8 })
-    )
+    expect(attr(icon, "data-motion-initial")).toBe(JSON.stringify({ opacity: 0, y: 8 }))
     expect(attr(icon, "data-motion-transition")).toBe(
       JSON.stringify({ duration: 0.6, ease: [0.22, 1, 0.36, 1] })
     )
 
     state.reduced = true
     rerender(<ChatArea {...base} selectedChatId={null} activeChat={null} />)
-    expect(attr(container.querySelector(".messenger-card-matte")!, "data-motion-initial")).toBe(
-      "false"
-    )
-    expect(attr(container.querySelector(".messenger-card-matte")!, "data-motion-transition")).toBe(
-      JSON.stringify({ duration: 0 })
-    )
+    expect(
+      attr(container.querySelector(".bg-surface-hover.text-brand")!, "data-motion-initial")
+    ).toBe("false")
+    expect(
+      attr(container.querySelector(".bg-surface-hover.text-brand")!, "data-motion-transition")
+    ).toBe(JSON.stringify({ duration: 0 }))
 
     state.reduced = false
     const setSearchQuery = vi.fn()
@@ -413,7 +403,14 @@ describe("ChatArea motion and delegation contract", () => {
     const backButton = screen.getByRole("button", { name: "messenger:backToChats" })
     expect(attr(backButton, "data-motion-while-tap")).toBe(JSON.stringify({ scale: 0.9 }))
 
-    const menu = container.querySelector(".card-glass")!
+    const menu = container.querySelector("#chat-action-view-profile")!.parentElement!
+    expect(menu).toHaveClass(
+      "rounded-lg",
+      "border",
+      "border-border-subtle",
+      "bg-surface",
+      "shadow-xs"
+    )
     expect(attr(menu, "data-motion-initial")).toBe(
       JSON.stringify({ opacity: 0, scale: 0.9, y: 10, x: 5 })
     )
@@ -425,10 +422,9 @@ describe("ChatArea motion and delegation contract", () => {
     rerender(<ChatArea {...base} showChatMenu isMobile />)
     state.reduced = true
     rerender(<ChatArea {...base} showChatMenu isMobile searchQuery="force-rerender" />)
-    expect(attr(container.querySelector(".card-glass")!, "data-motion-initial")).toBe("false")
-    expect(attr(container.querySelector(".card-glass")!, "data-motion-exit")).toBe(
-      JSON.stringify({ opacity: 0 })
-    )
+    const reducedMenu = container.querySelector("#chat-action-view-profile")!.parentElement!
+    expect(attr(reducedMenu, "data-motion-initial")).toBe("false")
+    expect(attr(reducedMenu, "data-motion-exit")).toBe(JSON.stringify({ opacity: 0 }))
   })
 
   it("renders each menu label and semantic color without losing the actions", () => {
@@ -446,13 +442,13 @@ describe("ChatArea motion and delegation contract", () => {
     }
 
     const menuToggle = container.querySelector<HTMLButtonElement>("#chat-menu-toggle")!
-    expect(menuToggle).toHaveClass("bg-(--bg-surface-hover)")
+    expect(menuToggle).toHaveClass("bg-surface-hover")
+    expect(menuToggle).not.toHaveClass("hover:bg-surface-hover")
 
     const { container: closedContainer } = render(<ChatArea {...base} />)
     const closedMenuToggle = closedContainer.querySelector<HTMLButtonElement>("#chat-menu-toggle")!
-    expect(closedMenuToggle).toHaveClass(
-      "hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)]"
-    )
+    expect(closedMenuToggle).toHaveClass("hover:bg-surface-hover")
+    expect(closedMenuToggle).not.toHaveClass("bg-surface-hover")
   })
 
   it("preserves direct-message avatar and name fallbacks for all participant shapes", () => {
@@ -501,43 +497,36 @@ describe("ChatArea motion and delegation contract", () => {
     expect(() => requested[0]!(0)).not.toThrow()
   })
 
-  it("keeps empty-state orb, card, icon and typography styles observable", () => {
+  it("keeps the flat empty-state icon, motion and typography observable", () => {
     const { container } = render(<ChatArea {...base} selectedChatId={null} activeChat={null} />)
-    const orb = container.querySelector('[aria-hidden="true"].pointer-events-none')!
-    expectInlineBackground(
-      orb,
-      "radial-gradient(circle, var(--messenger-orb-1) 0%, transparent 65%)"
-    )
-    expect(orb).toHaveStyle({
-      filter: "blur(50px)",
-    })
+    const status = screen.getByRole("status", { name: "messenger:selectChat" })
+    // No decorative orb, mesh or blur layer: the icon is the only child before the copy.
+    expect(status.querySelector('[aria-hidden="true"].pointer-events-none')).toBeNull()
+    expect(container.querySelector('[style*="blur"], [style*="gradient"]')).toBeNull()
+    expect(status).not.toHaveClass("messenger-empty-mesh")
 
-    const card = container.querySelector(".messenger-card-matte")!
-    expect(card).toHaveClass(
-      "relative",
-      "mb-7",
-      "flex",
-      "size-40",
-      "items-center",
-      "justify-center"
-    )
-    expect(attr(card, "data-motion-initial")).toBe(
-      JSON.stringify({ scale: 0.85, opacity: 0, y: 8 })
-    )
-    expect(attr(card, "data-motion-animate")).toBe(JSON.stringify({ scale: 1, opacity: 1, y: 0 }))
-    expect(attr(card, "data-motion-while-hover")).toBe(JSON.stringify({ rotate: 3, scale: 1.05 }))
+    const card = container.querySelector(".bg-surface-hover.text-brand")!
+    expect(card).toHaveClass("mb-6", "flex", "size-16", "items-center", "justify-center")
+    expect(attr(card, "data-motion-initial")).toBe(JSON.stringify({ opacity: 0, y: 8 }))
+    expect(attr(card, "data-motion-animate")).toBe(JSON.stringify({ opacity: 1, y: 0 }))
+    expect(attr(card, "data-motion-while-hover")).toBe("undefined")
     expect(attr(card, "data-motion-transition")).toBe(
       JSON.stringify({ duration: 0.6, ease: [0.22, 1, 0.36, 1] })
     )
-    expectInlineBackground(card, "var(--messenger-card-bg)")
-    expect(card.querySelector("svg")).toHaveClass("size-20", "text-(--color-violet-500)")
-    expectInlineStyle(card.querySelector("svg"), { opacity: "var(--opacity-strong)" })
+    expect(card.querySelector("svg")).toHaveClass("size-8")
 
     const heading = screen.getByRole("heading", { name: "messenger:selectChat", level: 3 })
     const subtitle = screen.getByText("messenger:selectChatDesc")
-    expect(heading).toHaveClass("mx-auto", "max-w-[42rem]", "self-stretch", "text-center")
-    expectInlineStyle(heading, { fontSize: "var(--fs-messenger-hero)" })
+    expect(heading).toHaveClass(
+      "mx-auto",
+      "max-w-[42rem]",
+      "self-stretch",
+      "text-center",
+      "text-xl",
+      "font-semibold"
+    )
+    expect(heading).not.toHaveAttribute("style")
     expect(subtitle).toHaveClass("mx-auto", "max-w-[32rem]", "self-stretch", "text-center")
-    expectInlineStyle(subtitle, { fontSize: "var(--fs-messenger-subtitle)" })
+    expect(subtitle).not.toHaveAttribute("style")
   })
 })
