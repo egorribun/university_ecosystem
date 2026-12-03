@@ -89,6 +89,11 @@ if [[ "$DEPLOY_ENVIRONMENT" == "staging" || "$DEPLOY_ENVIRONMENT" == "production
   if [[ "$DEPLOY_ENVIRONMENT" == "production" ]]; then
     release_args+=(--set "internalHttpMTLS.enabled=true")
   fi
+  # Owner decision 2026-12-03: the production campus runs on Moscow time. Staging
+  # and development keep the application default (UTC).
+  if [[ "$DEPLOY_ENVIRONMENT" == "production" ]]; then
+    release_args+=(--set-string "backend.config.campusTimezone=Europe/Moscow")
+  fi
   # AUD-189: external MinIO and Elasticsearch endpoints need owner-declared TCP 443
   # CIDRs. Fail closed here with a clear message; never default to public egress.
   endpoint_is_external() {

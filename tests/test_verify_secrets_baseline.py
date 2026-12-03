@@ -33501,6 +33501,7 @@ def test_nov14_image_pull_projection_leaves_other_paths_unchanged(path: str) -> 
 
 
 def _aud154_historical_source_bytes(path: str, actual: bytes) -> bytes:
+    actual = _campus_timezone_source_predecessor(path, actual)
     actual = _nov16_chart_comment_historical_source_bytes(path, actual)
     actual = _nov14_image_pull_historical_source_bytes(path, actual)
     actual = _nov12_chart_historical_source_bytes(path, actual)
@@ -35962,7 +35963,10 @@ def test_nov16_push_observation_rebind_preserves_exact_predecessor() -> None:
         _NOV16_LEDGER_PATH, current_ledger
     )
     assert hashlib.sha256(historical_ledger).digest() == _NOV16_LEDGER_PREVIOUS_SHA256
-    values = (root / _NOV16_VALUES_PATH).read_bytes()
+    # The newer campus timezone layer restores this layer's exact input first.
+    values = _campus_timezone_source_predecessor(
+        _NOV16_VALUES_PATH, (root / _NOV16_VALUES_PATH).read_bytes()
+    )
     assert hashlib.sha256(values).digest() == _NOV16_VALUES_CURRENT_SHA256
     historical_values = _nov16_chart_comment_historical_source_bytes(
         _NOV16_VALUES_PATH, values
@@ -36038,7 +36042,8 @@ def test_nov16_push_observation_projection_rejects_drift(
         actual = project_map_source(path, (root / path).read_bytes()) + b"\n"
     elif mutation.startswith("values_"):
         path = _NOV16_VALUES_PATH
-        values = (root / path).read_bytes()
+        # Start from this layer's exact input, restored by the campus timezone layer.
+        values = _campus_timezone_source_predecessor(path, (root / path).read_bytes())
         if mutation == "values_extra":
             actual = values + b"\n"
         else:
@@ -42271,3 +42276,141 @@ def test_schema_clock_rejects_unrecognized_source(path: str) -> None:
     # The chained older layer rejects the same drift after the newest layer.
     with pytest.raises(AssertionError, match="conditional disposition source"):
         _baseline_source_predecessor(path, actual + b"\n")
+
+
+# Campus timezone Helm field (owner approved 2026-12-03): the production release sets
+# CAMPUS_TIMEZONE through the typed backend.config.campusTimezone value, so the
+# pinned chart values file and its schema each gain one inserted block. This newest
+# projection is the chain head: it removes exactly those blocks and restores the
+# HEAD predecessors that the NOV16 comment and NOV12 chart layers bind, before any
+# older layer runs. No identity is added: the inventory stays at 524 dispositions.
+_CAMPUS_TIMEZONE_VALUES_PATH = _NOV16_VALUES_PATH
+_CAMPUS_TIMEZONE_SCHEMA_PATH = "charts/university-ecosystem/values.schema.json"
+# path -> (exact predecessor digest, exact current digest)
+_CAMPUS_TIMEZONE_PINS = {
+    _CAMPUS_TIMEZONE_VALUES_PATH: (
+        _NOV16_VALUES_CURRENT_SHA256,
+        bytes.fromhex(
+            "fc 40 19 3c fb 58 ec 0e eb f5 bf 1d 3e 8e 9a 8e"
+            " d1 b4 b5 16 9b 6e 0e e5 8a a5 4b eb 26 97 9f 0a"
+        ),
+    ),
+    _CAMPUS_TIMEZONE_SCHEMA_PATH: (
+        _NOV12_CHART_REBINDS[_CAMPUS_TIMEZONE_SCHEMA_PATH][3],
+        bytes.fromhex(
+            "38 7f 3b 35 5e 14 7c bd b9 18 fa 41 e3 59 1f 23"
+            " 6f 38 00 25 20 eb 17 66 92 1f 3e 59 b7 a3 20 c5"
+        ),
+    ),
+}
+# The anchor line before each inserted block, and the exact block itself.
+_CAMPUS_TIMEZONE_INSERTIONS = {
+    _CAMPUS_TIMEZONE_VALUES_PATH: (
+        b"    flagdPort: 8013\n",
+        b"    # IANA campus timezone rendered as CAMPUS_TIMEZONE for the API and outbox\n"
+        b"    # worker (backend.env must stay empty in staging/production). Empty keeps\n"
+        b"    # the application default, UTC. The production release sets Europe/Moscow\n"
+        b"    # in .github/scripts/deploy-helm.sh.\n"
+        b'    campusTimezone: ""\n',
+    ),
+    _CAMPUS_TIMEZONE_SCHEMA_PATH: (
+        b'              "maximum": 65535\n',
+        b"            },\n"
+        b'            "campusTimezone": {\n'
+        b'              "type": "string",\n'
+        b'              "maxLength": 64,\n'
+        b'              "pattern": "^$|^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$"\n',
+    ),
+}
+
+
+def _campus_timezone_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _CAMPUS_TIMEZONE_PINS.get(path)
+    if pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        # The older NOV16 and NOV12 chart layers validate the predecessor.
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    anchor, inserted = _CAMPUS_TIMEZONE_INSERTIONS[path]
+    assert actual.count(inserted) == 1, message
+    assert actual.count(anchor + inserted) == 1, message
+    historical = actual.replace(anchor + inserted, anchor, 1)
+    assert hashlib.sha256(historical).digest() == previous, message
+    return historical
+
+
+def test_campus_timezone_rebind_restores_exact_chart_predecessors() -> None:
+    root = Path(__file__).resolve().parents[1]
+    for path, (previous, current) in _CAMPUS_TIMEZONE_PINS.items():
+        live = (root / path).read_bytes()
+        assert hashlib.sha256(live).digest() == current
+        restored = _campus_timezone_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert len(restored.splitlines()) == len(live.splitlines()) - 5
+        assert b"campusTimezone" not in restored
+        assert _campus_timezone_source_predecessor(path, restored) == restored
+        # The older chart layers continue from the restored predecessor to the
+        # unchanged AUD-380 source pin.
+        oldest = _aud154_historical_source_bytes(path, live)
+        assert oldest == _aud154_historical_source_bytes(path, restored)
+        assert (
+            hashlib.sha256(oldest).digest() == _AUD380_CURRENT_DELTA_SOURCE_SHA256[path]
+        )
+    assert _campus_timezone_source_predecessor("unrelated", b"unchanged") == (
+        b"unchanged"
+    )
+
+
+def test_campus_timezone_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(
+        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    )
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    # The inserted blocks hold no digest, credential or key reference.
+    for _anchor, inserted in _CAMPUS_TIMEZONE_INSERTIONS.values():
+        assert re.search(rb"[0-9A-Fa-f]{16}", inserted) is None
+        assert re.search(rb"(?i)secret|password|token|key", inserted) is None
+
+
+@pytest.mark.parametrize("path", sorted(_CAMPUS_TIMEZONE_PINS))
+@pytest.mark.parametrize("mutation", ["truncated", "duplicate", "changed", "moved"])
+def test_campus_timezone_rejects_spoofed_source_drift(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    anchor, inserted = _CAMPUS_TIMEZONE_INSERTIONS[path]
+    assert actual.count(anchor + inserted) == 1
+    if mutation == "truncated":
+        # Drop only the last inserted line; the whole block is the predecessor.
+        last = inserted.rindex(b"\n", 0, len(inserted) - 1) + 1
+        changed = actual.replace(inserted, inserted[:last], 1)
+    elif mutation == "duplicate":
+        changed = actual + inserted
+    elif mutation == "changed":
+        changed = actual.replace(inserted, inserted[:-2] + b"!" + inserted[-1:], 1)
+    else:
+        changed = actual.replace(anchor + inserted, anchor, 1) + inserted
+    previous, _ = _CAMPUS_TIMEZONE_PINS[path]
+    # Pass the digest guard so the exact block guards are the ones that fire.
+    monkeypatch.setitem(
+        _CAMPUS_TIMEZONE_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _campus_timezone_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_CAMPUS_TIMEZONE_PINS))
+def test_campus_timezone_rejects_unrecognized_source(path: str) -> None:
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _campus_timezone_source_predecessor(path, actual + b"\n")
+    # The full chain rejects the same drift at its head.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _aud154_historical_source_bytes(path, actual + b"\n")

@@ -256,7 +256,7 @@ and are not part of this inventory.
 | `APP_PROCESS_ROLE` | The deployment manifests set these explicitly for background workers. API/migration processes retain the secure defaults and therefore cannot start with the revocation capability silently disabled. Defined in `app/core/config/app_gen.py`. | `api` |
 | `ATTENDANCE_TOKEN_SECRET` | Attendance token secret. Defined in `app/core/config/app_gen.py`. | Empty |
 | `ATTENDANCE_TOKEN_TTL_SECONDS` | Attendance token TTL (seconds). Defined in `app/core/config/app_gen.py`. | `300` |
-| `CAMPUS_TIMEZONE` | Campus timezone. Defined in `app/core/config/app_gen.py`. The production Compose overlay (`docker-compose.prod.yml`) sets `Europe/Moscow`; development and CI keep the default. | `UTC` |
+| `CAMPUS_TIMEZONE` | Campus timezone. Defined in `app/core/config/app_gen.py`. Production deployments set `Europe/Moscow` (`docker-compose.prod.yml`, and `backend.config.campusTimezone` from `.github/scripts/deploy-helm.sh`); development, CI and staging keep the default. | `UTC` |
 | `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES` | Email change cleanup retention (minutes). Defined in `app/core/config/app_gen.py`. | `45` |
 | `EMBEDDING_API_BASE` | Embedding API base. Defined in `app/core/config/app_gen.py`. | `https://api.openai.com/v1` |
 | `EMBEDDING_API_KEY` | Embedding API key. Defined in `app/core/config/app_gen.py`. | Empty |

@@ -384,13 +384,15 @@ server {
 ## Campus timezone
 
 `CAMPUS_TIMEZONE` sets the IANA timezone used for recurring lessons,
-reminders, and calendar exports; the default is `UTC`. The production Compose
-overlay `docker-compose.prod.yml` sets `Europe/Moscow` for the backend and both
-workers; development and CI keep `UTC`. For other Compose stacks set it in
-`.env.docker`. In Helm, `backend.env.CAMPUS_TIMEZONE` applies to development
-renders only, because staging and production reject `backend.env`. The server
-calculates lesson dates in the campus timezone, and the browser formats the
-resulting instants for display.
+reminders, and calendar exports; the default is `UTC`. Production uses
+`Europe/Moscow`: `docker-compose.prod.yml` sets it for the backend and both
+workers, and `.github/scripts/deploy-helm.sh` sets
+`backend.config.campusTimezone` for production Helm releases, which renders it
+for the backend and outbox worker. Development, CI and staging keep `UTC`. For
+other local Compose stacks set it in `.env.docker`; in Helm use
+`backend.config.campusTimezone`, because staging and production reject
+`backend.env`. The server calculates lesson dates in the campus timezone, and
+the browser formats the resulting instants for display.
 
 ## Client-IP rate-limit configuration
 

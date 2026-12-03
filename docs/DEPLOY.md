@@ -394,12 +394,14 @@ server {
 
 `CAMPUS_TIMEZONE` задаёт часовой пояс IANA для повторяющихся занятий,
 напоминаний и экспорта календаря; значение по умолчанию — `UTC`.
-Production-оверлей Compose `docker-compose.prod.yml` задаёт `Europe/Moscow` для
-backend и обоих worker; development и CI сохраняют `UTC`. Для других
-Compose-стеков задайте его в `.env.docker`. В Helm `backend.env.CAMPUS_TIMEZONE`
-действует только для development-рендера, поскольку staging и production
-отклоняют `backend.env`. Сервер рассчитывает даты занятий по часовому поясу
-кампуса, браузер форматирует полученные моменты времени для отображения.
+В production используется `Europe/Moscow`: `docker-compose.prod.yml` задаёт его
+для backend и обоих worker, а `.github/scripts/deploy-helm.sh` задаёт
+`backend.config.campusTimezone` для production-релизов Helm, и chart передаёт
+его backend и outbox worker. Development, CI и staging сохраняют `UTC`.
+Для других локальных Compose-стеков задайте его в `.env.docker`, в Helm —
+в `backend.config.campusTimezone`, поскольку staging и production отклоняют
+`backend.env`. Сервер рассчитывает даты занятий по часовому поясу кампуса,
+браузер форматирует полученные моменты времени для отображения.
 
 ## Настройка доверия к proxy IP для rate limit
 
