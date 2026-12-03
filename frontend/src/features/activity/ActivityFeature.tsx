@@ -7,8 +7,8 @@ import FadeSection from "@/components/motion/FadeSection"
 import useActivityData from "@/hooks/useActivityData"
 import { useActivityComparative } from "@/hooks/useActivityComparative"
 import { useSlidingIndicator } from "@/hooks/ui/useSlidingIndicator"
+import { Card } from "@/components/ui/Card"
 
-import { ActivityBackdrop } from "./components/ActivityBackdrop"
 import { ActivityMotivation } from "./components/ActivityMotivation"
 import { AttendanceCard } from "./components/AttendanceCard"
 import { GradesCard } from "./components/GradesCard"
@@ -20,6 +20,9 @@ import { ActivityComparativeCard } from "./components/ActivityComparativeCard"
 import { ActivityExportButton } from "./components/ActivityExportButton"
 import { ActivityTimeline } from "./components/ActivityTimeline"
 import { ActivityUnavailableCard } from "./components/ActivityUnavailableCard"
+
+const RETRY_BUTTON_CLASS =
+  "min-h-[44px] rounded-lg border border-border-subtle bg-surface px-5 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
 
 /**
  * ActivityFeature — Wave 112 SW2 orchestrator.
@@ -64,7 +67,6 @@ export function ActivityFeature() {
   const reduce = useMediaQuery("(prefers-reduced-motion: reduce)")
   const isSm = useMediaQuery(`(max-width: ${breakpoints.small})`)
   const isMd = useMediaQuery(`(max-width: ${breakpoints.mobile})`)
-  const isNarrow = useMediaQuery(`(max-width: ${breakpoints.dashboard})`)
   const isXl = useMediaQuery(`(min-width: ${breakpoints.desktop})`)
   const isLgCompact = useMediaQuery("(min-width: 1024px) and (max-width: 1199px)")
   const ringSize = isSm ? 68 : isMd ? 84 : isLgCompact ? 72 : isXl ? 104 : 96
@@ -79,28 +81,19 @@ export function ActivityFeature() {
   const periodRect = useSlidingIndicator(periodSelectorRef, period)
 
   return (
-    <div className="activity-theme aurora-mesh relative w-full overflow-x-clip py-6 sm:py-8 md:py-10 px-4 sm:px-6 md:px-10 lg:px-14">
-      {/* Layer 0: Decorative backdrop */}
-      <ActivityBackdrop isNarrow={isNarrow} prefersReducedMotion={reduce} />
-
-      {/* Layer 1: Content */}
-      <div ref={contentRef} className="relative z-[1]">
+    <div className="activity-theme relative w-full overflow-x-clip py-6 sm:py-8 md:py-10 px-4 sm:px-6 md:px-10 lg:px-14">
+      <div ref={contentRef} className="relative">
         {/* ── Header ──────────────────────────────── */}
         <header>
           <FadeSection delay="60ms" className="mb-4 flex flex-wrap items-center gap-3 sm:gap-4">
-            <div
-              className={cn(
-                "activity-badge-matte hidden sm:flex h-11 w-11 items-center justify-center",
-                "bg-[var(--bg-surface)] text-[var(--activity-present-accent)]"
-              )}
-            >
+            <div className="hidden sm:flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface text-[var(--activity-present-accent)]">
               <TimelineIcon size={20} aria-hidden="true" />
             </div>
-            <h1 className="flex-1 text-fluid-h1 font-extrabold tracking-tight text-text-primary">
+            <h1 className="flex-1 text-2xl font-semibold tracking-tight text-text-primary">
               {t("activity:title")}
               <span
-                className="ml-2 inline-block align-middle rounded-full bg-[var(--activity-present-accent)] px-2 text-[var(--text-inverse)]"
-                style={{ fontSize: "0.45em" }}
+                className="ml-2 inline-flex items-center justify-center rounded-full border border-border-subtle bg-surface px-2 py-0.5 align-middle font-medium leading-none text-text-secondary"
+                style={{ fontSize: "0.6em" }}
               >
                 {t("activity:hero.badge")}
               </span>
@@ -125,7 +118,7 @@ export function ActivityFeature() {
         <FadeSection delay="100ms">
           <div
             ref={periodSelectorRef}
-            className="activity-period-selector relative isolate mx-auto mb-6 flex w-fit items-center gap-1"
+            className="relative isolate mx-auto mb-6 flex w-fit items-center gap-1 rounded-full border border-border-subtle bg-surface p-1 print:hidden"
             role="radiogroup"
             aria-label={t("activity:a11y.periodSelector")}
           >
@@ -137,7 +130,6 @@ export function ActivityFeature() {
                   transform: `translate3d(${periodRect.left}px, ${periodRect.top}px, 0)`,
                   width: periodRect.width,
                   height: periodRect.height,
-                  boxShadow: "var(--activity-period-indicator-shadow)",
                   transition: reduce
                     ? "none"
                     : "transform 280ms cubic-bezier(0.34, 1.3, 0.64, 1), width 280ms cubic-bezier(0.34, 1.3, 0.64, 1), height 280ms cubic-bezier(0.34, 1.3, 0.64, 1)",
@@ -153,7 +145,7 @@ export function ActivityFeature() {
                 aria-checked={period === option.value}
                 onClick={() => setPeriod(option.value)}
                 className={cn(
-                  "relative min-h-[44px] rounded-full border-0 px-4 py-1.5 text-sm font-bold transition-colors duration-rapid",
+                  "relative min-h-[44px] rounded-full border-0 px-4 py-1.5 text-sm font-medium transition-colors duration-rapid",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
                   period === option.value
                     ? "text-[var(--text-inverse)]"
@@ -167,50 +159,40 @@ export function ActivityFeature() {
         </FadeSection>
 
         {isError && (
-          <div
-            role="alert"
-            className="activity-card-matte mb-8 flex flex-col items-center gap-3 p-6 text-center"
-          >
-            <h2 className="text-lg font-extrabold text-text-primary">
-              {t("activity:error.title")}
-            </h2>
+          <Card role="alert" padding="none" className="mb-8 items-center gap-3 p-6 text-center">
+            <h2 className="text-lg font-semibold text-text-primary">{t("activity:error.title")}</h2>
             <p className="text-sm text-text-secondary">{t("activity:error.description")}</p>
-            <button
-              type="button"
-              onClick={() => void refetch()}
-              className="matte-chip min-h-[44px] px-5 py-2 text-sm font-semibold text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-            >
+            <button type="button" onClick={() => void refetch()} className={RETRY_BUTTON_CLASS}>
               {t("activity:error.retry")}
             </button>
-          </div>
+          </Card>
         )}
 
         {!isError && hasInitiallyLoaded && !hasAnyData && !isPartial && (
-          <section className="activity-card-matte mb-8 p-8 text-center" aria-live="polite">
-            <h2 className="text-lg font-extrabold text-text-primary">
-              {t("activity:empty.title")}
-            </h2>
+          <Card as="section" padding="none" className="mb-8 p-8 text-center" aria-live="polite">
+            <h2 className="text-lg font-semibold text-text-primary">{t("activity:empty.title")}</h2>
             <p className="mt-2 text-sm text-text-secondary">{t("activity:empty.description")}</p>
-          </section>
+          </Card>
         )}
 
         {!isError && isPartial && (
-          <div
+          <Card
             role="status"
-            className="activity-card-matte mb-6 flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+            padding="none"
+            className="mb-6 gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
           >
             <div>
-              <p className="font-bold text-text-primary">{t("activity:partial.title")}</p>
+              <p className="font-medium text-text-primary">{t("activity:partial.title")}</p>
               <p className="text-sm text-text-secondary">{t("activity:partial.description")}</p>
             </div>
             <button
               type="button"
               onClick={() => void refetch()}
-              className="matte-chip min-h-[44px] shrink-0 px-5 py-2 text-sm font-semibold text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className={cn(RETRY_BUTTON_CLASS, "shrink-0")}
             >
               {t("activity:partial.retry")}
             </button>
-          </div>
+          </Card>
         )}
 
         {/* ── Stat Cards ──────────────────────────── */}
@@ -269,7 +251,7 @@ export function ActivityFeature() {
         {hasInitiallyLoaded && hasAnyData && !isError && (
           <FadeSection delay="140ms">
             <section aria-label={t("activity:charts.title")} className="mb-8 md:mb-10">
-              <h2 className="mb-4 text-lg font-extrabold text-text-primary">
+              <h2 className="mb-4 text-lg font-semibold text-text-primary">
                 {t("activity:charts.title")}
               </h2>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6">
@@ -325,7 +307,7 @@ export function ActivityFeature() {
         {hasInitiallyLoaded && hasAnyData && !isError && comparative.hasData && (
           <FadeSection delay="200ms">
             <section aria-label={t("activity:comparative.title")} className="mb-8 md:mb-10">
-              <h2 className="mb-4 text-lg font-extrabold text-text-primary">
+              <h2 className="mb-4 text-lg font-semibold text-text-primary">
                 {t("activity:comparative.title")}
               </h2>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 md:gap-6">

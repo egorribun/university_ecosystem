@@ -36,7 +36,7 @@ interface MapFixture {
 
 function createMapFixture(): MapFixture {
   const container = document.createElement("div")
-  container.className = "map-card-matte"
+  container.setAttribute("data-map-fullscreen-root", "")
   const requestFullscreen = vi.fn().mockResolvedValue(undefined)
   Object.defineProperty(container, "requestFullscreen", {
     configurable: true,

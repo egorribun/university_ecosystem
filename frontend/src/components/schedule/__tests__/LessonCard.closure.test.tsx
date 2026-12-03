@@ -110,7 +110,7 @@ describe("LessonCard", () => {
       "gap-1.5",
       "p-3",
       "mt-5",
-      "sched-current-glow",
+      "border-brand",
       "cursor-pointer"
     )
     expect(card).toHaveStyle({ "--sched-stagger-i": "3", "--sched-progress": "42" })
@@ -195,7 +195,7 @@ describe("LessonCard", () => {
     )
     const compactCard = container.firstElementChild!
     expect(compactCard).toHaveClass("gap-1", "p-2.5")
-    expect(compactCard).not.toHaveClass("cursor-pointer", "sched-current-glow", "mt-5")
+    expect(compactCard).not.toHaveClass("cursor-pointer", "border-brand", "mt-5")
     expect(compactCard).not.toHaveAttribute("role")
     expect(compactCard).toHaveStyle({ "--sched-progress": "0" })
     expect(screen.queryByLabelText("schedule:aria.deleteLesson")).not.toBeInTheDocument()
@@ -214,7 +214,7 @@ describe("LessonCard", () => {
     )
     const fullCard = container.firstElementChild!
     expect(fullCard).toHaveClass("sched-accent-lab", "gap-1.5", "p-3", "cursor-pointer")
-    expect(fullCard).not.toHaveClass("sched-conflict", "sched-current-glow", "mt-5")
+    expect(fullCard).not.toHaveClass("sched-conflict", "border-brand", "mt-5")
     expect(fullCard).toHaveAttribute("role", "button")
     expect(screen.getByLabelText("schedule:aria.deleteLesson")).toBeInTheDocument()
   })

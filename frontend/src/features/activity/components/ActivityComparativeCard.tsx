@@ -33,13 +33,11 @@ export function ActivityComparativeCard({
   const isNeutral = delta === 0
 
   return (
-    <div className="activity-comparative-card min-w-0">
-      <p className="text-micro mb-1 truncate font-semibold uppercase tracking-wider text-text-tertiary">
-        {label}
-      </p>
+    <div className="activity-comparative-card min-w-0 border border-border-subtle">
+      <p className="mb-1 truncate text-sm font-medium text-text-secondary">{label}</p>
       <div className="flex flex-wrap items-end gap-x-2">
         <span
-          className="text-2xl font-black tracking-tighter tabular-nums lining-nums"
+          className="text-2xl font-semibold tracking-tight tabular-nums lining-nums"
           style={{ color: colorVar }}
         >
           {formatValue(current, format)}
@@ -66,7 +64,7 @@ export function ActivityComparativeCard({
         {isNeutral && <Minus size={14} className="text-text-tertiary" aria-hidden="true" />}
         <span
           className={cn(
-            "text-xs font-bold",
+            "text-xs font-medium",
             isPositive && "text-[var(--activity-positive-accent)]",
             isNegative && "text-[var(--activity-negative-accent)]",
             isNeutral && "text-text-tertiary"

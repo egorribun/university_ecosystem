@@ -341,7 +341,7 @@ export function MapSidebar({
         >
           <div className="flex items-center gap-1.5 min-w-0">
             <span
-              className="font-bold"
+              className="font-medium"
               style={isActive ? { color: "var(--_bldg-color)" } : undefined}
             >
               {room.id}
@@ -351,15 +351,11 @@ export function MapSidebar({
           <div className="flex items-center gap-1.5 shrink-0">
             {status && (
               <span
-                className="text-[9px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap"
-                style={{
-                  backgroundColor:
-                    status.status === "free"
-                      ? "color-mix(in srgb, var(--color-emerald-500) 15%, transparent)"
-                      : "color-mix(in srgb, var(--color-rose-500) 15%, transparent)",
-                  color:
-                    status.status === "free" ? "var(--color-emerald-500)" : "var(--color-rose-500)",
-                }}
+                className={`whitespace-nowrap rounded-full px-1.5 py-0.5 text-[9px] font-medium ${
+                  status.status === "free"
+                    ? "bg-success-bg text-success-text"
+                    : "bg-error-bg text-error-text"
+                }`}
               >
                 {status.status === "free"
                   ? t("sidebar.roomFree")
@@ -394,9 +390,7 @@ export function MapSidebar({
       ) : (
         <div
           className="map-sidebar-photo-placeholder"
-          style={{
-            background: `linear-gradient(135deg, ${building.colorHex}, color-mix(in srgb, ${building.colorHex} 60%, black))`,
-          }}
+          style={{ backgroundColor: building.colorHex }}
         >
           <BuildingIcon size={40} strokeWidth={1.5} />
         </div>
@@ -406,7 +400,7 @@ export function MapSidebar({
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
           <div
-            className="flex items-center justify-center h-10 w-10 rounded-lg font-black text-lg"
+            className="flex items-center justify-center h-10 w-10 rounded-lg font-semibold text-lg"
             style={{ backgroundColor: building.colorHex, color: "var(--map-on-accent)" }}
           >
             {building.letter}
@@ -417,7 +411,7 @@ export function MapSidebar({
                 audit catches the h1 → h3 skip; chrome-devtools live-axe didn't.
                 Page heading sequence is now h1 (MapHeader) → h2 (this) →
                 downstream h3 in InstallPrompt (when visible). */}
-            <h2 id={sidebarTitleId} className="font-bold text-sm text-text-primary">
+            <h2 id={sidebarTitleId} className="font-semibold text-sm text-text-primary">
               {building.name}
             </h2>
             <p className="text-xs text-[var(--text-tertiary)] flex items-center gap-1 mt-0.5">
@@ -446,16 +440,14 @@ export function MapSidebar({
       {/* Hours — structured Пн-Пт / Сб / Вс */}
       <div className="flex flex-col gap-1 text-xs">
         <div className="flex items-center gap-1.5 mb-1">
-          <Clock className="h-3.5 w-3.5 text-[var(--color-teal-500)]" />
+          <Clock className="h-3.5 w-3.5 text-(--map-accent-icon)" />
           {isBuildingOpenNow !== null && (
             <span
-              className="font-bold text-[10px] px-1.5 py-0.5 rounded-full"
-              style={{
-                backgroundColor: isBuildingOpenNow
-                  ? "color-mix(in srgb, var(--color-emerald-500) 15%, transparent)"
-                  : "color-mix(in srgb, var(--color-rose-500) 15%, transparent)",
-                color: isBuildingOpenNow ? "var(--color-emerald-500)" : "var(--color-rose-500)",
-              }}
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                isBuildingOpenNow
+                  ? "bg-success-bg text-success-text"
+                  : "bg-error-bg text-error-text"
+              }`}
             >
               {isBuildingOpenNow ? t("hours.openNow") : t("hours.closedNow")}
             </span>
@@ -463,13 +455,13 @@ export function MapSidebar({
         </div>
         <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[var(--text-secondary)]">
           <span>
-            <span className="font-semibold">{t("hours.weekday")}:</span> {building.hours.weekday}
+            <span className="font-medium">{t("hours.weekday")}:</span> {building.hours.weekday}
           </span>
           <span>
-            <span className="font-semibold">{t("hours.saturday")}:</span> {building.hours.saturday}
+            <span className="font-medium">{t("hours.saturday")}:</span> {building.hours.saturday}
           </span>
           <span>
-            <span className="font-semibold">{t("hours.sunday")}:</span> {building.hours.sunday}
+            <span className="font-medium">{t("hours.sunday")}:</span> {building.hours.sunday}
           </span>
         </div>
       </div>
@@ -477,12 +469,13 @@ export function MapSidebar({
       {/* Amenities */}
       {building.amenities.length > 0 && (
         <div className="map-amenities">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] mb-1.5">
-            {t("sidebar.amenities")}
-          </p>
+          <p className="mb-1.5 text-xs font-medium text-text-secondary">{t("sidebar.amenities")}</p>
           <div className="flex flex-wrap gap-1.5">
             {building.amenities.map((a) => (
-              <span key={a} className="map-category-chip text-[10px] px-2 py-0.5">
+              <span
+                key={a}
+                className="rounded-full border border-border-subtle bg-surface-hover px-2 py-0.5 text-[10px] text-text-secondary"
+              >
                 {a}
               </span>
             ))}
@@ -493,9 +486,7 @@ export function MapSidebar({
       {/* Floor selector — replaces deleted FloorSelector.tsx (Wave 101) */}
       {building.floors.length > 1 && (
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] mb-2">
-            {t("sidebar.floor")}
-          </p>
+          <p className="mb-2 text-xs font-medium text-text-secondary">{t("sidebar.floor")}</p>
           <div
             role="radiogroup"
             aria-label={t("floorPlan.selectFloor")}
@@ -510,7 +501,7 @@ export function MapSidebar({
                   role="radio"
                   aria-checked={isActive}
                   onClick={() => onFloorChange(flNum)}
-                  className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-xs font-bold transition-colors${isActive ? " map-accent-tint-medium" : ""}`}
+                  className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-xs font-medium transition-colors${isActive ? " map-accent-tint-medium" : ""}`}
                   style={{
                     backgroundColor: isActive ? undefined : "var(--bg-surface-hover)",
                     color: isActive ? "var(--_bldg-color)" : "var(--text-secondary)",
@@ -526,13 +517,10 @@ export function MapSidebar({
 
       {/* Selected room detail */}
       {selectedRoomData && (
-        <div
-          className="map-card-matte p-3"
-          style={{ "--_accent": building.colorVar } as CSSProperties}
-        >
+        <div className="rounded-lg border border-border-subtle bg-surface p-3">
           <div className="flex items-center justify-between">
             <div>
-              <p className="font-bold text-sm" style={{ color: building.colorHex }}>
+              <p className="font-semibold text-sm" style={{ color: building.colorHex }}>
                 {selectedRoomData.id}
               </p>
               {selectedRoomData.name && (
@@ -560,7 +548,7 @@ export function MapSidebar({
       {/* Room list — memoized via roomListItems (PERF-109-03) */}
       {roomListItems ? (
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] mb-2">
+          <p className="mb-2 text-xs font-medium text-text-secondary">
             {t("sidebar.rooms")} — {t("sidebar.roomCount", { count: floor!.rooms.length })}
           </p>
           <div className="flex flex-col gap-1">{roomListItems}</div>
@@ -579,11 +567,10 @@ export function MapSidebar({
         aria-modal="true"
         aria-labelledby={sidebarTitleId}
         aria-describedby={sidebarDescriptionId}
-        className="fixed inset-x-0 bottom-0 z-50 bg-[var(--map-sidebar-bg)] rounded-t-2xl map-sheet-slide-up"
+        className="fixed inset-x-0 bottom-0 z-50 rounded-t-xl border-t border-border-subtle bg-[var(--map-sidebar-bg)] shadow-xs map-sheet-slide-up"
         style={{
           height: `${sheetHeight}px`,
           paddingBottom: getMobileSheetSafeAreaPadding(),
-          boxShadow: "var(--map-sidebar-shadow)",
         }}
       >
         {/* Drag handle */}
@@ -619,10 +606,9 @@ export function MapSidebar({
   return (
     <div
       key={scrollKey}
-      className="map-sidebar-container w-80 lg:w-96 shrink-0 overflow-y-auto rounded-xl scrollbar-hide map-sidebar-fade-in"
+      className="map-sidebar-container w-80 lg:w-96 shrink-0 overflow-y-auto rounded-xl border border-border-subtle scrollbar-hide map-sidebar-fade-in"
       style={{
         backgroundColor: "var(--map-sidebar-bg)",
-        boxShadow: "var(--map-sidebar-shadow)",
         maxHeight: "calc(100vh - 200px)",
       }}
     >

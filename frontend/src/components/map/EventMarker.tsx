@@ -155,7 +155,7 @@ export function EventMarker({
               >
                 <CalendarDays size={14} color="white" strokeWidth={2.5} />
               </div>
-              <p className="font-bold text-sm leading-tight line-clamp-2">{event.title}</p>
+              <p className="font-semibold text-sm leading-tight line-clamp-2">{event.title}</p>
             </div>
 
             {/* Date/time */}

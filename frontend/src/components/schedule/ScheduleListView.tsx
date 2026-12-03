@@ -97,14 +97,9 @@ export const ScheduleListView = memo(function ScheduleListView({
 
   if (totalLessons === 0) {
     return (
-      <div className="flex items-center justify-center rounded-xl sched-matte-card px-6 py-16">
+      <div className="flex items-center justify-center rounded-xl border border-border-subtle bg-surface px-6 py-16">
         <EmptyState
-          icon={
-            <div className="sched-empty-icon relative">
-              <TodayIcon size={28} />
-              <div className="sched-empty-ring" />
-            </div>
-          }
+          icon={<TodayIcon size={28} />}
           title={t("schedule:list.noLessons", { defaultValue: t("schedule:table.noLessons") })}
           description={t("schedule:empty.selectGroup")}
         />
@@ -130,23 +125,22 @@ export const ScheduleListView = memo(function ScheduleListView({
             {/* ── Sticky day header ──────────────────────── */}
             <div
               className={cn(
-                "sched-list-day-header sticky top-16 z-sticky mb-3 flex items-center gap-3 rounded-xl sched-matte-card px-4 py-3 backdrop-blur-xl",
-                isToday && "sched-today-header"
+                "sched-list-day-header sticky top-16 z-sticky mb-3 flex items-center gap-3 rounded-xl border border-border-subtle bg-surface px-4 py-3",
+                // The sticky header stays opaque over the scrolling lessons;
+                // the today marker keeps its brand underline, not a tint.
+                isToday && "sched-today-header bg-surface!"
               )}
             >
               <h2
                 className={cn(
-                  "text-base font-extrabold tracking-tight",
+                  "text-base font-semibold tracking-tight",
                   isToday ? "text-brand" : "text-text-primary"
                 )}
               >
                 {label}
               </h2>
               {isToday && (
-                <Badge
-                  size="xs"
-                  className="sched-today-badge sched-badge-matte bg-brand text-inverse-text font-bold shadow-glow-primary"
-                >
+                <Badge size="xs" tone="primary">
                   {t("schedule:toolbar.today", { defaultValue: "" })}
                 </Badge>
               )}
@@ -161,7 +155,7 @@ export const ScheduleListView = memo(function ScheduleListView({
                     day: label,
                     defaultValue: `Add lesson for ${label}`,
                   })}
-                  className="ml-auto flex h-9 w-9 min-h-[44px] min-w-[44px] items-center justify-center rounded-lg sched-settings-btn text-brand hover:bg-brand hover:text-inverse-text focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1"
+                  className="ml-auto flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border-subtle bg-surface text-brand transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1"
                 >
                   {/* A11Y-71-01: consistent SVG icon instead of text + */}
                   <AddIcon size={14} aria-hidden="true" />
@@ -188,13 +182,13 @@ export const ScheduleListView = memo(function ScheduleListView({
                       {/* ── Break connector ─────────────── */}
                       {idx > 0 && gap > 0 && (
                         <div className="mb-2.5 flex items-center gap-2 px-1">
-                          <div className="sched-timeline-dot" />
-                          <div className="sched-timeline-line flex-1" />
+                          <div className="h-1.5 w-1.5 shrink-0 rounded-full bg-border-strong" />
+                          <div className="h-px flex-1 bg-border-subtle" />
                           <span className="sched-break-pill">
                             {t("schedule:break", { minutes: gap })}
                           </span>
-                          <div className="sched-timeline-line flex-1" />
-                          <div className="sched-timeline-dot" />
+                          <div className="h-px flex-1 bg-border-subtle" />
+                          <div className="h-1.5 w-1.5 shrink-0 rounded-full bg-border-strong" />
                         </div>
                       )}
                       {/* FIX-71-01: thread currentProgress for glow urgency */}

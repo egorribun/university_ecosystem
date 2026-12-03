@@ -9,7 +9,7 @@ import { MapShortcutsOverlay } from "./MapShortcutsOverlay"
 // on a "?"-keypress and render null statically — those are SKIP). Story passes
 // `open: true` to render the full dialog. Uses framer-motion `m.*` +
 // AnimatePresence + useFocusTrap → LazyMotion decorator. `.map-theme` supplies
-// `.map-card-matte` / `.matte-chip` / `--map-overlay-bg` tokens. layout
+// the `--map-*` tokens; the dialog itself is a flat surface. layout
 // fullscreen (the overlay is `fixed inset-0 z-modal`); `pauseAnimationAtEnd`
 // freezes the spring entrance for Chromatic.
 //

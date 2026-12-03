@@ -50,7 +50,6 @@ vi.mock("@/hooks/useMapEvents", () => ({ useMapEvents: () => ({ events: [], isLo
 vi.mock("@/hooks/useMapWeather", () => ({ useMapWeather: () => ({ data: undefined }) }))
 vi.mock("@/hooks/useMapKeyboardShortcuts", () => ({ useMapKeyboardShortcuts: () => undefined }))
 
-vi.mock("@/components/map/MapBackdrop", () => ({ MapBackdrop: () => null }))
 vi.mock("@/components/map/MapHeader", () => ({ MapHeader: () => null }))
 vi.mock("@/components/map/MapWeatherBadge", () => ({ MapWeatherBadge: () => null }))
 vi.mock("@/components/map/MapCategoryFilter", () => ({ MapCategoryFilter: () => null }))

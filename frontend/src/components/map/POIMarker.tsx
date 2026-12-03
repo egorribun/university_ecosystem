@@ -60,8 +60,8 @@ const noop = () => undefined
 
 /** CSS token reference for POI category colors — defined in map.css */
 function poiColorVar(type: string): string {
-  // Fallback = --color-slate-400 equivalent; inline because CSS var nesting limit
-  return `var(--map-poi-${type}, var(--color-slate-400, #94a3b8))`
+  // Unknown categories fall back to the neutral tertiary text token.
+  return `var(--map-poi-${type}, var(--text-tertiary))`
 }
 
 interface POIMarkerProps {
@@ -170,7 +170,7 @@ export function POIMarker({
                 <Icon size={14} color="white" strokeWidth={2.5} />
               </div>
               <div>
-                <p className="font-bold text-sm leading-tight">{displayName}</p>
+                <p className="font-semibold text-sm leading-tight">{displayName}</p>
                 <p className="text-[10px] text-text-secondary">{t(`poi.categories.${poi.type}`)}</p>
               </div>
             </div>

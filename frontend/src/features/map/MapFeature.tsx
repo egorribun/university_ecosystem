@@ -13,7 +13,6 @@ import useMediaQuery from "@/hooks/useMediaQuery"
 import { useURLState } from "@/hooks/useURLState"
 import { logError } from "@/app/logger"
 import { breakpoints } from "@/theme/tokens"
-import { MapBackdrop } from "@/components/map/MapBackdrop"
 import { Button } from "@/components/ui/Button"
 import { MapHeader } from "@/components/map/MapHeader"
 import { MapSidebar } from "@/components/map/MapSidebar"
@@ -70,7 +69,6 @@ export function MapFeature() {
   const { t, i18n } = useTranslation("map")
   const isNarrow = useMediaQuery(`(max-width: ${breakpoints.content})`)
   const isDark = useSyncExternalStore(subscribeToDarkMode, getIsDark, () => SERVER_SNAPSHOT)
-  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const timePeriod = useTimeOfDay()
   const season = useSeason()
   // Preserve identity during this mount; reopening can retry a rejected load.
@@ -214,8 +212,10 @@ export function MapFeature() {
 
   /* ── Keyboard shortcuts ── */
   const handleToggleFullscreen = useCallback(() => {
-    const container = document.querySelector(".map-card-matte")
-    if (!container) return
+    // The map viewport card goes fullscreen (the same element MapControls
+    // resolves through `data-map-fullscreen-root`).
+    const container = mapViewportRef.current
+    if (!container?.isConnected) return
     if (!document.fullscreenElement) {
       container.requestFullscreen().catch(logError)
     } else {
@@ -243,14 +243,12 @@ export function MapFeature() {
 
   return (
     <div
-      className="map-theme aurora-mesh relative w-full text-text-primary py-6 sm:py-8 md:py-10 px-4 sm:px-6 md:px-10 lg:px-14 overflow-x-clip"
+      className="map-theme relative w-full text-text-primary py-6 sm:py-8 md:py-10 px-4 sm:px-6 md:px-10 lg:px-14 overflow-x-clip"
       data-weather={weatherData?.condition}
       data-time-period={timePeriod}
       data-season={season}
     >
-      <MapBackdrop isNarrow={isNarrow} prefersReducedMotion={prefersReducedMotion} />
-
-      <div className="relative z-[1]">
+      <div className="relative">
         <MapHeader />
         <MapWeatherBadge />
 
@@ -273,7 +271,8 @@ export function MapFeature() {
           <div className={`flex gap-4 ${!isNarrow && currentBuilding ? "flex-row" : "flex-col"}`}>
             <div
               ref={mapViewportRef}
-              className="map-card-matte map-viewport flex-1 min-w-0 overflow-hidden relative"
+              className="map-viewport relative min-w-0 flex-1 overflow-hidden rounded-xl border border-border-subtle bg-surface"
+              data-map-fullscreen-root=""
               role="region"
               aria-label={t("campusMap.ariaLabel")}
               tabIndex={-1}
@@ -292,7 +291,9 @@ export function MapFeature() {
                   <Suspense
                     fallback={
                       <div className="h-full min-h-[inherit] flex items-center justify-center">
-                        <div className="map-poi-chip animate-pulse">{t("campusMap.loading")}</div>
+                        <div className="animate-pulse rounded-full border border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-secondary">
+                          {t("campusMap.loading")}
+                        </div>
                       </div>
                     }
                   >
@@ -316,12 +317,14 @@ export function MapFeature() {
                     type="button"
                     data-testid="map-activation-placeholder"
                     ref={mapPlaceholderRef}
-                    className="absolute inset-0 flex min-h-[inherit] cursor-pointer items-center justify-center p-6 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-teal-500)]"
+                    className="absolute inset-0 flex min-h-[inherit] cursor-pointer items-center justify-center p-6 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
                     aria-label={t("campusMap.interactiveHint")}
                     onFocus={() => activateMap(true)}
                     onClick={() => activateMap(true)}
                   >
-                    <span className="map-poi-chip">{t("campusMap.interactiveHint")}</span>
+                    <span className="rounded-full border border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-secondary">
+                      {t("campusMap.interactiveHint")}
+                    </span>
                   </button>
                 )}
               </WidgetErrorBoundary>

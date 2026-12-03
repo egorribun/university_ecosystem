@@ -252,7 +252,7 @@ export function EditLessonDialog({
               <div>
                 <label
                   htmlFor="edit-lesson-subject"
-                  className="mb-2 block text-sm font-semibold opacity-strong"
+                  className="mb-2 block text-sm font-medium text-text-primary"
                 >
                   {t("schedule:form.subject")}
                 </label>
@@ -267,7 +267,7 @@ export function EditLessonDialog({
               <div>
                 <label
                   htmlFor="edit-lesson-teacher"
-                  className="mb-2 block text-sm font-semibold opacity-strong"
+                  className="mb-2 block text-sm font-medium text-text-primary"
                 >
                   {t("schedule:form.teacher")}
                 </label>
@@ -282,7 +282,7 @@ export function EditLessonDialog({
               <div>
                 <label
                   htmlFor="edit-lesson-room"
-                  className="mb-2 block text-sm font-semibold opacity-strong"
+                  className="mb-2 block text-sm font-medium text-text-primary"
                 >
                   {t("schedule:form.room")}
                 </label>
@@ -298,7 +298,7 @@ export function EditLessonDialog({
                 <label
                   id="edit-lesson-type-label"
                   htmlFor="edit-lesson-type-trigger"
-                  className="mb-2 block text-sm font-semibold opacity-strong"
+                  className="mb-2 block text-sm font-medium text-text-primary"
                 >
                   {t("schedule:form.lessonType")}
                 </label>
@@ -315,7 +315,7 @@ export function EditLessonDialog({
                 <div className="flex-1">
                   <label
                     htmlFor="edit-lesson-start-time"
-                    className="mb-2 block text-sm font-semibold opacity-strong"
+                    className="mb-2 block text-sm font-medium text-text-primary"
                   >
                     {t("schedule:form.startTime")}
                   </label>
@@ -330,7 +330,7 @@ export function EditLessonDialog({
                 <div className="flex-1">
                   <label
                     htmlFor="edit-lesson-end-time"
-                    className="mb-2 block text-sm font-semibold opacity-strong"
+                    className="mb-2 block text-sm font-medium text-text-primary"
                   >
                     {t("schedule:form.endTime")}
                   </label>
@@ -347,7 +347,7 @@ export function EditLessonDialog({
                 <label
                   id="edit-lesson-parity-label"
                   htmlFor="edit-lesson-parity-trigger"
-                  className="mb-2 block text-sm font-semibold opacity-strong"
+                  className="mb-2 block text-sm font-medium text-text-primary"
                 >
                   {t("schedule:form.week")}
                 </label>

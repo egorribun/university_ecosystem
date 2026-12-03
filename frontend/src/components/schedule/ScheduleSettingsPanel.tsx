@@ -69,15 +69,15 @@ export function ScheduleSettingsPanel({
     <AnimatePresence>
       {open && (
         <m.div
-          className="fixed inset-0 z-modal flex items-center justify-center p-4"
+          className="fixed inset-0 z-modal flex items-center justify-center p-4 print:hidden"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
         >
-          {/* Backdrop */}
+          {/* Scrim */}
           <div
-            className="absolute inset-0 bg-[var(--sched-modal-overlay-bg)] backdrop-blur-md"
+            className="absolute inset-0 bg-drawer-overlay"
             onClick={handleClose}
             aria-hidden="true"
           />
@@ -88,7 +88,7 @@ export function ScheduleSettingsPanel({
             role="dialog"
             aria-modal="true"
             aria-labelledby="settings-panel-title"
-            className="sched-settings-dialog relative flex w-full max-w-[28rem] md:max-w-[32rem] max-h-[min(85vh,52rem)] flex-col overflow-hidden rounded-2xl"
+            className="relative flex w-full max-w-[28rem] md:max-w-[32rem] max-h-[min(85vh,52rem)] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-xs"
             initial={prefersReduced ? false : { scale: 0.95, y: 8, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
             exit={prefersReduced ? { opacity: 0 } : { scale: 0.95, y: 8, opacity: 0 }}
@@ -101,7 +101,7 @@ export function ScheduleSettingsPanel({
               <div className="flex items-center justify-between">
                 <h2
                   id="settings-panel-title"
-                  className="text-lg md:text-xl font-bold text-text-primary tracking-tight"
+                  className="text-lg md:text-xl font-semibold text-text-primary tracking-tight"
                 >
                   {t("schedule:settings.title")}
                 </h2>
@@ -114,14 +114,14 @@ export function ScheduleSettingsPanel({
                   <CloseIcon size={16} aria-hidden="true" />
                 </button>
               </div>
-              <div className="sched-settings-divider mt-4" aria-hidden="true" />
+              <div className="mt-4 h-px bg-border-subtle" aria-hidden="true" />
             </div>
 
             {/* ── Content ─────────────────────────────────── */}
             <div className="relative z-surface flex-1 min-h-0 overflow-y-auto px-6 pb-6 space-y-6">
               {/* ── Week navigation ── */}
               <section>
-                <h3 className="mb-3 text-sm font-bold uppercase tracking-wider text-text-secondary">
+                <h3 className="mb-3 text-sm font-medium text-text-secondary">
                   {t("schedule:toolbar.weekNavLabel")}
                 </h3>
                 <div className="flex items-center gap-2">
@@ -129,7 +129,7 @@ export function ScheduleSettingsPanel({
                     type="button"
                     onClick={previousWeek}
                     aria-label={t("schedule:toolbar.prevWeek")}
-                    className="sched-settings-btn flex min-h-11 min-w-11 items-center justify-center rounded-xl text-text-secondary hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand"
+                    className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border-subtle bg-surface text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand"
                   >
                     <ChevronLeft size={16} aria-hidden="true" />
                   </button>
@@ -137,10 +137,10 @@ export function ScheduleSettingsPanel({
                     type="button"
                     onClick={goToCurrentWeek}
                     className={cn(
-                      "relative min-h-11 flex-1 rounded-xl px-4 py-2.5 text-center text-sm font-semibold",
+                      "relative min-h-11 flex-1 rounded-lg border px-4 py-2.5 text-center text-sm font-medium transition-colors",
                       weekOffset === 0
-                        ? "bg-brand text-inverse-text shadow-glow-primary"
-                        : "sched-settings-btn text-text-primary"
+                        ? "border-transparent bg-brand text-inverse-text"
+                        : "border-border-subtle bg-surface text-text-primary hover:bg-surface-hover"
                     )}
                   >
                     {weekOffset === 0
@@ -153,7 +153,7 @@ export function ScheduleSettingsPanel({
                     type="button"
                     onClick={nextWeek}
                     aria-label={t("schedule:toolbar.nextWeek")}
-                    className="sched-settings-btn flex min-h-11 min-w-11 items-center justify-center rounded-xl text-text-secondary hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand"
+                    className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border-subtle bg-surface text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand"
                   >
                     <ChevronRight size={16} aria-hidden="true" />
                   </button>
@@ -162,7 +162,7 @@ export function ScheduleSettingsPanel({
                       type="button"
                       onClick={goToCurrentWeek}
                       aria-label={t("schedule:toolbar.goToToday")}
-                      className="sched-settings-btn flex min-h-11 min-w-11 items-center justify-center rounded-xl text-brand focus-visible:ring-2 focus-visible:ring-brand"
+                      className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border-subtle bg-surface text-brand transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-brand"
                     >
                       <RotateCcw size={14} aria-hidden="true" />
                     </button>
@@ -170,11 +170,11 @@ export function ScheduleSettingsPanel({
                 </div>
               </section>
 
-              <div className="sched-settings-divider" aria-hidden="true" />
+              <div className="h-px bg-border-subtle" aria-hidden="true" />
 
               {/* ── Parity selector ── */}
               <section>
-                <h3 className="mb-3 text-sm font-bold uppercase tracking-wider text-text-secondary">
+                <h3 className="mb-3 text-sm font-medium text-text-secondary">
                   {t("schedule:parity.label")}
                 </h3>
                 {currentParity === null && (
@@ -190,16 +190,16 @@ export function ScheduleSettingsPanel({
                       onClick={() => setCurrentParity(p)}
                       aria-pressed={currentParity === p}
                       className={cn(
-                        "relative flex-1 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-fast overflow-hidden",
+                        "relative min-h-11 flex-1 overflow-hidden rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors duration-fast",
                         currentParity === p
-                          ? "text-inverse-text"
-                          : "sched-settings-btn text-text-secondary hover:text-text-primary"
+                          ? "border-transparent text-inverse-text"
+                          : "border-border-subtle bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary"
                       )}
                     >
                       {currentParity === p && (
                         <m.span
                           layoutId="settings-parity-pill"
-                          className="absolute inset-0 rounded-xl bg-brand shadow-glow-primary"
+                          className="absolute inset-0 rounded-lg bg-brand"
                           transition={
                             prefersReduced
                               ? { duration: 0 }
@@ -213,11 +213,11 @@ export function ScheduleSettingsPanel({
                 </div>
               </section>
 
-              <div className="sched-settings-divider" aria-hidden="true" />
+              <div className="h-px bg-border-subtle" aria-hidden="true" />
 
               {/* ── Export ── */}
               <section>
-                <h3 className="mb-3 text-sm font-bold uppercase tracking-wider text-text-secondary">
+                <h3 className="mb-3 text-sm font-medium text-text-secondary">
                   {t("schedule:toolbar.export")}
                 </h3>
                 <ExportDropdown
@@ -228,11 +228,11 @@ export function ScheduleSettingsPanel({
                 />
               </section>
 
-              <div className="sched-settings-divider" aria-hidden="true" />
+              <div className="h-px bg-border-subtle" aria-hidden="true" />
 
               {/* ── Visible days ── */}
               <section>
-                <h3 className="mb-3 text-sm font-bold uppercase tracking-wider text-text-secondary">
+                <h3 className="mb-3 text-sm font-medium text-text-secondary">
                   {t("schedule:settings.hiddenDays")}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -244,10 +244,10 @@ export function ScheduleSettingsPanel({
                         type="button"
                         onClick={() => toggleWeekday(idx)}
                         className={cn(
-                          "flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-medium transition-all duration-fast",
+                          "flex min-h-11 w-full items-center gap-3 rounded-lg border border-border-subtle px-4 py-3 text-left text-sm font-medium transition-colors duration-fast",
                           isHidden
-                            ? "opacity-50 text-text-secondary bg-surface/[calc(var(--opacity-dim)*100%)]"
-                            : "sched-settings-btn text-text-primary"
+                            ? "bg-transparent text-text-secondary opacity-50"
+                            : "bg-surface text-text-primary hover:bg-surface-hover"
                         )}
                         aria-pressed={!isHidden}
                       >
@@ -267,14 +267,14 @@ export function ScheduleSettingsPanel({
                 </div>
               </section>
 
-              <div className="sched-settings-divider" aria-hidden="true" />
+              <div className="h-px bg-border-subtle" aria-hidden="true" />
 
               {/* ── Toggle options ── */}
               <section>
-                <h3 className="mb-3 text-sm font-bold uppercase tracking-wider text-text-secondary">
+                <h3 className="mb-3 text-sm font-medium text-text-secondary">
                   {t("schedule:toolbar.settings")}
                 </h3>
-                <div className="sched-settings-group overflow-hidden rounded-xl">
+                <div className="divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-surface">
                   {/* Compact mode */}
                   <label className="flex cursor-pointer items-center justify-between px-4 py-3.5 transition-colors hover:bg-surface-hover">
                     <span className="text-sm font-medium text-text-primary">

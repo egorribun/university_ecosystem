@@ -66,9 +66,9 @@ export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps)
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
         >
-          {/* Backdrop */}
+          {/* Scrim */}
           <div
-            className="absolute inset-0 bg-[var(--map-overlay-bg,rgba(0,0,0,0.4))] backdrop-blur-sm"
+            className="absolute inset-0 bg-drawer-overlay"
             onClick={onClose}
             aria-hidden="true"
           />
@@ -80,7 +80,7 @@ export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps)
             data-map-shortcuts-dialog=""
             aria-modal="true"
             aria-label={t("shortcuts.title")}
-            className="map-card-matte relative w-full max-w-[24rem] overflow-hidden rounded-2xl p-6"
+            className="relative w-full max-w-[24rem] overflow-hidden rounded-xl border border-border-subtle bg-surface p-6 shadow-xs"
             initial={prefersReduced ? false : { scale: 0.95, y: 8 }}
             animate={{ scale: 1, y: 0 }}
             exit={prefersReduced ? { opacity: 0 } : { scale: 0.95, y: 8 }}
@@ -92,7 +92,7 @@ export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps)
             <div className="mb-5 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <KeyboardIcon size={18} className="text-brand" aria-hidden="true" />
-                <h2 className="text-lg font-bold text-text-primary">{t("shortcuts.title")}</h2>
+                <h2 className="text-lg font-semibold text-text-primary">{t("shortcuts.title")}</h2>
               </div>
               <button
                 type="button"
@@ -113,7 +113,7 @@ export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps)
                     {keys.map((key) => (
                       <kbd
                         key={key}
-                        className="inline-flex h-6 min-w-6 items-center justify-center rounded-md matte-chip px-1.5 text-xs font-semibold text-text-primary"
+                        className="inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-border-subtle bg-surface-hover px-1.5 text-xs font-medium text-text-primary"
                       >
                         {key}
                       </kbd>

@@ -20,10 +20,16 @@ describe("MapHeader mutation contracts", () => {
       "translated:page.titletranslated:page.badge"
     )
     const badge = screen.getByText("translated:page.badge")
-    expect(badge).toHaveClass("map-badge-matte", "rounded-full", "px-2", "py-0.5")
+    expect(badge).toHaveClass(
+      "border-border-subtle",
+      "bg-surface",
+      "rounded-full",
+      "px-2",
+      "py-0.5"
+    )
     // Small badge copy uses the AA text token, not the icon accent (~2.4:1).
     expect(badge).toHaveClass("text-(--map-badge-text)")
     expect(badge).not.toHaveClass("text-[var(--map-accent-icon)]")
-    expect((badge as HTMLElement).style.fontSize).toBe("0.45em")
+    expect((badge as HTMLElement).style.fontSize).toBe("0.6em")
   })
 })
