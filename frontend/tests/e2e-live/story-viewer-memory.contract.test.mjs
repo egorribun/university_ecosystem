@@ -180,8 +180,12 @@ test("live Stories acceptance proves heap plateau and hidden-tab pause after vie
   assert.match(spec, /Memory\.getDOMCounters/u)
   assert.match(spec, /Runtime\.getHeapUsage/u)
   assert.match(spec, /const HEAP_PLATEAU_TOLERANCE_BYTES = 512 \* 1024/u)
-  assert.match(spec, /earlyHeapMean[\s\S]*?lateHeapMean/u)
-  assert.match(spec, /lateHeapMean\)\.toBeLessThanOrEqual\([\s\S]*?HEAP_PLATEAU_TOLERANCE_BYTES/u)
+  // The plateau compares retained heap without V8 compiled code (shared heap-plateau rule).
+  assert.match(spec, /retainedHeap\.push\(await settleHeapSummary\(page, cdp\)\)/u)
+  assert.match(
+    spec,
+    /retainedHeapPlateau\(retainedHeap\)\s*expect\(lateRetainedBytes\)\.toBeLessThanOrEqual\(\s*earlyRetainedBytes \+ HEAP_PLATEAU_TOLERANCE_BYTES\s*\)/u
+  )
   assert.match(spec, /jsEventListeners/u)
   assert.match(spec, /await expect\.poll\(readProgress\)\.toBeGreaterThan\(0\)/u)
   assert.match(spec, /await expect\(dialog\)\.toHaveCount\(1\)/u)
@@ -370,7 +374,10 @@ test("the full DOM assertion retains its original error and records only a misma
     loop
   )
   const start = spec.lastIndexOf("          try {", assertion)
-  const end = spec.indexOf("\n          measuredHeapSamples.push", assertion)
+  const end = spec.indexOf(
+    "\n          if (RETAINED_HEAP_SNAPSHOT_CYCLES.includes(cycle))",
+    assertion
+  )
   assert.ok(loop >= 0 && start > loop && end > assertion)
   const assertionBlock = spec.slice(start, end)
   const warm = { documents: 2, nodes: 788, jsEventListeners: 458 }
@@ -528,7 +535,7 @@ test("a mismatch trace emits only projected numeric regions in schema 2", async 
 
 test("a trace failure cannot replace the original acceptance error", async () => {
   const spec = await readFile(specUrl, "utf8")
-  const heapAssertion = spec.indexOf("expect(lateHeapMean)")
+  const heapAssertion = spec.indexOf("expect(lateRetainedBytes)")
   const start = spec.indexOf("recordStorySetupFailure(page, error)", heapAssertion)
   const end = spec.indexOf("\n      }\n\n      let cleanupFailed", start)
   assert.ok(heapAssertion >= 0 && start > heapAssertion && end > start)

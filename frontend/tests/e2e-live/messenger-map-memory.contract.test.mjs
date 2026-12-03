@@ -95,30 +95,313 @@ test("the shared heap helper is the story-viewer memory helper", () => {
     "inFlightApiRequests",
     "trackInFlightApiRequests",
     "settleViewerCleanup",
+    "settleHeapSummary",
   ]) {
     assert.ok(story.has(name), name + " exists in the story-viewer memory spec")
     assert.equal(shared.get(name), story.get(name), name + " is copied verbatim")
   }
   assert.ok(heapPlateau.includes("export const HEAP_PLATEAU_WINDOW = 5"))
-  assert.ok(storySpec.includes("measuredHeapSamples.slice(0, 5)"))
-  assert.ok(storySpec.includes("measuredHeapSamples.slice(-5)"))
   assert.match(
     storySpec,
-    /expect\(lateHeapMean\)\.toBeLessThanOrEqual\(earlyHeapMean \+ HEAP_PLATEAU_TOLERANCE_BYTES\)/u
+    /import \{\s*RETAINED_HEAP_SNAPSHOT_CYCLES,\s*retainedHeapPlateau,\s*takeHeapSnapshotSummary,\s*type HeapSnapshotSummary,\s*\} from "\.\/heap-plateau"/u
+  )
+  assert.match(
+    storySpec,
+    /if \(RETAINED_HEAP_SNAPSHOT_CYCLES\.includes\(cycle\)\) \{\s*retainedHeap\.push\(await settleHeapSummary\(page, cdp\)\)\s*\}/u
+  )
+  assert.match(
+    storySpec,
+    /const \{ earlyRetainedBytes, lateRetainedBytes \} = retainedHeapPlateau\(retainedHeap\)\s*expect\(lateRetainedBytes\)\.toBeLessThanOrEqual\(\s*earlyRetainedBytes \+ HEAP_PLATEAU_TOLERANCE_BYTES\s*\)/u
+  )
+  assert.doesNotMatch(storySpec, /HeapMean|measuredHeapSamples/u)
+})
+
+// The node layout V8 writes into heap snapshot meta (HeapSnapshotJSONSerializer).
+const SNAPSHOT_NODE_FIELDS = [
+  "type",
+  "name",
+  "id",
+  "self_size",
+  "edge_count",
+  "trace_node_id",
+  "detachedness",
+]
+const SNAPSHOT_NODE_TYPES = [
+  "hidden",
+  "array",
+  "string",
+  "object",
+  "code",
+  "closure",
+  "regexp",
+  "number",
+  "native",
+  "synthetic",
+  "concatenated string",
+  "sliced string",
+  "symbol",
+  "bigint",
+  "object shape",
+]
+
+/** A V8-format heap snapshot whose nodes have the given [type, self size] pairs. */
+function heapSnapshotJson(nodes, { nodeCount = nodes.length, typeIndex } = {}) {
+  const meta = {
+    node_fields: SNAPSHOT_NODE_FIELDS,
+    node_types: [SNAPSHOT_NODE_TYPES, "string", "number", "number", "number", "number", "number"],
+    edge_fields: ["type", "name_or_index", "to_node"],
+    edge_types: [["context", "element", "property", "internal", "hidden", "shortcut", "weak"]],
+  }
+  const header = { meta, edge_count: 0, trace_function_count: 0 }
+  if (nodeCount !== null) header.node_count = nodeCount
+  const rows = nodes.map(([type, selfSize], index) =>
+    [typeIndex ?? SNAPSHOT_NODE_TYPES.indexOf(type), index, 2 * index + 1, selfSize, 0, 0, 0].join(
+      ","
+    )
+  )
+  // Strings after the nodes array may contain the array's own delimiters.
+  return (
+    `{"snapshot":${JSON.stringify(header)},\n"nodes":[${rows.join("\n,")}],\n"edges":[],\n` +
+    `"trace_function_infos":[],\n"trace_tree":[],\n"samples":[],\n"locations":[],\n` +
+    `"strings":["<dummy>","]\\"nodes\\":[1,2,x"]}`
+  )
+}
+
+function summarizeInChunks(createHeapSnapshotSummarizer, json, chunkSize) {
+  const summarizer = createHeapSnapshotSummarizer()
+  for (let offset = 0; offset < json.length; offset += chunkSize) {
+    summarizer.write(json.slice(offset, offset + chunkSize))
+  }
+  return summarizer.finish()
+}
+
+const MIXED_HEAP = [
+  ["object", 100],
+  ["code", 4000],
+  ["closure", 32],
+  ["string", 24],
+  ["native", 64],
+  ["code", 96],
+  ["array", 16],
+  ["object shape", 40],
+  ["hidden", 8],
+]
+
+test("a streamed heap snapshot sums self sizes per node type at any chunk boundary", async () => {
+  const { createHeapSnapshotSummarizer } = await import(heapPlateauUrl.href)
+  const json = heapSnapshotJson(MIXED_HEAP)
+  for (const chunkSize of [1, 2, 3, 7, 64, json.length]) {
+    assert.deepEqual(summarizeInChunks(createHeapSnapshotSummarizer, json, chunkSize), {
+      nodeCount: 9,
+      selfSizeByNodeType: {
+        object: 100,
+        code: 4096,
+        closure: 32,
+        string: 24,
+        native: 64,
+        array: 16,
+        "object shape": 40,
+        hidden: 8,
+      },
+    })
+  }
+  assert.deepEqual(summarizeInChunks(createHeapSnapshotSummarizer, heapSnapshotJson([]), 5), {
+    nodeCount: 0,
+    selfSizeByNodeType: {},
+  })
+  assert.deepEqual(
+    summarizeInChunks(
+      createHeapSnapshotSummarizer,
+      heapSnapshotJson([["object", 12]], { nodeCount: null }),
+      4
+    ),
+    { nodeCount: 1, selfSizeByNodeType: { object: 12 } }
   )
 })
 
-test("the plateau and growth windows accept a plateau and reject per-cycle growth", async () => {
-  const { counterGrowthWindows, heapPlateauMeans, HEAP_PLATEAU_TOLERANCE_BYTES } = await import(
-    heapPlateauUrl.href
-  )
-  const flat = Array.from({ length: 20 }, (_, cycle) => 10_000_000 + (cycle % 2) * 4096)
-  const flatMeans = heapPlateauMeans(flat)
-  assert.ok(flatMeans.lateHeapMean <= flatMeans.earlyHeapMean + HEAP_PLATEAU_TOLERANCE_BYTES)
-  const leaking = Array.from({ length: 20 }, (_, cycle) => 10_000_000 + cycle * 64 * 1024)
-  const leakingMeans = heapPlateauMeans(leaking)
-  assert.ok(leakingMeans.lateHeapMean > leakingMeans.earlyHeapMean + HEAP_PLATEAU_TOLERANCE_BYTES)
+test("only V8 compiled code is left out of the retained heap", async () => {
+  const {
+    COMPILED_CODE_NODE_TYPES,
+    HEAP_PLATEAU_TOLERANCE_BYTES,
+    RETAINED_HEAP_SNAPSHOT_CYCLES,
+    retainedBytesWithoutCompiledCode,
+    retainedHeapPlateau,
+  } = await import(heapPlateauUrl.href)
+  assert.deepEqual([...COMPILED_CODE_NODE_TYPES], ["code"])
+  assert.deepEqual(RETAINED_HEAP_SNAPSHOT_CYCLES, [4, 19])
 
+  const summary = (selfSizeByNodeType) => ({ nodeCount: 1, selfSizeByNodeType })
+  assert.equal(
+    retainedBytesWithoutCompiledCode(
+      summary({ object: 100, code: 4096, closure: 32, native: 64, "object shape": 40 })
+    ),
+    236
+  )
+  const early = { object: 4_000_000, code: 3_000_000, native: 1_000_000, string: 500_000 }
+  const within = (late) => {
+    const { earlyRetainedBytes, lateRetainedBytes } = retainedHeapPlateau([
+      summary(early),
+      summary(late),
+    ])
+    return lateRetainedBytes <= earlyRetainedBytes + HEAP_PLATEAU_TOLERANCE_BYTES
+  }
+  // Tier-up adds megabytes of code while the page retains nothing new.
+  assert.equal(within({ ...early, code: early.code + 2 * 1024 * 1024 }), true)
+  // Retained objects, closures, strings or detached DOM beyond 512 KiB are a leak.
+  assert.equal(within({ ...early, object: early.object + 600 * 1024 }), false)
+  assert.equal(within({ ...early, native: early.native + 600 * 1024 }), false)
+  assert.equal(within({ ...early, closure: 300 * 1024, string: early.string + 300 * 1024 }), false)
+  assert.equal(within({ ...early, object: early.object + 512 * 1024 }), true)
+
+  assert.throws(() => retainedHeapPlateau([summary(early)]), /one snapshot closing each window/u)
+  assert.throws(
+    () => retainedHeapPlateau([summary(early), summary(early), summary(early)]),
+    /one snapshot closing each window/u
+  )
+  assert.throws(
+    () => retainedHeapPlateau([undefined, summary(early)]),
+    /one snapshot closing each window/u
+  )
+})
+
+test("a malformed or truncated heap snapshot is rejected", async () => {
+  const { createHeapSnapshotSummarizer } = await import(heapPlateauUrl.href)
+  const json = heapSnapshotJson(MIXED_HEAP)
+  const nodesStart = json.indexOf('"nodes":[') + '"nodes":['.length
+  const nodesEnd = json.indexOf("],\n")
+  const withNodes = (nodes) => json.slice(0, nodesStart) + nodes + json.slice(nodesEnd)
+  const rejects = (text, pattern, chunkSize = 3) =>
+    assert.throws(
+      () => summarizeInChunks(createHeapSnapshotSummarizer, text, chunkSize),
+      pattern,
+      text.slice(nodesStart, nodesStart + 40)
+    )
+
+  rejects(json.slice(0, nodesEnd), /ended before its nodes array closed/u)
+  rejects(json.slice(0, 20), /ended before its nodes array closed/u)
+  rejects(heapSnapshotJson(MIXED_HEAP, { nodeCount: 8 }), /node count does not match/u)
+  rejects(heapSnapshotJson([["object", 1]], { typeIndex: 99 }), /unknown type/u)
+  rejects(withNodes("3,0,1,8,0,0"), /ends inside a node/u)
+  rejects(withNodes("3,0,1,8,0,0,0,"), /malformed/u)
+  rejects(withNodes("3,,0,1,8,0,0,0"), /malformed/u)
+  rejects(withNodes("3,0,1,8 9,0,0,0"), /malformed/u)
+  rejects(withNodes("3,0,1,-8,0,0,0"), /malformed/u)
+  rejects(withNodes(",3,0,1,8,0,0,0"), /malformed/u)
+  rejects('{"snapshot":{"meta":{}},"nodes":[]}', /no node layout/u)
+  rejects(
+    '{"snapshot":{"meta":{"node_fields":["type","name"],"node_types":[["object"]]}},"nodes":[]}',
+    /no type or self size/u
+  )
+  rejects("{" + " ".repeat(70 * 1024), /header is too long/u, 4096)
+})
+
+test("a CDP heap snapshot is summarized from its chunks and the listener is removed", async () => {
+  const { takeHeapSnapshotSummary } = await import(heapPlateauUrl.href)
+  const fakeHeapProfiler = (chunks, sendError) => {
+    const listeners = new Set()
+    const calls = []
+    return {
+      listeners,
+      calls,
+      on(event, listener) {
+        assert.equal(event, "HeapProfiler.addHeapSnapshotChunk")
+        listeners.add(listener)
+      },
+      off(event, listener) {
+        assert.equal(event, "HeapProfiler.addHeapSnapshotChunk")
+        listeners.delete(listener)
+      },
+      async send(method, params) {
+        calls.push([method, params])
+        for (const chunk of chunks) {
+          for (const listener of [...listeners]) listener({ chunk })
+        }
+        if (sendError) throw sendError
+      },
+    }
+  }
+  const json = heapSnapshotJson(MIXED_HEAP)
+  const cdp = fakeHeapProfiler([json.slice(0, 50), json.slice(50, 333), json.slice(333)])
+  const summary = await takeHeapSnapshotSummary(cdp)
+  assert.equal(summary.selfSizeByNodeType.code, 4096)
+  assert.deepEqual(cdp.calls, [
+    ["HeapProfiler.takeHeapSnapshot", { reportProgress: false, captureNumericValue: false }],
+  ])
+  assert.equal(cdp.listeners.size, 0)
+
+  const broken = fakeHeapProfiler([json.slice(0, json.indexOf("],\n")) + "x", "]"])
+  await assert.rejects(takeHeapSnapshotSummary(broken), /malformed/u)
+  assert.equal(broken.listeners.size, 0)
+
+  const failed = fakeHeapProfiler([json.slice(0, 40)], new Error("target closed"))
+  await assert.rejects(takeHeapSnapshotSummary(failed), /target closed/u)
+  assert.equal(failed.listeners.size, 0)
+
+  await assert.rejects(
+    takeHeapSnapshotSummary(fakeHeapProfiler([json.slice(0, 40)])),
+    /ended before its nodes array closed/u
+  )
+})
+
+test("a retained-heap snapshot is retaken when API traffic overlaps it", async (t) => {
+  const statements = topLevelStatements(heapPlateau, "heap-plateau.ts")
+  const javascript = ts.transpileModule(
+    ["inFlightApiRequests", "trackInFlightApiRequests", "settleHeapSummary"]
+      .map((name) => statements.get(name))
+      .join("\n"),
+    { compilerOptions: { target: ts.ScriptTarget.ES2022 } }
+  ).outputText
+  for (const phase of ["before", "during"]) {
+    await t.test(phase, async () => {
+      const listeners = new Map()
+      const request = { url: () => "https://stand.invalid/api/v1/chats" }
+      const page = {
+        on(event, callback) {
+          listeners.set(event, callback)
+        },
+        emit(event) {
+          listeners.get(event)(request)
+        },
+      }
+      let snapshots = 0
+      const takeHeapSnapshotSummary = async () => {
+        snapshots += 1
+        if (phase === "during" && snapshots === 1) page.emit("request")
+        return { nodeCount: snapshots, selfSizeByNodeType: { object: snapshots } }
+      }
+      let misses = 0
+      const expect = {
+        poll(callback) {
+          return {
+            async toBe(expected) {
+              for (let attempt = 0; attempt < 5; attempt += 1) {
+                if ((await callback()) === expected) return
+                misses += 1
+                page.emit("requestfinished")
+              }
+              throw new Error("snapshot did not settle")
+            },
+          }
+        },
+      }
+      const helpers = runInNewContext(
+        `${javascript}\n({ trackInFlightApiRequests, settleHeapSummary })`,
+        { expect, takeHeapSnapshotSummary, URL }
+      )
+      await assert.rejects(helpers.settleHeapSummary(page, {}), /tracking must start/u)
+      helpers.trackInFlightApiRequests(page)
+      if (phase === "before") page.emit("request")
+      const summary = await helpers.settleHeapSummary(page, {})
+      assert.equal(misses, 1)
+      assert.equal(snapshots, phase === "before" ? 1 : 2)
+      assert.deepEqual({ ...summary.selfSizeByNodeType }, { object: snapshots })
+    })
+  }
+})
+
+test("the counter growth windows accept noise and reject per-cycle growth", async () => {
+  const { counterGrowthWindows } = await import(heapPlateauUrl.href)
+  const flat = Array.from({ length: 20 }, (_, cycle) => 10_000_000 + (cycle % 2) * 4096)
   const noisyListeners = [120, 121, 120, 122, 120, 121, 120, 121, 122, 120]
   const noisy = counterGrowthWindows([...noisyListeners, ...noisyListeners])
   assert.ok(noisy.lateMin <= noisy.earlyMax)
@@ -128,7 +411,7 @@ test("the plateau and growth windows accept a plateau and reject per-cycle growt
   assert.deepEqual(leakingListeners, { earlyMax: 124, lateMin: 135 })
   assert.ok(leakingListeners.lateMin > leakingListeners.earlyMax)
 
-  assert.throws(() => heapPlateauMeans([1, 2, 3]), /two disjoint windows/u)
+  assert.throws(() => counterGrowthWindows([1, 2, 3]), /two disjoint windows/u)
   assert.throws(
     () => counterGrowthWindows([...flat.slice(0, 19), Number.NaN]),
     /two disjoint windows/u
@@ -189,7 +472,7 @@ test("messenger and map cycles use real SPA navigation and the shared heap helpe
   assert.match(spec, /await expect\(canvas\)\.toHaveCount\(0\)/u)
   assert.match(
     spec,
-    /for \(let cycle = 0; cycle < MEASURED_CYCLES; cycle \+= 1\) \{\s*await openAndClose\(\)\s*snapshots\.push\(await settleViewerCleanup\(page, cdp\)\)/u
+    /for \(let cycle = 0; cycle < MEASURED_CYCLES; cycle \+= 1\) \{\s*await openAndClose\(\)\s*snapshots\.push\(await settleViewerCleanup\(page, cdp\)\)\s*if \(RETAINED_HEAP_SNAPSHOT_CYCLES\.includes\(cycle\)\) \{\s*retainedHeap\.push\(await settleHeapSummary\(page, cdp\)\)\s*\}\s*\}/u
   )
   assert.match(
     spec,
@@ -197,8 +480,9 @@ test("messenger and map cycles use real SPA navigation and the shared heap helpe
   )
   assert.match(
     spec,
-    /expect\(lateHeapMean, surface \+ " heap plateau"\)\.toBeLessThanOrEqual\(\s*earlyHeapMean \+ HEAP_PLATEAU_TOLERANCE_BYTES\s*\)/u
+    /const \{ earlyRetainedBytes, lateRetainedBytes \} = retainedHeapPlateau\(retainedHeap\)\s*expect\(lateRetainedBytes, surface \+ " retained heap plateau"\)\.toBeLessThanOrEqual\(\s*earlyRetainedBytes \+ HEAP_PLATEAU_TOLERANCE_BYTES\s*\)/u
   )
+  assert.doesNotMatch(spec, /HeapMean|jsHeapUsedBytes/u)
   assert.ok(spec.includes('for (const counter of ["jsEventListeners", "documents"] as const)'))
   assert.doesNotMatch(
     spec,
