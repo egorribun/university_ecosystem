@@ -173,7 +173,7 @@ export function ScheduleHeader({
                     </Badge>
                     {timeLeftShort && (
                       <span
-                        className="inline-flex items-center gap-1 rounded-lg border border-border-subtle bg-surface-hover px-2 py-0.5 text-xs font-medium font-mono tabular-nums text-text-secondary"
+                        className="inline-flex items-center gap-1 rounded-lg border border-border-subtle bg-surface-hover px-2 py-0.5 text-xs font-medium tabular-nums text-text-secondary"
                         aria-live="polite"
                         aria-label={timeLeftText}
                       >
@@ -198,7 +198,7 @@ export function ScheduleHeader({
                         {currentLesson.room}
                       </span>
                     )}
-                    <span className="flex items-center gap-1 font-mono tabular-nums">
+                    <span className="flex items-center gap-1 tabular-nums">
                       <ClockIcon size={14} className="text-brand" aria-hidden="true" />
                       {`${getTimeStr(currentLesson)}–${getEndTimeStr(currentLesson)}`}
                     </span>
@@ -229,13 +229,13 @@ export function ScheduleHeader({
                     {nextLesson.room}
                   </span>
                 )}
-                <span className="flex items-center gap-1 text-xs font-mono tabular-nums text-text-secondary">
+                <span className="flex items-center gap-1 text-xs tabular-nums text-text-secondary">
                   <ClockIcon size={12} className="text-brand opacity-60" aria-hidden="true" />
                   {`${getTimeStr(nextLesson)}–${getEndTimeStr(nextLesson)}`}
                 </span>
                 {timeLeftShort && (
                   <span
-                    className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface-hover px-1.5 py-0.5 text-[0.625rem] font-medium font-mono tabular-nums text-text-secondary"
+                    className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface-hover px-1.5 py-0.5 text-[0.625rem] font-medium tabular-nums text-text-secondary"
                     aria-live="polite"
                     aria-label={timeLeftText}
                   >

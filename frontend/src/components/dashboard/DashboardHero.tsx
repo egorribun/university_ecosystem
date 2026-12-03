@@ -105,12 +105,12 @@ export function DashboardHero({
               >
                 <Badge
                   size="sm"
-                  className="shrink-0 font-mono text-text-primary"
+                  className="shrink-0 text-text-primary"
                   aria-label={
                     isClockReady ? t("common:ariaCurrentTime") : t("common:aria.loadingTime")
                   }
                 >
-                  <span className="flex items-baseline gap-1.5 font-mono text-xl leading-none tabular-nums">
+                  <span className="flex items-baseline gap-1.5 text-xl leading-none tabular-nums">
                     <span>{isClockReady ? hh : "--"}</span>
                     <span aria-hidden="true" className="inline-block opacity-soft">
                       :

@@ -239,7 +239,15 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                         )}
                         style={{ borderColor: "var(--sched-grid-border)" }}
                       >
-                        <div className="sched-empty-cell w-full" />
+                        {/* Empty cells stay blank: no placeholder blocks that
+                            read as loading skeletons. Lessons fill a day from
+                            the first row down, so an empty first cell means
+                            the whole day is free; it carries one quiet label. */}
+                        {rowIdx === 0 && (
+                          <span aria-hidden="true" className="text-xs text-text-tertiary">
+                            {t("schedule:table.emptyDay")}
+                          </span>
+                        )}
                       </div>
                     )
                   }

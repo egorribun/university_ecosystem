@@ -226,6 +226,13 @@ describe("DashboardHero closure", () => {
     expect(parity.parentElement?.textContent).toBe(
       "dashboard:academicWeek:32 · dashboard:parityEven"
     )
+
+    // The clock is set in Onest (ADR-057: one family) with tabular figures,
+    // so the digits keep their width as they tick without a monospace face.
+    const clock = screen.getByLabelText("common:ariaCurrentTime")
+    const digits = clock.querySelector(".tabular-nums")
+    expect(digits).toHaveTextContent("09:15")
+    expect(clock.outerHTML).not.toContain("font-mono")
   })
 
   it("keeps browser-local greeting, time, date, and week hidden until the clock is ready", () => {

@@ -139,11 +139,9 @@ export const LessonCard = memo(function LessonCard({
       </div>
 
       {/* ── Subject ─────────────────────────────────────── */}
-      {/* Single-word subjects are wider than a 169px grid column. The title
-          hyphenates in the subject's own language (Russian subjects also
-          appear in the English UI), breaks inside the word without a
-          dictionary, and the line clamp ends with an ellipsis; the tooltip
-          keeps the full subject. */}
+      {/* The title wraps only between words; the line clamp ends a long
+          title with an ellipsis and the tooltip keeps the full subject. lang
+          marks Russian subjects, which also appear in the English UI. */}
       <h3
         lang={subjectLang(lesson.subject)}
         title={lesson.subject ?? undefined}
