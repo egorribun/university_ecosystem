@@ -26,8 +26,6 @@
   "labels": {
     "course": "Курс",
     "recordBook": "Зачётная книжка",
-    "vcard": "Визитка",
-    "viewQR": "Посмотреть QR-код",
     "institute": "Институт",
     "educationLevel": "Уровень образования",
     "department": "Кафедра",
@@ -37,13 +35,8 @@
     "about": "О себе"
   },
   "placeholders": {
-    "status": "Статус не указан",
     "email": "Email не указан",
-    "telegram": "Telegram не указан",
     "about": "Расскажи о себе"
-  },
-  "tooltips": {
-    "scanToSave": "Наведи камеру, чтобы сохранить контакт"
   },
   "fields": {
     "achievementIssuerFallback": "Учёный совет",
@@ -58,7 +51,6 @@
   },
   "sections": {
     "nowPlaying": "Сейчас играет",
-    "details": "Сведения",
     "profileDetails": "Детали профиля",
     "achievements": "Достижения"
   },

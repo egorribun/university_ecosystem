@@ -9,9 +9,8 @@ import {
   editSearchField,
   isEditRequested,
   resolveSettingsTab,
-  settingsSearchSchema,
-  type SettingsSearch,
 } from "../schema"
+import { settingsSearchSchema, type SettingsSearch } from "../searchSchema"
 import { profileSearchSchema } from "@/features/profile/schema"
 
 /**

@@ -2,7 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react"
 import * as Sentry from "@sentry/react"
 import { withTranslation, type WithTranslation } from "react-i18next"
 import { logError } from "@/app/logger"
-import { Button } from "@/components/ui/Button"
+import { ErrorActionButton } from "@/components/error/ErrorActionButton"
 
 interface ErrorBoundaryProps extends WithTranslation {
   children: ReactNode
@@ -108,15 +108,15 @@ export class ErrorBoundaryInner extends Component<ErrorBoundaryProps, ErrorBound
               </details>
             )}
             <div className="flex flex-col gap-3 sm:flex-row sm:justify-center">
-              <Button type="button" variant="solid" onClick={this.handleRetry}>
+              <ErrorActionButton variant="solid" onClick={this.handleRetry}>
                 {t("system:errorBoundary.retry")}
-              </Button>
-              <Button type="button" variant="outline" onClick={this.handleReload}>
+              </ErrorActionButton>
+              <ErrorActionButton variant="outline" onClick={this.handleReload}>
                 {t("system:errorBoundary.reload")}
-              </Button>
-              <Button type="button" variant="outline" onClick={this.handleGoHome}>
+              </ErrorActionButton>
+              <ErrorActionButton variant="outline" onClick={this.handleGoHome}>
                 {t("system:errorBoundary.goHome")}
-              </Button>
+              </ErrorActionButton>
             </div>
           </div>
         </div>

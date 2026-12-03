@@ -3,11 +3,8 @@ import { lazy } from "react"
 import * as v from "valibot"
 import { currentUserQueryOptions } from "@/api/hooks/users"
 import { sessionsQueryOptions } from "@/api/hooks/sessions"
-import {
-  DEFAULT_SETTINGS_TAB,
-  settingsSearchSchema,
-  SETTINGS_TAB,
-} from "@/features/settings/schema"
+import { DEFAULT_SETTINGS_TAB, SETTINGS_TAB } from "@/features/settings/schema"
+import { settingsSearchSchema } from "@/features/settings/searchSchema"
 
 const Settings = lazy(() => import("@/pages/Settings"))
 

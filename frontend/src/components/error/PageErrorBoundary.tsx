@@ -20,7 +20,7 @@ import { useTranslation } from "react-i18next"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 import * as Sentry from "@sentry/react"
 import { logError } from "@/app/logger"
-import { Button } from "@/components/ui/Button"
+import { ErrorActionButton } from "./ErrorActionButton"
 import { extractApiError } from "@/utils/error"
 
 interface PageErrorBoundaryProps {
@@ -105,12 +105,12 @@ export function PageErrorFallback({
         )}
       </div>
       <div className="flex gap-3">
-        <Button type="button" variant="solid" onClick={onRetry}>
+        <ErrorActionButton variant="solid" onClick={onRetry}>
           {t("system:pageError.retry")}
-        </Button>
-        <Button type="button" variant="outline" onClick={onGoHome}>
+        </ErrorActionButton>
+        <ErrorActionButton variant="outline" onClick={onGoHome}>
           {t("system:pageError.home")}
-        </Button>
+        </ErrorActionButton>
       </div>
     </div>
   )

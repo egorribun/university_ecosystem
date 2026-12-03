@@ -95,7 +95,6 @@
       "fileTooLarge": "File is larger than 5 MB"
     },
     "avatar": {
-      "title": "Profile photo",
       "subtitle": "PNG, JPG, or WebP up to 5 MB",
       "change": "Change photo",
       "delete": "Remove photo",

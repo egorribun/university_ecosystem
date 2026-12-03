@@ -95,7 +95,6 @@
       "fileTooLarge": "Файл больше 5 МБ"
     },
     "avatar": {
-      "title": "Фото профиля",
       "subtitle": "PNG, JPG или WebP до 5 МБ",
       "change": "Сменить фото",
       "delete": "Удалить фото",
