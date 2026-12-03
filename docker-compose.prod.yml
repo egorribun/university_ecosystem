@@ -168,6 +168,9 @@ services:
       - ws_hub_internal_secret
     environment:
       ENVIRONMENT: production
+      # Owner decision 2026-12-03: the production campus runs on Moscow time. The
+      # reset env_file cannot supply it; development and CI keep the UTC default.
+      CAMPUS_TIMEZONE: Europe/Moscow
       DATABASE_URL: !reset null
       SECRET_KEY: !reset null
       NATS_AUTH_TOKEN: !reset null
@@ -270,6 +273,8 @@ services:
       - ws_hub_internal_secret
     environment:
       ENVIRONMENT: production
+      # Schedule reminders use the same campus zone as the API.
+      CAMPUS_TIMEZONE: Europe/Moscow
       DATABASE_URL: !reset null
       SECRET_KEY: !reset null
       NATS_AUTH_TOKEN: !reset null
@@ -357,6 +362,8 @@ services:
       - ws_hub_internal_secret
     environment:
       ENVIRONMENT: production
+      # Event notifications format their times in the campus zone.
+      CAMPUS_TIMEZONE: Europe/Moscow
       DATABASE_URL: !reset null
       SECRET_KEY: !reset null
       NATS_AUTH_TOKEN: !reset null

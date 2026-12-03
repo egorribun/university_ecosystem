@@ -184,6 +184,28 @@ def test_production_spicedb_does_not_inherit_development_insecure_mode(
     assert value is None or str(value).strip().lower() in {"", "false", "0", "no"}
 
 
+@pytest.mark.parametrize(
+    "service_name", ("backend", "notifications-worker", "outbox-worker")
+)
+def test_production_campus_timezone_is_moscow_and_development_keeps_its_source(
+    service_name: str,
+) -> None:
+    """Owner decision 2026-12-03: only the production overlay pins Moscow time."""
+    base = _compose(_BASE_COMPOSE_PATH)["services"][service_name]
+    production = _compose(_PRODUCTION_COMPOSE_PATH)["services"][service_name]
+    assert (
+        _merged_environment(base, production).get("CAMPUS_TIMEZONE") == "Europe/Moscow"
+    )
+    # Development and CI still read the name from the interpolation file.
+    assert "CAMPUS_TIMEZONE" not in (base.get("environment") or {})
+    allowlists = [
+        (_repo_root() / path).read_text(encoding="utf-8").splitlines()
+        for path in _normalized_sequence(base.get("env_file"))
+    ]
+    assert allowlists
+    assert all("CAMPUS_TIMEZONE" in names for names in allowlists)
+
+
 @pytest.mark.parametrize("service_name", ("backend", "notifications-worker"))
 def test_development_compose_retains_explicit_local_environment(
     service_name: str,

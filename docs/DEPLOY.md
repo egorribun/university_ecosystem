@@ -394,9 +394,12 @@ server {
 
 `CAMPUS_TIMEZONE` задаёт часовой пояс IANA для повторяющихся занятий,
 напоминаний и экспорта календаря; значение по умолчанию — `UTC`.
-В Compose задайте его в `.env.docker`, в Helm — в
-`backend.env.CAMPUS_TIMEZONE`. Сервер рассчитывает даты занятий по часовому
-поясу кампуса, браузер форматирует полученные моменты времени для отображения.
+Production-оверлей Compose `docker-compose.prod.yml` задаёт `Europe/Moscow` для
+backend и обоих worker; development и CI сохраняют `UTC`. Для других
+Compose-стеков задайте его в `.env.docker`. В Helm `backend.env.CAMPUS_TIMEZONE`
+действует только для development-рендера, поскольку staging и production
+отклоняют `backend.env`. Сервер рассчитывает даты занятий по часовому поясу
+кампуса, браузер форматирует полученные моменты времени для отображения.
 
 ## Настройка доверия к proxy IP для rate limit
 

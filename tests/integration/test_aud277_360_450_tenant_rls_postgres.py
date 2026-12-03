@@ -119,6 +119,11 @@ def rls_schema(request: pytest.FixtureRequest) -> Iterator[SimpleNamespace]:
                 connection.exec_driver_sql(
                     f'GRANT SELECT, DELETE ON public.push_subscriptions TO "{ordinary_role}"'
                 )
+                # create-admin consumes the owner's outstanding reset links: the
+                # UPDATE reads user_id and used in its WHERE and writes used only.
+                connection.exec_driver_sql(
+                    f'GRANT SELECT (user_id, used), UPDATE (used) ON public.password_reset_tokens TO "{ordinary_role}"'
+                )
                 for table in _CORE_TABLES:
                     connection.exec_driver_sql(
                         f'ALTER TABLE public.{table} OWNER TO "{ordinary_role}"'
@@ -984,6 +989,42 @@ async def test_mfa_reset_real_producer_uses_target_owner_under_bypass(
         admin.dispose()
 
 
+def _reset_token_privileges(connection: Connection, role: str) -> set[str]:
+    """Every effective table and column privilege of ``role`` on reset links."""
+    table = {
+        f"table:{privilege}"
+        for privilege in (
+            "SELECT",
+            "INSERT",
+            "UPDATE",
+            "DELETE",
+            "TRUNCATE",
+            "REFERENCES",
+            "TRIGGER",
+            "MAINTAIN",
+        )
+        if connection.scalar(
+            sa.text(
+                "SELECT has_table_privilege(:role, 'public.password_reset_tokens', :privilege)"
+            ),
+            {"role": role, "privilege": privilege},
+        )
+    }
+    columns = connection.execute(
+        sa.text(
+            "SELECT attribute.attname, privilege.name FROM pg_attribute AS attribute"
+            " CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'REFERENCES'])"
+            " AS privilege(name)"
+            " WHERE attribute.attrelid = 'public.password_reset_tokens'::regclass"
+            " AND attribute.attnum > 0 AND NOT attribute.attisdropped"
+            " AND has_column_privilege(:role, attribute.attrelid, attribute.attnum,"
+            " privilege.name)"
+        ),
+        {"role": role},
+    ).all()
+    return table | {f"{column}:{privilege}" for column, privilege in columns}
+
+
 @contextlib.asynccontextmanager
 async def _admin_cli(rls_schema, monkeypatch, *, configured=_TENANT_A):
     """Run the actual CLI coroutine against the ordinary owned PostgreSQL role."""
@@ -1105,6 +1146,25 @@ async def test_create_admin_real_producer_scopes_create_and_reset(
                         "expires": dt.datetime.now(dt.UTC) + dt.timedelta(hours=1),
                     },
                 )
+                # An outstanding link of the reset account and of another account.
+                owner_link, other_link = uuid.uuid4(), uuid.uuid4()
+                for link, owner in ((owner_link, user.id), (other_link, _USER_A)):
+                    connection.execute(
+                        sa.text(
+                            "INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at) VALUES (:id, :user, :hash, :expires)"
+                        ),
+                        {
+                            "id": link,
+                            "user": owner,
+                            "hash": uuid.uuid4().hex,
+                            "expires": dt.datetime.now(dt.UTC) + dt.timedelta(hours=1),
+                        },
+                    )
+                # The least-privilege CLI role holds exactly the reset-link grant
+                # the invalidation needs: no table-wide privilege, no other column.
+                assert _reset_token_privileges(
+                    connection, str(rls_schema.ordinary.username)
+                ) == {"user_id:SELECT", "used:SELECT", "used:UPDATE"}
             assert user.hashed_password == cli.digest
             replacement = uuid.uuid4().hex
             assert replacement != user.hashed_password
@@ -1136,6 +1196,16 @@ async def test_create_admin_real_producer_scopes_create_and_reset(
                     )
                     is True
                 )
+                # The reset consumed only the reset account's outstanding link.
+                links = dict(
+                    connection.execute(
+                        sa.text(
+                            "SELECT id, used FROM password_reset_tokens WHERE id IN (:owner, :other)"
+                        ),
+                        {"owner": owner_link, "other": other_link},
+                    ).all()
+                )
+                assert links == {owner_link: True, other_link: False}
             for tenant, count in ((_TENANT_A, 1), (_TENANT_B, 0), (None, 0)):
                 with _rolled_back(rls_schema.ordinary) as connection:
                     with _application_context(connection, tenant=tenant):
