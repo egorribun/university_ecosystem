@@ -116,7 +116,9 @@ export function MapControls({ mapRef, initialPitch = 45 }: MapControlsProps) {
   const toggleFullscreen = useCallback(() => {
     const map = resolveMap(mapRef)
     const mapContainer = map.getContainer() ?? NOOP_MAP_CONTAINER
-    const container = mapContainer.closest(".map-card-matte") ?? NOOP_FULLSCREEN_CONTAINER
+    // The map viewport card (MapFeature) marks the element that goes fullscreen.
+    const container =
+      mapContainer.closest("[data-map-fullscreen-root]") ?? NOOP_FULLSCREEN_CONTAINER
 
     if (!document.fullscreenElement) {
       container.requestFullscreen().catch(logError)

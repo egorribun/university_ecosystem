@@ -149,14 +149,15 @@ describe("MobileBottomNav pure navigation contracts", () => {
     const translate = (key: string) => `translated:${key}`
     const items = createMobileNavItems(translate)
 
-    expect(items).toHaveLength(5)
+    // The profile tab is gone: the account lives in the header avatar menu.
+    expect(items).toHaveLength(4)
     expect(items.map(({ to, label }) => ({ to, label }))).toEqual([
       { to: "/dashboard", label: "translated:navigation:menu.dashboard" },
       { to: "/news", label: "translated:navigation:menu.news" },
       { to: "/events", label: "translated:navigation:menu.events" },
       { to: "/schedule", label: "translated:navigation:menu.schedule" },
-      { to: "/profile", label: "translated:navigation:menu.profile" },
     ])
+    expect(items.some(({ to }) => to === "/profile")).toBe(false)
     expect(items.every(({ icon }) => icon != null)).toBe(true)
     expect(MOBILE_NAV_TRANSLATION_NAMESPACE).toBe("navigation")
     expect(mobileNavAriaCurrent(true)).toBe("page")

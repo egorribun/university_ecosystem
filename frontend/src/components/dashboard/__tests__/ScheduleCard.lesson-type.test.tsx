@@ -27,8 +27,9 @@ vi.mock("@/hooks/useDashboardSchedule", () => ({
 
 import { ScheduleCard } from "../ScheduleCard"
 
-// Tuesday, 1 December 2026 at 08:00 — before every seeded lesson starts.
-const NOW = new Date(2026, 11, 1, 8, 0)
+// Tuesday, 1 December 2026 at 20:00 — after every seeded lesson ends, so no
+// row carries a "Now"/"Next" status badge before its lesson-type badge.
+const NOW = new Date(2026, 11, 1, 20, 0)
 
 const lesson = (id: string, lessonType: string, start: string): DashboardLesson => ({
   id,

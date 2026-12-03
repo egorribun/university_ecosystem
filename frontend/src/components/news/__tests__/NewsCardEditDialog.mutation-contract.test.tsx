@@ -121,10 +121,10 @@ describe("NewsCardEditDialog mutation contracts", () => {
     expect(contentEn).toHaveAttribute("id", "news-edit-content-en-news-contract")
     expect(title).toHaveClass(
       "w-full",
-      "rounded-xl",
-      "border-glass-border",
-      "bg-input-mix",
-      "shadow-inner-premium",
+      "rounded-lg",
+      "border-border-subtle",
+      "bg-surface",
+      "focus:border-border-focus",
       "focus-ring-premium"
     )
     expect(content).toHaveClass("min-h-(--space-32)", "resize-y", "leading-relaxed")
@@ -140,7 +140,13 @@ describe("NewsCardEditDialog mutation contracts", () => {
     expect(fileInput).toHaveAttribute("hidden")
 
     const image = screen.getByRole("img", { name: "news:alt.preview" })
-    expect(image).toHaveClass("h-20", "max-w-44", "rounded-lg", "object-cover", "shadow-surface")
+    expect(image).toHaveClass(
+      "h-20",
+      "max-w-44",
+      "rounded-lg",
+      "border-border-subtle",
+      "object-cover"
+    )
     expect(screen.getByRole("button", { name: "common:buttons.cancel" })).toHaveClass(
       "w-full",
       "sm:w-auto"

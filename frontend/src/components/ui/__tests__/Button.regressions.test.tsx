@@ -52,6 +52,21 @@ describe("Button semantic CSS", () => {
     }
   )
 
+  // The stage-1 review read the dark primary label («Войти», dark slate on
+  // sky) as regular weight. It is the same 500 as in light: one class, no
+  // theme override, resolving to the medium token of the variable Onest face.
+  it("sets the solid label at the 500 weight in both themes", () => {
+    render(<Button variant="solid">Войти</Button>)
+    const button = screen.getByRole("button", { name: "Войти" })
+    expectUtility(button, "font-medium", "font-weight", "var(--font-weight-medium)")
+    expect(button.className).not.toMatch(/(?:^|\s)(?:dark:)?font-(?:normal|light|semibold)\b/u)
+    const mediumWeights: string[] = []
+    stylesheet.walkDecls("--font-weight-medium", (declaration) => {
+      mediumWeights.push(declaration.value)
+    })
+    expect(mediumWeights).toEqual(["500"])
+  })
+
   it("preserves the primitive opacity value without emitting a self-referential theme alias", () => {
     const opacitySoftValues: string[] = []
     stylesheet.walkDecls("--opacity-soft", (declaration) => {
@@ -62,61 +77,59 @@ describe("Button semantic CSS", () => {
     expect(opacitySoftValues).not.toContain("var(--opacity-soft)")
   })
 
-  it.each([undefined, "gradient"] as const)(
-    "uses the existing hover opacity token for variant %s",
+  it.each([undefined, "solid"] as const)(
+    "uses the solid brand hover token for variant %s",
     (variant) => {
       render(<Button variant={variant}>Continue</Button>)
       const button = screen.getByRole("button", { name: "Continue" })
       expect(button).toBeEnabled()
       expectUtility(
         button,
-        "hover:opacity-(--opacity-heavy)",
-        "opacity",
-        "var(--opacity-heavy)",
+        "hover:bg-brand-solid-hover",
+        "background-color",
+        "var(--color-brand-solid-hover)",
         ":hover"
       )
+      expect(button.className).not.toMatch(/hover:(?:opacity|scale|shadow|saturate)/)
     }
   )
 
   it.each(["disabled", "loading"] as const)(
-    "exposes the neutral solid background while %s and restores the enabled gradient",
+    "exposes the neutral solid background while %s and restores the enabled brand fill",
     (state) => {
       const { rerender } = render(<Button {...{ [state]: true }}>Save changes</Button>)
       const button = screen.getByRole("button", { name: "Save changes" })
       expect(button).toBeDisabled()
-      expectUtility(button, "disabled:bg-none", "background-image", "none", ":disabled")
       expectUtility(
         button,
-        "disabled:bg-(--border-subtle)",
+        "disabled:bg-(--bg-disabled)",
         "background-color",
-        "var(--border-subtle)",
+        "var(--bg-disabled)",
+        ":disabled"
+      )
+      expectUtility(
+        button,
+        "disabled:text-(--text-disabled)",
+        "color",
+        "var(--text-disabled)",
         ":disabled"
       )
 
       rerender(<Button>Save changes</Button>)
       expect(button).toBeEnabled()
       expect(button.matches(":disabled")).toBe(false)
-      expectUtility(
-        button,
-        "bg-(image:--gradient-brand)",
-        "background-image",
-        "var(--gradient-brand)"
-      )
+      expectUtility(button, "bg-brand-solid", "background-color", "var(--color-brand-solid)")
     }
   )
 
-  it.each([undefined, "gradient"] as const)(
-    "renders the existing brand gradient for variant %s",
+  it.each([undefined, "solid"] as const)(
+    "renders the flat brand fill without a gradient for variant %s",
     (variant) => {
       render(<Button variant={variant}>Continue</Button>)
       const button = screen.getByRole("button", { name: "Continue" })
-      expectUtility(
-        button,
-        "bg-(image:--gradient-brand)",
-        "background-image",
-        "var(--gradient-brand)"
-      )
-      expectUtility(button, "text-inverse-text", "color", "var(--color-inverse-text)")
+      expectUtility(button, "bg-brand-solid", "background-color", "var(--color-brand-solid)")
+      expect(button.className).not.toMatch(/gradient|bg-\(image:/)
+      expectUtility(button, "text-on-brand", "color", "var(--color-on-brand)")
     }
   )
 
@@ -128,7 +141,7 @@ describe("Button semantic CSS", () => {
     render(<Button size={size}>Save changes</Button>)
     const button = screen.getByRole("button", { name: "Save changes" })
     expectUtility(button, `text-(length:${fontToken})`, "font-size", `var(${fontToken})`)
-    expectUtility(button, "text-inverse-text", "color", "var(--color-inverse-text)")
+    expectUtility(button, "text-on-brand", "color", "var(--color-on-brand)")
   })
 
   it.each(["disabled", "loading"] as const)(

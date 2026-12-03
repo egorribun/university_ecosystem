@@ -32,20 +32,17 @@ vi.mock("react-i18next", () => ({
 
 import { rotateBrowserSession } from "@/stores/sessionEpoch"
 import { useAvatarUpload } from "@/pages/settings/hooks/useAvatarUpload"
-import { useCoverUpload } from "@/pages/settings/hooks/useCoverUpload"
 import enSettings from "../../../i18n/locales/en/settings.json"
 import ruSettings from "../../../i18n/locales/ru/settings.json"
 
 const user = {
   id: "user-1",
   avatar_url: "/media/avatar.png",
-  cover_url: "/media/cover.png",
 }
 
 const freshUser = {
   ...user,
   avatar_url: "/media/avatar-new.png",
-  cover_url: "/media/cover-new.png",
 }
 
 const imageFile = (name = "photo.png") => new File(["image"], name, { type: "image/png" })
@@ -83,11 +80,6 @@ describe("post-commit refresh translations", () => {
     expect(ruSettings.media.avatar.savedRefreshFailed).not.toBe(
       enSettings.media.avatar.savedRefreshFailed
     )
-    expect(enSettings.media.cover.savedRefreshFailed).toEqual(expect.any(String))
-    expect(ruSettings.media.cover.savedRefreshFailed).toEqual(expect.any(String))
-    expect(ruSettings.media.cover.savedRefreshFailed).not.toBe(
-      enSettings.media.cover.savedRefreshFailed
-    )
     expect(enSettings.security.email.confirmationSentRefreshFailed).toEqual(expect.any(String))
     expect(ruSettings.security.email.confirmationSentRefreshFailed).toEqual(expect.any(String))
     expect(ruSettings.security.email.confirmationSentRefreshFailed).not.toBe(
@@ -101,221 +93,200 @@ describe("post-commit refresh translations", () => {
   })
 })
 
-describe.each([
-  ["avatar", useAvatarUpload, "/users/me/avatar", "settings:media.avatar"],
-  ["cover", useCoverUpload, "/users/me/cover", "settings:media.cover"],
-] as const)("use%sUpload", (kind, useUpload, endpoint, copyPrefix) => {
-  it("builds the current image URL and opens the file picker", () => {
-    const { result } = renderHook(() => useUpload(vi.fn()))
-    const click = vi.fn()
+describe.each([["avatar", useAvatarUpload, "/users/me/avatar", "settings:media.avatar"]] as const)(
+  "use%sUpload",
+  (_kind, useUpload, endpoint, copyPrefix) => {
+    it("builds the current image URL and opens the file picker", () => {
+      const { result } = renderHook(() => useUpload(vi.fn()))
+      const click = vi.fn()
 
-    act(() => result.current.triggerPick())
-    result.current.inputRef.current = { click } as unknown as HTMLInputElement
+      act(() => result.current.triggerPick())
+      result.current.inputRef.current = { click } as unknown as HTMLInputElement
 
-    act(() => result.current.triggerPick())
+      act(() => result.current.triggerPick())
 
-    const src =
-      kind === "avatar"
-        ? "avatarSrc" in result.current
-          ? result.current.avatarSrc
-          : ""
-        : "coverSrc" in result.current
-          ? result.current.coverSrc
-          : ""
-    expect(src).toContain("_v=")
-    expect(click).toHaveBeenCalledOnce()
-  })
-
-  it("uses the empty-image fallback when the profile has no image URL", () => {
-    mocks.useAuth.mockReturnValue({
-      user: { ...user, avatar_url: null, cover_url: null },
-      setUser: mocks.setUser,
-    })
-    const { result } = renderHook(() => useUpload(vi.fn()))
-
-    const src =
-      kind === "avatar"
-        ? "avatarSrc" in result.current
-          ? result.current.avatarSrc
-          : ""
-        : "coverSrc" in result.current
-          ? result.current.coverSrc
-          : ""
-    if (kind === "avatar") {
-      expect(src).toBe("/fallbacks/default_avatar.png")
-    } else {
-      expect(src).toBe("")
-    }
-  })
-
-  it("rejects unsupported formats and oversized files before the request", async () => {
-    const setSnackbar = vi.fn()
-    const { result } = renderHook(() => useUpload(setSnackbar))
-
-    await act(async () => {
-      await result.current.upload(new File(["text"], "notes.txt", { type: "text/plain" }))
-    })
-    expect(setSnackbar).toHaveBeenLastCalledWith({
-      text: "settings:media.validation.supportedFormats",
-      severity: "error",
-    })
-    expect(mocks.api.post).not.toHaveBeenCalled()
-
-    await act(async () => {
-      await result.current.upload(oversizedImage())
-    })
-    expect(setSnackbar).toHaveBeenLastCalledWith({
-      text: "settings:media.validation.fileTooLarge",
-      severity: "error",
-    })
-    expect(mocks.api.post).not.toHaveBeenCalled()
-  })
-
-  it("uploads a valid image, refreshes the profile, and reports success", async () => {
-    const setSnackbar = vi.fn()
-    const { result } = renderHook(() => useUpload(setSnackbar))
-
-    await act(async () => {
-      await result.current.upload(imageFile())
+      const src = result.current.avatarSrc
+      expect(src).toContain("_v=")
+      expect(click).toHaveBeenCalledOnce()
     })
 
-    expect(mocks.api.post).toHaveBeenCalledWith(
-      endpoint,
-      expect.any(FormData),
-      expect.objectContaining({
-        headers: { "Content-Type": "multipart/form-data" },
+    it("uses the empty-image fallback when the profile has no image URL", () => {
+      mocks.useAuth.mockReturnValue({
+        user: { ...user, avatar_url: null },
+        setUser: mocks.setUser,
       })
-    )
-    expect(mocks.fetchQuery).toHaveBeenCalledWith(
-      expect.objectContaining({ queryKey: ["users", "me"], staleTime: 0 })
-    )
-    expect(mocks.setUser).toHaveBeenCalledWith(freshUser)
-    expect(setSnackbar).toHaveBeenLastCalledWith({
-      text: `${copyPrefix}.updated`,
-      severity: "success",
-    })
-    expect(result.current.busy).toBe(false)
-  })
+      const { result } = renderHook(() => useUpload(vi.fn()))
 
-  it("shows a local preview immediately and revokes it after completion and unmount", async () => {
-    let resolveUpload: (() => void) | undefined
-    mocks.api.post.mockImplementationOnce(
-      () =>
-        new Promise<{ data: object }>((resolve) => (resolveUpload = () => resolve({ data: {} })))
-    )
-    const { result, unmount } = renderHook(() => useUpload(vi.fn()))
-
-    let uploadPromise: Promise<void> | undefined
-    act(() => {
-      uploadPromise = result.current.upload(imageFile())
-    })
-    const src = "avatarSrc" in result.current ? result.current.avatarSrc : result.current.coverSrc
-    expect(src).toBe("blob:local-preview")
-
-    await act(async () => {
-      resolveUpload?.()
-      await uploadPromise
-    })
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:local-preview")
-
-    mocks.api.post.mockImplementationOnce(() => new Promise(() => undefined))
-    act(() => {
-      void result.current.upload(imageFile("second.png"))
-    })
-    unmount()
-    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2)
-  })
-
-  it("reports upload failures and always clears busy state", async () => {
-    const setSnackbar = vi.fn()
-    mocks.api.post.mockRejectedValueOnce(new Error("upload failed"))
-    const { result } = renderHook(() => useUpload(setSnackbar))
-
-    await act(async () => {
-      await result.current.upload(imageFile())
+      expect(result.current.avatarSrc).toBe("/fallbacks/default_avatar.png")
     })
 
-    expect(setSnackbar).toHaveBeenLastCalledWith({
-      text: `${copyPrefix}.uploadFailed`,
-      severity: "error",
-    })
-    expect(mocks.fetchQuery).not.toHaveBeenCalled()
-    expect(result.current.busy).toBe(false)
-  })
+    it("rejects unsupported formats and oversized files before the request", async () => {
+      const setSnackbar = vi.fn()
+      const { result } = renderHook(() => useUpload(setSnackbar))
 
-  it("removes the image and handles delete failures", async () => {
-    const setSnackbar = vi.fn()
-    const { result } = renderHook(() => useUpload(setSnackbar))
-
-    await act(async () => {
-      await result.current.remove()
-    })
-    expect(mocks.api.delete).toHaveBeenCalledWith(endpoint)
-    expect(setSnackbar).toHaveBeenLastCalledWith({
-      text: `${copyPrefix}.deleted`,
-      severity: "success",
-    })
-
-    mocks.api.delete.mockRejectedValueOnce(new Error("delete failed"))
-    await act(async () => {
-      await result.current.remove()
-    })
-    expect(setSnackbar).toHaveBeenLastCalledWith({
-      text: `${copyPrefix}.deleteFailed`,
-      severity: "error",
-    })
-    expect(result.current.busy).toBe(false)
-  })
-
-  it("matches the shared image API formats and five MiB limit", async () => {
-    const setSnackbar = vi.fn()
-    const { result } = renderHook(() => useUpload(setSnackbar))
-
-    for (const mimeType of ["image/png", "image/jpeg", "image/webp"]) {
-      const file = new File(["image"], `photo.${mimeType.split("/")[1]}`, {
-        type: mimeType,
+      await act(async () => {
+        await result.current.upload(new File(["text"], "notes.txt", { type: "text/plain" }))
       })
-      if (mimeType === "image/png") {
-        Object.defineProperty(file, "size", {
-          configurable: true,
-          value: 5 * 1024 * 1024,
+      expect(setSnackbar).toHaveBeenLastCalledWith({
+        text: "settings:media.validation.supportedFormats",
+        severity: "error",
+      })
+      expect(mocks.api.post).not.toHaveBeenCalled()
+
+      await act(async () => {
+        await result.current.upload(oversizedImage())
+      })
+      expect(setSnackbar).toHaveBeenLastCalledWith({
+        text: "settings:media.validation.fileTooLarge",
+        severity: "error",
+      })
+      expect(mocks.api.post).not.toHaveBeenCalled()
+    })
+
+    it("uploads a valid image, refreshes the profile, and reports success", async () => {
+      const setSnackbar = vi.fn()
+      const { result } = renderHook(() => useUpload(setSnackbar))
+
+      await act(async () => {
+        await result.current.upload(imageFile())
+      })
+
+      expect(mocks.api.post).toHaveBeenCalledWith(
+        endpoint,
+        expect.any(FormData),
+        expect.objectContaining({
+          headers: { "Content-Type": "multipart/form-data" },
+        })
+      )
+      expect(mocks.fetchQuery).toHaveBeenCalledWith(
+        expect.objectContaining({ queryKey: ["users", "me"], staleTime: 0 })
+      )
+      expect(mocks.setUser).toHaveBeenCalledWith(freshUser)
+      expect(setSnackbar).toHaveBeenLastCalledWith({
+        text: `${copyPrefix}.updated`,
+        severity: "success",
+      })
+      expect(result.current.busy).toBe(false)
+    })
+
+    it("shows a local preview immediately and revokes it after completion and unmount", async () => {
+      let resolveUpload: (() => void) | undefined
+      mocks.api.post.mockImplementationOnce(
+        () =>
+          new Promise<{ data: object }>((resolve) => (resolveUpload = () => resolve({ data: {} })))
+      )
+      const { result, unmount } = renderHook(() => useUpload(vi.fn()))
+
+      let uploadPromise: Promise<void> | undefined
+      act(() => {
+        uploadPromise = result.current.upload(imageFile())
+      })
+      const src = result.current.avatarSrc
+      expect(src).toBe("blob:local-preview")
+
+      await act(async () => {
+        resolveUpload?.()
+        await uploadPromise
+      })
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:local-preview")
+
+      mocks.api.post.mockImplementationOnce(() => new Promise(() => undefined))
+      act(() => {
+        void result.current.upload(imageFile("second.png"))
+      })
+      unmount()
+      expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2)
+    })
+
+    it("reports upload failures and always clears busy state", async () => {
+      const setSnackbar = vi.fn()
+      mocks.api.post.mockRejectedValueOnce(new Error("upload failed"))
+      const { result } = renderHook(() => useUpload(setSnackbar))
+
+      await act(async () => {
+        await result.current.upload(imageFile())
+      })
+
+      expect(setSnackbar).toHaveBeenLastCalledWith({
+        text: `${copyPrefix}.uploadFailed`,
+        severity: "error",
+      })
+      expect(mocks.fetchQuery).not.toHaveBeenCalled()
+      expect(result.current.busy).toBe(false)
+    })
+
+    it("removes the image and handles delete failures", async () => {
+      const setSnackbar = vi.fn()
+      const { result } = renderHook(() => useUpload(setSnackbar))
+
+      await act(async () => {
+        await result.current.remove()
+      })
+      expect(mocks.api.delete).toHaveBeenCalledWith(endpoint)
+      expect(setSnackbar).toHaveBeenLastCalledWith({
+        text: `${copyPrefix}.deleted`,
+        severity: "success",
+      })
+
+      mocks.api.delete.mockRejectedValueOnce(new Error("delete failed"))
+      await act(async () => {
+        await result.current.remove()
+      })
+      expect(setSnackbar).toHaveBeenLastCalledWith({
+        text: `${copyPrefix}.deleteFailed`,
+        severity: "error",
+      })
+      expect(result.current.busy).toBe(false)
+    })
+
+    it("matches the shared image API formats and five MiB limit", async () => {
+      const setSnackbar = vi.fn()
+      const { result } = renderHook(() => useUpload(setSnackbar))
+
+      for (const mimeType of ["image/png", "image/jpeg", "image/webp"]) {
+        const file = new File(["image"], `photo.${mimeType.split("/")[1]}`, {
+          type: mimeType,
+        })
+        if (mimeType === "image/png") {
+          Object.defineProperty(file, "size", {
+            configurable: true,
+            value: 5 * 1024 * 1024,
+          })
+        }
+        await act(async () => {
+          await result.current.upload(file)
         })
       }
-      await act(async () => {
-        await result.current.upload(file)
+
+      expect(mocks.api.post).toHaveBeenCalledTimes(3)
+      mocks.api.post.mockClear()
+
+      for (const mimeType of ["image/gif", "image/avif"]) {
+        await act(async () => {
+          await result.current.upload(
+            new File(["image"], `photo.${mimeType.split("/")[1]}`, {
+              type: mimeType,
+            })
+          )
+        })
+      }
+
+      const oversized = imageFile("large.png")
+      Object.defineProperty(oversized, "size", {
+        configurable: true,
+        value: 5 * 1024 * 1024 + 1,
       })
-    }
-
-    expect(mocks.api.post).toHaveBeenCalledTimes(3)
-    mocks.api.post.mockClear()
-
-    for (const mimeType of ["image/gif", "image/avif"]) {
       await act(async () => {
-        await result.current.upload(
-          new File(["image"], `photo.${mimeType.split("/")[1]}`, {
-            type: mimeType,
-          })
-        )
+        await result.current.upload(oversized)
       })
-    }
 
-    const oversized = imageFile("large.png")
-    Object.defineProperty(oversized, "size", {
-      configurable: true,
-      value: 5 * 1024 * 1024 + 1,
-    })
-    await act(async () => {
-      await result.current.upload(oversized)
+      expect(mocks.api.post).not.toHaveBeenCalled()
+      expect(setSnackbar).toHaveBeenLastCalledWith({
+        text: "settings:media.validation.fileTooLarge",
+        severity: "error",
+      })
     })
 
-    expect(mocks.api.post).not.toHaveBeenCalled()
-    expect(setSnackbar).toHaveBeenLastCalledWith({
-      text: "settings:media.validation.fileTooLarge",
-      severity: "error",
-    })
-  })
-
-  if (kind === "avatar") {
     it("reports a committed upload separately when the profile refresh fails", async () => {
       const setSnackbar = vi.fn()
       mocks.fetchCurrentUser.mockRejectedValueOnce(new Error("profile refresh failed"))
@@ -668,109 +639,4 @@ describe.each([
       expect(image.src).toContain("/fallbacks/default_avatar.png")
     })
   }
-
-  if (kind === "cover") {
-    it("does not report a cover removal failure after switching accounts", async () => {
-      let rejectDelete!: (error: Error) => void
-      mocks.api.delete.mockReturnValueOnce(
-        new Promise<never>((_, reject) => {
-          rejectDelete = reject
-        })
-      )
-      const setSnackbar = vi.fn()
-      const { result, rerender } = renderHook(() => useCoverUpload(setSnackbar))
-      let operation!: Promise<void>
-
-      act(() => {
-        operation = result.current.remove()
-      })
-      expect(mocks.api.delete).toHaveBeenCalledOnce()
-      mocks.useAuth.mockReturnValue({ user: { ...user, id: "user-2" }, setUser: mocks.setUser })
-      rerender()
-      await act(async () => {
-        rejectDelete(new Error("old account cover removal failed"))
-        await operation
-      })
-
-      expect(mocks.fetchCurrentUser).not.toHaveBeenCalled()
-      expect(setSnackbar).not.toHaveBeenCalled()
-      expect(result.current.busy).toBe(false)
-    })
-
-    it.each(["upload", "remove"] as const)(
-      "warns after a committed cover %s when profile refresh rejects",
-      async (action) => {
-        const setSnackbar = vi.fn()
-        mocks.fetchCurrentUser.mockRejectedValueOnce(new Error("profile refresh failed"))
-        const { result } = renderHook(() => useCoverUpload(setSnackbar))
-
-        await act(async () => {
-          if (action === "upload") await result.current.upload(imageFile())
-          else await result.current.remove()
-        })
-
-        expect(action === "upload" ? mocks.api.post : mocks.api.delete).toHaveBeenCalledOnce()
-        expect(mocks.fetchCurrentUser).toHaveBeenCalledOnce()
-        expect(setSnackbar).toHaveBeenCalledOnce()
-        expect(setSnackbar).toHaveBeenLastCalledWith({
-          text: "settings:media.cover.savedRefreshFailed",
-          severity: "warning",
-        })
-        expect(result.current.busy).toBe(false)
-      }
-    )
-
-    it.each(["upload", "remove"] as const)(
-      "warns after a committed cover %s when refresh returns no profile",
-      async (action) => {
-        const setSnackbar = vi.fn()
-        mocks.fetchQuery.mockResolvedValueOnce(null)
-        const { result } = renderHook(() => useCoverUpload(setSnackbar))
-
-        await act(async () => {
-          if (action === "upload") await result.current.upload(imageFile())
-          else await result.current.remove()
-        })
-
-        expect(action === "upload" ? mocks.api.post : mocks.api.delete).toHaveBeenCalledOnce()
-        expect(setSnackbar).toHaveBeenCalledOnce()
-        expect(setSnackbar).toHaveBeenLastCalledWith({
-          text: "settings:media.cover.savedRefreshFailed",
-          severity: "warning",
-        })
-        expect(result.current.busy).toBe(false)
-      }
-    )
-
-    it.each(["upload", "remove"] as const)(
-      "suppresses a rejected cover %s refresh after switching accounts",
-      async (action) => {
-        let rejectRefresh!: (error: Error) => void
-        mocks.fetchCurrentUser.mockReturnValueOnce(
-          new Promise<never>((_, reject) => {
-            rejectRefresh = reject
-          })
-        )
-        const setSnackbar = vi.fn()
-        const { result, rerender } = renderHook(() => useCoverUpload(setSnackbar))
-        let operation!: Promise<void>
-
-        act(() => {
-          operation =
-            action === "upload" ? result.current.upload(imageFile()) : result.current.remove()
-        })
-        await waitFor(() => expect(mocks.fetchCurrentUser).toHaveBeenCalledOnce())
-        mocks.useAuth.mockReturnValue({ user: { ...user, id: "user-2" }, setUser: mocks.setUser })
-        rerender()
-        await act(async () => {
-          rejectRefresh(new Error("old account profile refresh failed"))
-          await operation
-        })
-
-        expect(mocks.setUser).not.toHaveBeenCalled()
-        expect(setSnackbar).not.toHaveBeenCalled()
-        expect(result.current.busy).toBe(false)
-      }
-    )
-  }
-})
+)

@@ -20,7 +20,7 @@ async function openThemeOptions(page: Page) {
 test("Settings radio has a visible keyboard focus style", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
   await loginAs(page, "student")
-  await page.goto("/settings")
+  await page.goto("/settings?tab=general")
   await expect(page.getByRole("heading", { name: /Settings|Настройки/i })).toBeVisible()
 
   const accordion = await openThemeOptions(page)
@@ -74,7 +74,7 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           probe.remove()
         }
       }
-      const panelBase = colorScheme === "dark" ? "var(--color-slate-800)" : "white"
+      const panelBase = colorScheme === "dark" ? "var(--color-graphite-900)" : "white"
       const dark = colorScheme === "dark"
       const mix = (color: string, percentage: number) =>
         `color-mix(in srgb, ${color} ${percentage}%, transparent)`
@@ -82,23 +82,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
         `${geometry} ${mix(color, percentage)}`
       const gradient = (direction: string, stops: string[]) =>
         `linear-gradient(${direction}, ${stops.join(", ")})`
-      const radial = (color: string, percentage: number, fade: number) =>
-        `radial-gradient(120% 180% at -10% -20%, ${mix(color, percentage)}, transparent ${fade}%)`
-      const navLight = [
-        radial("var(--color-blue-400)", 50, 58),
-        gradient("112deg", [
-          "var(--bg-surface) 0%",
-          "color-mix(in srgb, var(--bg-surface) 96%, var(--color-black) 4%) 100%",
-        ]),
-      ].join(", ")
-      const navDark = [
-        radial("var(--color-sky-400)", 20, 58),
-        gradient("112deg", ["var(--color-slate-950) 0%", "var(--color-slate-900) 100%"]),
-      ].join(", ")
-      const footerLight = [
-        radial("var(--color-blue-400)", 15, 60),
-        gradient("112deg", ["var(--primary-main) 0%", "var(--primary-hover) 100%"]),
-      ].join(", ")
       const cases = [
         {
           name: "bg-surface-tint",
@@ -111,22 +94,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           expected: mix("var(--error-text)", 10),
         },
         {
-          name: "shadow-matte-card",
-          property: "box-shadow",
-          expected: [
-            shadow("0 4px 20px", dark ? "black" : "var(--color-slate-400)", dark ? 20 : 10),
-            shadow("0 1px 3px", "black", dark ? 10 : 5),
-          ].join(", "),
-        },
-        {
-          name: "shadow-matte-card-hover",
-          property: "box-shadow",
-          expected: [
-            shadow("0 8px 30px", dark ? "black" : "var(--color-slate-400)", dark ? 30 : 20),
-            shadow("0 2px 6px", "black", dark ? 20 : 10),
-          ].join(", "),
-        },
-        {
           name: "raw-shadow-sm",
           property: "box-shadow",
           expected: [shadow("0 1px 3px", "black", 10), shadow("0 1px 2px", "black", 5)].join(", "),
@@ -137,51 +104,18 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           expected: shadow("inset 0 1px 0", "white", 10),
         },
         {
-          name: "glass-bg-low",
-          property: "background-color",
-          expected: mix("white", 10),
-        },
-        {
-          name: "glass-sheen",
-          property: "background-image",
-          expected: gradient("135deg", [
-            `${mix("white", 20)} 0%`,
-            `${mix("white", 5)} 50%`,
-            "transparent 100%",
-          ]),
-        },
-        {
           name: "grad-news-hero",
           property: "background-image",
           expected: gradient("180deg", [
             "transparent 30%",
-            `${mix("var(--color-slate-900)", 70)} 95%`,
+            `${mix("var(--color-stone-900)", 70)} 95%`,
           ]),
         },
         {
           name: "msg-header-bg",
           property: "background-color",
-          expected: mix(dark ? "var(--color-slate-900)" : "white", 90),
+          expected: mix(dark ? "var(--color-graphite-900)" : "white", 90),
         },
-        {
-          name: "glass-border",
-          property: "background-color",
-          expected: mix(dark ? "var(--color-white)" : "white", dark ? 10 : 20),
-        },
-        {
-          name: "glass-tint3",
-          property: "background-color",
-          expected: mix(dark ? "var(--color-black)" : "white", dark ? 30 : 5),
-        },
-        {
-          name: "glass-bg-high",
-          property: "background-color",
-          expected: mix("white", 20),
-        },
-        { name: "grad-nav-light", property: "background-image", expected: navLight },
-        { name: "grad-nav-dark", property: "background-image", expected: navDark },
-        { name: "bg-footer-light", property: "background-image", expected: footerLight },
-        { name: "bg-footer-dark", property: "background-image", expected: navDark },
         // Remaining numeric-alpha inventory in semantics.css; percentages are
         // independent reference literals, not values read from alpha tokens.
         {
@@ -207,11 +141,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           expected: shadow("0 20px 40px -12px", "var(--primary-main)", 20),
         },
         {
-          name: "raw-shadow-glass-strong",
-          property: "box-shadow",
-          expected: shadow("0 45px 90px", "black", 50),
-        },
-        {
           name: "raw-shadow-up",
           property: "box-shadow",
           expected: shadow("0 -4px 12px", "black", 5),
@@ -232,48 +161,14 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           expected: shadow("0 0 12px", "var(--success-text)", 20),
         },
         {
-          name: "bg-nav-light",
-          property: "background-color",
-          expected: mix("var(--color-white)", 90),
-        },
-        {
-          name: "bg-nav-dark",
-          property: "background-color",
-          expected: mix("var(--color-slate-950)", 90),
-        },
-        {
           name: "msg-online-pulse",
           property: "background-color",
           expected: mix(dark ? "var(--color-emerald-400)" : "var(--success-text)", 30),
         },
         {
-          name: "glass-bg",
-          property: "background-color",
-          expected: mix(dark ? "var(--color-slate-900)" : "white", 10),
-        },
-        {
-          name: "shadow-glass",
-          property: "box-shadow",
-          expected: shadow(
-            "0 8px 32px 0",
-            dark ? "var(--color-black)" : "var(--color-slate-900)",
-            dark ? 30 : 10
-          ),
-        },
-        {
-          name: "glass-tint1",
-          property: "background-color",
-          expected: mix(dark ? "var(--color-sky-400)" : "white", dark ? 5 : 10),
-        },
-        {
-          name: "glass-tint2",
-          property: "background-color",
-          expected: mix(dark ? "var(--color-indigo-400)" : "white", 5),
-        },
-        {
           name: "primary-subtle",
           property: "background-color",
-          expected: dark ? mix("var(--color-sky-400)", 10) : "var(--color-blue-50)",
+          expected: dark ? "var(--color-cobalt-950)" : "var(--color-blue-50)",
         },
         {
           name: "success-bg",
@@ -290,19 +185,13 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           property: "background-color",
           expected: dark ? mix("var(--primary-main)", 10) : "var(--color-blue-50)",
         },
-        // These two numeric-alpha declarations exist only in the dark scope.
-        // The light raw-shadow-glass-strong target is covered separately above.
+        // This numeric-alpha declaration exists only in the dark scope.
         ...(dark
           ? [
               {
                 name: "overlay-bg",
                 property: "background-color",
                 expected: mix("black", 80),
-              },
-              {
-                name: "shadow-glass-strong",
-                property: "box-shadow",
-                expected: shadow("0 12px 48px 0", "var(--color-black)", 50),
               },
             ]
           : []),
@@ -312,7 +201,7 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
         {
           name: "dash-hero-radial-top",
           property: "background-color",
-          expected: mix("var(--color-sky-400)", dark ? 15 : 20),
+          expected: mix("var(--primary-main)", dark ? 15 : 20),
         },
         {
           name: "dash-hero-highlight",
@@ -322,7 +211,7 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
         {
           name: "dash-hero-highlight-soft",
           property: "background-color",
-          expected: mix(dark ? "var(--color-sky-400)" : "var(--primary-main)", dark ? 6 : 5),
+          expected: mix("var(--primary-main)", dark ? 6 : 5),
         },
       ]
       return {
@@ -341,15 +230,13 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           : [],
         dashboardOrb: dashboard ? read("background-color", "var(--dash-hero-orb)") : null,
         dashboardOrbExpected: dashboard
-          ? read("background-color", mix("var(--color-sky-400)", dark ? 18 : 15))
+          ? read("background-color", mix("var(--primary-main)", dark ? 18 : 15))
           : null,
         panel: read("background-color", "var(--bg-panel)"),
         panelExpected: read(
           "background-color",
           `color-mix(in srgb, ${panelBase} 70%, transparent)`
         ),
-        glass: read("box-shadow", "var(--raw-shadow-glass)"),
-        glassExpected: read("box-shadow", "0 35px 80px color-mix(in srgb, black 20%, transparent)"),
         glow: read("box-shadow", "var(--shadow-glow-primary)"),
         glowExpected: read(
           "box-shadow",
@@ -371,7 +258,7 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
 test("Semantic tokens preserve percentage alpha in both themes", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
   await loginAs(page, "student")
-  await page.goto("/settings")
+  await page.goto("/settings?tab=general")
   await expect(page.getByRole("heading", { name: /Settings|Настройки/i })).toBeVisible()
   await openThemeOptions(page)
   const systemRadio = page.getByRole("radio", { name: /Система|System/i })
@@ -384,13 +271,13 @@ test("Semantic tokens preserve percentage alpha in both themes", async ({ page }
       await expect(page.locator("body")).toHaveAttribute("data-color-scheme", scheme)
       await expect(systemRadio).toBeChecked()
       const tokens = await readSemanticTokens(page, scheme)
-      expect(tokens.cohort).toHaveLength(scheme === "dark" ? 39 : 37)
+      expect(tokens.cohort).toHaveLength(scheme === "dark" ? 20 : 19)
 
       // Controls establish the real stylesheet, theme, and independent expected values.
       expect(tokens.opacity).toBe("0.2")
       expect(tokens.panelExpected).not.toBe("")
       expect(tokens.panelExpected).not.toBe("rgba(0, 0, 0, 0)")
-      for (const shadow of [tokens.glassExpected, tokens.glowExpected, tokens.focusExpected]) {
+      for (const shadow of [tokens.glowExpected, tokens.focusExpected]) {
         expect(shadow).not.toBe("")
         expect(shadow).not.toBe("none")
       }
@@ -398,7 +285,6 @@ test("Semantic tokens preserve percentage alpha in both themes", async ({ page }
       expect(tokens.focus).not.toBe("none")
 
       expect.soft(tokens.panel, `${scheme} panel percentage`).toBe(tokens.panelExpected)
-      expect.soft(tokens.glass, `${scheme} glass percentage`).toBe(tokens.glassExpected)
       expect.soft(tokens.glow, `${scheme} glow percentage`).toBe(tokens.glowExpected)
       for (const probe of tokens.cohort) {
         const label = `${scheme} ${probe.name} percentage`
@@ -448,9 +334,9 @@ test("Settings Snackbar content receives a real pointer click on Profile", async
 
   try {
     await loginAs(page, "student")
-    await page.goto("/profile")
+    await page.goto("/settings")
     await page.waitForFunction(() => window.__APP_HYDRATED === true)
-    await expect(page).toHaveURL(/\/profile$/u)
+    await expect(page).toHaveURL(/\/settings$/u)
 
     const email = page.getByRole("button", {
       name: ROLES.student.email,
@@ -469,7 +355,7 @@ test("Settings Snackbar content receives a real pointer click on Profile", async
     // The real handler awaits the browser clipboard. Let that asynchronous
     // operation and its feedback render before isolating pointer dismissal.
     await email.click({ timeout: 3000 })
-    await expect(page).toHaveURL(/\/profile$/u)
+    await expect(page).toHaveURL(/\/settings$/u)
     try {
       await expect(alert).toHaveCount(1)
     } catch (error) {

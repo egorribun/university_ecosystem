@@ -102,12 +102,14 @@ export const LessonCard = memo(function LessonCard({
         .filter(Boolean)
         .join(", ")}
       className={cn(
-        "sched-card-matte sched-card-item sched-lesson-card group relative flex min-w-0 flex-col glass-noise",
+        "sched-card-item sched-lesson-card group relative flex min-w-0 flex-col rounded-lg border border-border-subtle bg-surface transition-colors duration-fast hover:border-border-strong print:break-inside-avoid",
         onOpen && "cursor-pointer",
         accentClass,
         compact ? "gap-1 p-2.5" : "gap-1.5 p-3",
         hasBreakBefore && "mt-5",
-        isCurrent && "sched-current-glow",
+        // The running lesson is marked by a solid brand border (and
+        // aria-current), not by a glow.
+        isCurrent && "border-brand hover:border-brand",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-page"
       )}
       style={
@@ -146,7 +148,7 @@ export const LessonCard = memo(function LessonCard({
         lang={subjectLang(lesson.subject)}
         title={lesson.subject ?? undefined}
         className={cn(
-          "sched-card-title min-w-0 font-bold text-text-primary leading-snug tracking-tight",
+          "sched-card-title min-w-0 font-semibold text-text-primary leading-snug tracking-tight",
           compact ? "text-xs line-clamp-1" : "text-sm line-clamp-2"
         )}
       >
@@ -206,7 +208,7 @@ export const LessonCard = memo(function LessonCard({
 
       {/* ── Conflict indicator ──────────────────────────── */}
       {isConflict && (
-        <div className="flex items-center gap-1 text-[0.625rem] font-semibold text-error-text">
+        <div className="flex items-center gap-1 text-[0.625rem] font-medium text-error-text">
           <ConflictIcon size={10} aria-hidden="true" />
           <span>{t("schedule:lesson.conflict")}</span>
         </div>
@@ -221,7 +223,7 @@ export const LessonCard = memo(function LessonCard({
             e.stopPropagation()
             onDelete()
           }}
-          className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded bg-surface/[calc(var(--opacity-strong)*100%)] text-text-secondary opacity-0 shadow-sm transition-all duration-fast hover:bg-error-text hover:text-inverse-text group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-brand"
+          className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded border border-border-subtle bg-surface text-text-secondary opacity-0 transition-all duration-fast hover:bg-error-text hover:text-inverse-text group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-brand"
         >
           <DeleteIcon size={11} aria-hidden="true" />
         </button>

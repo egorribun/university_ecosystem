@@ -1,4 +1,3 @@
-import { useSpotlight } from "@/components/ui/Spotlight"
 import { useLanguage } from "@/contexts/LanguageContext"
 import { useNewsInteraction } from "@/hooks/useNewsInteraction"
 import { useBookmarks } from "@/hooks/useBookmarks"
@@ -125,7 +124,6 @@ const NewsCardComponent: FC<NewsCardProps> = ({
     })()
   }, [t, toggleLikeAsync])
 
-  const spotlight = useSpotlight()
   const { isBookmarked, toggleBookmark } = useBookmarks()
   const handleToggleBookmark = useCallback(() => toggleBookmark(id), [id, toggleBookmark])
 
@@ -246,7 +244,6 @@ const NewsCardComponent: FC<NewsCardProps> = ({
       editTargetId={activeEditSession?.id}
       confirmDeleteOpen={confirmDeleteOpen}
       editData={activeEditSession?.initialData ?? editData}
-      spotlight={spotlight}
       onToggleLike={handleToggleLike}
       onToggleBookmark={handleToggleBookmark}
       onEditOpen={openEdit}

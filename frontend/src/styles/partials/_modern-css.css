@@ -9,6 +9,13 @@
  * Browsers without support get the existing behavior.
  */
 
+/* Registered so opacity fades driven by this token can transition. */
+@property --opacity-medium {
+  syntax: "<number>";
+  initial-value: 0.5;
+  inherits: true;
+}
+
 /* ═══════════════════════════════════════════════ */
 /* 1. CONTAINER QUERIES                           */
 /* ═══════════════════════════════════════════════ */
@@ -135,16 +142,13 @@
 .css-fade-in {
   opacity: 1;
   transform: translateY(0);
-  filter: blur(0);
   transition:
     opacity var(--motion-duration-base) var(--ease-premium),
-    transform var(--motion-duration-base) var(--ease-premium),
-    filter var(--motion-duration-base) var(--ease-premium);
+    transform var(--motion-duration-base) var(--ease-premium);
 
   @starting-style {
     opacity: 0;
     transform: translateY(12px);
-    filter: blur(4px);
   }
 }
 
@@ -222,17 +226,14 @@
 .css-stagger-item {
   opacity: 1;
   transform: translateY(0);
-  filter: blur(0);
   transition:
     opacity var(--motion-duration-base) var(--ease-premium),
-    transform var(--motion-duration-base) var(--ease-premium),
-    filter var(--motion-duration-base) var(--ease-premium);
+    transform var(--motion-duration-base) var(--ease-premium);
   transition-delay: calc(var(--stagger-index, 0) * var(--motion-stagger-medium));
 
   @starting-style {
     opacity: 0;
     transform: translateY(16px);
-    filter: blur(4px);
   }
 }
 
@@ -339,23 +340,20 @@
 @keyframes card-morph-out {
   to {
     transform: scale(1.02);
-    filter: blur(2px);
   }
 }
 
 @keyframes card-morph-in {
   from {
     transform: scale(0.95);
-    filter: blur(4px);
   }
 }
 
 /* ═══════════════════════════════════════════════ */
-/* 5. CARD BORDER SHIMMER (Wave 48)                 */
+/* 5. CARD BORDER HOVER (Wave 48)                   */
 /* ═══════════════════════════════════════════════ */
 
-/* Glowing border on hover — box-shadow always follows border-radius exactly.
- * Replaces conic-gradient mask technique (size mismatch with nested elements). */
+/* Flat hover cue: a 1px brand ring that follows border-radius exactly. */
 .dash-border-shimmer {
   transition:
     box-shadow 0.4s var(--ease-premium),
@@ -363,27 +361,7 @@
 }
 
 .dash-border-shimmer:hover {
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--primary-main) 25%, transparent),
-    0 0 16px -2px color-mix(in srgb, var(--primary-main) 20%, transparent),
-    0 0 32px -4px color-mix(in srgb, var(--primary-main) 10%, transparent);
-  animation: border-glow-pulse 2.5s ease-in-out infinite;
-}
-
-@keyframes border-glow-pulse {
-  0%,
-  100% {
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--primary-main) 25%, transparent),
-      0 0 16px -2px color-mix(in srgb, var(--primary-main) 20%, transparent),
-      0 0 32px -4px color-mix(in srgb, var(--primary-main) 10%, transparent);
-  }
-  50% {
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--primary-main) 40%, transparent),
-      0 0 24px -2px color-mix(in srgb, var(--primary-main) 30%, transparent),
-      0 0 40px -4px color-mix(in srgb, var(--primary-main) 15%, transparent);
-  }
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary-main) 40%, transparent);
 }
 
 /* ═══════════════════════════════════════════════ */
@@ -400,16 +378,10 @@
   .css-stagger-item {
     transition-duration: 0.01s !important;
     transition-delay: 0s !important;
-    filter: none !important;
   }
 
   ::view-transition-old(*),
   ::view-transition-new(*) {
     animation-duration: 0.01s !important;
-  }
-
-  .dash-border-shimmer:hover {
-    animation: none !important;
-    box-shadow: none !important;
   }
 }

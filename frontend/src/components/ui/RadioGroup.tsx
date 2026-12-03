@@ -76,12 +76,11 @@ const RadioGroupItem = React.forwardRef<HTMLInputElement, RadioGroupItemProps>(
         <span
           aria-hidden="true"
           className={cn(
-            "flex h-6 w-6 items-center justify-center rounded-full border-2 transition-all duration-base",
-            "border-glass-border bg-glass backdrop-blur-glass shadow-glass",
-            "hover:border-brand/[calc(var(--opacity-medium)*100%)] hover:bg-glass-tint1",
+            "flex h-6 w-6 items-center justify-center rounded-full border-2 transition-colors duration-base",
+            "border-(--border-control) bg-surface",
+            "hover:border-brand",
             "peer-focus-visible:shadow-focus",
-            isSelected &&
-              "border-brand bg-brand/[calc(var(--opacity-subtle)*100%)] shadow-glow-primary",
+            isSelected && "border-brand",
             className
           )}
         >

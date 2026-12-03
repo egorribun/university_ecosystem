@@ -1,4 +1,3 @@
-import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
 import { cleanup, fireEvent, render, screen, act } from "@testing-library/react"
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
@@ -294,13 +293,11 @@ describe("MapSidebar branches", () => {
     const { rerender } = render(
       <MapSidebar {...baseProps} todayLessons={[{ room: "101", start_time: "10:00" }]} />
     )
-    expectInlineStyle(screen.getByText("sidebar.roomFree"), {
-      color: "var(--color-emerald-500)",
-    })
+    expect(screen.getByText("sidebar.roomFree")).toHaveClass("text-success-text")
 
     hooks.roomStatus = { status: "busy", busyUntil: "11:30" }
     rerender(<MapSidebar {...baseProps} todayLessons={[{ room: "101", start_time: "10:00" }]} />)
-    expectInlineStyle(screen.getByText(/sidebar\.roomBusy/), { color: "var(--color-rose-500)" })
+    expect(screen.getByText(/sidebar\.roomBusy/)).toHaveClass("text-error-text")
   })
 
   it("renders the building photo as an img when building.photo is present", () => {

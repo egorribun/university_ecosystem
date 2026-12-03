@@ -21,6 +21,12 @@ interface StoryListProps {
   onPrefetch?: () => void
   onOpenStory: (story: DashboardStory, index: number) => void
   activeStoryId?: string
+  /**
+   * Size the strip to a whole number of circles (`story-strip-whole`), so no
+   * circle is cut at its edge; with snapping, every scroll stop shows whole
+   * circles too. Used beside the greeting in the dashboard hero.
+   */
+  fitWholeStories?: boolean
 }
 
 export const StoryList = memo(function StoryList({
@@ -29,6 +35,7 @@ export const StoryList = memo(function StoryList({
   onPrefetch,
   onOpenStory,
   activeStoryId,
+  fitWholeStories = false,
 }: StoryListProps) {
   const { t } = useTranslation("dashboard")
   const listLabel = t("aria.storiesList")
@@ -205,12 +212,9 @@ export const StoryList = memo(function StoryList({
         </div>
       )}
       {!loading && !hasStories && (
-        <div
-          role="status"
-          className="rounded-xl border border-glass-border/[calc(var(--opacity-subtle)*100%)] bg-(--bg-surface)/[calc(var(--opacity-dim)*100%)] px-4 py-3"
-        >
-          <p className="text-sm font-semibold text-text-primary">{t("stories.empty")}</p>
-          <p className="mt-1 text-sm text-(--text-secondary)">{t("stories.emptyDescription")}</p>
+        <div role="status" className="rounded-xl border border-border-subtle bg-surface px-4 py-3">
+          <p className="text-sm font-medium text-text-primary">{t("stories.empty")}</p>
+          <p className="mt-1 text-sm text-text-secondary">{t("stories.emptyDescription")}</p>
         </div>
       )}
       {!loading && hasStories && (
@@ -222,6 +226,7 @@ export const StoryList = memo(function StoryList({
             "snap-x snap-mandatory scroll-pl-0",
             // Hidden scrollbar
             "[scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden",
+            fitWholeStories && "story-strip-whole",
             isDragging ? "cursor-grabbing" : "cursor-grab"
           )}
           style={fadeMaskStyle}
@@ -283,7 +288,7 @@ export const StoryList = memo(function StoryList({
                     />
                   ) : (
                     <span
-                      className="flex h-full w-full items-center justify-center font-bold uppercase tracking-wide text-white"
+                      className="flex h-full w-full items-center justify-center bg-brand-solid font-semibold uppercase text-on-brand"
                       style={{ fontSize: "var(--fs-fluid-h3)" }}
                     >
                       {story.title.slice(0, 2)}

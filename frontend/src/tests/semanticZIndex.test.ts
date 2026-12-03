@@ -56,4 +56,13 @@ describe("semantic stacking utilities", () => {
     expect(tokenValue("--z-floating")).toBeGreaterThan(tokenValue("--z-modal"))
     expect(tokenValue("--z-floating")).toBeLessThan(tokenValue("--z-toast"))
   })
+
+  it("stacks modals over the chrome and the scroll-to-top button under it", () => {
+    // Modal layers (settings Dialog, ConfirmDialog: z-modal; ui Dialog:
+    // z-overlay) cover the sticky navbar and the bottom nav (z-navbar); the
+    // floating scroll-to-top button (z-sidebar) stays below all of them.
+    expect(tokenValue("--z-sidebar")).toBeLessThan(tokenValue("--z-navbar"))
+    expect(tokenValue("--z-navbar")).toBeLessThan(tokenValue("--z-overlay"))
+    expect(tokenValue("--z-overlay")).toBeLessThan(tokenValue("--z-modal"))
+  })
 })

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   getCategoryMeta: vi.fn(() => ({
     labelKey: "news:categories.campus",
-    color: "sky",
+    color: "emerald",
   })),
   t: vi.fn((key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key),
   useTranslation: vi.fn(),
@@ -35,42 +35,46 @@ describe("NewsCategoryBadge mutation contracts", () => {
     expect(mocks.getCategoryMeta).toHaveBeenCalledWith("campus")
     expect(mocks.t).toHaveBeenCalledWith("news:categories.campus", { defaultValue: "campus" })
 
-    const badge = screen.getByText("campus").closest(".news-badge-matte")
+    const badge = screen.getByText("campus").closest("span.rounded-full")
     expect(badge).toHaveClass(
-      "news-badge-matte",
       "inline-flex",
       "items-center",
       "rounded-full",
+      "border",
+      "border-border-subtle",
+      "bg-surface",
       "px-2.5",
       "py-0.5",
-      "text-[10px]",
-      "font-bold",
-      "uppercase",
-      "tracking-wider"
+      "text-xs",
+      "font-medium",
+      "text-text-primary"
     )
-    expectInlineStyle(badge, { "--_badge-accent": "var(--cat-sky-text)" })
+    expect(badge).not.toHaveClass("news-badge-matte")
+    expect(badge).not.toHaveClass("uppercase")
+    expectInlineStyle(badge, { "--_badge-accent": "var(--cat-emerald-text)" })
 
     const dot = badge?.querySelector('span[aria-hidden="true"]')
     expect(dot).toHaveClass("mr-1", "inline-block", "h-1.5", "w-1.5", "rounded-full")
     expect(dot).toHaveAttribute("aria-hidden", "true")
-    expectInlineStyle(dot, { backgroundColor: "var(--cat-sky-text)" })
+    expectInlineStyle(dot, { backgroundColor: "var(--cat-emerald-text)" })
   })
 
   it("supports the larger badge size without changing its localized label", () => {
     render(<NewsCategoryBadge category="campus" size="md" />)
 
-    const badge = screen.getByText("campus").closest(".news-badge-matte")
+    const badge = screen.getByText("campus").closest("span.rounded-full")
     expect(badge).toHaveClass(
-      "news-badge-matte",
       "inline-flex",
       "items-center",
       "rounded-full",
+      "border",
+      "border-border-subtle",
+      "bg-surface",
       "px-3",
       "py-1",
-      "text-xs",
-      "font-bold",
-      "uppercase",
-      "tracking-wider"
+      "text-sm",
+      "font-medium",
+      "text-text-primary"
     )
     expect(screen.getByText("campus")).toBeInTheDocument()
   })

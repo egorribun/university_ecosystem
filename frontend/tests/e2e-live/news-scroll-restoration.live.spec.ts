@@ -94,7 +94,7 @@ async function movePointerAwayAndSettlePosition(
 }
 
 async function switchLanguageThroughSettings(page: Page, language: "en" | "ru") {
-  await page.goto("/settings")
+  await page.goto("/settings?tab=general")
   await expect(page.getByRole("heading", { name: /Settings|Настройки/u })).toBeVisible()
 
   const languageAccordion = page

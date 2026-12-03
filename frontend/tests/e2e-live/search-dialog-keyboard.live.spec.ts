@@ -59,13 +59,13 @@ test("SearchDialog traps Tab and restores the original focus", async ({ page }) 
   await expect(originalFocus).toBeFocused()
 })
 
-test("compact navbar preserves native profile keyboard access", async ({ page }) => {
+test("compact navbar preserves native account menu keyboard access", async ({ page }) => {
   // Expanded NavbarPill is full-width, not capped by the compact pill max-width.
-  // Exercise the original name-focus contract where the 18rem container fits.
+  // The account menu replaced the header name, the avatar link and the settings gear.
   await page.setViewportSize({ width: 1920, height: 900 })
   await loginAs(page, "student")
   // Match SSR and client preferences only in this test's fresh browser context.
-  // Russian navigation labels exercise the constrained-width fallback below.
+  // Russian labels exercise the localized account menu below.
   await page
     .context()
     .addCookies([{ name: "ue:language", value: "ru", url: new URL(page.url()).origin }])
@@ -77,102 +77,103 @@ test("compact navbar preserves native profile keyboard access", async ({ page })
   await page.evaluate(() => document.fonts.ready)
 
   const navbar = page.locator("nav.vt-navbar")
-  const name = navbar.locator(".navbar-user-name button")
-  const avatar = name.locator("xpath=../preceding-sibling::button[1]")
-  const settings = navbar.locator("#navbar-settings-btn")
-  const profileActions = navbar.locator('[class~="@container/profile-actions"]')
-  const readProfileActionsWidthRem = () =>
-    profileActions.evaluate(
-      (element) =>
-        element.getBoundingClientRect().width /
-        Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
-    )
+  const notifications = navbar.locator("#global-notifications-btn")
+  const account = navbar.locator("#navbar-account-btn")
+  const menu = page.locator("#navbar-account-menu")
+  const accountItem = menu.getByRole("menuitem", { name: "Аккаунт", exact: true })
+  const settingsItem = menu.getByRole("menuitem", { name: "Настройки", exact: true })
+  const logoutItem = menu.getByRole("menuitem", { name: "Выйти", exact: true })
+  const readLocation = () => page.url().slice(new URL(page.url()).origin.length)
   const readKeyboardState = () =>
     navbar.evaluate((element) => {
-      const name = element.querySelector<HTMLButtonElement>(".navbar-user-name button")
-      const avatar = name?.parentElement?.previousElementSibling
-      const settings = element.querySelector("#navbar-settings-btn")
+      const trigger = element.querySelector<HTMLButtonElement>("#navbar-account-btn")
       const active = document.activeElement
 
       return {
         scrollY: window.scrollY,
-        disabled: name?.disabled === true,
-        hidden: name?.getAttribute("aria-hidden") === "true",
+        disabled: trigger?.disabled === true,
+        expanded: trigger?.getAttribute("aria-expanded") === "true",
         focus:
-          active === avatar
-            ? "avatar"
-            : active === name
-              ? "name"
-              : active === settings
-                ? "settings"
-                : active === document.body
-                  ? "body"
-                  : "other",
+          active === trigger
+            ? "account"
+            : active?.getAttribute("role") === "menuitem"
+              ? "menuitem"
+              : active === document.body
+                ? "body"
+                : "other",
       }
     })
   await expect(navbar).toBeVisible()
-  await expect(name).toHaveCount(1)
-  await expect(avatar).toHaveCount(1)
-  await expect(settings).toHaveCount(1)
+  await expect(account).toHaveCount(1)
+  await expect(notifications).toHaveCount(1)
+  // The header carries no name button, profile link or settings gear any more.
+  await expect(navbar.locator(".navbar-user-name")).toHaveCount(0)
+  await expect(navbar.locator("#navbar-settings-btn")).toHaveCount(0)
+  await expect(account).toHaveAccessibleName("Меню аккаунта")
+  await expect(account).toHaveAttribute("aria-haspopup", "menu")
+  await expect(account).toHaveAttribute("aria-expanded", "false")
   const scrollRange = await page.evaluate(
     () => document.documentElement.scrollHeight - window.innerHeight
   )
   expect(scrollRange).toBeGreaterThan(180)
 
+  // Expanded navbar: Tab reaches the trigger, Enter opens, the arrows move inside.
   await page.evaluate(() => window.scrollTo(0, 0))
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
-  await expect.poll(readProfileActionsWidthRem).toBeGreaterThanOrEqual(18)
-  await expect(name).toBeVisible()
-  await expect(name).toBeEnabled()
-  await avatar.focus()
+  await notifications.focus()
   await page.keyboard.press("Tab")
-  await expect(name).toBeFocused()
-
-  // Do not blur or redirect focus: native disabling must release the hidden name.
-  await page.evaluate(() => window.scrollTo(0, 180))
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(180)
-  await expect(name).toBeDisabled()
-  await expect(name).toHaveAttribute("aria-hidden", "true")
-  await expect(name).not.toBeFocused()
-
-  await avatar.focus()
-  const afterAvatar = await readKeyboardState()
-  expect.soft(afterAvatar.scrollY).toBeGreaterThan(24)
-  expect.soft(afterAvatar.disabled).toBe(true)
-  expect.soft(afterAvatar.hidden).toBe(true)
-  expect.soft(afterAvatar.focus).toBe("avatar")
-
-  await page.keyboard.press("Tab")
-  await expect(settings).toBeFocused()
-  // Native focus navigation may scroll the sticky navbar back into expanded mode.
-  // Re-establish compact mode without changing the settings button's focus.
-  await page.evaluate(() => window.scrollTo(0, 180))
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(180)
-  await expect(name).toBeDisabled()
-  await expect(name).toHaveAttribute("aria-hidden", "true")
-  await expect(settings).toBeFocused()
-
-  await page.keyboard.press("Shift+Tab")
-  await expect(avatar).toBeFocused()
-
-  await page.evaluate(() => window.scrollTo(0, 0))
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
-  await expect.poll(readProfileActionsWidthRem).toBeGreaterThanOrEqual(18)
-  await expect(name).toBeVisible()
-  await expect(name).toBeEnabled()
-  await expect(name).toHaveAttribute("aria-hidden", "false")
-  await avatar.focus()
-  await page.keyboard.press("Tab")
-  await expect(name).toBeFocused()
+  await expect(account).toBeFocused()
   await page.keyboard.press("Enter")
-  await expect.poll(() => new URL(page.url()).pathname).toBe("/profile")
+  await expect(menu).toBeVisible()
+  await expect(account).toHaveAttribute("aria-expanded", "true")
+  await expect(menu).toHaveAccessibleDescription(/Тест Студентов/u)
+  await expect(menu.getByRole("menuitem")).toHaveCount(3)
+  await page.keyboard.press("ArrowDown")
+  await expect(accountItem).toBeFocused()
+  await page.keyboard.press("End")
+  await expect(logoutItem).toBeFocused()
+  await page.keyboard.press("Home")
+  await expect(accountItem).toBeFocused()
+  await page.keyboard.press("ArrowUp")
+  await expect(logoutItem).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(menu).toHaveCount(0)
+  await expect(account).toBeFocused()
+
+  // Compact navbar: the trigger stays enabled and keyboard-operable after scroll.
+  await page.evaluate(() => window.scrollTo(0, 180))
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(180)
+  await expect(account).toBeEnabled()
+  await expect(account).toHaveAttribute("aria-expanded", "false")
+
+  await account.focus()
+  const afterScroll = await readKeyboardState()
+  expect.soft(afterScroll.scrollY).toBeGreaterThan(24)
+  expect.soft(afterScroll.disabled).toBe(false)
+  expect.soft(afterScroll.expanded).toBe(false)
+  expect.soft(afterScroll.focus).toBe("account")
+
+  await page.keyboard.press("ArrowUp")
+  await expect(menu).toBeVisible()
+  await expect(logoutItem).toBeFocused()
+  // Native focus navigation may scroll the sticky navbar back into expanded mode.
+  // Re-establish compact mode without changing the focused menu item.
+  await page.evaluate(() => window.scrollTo(0, 180))
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(180)
+  await expect(logoutItem).toBeFocused()
+  await page.keyboard.press("ArrowUp")
+  await expect(settingsItem).toBeFocused()
+  const insideMenu = await readKeyboardState()
+  expect.soft(insideMenu.expanded).toBe(true)
+  expect.soft(insideMenu.focus).toBe("menuitem")
+
+  await page.keyboard.press("Enter")
+  await expect.poll(readLocation).toBe("/settings?tab=general")
   await page.waitForFunction(() => window.__APP_HYDRATED === true)
   await expect(page.locator("html")).toHaveAttribute("lang", "ru")
   await expect(page.getByRole("main")).toBeVisible()
 
-  // This is the available-width fallback, not scroll-driven compact mode:
-  // the enabled name is CSS-hidden while its complete identity still describes
-  // the avatar. Neither expected branch may pass just because a control is absent.
+  // Narrower desktop: same 44px trigger; Account opens Settings on its default tab.
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto("/news")
   await page.waitForFunction(() => window.__APP_HYDRATED === true)
@@ -181,26 +182,25 @@ test("compact navbar preserves native profile keyboard access", async ({ page })
   await page.evaluate(() => document.fonts.ready)
   await page.evaluate(() => window.scrollTo(0, 0))
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
-  await expect.poll(readProfileActionsWidthRem).toBeLessThan(18)
-  await expect(name).toHaveCount(1)
-  await expect(name.locator("..")).toHaveCSS("display", "none")
-  await expect(name).toBeHidden()
-  await expect(name).toBeEnabled()
-  await expect(name).toHaveAttribute("aria-hidden", "false")
-  await expect(name).toHaveText("Тест Студентов")
-  await expect(avatar).toBeVisible()
-  await expect(avatar).toBeEnabled()
-  await expect(avatar).toHaveAccessibleName("Открыть профиль")
-  await expect(avatar).toHaveAccessibleDescription("Открыть профиль: Тест Студентов")
-  await expect(settings).toBeVisible()
-  await expect(settings).toBeEnabled()
-  await avatar.focus()
-  await page.keyboard.press("Tab")
-  await expect(settings).toBeFocused()
-  await page.keyboard.press("Shift+Tab")
-  await expect(avatar).toBeFocused()
+  const target = await account.boundingBox()
+  expect(target?.width ?? 0).toBeGreaterThanOrEqual(44)
+  expect(target?.height ?? 0).toBeGreaterThanOrEqual(44)
+  await expect(account).toBeVisible()
+  await expect(account).toBeEnabled()
+  await expect(account).toHaveAccessibleName("Меню аккаунта")
+  await expect(navbar.locator(".navbar-user-name")).toHaveCount(0)
+  await account.focus()
+  await page.keyboard.press("ArrowDown")
+  await expect(menu).toBeVisible()
+  await expect(menu).toHaveAccessibleDescription(/Тест Студентов/u)
+  await expect(accountItem).toBeFocused()
+  await page.keyboard.press("ArrowDown")
+  await expect(settingsItem).toBeFocused()
+  await page.keyboard.press("ArrowUp")
+  await expect(accountItem).toBeFocused()
   await page.keyboard.press("Enter")
-  await expect.poll(() => new URL(page.url()).pathname).toBe("/profile")
+  await expect(menu).toHaveCount(0)
+  await expect.poll(readLocation).toBe("/settings")
   await page.waitForFunction(() => window.__APP_HYDRATED === true)
   await expect(page.locator("html")).toHaveAttribute("lang", "ru")
   await expect(page.getByRole("main")).toBeVisible()

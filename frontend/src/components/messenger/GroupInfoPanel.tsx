@@ -42,8 +42,8 @@ export const shouldSearchGroupUsers = (
 
 /**
  * Wave 211 G4 (SW10) — group info / member-management panel. Mirrors
- * ProfileModal's a11y shell (focus trap, role=dialog + aria-modal, Escape, matte
- * card, reduced-motion guards, 44px close). Authz mirrors the backend (W209):
+ * ProfileModal's a11y shell (focus trap, role=dialog + aria-modal, Escape, flat
+ * surface, reduced-motion guards, 44px close). Authz mirrors the backend (W209):
  * rename + add = any member; KICK (remove someone else) = owner only
  * (created_by === currentUserId); LEAVE (remove self) = always.
  */
@@ -146,7 +146,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay p-4 backdrop-blur-md"
+          className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay p-4"
           role="presentation"
           onClick={onClose}
         >
@@ -159,18 +159,18 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.92, opacity: 0, y: 20 }}
             transition={prefersReducedMotion ? { duration: 0 } : undefined}
-            className="messenger-card-matte z-modal flex max-h-[85vh] w-full max-w-[28rem] flex-col md:max-w-[32rem]"
+            className="z-modal flex max-h-[85vh] w-full max-w-[28rem] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary md:max-w-[32rem]"
             onClick={(event) => event.stopPropagation()}
           >
             {/* Header — group identity + rename + close */}
-            <div className="flex items-center justify-between border-b border-(--glass-border)/[calc(var(--opacity-subtle)*100%)] p-6 pb-4">
+            <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
               <div className="flex min-w-0 items-center gap-3">
                 <GroupAvatar className="size-11" iconSize={20} />
                 <div className="min-w-0">
-                  <h3 id={titleId} className="sf-pro truncate text-xl font-bold tracking-tight">
+                  <h3 id={titleId} className="truncate text-lg font-semibold tracking-tight">
                     {chat.name?.trim() || t("messenger:group.untitled")}
                   </h3>
-                  <p className="text-xs font-medium text-(--text-secondary)">
+                  <p className="text-xs text-text-secondary">
                     {t("messenger:group.members", { count: members.length })}
                   </p>
                 </div>
@@ -179,7 +179,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                 type="button"
                 onClick={onClose}
                 aria-label={t("common:buttons.close")}
-                className="min-h-[44px] min-w-[44px] shrink-0 rounded-full p-2 flex items-center justify-center transition-colors hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)"
+                className="min-h-[44px] min-w-[44px] shrink-0 rounded-md p-2 flex items-center justify-center text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -205,14 +205,14 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                       aria-label={t("messenger:groupName")}
                       // eslint-disable-next-line jsx-a11y/no-autofocus
                       autoFocus
-                      className="matte-input flex-1 min-h-[44px] rounded-xl px-4 text-sm font-medium"
+                      className="matte-input flex-1 min-h-[44px] rounded-lg px-4 text-sm"
                     />
                     <button
                       type="button"
                       onClick={saveRename}
                       disabled={isRenaming || !nameDraft?.trim()}
                       aria-label={t("common:buttons.save")}
-                      className="messenger-send-btn flex size-11 shrink-0 items-center justify-center rounded-full text-(--color-white) disabled:opacity-medium disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500)"
+                      className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-brand-solid text-on-brand transition-colors hover:bg-brand-solid-hover disabled:opacity-medium disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                     >
                       <Check className="size-5" strokeWidth={2.5} aria-hidden="true" />
                     </button>
@@ -221,7 +221,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                   <button
                     type="button"
                     onClick={() => startRename(chat)}
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3 text-sm font-semibold text-(--text-secondary) transition-colors hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500)"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg px-3 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
                     <Pencil className="size-4" strokeWidth={2} aria-hidden="true" />
                     {t("messenger:renameGroup")}
@@ -236,7 +236,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                     <div className="flex items-center gap-2">
                       <div className="relative flex-1">
                         <Search
-                          className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-(--text-secondary)"
+                          className="pointer-events-none absolute inset-y-0 left-3.5 my-auto size-4 text-text-secondary"
                           aria-hidden="true"
                         />
                         <input
@@ -247,7 +247,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                           aria-label={t("messenger:searchUsers")}
                           // eslint-disable-next-line jsx-a11y/no-autofocus
                           autoFocus
-                          className="matte-input w-full min-h-[44px] rounded-xl pl-10 pr-4 text-sm font-medium"
+                          className="matte-input w-full min-h-[44px] rounded-lg pl-10 pr-4 text-sm"
                         />
                       </div>
                       <button
@@ -257,7 +257,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                           setSearch("")
                         }}
                         aria-label={t("common:buttons.cancel")}
-                        className="flex size-11 shrink-0 items-center justify-center rounded-full text-(--text-secondary) transition-colors hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500)"
+                        className="flex size-11 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                       >
                         <X className="size-5" aria-hidden="true" />
                       </button>
@@ -265,7 +265,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                     {isCurrentSearch && searchError && (
                       <p
                         role="alert"
-                        className="px-2 py-3 text-center text-xs font-medium text-(--error-text)"
+                        className="px-2 py-3 text-center text-xs font-medium text-error-text"
                       >
                         {t("messenger:error.failedToLoadUsers")}
                       </p>
@@ -274,7 +274,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                       !searchError &&
                       !searchLoading &&
                       addableResults.length === 0 && (
-                        <p className="px-2 py-3 text-center text-xs font-medium text-(--text-secondary) opacity-medium">
+                        <p className="px-2 py-3 text-center text-xs text-text-secondary">
                           {t("messenger:noUsersFound")}
                         </p>
                       )}
@@ -284,19 +284,19 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                         type="button"
                         disabled={isAddingMember}
                         onClick={() => onAddMember(String(u.id))}
-                        className="flex w-full min-h-[52px] items-center gap-3 rounded-2xl p-2.5 text-left transition-colors hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] disabled:opacity-medium disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500)"
+                        className="flex w-full min-h-[52px] items-center gap-3 rounded-lg p-2.5 text-left transition-colors hover:bg-surface-hover disabled:opacity-medium disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
                       >
                         <SmartImage
                           srcRaw={u.avatar_url || AVATAR_PLACEHOLDER_URL}
                           fallback={AVATAR_PLACEHOLDER_URL}
                           alt=""
-                          className="size-9 rounded-full object-cover shadow-sm"
+                          className="size-9 rounded-full border border-border-subtle object-cover"
                         />
-                        <span className="flex-1 truncate text-sm font-bold text-text-primary sf-pro">
+                        <span className="flex-1 truncate text-sm font-medium text-text-primary">
                           {u.full_name}
                         </span>
                         <UserPlus
-                          className="size-4 shrink-0 text-(--color-violet-500)"
+                          className="size-4 shrink-0 text-brand"
                           strokeWidth={2}
                           aria-hidden="true"
                         />
@@ -307,7 +307,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                   <button
                     type="button"
                     onClick={() => setShowAddSearch(true)}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-full px-4 text-sm font-semibold text-(--color-violet-500) transition-colors hover:bg-(--color-violet-500)/[calc(var(--opacity-subtle)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500)"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 text-sm font-medium text-brand transition-colors hover:bg-brand-subtle-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
                     <UserPlus className="size-4" strokeWidth={2.25} aria-hidden="true" />
                     {t("messenger:addMember")}
@@ -330,33 +330,33 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                   return (
                     <li
                       key={id}
-                      className="flex items-center gap-3 rounded-2xl p-2.5 transition-colors hover:bg-(--bg-surface-hover)/[calc(var(--opacity-faint)*100%)]"
+                      className="flex items-center gap-3 rounded-lg p-2.5 transition-colors hover:bg-surface-hover"
                     >
                       <div className="relative shrink-0">
                         <SmartImage
                           srcRaw={member.avatar_url || AVATAR_PLACEHOLDER_URL}
                           fallback={AVATAR_PLACEHOLDER_URL}
                           alt=""
-                          className="size-10 rounded-full object-cover shadow-sm"
+                          className="size-10 rounded-full border border-border-subtle object-cover"
                         />
                         {online && (
                           <span
-                            className="messenger-online-indicator absolute bottom-0 right-0 size-3 border-2 border-(--bg-surface)"
+                            className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-surface bg-msg-online"
                             aria-hidden="true"
                           />
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-bold text-text-primary sf-pro">
+                        <p className="truncate text-sm font-medium text-text-primary">
                           {member.full_name}
                           {isSelf && (
-                            <span className="ml-1.5 text-xs font-medium text-(--text-secondary) opacity-medium">
+                            <span className="ml-1.5 text-xs text-text-secondary">
                               {t("messenger:memberYou")}
                             </span>
                           )}
                         </p>
                         {isMemberOwner && (
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-(--color-violet-500)">
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-brand">
                             <Crown className="size-3" strokeWidth={2.25} aria-hidden="true" />
                             {t("messenger:groupOwner")}
                           </span>
@@ -371,7 +371,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                               ? t("messenger:leaveGroup")
                               : t("messenger:removeMember", { name: member.full_name })
                           }
-                          className="flex size-9 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-(--text-secondary) transition-colors hover:bg-(--error-text)/[calc(var(--opacity-subtle)*100%)] hover:text-(--error-text) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--error-text)"
+                          className="flex size-9 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-error-bg hover:text-error-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error-text"
                         >
                           {isSelf ? (
                             <LogOut className="size-4" strokeWidth={2} aria-hidden="true" />
@@ -387,11 +387,11 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
             </div>
 
             {/* Leave group (always) */}
-            <div className="border-t border-(--glass-border)/[calc(var(--opacity-subtle)*100%)] p-6 pt-4">
+            <div className="border-t border-border-subtle px-6 py-4">
               <button
                 type="button"
                 onClick={() => currentUserId && onRemoveMember(currentUserId)}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full px-5 text-sm font-bold text-(--error-text) transition-colors hover:bg-(--error-text)/[calc(var(--opacity-subtle)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--error-text)"
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-border-subtle px-5 text-sm font-medium text-error-text transition-colors hover:bg-error-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error-text"
               >
                 <LogOut className="size-4" strokeWidth={2.25} aria-hidden="true" />
                 {t("messenger:leaveGroup")}

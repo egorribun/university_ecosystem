@@ -1,20 +1,6 @@
-import { cleanup, fireEvent, render, renderHook, screen, act } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, act } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-
-const motionValueFactory = () => {
-  let value = 0
-  return {
-    get: () => value,
-    set: (next: number) => {
-      value = next
-    },
-    on: () => () => undefined,
-    destroy: () => undefined,
-    clearListeners: () => undefined,
-    toString: () => String(value),
-  }
-}
 
 vi.mock("framer-motion", () => ({
   m: {
@@ -45,14 +31,6 @@ vi.mock("framer-motion", () => ({
       )
     },
   },
-  // Snapshot-only mock; the separate real-motion suite verifies subscriptions.
-  useMotionTemplate: (strings: TemplateStringsArray, ...values: Array<{ get: () => number }>) =>
-    strings.reduce(
-      (result, fragment, index) => `${result}${fragment}${values[index]?.get() ?? ""}`,
-      ""
-    ),
-  useMotionValue: () => motionValueFactory(),
-  MotionValue: class MotionValue {},
 }))
 
 vi.mock("@/hooks/useFocusTrap", () => ({
@@ -61,13 +39,11 @@ vi.mock("@/hooks/useFocusTrap", () => ({
 
 import { Card } from "@/components/ui/Card"
 import { Dialog } from "@/components/ui/Dialog"
-import { GlassCard } from "@/components/ui/GlassCard"
 import { Input } from "@/components/ui/Input"
 import { LiveRegionProvider, useAnnouncer } from "@/components/ui/LiveRegionProvider"
 import { MediaSlot } from "@/components/ui/MediaSlot"
 import { ProgressBar } from "@/components/ui/ProgressBar"
 import { SkeletonMorph } from "@/components/ui/SkeletonMorph"
-import { Spotlight, SpotlightOverlay, useSpotlight } from "@/components/ui/Spotlight"
 import { Switch } from "@/components/ui/Switch"
 
 afterEach(() => {
@@ -189,21 +165,21 @@ describe("Input survivor contracts", () => {
       "w-full",
       "rounded-lg",
       "border",
-      "border-border-subtle",
+      "border-(--input-border)",
       "bg-surface",
       "px-4",
       "py-3",
       "text-base",
-      "font-medium",
+      "font-normal",
       "text-text-primary",
-      "shadow-sm",
-      "transition-all",
-      "duration-slow",
-      "placeholder:text-text-tertiary",
+      "transition-colors",
+      "duration-fast",
+      "placeholder:text-(--input-placeholder)",
       "focus:border-border-focus",
       "input-focus-glow",
       "disabled:cursor-not-allowed",
-      "disabled:opacity-medium",
+      "disabled:bg-(--bg-disabled)",
+      "disabled:text-(--text-disabled)",
       "file:border-0",
       "file:bg-transparent",
       "file:text-sm",
@@ -260,12 +236,12 @@ describe("Switch survivor contracts", () => {
       "h-7",
       "rounded-full",
       "border",
-      "border-border-subtle",
+      "border-(--border-control)",
+      "bg-surface",
       "transition-colors",
-      "duration-base",
-      "bg-(--bg-surface)-tint",
-      "backdrop-blur-sm"
+      "duration-base"
     )
+    expect(track?.className).not.toMatch(/backdrop-blur|-tint/)
     expect(thumb).toHaveClass(
       "relative",
       "z-deep",
@@ -277,7 +253,7 @@ describe("Switch survivor contracts", () => {
       "bg-surface",
       "shadow-surface",
       "border",
-      "border-glass-border-subtle"
+      "border-(--border-control)"
     )
 
     fireEvent.mouseEnter(root)
@@ -290,7 +266,7 @@ describe("Switch survivor contracts", () => {
   })
 })
 
-describe("Card and GlassCard survivor contracts", () => {
+describe("Card survivor contracts", () => {
   it("keeps default and explicit Card hover states distinct", () => {
     const { container, rerender } = render(<Card>Card body</Card>)
     const card = container.firstElementChild as HTMLElement
@@ -307,7 +283,8 @@ describe("Card and GlassCard survivor contracts", () => {
       "transition-premium",
       "p-4"
     )
-    expect(card).not.toHaveClass("hover:-translate-y-1.5", "focus-ring-premium")
+    expect(card).not.toHaveClass("hover:border-border-strong")
+    expect(card).not.toHaveClass("focus-ring-premium")
 
     rerender(
       <Card hoverable padding="none">
@@ -316,62 +293,17 @@ describe("Card and GlassCard survivor contracts", () => {
     )
     expect(container.firstElementChild).toHaveClass(
       "p-0",
-      "hover:-translate-y-1.5",
-      "hover:scale-hover-lift",
-      "hover:shadow-premium-lift",
-      "focus-ring-premium",
-      "motion-reduce:hover:translate-y-0",
-      "motion-reduce:hover:scale-100",
-      "motion-reduce:transition-shadow"
+      "hover:border-border-strong",
+      "focus-ring-premium"
+    )
+    expect((container.firstElementChild as HTMLElement).className).not.toMatch(
+      /translate-y|scale-hover|shadow-premium/
     )
     expect(Card.displayName).toBe("Card")
   })
-
-  it("keeps GlassCard defaults, variants, sheen, and interactive state observable", () => {
-    const { container, rerender } = render(<GlassCard>Glass body</GlassCard>)
-    const card = container.firstElementChild as HTMLElement
-    expect(card).toHaveClass(
-      "glass-noise",
-      "relative",
-      "overflow-hidden",
-      "rounded-xl",
-      "border",
-      "border-glass-border",
-      "shadow-glass",
-      "transition-all",
-      "duration-premium",
-      "bg-glass",
-      "backdrop-blur-xl"
-    )
-    expect(card).not.toHaveClass("card-hover-lift", "cursor-pointer", "Stryker")
-    expect(card.querySelector(".pointer-events-none")).toHaveClass(
-      "absolute",
-      "inset-0",
-      "bg-linear-to-br",
-      "from-white/[calc(var(--opacity-subtle)*100%)]",
-      "via-transparent",
-      "to-transparent",
-      "opacity-medium"
-    )
-
-    rerender(
-      <GlassCard intensity="low" radius="3xl" interactive>
-        Glass body
-      </GlassCard>
-    )
-    expect(container.firstElementChild).toHaveClass(
-      "bg-(--glass-bg-low)",
-      "dark:bg-(--glass-bg-low-dark)",
-      "backdrop-blur-md",
-      "rounded-3xl",
-      "card-hover-lift",
-      "hover:bg-glass-tint1",
-      "cursor-pointer"
-    )
-  })
 })
 
-describe("ProgressBar, MediaSlot, Dialog, Spotlight survivor contracts", () => {
+describe("ProgressBar, MediaSlot, Dialog survivor contracts", () => {
   it("keeps the numeric type guard fail-closed", () => {
     const isFinite = vi.spyOn(Number, "isFinite").mockReturnValue(true)
     render(<ProgressBar value={"50" as unknown as number} ariaLabel="Progress" />)
@@ -398,44 +330,6 @@ describe("ProgressBar, MediaSlot, Dialog, Spotlight survivor contracts", () => {
     fireEvent.error(image)
     expect(onError).toHaveBeenCalledOnce()
     expect(container.querySelector("img")).toBeNull()
-  })
-
-  it("publishes the Spotlight overlay geometry and follows fresh motion values", () => {
-    const { result, rerender } = renderHook(() => useSpotlight())
-    const firstX = result.current.mouseX
-    rerender()
-    const secondX = result.current.mouseX
-    expect(secondX).not.toBe(firstX)
-
-    act(() => {
-      result.current.onMouseMove({
-        currentTarget: { getBoundingClientRect: () => ({ left: 10, top: 20 }) },
-        clientX: 45,
-        clientY: 65,
-      } as never)
-    })
-    expect(secondX.get()).toBe(35)
-    expect(firstX.get()).toBe(0)
-
-    const { container } = render(
-      <SpotlightOverlay mouseX={secondX} mouseY={result.current.mouseY} />
-    )
-    const overlay = container.firstElementChild as HTMLElement
-    expect(overlay.style.borderRadius).toBe("inherit")
-    expect(overlay.style.background).toContain("radial-gradient")
-    expect(overlay.style.background).toContain("35px")
-
-    const spotlight = render(
-      <Spotlight className="custom-spotlight">
-        <span>child</span>
-      </Spotlight>
-    )
-    expect(spotlight.container.firstElementChild).toHaveClass(
-      "group",
-      "relative",
-      "overflow-hidden",
-      "custom-spotlight"
-    )
   })
 
   it("removes a Dialog portal when its owner unmounts", async () => {

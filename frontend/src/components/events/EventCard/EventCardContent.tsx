@@ -62,7 +62,7 @@ const EventCardContent = ({
       {/* Title — Link covers entire card via before:absolute */}
       <h3
         id={`event-title-${id}`}
-        className="events-card-title font-bold text-text-primary leading-snug line-clamp-2"
+        className="events-card-title font-semibold text-text-primary leading-snug line-clamp-2"
       >
         <Link
           to="/events/$id"
@@ -115,22 +115,22 @@ const EventCardContent = ({
       )}
 
       {/* Footer — participant count + status */}
-      <div className="events-card-footer mt-auto flex items-center gap-3 pt-2 border-t border-glass-border/[calc(var(--opacity-soft)*100%)]">
+      <div className="events-card-footer mt-auto flex items-center gap-3 pt-2 border-t border-border-subtle">
         <span className="flex items-center gap-1 text-xs text-(--text-secondary)">
           <Users size={12} />
           <span className="tabular-nums">{participantCount}</span>
         </span>
 
         {isEnded ? (
-          <span className="ml-auto text-[10px] font-semibold uppercase tracking-wider text-(--text-secondary)">
+          <span className="ml-auto text-xs font-medium text-(--text-secondary)">
             {t("events:card.statuses.ended")}
           </span>
         ) : isRegistered ? (
-          <span className="ml-auto text-[10px] font-semibold uppercase tracking-wider text-success-text">
+          <span className="ml-auto text-xs font-medium text-success-text">
             {t("events:card.statuses.registered")}
           </span>
         ) : (
-          <span className="ml-auto text-[10px] font-semibold uppercase tracking-wider text-brand">
+          <span className="ml-auto text-xs font-medium text-brand">
             {t("events:card.statuses.open")}
           </span>
         )}

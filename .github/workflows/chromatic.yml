@@ -3,14 +3,12 @@
 # or a repository_dispatch that verifies the current `main` SHA. Pull requests
 # do not receive a runner or the project token.
 #
-# Six proven nondeterministic stories opt out of Chromatic snapshots:
+# Four proven nondeterministic stories opt out of Chromatic snapshots:
 # - WeatherParticles: continuously randomized canvas particles.
 # - MapLibreMap: WebGL output and remote map tiles vary with GPU/network state.
-# - ParticleAuthBackground and MfaChallengeView: animated particle backgrounds
-#   cannot be frozen into stable images.
 # - EventCard: relative-date/status text changes with wall-clock time.
 # - FlipCountdown: live countdown text changes with wall-clock time.
-# Keep these six exclusions limited to snapshot capture; their behavior and
+# Keep these four exclusions limited to snapshot capture; their behavior and
 # accessibility still need coverage in the relevant tests. Add no new exclusion
 # without reproducing the source of nondeterminism and reviewing the impact.
 #

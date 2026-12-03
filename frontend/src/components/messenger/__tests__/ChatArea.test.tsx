@@ -306,12 +306,12 @@ describe("ChatArea — normal header rendering (chat selected)", () => {
     expect(screen.getByText("messenger:online")).toBeTruthy()
     expect(screen.queryByText("messenger:offline")).toBeFalsy()
 
-    // Wave 202 SW5 — the active-chat header avatar now renders the pulsing
-    // presence ring (`.messenger-online-pulse`) instead of the static
-    // `.messenger-online-indicator` dot (the static dot remains in ContactList
-    // rows + ProfileModal). One infinite animation, only where the chat is open.
-    const onlinePulse = container.querySelector(".messenger-online-pulse")
-    expect(onlinePulse).toBeTruthy()
+    // The header avatar carries the same static presence dot as the ContactList
+    // rows: a solid presence-token fill ringed by the surface, with no animation.
+    const presenceDot = container.querySelector(".bg-msg-online")
+    expect(presenceDot).toHaveClass("rounded-full", "border-2", "border-surface")
+    expect(presenceDot).toHaveAttribute("aria-hidden", "true")
+    expect(container.querySelector(".messenger-online-pulse")).toBeNull()
   })
 })
 
@@ -585,7 +585,7 @@ describe("ChatArea — group header and typing delegation", () => {
 
     expect(document.querySelector("h2")?.textContent).toBe("")
     expect(screen.getByText("messenger:online")).toBeTruthy()
-    expect(document.querySelector(".messenger-online-pulse")).toBeTruthy()
+    expect(document.querySelector(".bg-msg-online")).toBeTruthy()
   })
 
   it("delegates typing to the selected chat and renders reduced-motion transitions", () => {

@@ -36,15 +36,15 @@ export function ScheduleShortcutsOverlay({ open, onClose }: ScheduleShortcutsOve
     <AnimatePresence>
       {open && (
         <m.div
-          className="fixed inset-0 z-modal flex items-center justify-center p-4"
+          className="fixed inset-0 z-modal flex items-center justify-center p-4 print:hidden"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
         >
-          {/* Backdrop */}
+          {/* Scrim */}
           <div
-            className="absolute inset-0 bg-[var(--sched-modal-overlay-bg)] backdrop-blur-sm"
+            className="absolute inset-0 bg-drawer-overlay"
             onClick={onClose}
             aria-hidden="true"
           />
@@ -55,7 +55,7 @@ export function ScheduleShortcutsOverlay({ open, onClose }: ScheduleShortcutsOve
             role="dialog"
             aria-modal="true"
             aria-labelledby="sched-shortcuts-title"
-            className="sched-settings-dialog relative w-full max-w-[24rem] overflow-hidden rounded-2xl p-6"
+            className="relative w-full max-w-[24rem] overflow-hidden rounded-xl border border-border-subtle bg-surface p-6 shadow-xs"
             initial={prefersReduced ? false : { scale: 0.95, y: 8 }}
             animate={{ scale: 1, y: 0 }}
             exit={prefersReduced ? { opacity: 0 } : { scale: 0.95, y: 8 }}
@@ -67,7 +67,7 @@ export function ScheduleShortcutsOverlay({ open, onClose }: ScheduleShortcutsOve
             <div className="mb-5 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <KeyboardIcon size={18} className="text-brand" aria-hidden="true" />
-                <h2 id="sched-shortcuts-title" className="text-lg font-bold text-text-primary">
+                <h2 id="sched-shortcuts-title" className="text-lg font-semibold text-text-primary">
                   {t("schedule:shortcuts.title")}
                 </h2>
               </div>
@@ -91,7 +91,7 @@ export function ScheduleShortcutsOverlay({ open, onClose }: ScheduleShortcutsOve
                     {keys.map((key) => (
                       <kbd
                         key={key}
-                        className="inline-flex h-6 min-w-6 items-center justify-center rounded-md matte-chip px-1.5 text-xs font-semibold text-text-primary"
+                        className="inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-border-subtle bg-surface-hover px-1.5 text-xs font-medium text-text-primary"
                       >
                         {key}
                       </kbd>

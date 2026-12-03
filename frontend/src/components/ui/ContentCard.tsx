@@ -80,7 +80,7 @@ const Media = forwardRef<HTMLDivElement, MediaProps>(
       return (
         <div
           ref={ref}
-          className={cn("relative w-full bg-glass", className)}
+          className={cn("relative w-full bg-surface-hover", className)}
           style={{ aspectRatio }}
         >
           {fallback}
@@ -217,7 +217,7 @@ const badgeSlotVariants = cva(
         success: "bg-success-bg text-success-text",
         warning: "bg-warning-bg text-warning-text",
         error: "bg-error-bg text-error-text",
-        info: "bg-brand-subtle text-brand",
+        info: "bg-brand-subtle text-brand-subtle-text",
       },
     },
     defaultVariants: {

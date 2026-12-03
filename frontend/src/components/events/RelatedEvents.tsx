@@ -32,7 +32,7 @@ export function RelatedEvents({ items }: RelatedEventsProps) {
     <section className="mt-10" aria-labelledby="related-events-heading">
       <h2
         id="related-events-heading"
-        className="text-lg font-bold text-text-primary mb-4"
+        className="text-lg font-semibold text-text-primary mb-4"
         style={{ scrollMarginTop: "5rem" }}
       >
         {t("events:detail.related.title")}
@@ -75,7 +75,7 @@ function RelatedEventCard({ event, language }: { event: Event; language: "en" | 
     <Link
       to="/events/$id"
       params={{ id: event.id }}
-      className="group relative rounded-xl card-matte glass-noise border border-glass-border/[calc(var(--opacity-soft)*100%)] overflow-hidden transition-all duration-slower hover:shadow-premium-lift hover:-translate-y-1"
+      className="group relative overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-xs transition-colors duration-fast hover:border-border-strong"
     >
       {/* Image */}
       <div className="relative h-32 overflow-hidden">
@@ -87,7 +87,7 @@ function RelatedEventCard({ event, language }: { event: Event; language: "en" | 
             className="h-full w-full object-cover transition-transform duration-slower group-hover:scale-105"
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-brand/[calc(var(--opacity-subtle)*100%)] to-transparent">
+          <div className="flex h-full w-full items-center justify-center bg-surface-hover">
             <CalendarDays className="h-8 w-8 text-brand/[calc(var(--opacity-medium)*100%)]" />
           </div>
         )}
@@ -100,11 +100,11 @@ function RelatedEventCard({ event, language }: { event: Event; language: "en" | 
 
       {/* Content */}
       <div className="flex flex-col gap-1.5 p-4">
-        <h3 className="text-sm font-bold text-text-primary line-clamp-2 leading-snug">
+        <h3 className="text-sm font-semibold text-text-primary line-clamp-2 leading-snug">
           {localizedTitle}
         </h3>
         {dateLabel && <span className="text-[11px] text-(--text-secondary)">{dateLabel}</span>}
-        <span className="mt-auto flex items-center gap-1 text-[11px] font-semibold text-brand opacity-0 group-hover:opacity-100 transition-opacity">
+        <span className="mt-auto flex items-center gap-1 text-[11px] font-medium text-brand opacity-0 group-hover:opacity-100 transition-opacity">
           {t("events:quickView.viewDetails")}
           <ArrowRight size={11} />
         </span>

@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   reducedMotion: false,
   user: null as UserDouble | null,
   navigate: vi.fn(),
+  logout: vi.fn(() => Promise.resolve()),
   scrollToTop: vi.fn(),
   markScrollFromBottom: vi.fn(),
   isSamePath: vi.fn(),
@@ -44,7 +45,12 @@ vi.mock("react-i18next", () => ({
   },
 }))
 vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: mocks.user, isAuth: Boolean(mocks.user), loading: false }),
+  useAuth: () => ({
+    user: mocks.user,
+    isAuth: Boolean(mocks.user),
+    loading: false,
+    logout: mocks.logout,
+  }),
 }))
 vi.mock("@/hooks/useMediaQuery", () => ({
   default: (query: string) => {
@@ -93,6 +99,7 @@ describe("useNavbarLogic", () => {
     mocks.reducedMotion = false
     mocks.user = null
     mocks.navigate.mockReset()
+    mocks.logout.mockClear()
     mocks.scrollToTop.mockReset()
     mocks.markScrollFromBottom.mockReset()
     mocks.isSamePath.mockReset().mockReturnValue(false)
@@ -108,9 +115,10 @@ describe("useNavbarLogic", () => {
     const { result, rerender } = renderHook(() => useNavbarLogic())
     await waitFor(() => expect(result.current.isMobile).toBe(true))
 
-    expect(result.current.profileAlt).toBe("navigation:aria.profileAvatar")
-    expect(result.current.avatarSource).toBe("")
-    expect(result.current.hasAvatar).toBe(false)
+    expect(result.current.user).toBeNull()
+    // Avatar presentation moved into AccountMenu; the hook no longer derives it.
+    expect(result.current).not.toHaveProperty("profileAlt")
+    expect(result.current).not.toHaveProperty("avatarSource")
     expect(mocks.focusOptions?.escapeDeactivates).toBe(false)
     expect(result.current.isAuth).toBe(false)
     expect(result.current.viewport).toBe("phone")
@@ -126,24 +134,10 @@ describe("useNavbarLogic", () => {
     }
     rerender()
 
-    expect(result.current.profileAlt).toBe("navigation:aria.profileAvatarNamed:Ada")
-    expect(result.current.avatarSource).toBe("https://cdn.test/ada.webp")
-    expect(result.current.hasAvatar).toBe(true)
-    expect(result.current.avatarCacheV).toBe("cache-v")
-    expect(mocks.parseCacheVersion).toHaveBeenLastCalledWith(7)
+    expect(result.current.isAuth).toBe(true)
+    expect(result.current.user).toBe(mocks.user)
     expect(mocks.getNavigationConfig).toHaveBeenLastCalledWith(expect.any(Function), "student")
-
-    mocks.user = { ...mocks.user, avatar_updated_at: null, avatar_version: 8 }
-    rerender()
-    expect(mocks.parseCacheVersion).toHaveBeenLastCalledWith(8)
-
-    mocks.user = {
-      ...mocks.user,
-      avatar_version: null,
-      updated_at: "2026-08-14T00:00:00Z",
-    }
-    rerender()
-    expect(mocks.parseCacheVersion).toHaveBeenLastCalledWith("2026-08-14T00:00:00Z")
+    expect(mocks.parseCacheVersion).not.toHaveBeenCalled()
   })
 
   it("exposes mutually exclusive phone, tablet, and desktop states", async () => {
@@ -243,6 +237,12 @@ describe("useNavbarLogic", () => {
     act(() => result.current.go("/news"))
     expect(mocks.markScrollFromBottom).toHaveBeenCalledOnce()
     expect(mocks.navigate).toHaveBeenCalledWith({ to: "/news" })
+
+    // A tab target on the current path still navigates: the tab may differ.
+    act(() => result.current.go("/same", { tab: "general" }))
+    expect(mocks.scrollToTop).toHaveBeenCalledTimes(2)
+    expect(mocks.markScrollFromBottom).toHaveBeenCalledTimes(2)
+    expect(mocks.navigate).toHaveBeenLastCalledWith({ to: "/same", search: { tab: "general" } })
   })
 
   it("closes the mobile menu on deactivation, desktop transition, and route change", async () => {
@@ -302,12 +302,14 @@ describe("useNavbarLogic", () => {
     expect(result.current.mobileMenu).toBe(true)
   })
 
-  it("uses the navigation namespace and translated profile title", async () => {
+  it("uses the navigation namespace and signs out through the shared auth flow", async () => {
     const { result } = renderHook(() => useNavbarLogic())
     await waitFor(() => expect(result.current.isMobile).toBe(true))
 
     expect(mocks.namespaces.at(-1)).toEqual(["navigation"])
-    expect(result.current.profileTitle).toBe("navigation:aria.openProfile")
+    expect(result.current).not.toHaveProperty("profileTitle")
+    act(() => result.current.onLogout())
+    expect(mocks.logout).toHaveBeenCalledExactlyOnceWith()
   })
 
   it("compares navigation targets against the current route after it changes", async () => {

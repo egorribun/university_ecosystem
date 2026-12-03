@@ -55,7 +55,6 @@ vi.mock("@/components/ui/Button", () => ({
     </button>
   ),
 }))
-vi.mock("@/components/events/EventsBackdrop", () => ({ EventsBackdrop: () => null }))
 vi.mock("@/components/events/EventDetailHeader", () => ({
   EventDetailHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
 }))

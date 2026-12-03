@@ -22,7 +22,7 @@ const AdminActionsHarness = ({ args, startOpen }: { args: Args; startOpen: boole
   )
   return (
     <div
-      className="relative h-40 w-[360px] rounded-2xl border border-(--glass-border) bg-(--bg-surface) shadow-surface"
+      className="relative h-40 w-[360px] rounded-xl border border-border-subtle bg-surface shadow-xs"
       role="presentation"
     >
       <EventAdminActions {...args} menuAnchor={anchor} setMenuAnchor={setAnchor} />

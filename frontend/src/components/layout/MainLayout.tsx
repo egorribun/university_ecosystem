@@ -15,13 +15,11 @@ interface MainLayoutProps {
 // WebKit renderer (Playwright's `mobile-webkit` project) OOMs on MainLayout's
 // 4 full chrome components (Navbar + Footer + BackToTop + MobileBottomNav)
 // plus axe-core's 564 KB bundle on non-compact routes. /login suppresses
-// chrome via `useRouteType().isCompactPage`, which is why it passes. Wave
-// 115 SW1 closed A11Y-113-04 on /login across all 4 projects via the
-// ParticleAuthBackground canvas gate + serial WebKit + legacy axe mode, but
-// /404 still OOMed. This gate renders landmark-only stubs under
+// chrome via `useRouteType().isCompactPage`, which is why it passes (the
+// auth pages are now a static centered card). /404 still OOMed under serial
+// WebKit + legacy axe mode. This gate renders landmark-only stubs under
 // VITE_E2E_MODE so the a11y tree matches prod (nav / contentinfo) without
-// the decorative Framer Motion wrappers, glass effects, i18n menu content,
-// or sticky-scroll handlers.
+// the Framer Motion wrappers, i18n menu content, or sticky-scroll handlers.
 //
 // Tree-shakes in prod: `VITE_E2E_MODE` is only set in
 // `playwright.config.ts:75` webServer.env; regular `npm run build` leaves

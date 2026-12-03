@@ -161,7 +161,6 @@ vi.mock("@/components/ui/SEO", async () =>
   vi.importActual<typeof import("@/components/ui/SEO")>("@/components/ui/SEO")
 )
 
-vi.mock("@/components/events/EventsBackdrop", () => ({ EventsBackdrop: () => <div /> }))
 vi.mock("@/components/events/EventDetailSkeleton", () => ({
   EventDetailSkeleton: () => <div data-testid="event-detail-skeleton" />,
 }))

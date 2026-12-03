@@ -112,9 +112,6 @@ vi.mock("@/components/motion/FadeSection", () => ({
   ),
 }))
 
-vi.mock("@/features/activity/components/ActivityBackdrop", () => ({
-  ActivityBackdrop: () => <div data-testid="activity-backdrop" />,
-}))
 vi.mock("@/features/activity/components/ActivityMotivation", () => ({
   ActivityMotivation: () => <div data-testid="activity-motivation" />,
 }))
@@ -189,8 +186,8 @@ describe("ActivityFeature closure", () => {
     state.reducedMotion = true
     rerender(<ActivityFeature />)
     expect(
-      document.querySelector<HTMLElement>('.activity-period-selector > span[aria-hidden="true"]')
-        ?.style.transition
+      document.querySelector<HTMLElement>('[role="radiogroup"] > span[aria-hidden="true"]')?.style
+        .transition
     ).toBe("none")
   })
 

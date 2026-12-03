@@ -6,7 +6,7 @@ import { isProfileMutationRequest } from "./profile-mutation-domain.mjs"
 
 const specUrl = new URL("./profile-persistence.live.spec.ts", import.meta.url)
 const configUrl = new URL("../../playwright.live.config.ts", import.meta.url)
-const profilePageUrl = new URL("../../src/pages/Profile.tsx", import.meta.url)
+const profilePageUrl = new URL("../../src/pages/settings/hooks/useProfileForm.ts", import.meta.url)
 const profileEditorUrl = new URL("../../src/components/profile/ProfileEditor.tsx", import.meta.url)
 const usersApiUrl = new URL("../../../app/api/users.py", import.meta.url)
 const usersSchemaUrl = new URL("../../../app/schemas/users.py", import.meta.url)
@@ -196,7 +196,7 @@ test("live profile persistence covers real self-edit and cleans only its synthet
   )
   assert.match(spec, /const cancelledName = /u)
   assert.match(spec, /const cancelledAbout = /u)
-  assert.match(spec, /getByRole\("button",\s*\{\s*name: "ОТМЕНА", exact: true\s*\}\)\.click\(\)/u)
+  assert.match(spec, /getByRole\("button",\s*\{\s*name: "Отмена", exact: true\s*\}\)\.click\(\)/u)
   assert.match(spec, /expect\(profileUpdateRequests\)\.toBe\(0\)/u)
   assert.match(spec, /const cancelledProfile = await readOwnerProfile\(page\)/u)
   assert.match(spec, /expect\(cancelledProfile\.full_name\)\.toBe\(initialName\)/u)

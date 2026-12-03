@@ -21,25 +21,25 @@ export function AdminFeatureFlagsFeature() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-page/[calc(var(--opacity-medium)*100%)]">
-        <div className="h-10 w-10 animate-spin rounded-full border-4 border-brand border-t-transparent" />
+      <div className="flex min-h-screen items-center justify-center">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen w-full bg-page/[calc(var(--opacity-medium)*100%)] py-12">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="mb-8">
-          <h1 className="text-4xl font-bold tracking-tight text-(--text-primary) sm:text-5xl">
+    <div className="w-full pb-12">
+      <div className="mx-auto max-w-(--layout-max-wide) px-fluid-x py-(--fluid-py)">
+        <div className="mb-6">
+          <h1 className="text-2xl font-semibold tracking-tight text-text-primary">
             {t("featureFlags.title")}
           </h1>
-          <p className="mt-2 text-base text-(--text-secondary)">{t("featureFlags.subtitle")}</p>
+          <p className="mt-1 text-sm text-text-secondary">{t("featureFlags.subtitle")}</p>
         </div>
 
         <div
           role="note"
-          className="mb-6 flex items-start gap-3 rounded-lg border border-brand/[calc(var(--opacity-medium)*100%)] bg-brand/[calc(var(--opacity-subtle)*100%)] p-4 text-sm text-(--text-primary)"
+          className="mb-6 flex items-start gap-3 rounded-lg border border-border-subtle bg-surface px-4 py-3 text-sm text-text-primary"
         >
           <Info className="mt-0.5 h-5 w-5 shrink-0 text-brand" aria-hidden="true" />
           <p>{t("featureFlags.management.notice")}</p>
@@ -53,55 +53,43 @@ export function AdminFeatureFlagsFeature() {
             description={t("featureFlags.empty.description")}
           />
         ) : (
-          <div className="overflow-hidden rounded-lg border border-glass-border bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)] shadow-glass">
+          <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface">
             <div className="overflow-x-auto">
               <table
                 className="w-full text-left border-collapse"
                 aria-label={t("featureFlags.table.aria")}
               >
                 <thead>
-                  <tr className="border-b border-glass-border/[calc(var(--opacity-subtle)*100%)] bg-(--bg-surface-hover)/[calc(var(--opacity-dim)*100%)]">
-                    <th
-                      scope="col"
-                      className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-(--text-secondary) opacity-medium"
-                    >
+                  <tr className="border-b border-border-subtle">
+                    <th scope="col" className="px-4 py-3 text-xs font-medium text-text-secondary">
                       {t("featureFlags.table.flag")}
                     </th>
-                    <th
-                      scope="col"
-                      className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-(--text-secondary) opacity-medium"
-                    >
+                    <th scope="col" className="px-4 py-3 text-xs font-medium text-text-secondary">
                       {t("featureFlags.table.effective")}
                     </th>
-                    <th
-                      scope="col"
-                      className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-(--text-secondary) opacity-medium"
-                    >
+                    <th scope="col" className="px-4 py-3 text-xs font-medium text-text-secondary">
                       {t("featureFlags.table.fallback")}
                     </th>
                     <th
                       scope="col"
-                      className="px-6 py-4 text-right text-xs font-bold uppercase tracking-wider text-(--text-secondary) opacity-strong"
+                      className="px-4 py-3 text-right text-xs font-medium text-text-secondary"
                     >
                       {t("featureFlags.table.management")}
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-glass-border/[calc(var(--opacity-subtle)*100%)]">
+                <tbody className="divide-y divide-border-subtle">
                   {flags.map((flag) => (
-                    <tr
-                      key={flag.name}
-                      className="transition-colors hover:bg-(--bg-surface-hover)/[calc(var(--opacity-subtle)*100%)]"
-                    >
-                      <td className="px-6 py-5">
+                    <tr key={flag.name} className="transition-colors hover:bg-surface-hover">
+                      <td className="px-4 py-3">
                         <div className="flex flex-col gap-1">
-                          <span className="text-base font-bold text-text-primary">{flag.name}</span>
-                          <span className="text-xs text-(--text-secondary) max-w-xs opacity-strong">
+                          <span className="text-sm font-medium text-text-primary">{flag.name}</span>
+                          <span className="max-w-xs text-xs text-text-secondary">
                             {flag.description}
                           </span>
                         </div>
                       </td>
-                      <td className="px-6 py-5">
+                      <td className="px-4 py-3">
                         <Chip
                           label={
                             flag.enabled
@@ -112,20 +100,18 @@ export function AdminFeatureFlagsFeature() {
                           className="w-24 justify-center"
                         />
                       </td>
-                      <td className="px-6 py-5">
-                        <span className="text-sm font-medium text-(--text-secondary)">
+                      <td className="px-4 py-3">
+                        <span className="text-sm text-text-secondary">
                           {flag.default
                             ? t("featureFlags.values.on")
                             : t("featureFlags.values.off")}
                         </span>
                       </td>
-                      <td className="px-6 py-5 text-right text-xs text-(--text-secondary)">
+                      <td className="px-4 py-3 text-right text-xs text-text-secondary">
                         <div className="flex flex-col items-end gap-1">
-                          <span className="font-semibold text-(--text-primary)">
-                            {flag.provider}
-                          </span>
+                          <span className="font-medium text-text-primary">{flag.provider}</span>
                           <span>{flag.evaluation_reason}</span>
-                          <code className="rounded bg-(--bg-surface-hover) px-2 py-1">
+                          <code className="rounded-md bg-surface-hover px-2 py-1">
                             {flag.config_path}
                           </code>
                         </div>

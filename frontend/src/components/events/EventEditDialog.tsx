@@ -155,7 +155,7 @@ export function EventEditDialog({
         <div>
           <label
             htmlFor={`${baseId}-title`}
-            className="mb-2 block text-sm font-semibold tracking-wide text-(--text-secondary) opacity-heavy"
+            className="mb-2 block text-sm font-medium text-(--text-secondary)"
           >
             {language === "en" ? t("events:form.title_en") : t("events:form.title")}
           </label>
@@ -170,7 +170,7 @@ export function EventEditDialog({
         <div>
           <label
             htmlFor={`${baseId}-desc`}
-            className="mb-2 block text-sm font-semibold tracking-wide text-(--text-secondary) opacity-heavy"
+            className="mb-2 block text-sm font-medium text-(--text-secondary)"
           >
             {language === "en" ? t("events:form.description_en") : t("events:form.description")}
           </label>
@@ -185,7 +185,7 @@ export function EventEditDialog({
         <div>
           <label
             htmlFor={`${baseId}-type`}
-            className="mb-2 block text-sm font-semibold tracking-wide text-(--text-secondary) opacity-heavy"
+            className="mb-2 block text-sm font-medium text-(--text-secondary)"
           >
             {language === "en" ? t("events:form.type_en") : t("events:form.type")}
           </label>
@@ -200,7 +200,7 @@ export function EventEditDialog({
         <div>
           <label
             htmlFor={`${baseId}-loc`}
-            className="mb-2 block text-sm font-semibold tracking-wide text-(--text-secondary) opacity-heavy"
+            className="mb-2 block text-sm font-medium text-(--text-secondary)"
           >
             {language === "en" ? t("events:form.location_en") : t("events:form.location")}
           </label>
@@ -215,7 +215,7 @@ export function EventEditDialog({
         <div>
           <label
             htmlFor={`${baseId}-start`}
-            className="mb-2 block text-sm font-semibold tracking-wide text-(--text-secondary) opacity-heavy"
+            className="mb-2 block text-sm font-medium text-(--text-secondary)"
           >
             {t("events:form.start")}
           </label>
@@ -237,7 +237,7 @@ export function EventEditDialog({
         <div>
           <label
             htmlFor={`${baseId}-end`}
-            className="mb-2 block text-sm font-semibold tracking-wide text-(--text-secondary) opacity-heavy"
+            className="mb-2 block text-sm font-medium text-(--text-secondary)"
           >
             {t("events:form.end")}
           </label>
@@ -262,7 +262,7 @@ export function EventEditDialog({
         <div>
           <label
             htmlFor={`${baseId}-speaker`}
-            className="mb-2 block text-sm font-semibold tracking-wide text-(--text-secondary) opacity-heavy"
+            className="mb-2 block text-sm font-medium text-(--text-secondary)"
           >
             {t("events:form.speaker")}
           </label>
@@ -297,7 +297,7 @@ export function EventEditDialog({
               <SmartImage
                 srcRaw={cardImageUrl}
                 alt={t("events:alt.preview")}
-                className="h-36 w-56 rounded-xl border border-(--glass-border) object-cover shadow-surface"
+                className="h-36 w-56 rounded-xl border border-border-subtle object-cover"
               />
             </div>
           )}

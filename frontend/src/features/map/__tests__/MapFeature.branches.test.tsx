@@ -505,7 +505,7 @@ describe("MapFeature — keyboard shortcut callbacks", () => {
   it("ignores fullscreen shortcut after the map container is gone", async () => {
     renderFeature()
     await whenMapMounted()
-    document.querySelector(".map-card-matte")?.remove()
+    document.querySelector("[data-map-fullscreen-root]")?.remove()
     expect(() => act(() => ksOptions.current!.onToggleFullscreen())).not.toThrow()
   })
 

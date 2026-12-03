@@ -38,7 +38,6 @@ vi.mock("@/hooks/ui/useStableListHeight", () => ({ useStableListHeight: () => un
 vi.mock("@/hooks/useEventsKeyboardNav", () => ({
   useEventsKeyboardNav: () => ({ activeIndex: -1, registerRef: () => undefined }),
 }))
-vi.mock("@/components/events/EventsBackdrop", () => ({ EventsBackdrop: () => null }))
 vi.mock("../components/EventFormDialog", () => ({ EventFormDialog: () => null }))
 vi.mock("../components/EventsShortcutsOverlay", () => ({ EventsShortcutsOverlay: () => null }))
 vi.mock("@/components/error", () => ({

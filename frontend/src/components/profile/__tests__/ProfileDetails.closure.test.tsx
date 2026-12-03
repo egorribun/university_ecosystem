@@ -9,51 +9,34 @@ vi.mock("react-i18next", () => ({
   },
 }))
 
-vi.mock("@/components/settings", () => ({
-  SectionCard: ({ children, ...props }: { children: React.ReactNode }) => (
-    <section {...props}>{children}</section>
-  ),
-  Divider: () => <hr />,
-}))
-
 vi.mock("../DetailRow", () => ({
-  DetailRow: ({ label, value }: { label: string; value?: React.ReactNode }) => (
-    <div data-testid="detail-row">
-      {label}:{value}
-    </div>
-  ),
+  DetailRow: ({ label, value }: { label: string; value?: React.ReactNode }) =>
+    value == null || value === "" ? null : (
+      <div data-testid="detail-row">
+        {label}:{value}
+      </div>
+    ),
 }))
 
 import { ProfileDetails } from "../ProfileDetails"
 
-describe("ProfileDetails role and disclosure branches", () => {
-  it("renders collapsed student details and placeholder text", () => {
-    const onToggle = vi.fn()
-    const { container } = render(<ProfileDetails user={null} isOpen={false} onToggle={onToggle} />)
-    const toggle = screen.getByRole("button")
-    expect(toggle).toHaveAttribute("aria-expanded", "false")
+describe("ProfileDetails role and contact branches", () => {
+  it("renders placeholders for a missing user without copy controls", () => {
+    const { container } = render(<ProfileDetails user={null} />)
     expect(translationNamespaces).toContainEqual(["profile"])
-    expect(container.querySelector("section")).toHaveClass(
-      "p-0",
-      "border-none",
-      "bg-(--bg-surface)/[calc(var(--opacity-subtle)*100%)]",
-      "rounded-3xl",
-      "overflow-hidden"
-    )
-    expect(toggle).toHaveClass("mt-(--space-4)", "relative", "px-6", "py-5", "focus-visible:ring-2")
-    expect(toggle.querySelector("svg")).not.toHaveClass("rotate-180")
-    const content = container.querySelector(".grid") as HTMLElement
-    expect(content.style.gridTemplateRows).toBe("0fr")
-    expect(content.style.opacity).toBe("0")
-    expect(screen.getAllByTestId("detail-row")).toHaveLength(5)
+    expect(container.querySelector("dl")).toHaveClass("grid", "grid-cols-1", "sm:grid-cols-2")
+    expect(screen.queryByRole("button")).not.toBeInTheDocument()
+    expect(screen.getByText("profile:placeholders.email")).toBeInTheDocument()
     expect(screen.getByText("profile:placeholders.about")).toBeInTheDocument()
-    fireEvent.click(toggle)
-    expect(onToggle).toHaveBeenCalledOnce()
+    expect(screen.getAllByTestId("detail-row")).toHaveLength(2)
   })
 
-  it("renders teacher department/position and actual about text when open", () => {
+  it("renders teacher department/position, contacts and copy actions", () => {
+    const onEmailClick = vi.fn()
+    const onTelegramClick = vi.fn()
     const user = {
       role: "teacher",
+      email: "teacher@example.test",
       education_path: {
         institute: "Institute",
         education_level: "Higher",
@@ -64,24 +47,35 @@ describe("ProfileDetails role and disclosure branches", () => {
         department: "Computer Science",
         position: "Professor",
         about: "About teacher",
+        telegram: "@teacher",
       },
     } as never
-    const { container } = render(<ProfileDetails user={user} isOpen onToggle={vi.fn()} />)
-    const toggle = screen.getByRole("button")
-    expect(toggle).toHaveAttribute("aria-expanded", "true")
-    expect(toggle.querySelector("svg")).toHaveClass("rotate-180")
-    const content = container.querySelector(".grid") as HTMLElement
-    expect(content.style.gridTemplateRows).toBe("1fr")
-    expect(content.style.opacity).toBe("1")
+    render(
+      <ProfileDetails user={user} onEmailClick={onEmailClick} onTelegramClick={onTelegramClick} />
+    )
+
     expect(screen.getByText("profile:labels.department:Computer Science")).toBeInTheDocument()
     expect(screen.getByText("profile:labels.position:Professor")).toBeInTheDocument()
-    expect(screen.getByText("About teacher")).toBeInTheDocument()
+    expect(screen.getByText("profile:labels.about:About teacher")).toBeInTheDocument()
+
+    const email = screen.getByRole("button", { name: "teacher@example.test" })
+    expect(email).toHaveAttribute("title", "profile:aria.copyEmail")
+    fireEvent.click(email)
+    expect(onEmailClick).toHaveBeenCalledOnce()
+
+    const telegram = screen.getByRole("button", { name: "@teacher" })
+    expect(telegram).toHaveAttribute("title", "profile:aria.copyTelegram")
+    fireEvent.click(telegram)
+    expect(onTelegramClick).toHaveBeenCalledOnce()
   })
 
-  it("uses student track/program values and the about placeholder", () => {
+  it("uses student academic values, disables copying and keeps the about placeholder", () => {
     const user = {
       role: "student",
+      email: "student@example.test",
       education_path: {
+        course: "3",
+        record_book_number: "21-0457",
         institute: "Institute",
         education_level: "Bachelor",
         track: "Software",
@@ -89,10 +83,16 @@ describe("ProfileDetails role and disclosure branches", () => {
       },
       profile_detail: {},
     } as never
-    render(<ProfileDetails user={user} isOpen onToggle={() => {}} />)
+    render(<ProfileDetails user={user} copyDisabled />)
 
+    expect(screen.getByText("profile:labels.course:3")).toBeInTheDocument()
+    expect(screen.getByText("profile:labels.recordBook:21-0457")).toBeInTheDocument()
+    expect(screen.getByText("profile:labels.institute:Institute")).toBeInTheDocument()
+    expect(screen.getByText("profile:labels.educationLevel:Bachelor")).toBeInTheDocument()
     expect(screen.getByText("profile:labels.track:Software")).toBeInTheDocument()
     expect(screen.getByText("profile:labels.program:Computer Science")).toBeInTheDocument()
     expect(screen.getByText("profile:placeholders.about")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "student@example.test" })).toBeDisabled()
+    expect(screen.queryByText(/profile:form\.telegram/)).not.toBeInTheDocument()
   })
 })

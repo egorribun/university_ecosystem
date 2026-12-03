@@ -38223,6 +38223,8 @@ _VISUAL_PACKAGE_REVERSE_EDITS = (
 def _visual_package_source_predecessor(path: str, actual: bytes) -> bytes:
     if path != _NOV21_AUDIT:
         return actual
+    # The newer redesign layer restores its exact predecessor source first.
+    actual = _redesign_source_if_current(path, actual)
     digest = hashlib.sha256(actual).digest()
     prior_epochs = {
         *_NOV21_SOURCE_PINS[path],
@@ -38245,7 +38247,10 @@ def _visual_package_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def test_visual_package_projection_restores_exact_predecessor() -> None:
-    source = (Path(__file__).resolve().parents[1] / _NOV21_AUDIT).read_bytes()
+    source = _redesign_source_predecessor(
+        _NOV21_AUDIT, (Path(__file__).resolve().parents[1] / _NOV21_AUDIT).read_bytes()
+    )
+    assert hashlib.sha256(source).digest() == _VISUAL_PACKAGE_CURRENT_SHA256
     restored = _visual_package_source_predecessor(_NOV21_AUDIT, source)
     assert hashlib.sha256(restored).digest() == _NOV21_SOURCE_PINS[_NOV21_AUDIT][1]
     assert _visual_package_source_predecessor(_NOV21_AUDIT, restored) == restored
@@ -38257,7 +38262,9 @@ def test_visual_package_projection_restores_exact_predecessor() -> None:
 
 
 def test_visual_package_projection_rejects_unrelated_drift() -> None:
-    source = (Path(__file__).resolve().parents[1] / _NOV21_AUDIT).read_bytes()
+    source = _redesign_source_predecessor(
+        _NOV21_AUDIT, (Path(__file__).resolve().parents[1] / _NOV21_AUDIT).read_bytes()
+    )
     with pytest.raises(AssertionError, match="conditional disposition source"):
         _visual_package_source_predecessor(_NOV21_AUDIT, source + b"\n")
 
@@ -38266,7 +38273,9 @@ def test_visual_package_projection_rejects_unrelated_drift() -> None:
 def test_visual_package_projection_rejects_spoofed_postimage(
     mutation: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    source = (Path(__file__).resolve().parents[1] / _NOV21_AUDIT).read_bytes()
+    source = _redesign_source_predecessor(
+        _NOV21_AUDIT, (Path(__file__).resolve().parents[1] / _NOV21_AUDIT).read_bytes()
+    )
     changed = source + b"\n" if mutation == "appended" else b"!" + source[1:]
     monkeypatch.setitem(
         globals(), "_VISUAL_PACKAGE_CURRENT_SHA256", hashlib.sha256(changed).digest()
@@ -41765,6 +41774,8 @@ _MICROMATCH_ROW_BEFORE = bytes.fromhex(
 def _micromatch_source_predecessor(path: str, actual: bytes) -> bytes:
     if path != _NPM_PROJECTION_LEDGER:
         return actual
+    # The newer redesign layer restores its exact predecessor ledger first.
+    actual = _redesign_source_if_current(path, actual)
     if hashlib.sha256(actual).digest() != _MICROMATCH_LEDGER_CURRENT:
         # Earlier generations and mutations remain subject to their own layers.
         return actual
@@ -41883,7 +41894,7 @@ def test_micromatch_ledger_rebind_restores_exact_predecessor() -> None:
     reverse = _micromatch_source_predecessor
     root = Path(__file__).resolve().parents[1]
     path = "quality/semgrep-dispositions.json"
-    live = (root / path).read_bytes()
+    live = _redesign_source_predecessor(path, (root / path).read_bytes())
     restored = reverse(path, live)
     assert hashlib.sha256(restored).digest() == _MICROMATCH_LEDGER_PREVIOUS
     assert reverse(path, restored) == restored
@@ -41897,7 +41908,7 @@ def test_micromatch_ledger_rebind_rejects_spoofed_hash(
     reverse = _micromatch_source_predecessor
     root = Path(__file__).resolve().parents[1]
     path = "quality/semgrep-dispositions.json"
-    live = (root / path).read_bytes()
+    live = _redesign_source_predecessor(path, (root / path).read_bytes())
     fragment = _MICROMATCH_PROJECTED.hex().encode("ascii")
     assert live.count(fragment) == 1
     if mutation == "appended":
@@ -42080,7 +42091,8 @@ def _schema_clock_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _schema_clock_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = copy.deepcopy(policy)
+    # The newer redesign layer restores its exact predecessor rows first.
+    restored = _redesign_policy_predecessor(policy)
     records = restored["records"]
     if len(records) <= _SCHEMA_CLOCK_ROW:
         return restored
@@ -42102,8 +42114,10 @@ def _schema_clock_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _schema_clock_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    return _redesign_policy_predecessor(
+        json.loads(
+            (root / "quality/security-false-positive-dispositions.json").read_bytes()
+        )
     )
 
 
@@ -42414,3 +42428,446 @@ def test_campus_timezone_rejects_unrecognized_source(path: str) -> None:
     # The full chain rejects the same drift at its head.
     with pytest.raises(AssertionError, match="conditional disposition source"):
         _aud154_historical_source_bytes(path, actual + b"\n")
+
+
+# Owner redesign decision, 2026-12-02: the UI font is Onest (loaded from
+# src/routes/__root.tsx), the profile page moved into Settings -> Account and the
+# header avatar opens an account menu. Two Semgrep companions change and their
+# existing records are rebound one-to-one (owner approved the rebind on 2026-12-03):
+# frontend/src/main.tsx (ledger row 1, policy record 366) drops its Inter and
+# Outfit imports, and frontend/scripts/check-bundle-budget.test.mjs (ledger row 4,
+# policy record 380) drops the deleted Profile and Settings style rows. Only the
+# identity and evidence of each record change. The visual audit's header probe
+# follows the account menu; its Semgrep context and companion are unchanged and no
+# policy row is rebound for it. This newest layer restores the exact predecessor
+# ledger, audit and policy-row bytes before every older layer runs. No identity
+# is added: the inventory stays 524/242/27/15.
+_REDESIGN_LEDGER = "quality/semgrep-dispositions.json"
+_REDESIGN_AUDIT = "frontend/scripts/authenticated-visual-audit.mjs"
+# (ledger row, policy record, companion, previous pin, current pin)
+_REDESIGN_COMPANIONS = (
+    (
+        0,
+        366,
+        "frontend/src/main.tsx",
+        bytes.fromhex(
+            "c5 28 90 27 3b 4e 73 71 ea 60 83 f9 04 a7 e5 a0"
+            " aa 32 ba d9 2a 38 6a d5 79 4c 46 d6 57 68 9b a6"
+        ),
+        bytes.fromhex(
+            "e6 de aa cf 28 4a 04 d6 4a 5e 43 57 01 b2 25 7e"
+            " 6c c8 83 fb 75 f2 c9 1a 87 e2 25 79 44 a7 a3 6c"
+        ),
+    ),
+    (
+        3,
+        380,
+        "frontend/scripts/check-bundle-budget.test.mjs",
+        bytes.fromhex(
+            "0c 2f f4 36 d8 43 28 46 e7 28 ba 29 e7 e4 a4 18"
+            " 86 25 55 d0 6c 73 10 67 98 39 8d c2 81 6c 16 aa"
+        ),
+        bytes.fromhex(
+            "9c 90 03 ff 9a 8e 9d a8 9e 02 9a d3 f6 f9 1f 59"
+            " 54 55 ea cf e7 d7 7b d9 af 38 89 a4 51 dc b4 b2"
+        ),
+    ),
+)
+# path -> (exact predecessor digest, exact current digest)
+_REDESIGN_PINS = {
+    _REDESIGN_LEDGER: (
+        _MICROMATCH_LEDGER_CURRENT,
+        bytes.fromhex(
+            "94 49 bf 2b ae 54 d0 ad e7 33 42 a6 a1 00 4a 7b"
+            " f5 b4 b0 b9 13 ff df d2 d4 0b 44 b0 68 6d 30 63"
+        ),
+    ),
+    _REDESIGN_AUDIT: (
+        _VISUAL_PACKAGE_CURRENT_SHA256,
+        bytes.fromhex(
+            "ef 18 0d a5 a7 8b 73 0a 97 8d dd 39 b4 b0 05 d5"
+            " f2 95 a8 66 48 12 b5 9c 7b c9 78 12 62 e6 7f 35"
+        ),
+    ),
+}
+# policy record -> canonical SHA-256 of the record (before, after)
+_REDESIGN_ROWS = {
+    366: (
+        bytes.fromhex(
+            "44 2d bf 80 fe fe 71 d0 19 18 9d 4e b0 2f 59 be"
+            " 7f db 03 1b e5 06 30 63 0e 38 ba c5 d2 1d b6 39"
+        ),
+        bytes.fromhex(
+            "84 eb 63 a4 72 d4 07 4c a2 cd cf 86 58 b7 68 0b"
+            " 3d 93 78 db db 88 52 74 47 0a ce 84 4f 3f c1 f3"
+        ),
+    ),
+    380: (
+        bytes.fromhex(
+            "43 10 63 49 9c 65 8d 37 68 7c 24 ca b5 20 75 5d"
+            " b9 62 8a 37 95 69 25 1a 7f b5 55 d4 7a b0 5d 68"
+        ),
+        bytes.fromhex(
+            "d9 bc 6b a2 74 d3 15 6a d4 0a 23 f6 32 ce 0e 9e"
+            " b5 7c 73 7f 70 6c c9 ae be b9 db 1c 05 1a 25 40"
+        ),
+    ),
+}
+_REDESIGN_EVIDENCE_BEFORE = {
+    record: (
+        "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json "
+        f"at line {line}, field sha256; the exact source candidate, field and line "
+        "are bound in the private AUD-380 packet; not credential material."
+    )
+    for record, line in ((366, 21), (380, 101))
+}
+_REDESIGN_AUDIT_REVERSALS = (
+    (
+        b"// Numeric/boolean-only evidence: names and DOM content stay in the page. The\n"
+        b"// header row holds messenger, notifications and the account menu trigger; the\n"
+        b"// signed-in identity lives inside the account menu, not in the header.\n",
+        b"// Numeric/boolean-only evidence: names and DOM content stay in the page.\n",
+    ),
+    (
+        b'  const account = globalThis.document.getElementById("navbar-account-btn")\n'
+        b'  const icons = ["global-messenger-btn", "global-notifications-btn", "navbar-account-btn"].map(\n'
+        b"    (id) => globalThis.document.getElementById(id)\n"
+        b"  )\n",
+        b'  const name = nav?.querySelector(".navbar-user-name")\n'
+        b'  const label = name?.querySelector("button")\n'
+        b'  const avatar = name?.parentElement?.querySelector(":scope > button")\n'
+        b"  const icons = [\n"
+        b"    avatar,\n"
+        b'    ...["global-messenger-btn", "global-notifications-btn", "navbar-settings-btn"].map((id) =>\n'
+        b"      globalThis.document.getElementById(id)\n"
+        b"    ),\n"
+        b"  ]\n",
+    ),
+    (
+        b"  if (!nav || [...icons, ...navigation].some((element) => !element)) return null\n",
+        b"  if (!nav || !name || !label || [...icons, ...navigation].some((element) => !element)) return null\n",
+    ),
+    (
+        b"    )\n  return {\n    controlsValid,\n",
+        b"    )\n"
+        b"  const range = globalThis.document.createRange()\n"
+        b"  range.selectNodeContents(label)\n"
+        b"  const textRect = range.getBoundingClientRect()\n"
+        b"  const labelRect = label.getBoundingClientRect()\n"
+        b"  const nameRect = name.getBoundingClientRect()\n"
+        b'  const compact = label.disabled && label.getAttribute("aria-hidden") === "true"\n'
+        b'  const nameHidden = globalThis.window.getComputedStyle(name).display === "none" || compact\n'
+        b'  const description = avatar.getAttribute("aria-describedby")\n'
+        b"  const described = description ? globalThis.document.getElementById(description) : null\n"
+        b'  const fullName = label.textContent?.trim() ?? ""\n'
+        b"  return {\n    controlsValid,\n",
+    ),
+    (
+        b"    headerIdentityAbsent:\n"
+        b'      nav.querySelector(".navbar-user-name") === null &&\n'
+        b'      globalThis.document.getElementById("navbar-settings-btn") === null,\n'
+        b"    accountMenuLabelled:\n"
+        b'      account.getAttribute("aria-haspopup") === "menu" &&\n'
+        b'      (account.getAttribute("aria-label")?.trim().length ?? 0) > 0,\n',
+        b"    nameHidden,\n"
+        b"    nameVisible: visible(label) && !label.disabled,\n"
+        b"    naturalWidth: textRect.width,\n"
+        b"    visibleWidth: Math.max(\n"
+        b"      0,\n"
+        b"      Math.min(labelRect.right, nameRect.right, navRect.right) -\n"
+        b"        Math.max(labelRect.left, nameRect.left, navRect.left)\n"
+        b"    ),\n"
+        b"    fallbackComplete: fullName.length > 0 && described?.textContent?.trim() === fullName,\n"
+        b"    labelExpected:\n"
+        b"      !compact &&\n"
+        b"      name.parentElement.parentElement.getBoundingClientRect().width >=\n"
+        b"        18 *\n"
+        b"          Number.parseFloat(\n"
+        b"            globalThis.window.getComputedStyle(globalThis.document.documentElement).fontSize\n"
+        b"          ),\n",
+    ),
+    (
+        b"export function isAuthenticatedNavbarGeometryValid(state) {\n"
+        b"  return (\n"
+        b"    Boolean(state) &&\n"
+        b"    state.controlsValid === true &&\n"
+        b"    state.headerContained === true &&\n"
+        b"    state.headerIdentityAbsent === true &&\n"
+        b"    state.accountMenuLabelled === true\n",
+        b"export function isAuthenticatedNavbarGeometryValid(state) {\n"
+        b"  if (\n"
+        b"    !state ||\n"
+        b"    state.controlsValid !== true ||\n"
+        b"    state.headerContained !== true ||\n"
+        b"    !Number.isFinite(state.naturalWidth) ||\n"
+        b"    state.naturalWidth < 0 ||\n"
+        b"    !Number.isFinite(state.visibleWidth) ||\n"
+        b"    state.visibleWidth < 0\n"
+        b"  )\n"
+        b"    return false\n"
+        b"  if (state.nameHidden === true)\n"
+        b"    return state.labelExpected === false && state.fallbackComplete === true\n"
+        b"  return (\n"
+        b"    state.nameHidden === false &&\n"
+        b"    state.nameVisible === true &&\n"
+        b"    state.visibleWidth + 0.5 >= Math.min(state.naturalWidth, 44)\n",
+    ),
+)
+
+
+def _redesign_row_digest(row: dict[str, Any]) -> bytes:
+    return hashlib.sha256(
+        json.dumps(
+            row, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+    ).digest()
+
+
+def _redesign_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _REDESIGN_PINS.get(path)
+    if pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _REDESIGN_LEDGER:
+        reversals = tuple(
+            (current_pin.hex().encode("ascii"), previous_pin.hex().encode("ascii"))
+            for _row, _record, _path, previous_pin, current_pin in _REDESIGN_COMPANIONS
+        )
+    else:
+        reversals = _REDESIGN_AUDIT_REVERSALS
+    historical = actual
+    for current_fragment, previous_fragment in reversals:
+        assert historical.count(current_fragment) == 1, message
+        historical = historical.replace(current_fragment, previous_fragment, 1)
+    assert hashlib.sha256(historical).digest() == previous, message
+    return historical
+
+
+def _redesign_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _REDESIGN_PINS.get(path)
+    if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
+        return _redesign_source_predecessor(path, actual)
+    return actual
+
+
+def _redesign_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    restored = copy.deepcopy(policy)
+    records = restored["records"]
+    for _row, record, _path, previous_pin, current_pin in _REDESIGN_COMPANIONS:
+        if len(records) <= record:
+            continue
+        row = records[record]
+        if row["identity"]["hashed_secret_bytes"] != _nov15_identity(current_pin.hex()):
+            # Historical layers validate any earlier or unrecognized identity.
+            continue
+        assert len(records) == 524, "redesign disposition count changed"
+        before, after = _REDESIGN_ROWS[record]
+        assert _redesign_row_digest(row) == after, (
+            "redesign disposition approval metadata changed"
+        )
+        row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous_pin.hex())
+        row["evidence"] = _REDESIGN_EVIDENCE_BEFORE[record]
+        assert _redesign_row_digest(row) == before, (
+            "redesign predecessor approval metadata changed"
+        )
+    return restored
+
+
+def _redesign_live_policy() -> dict[str, Any]:
+    root = Path(__file__).resolve().parents[1]
+    return json.loads(
+        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    )
+
+
+def test_redesign_rebind_restores_exact_source_predecessors() -> None:
+    root = Path(__file__).resolve().parents[1]
+    for path, (previous, current) in _REDESIGN_PINS.items():
+        live = (root / path).read_bytes()
+        assert hashlib.sha256(live).digest() == current
+        restored = _redesign_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _redesign_source_predecessor(path, restored) == restored
+        assert _redesign_source_if_current(path, live) == restored
+        assert _redesign_source_if_current(path, restored) == restored
+    # The older micromatch and visual package layers continue from the restored
+    # predecessors, whichever generation they receive.
+    ledger = (root / _REDESIGN_LEDGER).read_bytes()
+    oldest = _micromatch_source_predecessor(_REDESIGN_LEDGER, ledger)
+    assert oldest == _micromatch_source_predecessor(
+        _REDESIGN_LEDGER, _redesign_source_predecessor(_REDESIGN_LEDGER, ledger)
+    )
+    assert hashlib.sha256(oldest).digest() == _MICROMATCH_LEDGER_PREVIOUS
+    audit = (root / _REDESIGN_AUDIT).read_bytes()
+    older = _visual_package_source_predecessor(_REDESIGN_AUDIT, audit)
+    assert older == _visual_package_source_predecessor(
+        _REDESIGN_AUDIT, _redesign_source_predecessor(_REDESIGN_AUDIT, audit)
+    )
+    assert hashlib.sha256(older).digest() == _NOV21_SOURCE_PINS[_REDESIGN_AUDIT][1]
+    assert _redesign_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_redesign_companions_bind_the_rebound_identities() -> None:
+    root = Path(__file__).resolve().parents[1]
+    ledger_bytes = (root / _REDESIGN_LEDGER).read_bytes()
+    ledger = json.loads(ledger_bytes)
+    policy = _redesign_live_policy()
+    assert len(ledger["dispositions"]) == 15
+    assert len(policy["records"]) == 524
+    for ledger_row, record, path, previous, current in _REDESIGN_COMPANIONS:
+        pin = hashlib.sha256((root / path).read_bytes()).hexdigest()
+        assert pin == current.hex()
+        assert [
+            item
+            for item in ledger["dispositions"][ledger_row]["companions"]
+            if item["path"] == path
+        ] == [{"path": path, "sha256": pin}]
+        assert ledger_bytes.count(pin.encode("ascii")) == 1
+        assert previous.hex().encode("ascii") not in ledger_bytes
+        row = policy["records"][record]
+        assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(pin)
+        assert row["identity"]["path"] == _REDESIGN_LEDGER
+        assert row["identity"]["type"] == "Hex High Entropy String"
+        assert row["category"] == "public_integrity_digest"
+        assert row["approval_status"] == "approved"
+        assert row["owner"] == "egorribun"
+        assert row["reviewed_on"] == "2026-11-05"
+        assert row["expires_on"] == "2027-01-10"
+        evidence = row["evidence"]
+        assert f"for the companion {path} after the owner redesign decision" in evidence
+        assert "2026-12-02" in evidence
+        assert "The owner approved the one-to-one rebind on 2026-12-03" in evidence
+
+
+def test_redesign_rebind_changes_only_two_existing_identities() -> None:
+    policy = _redesign_live_policy()
+    unchanged = copy.deepcopy(policy)
+    restored = _redesign_policy_predecessor(policy)
+    assert policy == unchanged
+    assert len(restored["records"]) == len(policy["records"]) == 524
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == sorted(_REDESIGN_ROWS)
+    for _row, record, _path, previous_pin, _current in _REDESIGN_COMPANIONS:
+        live_row = policy["records"][record]
+        before = restored["records"][record]
+        assert {key for key in live_row if live_row[key] != before[key]} == {
+            "identity",
+            "evidence",
+        }
+        assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(
+            previous_pin.hex()
+        )
+        assert before["evidence"] == _REDESIGN_EVIDENCE_BEFORE[record]
+        assert _redesign_row_digest(before) == _REDESIGN_ROWS[record][0]
+    assert _redesign_policy_predecessor(restored) == restored
+    # The older schema-clock layer accepts the restored rows and changes only 483.
+    clock = _schema_clock_policy_predecessor(restored)
+    assert [
+        index
+        for index, (current, previous) in enumerate(
+            zip(restored["records"], clock["records"], strict=True)
+        )
+        if current != previous
+    ] == [_SCHEMA_CLOCK_ROW]
+    assert _schema_clock_policy_predecessor(policy) == clock
+    _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_REDESIGN_ROWS))
+@pytest.mark.parametrize(
+    "field",
+    [
+        "path",
+        "type",
+        "category",
+        "evidence",
+        "owner",
+        "expires_on",
+        "reviewed_on",
+        "approval",
+    ],
+)
+def test_redesign_policy_rejects_approval_drift(record: int, field: str) -> None:
+    policy = _redesign_live_policy()
+    row = policy["records"][record]
+    if field in {"path", "type"}:
+        row["identity"][field] += " changed"
+    elif field == "approval":
+        row["approval_status"] = "pending"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _redesign_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_redesign_policy_rejects_inventory_drift(change: str) -> None:
+    policy = _redesign_live_policy()
+    if change == "missing":
+        policy["records"].pop()
+    else:
+        policy["records"].append(copy.deepcopy(policy["records"][-1]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _redesign_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_REDESIGN_ROWS))
+def test_redesign_full_chain_rejects_identity_drift(record: int) -> None:
+    policy = _redesign_live_policy()
+    policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
+    with pytest.raises(AssertionError):
+        _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize(
+    "fragment_index",
+    range(len(_REDESIGN_AUDIT_REVERSALS) + len(_REDESIGN_COMPANIONS)),
+)
+@pytest.mark.parametrize("mutation", ["missing", "duplicate", "changed"])
+def test_redesign_rejects_spoofed_source_drift(
+    fragment_index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    audit_fragments = len(_REDESIGN_AUDIT_REVERSALS)
+    if fragment_index < audit_fragments:
+        path = _REDESIGN_AUDIT
+        fragment = _REDESIGN_AUDIT_REVERSALS[fragment_index][0]
+    else:
+        path = _REDESIGN_LEDGER
+        companion = _REDESIGN_COMPANIONS[fragment_index - audit_fragments]
+        fragment = companion[4].hex().encode("ascii")
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    assert actual.count(fragment) == 1
+    replacement = b"" if mutation == "missing" else fragment + fragment
+    if mutation == "changed":
+        replacement = fragment[:-2] + b"!" + fragment[-1:]
+    changed = actual.replace(fragment, replacement, 1)
+    previous, _ = _REDESIGN_PINS[path]
+    monkeypatch.setitem(
+        _REDESIGN_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _redesign_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_REDESIGN_PINS))
+def test_redesign_rejects_unrecognized_source(path: str) -> None:
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _redesign_source_predecessor(path, actual + b"\n")
+    # The chained older layers reject the same drift after the newest layer.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        if path == _REDESIGN_LEDGER:
+            _aud154_combined_source_predecessor(path, actual + b"\n")
+        else:
+            _visual_package_source_predecessor(path, actual + b"\n")

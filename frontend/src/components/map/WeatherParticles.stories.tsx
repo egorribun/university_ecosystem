@@ -24,7 +24,9 @@ const framed = (dark: boolean): Decorator => {
           height: 320,
           overflow: "hidden",
           borderRadius: 12,
-          background: dark ? "#1e293b" : "#dbeafe",
+          // Dark: the theme page surface. Light: a raw sky-blue backdrop, because
+          // white snow particles would vanish on the near-white light surfaces.
+          background: dark ? "var(--bg-page)" : "#dbeafe",
         }}
       >
         <Story />

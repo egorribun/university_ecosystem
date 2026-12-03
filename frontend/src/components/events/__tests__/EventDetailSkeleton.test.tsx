@@ -4,20 +4,15 @@ import { describe, it, expect } from "vitest"
 import { EventDetailSkeleton } from "@/components/events/EventDetailSkeleton"
 
 describe("EventDetailSkeleton", () => {
-  it("renders the themed skeleton scaffold with default props", () => {
+  it("renders the themed skeleton scaffold without decorative layers", () => {
     const { container } = render(<EventDetailSkeleton />)
     const root = container.firstElementChild
     expect(root).not.toBeNull()
-    expect(root).toHaveClass("events-theme")
-    expect(root).toHaveClass("aurora-mesh")
-    expect(root).toHaveClass("overflow-clip")
-    // EventsBackdrop (aria-hidden decorative layer) renders inside.
-    const backdrop = container.querySelector("[aria-hidden='true']")
-    expect(backdrop).not.toBeNull()
-    const [primary, secondary, tertiary] = Array.from(backdrop!.children) as HTMLElement[]
-    expect(primary).toHaveStyle({ width: "85%", height: "460px", filter: "blur(40px)" })
-    expect(secondary).toHaveStyle({ width: "50%", height: "280px", filter: "blur(60px)" })
-    expect(tertiary).toHaveStyle({ width: "40%", height: "220px", filter: "blur(50px)" })
+    expect(root).toHaveClass("events-theme", "relative", "overflow-clip")
+    expect(root).not.toHaveClass("aurora-mesh")
+    // The flat look has no aria-hidden backdrop and no blurred orbs.
+    expect(container.querySelector("[aria-hidden='true']")).toBeNull()
+    expect(container.querySelector("[style*='blur']")).toBeNull()
   })
 
   it("renders the full set of pulsing placeholder blocks", () => {
@@ -32,30 +27,21 @@ describe("EventDetailSkeleton", () => {
     expect(container.querySelectorAll(".grid > .rounded-xl")).toHaveLength(3)
   })
 
-  it("renders the same structure for the narrow + reduced-motion combination", () => {
-    const { container } = render(<EventDetailSkeleton isNarrow prefersReducedMotion />)
-    const root = container.firstElementChild
-    expect(root).toHaveClass("events-theme")
-    // Structure is prop-independent — backdrop still present, blocks unchanged.
-    const backdrop = container.querySelector("[aria-hidden='true']")
-    expect(backdrop).not.toBeNull()
-    const [primary, secondary, tertiary] = Array.from(backdrop!.children) as HTMLElement[]
-    expect(primary).toHaveStyle({ width: "100%", height: "300px", filter: "none" })
-    expect(secondary).toHaveStyle({ width: "60%", height: "200px", filter: "none" })
-    expect(tertiary).toHaveStyle({ width: "40%", height: "160px", filter: "none" })
-    expect(container.querySelector(".aspect-video")).not.toBeNull()
-    expect(container.querySelectorAll(".grid > .rounded-xl")).toHaveLength(3)
+  it("draws every placeholder on flat semantic surfaces", () => {
+    const { container } = render(<EventDetailSkeleton />)
+    expect(container.querySelector(".aspect-video")).toHaveClass(
+      "rounded-xl",
+      "border",
+      "border-border-subtle",
+      "bg-surface-hover"
+    )
+    for (const card of container.querySelectorAll(".grid > .rounded-xl")) {
+      expect(card).toHaveClass("border", "border-border-subtle", "bg-surface")
+    }
   })
 
-  it("renders without crashing for each explicit prop combination", () => {
-    expect(() =>
-      render(<EventDetailSkeleton isNarrow={false} prefersReducedMotion={false} />)
-    ).not.toThrow()
-    expect(() =>
-      render(<EventDetailSkeleton isNarrow prefersReducedMotion={false} />)
-    ).not.toThrow()
-    expect(() =>
-      render(<EventDetailSkeleton isNarrow={false} prefersReducedMotion />)
-    ).not.toThrow()
+  it("marks the whole scaffold busy for assistive technology", () => {
+    const { container } = render(<EventDetailSkeleton />)
+    expect(container.firstElementChild).toHaveAttribute("aria-busy", "true")
   })
 })

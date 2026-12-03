@@ -251,7 +251,7 @@ export function MapSearchBar({
 
   return (
     <div className="relative">
-      <div className="map-card-matte flex items-center gap-2 px-3 py-2 focus-within:ring-2 focus-within:ring-[var(--color-teal-500)]/40 transition-shadow">
+      <div className="flex items-center gap-2 rounded-xl border border-border-subtle bg-surface px-3 py-2 transition-shadow focus-within:ring-2 focus-within:ring-brand">
         <Search className="h-4 w-4 text-[var(--text-tertiary)] shrink-0" />
         <input
           ref={setInputRef}
@@ -311,11 +311,11 @@ export function MapSearchBar({
         <div
           id={listboxId}
           role="listbox"
-          className="absolute top-full left-0 right-0 mt-1 z-20 map-card-matte max-h-[min(16rem,calc(100dvh-200px))] overflow-y-auto"
+          className="absolute top-full left-0 right-0 z-20 mt-1 max-h-[min(16rem,calc(100dvh-200px))] overflow-y-auto rounded-xl border border-border-subtle bg-surface shadow-xs"
         >
           {buildingResults.length > 0 && (
             <div className="px-3 pt-2 pb-1">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">
+              <p className="text-xs font-medium text-text-secondary">
                 {t("search.groupBuildings")}
               </p>
             </div>
@@ -338,7 +338,7 @@ export function MapSearchBar({
                     : undefined
                 }
               >
-                <span className="font-bold">{r.label}</span>
+                <span className="font-medium">{r.label}</span>
                 {r.sublabel && (
                   <span className="text-xs text-[var(--text-tertiary)]">{r.sublabel}</span>
                 )}
@@ -348,9 +348,7 @@ export function MapSearchBar({
 
           {roomResults.length > 0 && (
             <div className="px-3 pt-2 pb-1">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">
-                {t("search.groupRooms")}
-              </p>
+              <p className="text-xs font-medium text-text-secondary">{t("search.groupRooms")}</p>
             </div>
           )}
           {roomResults.map((r, i) => {
@@ -371,7 +369,7 @@ export function MapSearchBar({
                     : undefined
                 }
               >
-                <span className="font-bold">{r.label}</span>
+                <span className="font-medium">{r.label}</span>
                 {r.sublabel && (
                   <span className="text-xs text-[var(--text-tertiary)]">{r.sublabel}</span>
                 )}

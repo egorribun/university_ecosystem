@@ -32,7 +32,7 @@ const themed = (dark: boolean): Decorator => {
     <div className={dark ? "dark" : undefined}>
       <div className="events-theme" style={{ background: "var(--bg-page)", padding: "2rem" }}>
         <div
-          className="group relative overflow-hidden rounded-2xl border border-glass-border bg-surface shadow-sm"
+          className="group relative overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-xs"
           style={{ width: 340 }}
         >
           <Story />

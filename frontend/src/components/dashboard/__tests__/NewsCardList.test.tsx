@@ -76,14 +76,18 @@ describe("NewsCardList", () => {
     expect(screen.getByText("Коротко.")).toBeInTheDocument()
     expect(items[0]).toHaveClass(
       "group",
-      "list-item-blue",
-      "list-item-blue-hover",
       "flex",
       "items-center",
       "gap-4",
+      "rounded-lg",
+      "border-border-subtle",
+      "bg-surface",
+      "hover:bg-(--bg-surface-hover)",
       "text-left",
       "sm:gap-5"
     )
+    expect(items[0]!.className).not.toMatch(/list-item-blue/)
+    expect(screen.getByText(NEWS[0]!.title)).toHaveClass("font-semibold")
     expect(items[0]).toHaveAttribute("title", NEWS[0]!.title)
     expect(items[0]).toHaveAccessibleName(NEWS[0]!.title)
   })

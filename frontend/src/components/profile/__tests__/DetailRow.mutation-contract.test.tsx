@@ -22,22 +22,23 @@ describe("DetailRow mutation contracts", () => {
     expect(screen.getByTestId("rich-value")).toBeInTheDocument()
   })
 
-  it("preserves the accessible visual row contract", () => {
-    const { container } = render(<DetailRow label="Department" value="Computer Science" />)
-    const row = container.firstElementChild!
-    expect(row).toHaveClass(
-      "profile-detail-row",
-      "grid",
-      "grid-cols-[0.75rem_1fr]",
-      "items-start",
-      "gap-2",
-      "rounded-2xl",
-      "border",
-      "border-transparent",
-      "transition-all",
-      "duration-base"
+  it("renders a term/description pair that can span the details grid", () => {
+    const { container, rerender } = render(
+      <dl>
+        <DetailRow label="Department" value="Computer Science" />
+      </dl>
     )
-    expect(row.querySelector("span.font-bold")).toHaveTextContent("Department")
-    expect(row.querySelector("span.font-medium")).toHaveTextContent("Computer Science")
+    const row = container.querySelector(".profile-detail-row")!
+    expect(row).toHaveClass("flex", "min-w-0", "flex-col")
+    expect(row).not.toHaveClass("sm:col-span-2")
+    expect(row.querySelector("dt")).toHaveTextContent("Department")
+    expect(row.querySelector("dd")).toHaveTextContent("Computer Science")
+
+    rerender(
+      <dl>
+        <DetailRow label="About" value="Long text" wide />
+      </dl>
+    )
+    expect(container.querySelector(".profile-detail-row")).toHaveClass("sm:col-span-2")
   })
 })

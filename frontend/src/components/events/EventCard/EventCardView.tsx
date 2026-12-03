@@ -1,17 +1,16 @@
 /**
  * EventCardView — pure presentation layer for the event card.
- * Handles: spotlight overlay, quick-view popover, admin menu,
+ * Handles: quick-view popover, admin menu,
  * category badge, hero with parallax, content with actions, dialogs.
  * Pattern source: components/news/NewsCardView.tsx
  */
 
 import Snackbar from "@/components/ui/Snackbar"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
-import { SpotlightOverlay } from "@/components/ui/Spotlight"
 import { cn } from "@/utils/cn"
-import { m, type MotionValue } from "framer-motion"
+import { m } from "framer-motion"
 import { Suspense, lazy, useState, useCallback, useRef } from "react"
-import type { FC, MouseEvent } from "react"
+import type { FC } from "react"
 import EventCardContent from "./EventCardContent"
 import EventCardHero from "./EventCardHero"
 import { EventQuickView } from "../EventQuickView"
@@ -47,11 +46,6 @@ export interface EventCardViewProps {
   editOpen: boolean
   confirmDeleteOpen: boolean
   editData: Record<string, unknown>
-  spotlight: {
-    mouseX: MotionValue<number>
-    mouseY: MotionValue<number>
-    onMouseMove: (e: MouseEvent<HTMLDivElement>) => void
-  }
   /* Edit/delete actions */
   menuAnchor: HTMLElement | null
   setMenuAnchor: (el: HTMLElement | null) => void
@@ -106,7 +100,6 @@ export const EventCardView: FC<EventCardViewProps> = ({
   editOpen,
   confirmDeleteOpen,
   editData: _editData,
-  spotlight,
   menuAnchor,
   setMenuAnchor,
   menuId,
@@ -167,7 +160,6 @@ export const EventCardView: FC<EventCardViewProps> = ({
       )}
       <m.article
         ref={articleRef}
-        onMouseMove={spotlight.onMouseMove}
         onMouseEnter={showQuickView}
         onMouseLeave={() => {
           hideQuickView()
@@ -175,16 +167,11 @@ export const EventCardView: FC<EventCardViewProps> = ({
         }}
         onPointerDown={handlePointerDown}
         className={cn(
-          "events-card-container relative h-full rounded-2xl overflow-hidden card-matte glass-noise dash-border-shimmer group outline-none transition-[transform,box-shadow] duration-slower ease-premium",
-          hoveringDisabled
-            ? "cursor-default"
-            : "cursor-pointer hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0 active:duration-instant"
+          "events-card-container relative h-full overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-xs group outline-none transition-colors duration-fast",
+          hoveringDisabled ? "cursor-default" : "cursor-pointer hover:border-border-strong"
         )}
         data-testid="event-card"
       >
-        {/* Spotlight */}
-        <SpotlightOverlay mouseX={spotlight.mouseX} mouseY={spotlight.mouseY} className="z-hide" />
-
         {/* Admin menu */}
         {isAdmin && (
           <div className="absolute right-3 top-3 z-surface">

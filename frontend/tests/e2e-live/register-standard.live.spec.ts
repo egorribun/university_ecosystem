@@ -189,7 +189,7 @@ async function runRegistration(
       expect(isOpaqueRegistrationReceipt(registrationBody)).toBe(true)
       expect(registerPostCount).toBe(1)
       await expect(page).toHaveURL(/\/login$/u)
-      await expect(page.locator("section.auth-shell--login")).toBeVisible()
+      await expect(page.locator("section[data-auth-screen='login']")).toBeVisible()
       await expect(page.locator("html")).toHaveAttribute("lang", language)
 
       await page.close()

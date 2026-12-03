@@ -450,7 +450,7 @@ test("a real DM read receipt clears only that chat's unread state", async ({
             .locator(
               "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' group ')][1]"
             )
-          const bubble = sentRow.locator(".messenger-bubble-sent")
+          const bubble = sentRow.locator('[data-bubble="sent"]')
           await page.mouse.move(0, 0)
           await page.evaluate(() => {
             const activeElement = document.activeElement
@@ -498,8 +498,23 @@ test("a real DM read receipt clears only that chat's unread state", async ({
             const status = element.querySelector('[role="img"]')
             return {
               backgroundImage: window.getComputedStyle(element).backgroundImage,
+              backgroundColor: window.getComputedStyle(element).backgroundColor,
+              // Resolve the accent pair through the same token chain as the bubble so the
+              // check follows palette retunes instead of pinning a literal colour.
+              accent: (() => {
+                const probe = document.createElement("span")
+                probe.style.color = "var(--text-inverse)"
+                probe.style.backgroundColor = "var(--color-brand)"
+                element.parentElement!.appendChild(probe)
+                const resolved = {
+                  color: window.getComputedStyle(probe).color,
+                  background: window.getComputedStyle(probe).backgroundColor,
+                }
+                probe.remove()
+                return resolved
+              })(),
               body: effective(element.querySelector("p.wrap-break-word")),
-              timestamp: effective(element.querySelector(".text-micro.font-bold.uppercase")),
+              timestamp: effective(element.querySelector(".text-micro.font-medium.tabular-nums")),
               status: effective(status?.querySelector("svg") ?? null),
               statusLabel: status?.getAttribute("aria-label") ?? null,
               actions: actions.map((button) => {
@@ -513,10 +528,12 @@ test("a real DM read receipt clears only that chat's unread state", async ({
               }),
             }
           })
-          expect(rendered.backgroundImage).toMatch(/linear-gradient/iu)
+          // Flat redesign: own messages sit on the solid accent token.
+          expect(rendered.backgroundImage).toBe("none")
+          expect(rendered.backgroundColor).toBe(rendered.accent.background)
           for (const sample of [rendered.body, rendered.timestamp, rendered.status]) {
             expect(sample).not.toBeNull()
-            expect(sample?.color).toBe("rgb(255, 255, 255)")
+            expect(sample?.color).toBe(rendered.accent.color)
             expect(sample?.opacity).toBeCloseTo(1, 3)
           }
           expect(rendered.statusLabel).toBe(language === "ru" ? "Отправлено" : "Sent")
@@ -528,7 +545,7 @@ test("a real DM read receipt clears only that chat's unread state", async ({
             [...actionLabels].sort()
           )
           for (const action of rendered.actions) {
-            expect(action.color).toBe("rgb(255, 255, 255)")
+            expect(action.color).toBe(rendered.accent.color)
             // Composited opacity carries float error: 0.7999992 is the specified 0.8.
             expect(action.opacity).toBeGreaterThanOrEqual(0.799)
           }

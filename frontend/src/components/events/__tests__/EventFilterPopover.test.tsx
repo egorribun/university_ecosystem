@@ -103,32 +103,30 @@ describe("useEventFilterPopover", () => {
     expectBaseUtility(today, "min-width", "44px")
     expect(screen.getByText("events:filters.thisWeek")).toBeInTheDocument()
     expect(screen.getByText("events:filters.thisMonth")).toBeInTheDocument()
-    expect(screen.getByText("events:filters.allDates")).toHaveClass("bg-brand")
+    expect(screen.getByText("events:filters.allDates")).toHaveClass("bg-brand-solid")
     const dialog = screen.getByRole("dialog")
     expect(dialog).toHaveClass(
       "z-modal",
       "min-w-64",
       "rounded-xl",
       "border",
-      "border-glass-border",
-      "bg-(--bg-surface)/[calc(var(--opacity-heavy)*100%)]",
+      "border-border-subtle",
+      "bg-surface",
       "p-4",
-      "shadow-glass",
-      "backdrop-blur-xl"
+      "shadow-xs"
     )
     expect(screen.getByText("events:filters.allDates")).toHaveClass(
       "rounded-full",
       "px-3",
       "py-1.5",
       "text-xs",
-      "font-semibold",
+      "font-medium",
       "transition-colors",
       "duration-fast",
       "focus-visible:ring-2",
       "focus-visible:ring-brand",
-      "bg-brand",
-      "text-[var(--text-inverse)]",
-      "shadow-sm"
+      "bg-brand-solid",
+      "text-on-brand"
     )
     expect(useTranslationMock).toHaveBeenCalledWith(["events", "common"])
     expect(translationMock).toHaveBeenCalledWith("events:filters.dateRange")
@@ -171,7 +169,7 @@ describe("useEventFilterPopover", () => {
 
     await user.click(screen.getByText("events:filters.today"))
     expect(onDateRangeChange).toHaveBeenLastCalledWith("today")
-    expect(screen.getByText("events:filters.today")).toHaveClass("bg-brand")
+    expect(screen.getByText("events:filters.today")).toHaveClass("bg-brand-solid")
     expect(screen.getByText("events:filters.allDates")).toHaveClass("matte-chip")
 
     await user.click(screen.getByText("events:filters.thisWeek"))

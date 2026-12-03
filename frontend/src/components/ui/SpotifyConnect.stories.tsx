@@ -14,7 +14,7 @@ import SpotifyConnect from "./SpotifyConnect"
 // build time, not just lint) and resets it on unmount, so SpotifyConnect renders
 // the connect / connected UI. `spotify_connected` drives the variant.
 // useNowPlaying is enabled-gated on connection + fails gracefully (no track
-// card) without a backend. Wrapped in `.settings-theme`.
+// card) without a backend. No theme scope (global tokens).
 //
 // Variants: NotConnected / Connected / DarkMode.
 
@@ -46,7 +46,7 @@ const themed = (dark: boolean, user: User): Decorator => {
   return (Story) => (
     <LazyMotion features={domAnimation}>
       <div className={dark ? "dark" : undefined}>
-        <div className="settings-theme" style={{ background: "var(--bg-page)", padding: "2rem" }}>
+        <div style={{ background: "var(--bg-page)", padding: "2rem" }}>
           <div style={{ width: 480 }}>
             <StoreSeed user={user}>
               <Story />

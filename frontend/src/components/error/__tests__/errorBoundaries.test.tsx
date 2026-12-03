@@ -105,7 +105,15 @@ describe("FeatureErrorBoundary", () => {
     expect(screen.getByText("Try again")).toBeInTheDocument()
     expect(translationMock.useTranslation).toHaveBeenCalledWith(["common"])
     expect(screen.getByText("Something went wrong")).toHaveClass("text-xs")
-    expect(screen.getByText("Try again")).toHaveClass("text-xs", "font-black")
+    // The retry action is a flat 44px text button at the shared medium weight.
+    expect(screen.getByRole("button", { name: "Try again" })).toHaveClass(
+      "min-h-11",
+      "text-xs",
+      "font-medium",
+      "text-brand"
+    )
+    // A solid token surface with a 1px subtle border, no translucent fill.
+    expect(screen.getByRole("alert")).toHaveClass("border", "border-border-subtle", "bg-surface")
     expect(Sentry.captureException).toHaveBeenCalledWith(
       expect.any(Error),
       expect.objectContaining({

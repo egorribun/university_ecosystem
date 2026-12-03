@@ -45,10 +45,6 @@ vi.mock("@/components/ui/Snackbar", () => ({
     ) : null,
 }))
 
-vi.mock("@/components/ui/Spotlight", () => ({
-  SpotlightOverlay: () => <div data-testid="spotlight" />,
-}))
-
 vi.mock("@/components/news/NewsQuickView", () => ({
   NewsQuickView: ({ visible, position }: { visible: boolean; position: string }) =>
     visible || transitionStore.previewExiting ? (
@@ -145,11 +141,6 @@ const createProps = (): NewsCardViewProps & { editTargetId?: string } => ({
   editOpen: false,
   confirmDeleteOpen: false,
   editData: { title: "Campus news", content: "Body", title_en: "", content_en: "", image_url: "" },
-  spotlight: {
-    mouseX: { get: () => 0 } as never,
-    mouseY: { get: () => 0 } as never,
-    onMouseMove: vi.fn(),
-  },
   onToggleLike: vi.fn(),
   onToggleBookmark: vi.fn(),
   onEditOpen: vi.fn(),
@@ -199,14 +190,24 @@ describe("NewsCardView — interactions and optional overlays", () => {
     fireEvent.mouseMove(article)
     fireEvent.mouseEnter(article)
     expect(screen.getByTestId("quick-view")).toHaveTextContent("quick:bottom")
-    expect(article).toHaveClass("overflow-hidden")
+    expect(article).toHaveClass(
+      "overflow-hidden",
+      "rounded-xl",
+      "border",
+      "border-border-subtle",
+      "bg-surface",
+      "shadow-xs",
+      "hover:border-border-strong"
+    )
+    expect(article).not.toHaveClass("card-matte")
     expect(screen.getByTestId("quick-view").parentElement).toBe(article.parentElement)
     expect(article).not.toContainElement(screen.getByTestId("quick-view"))
     expect(screen.getByTestId("hero")).toHaveAttribute("data-transitioning", "false")
 
     fireEvent.pointerDown(article)
     expect(screen.getByTestId("hero")).toHaveAttribute("data-transitioning", "true")
-    expect(props.spotlight.onMouseMove).toHaveBeenCalled()
+    // The flat card has no pointer-following glow layer.
+    expect(article.querySelector("[style*='radial-gradient']")).toBeNull()
 
     fireEvent.mouseLeave(article)
     expect(screen.queryByTestId("quick-view")).not.toBeInTheDocument()

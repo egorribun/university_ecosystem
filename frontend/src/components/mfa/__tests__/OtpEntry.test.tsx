@@ -260,17 +260,14 @@ describe("OtpEntry", () => {
     const { rerender } = render(<OtpEntry onSubmit={vi.fn()} />)
     const inputs = screen.getAllByRole("textbox")
 
-    expect(inputs[1]).toHaveClass("border-(--glass-border)/[calc(var(--opacity-dim)*100%)]")
-    fireEvent.focus(inputs[0]!)
-    expect(inputs[0]).toHaveClass("scale-105")
+    expect(inputs[1]).toHaveClass("border-(--input-border)")
+    // Focus is a static CSS state (border + glow), not a re-render.
+    expect(inputs[0]).toHaveClass("focus:border-border-focus", "input-focus-glow")
     fireEvent.change(inputs[0]!, { target: { value: "4" } })
-    fireEvent.blur(inputs[0]!)
-    expect(inputs[0]).toHaveClass("border-brand/[calc(var(--opacity-medium)*100%)]")
+    expect(inputs[0]).toHaveClass("border-(--input-border-hover)")
 
     rerender(<OtpEntry onSubmit={vi.fn()} error="Invalid code" />)
-    await waitFor(() =>
-      expect(inputs[0]).toHaveClass("border-(--error-border)/[calc(var(--opacity-medium)*100%)]")
-    )
+    await waitFor(() => expect(inputs[0]).toHaveClass("border-error-text"))
     expect(inputs[0]).toHaveAttribute("aria-invalid", "true")
   })
 

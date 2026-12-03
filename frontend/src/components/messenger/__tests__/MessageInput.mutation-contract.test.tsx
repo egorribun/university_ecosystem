@@ -135,9 +135,9 @@ describe("MessageInput motion and DOM contract", () => {
     expect(attr(attach, "data-motion-while-tap")).toBe(JSON.stringify({ scale: 0.9 }))
     expect(attr(send, "data-motion-while-hover")).toBe("undefined")
     expect(attr(send, "data-motion-while-tap")).toBe("undefined")
-    expect(attach).toHaveClass("min-h-[44px]", "min-w-[44px]", "rounded-xl")
+    expect(attach).toHaveClass("min-h-[44px]", "min-w-[44px]", "rounded-lg")
     expect(send).toBeDisabled()
-    expect(send).toHaveClass("min-h-[44px]", "min-w-[44px]", "rounded-xl")
+    expect(send).toHaveClass("min-h-[44px]", "min-w-[44px]", "rounded-lg")
     const textarea = screen.getByRole("textbox", {
       name: "messenger:typeMessage",
     }) as HTMLTextAreaElement
@@ -155,11 +155,13 @@ describe("MessageInput motion and DOM contract", () => {
     fireEvent.keyDown(textarea, { key: "Enter" })
     expect(onSend).toHaveBeenCalledWith("hello", [])
     expect(send).toBeDisabled()
-    expect(
-      container.querySelector(
-        '[class*="bg-(--bg-surface-hover)/[calc(var(--opacity-subtle)*100%)]"]'
-      )
-    ).toBeTruthy()
+    expect(send).toHaveClass("bg-surface-hover", "text-text-tertiary")
+    // The composer is a flat bordered surface.
+    expect(container.firstElementChild).toHaveClass(
+      "border-t",
+      "border-border-subtle",
+      "bg-surface"
+    )
   })
 
   it("uses no animation values in reduced-motion mode", () => {
@@ -199,7 +201,15 @@ describe("MessageInput motion and DOM contract", () => {
     )
     expect(attr(menu, "data-motion-animate")).toBe(JSON.stringify({ opacity: 1, scale: 1, y: 0 }))
     expect(attr(menu, "data-motion-exit")).toBe(JSON.stringify({ opacity: 0, scale: 0.95, y: 10 }))
-    expect(menu).toHaveClass("min-w-(--min-w-column)", "rounded-2xl", "shadow-premium")
+    expect(menu).toHaveClass(
+      "min-w-(--min-w-column)",
+      "rounded-lg",
+      "border",
+      "border-border-subtle",
+      "bg-surface",
+      "shadow-xs"
+    )
+    expect(menu).not.toHaveClass("shadow-premium")
     expect(container.querySelector("#chat-attach-type-photo > div")).toHaveClass(
       "w-8",
       "h-8",
@@ -239,12 +249,12 @@ describe("MessageInput motion and DOM contract", () => {
     expect(attach).toHaveClass("text-(--text-secondary)")
     expect(attach.querySelector("svg")).toHaveClass("transition-transform", "duration-base")
     expect(send).toHaveClass(
-      "bg-(--bg-surface-hover)/[calc(var(--opacity-subtle)*100%)]",
-      "text-(--text-secondary)",
-      "opacity-soft",
+      "bg-surface-hover",
+      "text-text-tertiary",
       "cursor-not-allowed",
       "focus-visible:ring-2"
     )
+    expect(send).not.toHaveClass("bg-brand-solid", "opacity-soft")
 
     fireEvent.click(attach)
     expect(attach).toHaveClass(
@@ -257,7 +267,8 @@ describe("MessageInput motion and DOM contract", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "messenger:typeMessage" }), {
       target: { value: "ready" },
     })
-    expect(send).toHaveClass("messenger-send-btn")
+    expect(send).toHaveClass("bg-brand-solid", "text-on-brand", "hover:bg-brand-solid-hover")
+    expect(send).not.toHaveClass("bg-surface-hover", "cursor-not-allowed", "messenger-send-btn")
   })
 
   it("serialises rejected SVG alert animation and reply-chip accessibility", async () => {
@@ -278,7 +289,14 @@ describe("MessageInput motion and DOM contract", () => {
     expect(attr(alert, "data-motion-initial")).toBe(JSON.stringify({ opacity: 0, y: 8 }))
     expect(attr(alert, "data-motion-animate")).toBe(JSON.stringify({ opacity: 1, y: 0 }))
     expect(attr(alert, "data-motion-exit")).toBe(JSON.stringify({ opacity: 0, y: 8 }))
-    expect(alert).toHaveClass("absolute", "-top-10", "bg-error-bg", "text-error-text")
+    expect(alert).toHaveClass(
+      "absolute",
+      "-top-10",
+      "border",
+      "border-border-subtle",
+      "bg-surface",
+      "text-error-text"
+    )
     expect(
       screen.getByText('messenger:replyingTo|{"name":"messenger:replyTo.unknownSender"}')
     ).toBeInTheDocument()

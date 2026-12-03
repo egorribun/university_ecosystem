@@ -73,7 +73,6 @@ vi.mock("@/components/messenger", async () => {
         <button data-testid="mock-retry-chats" onClick={props.onRetry} />
       </div>
     ),
-    MessengerBackdrop: () => <div data-testid="mock-backdrop" />,
     NewChatModal: (props: {
       open?: boolean
       onClose?: () => void
@@ -183,11 +182,14 @@ beforeEach(() => {
 })
 
 describe("MessengerFeature", () => {
-  it("renders sidebar + chat area + backdrop on desktop", () => {
-    render(<MessengerFeature />)
+  it("renders sidebar + chat area on a flat page surface on desktop", () => {
+    const { container } = render(<MessengerFeature />)
     expect(screen.getByTestId("mock-sidebar")).toBeTruthy()
     expect(screen.getByTestId("mock-chat-area")).toBeTruthy()
-    expect(screen.getByTestId("mock-backdrop")).toBeTruthy()
+    const root = container.firstElementChild!
+    expect(root).toHaveClass("messenger-theme", "bg-page", "text-text-primary")
+    // No decorative backdrop layer precedes the panes.
+    expect(root.firstElementChild).toBe(screen.getByTestId("mock-sidebar"))
   })
 
   it("mounts persistent modals and omits the confirm dialog until it is needed", () => {
@@ -204,6 +206,9 @@ describe("MessengerFeature", () => {
     const status = screen.getByRole("status")
     expect(status.getAttribute("aria-live")).toBe("polite")
     expect(status.classList.contains("pointer-events-none")).toBe(true)
+    // A flat bordered surface with the warning foreground.
+    expect(status).toHaveClass("border", "border-border-subtle", "bg-surface", "text-warning-text")
+    expect(status).not.toHaveClass("shadow-xl")
   })
 
   it("hides the WS-disconnect banner when connected", () => {

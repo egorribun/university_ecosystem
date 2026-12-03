@@ -71,7 +71,7 @@ export const TotpQrDisplay = ({ otpauthUrl, secret, label }: TotpQrDisplayProps)
         <p className="text-sm text-(--text-secondary)">{t("mfa.totp.accountLabel", { label })}</p>
       ) : null}
       <div
-        className="p-4 rounded-lg border border-glass-border bg-surface shadow-sm min-h-56 flex items-center justify-center"
+        className="p-4 rounded-lg border border-border-subtle bg-surface min-h-56 flex items-center justify-center"
         role="img"
         aria-label={t("mfa.totp.qrAriaLabel")}
       >
@@ -91,11 +91,11 @@ export const TotpQrDisplay = ({ otpauthUrl, secret, label }: TotpQrDisplayProps)
           />
         </Suspense>
       </div>
-      <div className="flex flex-row items-center gap-2 w-full max-w-xs">
+      <div className="flex flex-row items-end gap-2 w-full max-w-xs">
         <div className="relative flex-1">
           <label
             htmlFor="totp-manual-code"
-            className="block text-xs font-medium text-text-primary mb-1 px-1 bg-(--bg-surface)"
+            className="mb-1 block px-1 text-xs font-medium text-text-secondary"
           >
             {t("mfa.totp.manualHeading")}
           </label>
@@ -104,24 +104,24 @@ export const TotpQrDisplay = ({ otpauthUrl, secret, label }: TotpQrDisplayProps)
             type="text"
             readOnly
             value={normalizedSecret}
-            className="w-full px-3 py-1.5 text-sm rounded-lg border border-(--text-primary)/[calc(var(--opacity-dim)*100%)] bg-(--bg-surface) text-text-primary font-mono tracking-wider text-center select-all cursor-text"
+            className="min-h-11 w-full px-3 py-1.5 text-sm rounded-lg border border-border-subtle bg-surface text-text-primary font-mono tracking-wider text-center select-all cursor-text"
           />
         </div>
-        <div className="relative mt-5">
+        <div className="relative">
           <button
             onClick={() => void handleCopy()}
             onMouseEnter={() => setShowTooltip(true)}
             onMouseLeave={() => setShowTooltip(false)}
             aria-label={t("mfa.totp.copySecret") ?? ""}
             className={`
-              p-2 rounded-lg transition-colors
-              ${copied ? "text-success-text hover:bg-success-bg/[calc(var(--opacity-subtle)*100%)]" : "text-brand hover:bg-brand/[calc(var(--opacity-subtle)*100%)]"}
+              inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg transition-colors
+              ${copied ? "text-success-text hover:bg-success-bg" : "text-brand hover:bg-surface-hover"}
             `}
           >
             {copied ? <Check className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
           </button>
           {showTooltip && (
-            <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 text-xs text-white bg-(--text-primary) rounded whitespace-nowrap pointer-events-none">
+            <div className="absolute bottom-full right-0 mb-2 px-2 py-1 text-xs text-inverse-text bg-text-primary rounded-md whitespace-nowrap pointer-events-none">
               {copied ? t("mfa.totp.copied") : t("mfa.totp.copySecret")}
             </div>
           )}

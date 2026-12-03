@@ -273,7 +273,13 @@ describe("ScheduleDesktopTable", () => {
     const tokens = declarationsFor(".schedule-theme")
     const columnMin = length(tokens.get("--sched-grid-col-min"), "px")
     const header = length(tokens.get("--sched-grid-header-w"), "rem")
-    const border = length(declarationsFor(".sched-card-matte").get("border")?.split(" ")[0], "px")
+    // The grid is a flat surface framed by Tailwind's 1px `border`.
+    const tableSource = readFileSync(
+      resolve(process.cwd(), "src/components/schedule/ScheduleDesktopTable.tsx"),
+      "utf8"
+    )
+    expect(tableSource).toContain("rounded-xl border border-border-subtle bg-surface")
+    const border = 1
     const days = 6
     const gridWidth = (min: number) => header + days * min + 2 * border
 

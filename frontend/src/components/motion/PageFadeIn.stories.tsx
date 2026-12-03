@@ -12,7 +12,7 @@ import PageFadeIn from "./PageFadeIn"
 function DemoPage() {
   return (
     <div style={{ maxWidth: 420 }}>
-      <h2 style={{ margin: 0, fontWeight: 800, color: "var(--text-primary)" }}>Page heading</h2>
+      <h2 style={{ margin: 0, fontWeight: 600, color: "var(--text-primary)" }}>Page heading</h2>
       <p style={{ marginTop: 10, lineHeight: 1.6, color: "var(--text-secondary)" }}>
         The whole page content fades in once on mount with a configurable delay and an optional
         soft-blur effect.

@@ -1,5 +1,3 @@
-import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
-import { expectInlineBackground } from "@/tests/helpers/expectInlineBackground"
 import { createEvent, render, screen, fireEvent } from "@testing-library/react"
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
 import { createElement, forwardRef, type ReactNode } from "react"
@@ -205,9 +203,10 @@ describe("ContactList — empty state (W183 SW1)", () => {
       JSON.stringify({ duration: 0.45, ease: [0.22, 1, 0.36, 1] })
     )
 
-    const iconContainer = container.querySelector(".messenger-card-matte")
-    expectInlineBackground(iconContainer, "var(--messenger-card-bg)")
-    expectInlineStyle(iconContainer?.querySelector("svg"), { opacity: "var(--opacity-strong)" })
+    const iconContainer = container.querySelector(".bg-surface-hover.text-brand")
+    expect(iconContainer).toHaveClass("size-16", "rounded-full")
+    expect(iconContainer).not.toHaveAttribute("style")
+    expect(iconContainer?.querySelector("svg")).not.toHaveAttribute("style")
     expect(entrance).toHaveAttribute(
       "data-motion-animate",
       JSON.stringify({ scale: 1, opacity: 1, y: 0 })
@@ -432,9 +431,10 @@ describe("ContactList — empty state (W183 SW1)", () => {
       JSON.stringify({ duration: 0.45, ease: [0.22, 1, 0.36, 1] })
     )
 
-    const iconContainer = container.querySelector(".messenger-card-matte")
-    expectInlineBackground(iconContainer, "var(--messenger-card-bg)")
-    expectInlineStyle(iconContainer?.querySelector("svg"), { opacity: "var(--opacity-strong)" })
+    const iconContainer = container.querySelector(".bg-surface-hover.text-brand")
+    expect(iconContainer).toHaveClass("size-16", "rounded-full")
+    expect(iconContainer).not.toHaveAttribute("style")
+    expect(iconContainer?.querySelector("svg")).not.toHaveAttribute("style")
 
     const retry = screen.getByRole("button", { name: /messenger:error.retry/ })
     expect(retry).toHaveAttribute("data-motion-while-hover", JSON.stringify({ scale: 1.04 }))
@@ -725,14 +725,18 @@ describe("ContactList — W184 SW2 skeleton + SW3 error states", () => {
     expect(statusEl?.getAttribute("aria-label")).toBe("messenger:loading.contacts")
 
     // 6 skeleton rows per SKELETON_ROW_COUNT (each row has avatar circle + 2 text lines)
-    const avatarSkeletons = container.querySelectorAll(".messenger-skeleton.size-12.rounded-full")
+    const avatarSkeletons = container.querySelectorAll(".animate-pulse.size-12.rounded-full")
     expect(avatarSkeletons.length).toBe(6)
 
-    // Each row has 2 text-line skeletons (title + subtitle) → 12 total .messenger-skeleton.h-X
-    const titleSkeletons = container.querySelectorAll<HTMLDivElement>(".messenger-skeleton.h-3\\.5")
-    const subtitleSkeletons = container.querySelectorAll<HTMLDivElement>(".messenger-skeleton.h-3")
+    // Each row has 2 text-line skeletons (title + subtitle) → 12 total flat pulse lines
+    const titleSkeletons = container.querySelectorAll<HTMLDivElement>(".animate-pulse.h-3\\.5")
+    const subtitleSkeletons = container.querySelectorAll<HTMLDivElement>(".animate-pulse.h-3")
     expect(titleSkeletons.length).toBe(6)
     expect(subtitleSkeletons.length).toBe(6)
+    for (const skeleton of container.querySelectorAll(".animate-pulse")) {
+      expect(skeleton).toHaveClass("bg-surface-hover", "motion-reduce:animate-none")
+    }
+    expect(container.querySelector(".messenger-skeleton")).toBeNull()
   })
 
   it("skeleton width jitter follows deterministic formulas", () => {
@@ -742,14 +746,14 @@ describe("ContactList — W184 SW2 skeleton + SW3 error states", () => {
     )
 
     // Title line: 65 + ((idx * 11) % 25)%
-    const titleSkeletons = container.querySelectorAll<HTMLDivElement>(".messenger-skeleton.h-3\\.5")
+    const titleSkeletons = container.querySelectorAll<HTMLDivElement>(".animate-pulse.h-3\\.5")
     titleSkeletons.forEach((el, idx) => {
       const expectedTitleWidth = 65 + ((idx * 11) % 25)
       expect(el.style.width).toBe(`${expectedTitleWidth}%`)
     })
 
     // Subtitle line: 45 + ((idx * 7) % 35)%
-    const subtitleSkeletons = container.querySelectorAll<HTMLDivElement>(".messenger-skeleton.h-3")
+    const subtitleSkeletons = container.querySelectorAll<HTMLDivElement>(".animate-pulse.h-3")
     subtitleSkeletons.forEach((el, idx) => {
       const expectedSubtitleWidth = 45 + ((idx * 7) % 35)
       expect(el.style.width).toBe(`${expectedSubtitleWidth}%`)
@@ -808,7 +812,7 @@ describe("ContactList — W184 SW2 skeleton + SW3 error states", () => {
 
     // Skeleton branch fires (isLoading checked FIRST in ContactList)
     expect(container.querySelector('[role="status"][aria-live="polite"]')).toBeTruthy()
-    expect(container.querySelectorAll(".messenger-skeleton.size-12").length).toBe(6)
+    expect(container.querySelectorAll(".animate-pulse.size-12").length).toBe(6)
 
     // Error branch does NOT fire
     expect(container.querySelector('[role="alert"]')).toBeFalsy()
@@ -852,17 +856,25 @@ describe("ContactList — populated contacts", () => {
     expect(screen.queryByAltText("Bob")).toBeFalsy()
   })
 
-  it("renders a theme-stable group avatar with custom sizing", () => {
+  it("renders a flat, theme-token group avatar with custom sizing", () => {
     const { container } = render(<GroupAvatar className="size-14" iconSize={28} />)
 
     const avatar = container.firstElementChild
-    expect(avatar).toHaveClass("size-14", "rounded-full", "flex", "items-center")
+    expect(avatar).toHaveClass(
+      "size-14",
+      "rounded-full",
+      "flex",
+      "items-center",
+      "bg-surface-hover",
+      "text-brand"
+    )
     expect(avatar).toHaveAttribute("aria-hidden", "true")
-    expectInlineBackground(avatar, "var(--messenger-send-bg)")
+    expect(avatar).not.toHaveAttribute("style")
+    expect(avatar).not.toHaveClass("shadow-sm")
     const icon = avatar?.querySelector("svg")
     expect(icon).toHaveAttribute("width", "28")
     expect(icon).toHaveAttribute("height", "28")
-    expect(icon).toHaveClass("text-(--color-white)")
+    expect(icon).not.toHaveClass("text-(--color-white)")
   })
 
   it("uses the documented compact defaults for a standalone group avatar", () => {
@@ -891,14 +903,20 @@ describe("ContactList — populated contacts", () => {
     const alice = document.getElementById("messenger-contact-1")!
     const bob = document.getElementById("messenger-contact-2")!
     expect(alice).toHaveAttribute("aria-current", "true")
-    expect(alice).toHaveClass("messenger-active-chip")
+    expect(alice).toHaveClass("bg-brand-subtle-bg")
+    expect(alice).not.toHaveClass("hover:bg-surface-hover")
     expect(alice.querySelector("img")).toHaveAttribute("src", "alice.jpg")
-    expect(alice.querySelector(".messenger-online-indicator")).toBeInTheDocument()
+    expect(alice.querySelector(".bg-msg-online")).toHaveClass("rounded-full", "border-surface")
     expect(alice.querySelector('[aria-label*="unread"]')).not.toBeInTheDocument()
 
     expect(bob.querySelector("img")).toHaveAttribute("src", "/fallbacks/default_avatar.png")
-    expect(bob.querySelector(".messenger-online-indicator")).not.toBeInTheDocument()
+    expect(bob.querySelector(".bg-msg-online")).not.toBeInTheDocument()
     expect(screen.getByLabelText('messenger:aria.unread|{"count":99}')).toHaveTextContent(/^99$/)
+    expect(screen.getByLabelText('messenger:aria.unread|{"count":99}')).toHaveClass(
+      "bg-brand",
+      "text-inverse-text",
+      "font-semibold"
+    )
     expect(screen.getByLabelText('messenger:aria.unread|{"count":100}')).toHaveTextContent("99+")
   })
 
@@ -917,11 +935,9 @@ describe("ContactList — populated contacts", () => {
 
     const active = document.getElementById("messenger-contact-1")!
     const inactive = document.getElementById("messenger-contact-2")!
-    expect(active).toHaveClass("messenger-active-chip", "focus-visible:ring-2")
-    expect(inactive).toHaveClass(
-      "hover:bg-(--bg-surface-hover)/[calc(var(--opacity-subtle)*100%)]",
-      "focus-visible:ring-2"
-    )
+    expect(active).toHaveClass("bg-brand-subtle-bg", "focus-visible:ring-2")
+    expect(inactive).toHaveClass("hover:bg-surface-hover", "focus-visible:ring-2")
+    expect(inactive).not.toHaveClass("bg-brand-subtle-bg")
     expect(inactive).not.toHaveAttribute("aria-current")
     expect(inactive).toHaveAttribute("data-motion-while-hover", JSON.stringify({ x: 4 }))
     expect(inactive).toHaveAttribute("data-motion-while-tap", JSON.stringify({ scale: 0.98 }))

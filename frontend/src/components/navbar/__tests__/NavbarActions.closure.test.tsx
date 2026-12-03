@@ -28,6 +28,10 @@ vi.mock("framer-motion", () => ({
 vi.mock("lucide-react", () => ({
   Menu: () => <span data-testid="menu-icon" />,
   X: () => <span data-testid="close-icon" />,
+  LogOut: () => <span data-testid="logout-icon" />,
+  MoreVertical: () => <span data-testid="more-icon" />,
+  Settings: () => <span data-testid="settings-icon" />,
+  UserRound: () => <span data-testid="account-icon" />,
 }))
 
 vi.mock("@/components/feedback/NotificationsBell", () => ({
@@ -74,11 +78,7 @@ const createLogic = (overrides: Record<string, unknown> = {}) =>
     isAuth: false,
     user: null,
     loading: false,
-    avatarSource: null,
-    avatarFallback: "fallback",
-    avatarCacheV: "1",
-    profileAlt: "Profile",
-    profileTitle: "Open profile",
+    onLogout: vi.fn(),
     go: vi.fn(),
     isActive: vi.fn(() => false),
     isSameTarget: vi.fn(() => false),
@@ -103,15 +103,16 @@ describe("NavbarActions closure paths", () => {
     const user = userEvent.setup()
     const setMobileMenu = vi.fn()
     const go = vi.fn()
+    const onLogout = vi.fn()
     render(
       <NavbarActions
         logic={createLogic({
           isMobile: true,
           isAuth: true,
-          user: { id: "user-1" },
-          avatarSource: "/avatar.png",
+          user: { id: "user-1", avatar_url: "/avatar.png" },
           setMobileMenu,
           go,
+          onLogout,
         })}
         morph={createMorph()}
       />
@@ -119,9 +120,14 @@ describe("NavbarActions closure paths", () => {
 
     expect(screen.getByTestId("messenger-button")).toBeInTheDocument()
     expect(screen.getByTestId("notifications-bell")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Open profile" }))
-    expect(go).toHaveBeenCalledWith("/profile")
-    expect(screen.getByRole("button", { name: "Open profile" })).toHaveClass("size-11")
+    const accountMenu = screen.getByRole("button", { name: "navigation:aria.accountMenu" })
+    expect(accountMenu).toHaveClass("h-11", "w-11")
+    await user.click(accountMenu)
+    await user.click(screen.getByRole("menuitem", { name: "navigation:menu.account" }))
+    expect(go).toHaveBeenCalledWith("/settings", { tab: "account" })
+    await user.click(accountMenu)
+    await user.click(screen.getByRole("menuitem", { name: "navigation:menu.logout" }))
+    expect(onLogout).toHaveBeenCalledOnce()
 
     const menuButton = screen.getByRole("button", { name: "navigation:aria.openMenu" })
     expect(menuButton).toHaveAttribute("aria-expanded", "false")
@@ -143,7 +149,9 @@ describe("NavbarActions closure paths", () => {
       />
     )
 
-    expect(screen.queryByRole("button", { name: "Profile" })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "navigation:aria.accountMenu" })
+    ).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "navigation:aria.closeMenu" })).toHaveAttribute(
       "aria-expanded",
       "true"
@@ -165,7 +173,9 @@ describe("NavbarActions closure paths", () => {
       />
     )
 
-    expect(screen.getByRole("button", { name: "Open profile" })).toBeInTheDocument()
+    const accountMenu = screen.getByRole("button", { name: "navigation:aria.accountMenu" })
+    expect(accountMenu).toHaveAttribute("aria-haspopup", "menu")
+    expect(accountMenu.querySelector("img")).toHaveClass("size-8")
   })
 
   it("renders desktop navigation with and without overflow items", () => {

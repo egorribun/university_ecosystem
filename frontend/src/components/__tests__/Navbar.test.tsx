@@ -29,7 +29,7 @@ const translations: Record<string, string> = {
   "navigation:aria.mobileMenu": "Mobile navigation",
   "navigation:aria.close": "Close",
   "navigation:aria.profileAvatar": "Profile avatar",
-  "navigation:aria.openProfile": "Open profile",
+  "navigation:aria.accountMenu": "Account menu",
   "navigation:menu.dashboard": "Dashboard",
   "navigation:menu.news": "News",
   "navigation:menu.schedule": "Schedule",
@@ -324,9 +324,12 @@ describe("Navbar", () => {
       "flex",
       "items-center",
       "justify-center",
-      "bg-page/[calc(var(--opacity-hover)*100%)]"
+      "border-b",
+      "border-border-subtle",
+      "bg-page"
     )
-    expect(nav).not.toHaveClass("bg-(--pill-bg)", "bg-transparent")
+    // A solid page surface: no translucent tint before the scroll threshold.
+    expect(nav.className).not.toMatch(/bg-page\/|bg-\(--pill-bg\)|bg-transparent/)
   })
 
   it("preserves the same-target smooth-scroll contract on mobile", async () => {

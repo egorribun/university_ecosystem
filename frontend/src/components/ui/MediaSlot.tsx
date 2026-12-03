@@ -84,7 +84,10 @@ export const MediaSlot = forwardRef<HTMLDivElement, MediaSlotProps>(
       return (
         <div
           ref={ref}
-          className={cn("relative w-full overflow-hidden bg-(--glass-bg)", containerClassName)}
+          className={cn(
+            "relative w-full overflow-hidden bg-(--bg-surface-hover)",
+            containerClassName
+          )}
           style={{ aspectRatio }}
         >
           {fallback ?? (
@@ -104,7 +107,10 @@ export const MediaSlot = forwardRef<HTMLDivElement, MediaSlotProps>(
       return (
         <div
           ref={ref}
-          className={cn("relative w-full overflow-hidden bg-(--glass-bg)", containerClassName)}
+          className={cn(
+            "relative w-full overflow-hidden bg-(--bg-surface-hover)",
+            containerClassName
+          )}
           style={{ aspectRatio }}
         >
           {fallback ?? (
@@ -121,12 +127,15 @@ export const MediaSlot = forwardRef<HTMLDivElement, MediaSlotProps>(
     return (
       <div
         ref={ref}
-        className={cn("relative w-full overflow-hidden bg-(--glass-bg)", containerClassName)}
+        className={cn(
+          "relative w-full overflow-hidden bg-(--bg-surface-hover)",
+          containerClassName
+        )}
         style={{ aspectRatio }}
       >
         {/* Loading placeholder */}
         {isLoading && (
-          <div className="absolute inset-0 animate-pulse bg-(--glass-bg)">
+          <div className="absolute inset-0 animate-pulse bg-(--bg-surface-hover)">
             {loadingPlaceholder ?? (
               <div className="absolute inset-0 flex items-center justify-center">
                 <div className="h-8 w-8 animate-spin rounded-full border-2 border-(--primary-main) border-t-transparent" />

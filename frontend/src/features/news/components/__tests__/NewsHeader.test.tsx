@@ -287,12 +287,12 @@ describe("NewsHeader", () => {
     expect(props.onCategoryChange).toHaveBeenCalledWith("saved")
   })
 
-  it("pairs the active saved filter with the theme inverse text on the brand surface", async () => {
+  it("pairs the active saved filter with the on-brand text on the solid brand surface", async () => {
     await renderHeader({ activeCategory: "saved", bookmarkCount: 2 })
     const savedPill = screen.getByRole("button", { name: /saved/i })
     expect(savedPill).toHaveAttribute("aria-current", "page")
-    expect(savedPill).toHaveClass("bg-brand")
-    expectBaseUtility(savedPill, "color", "var(--color-inverse-text)")
+    expect(savedPill).toHaveClass("bg-brand-solid")
+    expectBaseUtility(savedPill, "color", "var(--color-on-brand)")
   })
 
   it("hides the saved filter when there are no bookmarks", async () => {

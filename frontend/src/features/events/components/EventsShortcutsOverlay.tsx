@@ -51,7 +51,7 @@ export function EventsShortcutsOverlay() {
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events -- backdrop overlay, keyboard handled via window listener
     <div
       ref={dialogRef}
-      className="fixed inset-0 z-overlay flex items-center justify-center bg-black/[calc(var(--opacity-strong)*100%)] backdrop-blur-sm"
+      className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay"
       onClick={() => setOpen(false)}
       role="dialog"
       aria-modal="true"
@@ -61,12 +61,12 @@ export function EventsShortcutsOverlay() {
     >
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events -- stopPropagation on content panel */}
       <div
-        className="glass-layer-elevated glass-noise rounded-2xl p-6 sm:p-8 max-w-[24rem] w-full mx-4 shadow-premium-lift"
+        className="rounded-xl border border-border-subtle bg-surface p-6 sm:p-8 max-w-[24rem] w-full mx-4 shadow-xs"
         role="document"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between gap-2">
-          <h2 id={titleId} className="text-lg font-bold text-text-primary">
+          <h2 id={titleId} className="text-lg font-semibold text-text-primary">
             {t("events:keyboard.overlayTitle")}
           </h2>
           <Button
@@ -84,17 +84,14 @@ export function EventsShortcutsOverlay() {
             <div key={key} className="flex items-center justify-between">
               <dt className="text-sm text-(--text-secondary)">{t(`events:${action}`)}</dt>
               <dd>
-                <kbd className="inline-flex h-7 min-w-7 items-center justify-center rounded-lg glass-layer-surface border border-glass-border/[calc(var(--opacity-soft)*100%)] px-2 text-xs font-bold text-text-primary shadow-sm">
+                <kbd className="inline-flex h-7 min-w-7 items-center justify-center rounded-lg border border-border-subtle bg-surface-hover px-2 text-xs font-medium text-text-primary">
                   {key}
                 </kbd>
               </dd>
             </div>
           ))}
         </dl>
-        <p
-          id={descriptionId}
-          className="mt-4 text-[11px] text-(--text-secondary)/[calc(var(--opacity-medium)*100%)]"
-        >
+        <p id={descriptionId} className="mt-4 text-[11px] text-text-tertiary">
           {t("events:keyboard.pressToClose")}
         </p>
       </div>

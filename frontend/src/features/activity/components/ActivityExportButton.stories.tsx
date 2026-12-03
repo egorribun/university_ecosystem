@@ -7,7 +7,7 @@ import { ActivityExportButton } from "./ActivityExportButton"
 // `contentRef` prop; the menu opens on click (internal state) so the static story
 // shows the idle trigger. The fixture passes `{ current: null }` — the export
 // handlers guard `if (!el) return`, so a null ref is a safe no-op. `.activity-theme`
-// supplies `.activity-export-btn` tokens. No framer-motion.
+// supplies the `--activity-*` tokens. No framer-motion.
 //
 // Variants: Default / DarkMode.
 

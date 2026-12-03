@@ -41,7 +41,7 @@ export function LessonDetailsDialog({
       <DialogContent className="space-y-4 pt-2">
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold opacity-strong uppercase tracking-wider">
+            <span className="text-sm font-medium text-text-secondary">
               {t("schedule:dialog.typeLabel")}:
             </span>
             <Badge
@@ -54,42 +54,42 @@ export function LessonDetailsDialog({
             </Badge>
           </div>
           <div className="space-y-1.5">
-            <span className="text-xs font-bold opacity-strong uppercase tracking-wider text-text-secondary">
+            <span className="text-sm font-medium text-text-secondary">
               {t("schedule:dialog.timeLabel")}:
             </span>
             <div className="flex">
               <Badge
                 variant="outline"
                 leadingIcon={<AccessTimeIcon size={16} />}
-                className="font-medium border-brand/[calc(var(--opacity-dim)*100%)] bg-brand-subtle-bg text-brand"
+                className="border-brand text-brand"
               >
                 {`${getTimeStr(lesson)}–${getEndTimeStr(lesson)}`}
               </Badge>
             </div>
           </div>
           <div className="space-y-1.5">
-            <span className="text-xs font-bold opacity-strong uppercase tracking-wider text-text-secondary">
+            <span className="text-sm font-medium text-text-secondary">
               {t("schedule:dialog.roomLabel")}:
             </span>
             <div className="flex">
               <Badge
                 variant="outline"
                 leadingIcon={<RoomIcon size={16} className="text-brand" />}
-                className="font-medium text-text-primary matte-chip"
+                className="border-border-subtle bg-surface-hover text-text-primary"
               >
                 {lesson.room || "—"}
               </Badge>
             </div>
           </div>
           <div className="space-y-1.5">
-            <span className="text-xs font-bold opacity-strong uppercase tracking-wider text-text-secondary">
+            <span className="text-sm font-medium text-text-secondary">
               {t("schedule:dialog.teacherLabel")}:
             </span>
             <div className="flex">
               <Badge
                 variant="outline"
                 leadingIcon={<TeacherIcon size={16} className="text-brand" />}
-                className="font-medium text-text-primary matte-chip"
+                className="border-border-subtle bg-surface-hover text-text-primary"
               >
                 {lesson.teacher || "—"}
               </Badge>

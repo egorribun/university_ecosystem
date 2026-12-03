@@ -54,21 +54,6 @@ export const slideUpVariants: Variants = {
   },
 }
 
-export const scaleInVariants: Variants = {
-  hidden: { opacity: 0, scale: 0.94, filter: "blur(var(--blur-xs))" },
-  visible: {
-    opacity: 1,
-    scale: 1,
-    filter: "blur(var(--blur-none))",
-    transition: springHeavy,
-  },
-  exit: {
-    opacity: 0,
-    scale: 0.98,
-    transition: { duration: motionTokens.durationMedium },
-  },
-}
-
 // Stagger children wrapper
 export const staggerContainerVariants = (staggerChildren = 0.05, delayChildren = 0): Variants => ({
   hidden: { opacity: 0 },
@@ -102,25 +87,4 @@ export const hoverLift: Variants = {
     y: -2,
     transition: { type: "spring", stiffness: 400, damping: 20 },
   },
-}
-
-// Scroll Reveals (Organic & Kinetic)
-export const revealVariants = (direction: "up" | "down" | "left" | "right" = "up"): Variants => {
-  const offset = 40
-  const x = direction === "left" ? offset : direction === "right" ? -offset : 0
-  const y = direction === "up" ? offset : direction === "down" ? -offset : 0
-
-  return {
-    hidden: { opacity: 0, x, y, filter: "blur(var(--blur-sm))" },
-    visible: {
-      opacity: 1,
-      x: 0,
-      y: 0,
-      filter: "blur(var(--blur-none))",
-      transition: {
-        duration: motionTokens.navTransition,
-        ease: easePremium,
-      },
-    },
-  }
 }

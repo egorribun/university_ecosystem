@@ -612,7 +612,7 @@ test.describe("live messenger delivery", () => {
               .locator(
                 "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' group ')][1]"
               )
-            const bubble = editedRow.locator(".messenger-bubble-sent")
+            const bubble = editedRow.locator('[data-bubble="sent"]')
             await expect(bubble).toBeVisible()
             await expect(editedRow.locator(".text-micro.font-medium.lowercase")).toHaveText(
               language === "ru" ? "(изменено)" : "(edited)"
@@ -672,8 +672,23 @@ test.describe("live messenger delivery", () => {
               const status = element.querySelector('[role="img"]')
               return {
                 backgroundImage: window.getComputedStyle(element).backgroundImage,
+                backgroundColor: window.getComputedStyle(element).backgroundColor,
+                // Resolve the accent pair through the same token chain as the bubble so the
+                // check follows palette retunes instead of pinning a literal colour.
+                accent: (() => {
+                  const probe = document.createElement("span")
+                  probe.style.color = "var(--text-inverse)"
+                  probe.style.backgroundColor = "var(--color-brand)"
+                  element.parentElement!.appendChild(probe)
+                  const resolved = {
+                    color: window.getComputedStyle(probe).color,
+                    background: window.getComputedStyle(probe).backgroundColor,
+                  }
+                  probe.remove()
+                  return resolved
+                })(),
                 body: effective(element.querySelector("p.wrap-break-word")),
-                timestamp: effective(element.querySelector(".text-micro.font-bold.uppercase")),
+                timestamp: effective(element.querySelector(".text-micro.font-medium.tabular-nums")),
                 edited: effective(element.querySelector(".text-micro.font-medium.lowercase")),
                 status: effective(status?.querySelector("svg") ?? null),
                 statusLabel: status?.getAttribute("aria-label") ?? null,
@@ -690,7 +705,9 @@ test.describe("live messenger delivery", () => {
                 ),
               }
             })
-            expect(rendered.backgroundImage).toMatch(/linear-gradient/iu)
+            // Flat redesign: own messages sit on the solid accent token.
+            expect(rendered.backgroundImage).toBe("none")
+            expect(rendered.backgroundColor).toBe(rendered.accent.background)
             for (const sample of [
               rendered.body,
               rendered.timestamp,
@@ -698,7 +715,7 @@ test.describe("live messenger delivery", () => {
               rendered.status,
             ]) {
               expect(sample).not.toBeNull()
-              expect(sample?.color).toBe("rgb(255, 255, 255)")
+              expect(sample?.color).toBe(rendered.accent.color)
               expect(sample?.opacity).toBeCloseTo(1, 3)
             }
             expect(rendered.statusLabel).toMatch(
@@ -714,7 +731,7 @@ test.describe("live messenger delivery", () => {
               [...actionLabels].sort()
             )
             for (const action of rendered.actions) {
-              expect(action.color).toBe("rgb(255, 255, 255)")
+              expect(action.color).toBe(rendered.accent.color)
               // Composited opacity carries float error: 0.7999992 is the specified 0.8.
               expect(action.opacity).toBeGreaterThanOrEqual(0.799)
             }
@@ -1518,7 +1535,7 @@ test.describe("live messenger delivery", () => {
               .locator(
                 "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' group ')][1]"
               )
-            const bubble = localizedReplyRow.locator(".messenger-bubble-sent")
+            const bubble = localizedReplyRow.locator('[data-bubble="sent"]')
             await expect(bubble).toBeVisible()
             await expect(localizedReplyRow.locator(".border-l-2 p")).toHaveCount(2)
             await page.mouse.move(0, 0)
@@ -1576,8 +1593,23 @@ test.describe("live messenger delivery", () => {
               const status = element.querySelector('[role="img"]')
               return {
                 backgroundImage: window.getComputedStyle(element).backgroundImage,
+                backgroundColor: window.getComputedStyle(element).backgroundColor,
+                // Resolve the accent pair through the same token chain as the bubble so the
+                // check follows palette retunes instead of pinning a literal colour.
+                accent: (() => {
+                  const probe = document.createElement("span")
+                  probe.style.color = "var(--text-inverse)"
+                  probe.style.backgroundColor = "var(--color-brand)"
+                  element.parentElement!.appendChild(probe)
+                  const resolved = {
+                    color: window.getComputedStyle(probe).color,
+                    background: window.getComputedStyle(probe).backgroundColor,
+                  }
+                  probe.remove()
+                  return resolved
+                })(),
                 body: effective(element.querySelector("p.wrap-break-word")),
-                timestamp: effective(element.querySelector(".text-micro.font-bold.uppercase")),
+                timestamp: effective(element.querySelector(".text-micro.font-medium.tabular-nums")),
                 reply: [...element.querySelectorAll(".border-l-2 p")].map(effective),
                 status: effective(status?.querySelector("svg") ?? null),
                 statusLabel: status?.getAttribute("aria-label") ?? null,
@@ -1594,7 +1626,9 @@ test.describe("live messenger delivery", () => {
                 ),
               }
             })
-            expect(rendered.backgroundImage).toMatch(/linear-gradient/iu)
+            // Flat redesign: own messages sit on the solid accent token.
+            expect(rendered.backgroundImage).toBe("none")
+            expect(rendered.backgroundColor).toBe(rendered.accent.background)
             for (const sample of [
               rendered.body,
               rendered.timestamp,
@@ -1602,7 +1636,7 @@ test.describe("live messenger delivery", () => {
               ...rendered.reply,
             ]) {
               expect(sample).not.toBeNull()
-              expect(sample?.color).toBe("rgb(255, 255, 255)")
+              expect(sample?.color).toBe(rendered.accent.color)
               expect(sample?.opacity).toBeCloseTo(1, 3)
             }
             expect(rendered.statusLabel).toMatch(
@@ -1618,7 +1652,7 @@ test.describe("live messenger delivery", () => {
               [...actionLabels].sort()
             )
             for (const action of rendered.actions) {
-              expect(action.color).toBe("rgb(255, 255, 255)")
+              expect(action.color).toBe(rendered.accent.color)
               // Composited opacity carries float error: 0.7999992 is the specified 0.8.
               expect(action.opacity).toBeGreaterThanOrEqual(0.799)
             }
@@ -1883,7 +1917,7 @@ test.describe("live messenger delivery", () => {
               )
               .filter({ hasText: sourceContent })
             await expect(localizedForwardRow).toHaveCount(1)
-            const bubble = localizedForwardRow.locator(".messenger-bubble-sent")
+            const bubble = localizedForwardRow.locator('[data-bubble="sent"]')
             await expect(bubble).toBeVisible()
             await page.mouse.move(0, 0)
             await page.evaluate(() => {
@@ -1940,8 +1974,23 @@ test.describe("live messenger delivery", () => {
               const status = element.querySelector('[role="img"]')
               return {
                 backgroundImage: window.getComputedStyle(element).backgroundImage,
+                backgroundColor: window.getComputedStyle(element).backgroundColor,
+                // Resolve the accent pair through the same token chain as the bubble so the
+                // check follows palette retunes instead of pinning a literal colour.
+                accent: (() => {
+                  const probe = document.createElement("span")
+                  probe.style.color = "var(--text-inverse)"
+                  probe.style.backgroundColor = "var(--color-brand)"
+                  element.parentElement!.appendChild(probe)
+                  const resolved = {
+                    color: window.getComputedStyle(probe).color,
+                    background: window.getComputedStyle(probe).backgroundColor,
+                  }
+                  probe.remove()
+                  return resolved
+                })(),
                 body: effective(element.querySelector("p.wrap-break-word")),
-                timestamp: effective(element.querySelector(".text-micro.font-bold.uppercase")),
+                timestamp: effective(element.querySelector(".text-micro.font-medium.tabular-nums")),
                 forwarded: effective(element.querySelector(".italic")),
                 status: effective(status?.querySelector("svg") ?? null),
                 statusLabel: status?.getAttribute("aria-label") ?? null,
@@ -1958,7 +2007,9 @@ test.describe("live messenger delivery", () => {
                 ),
               }
             })
-            expect(rendered.backgroundImage).toMatch(/linear-gradient/iu)
+            // Flat redesign: own messages sit on the solid accent token.
+            expect(rendered.backgroundImage).toBe("none")
+            expect(rendered.backgroundColor).toBe(rendered.accent.background)
             for (const sample of [
               rendered.body,
               rendered.timestamp,
@@ -1966,7 +2017,7 @@ test.describe("live messenger delivery", () => {
               rendered.status,
             ]) {
               expect(sample).not.toBeNull()
-              expect(sample?.color).toBe("rgb(255, 255, 255)")
+              expect(sample?.color).toBe(rendered.accent.color)
               expect(sample?.opacity).toBeCloseTo(1, 3)
             }
             expect(rendered.statusLabel).toMatch(
@@ -1982,7 +2033,7 @@ test.describe("live messenger delivery", () => {
               [...actionLabels].sort()
             )
             for (const action of rendered.actions) {
-              expect(action.color).toBe("rgb(255, 255, 255)")
+              expect(action.color).toBe(rendered.accent.color)
               // Composited opacity carries float error: 0.7999992 is the specified 0.8.
               expect(action.opacity).toBeGreaterThanOrEqual(0.799)
             }

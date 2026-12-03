@@ -119,7 +119,7 @@ export default function AnimatedRing({
         className="absolute inset-0 flex flex-col items-center justify-center"
         style={{ fontSize: Math.round(size * 0.17) }}
       >
-        <span className="font-black tracking-tighter tabular-nums lining-nums text-text-primary leading-none">
+        <span className="font-semibold tracking-tight tabular-nums lining-nums text-text-primary leading-none">
           {innerLabel}
         </span>
         {subLabel && (

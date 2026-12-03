@@ -8,6 +8,8 @@ const studentUser = {
   email: "anna@guu.ru",
   role: "student",
   education_path: {
+    course: "3",
+    record_book_number: "21-0457",
     institute: "Institute of Information Systems",
     education_level: "Bachelor",
     track: "Applied Informatics",
@@ -41,18 +43,13 @@ const meta: Meta<typeof ProfileDetails> = {
 export default meta
 type Story = StoryObj<typeof ProfileDetails>
 
-export const Expanded: Story = {
-  args: { user: studentUser, isOpen: true, onToggle: () => {} },
-  decorators: [themed(false)],
-}
-
-export const Collapsed: Story = {
-  args: { user: studentUser, isOpen: false, onToggle: () => {} },
+export const Default: Story = {
+  args: { user: studentUser, onEmailClick: () => {} },
   decorators: [themed(false)],
 }
 
 export const DarkMode: Story = {
-  args: { user: studentUser, isOpen: true, onToggle: () => {} },
+  args: { user: studentUser, onEmailClick: () => {} },
   decorators: [themed(true)],
   parameters: { backgrounds: { default: "dark" } },
 }

@@ -69,7 +69,7 @@ describe("ConfirmDialog focus lifecycle", () => {
     const cancel = screen.getByRole("button", { name: "Cancel" })
     const confirm = screen.getByRole("button", { name: "Delete" })
     await waitFor(() => expect(cancel).toHaveFocus())
-    expectBaseUtility(confirm, "color", "var(--color-inverse-text)")
+    expectBaseUtility(confirm, "color", "var(--color-on-brand)")
 
     await user.tab({ shift: true })
     expect(confirm).toHaveFocus()

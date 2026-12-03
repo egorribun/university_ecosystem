@@ -93,7 +93,14 @@ describe("LoginCredentialForm — default render", () => {
     expect(screen.getByLabelText(/password/i, { selector: "input" })).toBeInTheDocument()
     const submit = screen.getByRole("button", { name: /^sign in$/i })
     expect(submit).toBeInTheDocument()
-    expect(submit.querySelector("svg")).toBeInTheDocument()
+    // One flat accent from the solid primitive; auth only sets the control radius.
+    expect(submit).toHaveClass("bg-brand-solid", "font-medium", "rounded-xs")
+    expect(submit).not.toHaveClass("rounded-lg")
+    expect(submit.className).not.toMatch(/\bfont-(?:bold|extrabold|black)\b/u)
+    expect(screen.getByRole("heading", { level: 1, name: /^sign in$/i })).toHaveAttribute(
+      "id",
+      "login-heading"
+    )
   })
 
   it("declares POST for native submission before client-side handling", async () => {
@@ -312,7 +319,7 @@ describe("LoginCredentialForm — submitting state", () => {
     expect(screen.getByLabelText(/password/i, { selector: "input" })).toBeDisabled()
     const submit = screen.getByRole("button", { name: /^sign in$/i })
     expect(submit).toBeDisabled()
-    expect(submit.querySelector("svg")).not.toBeInTheDocument()
+    expect(submit).toHaveAttribute("aria-busy", "true")
   })
 })
 

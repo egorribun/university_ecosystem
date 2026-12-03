@@ -63,7 +63,7 @@ describe("ScheduleSettingsPanel closure paths", () => {
     )
 
     const positiveWeek = screen.getByRole("button", { name: "schedule:toolbar.weekOffset:+1" })
-    expect(positiveWeek).toHaveClass("sched-settings-btn", "min-h-11")
+    expect(positiveWeek).toHaveClass("bg-surface", "border-border-subtle", "min-h-11")
     for (const name of [
       "schedule:toolbar.prevWeek",
       "schedule:toolbar.nextWeek",
@@ -88,7 +88,8 @@ describe("ScheduleSettingsPanel closure paths", () => {
       "text-inverse-text"
     )
     expect(screen.getByRole("button", { name: "schedule:parity.odd" })).toHaveClass(
-      "sched-settings-btn"
+      "bg-surface",
+      "border-border-subtle"
     )
 
     await user.click(screen.getByRole("button", { name: "schedule:toolbar.prevWeek" }))
@@ -124,7 +125,7 @@ describe("ScheduleSettingsPanel closure paths", () => {
       />
     )
     const negativeWeek = screen.getByRole("button", { name: "schedule:toolbar.weekOffset:-1" })
-    expect(negativeWeek).toHaveClass("sched-settings-btn")
+    expect(negativeWeek).toHaveClass("bg-surface", "border-border-subtle")
 
     storeState.weekOffset = 0
     rerender(
@@ -137,7 +138,7 @@ describe("ScheduleSettingsPanel closure paths", () => {
       />
     )
     const currentWeek = screen.getByRole("button", { name: "schedule:toolbar.thisWeek" })
-    expect(currentWeek).toHaveClass("bg-brand")
+    expect(currentWeek).toHaveClass("bg-brand-solid", "text-on-brand")
     expect(
       screen.queryByRole("button", { name: "schedule:toolbar.goToToday" })
     ).not.toBeInTheDocument()

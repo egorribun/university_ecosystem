@@ -9,7 +9,7 @@ import type { CampusBuilding } from "@/data/campusBuildings"
 // so the static story shows the empty combobox input. The `buildings` fixture is
 // a minimal CampusBuilding[] (only the fields the component reads — name/letter/
 // floorCount/floors[].rooms[]) cast `as unknown as CampusBuilding[]`. No
-// framer-motion → no LazyMotion. `.map-theme` supplies `.map-card-matte` tokens.
+// framer-motion → no LazyMotion. `.map-theme` supplies the `--map-*` tokens.
 //
 // Variants: Default / DarkMode.
 

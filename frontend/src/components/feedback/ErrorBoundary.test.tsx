@@ -3,8 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import {
   createErrorBoundaryInitialState,
-  ERROR_BOUNDARY_DETAIL_BACKGROUND,
-  ERROR_BOUNDARY_RADIAL_BACKGROUND,
+  ERROR_BOUNDARY_DETAIL_CLASS,
   ErrorBoundary,
   ErrorBoundaryInner,
 } from "./ErrorBoundary"
@@ -92,19 +91,16 @@ describe("ErrorBoundary", () => {
     expect(details).not.toBeNull()
     const detailPre = details?.querySelectorAll("pre")
     expect(detailPre).toHaveLength(2)
-    expect(detailPre?.[0]?.getAttribute("style")).toContain(
-      `background-color: ${ERROR_BOUNDARY_DETAIL_BACKGROUND}`
-    )
-    expect(detailPre?.[1]?.getAttribute("style")).toContain(
-      `background-color: ${ERROR_BOUNDARY_DETAIL_BACKGROUND}`
-    )
-    const glow = document.querySelector<HTMLElement>(".pointer-events-none.absolute.inset-0")
-    expect(glow?.getAttribute("style")).toContain(
-      `background-image: ${ERROR_BOUNDARY_RADIAL_BACKGROUND}`
-    )
-    expect(ERROR_BOUNDARY_RADIAL_BACKGROUND).toContain(
-      "color-mix(in srgb, var(--primary-main) calc(var(--opacity-subtle) * 100%), transparent)"
-    )
+    for (const pre of Array.from(detailPre ?? [])) {
+      expect(pre).toHaveClass(...ERROR_BOUNDARY_DETAIL_CLASS.split(" "))
+      expect(pre).not.toHaveAttribute("style")
+    }
+    expect(ERROR_BOUNDARY_DETAIL_CLASS).toContain("bg-error-bg")
+    // The fallback is a flat card: no decorative glow layer, blur or heavy weight.
+    expect(document.querySelector(".pointer-events-none.absolute.inset-0")).toBeNull()
+    const heading = screen.getByRole("heading", { name: "system:errorBoundary.title" })
+    expect(heading).toHaveClass("font-semibold")
+    expect(heading.parentElement?.className).not.toMatch(/blur|shadow|font-(?:bold|black)/u)
     expect(logError).toHaveBeenCalledWith(
       "ErrorBoundary caught an error:",
       expect.objectContaining({

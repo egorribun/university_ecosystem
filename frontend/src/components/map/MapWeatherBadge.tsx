@@ -48,11 +48,11 @@ export function MapWeatherBadge() {
         type="button"
         aria-expanded={isExpanded}
         aria-label={t("weather.ariaLabel", { condition: conditionText, temp: temperatureText })}
-        className="map-weather-badge cursor-pointer"
+        className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 text-xs text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         onClick={() => setIsExpanded((prev) => !prev)}
       >
         <Icon size={14} strokeWidth={2.5} />
-        <span className="font-bold">{temperatureText}</span>
+        <span className="font-medium">{temperatureText}</span>
         <span className="hidden sm:inline text-[var(--text-tertiary)]">{conditionText}</span>
       </button>
 

@@ -383,7 +383,7 @@ jobs:
           src/pages/__tests__/ResetPassword.token-error.test.tsx
           src/pages/__tests__/ForgotPassword.test.tsx
           src/pages/__tests__/Register.test.tsx
-          src/pages/__tests__/Profile.behavior.test.tsx
+          src/pages/settings/__tests__/SettingsAccount.test.tsx
           --reporter=verbose
         env:
           CI: "true"

@@ -1,21 +1,24 @@
 import type { ReactNode } from "react"
+import { cn } from "@/utils/cn"
 
 type DetailRowProps = {
   label: string
   value?: ReactNode
+  /** Spans both columns of the details grid (long free text). */
+  wide?: boolean
 }
 
-export const DetailRow = ({ label, value }: DetailRowProps) => {
+/** One term/description pair of a profile `<dl>`; empty values render nothing. */
+export const DetailRow = ({ label, value, wide = false }: DetailRowProps) => {
   if (value == null || value === "") return null
   return (
-    <div className="profile-detail-row grid grid-cols-[0.75rem_1fr] items-start gap-2 sm:gap-3 px-(--space-3) sm:px-(--space-4) py-2.5 sm:py-3 min-h-(--min-h-touch) sm:min-h-12 rounded-2xl transition-all duration-base border border-transparent hover:border-(--glass-border) hover:bg-(--bg-surface)/[calc(var(--opacity-dim)*100%)]">
-      <div className="w-1.5 h-1.5 mt-2 rounded-full bg-(--brand-main) ring ring-(--brand-main)/20 justify-self-center" />
-      <div className="text-xs sm:text-sm md:text-base leading-relaxed text-text-primary">
-        <span className="font-bold text-(--text-secondary) uppercase tracking-wider text-label-xs block mb-0.5">
-          {label}
-        </span>
-        <span className="font-medium wrap-break-word">{value}</span>
-      </div>
+    <div
+      className={cn("profile-detail-row flex min-w-0 flex-col gap-0.5", wide && "sm:col-span-2")}
+    >
+      {/* 14px quiet label over a 16px value: readable, with one gap for
+          every row (copy buttons keep their 44px target without growing it). */}
+      <dt className="text-sm text-text-secondary">{label}</dt>
+      <dd className="m-0 text-base text-text-primary wrap-break-word">{value}</dd>
     </div>
   )
 }

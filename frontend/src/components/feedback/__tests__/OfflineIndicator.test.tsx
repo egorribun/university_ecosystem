@@ -95,8 +95,10 @@ describe("OfflineIndicator", () => {
     expect(toast).toHaveTextContent("You're offline")
     expect(toast).toHaveClass(
       "fixed",
+      "inset-x-0",
       "bottom-24",
-      "left-1/2",
+      "mx-auto",
+      "w-fit",
       "z-toast",
       "bg-(--warning-bg)",
       "border-(--warning-text)/[calc(var(--opacity-dim)*100%)]",
@@ -238,10 +240,14 @@ describe("OfflineIndicator", () => {
     setOnline(false)
     render(<OfflineIndicator />)
 
-    expect(screen.getByTestId("offline-indicator-toast")).toHaveClass(
+    const toast = screen.getByTestId("offline-indicator-toast")
+    expect(toast).toHaveClass(
       "flex",
       "items-center",
-      "text-xs",
+      "rounded-lg",
+      "border",
+      "text-sm",
+      "font-medium",
       "transition-all",
       "duration-slow",
       "ease-out",
@@ -249,6 +255,9 @@ describe("OfflineIndicator", () => {
       "fade-in",
       "slide-in-from-bottom-4"
     )
+    // A flat status pill in sentence case at the medium weight, without blur.
+    expect(toast.className).not.toMatch(/uppercase|tracking-widest|blur|shadow-2xl/u)
+    expect(toast.className.match(/\bfont-[a-z]+/gu)).toEqual(["font-medium"])
   })
 
   it("does not attempt to portal when the document disappears", () => {

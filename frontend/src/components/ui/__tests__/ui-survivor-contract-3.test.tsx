@@ -28,14 +28,14 @@ describe("small UI primitive mutation contracts", () => {
     expect(allClasses(input)).toContain("min-h-12")
     expect(allClasses(input)).toContain("w-full")
     expect(allClasses(input)).toContain("rounded-lg")
-    expect(allClasses(input)).toContain("border-border-subtle")
+    expect(allClasses(input)).toContain("border-(--input-border)")
     expect(allClasses(input)).toContain("bg-surface")
     expect(allClasses(input)).toContain("px-4")
     expect(allClasses(input)).toContain("py-3")
     expect(allClasses(input)).toContain("text-base")
-    expect(allClasses(input)).toContain("font-medium")
+    expect(allClasses(input)).toContain("font-normal")
     expect(allClasses(input)).toContain("text-text-primary")
-    expect(allClasses(input)).toContain("shadow-sm")
+    expect(allClasses(input)).not.toContain("shadow-sm")
     expect(allClasses(input)).toContain("disabled:cursor-not-allowed")
     expect(allClasses(input)).toContain("file:font-medium")
     expect(input).toHaveAttribute("aria-invalid", "false")
@@ -137,9 +137,8 @@ describe("small UI primitive mutation contracts", () => {
       "justify-center",
       "overflow-visible",
       "rounded-full",
-      "text-white",
-      "bg-linear-to-br",
-      "shadow-lg",
+      "text-inverse-text",
+      "bg-brand",
       "transition-opacity",
       "duration-base",
       "ease-premium",

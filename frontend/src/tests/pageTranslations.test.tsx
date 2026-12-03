@@ -12,7 +12,6 @@ import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 import UserActivity from "@/pages/Activity"
 import Schedule from "@/pages/Schedule"
 import Settings from "@/pages/Settings"
-import Profile from "@/pages/Profile"
 import Events from "@/pages/Events"
 import AdminUsers from "@/pages/AdminUsers"
 import Dashboard from "@/pages/Dashboard"
@@ -424,7 +423,6 @@ vi.mock("@/components/media/SmartImage", () => ({
   default: ({ alt }: { alt?: string }) => <img alt={alt ?? ""} />,
 }))
 
-vi.mock("@/assets/background.jpg", () => ({ default: "profile-bg.jpg" }))
 vi.mock("@/assets/guu_logo.png?url&no-inline", () => ({ default: "guu-logo.png" }))
 
 vi.mock("@/api/client", () => ({
@@ -603,14 +601,16 @@ describe("page translations", { retry: 2 }, () => {
     expect(screen.getByText("Уведомления")).toBeInTheDocument()
   })
 
-  it("switches profile translations", async () => {
-    const { user } = await renderWithProviders(<Profile />, { initialPath: "/profile" })
+  it("switches Account tab (former profile page) translations", async () => {
+    const { user } = await renderWithProviders(<Settings />, { initialPath: "/settings" })
 
-    expect(await screen.findByLabelText("Profile")).toBeInTheDocument()
+    expect(await screen.findByRole("tab", { name: "Account", selected: true })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument()
 
     await user.click(screen.getByTestId("lang-toggle"))
 
-    expect(await screen.findByLabelText("Профиль")).toBeInTheDocument()
+    expect(await screen.findByRole("tab", { name: "Аккаунт", selected: true })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Редактировать" })).toBeInTheDocument()
   })
 
   it("switches events page translations", async () => {

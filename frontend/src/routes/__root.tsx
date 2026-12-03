@@ -29,6 +29,7 @@ import { fetchCampusTimezone } from "@/api/hooks/campusConfig"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { createTrustedScriptURL } from "@/utils/trustedTypes"
 import i18n from "@/i18n/config"
+import "@fontsource-variable/onest"
 
 // React's TypeScript DOM props accept only strings for `src`, while the
 // installed React DOM runtime forwards this value unchanged to setAttribute.
@@ -56,17 +57,17 @@ const getThemeInitScriptSrc = (): string => {
 // Inline CSS that ran in <head> via index.html — preserved verbatim so
 // the initial paint background + visibility behavior matches pre-W125.
 const INITIAL_PAINT_CSS = `:root {
-  --initial-bg: #f8fafc;
+  --initial-bg: #fafaf9;
   --z-debug: 999999;
 }
 
 .dark {
-  --initial-bg: #020617;
+  --initial-bg: #100f0e;
 }
 
 html {
-  background: var(--initial-bg, #060b14) !important;
-  background-color: var(--initial-bg, #060b14) !important;
+  background: var(--initial-bg, #100f0e) !important;
+  background-color: var(--initial-bg, #100f0e) !important;
   min-height: 100vh;
   min-height: 100svh;
   min-height: 100dvh;
@@ -77,8 +78,8 @@ html {
 }
 
 body {
-  background: var(--initial-bg, #060b14) !important;
-  background-color: var(--initial-bg, #060b14) !important;
+  background: var(--initial-bg, #100f0e) !important;
+  background-color: var(--initial-bg, #100f0e) !important;
   margin: 0;
   overscroll-behavior-y: none;
   min-height: 100vh;
@@ -90,8 +91,8 @@ body {
 }
 
 #root {
-  background: var(--initial-bg, #060b14) !important;
-  background-color: var(--initial-bg, #060b14) !important;
+  background: var(--initial-bg, #100f0e) !important;
+  background-color: var(--initial-bg, #100f0e) !important;
   min-height: 100dvh;
   height: auto;
   opacity: 0;
@@ -121,54 +122,9 @@ const CRITICAL_SHELL_CSS = `${INITIAL_PAINT_CSS}\n${BRAND_BOOT_LOADER_CSS}`
 // discarded during that mount.  The flag is replaced at build time and the
 // block is not rendered by normal production builds.
 const LHCI_STATIC_EFFECTS_CSS = `/* data-lhci-static-effects */
-.lhci-mode .aurora-mesh::after,
-.lhci-mode .sched-aurora-hero {
-  animation: none !important;
-  filter: none !important;
-  transform: none !important;
-}
-
-/* Lighthouse's mobile CPU profile makes paint-only glass decoration dominate
- * the critical task window.  Noise and backdrop blur carry no information or
- * interaction semantics, so disable them only in the synthetic audit shell;
- * the production design remains unchanged. */
-.lhci-mode .glass-noise::before,
-.lhci-mode .glass-layer-surface,
-.lhci-mode .glass-layer-elevated,
-.lhci-mode .glass-layer-floating,
-.lhci-mode [class*="backdrop-blur"] {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
-.lhci-mode .glass-noise::before {
-  display: none !important;
-}
-
-.lhci-mode .weather-ambient,
-.lhci-mode .sched-current-glow,
-.lhci-mode .sched-progress-fill::after,
-.lhci-mode .sched-today-badge,
-.lhci-mode .sched-empty-icon,
-.lhci-mode .sched-empty-ring,
-.lhci-mode .sched-empty-orbit,
 .lhci-mode .sched-flip-colon,
-.lhci-mode .sched-drop-target,
-.lhci-mode .sched-skeleton-shimmer,
-.lhci-mode .messenger-typing-pulse,
-.lhci-mode .messenger-online-pulse::after,
-.lhci-mode .messenger-skeleton-shimmer,
-.lhci-mode .profile-skeleton-shimmer,
-.lhci-mode .settings-skeleton-shimmer,
-.lhci-mode .auth-skeleton-shimmer,
-.lhci-mode .events-register-pulse,
-.lhci-mode .refetch-shimmer::after,
-.lhci-mode .border-glow-pulse {
+.lhci-mode .refetch-shimmer::after {
   animation: none !important;
-}
-
-.lhci-mode .weather-ambient {
-  display: none !important;
 }
 
 /* Loading placeholders are a graceful SSR fallback when the audit backend is
@@ -231,8 +187,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
         { charSet: "UTF-8" },
         { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
         { name: "color-scheme", content: "light dark" },
-        { name: "theme-color", media: "(prefers-color-scheme: light)", content: "#f8fafc" },
-        { name: "theme-color", media: "(prefers-color-scheme: dark)", content: "#020617" },
+        { name: "theme-color", media: "(prefers-color-scheme: light)", content: "#fafaf9" },
+        { name: "theme-color", media: "(prefers-color-scheme: dark)", content: "#100f0e" },
         ...(includeRootSeo
           ? [
               { name: "description", content: getRootMetadataText("navigation:brandDescription") },

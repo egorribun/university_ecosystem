@@ -2,7 +2,7 @@
  * Settings UI Components
  *
  * Reusable UI primitives extracted from Settings.tsx for use across the settings page sections.
- * These components follow the glassmorphism design language of the application.
+ * These components use flat surfaces with the semantic theme tokens.
  */
 
 export * from "./ui/Layout"

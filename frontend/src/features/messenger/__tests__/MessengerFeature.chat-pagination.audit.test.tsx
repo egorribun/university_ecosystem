@@ -65,7 +65,6 @@ vi.mock("@/components/messenger", async () => {
   return {
     ...actual,
     ChatArea: () => null,
-    MessengerBackdrop: () => null,
     NewChatModal: () => null,
     ForwardModal: () => null,
     GroupInfoPanel: () => null,

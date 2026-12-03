@@ -13,6 +13,8 @@ type DashboardStoriesProps = {
   onPrefetch?: () => void
   onStoryOpen?: (story: DashboardStory) => void
   maxVisibleStories?: number
+  /** Show whole circles only (see StoryList `fitWholeStories`). */
+  fitWholeStories?: boolean
 }
 
 export default function DashboardStories({
@@ -21,6 +23,7 @@ export default function DashboardStories({
   onPrefetch,
   onStoryOpen,
   maxVisibleStories = 12,
+  fitWholeStories = false,
 }: DashboardStoriesProps) {
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
@@ -199,6 +202,7 @@ export default function DashboardStories({
         onPrefetch={onPrefetch}
         onOpenStory={openStory}
         activeStoryId={activeStoryId ?? undefined}
+        fitWholeStories={fitWholeStories}
       />
       <StoryViewer
         stories={displayStories}

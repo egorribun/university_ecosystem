@@ -48,7 +48,7 @@ export function NewsShortcutsOverlay() {
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- backdrop with dialog semantics; Escape key handled for WCAG 2.1 1.4.13
     <div
       ref={dialogRef}
-      className="fixed inset-0 z-overlay flex items-center justify-center bg-black/[calc(var(--opacity-strong)*100%)] backdrop-blur-sm"
+      className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay"
       onClick={(e) => {
         if (e.target === e.currentTarget) setOpen(false)
       }}
@@ -62,11 +62,11 @@ export function NewsShortcutsOverlay() {
       tabIndex={-1}
     >
       <div
-        className="glass-layer-elevated glass-noise rounded-2xl p-6 sm:p-8 max-w-[24rem] w-full mx-4 shadow-premium-lift"
+        className="mx-4 w-full max-w-[24rem] rounded-xl border border-border-subtle bg-surface p-6 shadow-xs sm:p-8"
         role="document"
       >
         <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 id={titleId} className="text-lg font-bold text-text-primary">
+          <h2 id={titleId} className="text-lg font-semibold text-text-primary">
             {t("news:keyboard.overlayTitle")}
           </h2>
           <button
@@ -85,7 +85,7 @@ export function NewsShortcutsOverlay() {
                 {t(`news:${action}`, { defaultValue: action.split(".").pop() })}
               </dt>
               <dd>
-                <kbd className="inline-flex h-7 min-w-7 items-center justify-center rounded-lg glass-layer-surface border border-glass-border/[calc(var(--opacity-soft)*100%)] px-2 text-xs font-bold text-text-primary shadow-sm">
+                <kbd className="inline-flex h-7 min-w-7 items-center justify-center rounded-lg border border-border-subtle bg-surface-hover px-2 text-xs font-medium text-text-primary">
                   {key}
                 </kbd>
               </dd>

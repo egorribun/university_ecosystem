@@ -275,7 +275,7 @@ test.describe("University ecosystem app", () => {
     const mock = await useMockApi(page)
     await mock.login(page)
 
-    await gotoWithTransientRetry(page, "/profile?edit=1", { waitUntil: "networkidle" })
+    await gotoWithTransientRetry(page, "/settings?edit=1", { waitUntil: "networkidle" })
 
     const saveBtn = page.getByRole("button", { name: /Сохранить|Save/i })
     await expect(saveBtn).toBeVisible()

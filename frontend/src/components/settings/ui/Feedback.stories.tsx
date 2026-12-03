@@ -45,7 +45,7 @@ const themed = (dark: boolean): Decorator => {
   return (Story) => (
     <LazyMotion features={domAnimation}>
       <div className={dark ? "dark" : undefined}>
-        <div className="settings-theme" style={{ background: "var(--bg-page)", padding: "2rem" }}>
+        <div style={{ background: "var(--bg-page)", padding: "2rem" }}>
           <div style={{ width: 520 }}>
             <Story />
           </div>

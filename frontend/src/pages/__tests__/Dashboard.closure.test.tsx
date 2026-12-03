@@ -14,7 +14,6 @@ const state = vi.hoisted(() => ({
   reduced: false,
   storiesData: undefined as Story[] | undefined,
   storiesLoading: false,
-  weatherAnimation: undefined as string | undefined,
   scheduleQuery: { isLoading: false },
   newsQuery: { isPending: false, isLoading: false },
   eventsQuery: { isPending: false, isLoading: false },
@@ -164,12 +163,6 @@ vi.mock("@/hooks/useDashboardStories", () => ({
   prefetchDashboardStories: state.prefetch,
 }))
 
-vi.mock("@/hooks/useWeather", () => ({
-  useWeather: () => ({
-    data: state.weatherAnimation === undefined ? undefined : { animation: state.weatherAnimation },
-  }),
-}))
-
 vi.mock("@/components/dashboard/DashboardHero", () => ({
   DashboardHero: ({ time, storiesSlot }: { time: Date; storiesSlot?: ReactNode }) => (
     <section data-testid="dashboard-hero">
@@ -213,20 +206,6 @@ vi.mock("@/components/stories", () => ({
         </span>
       ))}
     </section>
-  ),
-}))
-
-vi.mock("@/components/dashboard/DashboardBackdrop", () => ({
-  DashboardBackdrop: () => <span data-testid="dashboard-backdrop" />,
-}))
-
-vi.mock("@/components/dashboard/WeatherAmbient", () => ({
-  WeatherAmbient: ({ animation, disabled }: { animation: string; disabled: boolean }) => (
-    <span
-      data-testid="weather-ambient"
-      data-animation={animation}
-      data-disabled={String(disabled)}
-    />
   ),
 }))
 
@@ -288,7 +267,6 @@ beforeEach(() => {
   state.reduced = false
   state.storiesData = undefined
   state.storiesLoading = false
-  state.weatherAnimation = undefined
   state.scheduleQuery = { isLoading: false }
   state.newsQuery = { isPending: false, isLoading: false }
   state.eventsQuery = { isPending: false, isLoading: false }
@@ -338,7 +316,6 @@ describe("Dashboard closure behavior", () => {
     state.newsQuery = { isPending: true, isLoading: true }
     state.eventsQuery = { isPending: true, isLoading: true }
     state.storiesLoading = true
-    state.weatherAnimation = "drizzle"
 
     const rect = {
       top: -500,
@@ -370,7 +347,6 @@ describe("Dashboard closure behavior", () => {
       expect(document.querySelector('[data-e2e-stub="dashboard-hero"]')).toBeInTheDocument()
       expect(screen.queryByTestId("dashboard-stories")).not.toBeInTheDocument()
       expect(document.querySelector('[data-e2e-stub="dashboard-stories"]')).toBeNull()
-      expect(screen.queryByTestId("weather-ambient")).not.toBeInTheDocument()
     } else {
       expect(screen.getByTestId("dashboard-hero")).toBeInTheDocument()
       expect(screen.getByTestId("hero-stories")).toBeInTheDocument()
@@ -378,7 +354,6 @@ describe("Dashboard closure behavior", () => {
       expect(screen.getByTestId("dashboard-stories")).toHaveAttribute("data-count", "0")
       expect(screen.getByTestId("dashboard-stories")).toHaveAttribute("data-max-visible", "9")
       expect(screen.queryAllByTestId("story")).toHaveLength(0)
-      expect(screen.getByTestId("weather-ambient")).toHaveAttribute("data-animation", "drizzle")
     }
     expect(screen.getAllByTestId("motion-card")).toHaveLength(3)
     expect(screen.getAllByTestId("motion-card").at(0)).toHaveAttribute("data-cascade", "active")
@@ -395,10 +370,14 @@ describe("Dashboard closure behavior", () => {
     window.dispatchEvent(new Event("scroll"))
     expect(requestAnimationFrame).not.toHaveBeenCalled()
     expect(callbacks).toHaveLength(0)
-    const aurora = document.querySelector(".aurora-mesh")!
-    const backdrop = aurora.children[0] as HTMLElement
+    // Flat page: no aurora mesh, gradient or weather backdrop layer at all.
+    expect(document.querySelector(".aurora-mesh")).toBeNull()
+    expect(document.querySelector(".weather-ambient")).toBeNull()
+    expect(
+      document.querySelector(".absolute.inset-0.pointer-events-none[aria-hidden='true']")
+    ).toBeNull()
+    expect(document.querySelector("[style*='gradient']")).toBeNull()
     const grid = document.querySelector(".vt-dash-schedule")!.parentElement!.parentElement!
-    expect(backdrop.style.getPropertyValue("--dashboard-backdrop-y")).toBe("")
     expect(grid.style.getPropertyValue("--dashboard-grid-scale")).toBe("")
     expect(grid.style.getPropertyValue("--dashboard-grid-opacity")).toBe("")
 
@@ -412,7 +391,7 @@ describe("Dashboard closure behavior", () => {
     expect(cancelAnimationFrame).not.toHaveBeenCalled()
   })
 
-  it("renders real stories below the hero and falls back to no weather animation", () => {
+  it("renders real stories below the hero without a weather backdrop", () => {
     state.storiesInHero = false
     state.storiesData = [realStory]
     state.storiesLoading = true
@@ -426,15 +405,14 @@ describe("Dashboard closure behavior", () => {
       expect(document.querySelector('[data-e2e-stub="dashboard-hero"]')).toBeInTheDocument()
       expect(screen.queryByTestId("dashboard-stories")).not.toBeInTheDocument()
       expect(document.querySelector('[data-e2e-stub="dashboard-stories"]')).toBeInTheDocument()
-      expect(screen.queryByTestId("weather-ambient")).not.toBeInTheDocument()
     } else {
       expect(screen.getByTestId("dashboard-hero")).toBeInTheDocument()
       expect(screen.queryByTestId("hero-stories")).not.toBeInTheDocument()
       expect(screen.getByTestId("dashboard-stories")).toHaveAttribute("data-loading", "false")
       expect(screen.getByTestId("dashboard-stories")).toHaveAttribute("data-count", "1")
       expect(screen.getByText("Real story")).toBeInTheDocument()
-      expect(screen.getByTestId("weather-ambient")).toHaveAttribute("data-animation", "none")
     }
+    expect(document.querySelector(".weather-ambient")).toBeNull()
     expect(screen.getAllByTestId("motion-card").at(0)).toHaveAttribute("data-cascade", "idle")
     expect(screen.getByTestId("schedule-card")).toBeInTheDocument()
     expect(screen.getByTestId("news-card")).toBeInTheDocument()
@@ -468,7 +446,6 @@ describe("Dashboard closure behavior", () => {
     state.narrow = true
     state.reduced = true
     state.storiesInHero = false
-    state.weatherAnimation = "snow"
     vi.stubGlobal("sessionStorage", undefined)
 
     const requestAnimationFrame = vi.spyOn(window, "requestAnimationFrame")
@@ -477,32 +454,15 @@ describe("Dashboard closure behavior", () => {
     if (e2eMode) {
       expect(screen.queryByTestId("dashboard-stories")).not.toBeInTheDocument()
       expect(document.querySelector('[data-e2e-stub="dashboard-stories"]')).toBeInTheDocument()
-      expect(screen.queryByTestId("weather-ambient")).not.toBeInTheDocument()
     } else {
       expect(screen.getByTestId("dashboard-stories")).toBeInTheDocument()
-      expect(screen.getByTestId("weather-ambient")).toHaveAttribute("data-animation", "snow")
-      expect(screen.getByTestId("weather-ambient")).toHaveAttribute("data-disabled", "true")
     }
     expect(screen.queryByTestId("skeleton")).not.toBeInTheDocument()
     expect(requestAnimationFrame).not.toHaveBeenCalled()
 
-    const backdrop = document.querySelector(".aurora-mesh")!.children[0] as HTMLElement
     const grid = document.querySelector(".vt-dash-schedule")!.parentElement!.parentElement!
-    expect(backdrop.style.transform).toBe("")
     expect(grid.style.transform).toBe("")
     expect(grid.style.opacity).toBe("")
-  })
-
-  it("disables ambient particles on narrow devices even without reduced motion", () => {
-    state.narrow = true
-    state.reduced = false
-    state.weatherAnimation = "storm"
-
-    render(<Dashboard />)
-
-    if (!e2eMode) {
-      expect(screen.getByTestId("weather-ambient")).toHaveAttribute("data-disabled", "true")
-    }
   })
 
   it("renders the lightweight compile-time E2E stubs", async () => {
@@ -516,7 +476,7 @@ describe("Dashboard closure behavior", () => {
     expect(document.querySelector('[data-e2e-stub="dashboard-hero"]')).toBeInTheDocument()
     expect(document.querySelector('[data-e2e-stub="dashboard-stories"]')).toBeInTheDocument()
     expect(screen.queryByTestId("dashboard-hero")).not.toBeInTheDocument()
-    expect(screen.queryByTestId("weather-ambient")).not.toBeInTheDocument()
+    expect(document.querySelector(".weather-ambient")).toBeNull()
     unmount()
   })
 

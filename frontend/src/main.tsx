@@ -12,8 +12,6 @@ import { dispatchServiceWorkerBootstrap } from "./app/pwaEvents"
 // __root.tsx RootComponent (client branch) to match SsrRoot's provider tree
 // for hydrateRoot reconciliation. createRoot → hydrateRoot reuses the
 // SSR-rendered HTML instead of discarding + re-rendering.
-import "@fontsource-variable/inter"
-import "@fontsource-variable/outfit"
 import "./styles/tailwind.css"
 import { ensureTrustedTypesPolicies } from "./utils/trustedTypes"
 import { getIdleScheduler } from "./app/idleScheduler"

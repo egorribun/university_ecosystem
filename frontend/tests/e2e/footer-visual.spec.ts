@@ -7,8 +7,8 @@ const FOOTER_PATHS = [
   "/schedule",
   "/events",
   "/map",
-  "/profile",
   "/settings",
+  "/settings?tab=general",
 ] as const
 
 // R13: check the rendered icon geometry and each unified navigation link.

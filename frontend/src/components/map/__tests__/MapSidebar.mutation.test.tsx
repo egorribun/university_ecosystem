@@ -197,7 +197,9 @@ describe("MapSidebar mutation contracts", () => {
     const sidebar = document.querySelector(".map-sidebar-container") as HTMLElement
     expect(sidebar).toBeInTheDocument()
     expect(sidebar.style.backgroundColor).toBe("var(--map-sidebar-bg)")
-    expect(sidebar.style.boxShadow).toBe("var(--map-sidebar-shadow)")
+    // A flat panel: a 1px subtle border instead of a drop shadow.
+    expect(sidebar.style.boxShadow).toBe("")
+    expect(sidebar).toHaveClass("border", "border-border-subtle")
     expectInlineStyle(sidebar, { maxHeight: "calc(100vh - 200px)" })
   })
 
@@ -256,7 +258,8 @@ describe("MapSidebar mutation contracts", () => {
 
     expect(dialog.style.height).toBe("400px")
     expect(getMobileSheetSafeAreaPadding()).toBe("env(safe-area-inset-bottom, 0px)")
-    expect(dialog.style.boxShadow).toBe("var(--map-sidebar-shadow)")
+    expect(dialog.style.boxShadow).toBe("")
+    expect(dialog).toHaveClass("border-t", "border-border-subtle", "shadow-xs")
     expect(handle).toHaveAttribute("aria-valuemin", "100")
     expect(handle).toHaveAttribute("aria-valuemax", "720")
     expect(handle).toHaveAttribute("aria-valuenow", "400")
@@ -475,10 +478,12 @@ describe("MapSidebar mutation contracts", () => {
 
     expect(activeRoom).toHaveClass("map-accent-tint-light", "flex", "items-center")
     expect(activeRoom.querySelector(".truncate")).toHaveTextContent("Большая аудитория")
-    expectInlineStyle(activeRoom.querySelector(".font-bold"), { color: "var(--_bldg-color)" })
+    expectInlineStyle(activeRoom.querySelector(".font-medium"), { color: "var(--_bldg-color)" })
     expect(plainRoom).not.toHaveClass("map-accent-tint-light")
     expect(plainRoom.querySelector(".truncate")).not.toBeInTheDocument()
-    expectInlineStyleAbsent(plainRoom.querySelector(".font-bold"), { color: "var(--_bldg-color)" })
+    expectInlineStyleAbsent(plainRoom.querySelector(".font-medium"), {
+      color: "var(--_bldg-color)",
+    })
 
     await user.click(plainRoom)
     expect(onRoomClick).toHaveBeenCalledWith("ГУК-102")
@@ -501,25 +506,21 @@ describe("MapSidebar mutation contracts", () => {
       <MapSidebar {...baseProps} todayLessons={[{ room: "ГУК-101", start_time: "10:00" }]} />
     )
     const free = screen.getAllByText("sidebar.roomFree")[0]!
-    expectInlineStyle(free, {
-      backgroundColor: "color-mix(in srgb, var(--color-emerald-500) 15%, transparent)",
-      color: "var(--color-emerald-500)",
-    })
+    expect(free).toHaveClass("bg-success-bg", "text-success-text")
+    expect(free).not.toHaveAttribute("style")
 
     state.roomStatus = { status: "busy", busyUntil: "11:30" }
     rerender(
       <MapSidebar {...baseProps} todayLessons={[{ room: "ГУК-101", start_time: "10:00" }]} />
     )
     const busy = screen.getAllByText('sidebar.roomBusy:{"time":"11:30"}')[0]!
-    expectInlineStyle(busy, {
-      backgroundColor: "color-mix(in srgb, var(--color-rose-500) 15%, transparent)",
-      color: "var(--color-rose-500)",
-    })
+    expect(busy).toHaveClass("bg-error-bg", "text-error-text")
+    expect(busy).not.toHaveAttribute("style")
   })
 
   it("renders selected-room details only for available optional name and capacity", () => {
     const { rerender } = render(<MapSidebar {...baseProps} selectedRoom="ГУК-101" />)
-    const detail = document.querySelector(".map-card-matte.p-3") as HTMLElement
+    const detail = document.querySelector(".rounded-lg.p-3") as HTMLElement
     expect(detail).toBeInTheDocument()
     expect(within(detail).getByText("ГУК-101")).toHaveStyle({ color: "#3b82f6" })
     expect(within(detail).getByText("Большая аудитория")).toBeInTheDocument()
@@ -529,7 +530,7 @@ describe("MapSidebar mutation contracts", () => {
     expect(detail.querySelector("p.flex")).toHaveTextContent("120")
 
     rerender(<MapSidebar {...baseProps} selectedRoom="ГУК-102" />)
-    const noOptionalDetail = document.querySelector(".map-card-matte.p-3") as HTMLElement
+    const noOptionalDetail = document.querySelector(".rounded-lg.p-3") as HTMLElement
     expect(noOptionalDetail).toBeInTheDocument()
     expect(within(noOptionalDetail).queryByText("Большая аудитория")).not.toBeInTheDocument()
     expect(within(noOptionalDetail).queryByTestId("selected-room-name")).not.toBeInTheDocument()
@@ -558,13 +559,14 @@ describe("MapSidebar mutation contracts", () => {
   it("renders placeholder/header colors and both open and closed hour styles", () => {
     const { rerender } = render(<MapSidebar {...baseProps} />)
     const placeholder = document.querySelector(".map-sidebar-photo-placeholder") as HTMLElement
-    expect(placeholder.style.background).toContain("rgb(59, 130, 246)")
-    expect(placeholder.style.background).toContain("color-mix")
-    const letter = document.querySelector(".font-black.text-lg") as HTMLElement
+    // A flat building-colour fill, not a gradient.
+    expect(placeholder.style.backgroundColor).toBe("rgb(59, 130, 246)")
+    expect(placeholder.style.backgroundImage).toBe("")
+    const letter = document.querySelector(".font-semibold.text-lg") as HTMLElement
     expect(letter.style.backgroundColor).toBe("rgb(59, 130, 246)")
     expect(letter.style.color).toBe("var(--map-on-accent)")
 
-    const hourLabels = Array.from(document.querySelectorAll(".font-semibold")).map((node) =>
+    const hourLabels = Array.from(document.querySelectorAll(".font-medium")).map((node) =>
       node.textContent?.trim()
     )
     expect(hourLabels).toEqual(
@@ -577,18 +579,12 @@ describe("MapSidebar mutation contracts", () => {
     expect(screen.getByRole("radiogroup", { name: "floorPlan.selectFloor" })).toBeInTheDocument()
 
     const open = screen.getByText("hours.openNow")
-    expectInlineStyle(open, {
-      backgroundColor: "color-mix(in srgb, var(--color-emerald-500) 15%, transparent)",
-      color: "var(--color-emerald-500)",
-    })
+    expect(open).toHaveClass("bg-success-bg", "text-success-text")
 
     state.open = false
     rerender(<MapSidebar {...baseProps} />)
     const closed = screen.getByText("hours.closedNow")
-    expectInlineStyle(closed, {
-      backgroundColor: "color-mix(in srgb, var(--color-rose-500) 15%, transparent)",
-      color: "var(--color-rose-500)",
-    })
+    expect(closed).toHaveClass("bg-error-bg", "text-error-text")
   })
 
   it("exposes floor radio selection, target sizes, and active/inactive colors", () => {
@@ -599,7 +595,7 @@ describe("MapSidebar mutation contracts", () => {
     expect(floorOne).toHaveAttribute("aria-checked", "false")
     expect(floorOne).not.toHaveClass("map-accent-tint-medium")
     expect(floorOne.className).toBe(
-      "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-xs font-bold transition-colors"
+      "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-xs font-medium transition-colors"
     )
     expectInlineStyle(floorOne, {
       backgroundColor: "var(--bg-surface-hover)",
@@ -609,7 +605,7 @@ describe("MapSidebar mutation contracts", () => {
     expect(floorTwo).toHaveAttribute("aria-checked", "true")
     expect(floorTwo).toHaveClass("map-accent-tint-medium")
     expect(floorTwo.className).toBe(
-      "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-xs font-bold transition-colors map-accent-tint-medium"
+      "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-xs font-medium transition-colors map-accent-tint-medium"
     )
     expectInlineStyle(floorTwo, { color: "var(--_bldg-color)" })
   })

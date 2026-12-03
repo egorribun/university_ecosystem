@@ -219,7 +219,7 @@ export function NewChatModal({
           role="presentation"
         >
           <div
-            className="absolute inset-0 bg-black/[calc(var(--opacity-strong)*100%)] backdrop-blur-md cursor-default"
+            className="absolute inset-0 bg-drawer-overlay cursor-default"
             onClick={onClose}
             aria-hidden="true"
           />
@@ -233,14 +233,11 @@ export function NewChatModal({
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.95, opacity: 0, y: 20 }}
             transition={prefersReducedMotion ? { duration: 0 } : undefined}
-            className="messenger-card-matte flex max-h-[calc(100dvh-2rem)] w-full max-w-[28rem] flex-col backdrop-blur-2xl"
+            className="flex max-h-[calc(100dvh-2rem)] w-full max-w-[28rem] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="p-6 pb-4 flex shrink-0 items-center justify-between border-b border-(--glass-border)/[calc(var(--opacity-subtle)*100%)] bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)]">
-              <h3
-                id={titleId}
-                className="text-xl font-black tracking-tight text-text-primary sf-pro"
-              >
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
+              <h3 id={titleId} className="text-lg font-semibold tracking-tight text-text-primary">
                 {isGroupMode ? t("messenger:newGroup") : t("messenger:newChat")}
               </h3>
               <p id={descriptionId} className="sr-only">
@@ -250,7 +247,7 @@ export function NewChatModal({
                 type="button"
                 onClick={onClose}
                 aria-label={t("common:buttons.close")}
-                className="min-h-[44px] min-w-[44px] p-2 rounded-xl flex items-center justify-center hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] text-(--text-secondary) transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)"
+                className="min-h-[44px] min-w-[44px] p-2 rounded-md flex items-center justify-center text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
@@ -261,7 +258,7 @@ export function NewChatModal({
                   wired via onCreateGroup; else the modal stays DM-only). */}
               {canCreateGroup && (
                 <div
-                  className="mb-4 grid grid-cols-2 gap-1 rounded-2xl bg-(--bg-surface-raised)/[calc(var(--opacity-medium)*100%)] p-1"
+                  className="mb-4 grid grid-cols-2 gap-1 rounded-lg border border-border-subtle bg-page p-1"
                   role="tablist"
                   aria-label={t("messenger:modeToggle")}
                 >
@@ -270,10 +267,10 @@ export function NewChatModal({
                     role="tab"
                     aria-selected={!isGroupMode}
                     onClick={() => setMode("dm")}
-                    className={`min-h-[44px] rounded-xl px-4 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) ${
+                    className={`min-h-[44px] rounded-md px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                       !isGroupMode
-                        ? "bg-(--color-violet-600) text-(--color-white) shadow-sm"
-                        : "text-(--text-secondary) hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)]"
+                        ? "bg-surface text-text-primary shadow-xs"
+                        : "text-text-secondary hover:text-text-primary"
                     }`}
                   >
                     {t("messenger:modeDirect")}
@@ -283,10 +280,10 @@ export function NewChatModal({
                     role="tab"
                     aria-selected={isGroupMode}
                     onClick={() => setMode("group")}
-                    className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) ${
+                    className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-md px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                       isGroupMode
-                        ? "bg-(--color-violet-600) text-(--color-white) shadow-sm"
-                        : "text-(--text-secondary) hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)]"
+                        ? "bg-surface text-text-primary shadow-xs"
+                        : "text-text-secondary hover:text-text-primary"
                     }`}
                   >
                     <Users className="size-4" strokeWidth={2.25} aria-hidden="true" />
@@ -315,7 +312,7 @@ export function NewChatModal({
                           type="button"
                           onClick={() => toggleUserSelection(u)}
                           aria-label={t("messenger:removeMember", { name: u.full_name })}
-                          className="matte-chip inline-flex min-h-[44px] items-center gap-1.5 rounded-full py-1 pl-1 pr-2.5 text-sm font-semibold text-(--text-primary) transition-colors hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500)"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-subtle bg-page py-1 pl-1 pr-2.5 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                         >
                           <SmartImage
                             srcRaw={u.avatar_url || AVATAR_PLACEHOLDER_URL}
@@ -344,7 +341,7 @@ export function NewChatModal({
               />
 
               <div className="max-h-96 overflow-y-auto custom-scrollbar pr-1 -mr-1">
-                {/* Wave 184 SW2 (Path B) — replaced spinner with .messenger-skeleton
+                {/* Wave 184 SW2 (Path B) — replaced spinner with skeleton
                     rows matching real user-row dimensions (h-[60px], size-11 avatar,
                     2-line text stack). Pre-W184 the centered spinner was a generic
                     loading visual that didn't telegraph the row count or layout
@@ -361,17 +358,17 @@ export function NewChatModal({
                     {Array.from({ length: 5 }).map((_, idx) => (
                       <div
                         key={`user-skeleton-${idx}`}
-                        className="flex items-center gap-4 p-3.5 rounded-2xl min-h-[60px]"
+                        className="flex items-center gap-4 p-3.5 rounded-lg min-h-[60px]"
                         aria-hidden="true"
                       >
-                        <div className="messenger-skeleton w-11 h-11 rounded-2xl shrink-0" />
+                        <div className="w-11 h-11 shrink-0 animate-pulse rounded-full bg-surface-hover motion-reduce:animate-none" />
                         <div className="flex flex-1 flex-col gap-2 min-w-0">
                           <div
-                            className="messenger-skeleton h-4 rounded-md"
+                            className="h-4 animate-pulse rounded-md bg-surface-hover motion-reduce:animate-none"
                             style={{ width: `${55 + ((idx * 13) % 30)}%` }}
                           />
                           <div
-                            className="messenger-skeleton h-3 rounded-md"
+                            className="h-3 animate-pulse rounded-md bg-surface-hover motion-reduce:animate-none"
                             style={{ width: `${35 + ((idx * 7) % 30)}%` }}
                           />
                         </div>
@@ -383,7 +380,7 @@ export function NewChatModal({
                 {/* Wave 184 SW3 (Path B) — fetch-failure branch. Renders
                     when the /users search query errored AND not currently
                     loading (so refetch-in-flight shows the spinner, not
-                    the stale error). TriangleAlert + matte container +
+                    the stale error). TriangleAlert + icon container +
                     Retry button matches ContactList isError pattern. */}
                 {showCurrentSearch && !isLoading && isError && (
                   <div
@@ -391,18 +388,10 @@ export function NewChatModal({
                     role="alert"
                     aria-live="assertive"
                   >
-                    <div
-                      className="messenger-card-matte mb-5 flex size-16 items-center justify-center"
-                      style={{ background: "var(--messenger-card-bg)" }}
-                    >
-                      <TriangleAlert
-                        className="size-8 text-(--color-violet-500)"
-                        style={{ opacity: "var(--opacity-strong)" }}
-                        strokeWidth={1.5}
-                        aria-hidden="true"
-                      />
+                    <div className="mb-5 flex size-16 items-center justify-center rounded-full bg-surface-hover text-brand">
+                      <TriangleAlert className="size-8" strokeWidth={1.5} aria-hidden="true" />
                     </div>
-                    <h4 className="sf-pro mb-2 text-base font-bold leading-tight text-(--text-primary)">
+                    <h4 className="mb-2 text-base font-semibold leading-tight text-text-primary">
                       {t("messenger:error.failedToLoadUsers")}
                     </h4>
                     <p className="mb-5 text-sm leading-relaxed text-(--text-secondary)">
@@ -415,7 +404,7 @@ export function NewChatModal({
                       onClick={() => {
                         void refetchUsers()
                       }}
-                      className="messenger-send-btn inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 text-sm font-semibold text-(--text-inverse) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)"
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-brand-solid px-5 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                     >
                       <RotateCcw className="size-4" strokeWidth={2.5} aria-hidden="true" />
                       <span>{t("messenger:error.retry")}</span>
@@ -430,12 +419,12 @@ export function NewChatModal({
                     aria-live="polite"
                   >
                     <div
-                      className="w-16 h-16 rounded-full bg-(--bg-surface-raised) mx-auto flex items-center justify-center text-(--text-secondary) opacity-dim"
+                      className="w-16 h-16 rounded-full bg-surface-hover mx-auto flex items-center justify-center text-text-secondary"
                       aria-hidden="true"
                     >
                       <Search className="w-8 h-8" />
                     </div>
-                    <p className="text-sm font-bold text-(--text-secondary) opacity-medium">
+                    <p className="text-sm font-medium text-text-secondary">
                       {t("messenger:noUsersFound")}
                     </p>
                   </div>
@@ -458,7 +447,7 @@ export function NewChatModal({
                 >
                   {(showCurrentSearch ? users : []).map((user) => {
                     // Wave 211 G4 — group mode: a row tap toggles selection (the
-                    // Check indicator + violet tint reflect it); DM mode keeps the
+                    // Check indicator + accent tint reflect it); DM mode keeps the
                     // single-select onSelect.
                     const isSelected = selectedIds.has(String(user.id))
                     return (
@@ -478,8 +467,8 @@ export function NewChatModal({
                         onClick={() =>
                           isGroupMode ? toggleUserSelection(user) : onSelect(String(user.id))
                         }
-                        className={`w-full min-h-[60px] flex items-center gap-4 p-3.5 rounded-2xl transition-all text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface) disabled:opacity-medium disabled:cursor-not-allowed ${
-                          isSelected ? "bg-(--messenger-active-bg)" : ""
+                        className={`w-full min-h-[60px] flex items-center gap-4 p-3.5 rounded-lg transition-colors text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand disabled:opacity-medium disabled:cursor-not-allowed ${
+                          isSelected ? "bg-brand-subtle-bg" : ""
                         }`}
                       >
                         <div className="relative shrink-0">
@@ -487,23 +476,21 @@ export function NewChatModal({
                             srcRaw={user.avatar_url || AVATAR_PLACEHOLDER_URL}
                             fallback={AVATAR_PLACEHOLDER_URL}
                             alt=""
-                            className="w-11 h-11 rounded-2xl object-cover shadow-sm ring-1 ring-black/[calc(var(--opacity-faint)*100%)]"
+                            className="w-11 h-11 rounded-full border border-border-subtle object-cover"
                           />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-base font-black truncate leading-tight text-text-primary group-hover:text-brand transition-colors sf-pro">
+                          <p className="text-base font-medium truncate leading-tight text-text-primary">
                             {user.full_name}
                           </p>
-                          <p className="text-xs text-(--text-secondary) truncate font-medium opacity-medium">
-                            {user.email}
-                          </p>
+                          <p className="text-xs text-text-secondary truncate">{user.email}</p>
                         </div>
                         {isGroupMode && (
                           <span
                             className={`flex size-6 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
                               isSelected
-                                ? "border-(--color-violet-500) bg-(--color-violet-500) text-(--color-white)"
-                                : "border-(--glass-border)"
+                                ? "border-brand bg-brand text-inverse-text"
+                                : "border-border-strong"
                             }`}
                             aria-hidden="true"
                           >
@@ -519,12 +506,12 @@ export function NewChatModal({
               {/* Wave 211 G4 — group-create CTA + the min-members hint. Disabled
                   until a non-empty name + ≥2 selected (backend ≥3 total). */}
               {isGroupMode && (
-                <div className="mt-4 border-t border-(--glass-border)/[calc(var(--opacity-subtle)*100%)] pt-4">
+                <div className="mt-4 border-t border-border-subtle pt-4">
                   <button
                     type="button"
                     onClick={handleSubmitGroup}
                     disabled={!canSubmitGroup}
-                    className="messenger-send-btn flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full px-5 text-sm font-bold text-(--color-white) transition-opacity disabled:opacity-medium disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)"
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-brand-solid px-5 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover disabled:opacity-medium disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                   >
                     <Users className="size-4" strokeWidth={2.25} aria-hidden="true" />
                     <span>
@@ -532,7 +519,7 @@ export function NewChatModal({
                     </span>
                   </button>
                   {selectedUsers.length < MIN_GROUP_MEMBERS && (
-                    <p className="mt-2 text-center text-xs font-medium text-(--text-secondary) opacity-medium">
+                    <p className="mt-2 text-center text-xs text-text-secondary">
                       {t("messenger:error.minMembers")}
                     </p>
                   )}

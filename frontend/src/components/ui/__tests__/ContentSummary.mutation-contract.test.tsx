@@ -57,9 +57,18 @@ describe("ContentSummary mutation contracts", () => {
     expect(shell).toHaveClass("space-y-3", "summary-shell")
     expect(screen.getByText("A concise summary")).toHaveClass(
       "text-sm",
-      "font-medium",
       "leading-relaxed",
       "text-text-secondary"
+    )
+    expect(screen.getByText("A concise summary")).not.toHaveClass("font-medium")
+    expect(screen.getByText("A concise summary").parentElement).toHaveClass(
+      "rounded-xl",
+      "border",
+      "border-border-subtle",
+      "bg-surface"
+    )
+    expect(screen.getByText("A concise summary").parentElement).not.toHaveClass(
+      "glass-layer-surface"
     )
     const toggle = screen.getByRole("button", { name: "common:ai.readMore" })
     expect(toggle).toHaveAttribute("aria-expanded", "false")

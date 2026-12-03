@@ -1,12 +1,20 @@
 import { useState, useMemo, useEffect, type FormEvent } from "react"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
-import { Eye, EyeOff, Sparkles, Crown } from "lucide-react"
+import { Eye, EyeOff } from "lucide-react"
 import { useForm, Controller } from "react-hook-form"
 import { valibotResolver } from "@hookform/resolvers/valibot"
 import "@/styles/tokens/auth.css"
 
 import api from "@/api/client"
+import {
+  AuthHeader,
+  AuthLayout,
+  authInputClassName,
+  authLabelClassName,
+  authLinkClassName,
+  authPrimaryButtonClassName,
+} from "@/components/auth/AuthLayout"
 import { Input } from "@/components/ui/Input"
 import { Select } from "@/components/ui/Select"
 import { Button } from "@/components/ui/Button"
@@ -156,336 +164,315 @@ const Register = () => {
     ? t("auth:register.inviteRequired")
     : t("auth:register.inviteOptional")
 
+  const passwordToggleClassName =
+    "absolute inset-y-0 right-1 flex min-h-11 min-w-11 items-center justify-center rounded-xs text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+  const passwordChipClassName = (satisfied: boolean) =>
+    cn(
+      "inline-flex items-center gap-1.5 text-xs",
+      satisfied ? "text-brand" : "text-[color:var(--text-secondary)]"
+    )
+
   return (
-    <div className="auth-theme min-h-screen bg-page text-text-primary">
-      <section className="auth-shell auth-shell--register" aria-labelledby="register-heading">
-        <div className="auth-card-matte w-full border border-border-subtle p-6 sm:p-10">
-          <div className="mb-8 space-y-3">
-            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-brand">
-              <Crown className="size-4" aria-hidden="true" />
-              {t("auth:register.hero.badge")}
-            </p>
-            <h1 id="register-heading" className="text-3xl font-extrabold text-text-primary">
-              {t("auth:register.title")}
-            </h1>
-            <p className="text-sm leading-relaxed text-text-secondary">
-              {t("auth:register.hero.description")}
+    <AuthLayout screen="register" labelledBy="register-heading">
+      <AuthHeader
+        id="register-heading"
+        title={t("auth:register.title")}
+        subtitle={t("auth:register.hero.description")}
+      />
+      <form
+        {...API_SUBMITTED_FORM}
+        method="post"
+        onSubmit={handleTelemetrySubmit}
+        autoComplete="on"
+        className="flex flex-col gap-6"
+        noValidate
+      >
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <label htmlFor="full_name" className={authLabelClassName}>
+              {t("auth:fields.name")}
+            </label>
+            <Input
+              id="full_name"
+              {...register("full_name")}
+              autoComplete="name"
+              disabled={controlsDisabled}
+              error={!!errors.full_name}
+              aria-describedby={errors.full_name ? "register-name-error" : undefined}
+              placeholder={t("auth:register.namePlaceholder") ?? undefined}
+              className={authInputClassName}
+            />
+            {errors.full_name && (
+              <p id="register-name-error" role="alert" className="text-xs text-error-text">
+                {t(errors.full_name.message || "auth:validation.nameMinLength")}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <label
+              id="register-role-label"
+              htmlFor="register-role-trigger"
+              className={authLabelClassName}
+            >
+              {t("auth:fields.role")}
+            </label>
+            <Controller
+              control={control}
+              name="role"
+              render={({ field }) => (
+                <Select
+                  id="register-role"
+                  aria-labelledby="register-role-label"
+                  aria-describedby="register-role-description"
+                  value={field.value}
+                  onValueChange={field.onChange}
+                  options={[
+                    { value: "student", label: t("auth:register.role.student") },
+                    { value: "teacher", label: t("auth:register.role.teacher") },
+                    { value: "admin", label: t("auth:register.role.admin") },
+                  ]}
+                  disabled={controlsDisabled}
+                  placeholder={t("auth:fields.role")}
+                  // Same control radius as the inputs: not a pill among rectangles.
+                  triggerClassName={authInputClassName}
+                />
+              )}
+            />
+            <p id="register-role-description" className="text-xs text-text-secondary">
+              {inviteHint}
             </p>
           </div>
-          <form
-            {...API_SUBMITTED_FORM}
-            method="post"
-            onSubmit={handleTelemetrySubmit}
-            autoComplete="on"
-            className="flex flex-col gap-6"
-            noValidate
-          >
-            <div className="grid gap-5 sm:grid-cols-2">
-              <div className="space-y-2">
-                <label htmlFor="full_name" className="text-sm font-semibold">
-                  {t("auth:fields.name")}
-                </label>
-                <Input
-                  id="full_name"
-                  {...register("full_name")}
-                  autoComplete="name"
-                  disabled={controlsDisabled}
-                  error={!!errors.full_name}
-                  aria-describedby={errors.full_name ? "register-name-error" : undefined}
-                  placeholder={t("auth:register.namePlaceholder") ?? undefined}
-                />
-                {errors.full_name && (
-                  <p id="register-name-error" role="alert" className="text-xs text-error-text">
-                    {t(errors.full_name.message || "auth:validation.nameMinLength")}
-                  </p>
-                )}
-              </div>
 
-              <div className="space-y-2">
-                <label
-                  id="register-role-label"
-                  htmlFor="register-role-trigger"
-                  className="text-sm font-semibold"
-                >
-                  {t("auth:fields.role")}
-                </label>
-                <div className="relative">
-                  <Controller
-                    control={control}
-                    name="role"
-                    render={({ field }) => (
-                      <Select
-                        id="register-role"
-                        aria-labelledby="register-role-label"
-                        aria-describedby="register-role-description"
-                        value={field.value}
-                        onValueChange={field.onChange}
-                        options={[
-                          { value: "student", label: t("auth:register.role.student") },
-                          { value: "teacher", label: t("auth:register.role.teacher") },
-                          { value: "admin", label: t("auth:register.role.admin") },
-                        ]}
-                        disabled={controlsDisabled}
-                        placeholder={t("auth:fields.role")}
-                      />
-                    )}
-                  />
-                  <span
-                    id="register-role-description"
-                    className="text-[color:var(--text-secondary)] text-sm"
-                  >
-                    {inviteHint}
-                  </span>
-                </div>
-              </div>
-            </div>
+          <div className="flex flex-col gap-2">
+            <label htmlFor="email" className={authLabelClassName}>
+              {t("auth:fields.email")}
+            </label>
+            <Input
+              id="email"
+              {...register("email")}
+              autoComplete="email"
+              onBlur={(e) => {
+                register("email").onBlur(e)
+                handleEmailBlur()
+              }}
+              disabled={controlsDisabled}
+              error={!!errors.email}
+              aria-describedby={errors.email ? "register-email-error" : undefined}
+              placeholder="name@university.edu"
+              className={authInputClassName}
+            />
+            {/* Empty until there is an error, and then out of the flex flow,
+                so the email field keeps the same rhythm as the others. */}
+            <p
+              id="register-email-error"
+              role={errors.email ? "alert" : undefined}
+              className="text-xs text-error-text empty:hidden"
+            >
+              {errors.email ? t(resolveRegistrationEmailErrorKey(errors.email.message)) : null}
+            </p>
+            {emailSuggestion ? (
+              <button
+                type="button"
+                disabled={controlsDisabled}
+                className={cn(authLinkClassName, "self-start text-left text-sm")}
+                onClick={() => {
+                  setValue("email", emailSuggestion, { shouldValidate: true })
+                  setEmailSuggestion(null)
+                }}
+              >
+                {t("auth:messages.emailSuggestion", { suggestion: emailSuggestion })}
+              </button>
+            ) : null}
+          </div>
 
-            <div className="space-y-2">
-              <label htmlFor="email" className="text-sm font-semibold">
-                {t("auth:fields.email")}
+          {needsInvite ? (
+            <div className="flex flex-col gap-2">
+              <label htmlFor="invite_code" className={authLabelClassName}>
+                {t("auth:fields.inviteCode")}
               </label>
               <Input
-                id="email"
-                {...register("email")}
-                autoComplete="email"
-                onBlur={(e) => {
-                  register("email").onBlur(e)
-                  handleEmailBlur()
-                }}
+                id="invite_code"
+                {...register("invite_code")}
+                autoComplete="one-time-code"
                 disabled={controlsDisabled}
-                error={!!errors.email}
-                aria-describedby={errors.email ? "register-email-error" : undefined}
-                placeholder="name@university.edu"
+                error={!!errors.invite_code}
+                aria-describedby={errors.invite_code ? "register-invite-error" : undefined}
+                placeholder="ABCD-1234"
+                className={authInputClassName}
               />
-              <p
-                id="register-email-error"
-                role={errors.email ? "alert" : undefined}
-                className="text-text-secondary text-xs font-medium"
-              >
-                {errors.email ? t(resolveRegistrationEmailErrorKey(errors.email.message)) : " "}
-              </p>
-              {emailSuggestion ? (
-                <button
-                  type="button"
-                  disabled={controlsDisabled}
-                  className="badge-brand"
-                  onClick={() => {
-                    setValue("email", emailSuggestion, { shouldValidate: true })
-                    setEmailSuggestion(null)
-                  }}
-                >
-                  <Sparkles className="h-4 w-4" aria-hidden="true" />
-                  {t("auth:messages.emailSuggestion", { suggestion: emailSuggestion })}
-                </button>
-              ) : null}
+              {errors.invite_code && (
+                <p id="register-invite-error" role="alert" className="text-xs text-error-text">
+                  {t(errors.invite_code.message || "auth:validation.inviteCodeRequired")}
+                </p>
+              )}
             </div>
+          ) : null}
 
-            {needsInvite ? (
-              <div className="space-y-2">
-                <label htmlFor="invite_code" className="text-sm font-semibold">
-                  {t("auth:fields.inviteCode")}
-                </label>
-
-                <Input
-                  id="invite_code"
-                  {...register("invite_code")}
-                  autoComplete="one-time-code"
-                  disabled={controlsDisabled}
-                  error={!!errors.invite_code}
-                  aria-describedby={errors.invite_code ? "register-invite-error" : undefined}
-                  placeholder="ABCD-1234"
-                />
-                {errors.invite_code && (
-                  <p id="register-invite-error" role="alert" className="text-xs text-error-text">
-                    {t(errors.invite_code.message || "auth:validation.inviteCodeRequired")}
-                  </p>
+          <div className="flex flex-col gap-2">
+            <label htmlFor="password" className={authLabelClassName}>
+              {t("auth:fields.password")}
+            </label>
+            <div className="relative">
+              <Input
+                id="password"
+                {...register("password")}
+                type={showPass ? "text" : "password"}
+                onKeyUp={(event: React.KeyboardEvent) =>
+                  setCapsPass(event.getModifierState("CapsLock"))
+                }
+                onKeyDown={(event: React.KeyboardEvent) =>
+                  setCapsPass(event.getModifierState("CapsLock"))
+                }
+                autoComplete="new-password"
+                disabled={controlsDisabled}
+                error={!!errors.password}
+                className={cn(authInputClassName, "pr-14")}
+                aria-describedby={`register-password-hint${errors.password ? " register-password-error" : ""}`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPass((v) => !v)}
+                disabled={controlsDisabled}
+                className={passwordToggleClassName}
+                aria-label={
+                  t(showPass ? "auth:actions.hideCredential" : "auth:actions.showPassword") ??
+                  undefined
+                }
+              >
+                {showPass ? (
+                  <EyeOff className="size-5" aria-hidden="true" />
+                ) : (
+                  <Eye className="size-5" aria-hidden="true" />
                 )}
+              </button>
+            </div>
+            <p id="register-password-hint" className="text-xs text-[color:var(--text-secondary)]">
+              {t("auth:register.passwordHint")}
+            </p>
+            {passwordStrengthPercent !== null ? (
+              <div className="flex flex-col gap-1">
+                <div className="h-1.5 w-full rounded-full bg-surface-hover">
+                  <div
+                    className="h-full rounded-full bg-brand transition-all duration-base"
+                    style={{ width: `${passwordStrengthPercent}%` }}
+                  />
+                </div>
+                {passwordStrengthLabel ? (
+                  <p className="text-xs text-[color:var(--text-secondary)]">
+                    {passwordStrengthLabel}
+                  </p>
+                ) : null}
               </div>
             ) : null}
-
-            <div className="space-y-2">
-              <label htmlFor="password" className="text-sm font-semibold">
-                {t("auth:fields.password")}
-              </label>
-              <div className="relative">
-                <Input
-                  id="password"
-                  {...register("password")}
-                  type={showPass ? "text" : "password"}
-                  onKeyUp={(event: React.KeyboardEvent) =>
-                    setCapsPass(event.getModifierState("CapsLock"))
-                  }
-                  onKeyDown={(event: React.KeyboardEvent) =>
-                    setCapsPass(event.getModifierState("CapsLock"))
-                  }
-                  autoComplete="new-password"
-                  disabled={controlsDisabled}
-                  error={!!errors.password}
-                  className="pr-14"
-                  aria-describedby={`register-password-hint${errors.password ? " register-password-error" : ""}`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPass((v) => !v)}
-                  disabled={controlsDisabled}
-                  className="absolute inset-y-0 right-1 flex min-h-11 min-w-11 items-center justify-center rounded-md text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                  aria-label={
-                    t(showPass ? "auth:actions.hideCredential" : "auth:actions.showPassword") ??
-                    undefined
-                  }
-                >
-                  {showPass ? (
-                    <EyeOff className="h-5 w-5" aria-hidden="true" />
-                  ) : (
-                    <Eye className="h-5 w-5" aria-hidden="true" />
-                  )}
-                </button>
-              </div>
-              <p id="register-password-hint" className="text-xs text-[color:var(--text-secondary)]">
-                {t("auth:register.passwordHint")}
-              </p>
-              {passwordStrengthPercent !== null ? (
-                <div className="space-y-1">
-                  <div className="h-3 w-full rounded-full bg-surface-hover">
-                    <div
-                      className="h-full rounded-full bg-brand transition-all duration-base"
-                      style={{ width: `${passwordStrengthPercent}%` }}
-                    />
-                  </div>
-                  {passwordStrengthLabel ? (
-                    <p className="text-xs font-semibold text-[color:var(--text-secondary)]">
-                      {passwordStrengthLabel}
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
-              <div className="flex flex-wrap gap-2">
-                <span
-                  className={cn(
-                    "badge-brand",
-                    minLenOk
-                      ? "border-brand/[calc(var(--opacity-medium)*100%)] text-brand"
-                      : "text-[color:var(--text-secondary)]"
-                  )}
-                >
-                  {t("auth:register.passwordChip.minLength")}
-                </span>
-                <span
-                  className={cn(
-                    "badge-brand",
-                    matchOk
-                      ? "border-brand/[calc(var(--opacity-medium)*100%)] text-brand"
-                      : "text-[color:var(--text-secondary)]"
-                  )}
-                >
-                  {t("auth:register.passwordChip.match")}
-                </span>
-              </div>
-              {capsPass && (
-                <p className="text-xs font-semibold text-warning-text">
-                  {t("auth:messages.capsLock")}
-                </p>
-              )}
-              {errors.password && (
-                <p id="register-password-error" role="alert" className="text-xs text-error-text">
-                  {t(errors.password.message || "auth:validation.passwordMinLength")}
-                </p>
-              )}
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              <span className={passwordChipClassName(minLenOk)}>
+                <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                {t("auth:register.passwordChip.minLength")}
+              </span>
+              <span className={passwordChipClassName(matchOk)}>
+                <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                {t("auth:register.passwordChip.match")}
+              </span>
             </div>
-
-            <div className="space-y-2">
-              <label htmlFor="confirmPassword" className="text-sm font-semibold">
-                {t("auth:fields.confirmPassword")}
-              </label>
-              <div className="relative">
-                <Input
-                  id="confirmPassword"
-                  {...register("confirmPassword")}
-                  type={showConfirm ? "text" : "password"}
-                  onKeyUp={(event: React.KeyboardEvent) =>
-                    setCapsConfirm(event.getModifierState("CapsLock"))
-                  }
-                  onKeyDown={(event: React.KeyboardEvent) =>
-                    setCapsConfirm(event.getModifierState("CapsLock"))
-                  }
-                  autoComplete="new-password"
-                  disabled={controlsDisabled}
-                  error={!!errors.confirmPassword}
-                  className="pr-14"
-                  aria-describedby={
-                    errors.confirmPassword ? "register-confirm-password-error" : undefined
-                  }
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowConfirm((v) => !v)}
-                  disabled={controlsDisabled}
-                  className="absolute inset-y-0 right-1 flex min-h-11 min-w-11 items-center justify-center rounded-md text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                  aria-label={
-                    (showConfirm
-                      ? t("auth:confirmationVisibility.hide")
-                      : t("auth:confirmationVisibility.show")) ?? undefined
-                  }
-                >
-                  {showConfirm ? (
-                    <EyeOff className="h-5 w-5" aria-hidden="true" />
-                  ) : (
-                    <Eye className="h-5 w-5" aria-hidden="true" />
-                  )}
-                </button>
-              </div>
-              {capsConfirm && (
-                <p className="text-xs font-semibold text-warning-text">
-                  {t("auth:messages.capsLock")}
-                </p>
-              )}
-              {errors.confirmPassword && (
-                <p
-                  id="register-confirm-password-error"
-                  role="alert"
-                  className="text-xs text-error-text"
-                >
-                  {t(errors.confirmPassword.message || "auth:validation.confirmPasswordRequired")}
-                </p>
-              )}
-            </div>
-
-            {errors.root?.message && (
-              <div
-                role="alert"
-                className="min-h-6 text-center text-sm font-semibold text-error-text"
-                aria-live="assertive"
-              >
-                {errors.root.message}
-              </div>
+            {capsPass && (
+              <p className="text-xs font-medium text-warning-text">{t("auth:messages.capsLock")}</p>
             )}
+            {errors.password && (
+              <p id="register-password-error" role="alert" className="text-xs text-error-text">
+                {t(errors.password.message || "auth:validation.passwordMinLength")}
+              </p>
+            )}
+          </div>
 
-            <Button
-              id="register-submit"
-              type="submit"
-              variant="solid"
-              size="lg"
-              fullWidth
-              loading={isSubmitting}
-              disabled={controlsDisabled}
-              className="auth-submit text-lg font-extrabold disabled:opacity-strong"
-            >
-              {t("auth:actions.signUp")}
-            </Button>
-
-            <div className="text-center text-sm">
-              {t("auth:register.haveAccount")}{" "}
-              <Link
-                to="/login"
-                className="font-semibold text-brand underline-offset-4 transition hover:underline"
+          <div className="flex flex-col gap-2">
+            <label htmlFor="confirmPassword" className={authLabelClassName}>
+              {t("auth:fields.confirmPassword")}
+            </label>
+            <div className="relative">
+              <Input
+                id="confirmPassword"
+                {...register("confirmPassword")}
+                type={showConfirm ? "text" : "password"}
+                onKeyUp={(event: React.KeyboardEvent) =>
+                  setCapsConfirm(event.getModifierState("CapsLock"))
+                }
+                onKeyDown={(event: React.KeyboardEvent) =>
+                  setCapsConfirm(event.getModifierState("CapsLock"))
+                }
+                autoComplete="new-password"
+                disabled={controlsDisabled}
+                error={!!errors.confirmPassword}
+                className={cn(authInputClassName, "pr-14")}
+                aria-describedby={
+                  errors.confirmPassword ? "register-confirm-password-error" : undefined
+                }
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirm((v) => !v)}
+                disabled={controlsDisabled}
+                className={passwordToggleClassName}
+                aria-label={
+                  (showConfirm
+                    ? t("auth:confirmationVisibility.hide")
+                    : t("auth:confirmationVisibility.show")) ?? undefined
+                }
               >
-                {t("auth:register.ctaLogin")}
-              </Link>
+                {showConfirm ? (
+                  <EyeOff className="size-5" aria-hidden="true" />
+                ) : (
+                  <Eye className="size-5" aria-hidden="true" />
+                )}
+              </button>
             </div>
-          </form>
+            {capsConfirm && (
+              <p className="text-xs font-medium text-warning-text">{t("auth:messages.capsLock")}</p>
+            )}
+            {errors.confirmPassword && (
+              <p
+                id="register-confirm-password-error"
+                role="alert"
+                className="text-xs text-error-text"
+              >
+                {t(errors.confirmPassword.message || "auth:validation.confirmPasswordRequired")}
+              </p>
+            )}
+          </div>
         </div>
-      </section>
-    </div>
+
+        <div className="flex flex-col gap-2">
+          {errors.root?.message && (
+            <div
+              role="alert"
+              className="text-center text-sm font-medium text-error-text"
+              aria-live="assertive"
+            >
+              {errors.root.message}
+            </div>
+          )}
+          <Button
+            id="register-submit"
+            type="submit"
+            variant="solid"
+            size="md"
+            fullWidth
+            loading={isSubmitting}
+            disabled={controlsDisabled}
+            className={authPrimaryButtonClassName}
+          >
+            {t("auth:actions.signUp")}
+          </Button>
+        </div>
+
+        <p className="text-center text-sm text-text-secondary">
+          {t("auth:register.haveAccount")}{" "}
+          <Link to="/login" className={cn(authLinkClassName, "px-1")}>
+            {t("auth:register.ctaLogin")}
+          </Link>
+        </p>
+      </form>
+    </AuthLayout>
   )
 }
 

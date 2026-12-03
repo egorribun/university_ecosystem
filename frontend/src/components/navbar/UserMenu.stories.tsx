@@ -8,7 +8,8 @@ import { UserMenu } from "./UserMenu"
 
 // Wave 198 SW4 — UserMenu Storybook fixture (navbar family).
 //
-// Renders MessengerButton + NotificationsBell + avatar + name + settings gear.
+// Renders MessengerButton + NotificationsBell + the account menu avatar trigger
+// (Account / Settings / Sign out, with the name and email above the items).
 // MessengerButton calls useMessenger() → decorator supplies a MessengerContext
 // stub (W197 SW7); NotificationsBell uses the ambient QueryClient (degrades). The
 // `t: (key)=>string` prop is supplied by a real-useTranslation harness (W195 SW4
@@ -26,10 +27,10 @@ const USER = {
 
 const noop = () => {}
 
-type HarnessProps = Omit<ComponentProps<typeof UserMenu>, "t">
+type HarnessProps = Omit<ComponentProps<typeof UserMenu>, "t" | "onLogout">
 function UserMenuHarness(props: HarnessProps) {
   const { t } = useTranslation(["navigation", "common"])
-  return <UserMenu {...props} t={t} />
+  return <UserMenu {...props} onLogout={noop} t={t} />
 }
 
 const themed = (dark: boolean): Decorator => {

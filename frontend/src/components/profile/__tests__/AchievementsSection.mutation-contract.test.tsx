@@ -14,26 +14,12 @@ vi.mock("react-i18next", () => ({
   },
 }))
 
-vi.mock("framer-motion", () => ({
-  m: {
-    div: ({
-      whileHover,
-      children,
-      ...props
-    }: {
-      whileHover?: unknown
-      children?: React.ReactNode
-    }) => (
-      <div {...props} data-while-hover={JSON.stringify(whileHover)}>
-        {children}
-      </div>
-    ),
-  },
-}))
-
 vi.mock("@/components/settings", () => ({
   SectionCard: ({ children, ...props }: { children?: React.ReactNode }) => (
     <section {...props}>{children}</section>
+  ),
+  SectionTitle: ({ children, ...props }: { children?: React.ReactNode }) => (
+    <h2 {...props}>{children}</h2>
   ),
 }))
 
@@ -51,7 +37,7 @@ describe("AchievementsSection mutation contracts", () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  it("keeps heading, card animation, issuer fallback, and click semantics exact", async () => {
+  it("keeps heading, list structure, issuer fallback, and click semantics exact", async () => {
     const user = userEvent.setup()
     const onAchievementClick = vi.fn()
     const first = { key: "first", name: "Dean's list", issuer: "Academic Board" }
@@ -61,26 +47,19 @@ describe("AchievementsSection mutation contracts", () => {
     )
 
     expect(translationState.namespaces).toContainEqual(["profile"])
+    const section = screen.getByRole("region", { name: "profile:sections.achievements" })
     expect(
-      screen.getByRole("heading", { name: "profile:sections.achievements" })
+      screen.getByRole("heading", { level: 2, name: "profile:sections.achievements" })
     ).toBeInTheDocument()
     expect(screen.getByText("Academic Board")).toBeInTheDocument()
     expect(screen.getByText("profile:fields.achievementIssuerFallback")).toBeInTheDocument()
     expect(screen.getByText("Research award")).toBeInTheDocument()
 
-    const cards = screen
-      .getAllByText(/Dean's list|Research award/)
-      .map((node) => node.closest("div")?.parentElement)
-    expect(cards[0]).toHaveAttribute("data-while-hover", JSON.stringify({ y: -2 }))
-    expect(cards[0]).toHaveClass(
-      "flex",
-      "items-start",
-      "gap-3",
-      "p-4",
-      "rounded-2xl",
-      "transition-all",
-      "cursor-pointer",
-      "group"
+    const items = section.querySelectorAll("li")
+    expect(items).toHaveLength(2)
+    expect(section.querySelector("ul")).toHaveClass("divide-y", "divide-border-subtle")
+    expect(screen.getByRole("button", { name: "Research award" })).toHaveAccessibleDescription(
+      "profile:fields.achievementIssuerFallback"
     )
 
     await user.click(screen.getByText("Research award"))

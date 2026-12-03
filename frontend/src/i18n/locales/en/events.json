@@ -112,7 +112,7 @@
     },
     "statuses": {
       "ended": "Event ended",
-      "live": "LIVE",
+      "live": "Live",
       "soon": "Soon",
       "registered": "Registered",
       "open": "Open",

@@ -105,7 +105,7 @@ describe("POIMarker", () => {
     expectInlineStyle(pin, {
       minWidth: "44px",
       minHeight: "44px",
-      "--_poi-color": "var(--map-poi-food, var(--color-slate-400, #94a3b8))",
+      "--_poi-color": "var(--map-poi-food, var(--text-tertiary))",
     })
     expect(pin).toHaveAttribute("class", "map-poi-pin")
     expect(pin).not.toHaveClass("map-poi-pin--hover")
@@ -192,7 +192,7 @@ describe("POIMarker", () => {
     )
     expect(document.querySelector(".map-popup-premium")).toHaveAttribute("data-max-width", "240px")
     expectInlineStyle(document.querySelector(".map-popup-card--compact .rounded-full"), {
-      backgroundColor: "var(--map-poi-food, var(--color-slate-400, #94a3b8))",
+      backgroundColor: "var(--map-poi-food, var(--text-tertiary))",
     })
     expect(screen.getByRole("link", { name: /poi\.openInMaps/ })).toHaveAttribute(
       "href",

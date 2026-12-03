@@ -14,7 +14,7 @@ const themed = (dark: boolean): Decorator => {
 
 const sampleChildren = (
   <div className="flex w-full items-center justify-between px-2">
-    <span className="font-black tracking-tight text-text-primary">ГУУ Экосистема</span>
+    <span className="font-semibold tracking-tight text-text-primary">ГУУ Экосистема</span>
     <span className="text-sm text-(--text-secondary)">Dashboard · News · Events</span>
   </div>
 )

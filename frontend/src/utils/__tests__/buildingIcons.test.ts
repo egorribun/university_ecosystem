@@ -51,9 +51,9 @@ describe("parseBuildingRoom", () => {
     const parsed = parseBuildingRoom("ZZ-1")
     expect(parsed).not.toBeNull()
     expect(parsed!.building).toBe("ZZ")
-    expect(parsed!.colorHex).toBe("#94a3b8") // DEFAULT_COLOR
-    expect(parsed!.colorVar).toBe("var(--color-slate-400)")
-    expect(parsed!.badgeVar).toBe("var(--color-slate-600)")
+    expect(parsed!.colorHex).toBe("#a8a29e") // DEFAULT_COLOR
+    expect(parsed!.colorVar).toBe("var(--color-stone-400)")
+    expect(parsed!.badgeVar).toBe("var(--color-stone-600)")
   })
 })
 

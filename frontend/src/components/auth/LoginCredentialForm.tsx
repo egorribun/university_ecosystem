@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "@tanstack/react-router"
-import { Eye, EyeOff, Sparkles, LogIn } from "lucide-react"
+import { Eye, EyeOff } from "lucide-react"
 import { Controller } from "react-hook-form"
 
 import { Input } from "@/components/ui/Input"
@@ -9,6 +9,14 @@ import { Button } from "@/components/ui/Button"
 import { Checkbox } from "@/components/ui/Checkbox"
 import type { useLoginForm } from "@/hooks/auth/useLoginFlow"
 import { API_SUBMITTED_FORM } from "@/utils/apiSubmittedForm"
+import { cn } from "@/utils/cn"
+import {
+  AuthHeader,
+  authInputClassName,
+  authLabelClassName,
+  authLinkClassName,
+  authPrimaryButtonClassName,
+} from "./AuthLayout"
 
 type LoginCredentialFormProps = {
   form: ReturnType<typeof useLoginForm>
@@ -45,8 +53,17 @@ export function LoginCredentialForm({ form }: LoginCredentialFormProps) {
   // Gating fields as well as submit prevents input from racing RHF registration.
   const controlsDisabled = !hydrated || submitting
 
+  const passwordToggleLabel = t(
+    showPassword ? "auth:actions.hideCredential" : "auth:actions.showPassword"
+  )
+
   return (
-    <div className="auth-card-matte w-full border border-border-subtle p-6 sm:p-10">
+    <>
+      <AuthHeader
+        id="login-heading"
+        title={t("auth:login.title")}
+        subtitle={t("auth:login.subtitle")}
+      />
       <form
         {...API_SUBMITTED_FORM}
         method="post"
@@ -55,120 +72,103 @@ export function LoginCredentialForm({ form }: LoginCredentialFormProps) {
         onSubmit={onSubmit}
         className="flex flex-col gap-6"
       >
-        <div className="space-y-2 text-center">
-          <p className="text-xs font-semibold uppercase tracking-widest text-brand">
-            {t("auth:login.heroBadge")}
-          </p>
-          <h1 id="login-heading" className="text-3xl font-extrabold">
-            {t("auth:login.title")}
-          </h1>
-          <p className="text-sm text-text-secondary">{t("auth:login.subtitle")}</p>
-        </div>
-
-        <div className="space-y-2">
-          <label htmlFor="email" className="text-sm font-semibold text-text-primary">
-            {t("auth:fields.email")}
-          </label>
-          <Input
-            id="email"
-            {...register("email")}
-            type="email"
-            onBlur={(e) => {
-              register("email").onBlur(e)
-              handleEmailBlur()
-            }}
-            autoComplete="username"
-            disabled={controlsDisabled}
-            inputMode="email"
-            required
-            error={!!errors.email}
-            aria-describedby={errors.email ? "login-email-error" : undefined}
-          />
-          <p
-            id="login-email-error"
-            role={errors.email ? "alert" : undefined}
-            className="text-xs text-text-secondary/[calc(var(--opacity-hover)*100%)]"
-          >
-            {errors.email ? t(errors.email.message || "auth:messages.invalidFormat") : " "}
-          </p>
-          {emailSuggestion ? (
-            <button
-              type="button"
-              onClick={applySuggestion}
-              disabled={controlsDisabled}
-              className="inline-flex items-center gap-2 rounded-full border border-border-focus/[calc(var(--opacity-strong)*100%)] px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-brand transition hover:bg-brand-subtle"
-            >
-              <Sparkles className="h-4 w-4" aria-hidden="true" />
-              {t("auth:messages.emailSuggestion", { suggestion: emailSuggestion })}
-            </button>
-          ) : null}
-        </div>
-
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <label htmlFor="password" className="text-sm font-semibold">
-              {t("auth:fields.password")}
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <label htmlFor="email" className={authLabelClassName}>
+              {t("auth:fields.email")}
             </label>
-            <button
-              type="button"
-              onClick={() => setShowPassword((v) => !v)}
-              disabled={controlsDisabled}
-              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-transparent px-3 py-1 text-xs font-bold uppercase tracking-widest text-brand transition hover:bg-brand/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-              title={
-                t(showPassword ? "auth:actions.hideCredential" : "auth:actions.showPassword") ??
-                undefined
-              }
-              aria-label={
-                t(showPassword ? "auth:actions.hideCredential" : "auth:actions.showPassword") ??
-                undefined
-              }
-            >
-              {showPassword ? (
-                <EyeOff className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Eye className="h-4 w-4" aria-hidden="true" />
-              )}
-              {t(showPassword ? "auth:actions.hideCredential" : "auth:actions.showPassword")}
-            </button>
-          </div>
-          <div className="relative">
             <Input
-              id="password"
-              {...register("password")}
-              type={showPassword ? "text" : "password"}
-              onKeyUp={(event: React.KeyboardEvent) => setCaps(event.getModifierState("CapsLock"))}
-              onKeyDown={(event: React.KeyboardEvent) =>
-                setCaps(event.getModifierState("CapsLock"))
-              }
-              autoComplete="current-password"
+              id="email"
+              {...register("email")}
+              type="email"
+              onBlur={(e) => {
+                register("email").onBlur(e)
+                handleEmailBlur()
+              }}
+              autoComplete="username"
               disabled={controlsDisabled}
+              inputMode="email"
               required
-              error={!!errors.password}
-              aria-describedby={errors.password ? "login-password-error" : undefined}
+              error={!!errors.email}
+              aria-describedby={errors.email ? "login-email-error" : undefined}
+              className={authInputClassName}
             />
-            {caps ? (
-              <span className="absolute inset-y-0 right-4 flex items-center text-xs font-semibold text-warning-text">
-                {t("auth:messages.capsLock")}
-              </span>
+            <p
+              id="login-email-error"
+              role={errors.email ? "alert" : undefined}
+              className="text-xs text-error-text"
+            >
+              {errors.email ? t(errors.email.message || "auth:messages.invalidFormat") : " "}
+            </p>
+            {emailSuggestion ? (
+              <button
+                type="button"
+                onClick={applySuggestion}
+                disabled={controlsDisabled}
+                className={cn(authLinkClassName, "self-start text-left text-sm")}
+              >
+                {t("auth:messages.emailSuggestion", { suggestion: emailSuggestion })}
+              </button>
             ) : null}
           </div>
-          {errors.password && (
-            <p id="login-password-error" role="alert" className="text-xs text-error-text">
-              {t(errors.password.message || "auth:messages.passwordRequired")}
-            </p>
-          )}
+
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-4">
+              <label htmlFor="password" className={authLabelClassName}>
+                {t("auth:fields.password")}
+              </label>
+              {/* The 44px hit area overlaps the label row (negative margins) so the
+                  password field keeps the same label-to-input rhythm as email. */}
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                disabled={controlsDisabled}
+                className="-my-3 -mr-2 inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xs px-2 text-sm font-medium text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                title={passwordToggleLabel}
+                aria-label={passwordToggleLabel}
+              >
+                {showPassword ? (
+                  <EyeOff className="size-4" aria-hidden="true" />
+                ) : (
+                  <Eye className="size-4" aria-hidden="true" />
+                )}
+                {passwordToggleLabel}
+              </button>
+            </div>
+            <div className="relative">
+              <Input
+                id="password"
+                {...register("password")}
+                type={showPassword ? "text" : "password"}
+                onKeyUp={(event: React.KeyboardEvent) =>
+                  setCaps(event.getModifierState("CapsLock"))
+                }
+                onKeyDown={(event: React.KeyboardEvent) =>
+                  setCaps(event.getModifierState("CapsLock"))
+                }
+                autoComplete="current-password"
+                disabled={controlsDisabled}
+                required
+                error={!!errors.password}
+                aria-describedby={errors.password ? "login-password-error" : undefined}
+                className={authInputClassName}
+              />
+              {caps ? (
+                <span className="absolute inset-y-0 right-4 flex items-center text-xs font-medium text-warning-text">
+                  {t("auth:messages.capsLock")}
+                </span>
+              ) : null}
+            </div>
+            {errors.password && (
+              <p id="login-password-error" role="alert" className="text-xs text-error-text">
+                {t(errors.password.message || "auth:messages.passwordRequired")}
+              </p>
+            )}
+          </div>
         </div>
 
-        <div
-          role={submitError ? "alert" : undefined}
-          className="min-h-6 text-center text-sm font-semibold text-error-text"
-          aria-live="assertive"
-        >
-          {submitError}
-        </div>
-
-        <div className="space-y-3">
-          <div className="flex min-h-11 items-center gap-3 text-sm font-medium text-text-primary">
+        <div className="flex flex-col gap-3">
+          <div className="flex min-h-11 items-center gap-3 text-sm text-text-primary">
             <Controller
               control={control}
               name="rememberEmail"
@@ -188,8 +188,8 @@ export function LoginCredentialForm({ form }: LoginCredentialFormProps) {
             </label>
           </div>
 
-          <div className="rounded-xl border border-warning-text/[calc(var(--opacity-medium)*100%)] bg-warning-bg/[calc(var(--opacity-subtle)*100%)] p-3">
-            <div className="flex min-h-11 items-center gap-3 text-sm font-semibold text-text-primary">
+          <div className="rounded-xs border border-warning-text/[calc(var(--opacity-medium)*100%)] bg-warning-bg/[calc(var(--opacity-subtle)*100%)] px-3 pb-3">
+            <div className="flex min-h-11 items-center gap-3 text-sm text-text-primary">
               <Controller
                 control={control}
                 name="trustDevice"
@@ -205,61 +205,52 @@ export function LoginCredentialForm({ form }: LoginCredentialFormProps) {
                   />
                 )}
               />
-              <label htmlFor="trust-device" className="flex-1 cursor-pointer">
+              <label htmlFor="trust-device" className="flex-1 cursor-pointer font-medium">
                 {t("auth:actions.trustDevice")}
               </label>
             </div>
-            <p id="trust-device-description" className="pl-9 text-xs text-text-secondary">
+            {/* Aligned with the label text: the 20px box plus the row's 12px gap. */}
+            <p id="trust-device-description" className="pl-8 text-xs text-text-secondary">
               {t("auth:actions.trustDeviceHint")}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2">
+          <div
+            role={submitError ? "alert" : undefined}
+            className="text-center text-sm font-medium text-error-text"
+            aria-live="assertive"
+          >
+            {submitError}
+          </div>
           <Button
             id="login-submit"
             type="submit"
             variant="solid"
-            size="lg"
+            size="md"
             fullWidth
             loading={submitting}
             disabled={controlsDisabled}
-            className="auth-submit text-lg font-extrabold"
-            leadingIcon={!submitting ? <LogIn className="h-6 w-6" /> : undefined}
+            className={authPrimaryButtonClassName}
           >
             {t("auth:actions.signIn")}
           </Button>
         </div>
 
-        <div className="space-y-2 text-center text-sm">
-          {/* Wave 115 SW3 — WCAG 2.2 AA 2.5.8 defensive hit-box sizing.
-              The forgot-password + register links render at 19 × ~109 px by
-              default (text-sm 14 px + line-height 20 px + no padding), which
-              is below the 24 × 24 px target-size minimum. axe-core 4.11.2
-              differs between Playwright chromium (passes — likely applies the
-              "Inline text" exception) and live dev in chrome-devtools MCP
-              (fails — reports 19 × 105 px). `inline-block min-h-[24px]
-              px-2 py-1.5 rounded-md` preserves the link's visual weight while
-              giving it a 24 × 24 px minimum hit target regardless of axe's
-              interpretation. Same treatment applied to the register link —
-              the visual pair shouldn't diverge. */}
-          <Link
-            to="/forgot-password"
-            className="inline-block min-h-[24px] rounded-md px-2 py-1.5 font-semibold text-brand underline-offset-4 transition hover:underline"
-          >
+        {/* Links keep a 24px minimum target (WCAG 2.2 2.5.8). */}
+        <div className="flex flex-col items-center gap-1 text-sm">
+          <Link to="/forgot-password" className={cn(authLinkClassName, "px-1")}>
             {t("auth:login.forgot")}
           </Link>
-          <div>
+          <p className="text-text-secondary">
             {t("auth:login.noAccount")}{" "}
-            <Link
-              to="/register"
-              className="inline-block min-h-[24px] rounded-md px-2 py-1.5 font-semibold text-brand underline-offset-4 transition hover:underline"
-            >
+            <Link to="/register" className={cn(authLinkClassName, "px-1")}>
               {t("auth:login.ctaRegister")}
             </Link>
-          </div>
+          </p>
         </div>
       </form>
-    </div>
+    </>
   )
 }

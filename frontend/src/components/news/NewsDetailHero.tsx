@@ -24,7 +24,7 @@ export function getNewsHeroFrame(heroRatio: number | null): NewsHeroFrame {
       container: "h-(--h-hero-sm) min-h-80 max-h-(--layout-max-modal)",
       image: "object-cover",
       imageStyle: { objectPosition: "50% 40%" },
-      backdrop: "bg-(--bg-surface)/[calc(var(--opacity-dim)*100%)]",
+      backdrop: "bg-surface-hover",
     }
   }
   const r = Math.min(Math.max(heroRatio, 0.35), 4)
@@ -33,27 +33,27 @@ export function getNewsHeroFrame(heroRatio: number | null): NewsHeroFrame {
       container: "min-h-(--min-h-hero-lg) max-h-(--h-hero-max-portrait) aspect-3/4",
       image: "object-contain object-center",
       imageStyle: { objectPosition: "center" },
-      backdrop: "bg-black/[calc(var(--opacity-soft)*100%)]",
+      backdrop: "bg-surface-hover",
     }
   if (r < 1.18)
     return {
       container: "min-h-(--min-h-hero-md) max-h-(--h-hero-max-square) aspect-5/4",
       image: "object-cover",
       imageStyle: { objectPosition: "50% 38%" },
-      backdrop: "bg-(--bg-surface)/[calc(var(--opacity-dim)*100%)]",
+      backdrop: "bg-surface-hover",
     }
   if (r > 2.6)
     return {
       container: "min-h-(--min-h-hero-xs) max-h-(--h-hero-md) aspect-21/9",
       image: "object-cover",
       imageStyle: { objectPosition: "50% 46%" },
-      backdrop: "bg-black/[calc(var(--opacity-dim)*100%)]",
+      backdrop: "bg-surface-hover",
     }
   return {
     container: "min-h-(--min-h-hero-sm) max-h-(--h-hero-max-landscape) aspect-video",
     image: "object-cover",
     imageStyle: { objectPosition: "50% 40%" },
-    backdrop: "bg-(--bg-surface)/[calc(var(--opacity-dim)*100%)]",
+    backdrop: "bg-surface-hover",
   }
 }
 
@@ -83,7 +83,7 @@ export function NewsDetailHero({ imageUrl, displayTitle }: NewsDetailHeroProps) 
   return (
     <>
       <figure
-        className="relative overflow-hidden rounded-2xl glass-layer-elevated glass-noise border border-glass-border/[calc(var(--opacity-soft)*100%)] shadow-glass"
+        className="relative overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-xs"
         style={{ viewTransitionName: "news-hero" }}
       >
         <div
@@ -110,7 +110,7 @@ export function NewsDetailHero({ imageUrl, displayTitle }: NewsDetailHeroProps) 
           />
         </div>
         {!displayTitle && (
-          <figcaption className="border-t border-glass-border/[calc(var(--opacity-soft)*100%)] bg-(--bg-surface)/[calc(var(--opacity-subtle)*100%)] px-5 py-3 text-sm font-medium text-(--text-secondary)">
+          <figcaption className="border-t border-border-subtle bg-surface px-5 py-3 text-sm font-medium text-(--text-secondary)">
             {t("news:alt.heroFallback")}
           </figcaption>
         )}
@@ -120,7 +120,7 @@ export function NewsDetailHero({ imageUrl, displayTitle }: NewsDetailHeroProps) 
           <button
             type="button"
             onClick={() => setLightboxOpen(true)}
-            className="absolute bottom-3 right-3 z-surface inline-flex size-11 items-center justify-center rounded-xl bg-black/[calc(var(--opacity-strong)*100%)] backdrop-blur-sm text-white/[calc(var(--opacity-heavy)*100%)] shadow-sm transition hover:bg-black/[calc(var(--opacity-heavy)*100%)] hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/[calc(var(--opacity-medium)*100%)]"
+            className="absolute bottom-3 right-3 z-surface inline-flex size-11 items-center justify-center rounded-xl border border-border-subtle bg-surface text-text-primary shadow-xs transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             aria-label={t("news:actions.zoomImage")}
           >
             <ZoomIn size={16} />
@@ -134,20 +134,20 @@ export function NewsDetailHero({ imageUrl, displayTitle }: NewsDetailHeroProps) 
         createPortal(
           <div
             ref={lightboxRef}
-            className="fixed inset-0 z-modal flex items-center justify-center bg-black/90 backdrop-blur-sm p-4 sm:p-8"
+            className="fixed inset-0 z-modal flex items-center justify-center bg-page p-4 sm:p-8"
             role="dialog"
             aria-modal="true"
             aria-label={t("news:actions.zoomImage")}
             tabIndex={-1}
           >
-            {/* Backdrop click to close */}
+            {/* Scrim click to close */}
             {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
             <div className="absolute inset-0" onClick={() => setLightboxOpen(false)} />
 
             <button
               type="button"
               onClick={() => setLightboxOpen(false)}
-              className="absolute top-4 right-4 z-surface inline-flex size-11 items-center justify-center rounded-full bg-white/[calc(var(--opacity-dim)*100%)] text-white transition hover:bg-white/[calc(var(--opacity-soft)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/[calc(var(--opacity-medium)*100%)]"
+              className="absolute top-4 right-4 z-surface inline-flex size-11 items-center justify-center rounded-full border border-border-subtle bg-surface text-text-primary shadow-xs transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               aria-label={t("common:buttons.close")}
             >
               <CloseIcon size={20} />

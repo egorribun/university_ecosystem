@@ -11,7 +11,7 @@ import { beforeAll, describe, expect, it } from "vitest"
  *
  * Tailwind silently emits nothing for an unknown colour, so a typo or a token
  * that was never mapped into `@theme` (e.g. `border-warning-border`,
- * `bg-glass-bg`) renders transparent or falls back to currentColor without any
+ * `bg-panel-bg`) renders transparent or falls back to currentColor without any
  * build error. The check asks Tailwind's own design system, loaded from
  * `src/styles/tailwind.css`, whether each candidate compiles.
  */
@@ -137,10 +137,10 @@ describe("theme colour utilities", () => {
     expect(
       designSystem.candidatesToCss([
         "border-warning-border",
-        "bg-glass-bg",
+        "bg-panel-bg",
         "text-error",
         "border-warning-text/[calc(var(--opacity-medium)*100%)]",
-        "bg-glass",
+        "bg-panel",
       ])
     ).toEqual([null, null, null, expect.any(String), expect.any(String)])
   })

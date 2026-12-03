@@ -216,7 +216,7 @@ export function ExportDropdown({
         }}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-semibold text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+        className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
       >
         {shouldShowExportSpinner(isExporting, exporting) ? (
           <div
@@ -235,7 +235,7 @@ export function ExportDropdown({
           <m.div
             role="menu"
             {...menuMotion}
-            className="sched-export-dropdown sched-matte-card"
+            className="sched-export-dropdown border border-border-subtle bg-surface shadow-xs"
             onBlur={(event) => {
               if (event.relatedTarget === null && exporting !== null) return
               if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)

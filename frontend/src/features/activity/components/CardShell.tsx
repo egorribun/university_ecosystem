@@ -1,14 +1,9 @@
-import type { ReactNode, CSSProperties } from "react"
+import type { ReactNode } from "react"
+import { Card } from "@/components/ui/Card"
 import { cn } from "@/utils/cn"
 
-const ACCENT_MAP = {
-  neutral: undefined,
-  success: "var(--activity-present-accent)",
-  info: "var(--activity-grade-accent)",
-  warning: "var(--activity-participation-accent)",
-} as const
-
-type CardShellTone = keyof typeof ACCENT_MAP
+/** Statistic family of the card; exposed as `data-tone` for styling hooks. */
+type CardShellTone = "neutral" | "success" | "info" | "warning"
 
 type CardShellProps = {
   tone?: CardShellTone
@@ -23,18 +18,23 @@ export default function CardShell({
   className,
   "aria-label": ariaLabel,
 }: CardShellProps) {
-  const accent = ACCENT_MAP[tone]
-
   return (
-    <div
+    <Card
       role="group"
-      className={cn("activity-card-matte", className)}
-      style={accent ? ({ "--_accent": accent } as CSSProperties) : undefined}
+      padding="none"
+      data-tone={tone}
+      className={cn(
+        "overflow-clip print:break-inside-avoid",
+        // Rows stack once the card's `activity-card` container is 280px or
+        // narrower (the parent grid cell declares the container).
+        "@max-[280px]/activity-card:[&_.flex]:flex-col @max-[280px]/activity-card:[&_.flex]:items-start",
+        className
+      )}
       aria-label={ariaLabel}
     >
-      <div className="flex h-full w-full flex-col items-stretch rounded-2xl p-4 text-left md:p-6 xl:p-8">
+      <div className="flex h-full w-full flex-col items-stretch p-4 text-left md:p-6 xl:p-8">
         <div className="flex flex-1 flex-col gap-2">{children}</div>
       </div>
-    </div>
+    </Card>
   )
 }

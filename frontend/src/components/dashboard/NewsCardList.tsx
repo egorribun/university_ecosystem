@@ -28,7 +28,7 @@ export const NewsCardList = memo(function NewsCardList({
         {[1, 2].map((i) => (
           <div
             key={i}
-            className="flex items-start gap-4 rounded-xl bg-(--bg-matte-list) px-4 py-3 opacity-medium"
+            className="flex items-start gap-4 rounded-lg bg-(--bg-surface-hover) px-4 py-3 opacity-medium"
           >
             <Skeleton width="2.75rem" height="2.75rem" rounded="9999rem" className="shrink-0" />
             <div className="flex-1 space-y-2">
@@ -55,8 +55,8 @@ export const NewsCardList = memo(function NewsCardList({
             <button
               type="button"
               className={cn(
-                "group list-item-blue list-item-blue-hover",
-                "flex items-center gap-4 text-left sm:gap-5"
+                "group flex w-full items-center gap-4 rounded-lg border border-border-subtle bg-surface px-4 py-3.5 text-left sm:gap-5",
+                "transition-colors duration-fast hover:bg-(--bg-surface-hover)"
               )}
               onClick={() => navigate({ to: "/news/$id", params: { id: n.id } })}
               title={n.title}
@@ -65,7 +65,7 @@ export const NewsCardList = memo(function NewsCardList({
             >
               <DateBullet date={n.created_at} locale={locale} descriptionId={rowId} />
               <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="text-base font-bold leading-snug text-text-primary line-clamp-2">
+                <span className="text-base font-semibold leading-snug text-text-primary line-clamp-2">
                   {n.title}
                 </span>
                 {/* The title alone names the row; the excerpt is its description. */}
@@ -80,7 +80,7 @@ export const NewsCardList = memo(function NewsCardList({
               </div>
               <span
                 aria-hidden="true"
-                className="ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-(--border-matte) bg-(--bg-matte-list) text-text-primary opacity-0 transition-all duration-base group-hover:opacity-100 group-hover:border-brand group-hover:bg-brand/[calc(var(--opacity-faint)*100%)] group-hover:text-brand"
+                className="ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-brand opacity-0 transition-opacity duration-base group-hover:opacity-100"
               >
                 <ArrowRight aria-hidden="true" className="h-4 w-4" />
               </span>

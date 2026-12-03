@@ -68,22 +68,25 @@ test.describe("Desktop navbar between the tablet and wide breakpoints", () => {
       await gotoWithTransientRetry(page, "/news")
       const navbar = page.locator("nav.vt-navbar")
       await expect(navbar).toBeVisible()
-      const settings = navbar.locator("#navbar-settings-btn")
+      // The account menu trigger is the last header control; the old settings
+      // gear and name button moved into its menu.
+      const account = navbar.locator("#navbar-account-btn")
       const mapLink = navbar.locator("#navbar-link-map")
       await expect(mapLink).toBeVisible()
-      await expect(settings).toBeVisible()
+      await expect(account).toBeVisible()
+      await expect(navbar.locator("#navbar-settings-btn")).toHaveCount(0)
 
       const metrics = await page.evaluate(() => {
         const content = document.querySelector<HTMLElement>("nav.vt-navbar > div > div")
-        const settingsButton = document.querySelector<HTMLElement>("#navbar-settings-btn")
-        if (!content || !settingsButton) throw new Error("navbar geometry is missing")
+        const accountButton = document.querySelector<HTMLElement>("#navbar-account-btn")
+        if (!content || !accountButton) throw new Error("navbar geometry is missing")
         const contentRect = content.getBoundingClientRect()
-        const settingsRect = settingsButton.getBoundingClientRect()
+        const accountRect = accountButton.getBoundingClientRect()
         return {
           scrollWidth: content.scrollWidth,
           clientWidth: content.clientWidth,
           contentRight: contentRect.right,
-          settingsRight: settingsRect.right,
+          accountRight: accountRect.right,
           viewport: window.innerWidth,
         }
       })
@@ -91,10 +94,10 @@ test.describe("Desktop navbar between the tablet and wide breakpoints", () => {
       expect(metrics.scrollWidth, "navbar content overflow").toBeLessThanOrEqual(
         metrics.clientWidth + 1
       )
-      expect(metrics.settingsRight, "settings inside the navbar pill").toBeLessThanOrEqual(
+      expect(metrics.accountRight, "account menu inside the navbar pill").toBeLessThanOrEqual(
         metrics.contentRight + 1
       )
-      expect(metrics.settingsRight, "settings inside the viewport").toBeLessThanOrEqual(
+      expect(metrics.accountRight, "account menu inside the viewport").toBeLessThanOrEqual(
         metrics.viewport
       )
     })

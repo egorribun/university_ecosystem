@@ -28,8 +28,10 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
       onCheckedChange?.(e.target.checked)
     }
 
+    // The label keeps a 44px target, but its negative margin lets the 20px box
+    // sit flush with the content edge and keeps the row's own gap to its text.
     return (
-      <label className="relative inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
+      <label className="relative -m-3 inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center">
         <input
           {...props}
           ref={inputRef}
@@ -42,12 +44,12 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
         />
         <div
           className={cn(
-            "flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg border-2 transition-all duration-base",
-            "border-(--border-control) bg-glass backdrop-blur-glass shadow-glass",
-            "hover:border-brand/[calc(var(--opacity-medium)*100%)] hover:bg-glass-tint1",
+            // A square box with a small radius, so it never reads as a radio.
+            "flex h-5 w-5 cursor-pointer items-center justify-center rounded-[0.3125rem] border-2 transition-colors duration-base",
+            "border-(--border-control) bg-surface",
+            "hover:border-brand",
             "peer-focus-visible:ring-4 peer-focus-visible:ring-brand/[calc(var(--opacity-dim)*100%)]",
-            isChecked &&
-              "border-brand bg-brand/[calc(var(--opacity-dim)*100%)] shadow-glow-primary",
+            isChecked && "border-brand bg-brand",
             disabled && "cursor-not-allowed grayscale",
             className
           )}
@@ -60,12 +62,12 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.5, opacity: 0 }}
                 transition={{ type: "spring", stiffness: 500, damping: 30 }}
-                className="text-brand check-celebrate"
+                className="text-inverse-text"
               >
                 {isIndeterminate ? (
-                  <Minus className="h-4 w-4" style={{ strokeWidth: 3 }} />
+                  <Minus className="h-3.5 w-3.5" style={{ strokeWidth: 3 }} />
                 ) : (
-                  <Check className="h-4 w-4" style={{ strokeWidth: 4 }} />
+                  <Check className="h-3.5 w-3.5" style={{ strokeWidth: 4 }} />
                 )}
               </m.div>
             )}

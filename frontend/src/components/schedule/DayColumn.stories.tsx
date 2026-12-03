@@ -59,7 +59,7 @@ const typeColor = (val?: string | null) => {
     case "lab":
       return "#f59e0b"
     default:
-      return "#64748b"
+      return "var(--lesson-type-default)"
   }
 }
 

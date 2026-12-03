@@ -39,7 +39,7 @@ export function EventDetailBody({
       </section>
 
       {/* Divider */}
-      <div className="h-px bg-(--glass-border)" aria-hidden="true" />
+      <div className="h-px bg-border-subtle" aria-hidden="true" />
 
       {/* Files section */}
       <section aria-labelledby="event-files-heading" style={{ scrollMarginTop: "5rem" }}>

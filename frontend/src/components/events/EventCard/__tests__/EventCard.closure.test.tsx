@@ -73,7 +73,6 @@ import EventCard from "../EventCard"
 
 const makeLogic = () => ({
   user: { id: "user-1", role: "admin" },
-  spotlight: { mouseX: {}, mouseY: {}, onMouseMove: vi.fn() },
   menuId: "event-card-menu-event-1",
   timeStatus: { status: "soon" as const },
   eventEnded: false,

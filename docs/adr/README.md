@@ -56,3 +56,4 @@ This directory contains architectural decision records (ADRs) for the University
 54. [ADR-054: Docker Compose Is the MVP Deployment Target](ADR-054-mvp-docker-compose-deployment-target.md)
 55. [ADR-055: Retention Cleanup Under Tenant RLS](ADR-055-retention-cleanup-under-tenant-rls.md)
 56. [ADR-056: Account Lockout Keyed on Email](ADR-056-account-lockout-keyed-on-email.md)
+57. [ADR-057: Flat, Minimal Design System](ADR-057-flat-minimal-design-system.md)

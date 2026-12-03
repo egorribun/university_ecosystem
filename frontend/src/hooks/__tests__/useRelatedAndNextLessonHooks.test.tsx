@@ -210,13 +210,12 @@ describe("useNextLesson, useRelatedEvents, useRelatedNews, useRouteType hooks", 
       expect(result.current.isMessenger).toBe(true)
       expect(result.current.hideFooter).toBe(true)
 
-      mockUseRouterState.mockReturnValue("/profile")
-      result = renderHook(() => useRouteType()).result
-      expect(result.current.isProfile).toBe(true)
-
       mockUseRouterState.mockReturnValue("/settings")
       result = renderHook(() => useRouteType()).result
       expect(result.current.isSettings).toBe(true)
+      expect(result.current.isCompactPage).toBe(false)
+      expect(result.current.hideFooter).toBe(false)
+      expect(result.current).not.toHaveProperty("isProfile")
     })
   })
 })

@@ -24,7 +24,6 @@ import { Button } from "@/components/ui/Button"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import { NewsComments } from "@/components/news/NewsComments"
 import { RelatedNews } from "@/components/news/RelatedNews"
-import { NewsBackdrop } from "@/components/news/NewsBackdrop"
 import { NewsDetailSkeleton } from "@/components/news/NewsDetailSkeleton"
 import { NewsDetailHeader } from "@/components/news/NewsDetailHeader"
 import { NewsDetailHero } from "@/components/news/NewsDetailHero"
@@ -44,7 +43,6 @@ import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
 import { estimateReadingTime } from "@/utils/readingTime"
 import { TIMEOUTS } from "@/config/timeouts"
-import useMediaQuery from "@/hooks/useMediaQuery"
 import { setNewsHeroId } from "@/utils/newsTransition"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 
@@ -68,8 +66,6 @@ function NewsDetailArticle({ id }: { id: string }) {
   const { language } = useLanguage()
   const queryClient = useQueryClient()
   const isRestoring = useIsRestoring()
-  const isNarrow = useMediaQuery("(max-width: 768px)")
-  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   /* ── Bookmarks ── */
   const { isBookmarked, toggleBookmark } = useBookmarks()
@@ -293,7 +289,7 @@ function NewsDetailArticle({ id }: { id: string }) {
     return (
       <>
         <SEO title={t("news:pageTitle")} description={t("news:pageDescription")} />
-        <NewsDetailSkeleton isNarrow={isNarrow} prefersReducedMotion={prefersReducedMotion} />
+        <NewsDetailSkeleton />
       </>
     )
   }
@@ -309,23 +305,22 @@ function NewsDetailArticle({ id }: { id: string }) {
     return (
       <>
         <SEO title={t("news:pageTitle")} description={t("news:pageDescription")} />
-        <div className="news-theme aurora-mesh relative min-h-[60vh] flex items-center justify-center px-4">
-          <NewsBackdrop isNarrow={isNarrow} prefersReducedMotion={prefersReducedMotion} />
-          <div className="relative z-[1] glass-layer-surface glass-noise rounded-2xl p-8 sm:p-10 max-w-[28rem] text-center space-y-4">
+        <div className="news-theme relative min-h-[60vh] flex items-center justify-center px-4">
+          <div className="relative z-[1] rounded-xl border border-border-subtle bg-surface shadow-xs p-8 sm:p-10 max-w-[28rem] text-center space-y-4">
             <p className="text-lg font-semibold text-(--error-text)">
               {t("news:states.loadError")}
             </p>
             <div className="flex flex-wrap justify-center gap-3">
               {(errorStatus ?? 0) >= 500 && (
                 <Button
-                  variant="glass"
+                  variant="outline"
                   disabled={query.isFetching}
                   onClick={() => void query.refetch({ cancelRefetch: false })}
                 >
                   {t("common:errorBoundary.retry")}
                 </Button>
               )}
-              <Button variant="glass" onClick={handleBack}>
+              <Button variant="outline" onClick={handleBack}>
                 {t("common:buttons.back")}
               </Button>
             </div>
@@ -342,11 +337,9 @@ function NewsDetailArticle({ id }: { id: string }) {
       <div ref={progressRef} className="news-reading-progress" aria-hidden="true" />
 
       <div
-        className="news-theme aurora-mesh relative min-h-screen overflow-clip touch-pan-y"
+        className="news-theme relative min-h-screen overflow-clip touch-pan-y"
         {...swipeHandlers}
       >
-        <NewsBackdrop isNarrow={isNarrow} prefersReducedMotion={prefersReducedMotion} />
-
         <div className="relative z-[1] px-4 sm:px-6 md:px-10 lg:px-14 pb-20 pt-6 sm:pt-8">
           <SEO
             title={displayTitle}
@@ -359,7 +352,7 @@ function NewsDetailArticle({ id }: { id: string }) {
           />
 
           <Button
-            variant="glass"
+            variant="outline"
             onClick={handleBack}
             leadingIcon={<ArrowBackIcon size={18} />}
             className="mb-6"
@@ -429,7 +422,7 @@ function NewsDetailArticle({ id }: { id: string }) {
                   </p>
                 )}
                 <Button
-                  variant="glass"
+                  variant="outline"
                   onClick={loadMoreComments}
                   disabled={isLoadingMoreComments}
                   aria-busy={isLoadingMoreComments}
@@ -474,17 +467,17 @@ function NewsDetailArticle({ id }: { id: string }) {
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => setShareDialogOpen(false)}
-                  className="group flex items-center gap-3 rounded-xl glass-layer-surface border border-glass-border/[calc(var(--opacity-soft)*100%)] px-4 py-3 transition hover:border-glass-border hover:shadow-sm"
+                  className="group flex items-center gap-3 rounded-xl border border-border-subtle bg-surface px-4 py-3 transition-colors hover:border-border-strong hover:bg-surface-hover"
                 >
                   <span
                     className={cn(
-                      "inline-flex h-10 w-10 items-center justify-center rounded-full bg-(--bg-surface)/[calc(var(--opacity-hover)*100%)] shadow-sm transition group-hover:scale-105",
+                      "inline-flex h-10 w-10 items-center justify-center rounded-full bg-surface-hover",
                       option.accent
                     )}
                   >
                     <Icon className="h-5 w-5" />
                   </span>
-                  <span className="text-sm font-semibold text-text-primary">{option.label}</span>
+                  <span className="text-sm font-medium text-text-primary">{option.label}</span>
                 </a>
               )
             })}

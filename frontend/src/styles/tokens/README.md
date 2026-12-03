@@ -10,7 +10,7 @@ to every component, every Tailwind utility, and exported to TypeScript via
 The token system has three layers, each with a clear responsibility:
 
 ```
-primitives.css     — raw values: color scales, blurs, opacities, motion timings
+primitives.css     — raw values: color scales, spacing, opacities, motion timings
        │             (no semantic intent; just numeric constants)
        ▼
 semantics.css      — semantic mappings: --bg-page, --text-primary, --color-brand,
@@ -23,14 +23,63 @@ scoped tokens      — feature-page tokens scoped to .{events,news,schedule,...}
 ```
 
 The complementary `../partials/` directory holds primitives that aren't
-semantic mappings but cross-cut layers — `_glass-layers.css` for frosted
-glass surfaces, `_modern-css.css` for `@property` registrations and
-modern-CSS utilities, `_micro-interactions.css` for hover/focus animations.
+semantic mappings but cross-cut layers — `_modern-css.css` for `@property`
+registrations and modern-CSS utilities, `_micro-interactions.css` for
+hover/focus animations. Surfaces are flat: a solid semantic fill and a 1px
+subtle border, with no glass, blur, noise, orbs or decorative gradients
+([ADR-057](../../../../docs/adr/ADR-057-flat-minimal-design-system.md)).
+
+## Palette
+
+Both themes are built from warm neutrals and one blue accent:
+
+| Role                    | Light (`:root`)     | Dark (`.dark`, "warm graphite") |
+| ----------------------- | ------------------- | ------------------------------- |
+| `--bg-page`             | stone-50 `#fafaf9`  | graphite-950 `#100f0e`          |
+| `--bg-surface`          | white               | graphite-900 `#1a1917`          |
+| `--bg-surface-hover`    | stone-100 `#f5f5f4` | graphite-850 `#22201e`          |
+| `--bg-surface-raised`   | white               | graphite-850 `#22201e`          |
+| `--border-subtle`       | stone-200 `#e7e5e4` | graphite-800 `#2e2b28`          |
+| `--border-strong`       | stone-300 `#d6d3d1` | graphite-700 `#403c38`          |
+| `--border-control`      | stone-450 `#8a837e` | graphite-500 `#7a746d`          |
+| `--text-primary`        | stone-900 `#1c1917` | graphite-100 `#eeebe7`          |
+| `--text-secondary`      | stone-600 `#57534e` | graphite-300 `#aea8a1`          |
+| `--text-tertiary`       | stone-550 `#736c67` | graphite-400 `#8f8981`          |
+| `--primary-main`        | blue-600 `#2563eb`  | cobalt-300 `#7aa7ff`            |
+| `--primary-solid`       | blue-600 `#2563eb`  | cobalt-500 `#2f6bed`            |
+| `--primary-subtle`      | blue-50 `#eff6ff`   | cobalt-950 `#1c2438`            |
+| `--primary-subtle-text` | blue-700 `#1d4ed8`  | cobalt-200 `#a9c4ff`            |
+| `--bg-popover`          | white               | graphite-750 `#322f2c`          |
+
+- `--primary-main` (Tailwind `brand`) is the accent of links, icons, focus
+  rings and selection marks. Solid primary buttons use `--primary-solid`
+  (`bg-brand-solid`, `hover:bg-brand-solid-hover`) under `--text-on-primary`
+  (`text-on-brand`); in light both resolve to blue-600, in dark the fill is
+  the deeper cobalt-500 so white copy keeps 4.5:1. `text-inverse-text` is the
+  copy on accent (`bg-brand`) and status fills.
+- Soft accent chips pair `--primary-subtle` / `--primary-subtle-bg` with
+  `--primary-subtle-text` (`text-brand-subtle-text`).
+- Form fields use `--input-border` (the `--border-control` boundary, 3:1 on
+  every fill) and the disabled pair `--bg-disabled` / `--text-disabled`
+  instead of fading the control.
+- `slate` primitives remain only for feature code that still names them;
+  theme tokens never resolve to them. Stone 450/550 are in-between steps that
+  keep 3:1 and 4.5:1 on the stone-100 hover fill.
+
+`src/tests/accessibility/tokenContrast.test.ts` resolves these sheets and
+checks every key pair in both themes (text 4.5:1, control boundaries 3:1,
+status colours, badges, chips, disabled state, placeholders, brand-mark
+plate), so a palette edit that drops below WCAG AA fails the suite.
+
+Typography is a single variable family, Onest (`--font-ui`, with
+`--font-display` and Tailwind's `--font-sans` aliased to it), at three
+weights: 400 body (`font-normal`), 500 labels/buttons (`font-medium`), 600
+headings (`font-semibold`). Markup uses no heavier weight utility.
 
 ## Override Pattern (intentional, NOT drift)
 
 Some tokens are **deliberately redefined** in scoped contexts to give a
-themed page bigger typography, custom orbs, or distinct accent colors. The
+themed page bigger typography or a scoped value. The
 canonical example:
 
 ```css
@@ -131,7 +180,7 @@ The sync script:
 
 1. Reads ALL CSS variables in `partials/` + `tokens/` (regex-based)
 2. Categorizes them into TS export groups (colors, motion, fontSize,
-   focusRing, shadows, glass, etc.) by name pattern
+   focusRing, fluidTypography, etc.) by name pattern
 3. Writes typed `as const` exports to `src/theme/tokens.ts`
 
 To add a new token:

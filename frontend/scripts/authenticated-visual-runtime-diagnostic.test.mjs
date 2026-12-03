@@ -836,47 +836,24 @@ test("React numeric identity survives earlier classifier words in decoder argume
 const validNavbarGeometry = () => ({
   controlsValid: true,
   headerContained: true,
-  nameHidden: false,
-  nameVisible: true,
-  naturalWidth: 120,
-  visibleWidth: 80,
-  fallbackComplete: false,
-  labelExpected: true,
+  headerIdentityAbsent: true,
+  accountMenuLabelled: true,
 })
 
-test("navbar geometry rejects clipped fragments, missing controls and overflow without rejecting short names", () => {
+test("navbar geometry rejects overflow, missing controls and a header-borne identity", () => {
   const valid = validNavbarGeometry()
   assert.equal(audit.isAuthenticatedNavbarGeometryValid(valid), true)
-  assert.equal(
-    audit.isAuthenticatedNavbarGeometryValid({ ...valid, naturalWidth: 12, visibleWidth: 12 }),
-    true
-  )
   for (const invalid of [
     null,
-    { ...valid, visibleWidth: 5 },
+    undefined,
     { ...valid, controlsValid: false },
     { ...valid, headerContained: false },
-    { ...valid, nameVisible: false },
-    { ...valid, naturalWidth: NaN },
-    { ...valid, visibleWidth: Infinity },
-    { ...valid, visibleWidth: -1 },
-    { ...valid, naturalWidth: -1 },
+    { ...valid, headerIdentityAbsent: false },
+    { ...valid, accountMenuLabelled: false },
+    { ...valid, controlsValid: "true" },
   ]) {
     assert.equal(audit.isAuthenticatedNavbarGeometryValid(invalid), false)
   }
-  const hidden = {
-    ...valid,
-    nameHidden: true,
-    nameVisible: false,
-    labelExpected: false,
-    fallbackComplete: true,
-  }
-  assert.equal(audit.isAuthenticatedNavbarGeometryValid(hidden), true)
-  assert.equal(
-    audit.isAuthenticatedNavbarGeometryValid({ ...hidden, fallbackComplete: false }),
-    false
-  )
-  assert.equal(audit.isAuthenticatedNavbarGeometryValid({ ...hidden, labelExpected: true }), false)
   assert.equal(
     audit.findNavbarGeometryIssues([
       { viewportWidth: 390 },
@@ -887,10 +864,10 @@ test("navbar geometry rejects clipped fragments, missing controls and overflow w
   )
 })
 
-test("navbar observation measures clipping and full-name references without returning text", async () => {
+test("navbar observation measures the account menu row without returning text", async () => {
   const { JSDOM } = await import("jsdom")
   const dom = new JSDOM(
-    `<style>* { opacity:1; visibility:visible } html { font-size:16px }</style><nav class="vt-navbar"><a id="navbar-logo-link" href="/dashboard">Logo</a><ul class="navbar-desktop-nav">${["dashboard", "news", "schedule", "events", "activity", "map"].map((route) => `<li><a id="navbar-link-${route}" href="/${route}">${route}</a></li>`).join("")}</ul><div id="actions"><button id="global-messenger-btn"></button><button id="global-notifications-btn"></button><div><button id="avatar"></button><div class="navbar-user-name"><button id="name">Private Synthetic Name</button></div><button id="navbar-settings-btn"></button></div></div></nav>`
+    `<style>* { opacity:1; visibility:visible } html { font-size:16px }</style><nav class="vt-navbar"><a id="navbar-logo-link" href="/dashboard">Logo</a><ul class="navbar-desktop-nav">${["dashboard", "news", "schedule", "events", "activity", "map"].map((route) => `<li><a id="navbar-link-${route}" href="/${route}">${route}</a></li>`).join("")}</ul><div id="actions"><button id="global-messenger-btn"></button><button id="global-notifications-btn"></button><div><button id="navbar-account-btn" aria-haspopup="menu" aria-label="Private Synthetic Account"><img alt="Private Synthetic Name"></button></div></div></nav>`
   )
   const originals = ["document", "window"].map((key) => [
     key,
@@ -916,8 +893,7 @@ test("navbar observation measures clipping and full-name references without retu
     for (const [index, id] of [
       "global-messenger-btn",
       "global-notifications-btn",
-      "avatar",
-      "navbar-settings-btn",
+      "navbar-account-btn",
     ].entries())
       document.getElementById(id).getBoundingClientRect = () => rect(index * 50, 44)
     const navigation = [...document.querySelectorAll("#navbar-logo-link, .navbar-desktop-nav a")]
@@ -925,28 +901,31 @@ test("navbar observation measures clipping and full-name references without retu
       link.getBoundingClientRect = () => rect(300 + index * 100, 90)
     })
     document.getElementById("actions").getBoundingClientRect = () => rect(0, 260)
-    const name = document.querySelector(".navbar-user-name")
-    name.getBoundingClientRect = () => rect(200, 5)
-    document.getElementById("name").getBoundingClientRect = () => rect(200, 5)
-    document.createRange = () => ({
-      selectNodeContents() {},
-      getBoundingClientRect: () => rect(200, 120),
-    })
     const observe = () => audit.measureAuthenticatedNavbarGeometry()
-    const clipped = observe()
-    assert.equal(clipped.visibleWidth, 5)
-    assert.equal(audit.isAuthenticatedNavbarGeometryValid(clipped), false)
-    name.style.display = "none"
-    document.getElementById("avatar").setAttribute("aria-describedby", "name")
-    const hidden = observe()
-    assert.equal(audit.isAuthenticatedNavbarGeometryValid(hidden), true)
+    const settled = observe()
+    assert.equal(audit.isAuthenticatedNavbarGeometryValid(settled), true)
     assert.equal(
-      Object.values(hidden).every(
+      Object.values(settled).every(
         (value) => typeof value === "number" || typeof value === "boolean"
       ),
       true
     )
-    assert.equal(JSON.stringify(hidden).includes("Private"), false)
+    assert.equal(JSON.stringify(settled).includes("Private"), false)
+
+    // A header-borne name or settings gear means the old shell came back.
+    const actions = document.getElementById("actions")
+    const legacyName = document.createElement("div")
+    legacyName.className = "navbar-user-name"
+    actions.append(legacyName)
+    assert.equal(observe().headerIdentityAbsent, false)
+    assert.equal(audit.isAuthenticatedNavbarGeometryValid(observe()), false)
+    legacyName.remove()
+    const legacySettings = document.createElement("button")
+    legacySettings.id = "navbar-settings-btn"
+    actions.append(legacySettings)
+    assert.equal(audit.isAuthenticatedNavbarGeometryValid(observe()), false)
+    legacySettings.remove()
+    assert.equal(audit.isAuthenticatedNavbarGeometryValid(observe()), true)
     for (const link of navigation) {
       const parent = link.parentElement
       const next = link.nextSibling
@@ -964,8 +943,19 @@ test("navbar observation measures clipping and full-name references without retu
     }
     assert.equal(audit.isAuthenticatedNavbarGeometryValid(observe()), true)
 
-    document.getElementById("avatar").setAttribute("aria-describedby", "missing")
+    const account = document.getElementById("navbar-account-btn")
+    account.setAttribute("aria-label", " ")
     assert.equal(audit.isAuthenticatedNavbarGeometryValid(observe()), false)
+    account.setAttribute("aria-label", "Private Synthetic Account")
+    account.removeAttribute("aria-haspopup")
+    assert.equal(audit.isAuthenticatedNavbarGeometryValid(observe()), false)
+    account.setAttribute("aria-haspopup", "menu")
+    account.disabled = true
+    assert.equal(audit.isAuthenticatedNavbarGeometryValid(observe()), false)
+    account.disabled = false
+    account.removeAttribute("aria-label")
+    assert.equal(audit.isAuthenticatedNavbarGeometryValid(observe()), false)
+    account.setAttribute("aria-label", "Private Synthetic Account")
     document.getElementById("global-messenger-btn").remove()
     assert.equal(observe(), null)
   } finally {

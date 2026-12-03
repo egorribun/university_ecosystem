@@ -1,4 +1,3 @@
-import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
 import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 import compiledCss from "@/styles/tailwind.css?inline"
 import postcss from "postcss"
@@ -651,8 +650,10 @@ describe("StoryViewer", () => {
     })
     const imageStage = screen.getByRole("dialog").querySelector('[class*="aspect-9/16"]')!
     const imageOverlay = imageStage.querySelector('[class*="absolute bottom-0"]')!
-    expect(imageOverlay).toHaveClass("gap-4", "p-(--fluid-card-p)", "pt-12", "sm:pt-16")
-    expectInlineStyle(imageOverlay, { backdropFilter: "blur(var(--blur-glass))" })
+    expect(imageOverlay).toHaveClass("gap-4", "p-(--fluid-card-p)", "bg-cover-scrim")
+    expect(imageOverlay).not.toHaveClass("pt-12", "sm:pt-16")
+    // The copy sits on a solid scrim: no inline gradient or backdrop filter.
+    expect(imageOverlay).not.toHaveAttribute("style")
     expect(screen.getAllByRole("progressbar")[0]!.firstElementChild).toHaveClass(
       "bg-white",
       "transition-all",
@@ -692,25 +693,19 @@ describe("StoryViewer", () => {
     expect(document.querySelector('[role="presentation"]')).toHaveClass(
       "bg-black/[calc(var(--opacity-heavy)*100%)]"
     )
-    // One theme-independent definition each: the white copy, progress bars and
-    // controls sit on slate-950 and blue-700, never on the light page colour.
-    // Lightning CSS adds a hex fallback for browsers without color-mix().
-    const declarations = new Map<string, { selector: string; value: string }[]>()
-    postcss.parse(compiledCss).walkDecls(/^--(grad-story-fade|story-stage-fallback)$/, (decl) => {
+    // One theme-independent definition: the white copy, progress bars and
+    // controls sit on the solid graphite-950 cover scrim, never on the light
+    // page colour. Lightning CSS may add a hex fallback without color-mix().
+    const entries: { selector: string; value: string }[] = []
+    postcss.parse(compiledCss).walkDecls(/^--cover-scrim$/, (decl) => {
       const selector = decl.parent?.type === "rule" ? (decl.parent as postcss.Rule).selector : ""
-      declarations.set(decl.prop, [
-        ...(declarations.get(decl.prop) ?? []),
-        { selector, value: decl.value },
-      ])
+      entries.push({ selector, value: decl.value })
     })
-    for (const name of ["--grad-story-fade", "--story-stage-fallback"]) {
-      const entries = declarations.get(name) ?? []
-      expect(entries.length, name).toBeGreaterThan(0)
-      for (const { selector, value } of entries) {
-        expect(selector, name).toBe(":root")
-        expect(value).toMatch(/var\(--color-slate-950\)|#020618/)
-        expect(value).not.toMatch(/--bg-page|--primary-subtle-bg|--primary-main/)
-      }
+    expect(entries.length).toBeGreaterThan(0)
+    for (const { selector, value } of entries) {
+      expect(selector).toBe(":root")
+      expect(value).toMatch(/var\(--color-graphite-950\)|#100f0e/)
+      expect(value).not.toMatch(/--bg-page|--bg-surface|--primary-subtle-bg|--primary-main/)
     }
   })
 
@@ -724,10 +719,8 @@ describe("StoryViewer", () => {
     expectBaseUtility(imageStage as HTMLElement, "--tw-pan-y", "pan-y")
     expectBaseUtility(imageStage as HTMLElement, "--tw-pinch-zoom", "pinch-zoom")
     const imageOverlay = imageStage.querySelector('[class*="absolute bottom-0"]')!
-    expectInlineStyle(imageOverlay, {
-      backgroundImage: "var(--grad-story-fade)",
-      backdropFilter: "blur(var(--blur-glass))",
-    })
+    expect(imageOverlay).toHaveClass("bg-cover-scrim")
+    expect(imageOverlay).not.toHaveAttribute("style")
 
     rerender(
       <StoryViewer
@@ -737,10 +730,12 @@ describe("StoryViewer", () => {
     )
     const textDialog = screen.getByRole("dialog", { name: "Fallback" })
     const textStage = textDialog.querySelector('[class*="aspect-9/16"]')!
-    expect(textStage).toHaveClass("rounded-md")
-    expectBaseUtility(textStage as HTMLElement, "background-image", "var(--story-stage-fallback)")
+    expect(textStage).toHaveClass("rounded-md", "bg-cover-scrim")
+    expect(textStage).not.toHaveClass("shadow-premium-lift")
+    expectBaseUtility(textStage as HTMLElement, "background-color", "var(--color-cover-scrim)")
     const textOverlay = textStage.querySelector('[class*="absolute bottom-0"]')!
-    expectInlineStyle(textOverlay, { backgroundImage: "var(--grad-story-fade)" })
+    expect(textOverlay).toHaveClass("bg-cover-scrim")
+    expect(textOverlay).not.toHaveAttribute("style")
     expect(screen.getByText("FA")).toBeInTheDocument()
   })
 

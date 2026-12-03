@@ -43,19 +43,17 @@ function SwitchImpl(
       {/* Track */}
       <m.span
         className={cn(
-          "absolute inset-x-0 top-2 h-7 rounded-full border border-border-subtle transition-colors duration-base",
-          "bg-(--bg-surface)-tint backdrop-blur-sm",
-          checked &&
-            "bg-brand/[calc(var(--opacity-dim)*100%)] border-brand/[calc(var(--opacity-soft)*100%)]"
+          "absolute inset-x-0 top-2 h-7 rounded-full border border-(--border-control) bg-surface transition-colors duration-base",
+          checked && "border-brand bg-brand"
         )}
         animate={{
           borderColor: checked
             ? "var(--primary-main)"
             : hover && !disabled
               ? "var(--primary-hover)"
-              : "var(--border-subtle)",
+              : "var(--border-control)",
           backgroundColor: checked
-            ? "color-mix(in srgb, var(--primary-main) 15%, transparent)"
+            ? "var(--primary-main)"
             : hover && !disabled
               ? "var(--bg-surface-hover)"
               : "var(--bg-surface)",
@@ -73,7 +71,7 @@ function SwitchImpl(
         transition={{ type: "spring", stiffness: 500, damping: 30 }}
         className={cn(
           "relative z-deep ml-0.5 block h-5.5 w-5.5 rounded-full bg-surface shadow-surface",
-          "border border-glass-border-subtle"
+          "border border-(--border-control)"
         )}
         style={{
           transformOrigin: checked ? "left center" : "right center",
