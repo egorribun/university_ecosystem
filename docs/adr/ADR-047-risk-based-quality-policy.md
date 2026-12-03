@@ -3318,3 +3318,62 @@ predecessor path scope. The inventory remains 242 baseline identities,
 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. The owner
 approved the one-to-one rebind on 2026-12-03. This record is not scanner,
 hosted-check or release evidence.
+
+### Redesign Semgrep companion rebind (owner approved 2026-12-03)
+
+The owner's redesign decision of 2026-12-02 makes Onest the only UI font,
+loaded from `frontend/src/routes/__root.tsx`, moves the profile into
+Settings → Account and puts the signed-in identity behind a header account
+menu. Two Semgrep companions change. `frontend/src/main.tsx` (ledger row 1,
+index 0) drops its Inter and Outfit imports, and
+`frontend/scripts/check-bundle-budget.test.mjs` (ledger row 4, index 3) drops
+the deleted Profile and Settings style rows. Their companion digests in
+`quality/semgrep-dispositions.json` and the public-integrity identities in
+disposition records 366 and 380 are rebound one-to-one. Only the identity
+and the evidence change; path, detector type, category, owner, review date
+and the 2027-01-10 expiry are unchanged. Both ledger rows keep their
+finding, context, approval date and expiry. The evidence of both records
+states that the owner approved the one-to-one rebind on 2026-12-03.
+
+The header probe in `frontend/scripts/authenticated-visual-audit.mjs`, the
+primary file of the Semgrep `detect-redos` row 3 (index 2), now follows the
+account menu. Its digest-pinned source changes, but its Semgrep context and
+its companion are unchanged, so no disposition record is rebound for it.
+
+The `_redesign` projection layer in `tests/test_verify_secrets_baseline.py`
+restores the exact predecessors before the older layers run. In the ledger
+it reverses the two companion digests, and in the audit helper it reverses
+six exact fragments; each result must match its pinned predecessor digest.
+For the policy, the newer `_pdf_font` layer runs first, and each of records
+366 and 380 must match its canonical digest before and after the
+restoration. The inventory remains 242 baseline identities,
+524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This record
+is not scanner, hosted-check or release evidence.
+
+### Campus timezone chart source projection (owner approved 2026-12-03)
+
+The owner decided on 2026-12-03 that production runs on Europe/Moscow campus
+time. Staging and production reject a free-form `backend.env`, so the chart
+gains a typed `backend.config.campusTimezone`, empty by default. The schema
+accepts an empty string or an IANA-style zone name of at most 64 characters.
+The backend and outbox-worker deployments render `CAMPUS_TIMEZONE` only when
+the value is set, and the production branch of `.github/scripts/deploy-helm.sh`
+passes `Europe/Moscow`. Production Compose sets the same value; the code
+default, development and CI stay on UTC.
+
+`charts/university-ecosystem/values.yaml` and its `values.schema.json` are
+digest-pinned in the AUD-380 source chain. A newest `_campus_timezone`
+projection layer heads that chart source chain. `_CAMPUS_TIMEZONE_PINS` binds
+the exact current and predecessor SHA-256 of each file, and
+`_CAMPUS_TIMEZONE_INSERTIONS` names the anchor line and the exact five-line
+block inserted after it. The layer removes exactly that block, requires the
+predecessor digest and hands the result to the NOV16 comment and NOV12 chart
+layers, which continue to the unchanged AUD-380 pins. A file that already
+matches its predecessor passes through; any other content fails closed. The
+inserted blocks hold no digest, credential or key reference.
+
+No identity is added: `.secrets.baseline` only moves two `values.yaml` line
+numbers, and the inventory remains 242 baseline identities, 524 dispositions,
+27 Gitleaks fingerprints and 15 Semgrep rows. The owner approved the
+projection rebind on 2026-12-03. This record is not scanner, hosted-check or
+release evidence.
