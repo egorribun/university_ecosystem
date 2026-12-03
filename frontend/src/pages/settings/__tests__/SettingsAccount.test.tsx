@@ -127,6 +127,18 @@ describe("SettingsAccount", () => {
     expect(within(plain).queryByRole("link")).not.toBeInTheDocument()
   })
 
+  it("closes an achievement dialog from its backdrop", async () => {
+    const userAction = userEvent.setup()
+    render(view())
+
+    await userAction.click(screen.getByRole("button", { name: "Award" }))
+    expect(screen.getByRole("dialog", { name: "Award" })).toBeInTheDocument()
+    const backdrop = document.querySelector<HTMLElement>(".bg-drawer-overlay")
+    expect(backdrop).not.toBeNull()
+    await userAction.click(backdrop!)
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
   it("shows each achievement's organizer and month, also in its dialog", async () => {
     authState.user = {
       ...user,

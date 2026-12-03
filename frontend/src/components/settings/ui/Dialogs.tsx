@@ -10,7 +10,7 @@ import useFocusTrap from "@/hooks/useFocusTrap"
  * detail (achievement, QR), `sm`/`md` for small forms and pickers, `lg` for
  * the two-column create/edit forms (news, events).
  */
-export const DIALOG_MAX_WIDTH: Readonly<Record<string, string>> = {
+const DIALOG_MAX_WIDTH: Readonly<Record<string, string>> = {
   xs: "max-w-[22rem]",
   sm: "max-w-[30rem]",
   md: "max-w-[40rem]",

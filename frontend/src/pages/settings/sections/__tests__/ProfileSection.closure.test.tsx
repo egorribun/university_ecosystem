@@ -339,4 +339,17 @@ describe("ProfileSection closure", () => {
     await user.click(screen.getByRole("button", { name: "common:buttons.done" }))
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
+
+  it("closes the contact QR dialog from its backdrop", async () => {
+    const user = userEvent.setup()
+    profileState.user = studentUser
+    render(view())
+
+    await user.click(screen.getByRole("button", { name: "profile:buttons.viewQR" }))
+    expect(screen.getByRole("dialog", { name: "profile:dialog.qr.title" })).toBeInTheDocument()
+    const backdrop = document.querySelector<HTMLElement>(".bg-drawer-overlay")
+    expect(backdrop).not.toBeNull()
+    await user.click(backdrop!)
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
 })
