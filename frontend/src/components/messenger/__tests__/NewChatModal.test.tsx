@@ -91,7 +91,22 @@ describe("NewChatModal", () => {
       { wrapper }
     )
     expect(container.firstChild).toBeNull()
+    expect(screen.queryByRole("dialog")).toBeNull()
     expect(mocks.apiGet).not.toHaveBeenCalled()
+  })
+
+  it("portals the overlay to the document body, outside the page's stacking context", () => {
+    // MainLayout's <main> has a view-transition-name and so is a stacking context. An
+    // overlay rendered inside it paints under the sticky navbar at any z-index, so the
+    // navbar covers the dialog's top edge and stays clickable. The overlay is portalled.
+    const { container } = render(<NewChatModal open onClose={() => {}} onSelect={() => {}} />, {
+      wrapper,
+    })
+    const dialog = screen.getByRole("dialog")
+    const overlay = dialog.parentElement!
+    expect(overlay).toHaveAttribute("role", "presentation")
+    expect(overlay.parentElement).toBe(document.body)
+    expect(container).not.toContainElement(dialog)
   })
 
   it("renders dialog with proper ARIA when open=true", () => {

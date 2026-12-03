@@ -1,3 +1,4 @@
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
 import type { ReactNode } from "react"
 import { fireEvent, render, screen } from "@testing-library/react"
@@ -625,12 +626,22 @@ describe("ChatWindow motion and layout mutation contract", () => {
       "text-[color:var(--text-inverse)]"
     )
     expect(sentAttachmentSize).not.toHaveClass("opacity-medium")
+    // The name declares its own colour, like the size line. Inherited from the link, it
+    // would replay the link's transition-colors on a theme switch and lag behind the
+    // rest of the bubble, which switches at once.
+    const sentName = screen.getByText("sent.pdf")
+    expect(sentName.closest("a")).toBe(sentLink)
+    expect(sentName).toHaveClass("truncate", "text-sm", "font-medium")
+    expectBaseUtility(sentName, "color", "var(--text-inverse)")
     const receivedLink = container.querySelector<HTMLAnchorElement>(
       'a[href="https://example.test/received.pdf"]'
     )!
     expect(receivedLink).toHaveClass("border-border-subtle", "bg-page", "hover:bg-surface-hover")
     expect(receivedLink).not.toHaveClass("bg-brand")
     expect(receivedLink.querySelector(".text-micro")).toHaveClass("opacity-medium")
+    const receivedName = screen.getByText("received.pdf")
+    expect(receivedName.closest("a")).toBe(receivedLink)
+    expectBaseUtility(receivedName, "color", "var(--color-text-primary)")
     expect(receivedLink.querySelector("div")).toHaveClass(
       "p-2",
       "rounded-lg",

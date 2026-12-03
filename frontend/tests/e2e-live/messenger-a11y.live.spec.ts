@@ -240,7 +240,11 @@ test("Messenger group dialog reflows at 720x450 in RU and EN", async ({ page }) 
     expect(bounds.x + bounds.width, `${language} dialog right edge`).toBeLessThanOrEqual(720)
     expect(bounds.y + bounds.height, `${language} dialog bottom edge`).toBeLessThanOrEqual(450)
 
-    const content = dialog.locator(".overflow-y-auto").filter({ has: groupCreate })
+    // A `has` locator is resolved inside each candidate, so it must not start from the
+    // dialog again: `groupCreate` would look for a dialog inside the scroll body.
+    const content = dialog.locator(".overflow-y-auto").filter({
+      has: page.getByRole("button", { name: labels.createGroup, exact: true }),
+    })
     await expect(content).toHaveCount(1)
     const dimensions = await content.evaluate((element) => ({
       client: element.clientHeight,

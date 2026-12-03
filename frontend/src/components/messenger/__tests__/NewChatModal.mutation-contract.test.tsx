@@ -149,16 +149,16 @@ describe("NewChatModal motion/layout mutation contract", () => {
   })
 
   it("keeps overlay and dialog entrance/exit values and accessible shell stable", async () => {
-    const { container } = render(<NewChatModal open onClose={() => {}} onSelect={() => {}} />, {
+    const { baseElement } = render(<NewChatModal open onClose={() => {}} onSelect={() => {}} />, {
       wrapper,
     })
-    const overlay = container.querySelector("[role='presentation']")!
+    const overlay = baseElement.querySelector("[role='presentation']")!
     expect(attr(overlay, "data-motion-initial")).toBe(JSON.stringify({ opacity: 0 }))
     expect(attr(overlay, "data-motion-animate")).toBe(JSON.stringify({ opacity: 1 }))
     expect(attr(overlay, "data-motion-exit")).toBe(JSON.stringify({ opacity: 0 }))
     expect(overlay).toHaveClass("fixed", "inset-0", "z-modal", "p-4")
     await waitFor(() => expect(document.body).not.toHaveClass("blurred"))
-    expect(container.querySelector(".absolute.inset-0")).toHaveClass(
+    expect(baseElement.querySelector(".absolute.inset-0")).toHaveClass(
       "bg-drawer-overlay",
       "cursor-default"
     )
@@ -193,7 +193,7 @@ describe("NewChatModal motion/layout mutation contract", () => {
   it("uses reduced-motion dialog values and keeps close/backdrop handlers", () => {
     state.reduced = true
     const onClose = vi.fn()
-    const { container } = render(<NewChatModal open onClose={onClose} onSelect={() => {}} />, {
+    const { baseElement } = render(<NewChatModal open onClose={onClose} onSelect={() => {}} />, {
       wrapper,
     })
     const dialog = screen.getByRole("dialog")
@@ -206,14 +206,14 @@ describe("NewChatModal motion/layout mutation contract", () => {
     const close = screen.getByRole("button", { name: "common:buttons.close" })
     expect(close).toHaveClass("min-h-[44px]", "min-w-[44px]", "rounded-md")
     fireEvent.click(close)
-    fireEvent.click(container.querySelector(".absolute.inset-0")!)
+    fireEvent.click(baseElement.querySelector(".absolute.inset-0")!)
     expect(onClose).toHaveBeenCalledTimes(2)
   })
 
   it("observes deterministic loading skeleton geometry and listbox semantics", async () => {
     let resolve: ((value: { data: never[] }) => void) | undefined
     state.get.mockReturnValue(new Promise<{ data: never[] }>((done) => (resolve = done)))
-    const { container } = render(<NewChatModal open onClose={() => {}} onSelect={() => {}} />, {
+    const { baseElement } = render(<NewChatModal open onClose={() => {}} onSelect={() => {}} />, {
       wrapper,
     })
     fireEvent.change(screen.getByRole("textbox", { name: "messenger:searchUsers" }), {
@@ -228,14 +228,17 @@ describe("NewChatModal motion/layout mutation contract", () => {
     ).toEqual(["55%", "35%", "68%", "42%", "81%", "49%", "64%", "56%", "77%", "63%"])
     const listbox = screen.getByRole("listbox", { name: "messenger:searchUsers" })
     expect(listbox).toHaveAttribute("aria-busy", "true")
-    expect(container.querySelector(".max-h-96")).toHaveClass("overflow-y-auto", "custom-scrollbar")
+    expect(baseElement.querySelector(".max-h-96")).toHaveClass(
+      "overflow-y-auto",
+      "custom-scrollbar"
+    )
     resolve?.({ data: [] })
   })
 
   it("covers group mode selection, row motion, chips and create validation", async () => {
     state.get.mockResolvedValue({ data: [user("one"), user("two")] })
     const onCreateGroup = vi.fn()
-    const { container } = render(
+    const { baseElement } = render(
       <NewChatModal open onClose={() => {}} onSelect={() => {}} onCreateGroup={onCreateGroup} />,
       { wrapper }
     )
@@ -343,7 +346,7 @@ describe("NewChatModal motion/layout mutation contract", () => {
     expect(
       screen.getAllByRole("option")[0]?.querySelector('span[aria-hidden="true"] svg')
     ).toBeNull()
-    expect(container.querySelector(".max-w-96")).toBeNull()
+    expect(baseElement.querySelector(".max-w-96")).toBeNull()
   })
 
   it("clears group drafts and selected members before the next open", async () => {
