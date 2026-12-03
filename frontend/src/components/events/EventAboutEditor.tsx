@@ -33,6 +33,11 @@ export function EventAboutEditor({
     () => (language === "en" ? (event.about_en ?? "") : (event.about ?? "")),
     [language, event.about_en, event.about]
   )
+  // `description` is the event's short summary (also on its card) and `about`
+  // the long text this section edits. The section shows each once: the summary
+  // leads when it differs from the long text and stands in when there is none,
+  // so the empty state appears only when the event has no description at all.
+  const paragraphs = [...new Set([event.description?.trim(), baseline.trim()])].filter(Boolean)
   const [editing, setEditing] = useState(false)
   // Initialise the draft from the current localized value.  Editing still
   // refreshes it from `baseline`, but deriving the initial value avoids an
@@ -140,14 +145,17 @@ export function EventAboutEditor({
             </Button>
           </div>
         </div>
+      ) : paragraphs.length > 0 ? (
+        <div className="space-y-4">
+          {paragraphs.map((text) => (
+            <p key={text} className="whitespace-pre-line text-lg leading-relaxed text-text-primary">
+              {text}
+            </p>
+          ))}
+        </div>
       ) : (
-        <p
-          className={cn(
-            "whitespace-pre-line text-lg leading-relaxed",
-            baseline ? "text-text-primary" : "text-(--text-secondary)"
-          )}
-        >
-          {baseline || t("events:detail.sections.about.empty")}
+        <p className="whitespace-pre-line text-lg leading-relaxed text-(--text-secondary)">
+          {t("events:detail.sections.about.empty")}
         </p>
       )}
     </div>

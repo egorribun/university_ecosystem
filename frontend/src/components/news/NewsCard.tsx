@@ -2,6 +2,7 @@ import { useLanguage } from "@/contexts/LanguageContext"
 import { useNewsInteraction } from "@/hooks/useNewsInteraction"
 import { useBookmarks } from "@/hooks/useBookmarks"
 import { sanitizeNewsText } from "@/utils/sanitize"
+import { markdownToPreviewText } from "@/utils/markdownPreview"
 import { localizeField } from "@/utils/localize"
 import { inferNewsCategory } from "@/features/news/categories"
 import { estimateReadingTime } from "@/utils/readingTime"
@@ -15,10 +16,10 @@ import { captureSessionEpoch } from "@/stores/sessionEpoch"
 const NewsCardView = lazy(() => import("./NewsCardView").then((m) => ({ default: m.NewsCardView })))
 
 /**
- * Sanitized previews by their localized source text. Only the client effect
- * below fills it, so server renders and the first hydration of the feed (which
- * renders every card before any card effect runs) still start empty and match
- * the server HTML. A card remounted by Back/Forward renders its known preview
+ * Plain-text previews (sanitized, Markdown syntax removed) by their localized
+ * source text. Only the client effect below fills it, so server renders and the
+ * first hydration of the feed (which renders every card before any card effect
+ * runs) still start empty and match the server HTML. A card remounted by Back/Forward renders its known preview
  * in the first commit instead of growing a frame later, so the router restores
  * scroll on the final layout rather than having scroll anchoring shift it by
  * the preview's height.
@@ -172,8 +173,10 @@ const NewsCardComponent: FC<NewsCardProps> = ({
   useEffect(() => {
     let mounted = true
     void sanitizeNewsText(localizedContent).then((text) => {
-      rememberSanitizedPreview(localizedContent, text)
-      if (mounted) setSanitizedPreview(text)
+      // Bodies are Markdown; the two-line card preview shows only their words.
+      const preview = markdownToPreviewText(text)
+      rememberSanitizedPreview(localizedContent, preview)
+      if (mounted) setSanitizedPreview(preview)
     })
     return () => {
       mounted = false

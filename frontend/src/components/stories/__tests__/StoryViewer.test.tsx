@@ -644,6 +644,37 @@ describe("StoryViewer", () => {
     expect(bar).toHaveAttribute("aria-live", "polite")
   })
 
+  it("fills the current segment statically under reduced motion", async () => {
+    motionMocks.prefersReducedMotion = true
+    const stories = [
+      mockStories[0]!,
+      mockStories[1]!,
+      { ...mockStories[1]!, id: "3", title: "Story 3" },
+    ]
+    // Without auto-advance the parent's progress stays at 0.
+    await renderViewer({ stories, activeStoryIndex: 1, progress: 0 })
+    const bars = screen.getAllByRole("progressbar")
+    expect(bars.map((bar) => bar.getAttribute("aria-valuenow"))).toEqual(["100", "100", "0"])
+    expect(bars.map((bar) => (bar.firstElementChild as HTMLElement).style.width)).toEqual([
+      "100%",
+      "100%",
+      "0%",
+    ])
+    expect(bars.map((bar) => bar.getAttribute("aria-live"))).toEqual([null, "polite", null])
+  })
+
+  it("fits the cover inside the stage instead of cropping it", async () => {
+    await renderViewer({
+      stories: [{ ...mockStories[0]!, cover_url: "/media/stories/cover.webp" }],
+    })
+    const cover = screen.getByRole("img", { name: "Story 1" })
+    expect(cover.style.objectFit).toBe("contain")
+    expect(cover).toHaveClass("h-full", "w-full", "bg-black")
+    // The proxy candidates are chosen for the stage width, not a card width.
+    expect(cover).toHaveAttribute("sizes", "(min-width: 62.5rem) 60rem, 96vw")
+    expect(cover.getAttribute("srcset")).toContain("1024w")
+  })
+
   it("exposes the progress styling, overlay spacing, and image backdrop contracts", async () => {
     const firstRender = await renderViewer({
       stories: [{ ...mockStories[0]!, cover_url: "https://cdn.example.com/story.jpg" }],

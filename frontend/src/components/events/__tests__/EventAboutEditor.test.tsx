@@ -144,6 +144,61 @@ describe("EventAboutEditor", () => {
     expect(screen.getByText("events:detail.sections.about.empty")).toBeInTheDocument()
   })
 
+  it("shows the event summary instead of the empty state when there is no long text", () => {
+    const summary = "Профессор расскажет о генеративных моделях в педагогике."
+    render(
+      <EventAboutEditor
+        {...baseProps}
+        event={{ ...baseEvent, about: "", about_en: null, description: summary }}
+        language="ru"
+      />
+    )
+
+    expect(screen.getByText(summary)).toHaveClass("whitespace-pre-line", "text-text-primary")
+    expect(screen.queryByText("events:detail.sections.about.empty")).not.toBeInTheDocument()
+  })
+
+  it("leads with a distinct summary and shows text repeated in both fields once", () => {
+    const { rerender } = render(
+      <EventAboutEditor
+        {...baseProps}
+        event={{ ...baseEvent, description: "  Short summary.  " }}
+        language="en"
+      />
+    )
+    const heading = screen.getByRole("heading", { name: "events:detail.sections.about.title" })
+    const section = heading.parentElement!.parentElement!
+    expect(Array.from(section.querySelectorAll("p"), (p) => p.textContent)).toEqual([
+      "Short summary.",
+      "A hands-on workshop on React 19 concurrent features.",
+    ])
+
+    rerender(
+      <EventAboutEditor
+        {...baseProps}
+        event={{ ...baseEvent, description: `${baseEvent.about_en}\n` }}
+        language="en"
+      />
+    )
+    expect(Array.from(section.querySelectorAll("p"), (p) => p.textContent)).toEqual([
+      "A hands-on workshop on React 19 concurrent features.",
+    ])
+  })
+
+  it("keeps the empty state when the summary and long text are only whitespace", () => {
+    render(
+      <EventAboutEditor
+        {...baseProps}
+        event={{ ...baseEvent, about_en: " \n ", description: "   " }}
+        language="en"
+      />
+    )
+
+    expect(screen.getByText("events:detail.sections.about.empty")).toHaveClass(
+      "text-(--text-secondary)"
+    )
+  })
+
   it("enters edit mode and reverts on cancel", async () => {
     const user = userEvent.setup()
     render(<EventAboutEditor {...baseProps} />)

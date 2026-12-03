@@ -166,5 +166,6 @@
       "title": "No flags registered",
       "description": "Feature flags appear here once a flag is added to k8s/flagd/flags.json together with the code that evaluates it."
     }
-  }
+  },
+  "tableScrollHint": "Scroll the table sideways"
 }

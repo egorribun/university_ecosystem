@@ -248,14 +248,7 @@ export default function EventDetail() {
             {/* Hero image with view transition + lightbox */}
             {event.image_url && <EventDetailHero imageUrl={event.image_url} />}
 
-            {/* Description */}
-            {event.description && (
-              <p className="whitespace-pre-line text-base leading-relaxed text-text-primary max-w-[65ch]">
-                {event.description}
-              </p>
-            )}
-
-            {/* Body — About editor + Files */}
+            {/* Body — the description section (summary and long text) and files */}
             <EventDetailBody
               event={event}
               language={language}

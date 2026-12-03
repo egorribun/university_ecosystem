@@ -3,6 +3,7 @@ import { Flag, Info } from "lucide-react"
 import { useAdminFeatureFlagsQuery } from "@/api/hooks/adminFeatureFlags"
 import { Chip } from "@/components/settings"
 import { EmptyState } from "@/components/ui/EmptyState"
+import { AdminTableScroll } from "./components/AdminTableScroll"
 
 /**
  * AdminFeatureFlagsFeature — Wave 164 SW2 orchestrator.
@@ -54,7 +55,7 @@ export function AdminFeatureFlagsFeature() {
           />
         ) : (
           <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface">
-            <div className="overflow-x-auto">
+            <AdminTableScroll label={t("featureFlags.table.aria")}>
               <table
                 className="w-full text-left border-collapse"
                 aria-label={t("featureFlags.table.aria")}
@@ -120,7 +121,7 @@ export function AdminFeatureFlagsFeature() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </AdminTableScroll>
           </div>
         )}
       </div>

@@ -58,6 +58,19 @@ describe("NewsDetailNavigation", () => {
     expect(links[1]!).toHaveAttribute("href", "/news/$id/next-1")
   })
 
+  it("stacks the flat cards on phones and wraps titles to two lines", () => {
+    render(<NewsDetailNavigation {...baseProps} />)
+    expect(screen.getByRole("navigation", { name: "news:navigation.label" })).toHaveClass(
+      "flex-col",
+      "sm:flex-row"
+    )
+    for (const link of screen.getAllByRole("link")) {
+      expect(link).not.toHaveClass("shadow-xs")
+    }
+    expect(screen.getByText("Previous Article Title")).toHaveClass("line-clamp-2")
+    expect(screen.getByText("Next Article Title")).toHaveClass("line-clamp-2")
+  })
+
   it("renders only the prev link with a spacer when nextId is null", () => {
     render(
       <NewsDetailNavigation

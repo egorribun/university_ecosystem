@@ -26,6 +26,7 @@ import {
   hasNextAdminDeadLetterPage,
 } from "@/api/hooks/adminNotifications"
 import PageFadeIn from "@/components/motion/PageFadeIn"
+import { AdminTableScroll } from "./components/AdminTableScroll"
 import { ReleaseAnnouncementCard } from "./components/ReleaseAnnouncementCard"
 import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { useLocaleFormatters } from "@/i18n/formatters"
@@ -330,14 +331,12 @@ export function AdminNotificationsFeature() {
     }
 
     const allSelected = jobs.every((job) => selected.has(job.id))
+    const tableLabel = t("admin:notifications.table.aria") ?? "Dead-letter queue"
 
     return (
       <div className="mt-4 overflow-hidden rounded-xl border border-border-subtle bg-surface">
-        <div className="overflow-x-auto">
-          <table
-            className="w-full text-left border-collapse"
-            aria-label={t("admin:notifications.table.aria") ?? "Dead-letter queue"}
-          >
+        <AdminTableScroll label={tableLabel}>
+          <table className="w-full text-left border-collapse" aria-label={tableLabel}>
             <thead>
               <tr className="border-b border-border-subtle">
                 <th scope="col" className="px-4 py-3">
@@ -470,7 +469,7 @@ export function AdminNotificationsFeature() {
               })}
             </tbody>
           </table>
-        </div>
+        </AdminTableScroll>
       </div>
     )
   }
