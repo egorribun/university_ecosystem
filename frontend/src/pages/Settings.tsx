@@ -140,10 +140,12 @@ export default function Settings() {
           <div className="mb-6">
             {/* Below `md` the strip bleeds to the screen edges (the page
                 gutter becomes its inner padding), so a partly visible next
-                tab at the edge shows that the row scrolls. */}
+                tab at the edge shows that the row scrolls. Tabs reports only
+                the index of one of its children, and the children mirror
+                SETTINGS_TABS, so the id lookup in onChange is always defined. */}
             <Tabs
               value={tabIndex}
-              onChange={(_, value) => setTab(SETTINGS_TABS[value] ?? DEFAULT_SETTINGS_TAB)}
+              onChange={(_, value) => setTab(SETTINGS_TABS[value]!)}
               variant="scrollable"
               scrollButtons="auto"
               panelId={settingsPanelId}
