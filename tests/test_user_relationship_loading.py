@@ -123,8 +123,15 @@ async def test_registration_create_returns_the_stored_profile(
     assert invited.education_path is not None
     assert invited.education_path.institute == "Test Institute"
     assert plain.full_name == full_name
-    assert invite.is_used is True
-    assert invite.used_by_user_id == invited.id
+    # The caller's commit writes the invite update with the new account.
+    stored_invite = (
+        await db_session.execute(
+            select(models.InviteCode.is_used, models.InviteCode.used_by_user_id).where(
+                models.InviteCode.id == invite.id
+            )
+        )
+    ).one()
+    assert tuple(stored_invite) == (True, invited.id)
     assert await _stored_full_name(db_session, invited.id) == full_name
 
 
@@ -137,11 +144,9 @@ async def test_me_reports_a_confirmed_totp_factor(
     enrollment, _ = await mfa_totp_enrollment_factory(owner)
     token, _session = await create_access_token(str(owner.id), db_session)
 
-    # Loading the user once more with its four MFA collections adds one select
-    # plus one selectin query per collection to the four the request already ran.
+    # No X-Query-Budget override: the factor list fits the default read budget.
     response = await async_client.get(
-        "/users/me",
-        headers={"Authorization": f"Bearer {token}", "X-Query-Budget": "8"},
+        "/users/me", headers={"Authorization": f"Bearer {token}"}
     )
 
     assert response.status_code == 200

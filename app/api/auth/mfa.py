@@ -201,10 +201,8 @@ async def start_totp_enrollment_endpoint(
     reuse_existing = bool(payload.reuse_existing) if payload else False
 
     user_id = user.id
-    from app.models.user_loaders import ensure_mfa_relationships_loaded
-
-    await ensure_mfa_relationships_loaded(db, user)
-
+    # ``require_fresh_mfa`` has already loaded this user's factors, and
+    # ``start_totp_enrollment`` reads enrollments under its own row lock.
     enrollment, secret, otpauth_url = await mfa.start_totp_enrollment(
         db,
         user=user,

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from collections.abc import Iterable, Sequence
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import inspect, select
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload, selectinload, with_parent
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.models.users import User
 
@@ -21,6 +23,23 @@ USER_MFA_RELATIONSHIP_NAMES: tuple[str, ...] = (
     "profile",
     "education_path",
     "recovery_codes",
+)
+
+# The TOTP factor list: what step-up checks and ``/users/me`` read from a user
+# that the auth resolver loaded with ``USER_AUTH_LOAD_OPTIONS``.
+USER_TOTP_RELATIONSHIP_NAMES: tuple[str, ...] = ("totp_enrollments",)
+
+# What a ``UserOut`` response built from any ORM user reads: the 1:1 children,
+# the TOTP factor list and the email-change tokens behind ``pending_email``.
+# Challenges never enter a response, and recovery codes are not loaded:
+# ``recovery_codes_left`` is not read by the client.
+USER_OUT_RELATIONSHIP_NAMES: tuple[str, ...] = (
+    "preferences",
+    "spotify",
+    "profile",
+    "education_path",
+    "totp_enrollments",
+    "email_change_tokens",
 )
 
 USER_MFA_COLLECTION_OPTIONS: tuple[Any, ...] = (
@@ -78,20 +97,65 @@ USER_AUTH_WITH_MFA_OPTIONS: tuple[Any, ...] = (
 USER_LIST_LOAD_OPTIONS: tuple[Any, ...] = (joinedload(User.profile),)
 
 
+async def _load_user_relationships(
+    db: AsyncSession, user: User, names: Sequence[str]
+) -> None:
+    """Read the named relationships of ``user`` and attach them as loaded.
+
+    The 1:1 children come back in one outer-joined row and each collection in
+    its own query by ``user_id``; the user row itself is not selected again.
+    ``populate_existing`` refreshes rows already in the identity map, and
+    ``set_committed_value`` attaches them without marking the user dirty.
+    """
+    relationships = User.__mapper__.relationships
+    children = [name for name in names if not relationships[name].uselist]
+    collections = [name for name in names if relationships[name].uselist]
+    if children:
+        statement = select(
+            *(relationships[name].mapper.class_ for name in children)
+        ).select_from(User)
+        for name in children:
+            statement = statement.outerjoin(getattr(User, name))
+        row = (
+            await db.execute(
+                statement.where(User.id == user.id).execution_options(
+                    populate_existing=True
+                )
+            )
+        ).one()
+        for name, child in zip(children, row, strict=True):
+            set_committed_value(user, name, child)
+    for name in collections:
+        result = await db.execute(
+            select(relationships[name].mapper.class_)
+            .where(with_parent(user, getattr(User, name)))
+            .execution_options(populate_existing=True)
+        )
+        set_committed_value(user, name, list(result.scalars()))
+
+
 async def ensure_mfa_relationships_loaded(
-    db: AsyncSession, user: User | UserDTO | UserAuthDTO | None
+    db: AsyncSession,
+    user: User | UserDTO | UserAuthDTO | None,
+    relationships: Iterable[str] = USER_MFA_RELATIONSHIP_NAMES,
 ) -> User | UserDTO | UserAuthDTO | None:
-    """Ensure MFA-related relationships are loaded on the given user instance.
+    """Load the named MFA-related relationships onto the given user instance.
 
     Authorization checks intentionally revalidate ``lazy="noload"``
     relationships on every call.  The historical ``_mfa_loaded`` shortcut can
     become stale when factors are enrolled or revoked while the ORM identity
-    remains alive.  The relationships are loaded in place by re-selecting the
-    persistent instance with ``USER_MFA_LOAD_OPTIONS``.
+    remains alive.  ``relationships`` defaults to all of
+    ``USER_MFA_RELATIONSHIP_NAMES``; a caller whose user already carries some
+    of them passes only what it reads, since each one costs a query.
     """
 
     if user is None:
         return None
+
+    requested = frozenset(relationships)
+    unknown = requested.difference(USER_MFA_RELATIONSHIP_NAMES)
+    if unknown:
+        raise ValueError(f"Unsupported user relationships: {sorted(unknown)}")
 
     try:
         state = inspect(user)
@@ -103,12 +167,12 @@ async def ensure_mfa_relationships_loaded(
         return user
 
     mapper = getattr(state, "mapper", None)
-    relationships = getattr(mapper, "relationships", None)
+    mapped_relationships = getattr(mapper, "relationships", None)
 
     def _uses_noload(name: str) -> bool:
-        if relationships is None:
+        if mapped_relationships is None:
             return False
-        relationship = relationships.get(name)
+        relationship = mapped_relationships.get(name)
         return relationship is not None and relationship.lazy == "noload"
 
     # SQLAlchemy's ``noload`` strategy materializes an empty collection and does
@@ -122,22 +186,14 @@ async def ensure_mfa_relationships_loaded(
     to_load = [
         name
         for name in USER_MFA_RELATIONSHIP_NAMES
-        if name in state.unloaded or _uses_noload(name)
+        if name in requested and (name in state.unloaded or _uses_noload(name))
     ]
     if to_load:
         # ``Session.refresh`` reloads a named relationship with its mapped
         # strategy, and ``noload`` loads nothing: it returned no factors for a
-        # confirmed enrollment and reset 1:1 children to ``None``.  Re-select the
-        # identity with the explicit eager options instead.  Autoflush writes any
-        # pending change first, and ``populate_existing`` repopulates this same
-        # instance from the identity map.
-        result = await db.execute(
-            select(User)
-            .where(User.id == user.id)
-            .options(*USER_MFA_LOAD_OPTIONS)
-            .execution_options(populate_existing=True)
-        )
-        result.scalar_one()
+        # confirmed enrollment and reset 1:1 children to ``None``.  Query the
+        # rows explicitly instead; autoflush writes any pending change first.
+        await _load_user_relationships(db, cast("User", user), to_load)
 
     # Preserve the marker for compatibility with callers that expose diagnostic
     # state.  It is deliberately not trusted as an authorization cache.

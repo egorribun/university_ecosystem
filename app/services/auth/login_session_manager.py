@@ -11,7 +11,10 @@ from app.core import metrics
 from app.core.database import async_session
 from app.core.logging import get_logger
 from app.models import User
-from app.models.user_loaders import ensure_mfa_relationships_loaded
+from app.models.user_loaders import (
+    USER_OUT_RELATIONSHIP_NAMES,
+    ensure_mfa_relationships_loaded,
+)
 from app.schemas import schemas
 
 if TYPE_CHECKING:
@@ -142,7 +145,12 @@ class LoginSessionManager:
         db_session: Any,
         include_token: bool = True,
     ) -> schemas.TokenWithProfile:
-        user = cast(Any, await ensure_mfa_relationships_loaded(db_session, user))
+        user = cast(
+            Any,
+            await ensure_mfa_relationships_loaded(
+                db_session, user, USER_OUT_RELATIONSHIP_NAMES
+            ),
+        )
 
         from app.services.auth_service import attach_pending_email
 
