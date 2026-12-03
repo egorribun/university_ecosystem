@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ReactNode } from "react"
 import { currentUserQueryKey } from "@/api/hooks/users"
 import { AppShellProvider } from "@/contexts/AppShellContext"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 /**
  * Wave 183 SW10 — NewChatModal unit tests.
@@ -198,6 +199,42 @@ describe("NewChatModal", () => {
 
     const dialog = screen.getByRole("dialog")
     fireEvent.click(dialog)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("paints the panel above the backdrop so a clicked or entered user opens the chat", async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    const onSelect = vi.fn()
+    mocks.apiGet.mockResolvedValue({
+      data: [{ id: "u7", full_name: "User Seven", email: "u7@x.com", avatar_url: null }],
+    })
+    render(<NewChatModal open onClose={onClose} onSelect={onSelect} onCreateGroup={() => {}} />, {
+      wrapper,
+    })
+
+    // JSDOM has no hit testing. A browser paints the absolute backdrop above
+    // an unpositioned sibling, so every pointer hit on a settled, unpositioned
+    // panel (framer leaves transform: none) reaches the backdrop and closes
+    // the dialog. The panel must be positioned after the backdrop.
+    const dialog = screen.getByRole("dialog")
+    const backdrop = dialog.previousElementSibling as HTMLElement
+    expect(backdrop).toHaveAttribute("aria-hidden", "true")
+    expectBaseUtility(backdrop, "position", "absolute")
+    expectBaseUtility(dialog, "position", "relative")
+
+    const search = screen.getByRole("textbox", { name: "messenger:searchUsers" })
+    await user.type(search, "Seven")
+    const option = await screen.findByRole("option", { name: /User Seven/ })
+    await user.click(option)
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith("u7")
+
+    await user.click(search)
+    await user.keyboard("{ArrowDown}")
+    expect(option).toHaveFocus()
+    await user.keyboard("{Enter}")
+    expect(onSelect).toHaveBeenCalledTimes(2)
+    expect(onSelect).toHaveBeenLastCalledWith("u7")
     expect(onClose).not.toHaveBeenCalled()
   })
 

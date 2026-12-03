@@ -17,7 +17,7 @@ from app.models import User, UserProfile
 from app.models.user_loaders import (
     USER_AUTH_WITH_MFA_OPTIONS,
     USER_MFA_COLLECTION_OPTIONS,
-    USER_MFA_RELATIONSHIP_NAMES,
+    ensure_mfa_relationships_loaded,
 )
 from app.repositories.base import BaseRepository
 from app.schemas import schemas
@@ -558,7 +558,9 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
 
         self.db.add(user)
         await self.db.flush()
-        await self.db.refresh(user, attribute_names=USER_MFA_RELATIONSHIP_NAMES)
+        # A refresh would reload the noload children with their mapped strategy
+        # and drop the profile just inserted; re-select the user eagerly instead.
+        await ensure_mfa_relationships_loaded(self.db, user)
         return self._to_dto(user)
 
     async def rehash_password_if_current(
@@ -677,7 +679,9 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
             invite_code.used_by_user_id = user.id
             self.db.add(invite_code)
 
-        await self.db.refresh(user, attribute_names=USER_MFA_RELATIONSHIP_NAMES)
+        # Same eager re-select as create(); its autoflush also writes the invite
+        # update inside this transaction.
+        await ensure_mfa_relationships_loaded(self.db, user)
         return self._to_dto(user)
 
     async def delete_sensitive_data(self, user_id: uuid.UUID | str) -> None:

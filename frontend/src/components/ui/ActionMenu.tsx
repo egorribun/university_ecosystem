@@ -349,17 +349,23 @@ export const ActionMenu = ({
         {trigger ?? <MoreVertIcon fontSize="small" />}
       </button>
 
-      {isOpen &&
-        (hasHeader ? (
-          <div className={surfaceClassName} data-action-menu-surface="">
+      {/* One wrapper in both shapes keeps the menu at the same tree position,
+          so a header that arrives while the menu is open (the account identity
+          once /users/me replaces the SSR role stub) does not remount the items
+          and drop the focused one. Without a header the wrapper has no box. */}
+      {isOpen && (
+        <div
+          className={hasHeader ? surfaceClassName : "contents"}
+          data-action-menu-surface={hasHeader ? "" : undefined}
+        >
+          {hasHeader ? (
             <div id={headerId} className={cn("border-b px-4 py-3", tone.divider)}>
               {header}
             </div>
-            {menu}
-          </div>
-        ) : (
-          menu
-        ))}
+          ) : null}
+          {menu}
+        </div>
+      )}
     </div>
   )
 }
