@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import inspect
+from sqlalchemy import inspect, select
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.models.users import User
@@ -86,7 +86,8 @@ async def ensure_mfa_relationships_loaded(
     Authorization checks intentionally revalidate ``lazy="noload"``
     relationships on every call.  The historical ``_mfa_loaded`` shortcut can
     become stale when factors are enrolled or revoked while the ORM identity
-    remains alive.
+    remains alive.  The relationships are loaded in place by re-selecting the
+    persistent instance with ``USER_MFA_LOAD_OPTIONS``.
     """
 
     if user is None:
@@ -112,19 +113,31 @@ async def ensure_mfa_relationships_loaded(
 
     # SQLAlchemy's ``noload`` strategy materializes an empty collection and does
     # not keep the attribute in ``state.unloaded``.  Sensitive MFA checks must
-    # therefore refresh noload relationships explicitly; otherwise a confirmed
+    # therefore load noload relationships explicitly; otherwise a confirmed
     # factor is indistinguishable from no factor and step-up authorization can
     # be bypassed.  Do not trust the historical ``_mfa_loaded`` marker here:
     # factor enrollment/revocation can mutate the database while the same ORM
     # identity remains alive, making that marker stale at the authorization
     # boundary.
-    to_refresh = [
+    to_load = [
         name
         for name in USER_MFA_RELATIONSHIP_NAMES
         if name in state.unloaded or _uses_noload(name)
     ]
-    if to_refresh:
-        await db.refresh(user, attribute_names=to_refresh)
+    if to_load:
+        # ``Session.refresh`` reloads a named relationship with its mapped
+        # strategy, and ``noload`` loads nothing: it returned no factors for a
+        # confirmed enrollment and reset 1:1 children to ``None``.  Re-select the
+        # identity with the explicit eager options instead.  Autoflush writes any
+        # pending change first, and ``populate_existing`` repopulates this same
+        # instance from the identity map.
+        result = await db.execute(
+            select(User)
+            .where(User.id == user.id)
+            .options(*USER_MFA_LOAD_OPTIONS)
+            .execution_options(populate_existing=True)
+        )
+        result.scalar_one()
 
     # Preserve the marker for compatibility with callers that expose diagnostic
     # state.  It is deliberately not trusted as an authorization cache.
