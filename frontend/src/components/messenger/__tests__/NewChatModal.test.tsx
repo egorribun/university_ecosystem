@@ -15,7 +15,7 @@ import { AppShellProvider } from "@/contexts/AppShellContext"
  *  - Renders dialog with role=dialog + aria-modal + aria-labelledby.
  *  - Close button has aria-label + min 44x44 touch target.
  *  - Escape key triggers onClose.
- *  - Backdrop click triggers onClose.
+ *  - Overlay click triggers onClose.
  *  - Loading state has role=status + aria-live (W183 SW4).
  *  - User list has role=listbox + role=option (W183 SW4 ARIA APG).
  *  - Search input has aria-label.
@@ -477,7 +477,7 @@ describe("NewChatModal", () => {
 
       const loading = await screen.findByRole("status", { name: "messenger:loading.users" })
       expect(loading.querySelectorAll('[aria-hidden="true"]')).toHaveLength(5)
-      expect(loading.querySelectorAll(".messenger-skeleton")).toHaveLength(15)
+      expect(loading.querySelectorAll(".animate-pulse.bg-surface-hover")).toHaveLength(15)
       const widthBars = [...loading.querySelectorAll<HTMLElement>("[style]")].filter(
         (element) => element.style.width !== ""
       )

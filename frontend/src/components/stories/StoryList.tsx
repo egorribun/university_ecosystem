@@ -212,12 +212,9 @@ export const StoryList = memo(function StoryList({
         </div>
       )}
       {!loading && !hasStories && (
-        <div
-          role="status"
-          className="rounded-xl border border-glass-border/[calc(var(--opacity-subtle)*100%)] bg-(--bg-surface)/[calc(var(--opacity-dim)*100%)] px-4 py-3"
-        >
-          <p className="text-sm font-semibold text-text-primary">{t("stories.empty")}</p>
-          <p className="mt-1 text-sm text-(--text-secondary)">{t("stories.emptyDescription")}</p>
+        <div role="status" className="rounded-xl border border-border-subtle bg-surface px-4 py-3">
+          <p className="text-sm font-medium text-text-primary">{t("stories.empty")}</p>
+          <p className="mt-1 text-sm text-text-secondary">{t("stories.emptyDescription")}</p>
         </div>
       )}
       {!loading && hasStories && (
@@ -291,7 +288,7 @@ export const StoryList = memo(function StoryList({
                     />
                   ) : (
                     <span
-                      className="flex h-full w-full items-center justify-center font-bold uppercase tracking-wide text-white"
+                      className="flex h-full w-full items-center justify-center font-semibold uppercase text-white"
                       style={{ fontSize: "var(--fs-fluid-h3)" }}
                     >
                       {story.title.slice(0, 2)}

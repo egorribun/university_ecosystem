@@ -12,7 +12,7 @@ import { NewChatModal } from "./NewChatModal"
 // (open + empty search) makes ZERO network calls and renders the modal chrome +
 // search box cleanly. The modal is `fixed inset-0` (NOT createPortal) and does NOT
 // call useMessenger(), so it just needs the ambient providers + LazyMotion (m.*) +
-// the `.messenger-theme` scope for its CSS tokens (`.messenger-card-matte`, etc.).
+// the `.messenger-theme` page scope.
 //
 // WithResults seeds a per-story QueryClient at ["users", ""] (the initial empty
 // debouncedSearch key). enabled:false still serves cached data, so the listbox

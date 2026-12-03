@@ -2,7 +2,6 @@ import {
   ChatArea,
   ForwardModal,
   GroupInfoPanel,
-  MessengerBackdrop,
   MessengerSidebar,
   NewChatModal,
 } from "@/components/messenger"
@@ -158,7 +157,6 @@ function MessengerFeatureContent() {
   const { isConnected } = useMessenger()
 
   const isMobile = useMediaQuery(`(max-width: ${breakpoints.mobile})`)
-  const isNarrow = useMediaQuery(`(max-width: ${breakpoints.content})`)
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   const isBottomNavVisible = isMobile
@@ -238,19 +236,13 @@ function MessengerFeatureContent() {
 
   return (
     <div
-      className="messenger-theme relative flex h-full overflow-hidden bg-msg-chat font-sans text-text-primary"
+      className="messenger-theme relative flex h-full overflow-hidden bg-page font-sans text-text-primary"
       style={{
         paddingBottom: isBottomNavVisible
           ? "calc(var(--bn-h, 4rem) + env(safe-area-inset-bottom, 0px) + var(--space-2))"
           : 0,
       }}
     >
-      <MessengerBackdrop
-        isNarrow={isNarrow}
-        isMobile={isMobile}
-        prefersReducedMotion={prefersReducedMotion}
-      />
-
       {/* Wave 183 SW6 — WS disconnection banner. Mounted absolute at top
           of messenger viewport (above both sidebar + chat area) so it's
           visible regardless of mobile/desktop layout. AnimatePresence +
@@ -273,7 +265,7 @@ function MessengerFeatureContent() {
                 ? { duration: 0 }
                 : { duration: 0.3, ease: [0.22, 1, 0.36, 1] as const }
             }
-            className="pointer-events-none absolute left-1/2 top-3 z-overlay flex max-w-[28rem] -translate-x-1/2 items-center gap-3 rounded-full bg-(--warning-bg)/[calc(var(--opacity-heavy)*100%)] px-4 py-2 text-(--warning-text) shadow-xl backdrop-blur-md"
+            className="pointer-events-none absolute inset-x-0 top-3 z-overlay mx-auto flex w-fit max-w-[28rem] items-center gap-3 rounded-lg border border-border-subtle bg-surface px-4 py-2 text-warning-text shadow-xs"
           >
             <WifiOff className="size-4 shrink-0" strokeWidth={2.5} aria-hidden="true" />
             <div className="flex flex-col leading-tight">

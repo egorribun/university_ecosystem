@@ -1,5 +1,8 @@
 import { useTranslation } from "react-i18next"
 
+const TYPING_DOT_CLASS =
+  "size-1.5 rounded-full bg-text-secondary animate-msg-typing motion-reduce:animate-none"
+
 interface TypingIndicatorProps {
   /**
    * Users currently typing in the visible chat. Empty array → component
@@ -14,11 +17,10 @@ interface TypingIndicatorProps {
 
   /**
    * When true, replaces the animated 3-dot pulse with static text per
-   * `messenger:isTyping` i18n key. The CSS `@media (prefers-reduced-motion)`
-   * block in `tokens/messenger.css` ALSO stops the dot animation
-   * defensively (belt + suspenders) — this prop additionally swaps the
-   * visual representation so the user sees something semantically clearer
-   * than static dots that look broken.
+   * `messenger:isTyping` i18n key. The dots also carry
+   * `motion-reduce:animate-none` defensively (belt + suspenders) — this prop
+   * additionally swaps the visual representation so the user sees something
+   * semantically clearer than static dots that look broken.
    */
   prefersReducedMotion?: boolean
 }
@@ -31,10 +33,9 @@ interface TypingIndicatorProps {
  * the change but don't interrupt active reading. Static text mode under
  * reduced motion keeps the same semantic ARIA pattern.
  *
- * Visual: 3 dots with staggered pulse (animation in tokens/messenger.css
- * `.messenger-typing-dot` + `@keyframes messenger-typing-pulse`).
- * Container uses `.messenger-typing` matte styling (received-bubble lookalike
- * with tail aligned to the bottom-left).
+ * Visual: 3 dots with a staggered opacity/translate pulse (the shared
+ * `animate-msg-typing` keyframes). The container uses the flat received-bubble
+ * surface with the tail aligned to the bottom-left.
  *
  * Placement convention: between `<ChatWindow>` and `<MessageInput>` in
  * `ChatArea.tsx`. Padded with `px-4 py-1` to align with the chat-window
@@ -63,16 +64,19 @@ export function TypingIndicator({ users, prefersReducedMotion = false }: TypingI
             chip (animated dots / "Typing" short text) is decorative; the sr-only
             span below is the SINGLE SR source. Pre-W202 both carried the label
             inside the role=status live region → doubled SR announcement. */}
-        <div className="messenger-typing" aria-hidden="true">
+        <div
+          className="inline-flex items-center gap-1 rounded-2xl rounded-bl-sm border border-border-subtle bg-surface px-3 py-2"
+          aria-hidden="true"
+        >
           {prefersReducedMotion ? (
-            <span className="text-xs font-medium text-(--text-secondary)">
+            <span className="text-xs font-medium text-text-secondary">
               {t("messenger:isTyping")}
             </span>
           ) : (
             <>
-              <span className="messenger-typing-dot" aria-hidden="true" />
-              <span className="messenger-typing-dot" aria-hidden="true" />
-              <span className="messenger-typing-dot" aria-hidden="true" />
+              <span className={TYPING_DOT_CLASS} aria-hidden="true" />
+              <span className={`${TYPING_DOT_CLASS} [animation-delay:0.2s]`} aria-hidden="true" />
+              <span className={`${TYPING_DOT_CLASS} [animation-delay:0.4s]`} aria-hidden="true" />
             </>
           )}
         </div>

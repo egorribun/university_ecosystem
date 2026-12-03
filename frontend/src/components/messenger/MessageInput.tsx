@@ -251,14 +251,14 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
   }
 
   return (
-    <div className="shrink-0 p-3 relative border-t border-glass-border bg-surface/[calc(var(--opacity-soft)*100%)] backdrop-blur-xl">
+    <div className="shrink-0 p-3 relative border-t border-border-subtle bg-surface">
       <AnimatePresence>
         {svgRejected && (
           <m.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}
-            className="absolute -top-10 left-3 right-3 rounded-lg bg-error-bg px-3 py-1.5 text-sm text-error-text shadow-sm"
+            className="absolute -top-10 left-3 right-3 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-sm text-error-text shadow-xs"
             role="alert"
           >
             {t("messenger:svgNotAllowed")}
@@ -280,10 +280,10 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
                   <SmartImage
                     srcRaw={previewUrl}
                     alt={file.name}
-                    className="w-16 h-16 object-cover rounded-xl border border-(--glass-border)/[calc(var(--opacity-dim)*100%)] shadow-sm"
+                    className="w-16 h-16 object-cover rounded-xl border border-border-subtle"
                   />
                 ) : (
-                  <div className="shrink-0 flex items-center justify-center h-10 w-10 md:h-12 md:w-12 bg-(--bg-surface-raised) rounded-xl border border-(--glass-border)/[calc(var(--opacity-dim)*100%)] shadow-sm text-(--text-secondary)">
+                  <div className="shrink-0 flex items-center justify-center h-10 w-10 md:h-12 md:w-12 bg-page rounded-xl border border-border-subtle text-text-secondary">
                     <FileText size={32} />
                   </div>
                 )}
@@ -292,7 +292,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
                 <button
                   type="button"
                   onClick={() => removeFile(entry)}
-                  className="absolute -top-1.5 -right-1.5 size-8 min-h-[44px] min-w-[44px] md:size-9 bg-(--error-text) text-[var(--text-inverse)] rounded-full flex items-center justify-center shadow-lg hover:bg-(--error-text)/[calc(var(--opacity-hover)*100%)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)"
+                  className="absolute -top-1.5 -right-1.5 size-8 min-h-[44px] min-w-[44px] md:size-9 bg-(--error-text) text-[var(--text-inverse)] rounded-full flex items-center justify-center hover:bg-(--error-text)/[calc(var(--opacity-hover)*100%)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                   aria-label={t("messenger:aria.removeAttachment")}
                 >
                   <X size={14} strokeWidth={3} aria-hidden="true" />
@@ -307,7 +307,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
           quoted sender name; the snippet is truncated. The X cancels (clears
           the controller's replyingTo state). */}
       {replyingTo ? (
-        <div className="mb-2 flex items-center gap-2 rounded-xl border-l-2 border-(--color-violet-500) bg-(--color-violet-500)/[calc(var(--opacity-faint)*100%)] px-3 py-2">
+        <div className="mb-2 flex items-center gap-2 rounded-lg border-l-2 border-brand bg-brand-subtle-bg px-3 py-2">
           <div className="min-w-0 flex-1">
             <p className="text-micro font-semibold text-(--brand-main)">
               {t("messenger:replyingTo", {
@@ -322,13 +322,13 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
             type="button"
             onClick={onCancelReply}
             aria-label={t("common:buttons.cancel")}
-            className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-(--text-secondary) transition-colors hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] hover:text-(--text-primary) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500)"
+            className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           >
             <X size={18} strokeWidth={2.5} aria-hidden="true" />
           </button>
         </div>
       ) : null}
-      <div className="flex items-end gap-2 bg-(--bg-surface-hover)/[calc(var(--opacity-subtle)*100%)] rounded-2xl border border-(--glass-border)/[calc(var(--opacity-dim)*100%)] p-2 focus-within:ring-4 focus-within:ring-(--brand-main)/[calc(var(--opacity-faint)*100%)] focus-within:border-(--brand-main)/[calc(var(--opacity-dim)*100%)] transition-all duration-base">
+      <div className="flex items-end gap-2 rounded-xl border border-border-subtle bg-page p-2 transition-colors duration-base focus-within:border-border-focus focus-within:ring-1 focus-within:ring-border-focus">
         <div className="relative">
           <m.button
             id="chat-attach-btn"
@@ -337,8 +337,8 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
             whileTap={attachTapAnim}
             onClick={() => setShowAttachMenu(!showAttachMenu)}
             className={cn(
-              "min-h-[44px] min-w-[44px] p-2.5 rounded-xl transition-colors hover:bg-(--bg-surface-hover)/[calc(var(--opacity-soft)*100%)]",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)",
+              "min-h-[44px] min-w-[44px] p-2.5 rounded-lg transition-colors hover:bg-surface-hover",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
               showAttachMenu
                 ? "text-(--brand-main) bg-(--brand-main)/[calc(var(--opacity-subtle)*100%)]"
                 : "text-(--text-secondary)"
@@ -358,14 +358,14 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
                 initial={{ opacity: 0, scale: 0.95, y: 10 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95, y: 10 }}
-                className="absolute bottom-full left-0 mb-4 py-2 min-w-(--min-w-column) bg-(--bg-surface)/[calc(var(--opacity-heavy)*100%)] backdrop-blur-2xl rounded-2xl border border-(--glass-border) shadow-premium overflow-hidden ring-1 ring-black/[calc(var(--opacity-faint)*100%)]"
+                className="absolute bottom-full left-0 mb-2 py-1 min-w-(--min-w-column) overflow-hidden rounded-lg border border-border-subtle bg-surface shadow-xs"
               >
                 {ATTACH_MENU_ITEMS.map((item) => (
                   <button
                     id={`chat-attach-type-${item.id}`}
                     key={item.id}
                     onClick={() => handleAttachmentClick(item.id)}
-                    className="min-h-[44px] min-w-[44px] w-full px-4 py-3 flex items-center gap-3 hover:bg-(--bg-surface-hover) transition-colors text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--color-violet-500)"
+                    className="min-h-[44px] min-w-[44px] w-full px-4 py-3 flex items-center gap-3 hover:bg-surface-hover transition-colors text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
                   >
                     <div
                       className={cn(
@@ -375,7 +375,9 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
                     >
                       <item.icon size={18} />
                     </div>
-                    <span className="text-sm font-bold text-text-primary">{t(item.labelKey)}</span>
+                    <span className="text-sm font-medium text-text-primary">
+                      {t(item.labelKey)}
+                    </span>
                   </button>
                 ))}
               </m.div>
@@ -403,7 +405,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
           placeholder={t("messenger:typeMessage")}
           aria-label={t("messenger:typeMessage")}
           maxLength={CHAT_MESSAGE_MAX_LENGTH * 2}
-          className="flex-1 bg-transparent border-none focus:ring-0 outline-none resize-none max-h-48 py-2 md:py-2.5 px-1 text-base text-text-primary placeholder:text-(--text-secondary) placeholder:opacity-medium"
+          className="flex-1 bg-transparent border-none focus:ring-0 outline-none resize-none max-h-48 py-2 md:py-2.5 px-1 text-base text-text-primary placeholder:text-text-tertiary"
           rows={1}
         />
         <m.button
@@ -415,11 +417,11 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
           disabled={!sendCanFire}
           aria-label={t("messenger:aria.sendMessage")}
           className={cn(
-            "min-h-[44px] min-w-[44px] p-2.5 rounded-xl transition-all duration-base",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)",
+            "min-h-[44px] min-w-[44px] p-2.5 rounded-lg transition-colors duration-base",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
             sendCanFire
-              ? "messenger-send-btn"
-              : "bg-(--bg-surface-hover)/[calc(var(--opacity-subtle)*100%)] text-(--text-secondary) opacity-soft cursor-not-allowed"
+              ? "bg-brand text-inverse-text hover:bg-brand-hover"
+              : "bg-surface-hover text-text-tertiary cursor-not-allowed"
           )}
         >
           <Send size={20} fill="currentColor" />

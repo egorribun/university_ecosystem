@@ -87,7 +87,7 @@ const themed = (dark: boolean): Decorator => {
       >
         <div className={dark ? "dark" : undefined}>
           <div
-            className="messenger-theme bg-msg-chat"
+            className="messenger-theme bg-page"
             style={{ height: 640, width: "100%", maxWidth: 900 }}
           >
             <Story />

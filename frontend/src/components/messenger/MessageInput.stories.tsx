@@ -10,10 +10,10 @@ import { MessageInput } from "./MessageInput"
 // work natively in the Storybook iframe. selectedFiles + text + the attach menu
 // are internal state driven by user interaction (file input / typing), so
 // static stories render the empty composer; the attachment-preview + active
-// violet send-gradient states surface only via live interaction in the canvas.
+// accent send-button states surface only via live interaction in the canvas.
 // The component uses framer-motion `m.*` (+ AnimatePresence) → decorator adds
-// LazyMotion (W124 SW1 mirror); `.messenger-theme` scopes the `--messenger-*`
-// send-button tokens (W181 SW1).
+// LazyMotion (W124 SW1 mirror); `.messenger-theme` keeps the page's messenger
+// scope.
 //
 // Variants: Default (desktop width), Mobile (narrow), DarkMode.
 
@@ -23,7 +23,7 @@ const themed = (dark: boolean, width = 420): Decorator => {
     <LazyMotion features={domAnimation}>
       <div className={dark ? "dark" : undefined}>
         <div
-          className="messenger-theme flex flex-col justify-end bg-msg-chat"
+          className="messenger-theme flex flex-col justify-end bg-page"
           style={{ width, height: 200, overflow: "visible", padding: "1rem" }}
         >
           <Story />
@@ -52,7 +52,7 @@ export const Default: Story = {
     docs: {
       description: {
         story:
-          "Empty composer (send button disabled until text/files present). Attachment previews + the active violet send-gradient surface via live interaction.",
+          "Empty composer (send button disabled until text/files present). Attachment previews + the active accent send button surface via live interaction.",
       },
     },
   },

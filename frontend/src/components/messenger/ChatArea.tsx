@@ -238,7 +238,7 @@ export const ChatArea = memo(function ChatArea({
           ? { duration: 0 }
           : { duration: motionTokens.durationMedium, ease: [0.22, 1, 0.36, 1] }
       }
-      className="relative z-base flex h-full flex-1 flex-col overflow-hidden bg-msg-chat"
+      className="relative z-base flex h-full flex-1 flex-col overflow-hidden bg-page"
     >
       {selectedChatId && activeChat ? (
         <>
@@ -249,7 +249,7 @@ export const ChatArea = memo(function ChatArea({
                 initial={prefersReducedMotion ? false : { y: -20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={prefersReducedMotion ? { opacity: 0 } : { y: -20, opacity: 0 }}
-                className="z-deep flex h-(--navbar-h-base) shrink-0 items-center justify-between px-(--spacing-4)"
+                className="z-deep flex h-(--navbar-h-base) shrink-0 items-center justify-between border-b border-border-subtle bg-surface px-(--spacing-4)"
               >
                 <div className="flex items-center gap-3">
                   {isMobile && (
@@ -258,7 +258,7 @@ export const ChatArea = memo(function ChatArea({
                       whileTap={prefersReducedMotion ? undefined : { scale: 0.9 }}
                       onClick={handleBackToChats}
                       aria-label={t("messenger:backToChats")}
-                      className="-ml-1 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full transition-colors hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500)"
+                      className="-ml-1 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                     >
                       <ChevronLeft className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
                     </m.button>
@@ -291,11 +291,11 @@ export const ChatArea = memo(function ChatArea({
                             }
                             fallback={AVATAR_PLACEHOLDER_URL}
                             alt={getOtherParticipant(activeChat)?.full_name || ""}
-                            className="size-11 rounded-full border-2 border-(--glass-border-subtle) object-cover"
+                            className="size-11 rounded-full border border-border-subtle object-cover"
                           />
                           {presenceMap[getOtherParticipant(activeChat)?.id ?? ""]?.active && (
                             <span
-                              className="messenger-online-pulse absolute bottom-0 right-0"
+                              className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-surface bg-msg-online"
                               aria-hidden="true"
                             />
                           )}
@@ -303,7 +303,7 @@ export const ChatArea = memo(function ChatArea({
                       )}
                     </div>
                     <div>
-                      <h2 className="sf-pro text-lg font-bold leading-tight">
+                      <h2 className="text-lg font-semibold leading-tight">
                         {activeChatDisplay?.name ?? getOtherParticipant(activeChat)?.full_name}
                       </h2>
                       {activeChatDisplay?.isGroup ? (
@@ -318,7 +318,7 @@ export const ChatArea = memo(function ChatArea({
                               initial={{ opacity: 0, y: 5 }}
                               animate={{ opacity: 1, y: 0 }}
                               exit={{ opacity: 0, y: -5 }}
-                              className="text-xs font-semibold uppercase tracking-wider text-msg-online"
+                              className="text-xs font-medium text-success-text"
                             >
                               {t("messenger:online")}
                             </m.p>
@@ -346,7 +346,7 @@ export const ChatArea = memo(function ChatArea({
                     whileHover={prefersReducedMotion ? undefined : { scale: 1.05 }}
                     whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
                     onClick={() => setShowSearchInChat(true)}
-                    className="min-h-[44px] min-w-[44px] rounded-full p-2.5 transition-colors hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500)"
+                    className="min-h-[44px] min-w-[44px] rounded-lg p-2.5 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
                     <Search className="h-5 w-5 text-text-secondary" strokeWidth={2} />
                   </m.button>
@@ -358,10 +358,8 @@ export const ChatArea = memo(function ChatArea({
                       whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
                       onClick={() => setShowChatMenu(!showChatMenu)}
                       className={cn(
-                        "min-h-[44px] min-w-[44px] rounded-full p-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500)",
-                        showChatMenu
-                          ? "bg-(--bg-surface-hover)"
-                          : "hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)]"
+                        "min-h-[44px] min-w-[44px] rounded-lg p-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+                        showChatMenu ? "bg-surface-hover" : "hover:bg-surface-hover"
                       )}
                     >
                       <MoreVertical className="h-5 w-5 text-text-secondary" strokeWidth={2} />
@@ -378,7 +376,7 @@ export const ChatArea = memo(function ChatArea({
                               ? { opacity: 0 }
                               : { opacity: 0, scale: 0.9, y: 10 }
                           }
-                          className="card-glass z-navbar absolute right-0 top-full mt-2 min-w-sidebar overflow-hidden rounded-md py-2"
+                          className="z-navbar absolute right-0 top-full mt-2 min-w-sidebar overflow-hidden rounded-lg border border-border-subtle bg-surface py-1 shadow-xs"
                         >
                           {chatMenuItems.map((item) => (
                             <button
@@ -386,7 +384,7 @@ export const ChatArea = memo(function ChatArea({
                               key={item.id}
                               type="button"
                               onClick={item.action}
-                              className="flex min-h-[44px] min-w-[44px] w-full items-center gap-3 px-4 py-2.5 text-left text-text-primary transition-colors hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] focus-visible:outline-none focus-visible:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--color-violet-500)"
+                              className="flex min-h-[44px] min-w-[44px] w-full items-center gap-3 px-4 py-2.5 text-left text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:bg-surface-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
                             >
                               <item.icon className={`h-5 w-5 ${item.color}`} aria-hidden="true" />
                               <span className="text-sm font-medium">{item.label}</span>
@@ -404,7 +402,7 @@ export const ChatArea = memo(function ChatArea({
                 initial={prefersReducedMotion ? false : { y: -20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={prefersReducedMotion ? { opacity: 0 } : { y: -20, opacity: 0 }}
-                className="sticky top-0 z-deep flex h-(--navbar-h-base) shrink-0 items-center bg-surface/[calc(var(--opacity-medium)*100%)] px-(--spacing-4) backdrop-blur-xl"
+                className="sticky top-0 z-deep flex h-(--navbar-h-base) shrink-0 items-center border-b border-border-subtle bg-surface px-(--spacing-4)"
               >
                 <m.button
                   type="button"
@@ -413,7 +411,7 @@ export const ChatArea = memo(function ChatArea({
                     setShowSearchInChat(false)
                     setSearchQuery("")
                   }}
-                  className="mr-3 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full transition-colors hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500)"
+                  className="mr-3 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   aria-label={t("common:buttons.close")}
                 >
                   <X className="h-6 w-6" strokeWidth={2} aria-hidden="true" />
@@ -429,7 +427,7 @@ export const ChatArea = memo(function ChatArea({
                   spellCheck="false"
                   placeholder={t("messenger:searchMessages")}
                   aria-label={t("messenger:searchMessages")}
-                  className="matte-input text-md flex-1 rounded-md border-none px-4 py-2.5 outline-none transition-all focus-visible:ring-2 focus-visible:ring-(--color-violet-500)/[calc(var(--opacity-medium)*100%)]"
+                  className="min-h-11 flex-1 rounded-lg border border-border-subtle bg-surface px-4 py-2 text-base text-text-primary outline-none transition-colors placeholder:text-text-tertiary focus-visible:border-border-focus focus-visible:ring-2 focus-visible:ring-brand"
                 />
               </m.div>
             )}
@@ -479,67 +477,28 @@ export const ChatArea = memo(function ChatArea({
         </>
       ) : (
         <div
-          className="messenger-empty-mesh relative flex flex-1 flex-col items-center justify-center overflow-hidden px-8 pt-12 pb-16 text-center"
+          className="relative flex flex-1 flex-col items-center justify-center overflow-hidden px-8 pt-12 pb-16 text-center"
           role="status"
           aria-label={t("messenger:selectChat")}
         >
-          {/* Wave 183 SW2 — decorative ambient orb behind icon. Uses the
-              same --messenger-orb-1 token as MessengerBackdrop (violet
-              tint at 10%/22% in light/dark) but at a smaller scale (~520px)
-              and tighter blur to add visual weight under the icon without
-              competing with MessengerBackdrop's full-viewport orbs. Pure
-              CSS, pointer-events:none, aria-hidden. */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 top-1/2 -z-1 size-[520px] -translate-x-1/2 -translate-y-[55%] rounded-full"
-            style={{
-              background: "radial-gradient(circle, var(--messenger-orb-1) 0%, transparent 65%)",
-              filter: "blur(50px)",
-            }}
-          />
           <m.div
-            initial={prefersReducedMotion ? false : { scale: 0.85, opacity: 0, y: 8 }}
-            animate={{ scale: 1, opacity: 1, y: 0 }}
-            whileHover={prefersReducedMotion ? undefined : { rotate: 3, scale: 1.05 }}
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
             transition={
               prefersReducedMotion
                 ? { duration: 0 }
                 : { duration: 0.6, ease: [0.22, 1, 0.36, 1] as const }
             }
-            className="messenger-card-matte relative mb-7 flex size-40 items-center justify-center"
-            style={{
-              background: "var(--messenger-card-bg)",
-            }}
+            className="mb-6 flex size-16 items-center justify-center rounded-full bg-surface-hover text-brand"
           >
-            <MessageSquare
-              className="size-20 text-(--color-violet-500)"
-              style={{ opacity: "var(--opacity-strong)" }}
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
+            <MessageSquare className="size-8" strokeWidth={1.5} aria-hidden="true" />
           </m.div>
-          {/* W182 SW3 structural fix replacing W181 polish-v1 inline-style
-              workaround. Root cause (per Agent 2 investigation): on a
-              `flex flex-col items-center` parent, the cross-axis is
-              horizontal. `align-items: center` (the default behavior of
-              `items-center`) makes children shrink to intrinsic content
-              width unless they explicitly opt out via `align-self`. Fix:
-              `self-stretch` overrides to `align-self: stretch` so the
-              child fills the cross-axis; `max-w-2xl` caps render width at
-              42rem; `mx-auto` centers the capped element within the parent.
-              Cross-page audit (W182 SW3) examined 4 candidates: none
-              reproduce the same `w-full + max-w-N` child pattern, so the
-              bug is specific to this empty-state structure. */}
-          <h3
-            className="sf-pro mx-auto max-w-[42rem] self-stretch text-center font-bold text-(--text-primary)"
-            style={{ fontSize: "var(--fs-messenger-hero)" }}
-          >
+          {/* `self-stretch` lets the capped heading fill the cross axis of this
+              centred flex column before `mx-auto` centres it. */}
+          <h3 className="mx-auto max-w-[42rem] self-stretch text-center text-xl font-semibold text-text-primary">
             {t("messenger:selectChat")}
           </h3>
-          <p
-            className="mx-auto mt-3 max-w-[32rem] self-stretch text-center text-(--text-secondary)"
-            style={{ fontSize: "var(--fs-messenger-subtitle)" }}
-          >
+          <p className="mx-auto mt-2 max-w-[32rem] self-stretch text-center text-base text-text-secondary">
             {t("messenger:selectChatDesc")}
           </p>
         </div>

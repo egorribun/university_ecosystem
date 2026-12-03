@@ -1,5 +1,4 @@
 import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
-import { expectInlineBackground } from "@/tests/helpers/expectInlineBackground"
 import type { ReactNode } from "react"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -176,8 +175,9 @@ describe("ChatWindow motion and layout mutation contract", () => {
     )
     expect(animated).toHaveClass("flex", "w-full", "max-w-[24rem]", "flex-col", "items-center")
 
-    const iconWrap = container.querySelector(".messenger-card-matte")!
-    expectInlineBackground(iconWrap, "var(--messenger-card-bg)")
+    const iconWrap = container.querySelector(".bg-surface-hover.text-brand")!
+    expect(iconWrap).toHaveClass("size-16", "rounded-full")
+    expect(iconWrap).not.toHaveAttribute("style")
     expect(screen.getByText("messenger:error.failedToLoadMessages")).toBeInTheDocument()
     expect(screen.getByText("messenger:error.failedToLoadMessagesHint")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "messenger:error.retry" }))
@@ -197,21 +197,25 @@ describe("ChatWindow motion and layout mutation contract", () => {
   it("keeps error icon semantics and retry motion affordance exact", () => {
     const { container } = render(<ChatWindow messages={[]} isError onRetry={() => {}} />)
     const alert = screen.getByRole("alert", { name: "messenger:aria.messageList" })
-    const icon = alert.querySelector(".messenger-card-matte svg")!
-    expect(icon).toHaveClass("size-8", "text-(--color-violet-500)")
-    expectInlineStyle(icon, { opacity: "var(--opacity-strong)" })
+    const icon = alert.querySelector(".bg-surface-hover.text-brand svg")!
+    expect(icon).toHaveClass("size-8")
+    expect(icon).not.toHaveAttribute("style")
     expect(icon).toHaveAttribute("aria-hidden", "true")
 
     const retry = screen.getByRole("button", { name: "messenger:error.retry" })
     expect(retry).toHaveClass(
-      "messenger-send-btn",
+      "bg-brand",
+      "text-inverse-text",
+      "hover:bg-brand-hover",
       "inline-flex",
       "min-h-[44px]",
       "items-center",
       "gap-2",
-      "rounded-full",
-      "px-5"
+      "rounded-lg",
+      "px-5",
+      "font-medium"
     )
+    expect(retry).not.toHaveClass("messenger-send-btn")
     expect(motionAttr(retry, "data-motion-while-hover")).toBe(JSON.stringify({ scale: 1.04 }))
     expect(motionAttr(retry, "data-motion-while-tap")).toBe(JSON.stringify({ scale: 0.96 }))
     expect(retry.querySelector("svg")).toHaveClass("size-4")
@@ -239,7 +243,8 @@ describe("ChatWindow motion and layout mutation contract", () => {
       .map((element) => element.style.width)
       .filter(Boolean)
     expect(widths).toEqual(["45%", "58%", "71%", "49%", "62%", "75%"])
-    expect(container.querySelectorAll(".messenger-skeleton")).toHaveLength(12)
+    expect(container.querySelectorAll(".animate-pulse.bg-surface-hover")).toHaveLength(12)
+    expect(container.querySelector(".messenger-skeleton")).toBeNull()
   })
 
   it("keeps skeleton bubble corner geometry aligned with each side", () => {
@@ -247,7 +252,7 @@ describe("ChatWindow motion and layout mutation contract", () => {
     const status = screen.getByRole("status", { name: "messenger:loading.messages" })
     const rows = [...status.querySelectorAll<HTMLElement>(":scope > div > div")]
     rows.forEach((row, index) => {
-      const bubble = row.querySelector<HTMLElement>(".messenger-skeleton.min-h-\\[44px\\]")!
+      const bubble = row.querySelector<HTMLElement>(".animate-pulse.min-h-\\[44px\\]")!
       expect(row).toHaveAttribute("aria-hidden", "true")
       if (index % 2 === 1) {
         expect(bubble).toHaveClass("rounded-br-sm", "md:rounded-br-2xl", "md:rounded-bl-sm")
@@ -269,9 +274,8 @@ describe("ChatWindow motion and layout mutation contract", () => {
     expect(motionAttr(emptyAnimated, "data-motion-transition")).toBe(
       JSON.stringify({ duration: 0.45, ease: [0.22, 1, 0.36, 1] })
     )
-    expectInlineBackground(
-      empty.container.querySelector(".messenger-card-matte"),
-      "var(--messenger-card-bg)"
+    expect(empty.container.querySelector(".bg-surface-hover.text-brand")).not.toHaveAttribute(
+      "style"
     )
     expect(screen.getByText("messenger:noMessages.title")).toBeInTheDocument()
     empty.unmount()
@@ -301,31 +305,37 @@ describe("ChatWindow motion and layout mutation contract", () => {
     const clear = screen.getByRole("button", {
       name: "messenger:noMessages.searchEmpty.clearSearch",
     })
-    expect(clear).toHaveClass("inline-flex", "min-h-[44px]", "rounded-full", "border")
+    expect(clear).toHaveClass("inline-flex", "min-h-[44px]", "rounded-lg", "border")
     fireEvent.click(clear)
     expect(onClearSearch).toHaveBeenCalledTimes(1)
   })
 
   it("keeps empty and search-empty card icons, typography and motion affordances exact", () => {
     const empty = render(<ChatWindow messages={[]} />)
-    const emptyCard = empty.container.querySelector(".messenger-card-matte")!
+    const emptyCard = empty.container.querySelector(".bg-surface-hover.text-brand")!
     const emptyAnimated = emptyCard.parentElement!
     expect(emptyAnimated).toHaveClass("flex", "w-full", "max-w-[24rem]", "flex-col", "items-center")
-    expect(emptyAnimated.querySelector("svg")).toHaveClass("size-8", "text-(--color-violet-500)")
-    expectInlineStyle(emptyAnimated.querySelector("svg"), { opacity: "var(--opacity-strong)" })
+    expect(emptyAnimated.querySelector("svg")).toHaveClass("size-8")
+    expect(emptyAnimated.querySelector("svg")).not.toHaveAttribute("style")
     expect(emptyAnimated.querySelector("svg")).toHaveAttribute("aria-hidden", "true")
-    expect(emptyCard).toHaveClass("mb-5", "flex", "size-16", "items-center", "justify-center")
-    expectInlineBackground(emptyCard, "var(--messenger-card-bg)")
+    expect(emptyCard).toHaveClass(
+      "mb-5",
+      "flex",
+      "size-16",
+      "items-center",
+      "justify-center",
+      "rounded-full"
+    )
+    expect(emptyCard).not.toHaveAttribute("style")
     expect(motionAttr(emptyAnimated, "data-motion-animate")).toBe(
       JSON.stringify({ scale: 1, opacity: 1, y: 0 })
     )
     expect(empty.container.querySelector("h3")).toHaveClass(
-      "sf-pro",
       "mb-2",
       "text-base",
-      "font-bold",
+      "font-semibold",
       "leading-tight",
-      "text-(--text-primary)"
+      "text-text-primary"
     )
     expect(empty.container.querySelector("p")).toHaveClass(
       "text-sm",
@@ -342,10 +352,10 @@ describe("ChatWindow motion and layout mutation contract", () => {
         onClearSearch={onClearSearch}
       />
     )
-    const searchCard = search.container.querySelector(".messenger-card-matte")!
+    const searchCard = search.container.querySelector(".bg-surface-hover.text-brand")!
     const searchAnimated = searchCard.parentElement!
-    expect(searchAnimated.querySelector("svg")).toHaveClass("size-8", "text-(--color-violet-500)")
-    expectInlineStyle(searchAnimated.querySelector("svg"), { opacity: "var(--opacity-strong)" })
+    expect(searchAnimated.querySelector("svg")).toHaveClass("size-8")
+    expect(searchAnimated.querySelector("svg")).not.toHaveAttribute("style")
     expect(searchCard).toHaveClass("mb-5", "flex", "size-16", "items-center", "justify-center")
     const clear = screen.getByRole("button", {
       name: "messenger:noMessages.searchEmpty.clearSearch",
@@ -357,8 +367,10 @@ describe("ChatWindow motion and layout mutation contract", () => {
       "min-h-[44px]",
       "items-center",
       "gap-2",
-      "rounded-full",
+      "rounded-lg",
       "border",
+      "border-border-subtle",
+      "bg-surface",
       "px-5"
     )
     expect(clear.querySelector("svg")).toHaveClass("size-4")
@@ -399,11 +411,11 @@ describe("ChatWindow motion and layout mutation contract", () => {
     expect(container.querySelector(".absolute.top-0.left-0")?.getAttribute("style")).toContain(
       "translateY(0px)"
     )
-    expect(container.querySelector(".messenger-bubble-sent")).toHaveClass(
+    expect(container.querySelector('[data-bubble="sent"]')).toHaveClass(
       "rounded-2xl",
       "rounded-br-sm"
     )
-    expect(container.querySelector(".messenger-bubble-received")).toHaveClass(
+    expect(container.querySelector('[data-bubble="received"]')).toHaveClass(
       "rounded-2xl",
       "rounded-bl-sm"
     )
@@ -594,13 +606,15 @@ describe("ChatWindow motion and layout mutation contract", () => {
       "p-3",
       "rounded-xl",
       "border",
-      "border-white/[calc(var(--opacity-faint)*100%)]",
-      "bg-(--messenger-attachment-bg)"
+      "border-(--text-inverse)/[calc(var(--opacity-dim)*100%)]",
+      "bg-brand",
+      "hover:bg-brand-hover"
     )
+    expect(sentLink).not.toHaveClass("bg-page", "hover:bg-surface-hover")
     expect(sentLink.querySelector("div")).toHaveClass(
       "p-2",
       "rounded-lg",
-      "bg-(--messenger-attachment-bg)",
+      "bg-brand-hover",
       "text-[var(--text-inverse)]"
     )
 
@@ -614,12 +628,13 @@ describe("ChatWindow motion and layout mutation contract", () => {
     const receivedLink = container.querySelector<HTMLAnchorElement>(
       'a[href="https://example.test/received.pdf"]'
     )!
-    expect(receivedLink).toHaveClass("bg-(--bg-surface-raised)/[calc(var(--opacity-medium)*100%)]")
+    expect(receivedLink).toHaveClass("border-border-subtle", "bg-page", "hover:bg-surface-hover")
+    expect(receivedLink).not.toHaveClass("bg-brand")
     expect(receivedLink.querySelector(".text-micro")).toHaveClass("opacity-medium")
     expect(receivedLink.querySelector("div")).toHaveClass(
       "p-2",
       "rounded-lg",
-      "bg-(--bg-surface-raised)",
+      "bg-surface-hover",
       "text-(--brand-main)"
     )
 
@@ -654,8 +669,8 @@ describe("ChatWindow motion and layout mutation contract", () => {
       "border-l-2",
       "px-2.5",
       "py-1.5",
-      "border-(--color-violet-500)/[calc(var(--opacity-medium)*100%)]",
-      "bg-(--color-violet-500)/[calc(var(--opacity-faint)*100%)]"
+      "border-brand",
+      "bg-brand-subtle-bg"
     )
     expect(deletedReply.querySelectorAll("p")[1]).toHaveClass("italic")
   })
@@ -703,7 +718,10 @@ describe("ChatWindow motion and layout mutation contract", () => {
     expect(currentAddButtons[1]).toHaveAttribute("aria-expanded", "false")
     const receivedPicker = container.querySelector('[role="group"]')!
     expect(receivedPicker).toHaveClass(
-      "messenger-card-matte",
+      "border",
+      "border-border-subtle",
+      "bg-surface",
+      "shadow-xs",
       "flex",
       "items-center",
       "gap-1",
@@ -883,14 +901,16 @@ describe("ChatWindow motion and layout mutation contract", () => {
         ]}
       />
     )
-    const tombstone = container.querySelector(".messenger-bubble-received")!
+    const tombstone = container.querySelector('[data-bubble="deleted"]')!
     expect(tombstone).toHaveClass(
       "relative",
       "max-w-full",
       "px-4",
       "py-2.5",
       "text-base",
-      "messenger-bubble-received",
+      "border",
+      "border-border-subtle",
+      "bg-surface",
       "rounded-2xl",
       "rounded-br-sm",
       "md:rounded-br-2xl",
@@ -917,7 +937,9 @@ describe("ChatWindow motion and layout mutation contract", () => {
       "w-full",
       "resize-none",
       "rounded-lg",
-      "bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)]",
+      "border",
+      "border-border-subtle",
+      "bg-page",
       "px-3",
       "py-2",
       "text-base",
@@ -1128,6 +1150,8 @@ describe("ChatWindow motion and layout mutation contract", () => {
     expect(motionAttr(fab, "data-motion-while-hover")).toBe(JSON.stringify({ scale: 1.05 }))
     expect(motionAttr(fab, "data-motion-while-tap")).toBe(JSON.stringify({ scale: 0.95 }))
     expect(fab).toHaveClass("absolute", "bottom-4", "right-4", "size-11", "rounded-full")
+    expect(fab).toHaveClass("border", "border-border-subtle", "bg-surface", "shadow-xs")
+    expect(fab).not.toHaveClass("messenger-send-btn", "shadow-lg")
     expect(fab.querySelector("svg")).toHaveClass("size-5")
     expect(fab.querySelector("svg")).toHaveAttribute("stroke-width", "2.5")
     expect(fab.querySelector("svg")).toHaveAttribute("aria-hidden", "true")
@@ -1170,9 +1194,8 @@ describe("ChatWindow motion and layout mutation contract", () => {
     expect(motionAttr(emptyAnimated, "data-motion-transition")).toBe(
       JSON.stringify({ duration: 0 })
     )
-    expectInlineBackground(
-      emptyAnimated.parentElement?.querySelector(".messenger-card-matte"),
-      "var(--messenger-card-bg)"
+    expect(emptyAnimated.parentElement?.querySelector(".bg-surface-hover.text-brand")).toHaveClass(
+      "rounded-full"
     )
     empty.unmount()
 
@@ -1190,9 +1213,8 @@ describe("ChatWindow motion and layout mutation contract", () => {
     expect(motionAttr(searchAnimated, "data-motion-transition")).toBe(
       JSON.stringify({ duration: 0 })
     )
-    expectInlineBackground(
-      searchAnimated.parentElement?.querySelector(".messenger-card-matte"),
-      "var(--messenger-card-bg)"
+    expect(searchAnimated.parentElement?.querySelector(".bg-surface-hover.text-brand")).toHaveClass(
+      "rounded-full"
     )
     search.unmount()
   })
@@ -1308,10 +1330,19 @@ describe("ChatWindow motion and layout mutation contract", () => {
     expect(sentColumn).toHaveClass("items-end")
     expect(receivedColumn).toHaveClass("items-start")
 
-    const sentBubble = sentRow.querySelector(".messenger-bubble-sent")!
-    const receivedBubble = receivedRow.querySelector(".messenger-bubble-received")!
+    const sentBubble = sentRow.querySelector('[data-bubble="sent"]')!
+    const receivedBubble = receivedRow.querySelector('[data-bubble="received"]')!
     expect(sentBubble).toHaveClass("relative", "max-w-full", "px-4", "py-2.5", "text-base")
     expect(receivedBubble).toHaveClass("relative", "max-w-full", "px-4", "py-2.5", "text-base")
+    // Own messages sit on the solid accent with inverse text; others on the
+    // bordered surface. Neither side paints a gradient or a legacy bubble class.
+    expect(sentBubble).toHaveClass("bg-brand", "text-inverse-text")
+    expect(sentBubble).not.toHaveClass("border", "bg-surface", "messenger-bubble-sent")
+    expect(receivedBubble).toHaveClass("border", "border-border-subtle", "bg-surface")
+    expect(receivedBubble).toHaveClass("text-text-primary")
+    expect(receivedBubble).not.toHaveClass("bg-brand", "messenger-bubble-received")
+    expect(sentBubble).not.toHaveAttribute("style")
+    expect(receivedBubble).not.toHaveAttribute("style")
 
     const sentReply = screen.getByText("quoted sent")
     const receivedReply = screen.getByText("quoted received")
@@ -1356,7 +1387,7 @@ describe("ChatWindow motion and layout mutation contract", () => {
       deletedAt: "2026-01-01",
     })
     const { container, rerender } = render(<ChatWindow messages={[deletedOwn, deletedReceived]} />)
-    const tombstones = [...container.querySelectorAll<HTMLElement>(".messenger-bubble-received")]
+    const tombstones = [...container.querySelectorAll<HTMLElement>('[data-bubble="deleted"]')]
     expect(tombstones[0]).toHaveClass("rounded-br-sm", "md:rounded-br-2xl", "md:rounded-bl-sm")
     expect(tombstones[1]).toHaveClass("rounded-bl-sm")
     expect(tombstones[1]).not.toHaveClass("rounded-br-sm")
@@ -1364,7 +1395,7 @@ describe("ChatWindow motion and layout mutation contract", () => {
     rerender(
       <ChatWindow messages={[own]} editingMessageId={own.id} editingMessageContent="draft" />
     )
-    const ownEditor = container.querySelector(".messenger-bubble-received")!
+    const ownEditor = container.querySelector('[data-bubble="editing"]')!
     expect(ownEditor).toHaveClass(
       "relative",
       "w-full",
@@ -1383,7 +1414,7 @@ describe("ChatWindow motion and layout mutation contract", () => {
         editingMessageContent="draft"
       />
     )
-    const receivedEditor = container.querySelector(".messenger-bubble-received")!
+    const receivedEditor = container.querySelector('[data-bubble="editing"]')!
     expect(receivedEditor).toHaveClass("rounded-bl-sm")
     expect(receivedEditor).not.toHaveClass("rounded-br-sm", "md:rounded-bl-sm")
   })
@@ -1416,7 +1447,7 @@ describe("ChatWindow motion and layout mutation contract", () => {
         "min-h-[44px]",
         "min-w-[44px]",
         "text-(--text-secondary)",
-        "focus-visible:ring-(--color-violet-500)"
+        "focus-visible:ring-brand"
       )
     }
   })
