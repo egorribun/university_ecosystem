@@ -93,13 +93,15 @@ export default function BackToTop({ footerVisible = true }: { footerVisible?: bo
               transition={
                 reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 400, damping: 25 }
               }
-              className="back-to-top-fab"
+              // A flat round control on the raised surface token, like the
+              // header's action buttons; 48px keeps the touch target.
+              className="flex size-12 cursor-pointer items-center justify-center rounded-full border border-border-subtle bg-surface-raised text-text-primary shadow-xs transition-colors duration-fast hover:bg-surface-hover focus-ring-premium"
               whileHover={reduceMotion ? undefined : { scale: 1.1, y: -3 }}
               whileTap={reduceMotion ? undefined : { scale: 0.92 }}
               aria-label={t("common:buttons.backToTop")}
               onClick={onClick}
             >
-              <ArrowUp size={22} strokeWidth={2.5} />
+              <ArrowUp size={20} strokeWidth={2} />
             </m.button>
           </Magnetic>
         </div>

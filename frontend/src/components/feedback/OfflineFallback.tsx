@@ -18,16 +18,16 @@ export function OfflineFallback({ onRetry }: OfflineFallbackProps) {
         initial={{ scale: 0.8, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         transition={{ type: "spring", stiffness: 200, damping: 20 }}
-        className="mb-8 flex h-24 w-24 items-center justify-center rounded-full bg-warning-bg/[calc(var(--opacity-dim)*100%)] text-warning-text"
+        className="mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-warning-bg text-warning-text"
       >
-        <WifiOff size={48} />
+        <WifiOff size={32} />
       </m.div>
 
       <m.h1
         initial={{ y: 20, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ delay: 0.1 }}
-        className="mb-4 text-2xl font-bold tracking-tight text-text-primary sm:text-3xl"
+        className="mb-3 text-2xl font-semibold tracking-tight text-text-primary"
       >
         {t("offlineFallback.title")}
       </m.h1>
@@ -36,7 +36,7 @@ export function OfflineFallback({ onRetry }: OfflineFallbackProps) {
         initial={{ y: 20, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ delay: 0.2 }}
-        className="mb-10 max-w-[28rem] leading-relaxed text-(--text-secondary)"
+        className="mb-8 max-w-[28rem] leading-relaxed text-(--text-secondary)"
       >
         {t("offlineFallback.description")}
       </m.p>
@@ -58,7 +58,6 @@ export function OfflineFallback({ onRetry }: OfflineFallbackProps) {
           variant="outline"
           onClick={() => navigate({ to: "/" })}
           leadingIcon={<HomeIcon size={18} />}
-          className="border-white/[calc(var(--opacity-subtle)*100%)]"
         >
           {t("offlineFallback.backHome")}
         </Button>

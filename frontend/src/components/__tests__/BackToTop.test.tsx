@@ -256,6 +256,15 @@ describe("BackToTop", () => {
     expect(wrap).toHaveClass("fixed", "right-6", "z-(--z-sidebar)", "back-to-top-wrap")
     expect(wrap).not.toHaveClass("z-tooltip")
     expect(wrap).toHaveStyle({ pointerEvents: "auto" })
+    // The FAB itself is a flat 48px round surface with a 1px subtle border.
+    expect(screen.getByRole("button", { name: getLabel() })).toHaveClass(
+      "size-12",
+      "rounded-full",
+      "border",
+      "border-border-subtle",
+      "bg-surface-raised",
+      "shadow-xs"
+    )
   })
 
   it("clears the phone bottom nav and hides while a modal is open", () => {

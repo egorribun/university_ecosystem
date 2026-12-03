@@ -531,13 +531,14 @@ describe("LivePushToasts", () => {
     })
     expect(progressMotion).toEqual(
       expect.objectContaining({
-        className: "absolute bottom-0 left-0 h-0.5 opacity-heavy text-brand",
+        className: "absolute bottom-0 left-0 h-0.5 bg-current text-brand",
         initial: { width: "100%" },
         animate: { width: "0%" },
         transition: { duration: 6, ease: "linear" },
-        style: { background: "linear-gradient(to right, currentColor, transparent)" },
       })
     )
+    // The progress bar is a solid severity-coloured line, not a gradient.
+    expect(progressMotion?.style).toBeUndefined()
   })
 
   it("shows and dismisses toasts without animation for reduced motion", async () => {
@@ -915,18 +916,27 @@ describe("LivePushToasts", () => {
       "overflow-hidden",
       "flex",
       "items-start",
-      "gap-4",
+      "gap-3",
       "p-4",
-      "rounded-2xl",
-      "glass-noise",
-      "backdrop-blur-2xl",
+      "rounded-xl",
       "border",
-      "border-(--glass-border)",
-      "shadow-premium",
-      "bg-(--glass-bg-high)",
-      "dark:bg-(--glass-bg-high)",
+      "border-border-subtle",
+      "bg-surface",
+      "text-text-primary",
+      "shadow-md",
       "border-l-[3px]",
       "border-l-brand"
+    )
+    // Flat solid surface: no translucent fill, noise, blur, sheen or gradient layers.
+    expect(toast.className).not.toMatch(/noise|blur|gradient|bg-linear|premium/u)
+    expect(toast.querySelector('span[aria-hidden="true"]')).toBeNull()
+    expect(screen.getByRole("heading", { name: "Accessible notification" })).toHaveClass(
+      "text-sm",
+      "font-semibold",
+      "text-text-primary"
+    )
+    expect(screen.getByRole("heading", { name: "Accessible notification" })).not.toHaveClass(
+      "uppercase"
     )
     expect(toast.querySelector("div.shrink-0")).toHaveClass(
       "shrink-0",
@@ -936,32 +946,30 @@ describe("LivePushToasts", () => {
       "text-brand"
     )
     expect(screen.getByRole("button", { name: "common:buttons.close" })).toHaveClass(
-      "min-h-11",
-      "min-w-11"
-    )
-    expect(screen.getByRole("button", { name: "common:buttons.close" })).toHaveClass(
-      "group/btn",
       "relative",
       "z-base",
       "flex",
-      "h-7",
-      "w-7",
       "min-h-11",
       "min-w-11",
       "items-center",
       "justify-center",
-      "rounded-full",
-      "bg-linear-to-tr",
-      "from-white/[calc(var(--opacity-faint)*100%)]",
-      "to-white/[calc(var(--opacity-subtle)*100%)]",
-      "text-(--text-secondary)",
-      "transition-all",
-      "duration-base",
-      "hover:scale-110",
-      "hover:shadow-premium",
-      "active:scale-95"
+      "rounded-lg",
+      "text-text-secondary",
+      "hover:bg-surface-hover",
+      "hover:text-text-primary"
     )
-    expect(screen.getByRole("button", { name: "notifications:toast.open" })).toHaveClass("min-h-11")
+    expect(screen.getByRole("button", { name: "common:buttons.close" }).className).not.toMatch(
+      /scale|shadow|gradient|bg-linear/u
+    )
+    expect(screen.getByRole("button", { name: "notifications:toast.open" })).toHaveClass(
+      "min-h-11",
+      "text-sm",
+      "font-medium",
+      "text-brand"
+    )
+    expect(screen.getByRole("button", { name: "notifications:toast.open" })).not.toHaveClass(
+      "uppercase"
+    )
   })
 
   it("ignores a PUSH_NOTIFICATION with no content (empty title and body)", async () => {

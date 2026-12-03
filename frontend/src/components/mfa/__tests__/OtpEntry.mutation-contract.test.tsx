@@ -255,11 +255,12 @@ describe("OtpEntry mutation contracts", () => {
     expect(fields[1]!.className).not.toMatch(/font-(?:bold|extrabold|black)|blur|scale-|shadow/u)
     fireEvent.focus(fields[1]!)
     fireEvent.change(fields[1]!, { target: { value: "7" } })
-    fireEvent.blur(fields[1]!)
+    fireEvent.focusOut(fields[1]!)
     expect(fields[1]).toHaveClass("border-border-strong")
     expect(fields[1]).not.toHaveClass("border-border-subtle")
     expect(screen.getByText("hint")).toHaveClass("text-xs", "text-text-secondary")
-    expect(screen.getByText("hint")).not.toHaveClass("font-bold", "opacity-medium")
+    // The hint keeps the regular weight at full opacity.
+    expect(screen.getByText("hint").className).not.toMatch(/\bfont-|opacity-/u)
     // The submit button is the auth card's full-width solid button.
     expect(screen.getByRole("button", { name: "mfa.otp.submit" })).toHaveClass("rounded-xs")
 

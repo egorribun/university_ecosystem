@@ -60,12 +60,15 @@ export function ReleaseAnnouncementCard() {
   const resetFeedback = () => mutation.reset()
 
   return (
-    <SectionCard className="p-6">
+    <SectionCard>
       <form onSubmit={handleSubmit} aria-labelledby={headingId} noValidate>
-        <h2 id={headingId} className="mb-1 text-lg font-bold tracking-tight text-text-primary">
+        <h2
+          id={headingId}
+          className="mb-1 text-base font-semibold tracking-tight text-text-primary"
+        >
           {t("admin:notifications.release.title")}
         </h2>
-        <p className="mb-6 text-sm text-(--text-secondary)">
+        <p className="mb-6 text-sm text-text-secondary">
           {t("admin:notifications.release.description")}
         </p>
 

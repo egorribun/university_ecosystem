@@ -53,7 +53,7 @@ html:has(.brand-boot-loader) {
   opacity: 1;
   pointer-events: auto;
   contain: layout paint style;
-  font-family: "Avenir Next", "Segoe UI", sans-serif;
+  font-family: "Onest Variable", system-ui, "Segoe UI", sans-serif;
   animation: brand-boot-loader-failsafe 1ms linear 12s forwards;
   will-change: opacity;
 }
@@ -181,7 +181,7 @@ html:has(.brand-boot-loader) {
   gap: 0.125rem;
   color: var(--brand-boot-loader-status-color);
   font-size: var(--brand-boot-loader-status-size);
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.16em;
   line-height: 1.35;
   text-align: center;

@@ -9,8 +9,8 @@ function ErrorThrowingComponent(): React.ReactNode {
 
 function StableChildComponent() {
   return (
-    <div className="p-4 border rounded-lg border-green-500/[calc(var(--opacity-soft)*100%)] bg-green-500/[calc(var(--opacity-subtle)*100%)]">
-      <p className="text-green-400">✓ This component is working correctly</p>
+    <div className="rounded-lg border border-border-subtle bg-success-bg p-4">
+      <p className="text-success-text">✓ This component is working correctly</p>
     </div>
   )
 }
@@ -75,15 +75,13 @@ export const CustomFallback: Story = {
   args: {
     children: <ErrorThrowingComponent />,
     fallback: (
-      <div className="flex min-h-72 items-center justify-center bg-red-500/[calc(var(--opacity-subtle)*100%)] p-8">
+      <div className="flex min-h-72 items-center justify-center bg-error-bg p-8">
         <div className="text-center">
           <span className="text-4xl" role="img" aria-label="error">
             💥
           </span>
-          <h2 className="mt-4 text-xl font-bold text-red-400">Custom Error UI</h2>
-          <p className="mt-2 text-red-300" style={{ opacity: "var(--opacity-strong)" }}>
-            This is a custom fallback component.
-          </p>
+          <h2 className="mt-4 text-xl font-semibold text-error-text">Custom Error UI</h2>
+          <p className="mt-2 text-text-secondary">This is a custom fallback component.</p>
         </div>
       </div>
     ),
