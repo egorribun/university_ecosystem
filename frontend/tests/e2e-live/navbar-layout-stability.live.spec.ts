@@ -533,6 +533,94 @@ test("tablet overflow navigation is keyboard operable and restores focus on Esca
   await expect(overflowTrigger).toBeFocused()
 })
 
+// R10 (§3 «Устранить просадки FPS»). The traceability gap asks to "sample
+// requestAnimationFrame deltas during a scripted scroll, and assert a bound on dropped
+// frames (for example no frame gap above 100 ms)" at 1440 and 390, RU, light.
+const NAVBAR_SCROLL_FRAME_GAP_LIMIT_MS = 100
+// One step per frame keeps the scroll script-driven and frame-locked. 1200 px is enough
+// to cross the 72 px compact threshold and come back through the 24 px exit threshold.
+const NAVBAR_SCROLL_STEP_PX = 24
+const NAVBAR_SCROLL_MAX_DISTANCE_PX = 1200
+// Trailing frames at the top include the expanded-morph commit in the measured window.
+const NAVBAR_SCROLL_SETTLE_FRAMES = 6
+const NAVBAR_DEFERRED_OVERLAYS_READY_EVENT = "ue:deferred-global-overlays-ready"
+
+type NavbarScrollProbeWindow = Window & { __ueDeferredGlobalOverlaysReady?: boolean }
+
+test("navbar scripted scroll keeps every animation frame gap within 100 ms", async ({
+  page,
+}, testInfo) => {
+  const mobile = testInfo.project.name === "mobile"
+  await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 })
+  await page.addInitScript((eventName: string) => {
+    const probe = window as NavbarScrollProbeWindow
+    probe.__ueDeferredGlobalOverlaysReady = false
+    window.addEventListener(
+      eventName,
+      () => {
+        probe.__ueDeferredGlobalOverlaysReady = true
+      },
+      { once: true }
+    )
+  }, NAVBAR_DEFERRED_OVERLAYS_READY_EVENT)
+  await loginAs(page, "student")
+
+  const liveBaseUrl = process.env.LIVE_BASE_URL
+  if (!liveBaseUrl) throw new Error("LIVE_BASE_URL must be set by the live acceptance runner")
+  await page.context().addCookies([
+    { name: "ue:language", value: "ru", url: liveBaseUrl },
+    { name: "ue-mode", value: "light", url: liveBaseUrl },
+  ])
+  await page.emulateMedia({ colorScheme: "light" })
+  await page.evaluate(() => {
+    localStorage.setItem("ue:language", "ru")
+    localStorage.setItem("ue-mode", "light")
+  })
+
+  await page.goto("/news")
+  await expect(page.getByRole("main")).toBeVisible()
+  await page.waitForFunction(() => window.__APP_HYDRATED === true)
+  await expect(page.locator("html")).toHaveAttribute("lang", "ru")
+  await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light")
+  // The deferred global overlays mount on a timer or on the first input. Waiting for their
+  // readiness event keeps that lazy chunk out of the measured frames.
+  await page.waitForFunction(
+    () => (window as NavbarScrollProbeWindow).__ueDeferredGlobalOverlaysReady === true
+  )
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    const images = Array.from(document.querySelectorAll<HTMLImageElement>("nav.vt-navbar img"))
+    await Promise.all(images.map((image) => image.decode()))
+  })
+  await expect(page.locator("nav.vt-navbar")).toBeVisible()
+
+  const scrollRange = await page.evaluate(
+    () => document.documentElement.scrollHeight - window.innerHeight
+  )
+  expect(scrollRange, "seeded News scrolls past the compact threshold").toBeGreaterThan(180)
+  const distance = Math.min(scrollRange, NAVBAR_SCROLL_MAX_DISTANCE_PX)
+  const frames = await recordNavbarScriptedScroll(page, distance)
+
+  const stepsPerDirection = Math.ceil(distance / NAVBAR_SCROLL_STEP_PX)
+  expect(frames.timestamps, "every scripted scroll frame is sampled").toHaveLength(
+    2 * stepsPerDirection + NAVBAR_SCROLL_SETTLE_FRAMES
+  )
+  expect(frames.compactSeen, "the scripted scroll enters the compact navbar").toBe(true)
+  expect(frames.finalScrollY, "the scripted scroll returns to the top").toBe(0)
+  await page.waitForFunction(
+    () => !document.querySelector("nav.vt-navbar > div")?.classList.contains("relative")
+  )
+
+  const frameGaps = frames.timestamps
+    .slice(1)
+    .map((timestamp, index) => timestamp - frames.timestamps[index]!)
+  const largestFrameGap = Math.max(...frameGaps)
+  expect(
+    largestFrameGap,
+    `largest requestAnimationFrame gap over ${frameGaps.length} scripted scroll frames`
+  ).toBeLessThanOrEqual(NAVBAR_SCROLL_FRAME_GAP_LIMIT_MS)
+})
+
 // Keep helpers below the live declarations: their line numbers identify diagnostic evidence.
 async function assertAccountMenuIdentity(page: Page, label: string): Promise<void> {
   const navbar = page.locator("nav.vt-navbar")
@@ -556,6 +644,59 @@ async function assertAccountMenuIdentity(page: Page, label: string): Promise<voi
   await page.keyboard.press("Escape")
   await expect(menu, label + " account menu closes").toHaveCount(0)
   await expect(account, label + " focus returns to the account menu").toBeFocused()
+}
+
+interface NavbarScriptedScrollFrames {
+  timestamps: number[]
+  compactSeen: boolean
+  finalScrollY: number
+}
+
+/**
+ * Scroll the document down and back in the page's own animation frames: one step per
+ * requestAnimationFrame callback, recording each callback timestamp and whether the
+ * navbar pill has entered its compact state.
+ */
+async function recordNavbarScriptedScroll(
+  page: Page,
+  distance: number
+): Promise<NavbarScriptedScrollFrames> {
+  return page.evaluate(
+    ({ scrollDistance, step, settleFrames }) =>
+      new Promise<NavbarScriptedScrollFrames>((resolve) => {
+        const isCompact = () =>
+          document.querySelector("nav.vt-navbar > div")?.classList.contains("relative") === true
+        const timestamps: number[] = []
+        let position = 0
+        let returning = false
+        let compactSeen = false
+        let remainingSettleFrames = settleFrames
+        const frame = (timestamp: number) => {
+          timestamps.push(timestamp)
+          compactSeen ||= isCompact()
+          if (!returning) {
+            position = Math.min(scrollDistance, position + step)
+            returning = position === scrollDistance
+          } else if (position > 0) {
+            position = Math.max(0, position - step)
+          } else {
+            remainingSettleFrames -= 1
+            if (remainingSettleFrames === 0) {
+              resolve({ timestamps, compactSeen, finalScrollY: window.scrollY })
+              return
+            }
+          }
+          window.scrollTo({ top: position, behavior: "instant" })
+          requestAnimationFrame(frame)
+        }
+        requestAnimationFrame(frame)
+      }),
+    {
+      scrollDistance: distance,
+      step: NAVBAR_SCROLL_STEP_PX,
+      settleFrames: NAVBAR_SCROLL_SETTLE_FRAMES,
+    }
+  )
 }
 
 /** Check the focused layout box, then measure the physical target when stable. */

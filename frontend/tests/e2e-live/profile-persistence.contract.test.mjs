@@ -262,3 +262,60 @@ for (const [defect, before, after] of [
     assert.throws(() => assertProfileAboutStorageBound(mutated), assert.AssertionError)
   })
 }
+
+test("the R33 live save proves an in-place update without a reload or profile refetch", async () => {
+  const [spec, profileForm, settingsPage, mainLayout] = await Promise.all([
+    readFile(specUrl, "utf8"),
+    readFile(profilePageUrl, "utf8"),
+    readFile(new URL("../../src/pages/Settings.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../../src/components/layout/MainLayout.tsx", import.meta.url), "utf8"),
+  ])
+  const start = spec.indexOf(
+    'test("profile save updates Settings in place without a page reload or profile refetch"'
+  )
+  assert.ok(start >= 0)
+  const render = spec.slice(start)
+
+  // The save reuses the PUT body: the auth cache is replaced, nothing is refetched.
+  assert.match(profileForm, /setUser\(response\.data\)\n\s*finishEditing\(\)/u)
+  assert.doesNotMatch(profileForm, /invalidateQueries|refetchQueries|refetch\(|resetQueries/u)
+  // Leaving edit mode is a same-route replace navigation, not a document load.
+  assert.match(
+    settingsPage,
+    /const clearEditRequest = useCallback\(\(\) => \{\s*void navigate\(\{\s*to: "\.",[\s\S]*?replace: true,/u
+  )
+  assert.match(settingsPage, /data-testid="settings-root"/u)
+  assert.match(settingsPage, /role="tabpanel"/u)
+  assert.match(mainLayout, /id="main-content"/u)
+
+  for (const selector of [
+    'document.querySelector("nav.vt-navbar")',
+    'document.querySelector("#main-content")',
+    "document.querySelector('[data-testid=\"settings-root\"]')",
+    "document.querySelector('[role=\"tabpanel\"]')",
+  ]) {
+    assert.ok(render.includes(selector), selector + " is part of the node probe")
+  }
+  assert.match(
+    render,
+    /request\.isNavigationRequest\(\) && request\.frame\(\) === page\.mainFrame\(\)/u
+  )
+  assert.match(render, /request\.method\(\) === "GET" && path === "\/api\/v1\/users\/me"/u)
+  assert.match(render, /isProfileMutationRequest\(request\.method\(\), path\)/u)
+  assert.match(
+    render,
+    /toEqual\(\{\s*navbar: true,\s*main: true,\s*settings: true,\s*panel: true,\s*\}\)/u
+  )
+  assert.match(render, /expect\(documentRequests, [^)]*\)\.toEqual\(\[\]\)/u)
+  assert.match(render, /expect\(profileReads, [^)]*\)\.toEqual\(\[\]\)/u)
+  assert.match(render, /expect\(profileMutations\)\.toEqual\(\["PUT \/api\/v1\/users\/me"\]\)/u)
+  assert.match(render, /toHaveAttribute\("lang", "ru"\)/u)
+  assert.match(render, /toHaveAttribute\("data-color-scheme", "light"\)/u)
+  assert.match(
+    render,
+    /deleteOnlyCreatedAccount\(adminPage, email, \[initialName, updatedName\], createdUserId\)/u
+  )
+  assert.equal(isProfileMutationRequest("PUT", "/api/v1/users/me"), true)
+  assert.equal(isProfileMutationRequest("GET", "/api/v1/users/me"), false)
+  assert.doesNotMatch(render, /page\.route\(|waitForTimeout|page\.reload\(|test\.skip\(/u)
+})
