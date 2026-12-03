@@ -683,6 +683,35 @@ describe("ActionMenu — header and menu-button keys", () => {
     expect(surface).not.toHaveClass("w-40")
   })
 
+  it("keeps the menu and its focused item mounted while the header comes and goes", () => {
+    const { rerender } = render(<ActionMenu items={items} menuId="account-menu" />)
+    const trigger = screen.getByRole("button", { name: /open menu/i })
+    trigger.focus()
+    fireEvent.keyDown(trigger, { key: "ArrowDown", bubbles: true, cancelable: true })
+
+    const menu = screen.getByRole("menu")
+    const edit = screen.getByRole("menuitem", { name: "Edit" })
+    expect(edit).toHaveFocus()
+
+    rerender(<ActionMenu items={items} menuId="account-menu" header={<p>Ada Lovelace</p>} />)
+    expect(screen.getByRole("menuitem", { name: "Edit" })).toHaveFocus()
+    expect(screen.getByRole("menuitem", { name: "Edit" })).toBe(edit)
+    expect(screen.getByRole("menu")).toBe(menu)
+    expect(menu).toHaveAccessibleDescription("Ada Lovelace")
+    expect(menu).toHaveClass("py-1")
+    expect(menu.parentElement).toHaveAttribute("data-action-menu-surface")
+    expect(menu.parentElement).toHaveClass("absolute", "w-40")
+
+    rerender(<ActionMenu items={items} menuId="account-menu" />)
+    expect(edit).toHaveFocus()
+    expect(screen.getByRole("menu")).toBe(menu)
+    expect(menu).not.toHaveAttribute("aria-describedby")
+    // Without a header the wrapper generates no box: the menu is the surface.
+    expect(menu).toHaveClass("absolute", "w-40")
+    expect(menu.parentElement).toHaveClass("contents")
+    expect(menu.parentElement).not.toHaveAttribute("data-action-menu-surface")
+  })
+
   it("treats a null header as absent", async () => {
     const user = userEvent.setup()
     render(<ActionMenu items={items} header={null} />)

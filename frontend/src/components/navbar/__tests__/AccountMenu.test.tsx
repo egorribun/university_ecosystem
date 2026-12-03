@@ -103,6 +103,44 @@ describe("AccountMenu", () => {
     expect(screen.getByRole("menu")).toHaveClass("absolute", "w-64")
   })
 
+  it("keeps the arrow-focused item when the profile replaces the SSR role stub", async () => {
+    // A hydrated page renders the role-only SSR auth stub until /users/me
+    // resolves. The live smoke opened the menu with ArrowDown in that window;
+    // the identity header then appeared and the focused item was remounted.
+    const actions = userEvent.setup()
+    const ssrRoleStub = { role: "student" } as User
+    const go = vi.fn()
+    const onLogout = vi.fn()
+    const { rerender } = render(
+      <AccountMenu user={ssrRoleStub} go={go} onLogout={onLogout} t={t} />
+    )
+    const trigger = screen.getByRole("button", { name: "navigation:aria.accountMenu" })
+
+    trigger.focus()
+    await actions.keyboard("{ArrowDown}")
+    const menu = screen.getByRole("menu")
+    const accountItem = screen.getByRole("menuitem", { name: "navigation:menu.account" })
+    expect(accountItem).toHaveFocus()
+    expect(menu).not.toHaveAttribute("aria-describedby")
+
+    rerender(
+      <AccountMenu
+        user={{ ...testUser, full_name: "Ada Lovelace", email: "ada@example.test" }}
+        go={go}
+        onLogout={onLogout}
+        t={t}
+      />
+    )
+
+    // The live assertion: the menu is open and described, Account keeps focus.
+    expect(screen.getByRole("menu")).toHaveAccessibleDescription("Ada Lovelace ada@example.test")
+    expect(screen.getByRole("menuitem", { name: "navigation:menu.account" })).toHaveFocus()
+    expect(screen.getByRole("menuitem", { name: "navigation:menu.account" })).toBe(accountItem)
+    expect(screen.getByRole("menu")).toBe(menu)
+    await actions.keyboard("{ArrowDown}")
+    expect(screen.getByRole("menuitem", { name: "navigation:menu.settings" })).toHaveFocus()
+  })
+
   it("names the avatar after the signed-in user", () => {
     renderAccountMenu({ ...testUser, full_name: "Ada Lovelace" })
 

@@ -233,7 +233,11 @@ export function NewChatModal({
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.95, opacity: 0, y: 20 }}
             transition={prefersReducedMotion ? { duration: 0 } : undefined}
-            className="flex max-h-[calc(100dvh-2rem)] w-full max-w-[28rem] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary"
+            // `relative` paints the panel above the absolutely positioned
+            // backdrop. Without it the settled panel (transform: none) is an
+            // unpositioned flex item, so every pointer hit lands on the
+            // backdrop and closes the dialog instead of reaching its controls.
+            className="relative flex max-h-[calc(100dvh-2rem)] w-full max-w-[28rem] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
