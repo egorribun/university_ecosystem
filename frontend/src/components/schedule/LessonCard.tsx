@@ -110,7 +110,11 @@ export const LessonCard = memo(function LessonCard({
         // The running lesson is marked by a solid brand border (and
         // aria-current), not by a glow.
         isCurrent && "border-brand hover:border-brand",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-page"
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-page",
+        // Clear the sticky navbar and, below md, the phone bottom bar when the
+        // current lesson is scrolled into view. Keyboard focus keeps the global
+        // :focus-visible scroll margin.
+        "not-focus-visible:scroll-mt-(--navbar-height) max-md:scroll-mb-[calc(var(--bottom-nav-h)+var(--safe-area-bottom))]"
       )}
       style={
         {

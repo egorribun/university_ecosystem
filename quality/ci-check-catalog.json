@@ -5426,6 +5426,51 @@
           }
         }
       }
+    },
+    {
+      "path": ".github/workflows/visual-baselines-linux.yml",
+      "name": "Visual Baselines (Linux Advisory)",
+      "owner": "@egorribun",
+      "events": [
+        {
+          "event": "pull_request",
+          "guard": "{\"paths\":[\"frontend/**\",\".github/workflows/visual-baselines-linux.yml\"]}"
+        },
+        {
+          "event": "workflow_dispatch",
+          "guard": "any"
+        }
+      ],
+      "jobs": {
+        "visual-linux": {
+          "profile": "advisory",
+          "check_name_template": "Visual baselines (Linux, advisory)",
+          "expected_timeout_minutes": 30,
+          "expected_duration_seconds": 1800,
+          "guard": "workflow trigger",
+          "needs": [],
+          "artifacts": [
+            {
+              "name_pattern": "visual-linux-report-${{ github.run_id }}-${{ github.run_attempt }}",
+              "path_pattern": "frontend/playwright-report/",
+              "required": false,
+              "provenance": "run_id_attempt"
+            },
+            {
+              "name_pattern": "visual-linux-diffs-${{ github.run_id }}-${{ github.run_attempt }}",
+              "path_pattern": "frontend/test-results/",
+              "required": false,
+              "provenance": "run_id_attempt"
+            }
+          ],
+          "retry_policy": {
+            "mode": "none",
+            "first_failure_preserved": true,
+            "classifier": "not_applicable",
+            "review_required": false
+          }
+        }
+      }
     }
   ]
 }

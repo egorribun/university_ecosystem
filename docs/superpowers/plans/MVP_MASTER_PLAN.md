@@ -207,7 +207,9 @@
 
 - **Linux-эталоны** снимаются после утверждения пакета в официальном контейнере Playwright той же
   версии, что зависимость проекта: `mcr.microsoft.com/playwright:v1.65.1-noble`, закреплённый по
-  digest. Linux-эталон канонический. Сейчас в репозитории есть только 5 эталонов win32.
+  digest. Linux-эталон канонический. Для 5 кейсов `frontend/tests/e2e/visual.spec.ts` в репозитории
+  есть эталоны win32 и Linux; Linux-набор сверяет рекомендательный workflow
+  `visual-baselines-linux.yml`, это не обязательная проверка.
 - **Бюджеты** по действующему измерителю `frontend/scripts/check-bundle-budget.mjs`:
   - main JS — меньше 500 KB;
   - initial JS gzip — не больше 420 KiB;

@@ -152,6 +152,7 @@ def test_scripted_external_images_are_digest_pinned(
     [
         ROOT / "scripts" / "run-docker-visual-tests.sh",
         ROOT / "scripts" / "run-docker-visual-tests.ps1",
+        ROOT / ".github" / "workflows" / "visual-baselines-linux.yml",
     ],
     ids=lambda path: path.name,
 )
