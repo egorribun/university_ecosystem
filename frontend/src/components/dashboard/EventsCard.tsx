@@ -245,11 +245,12 @@ const EventsCardContent = memo(function EventsCardContent({
                         <span className="text-base font-semibold leading-tight text-text-primary line-clamp-2">
                           {e.title}
                         </span>
-                        {/* The title alone names the row; time and place are its description. */}
+                        {/* The title alone names the row; time and place are its description.
+                            Like ScheduleCard's lesson row, the row sets the type size its chip inherits. */}
                         <span
                           id={eventMetaId}
                           aria-hidden="true"
-                          className="flex flex-wrap items-center gap-2"
+                          className="flex flex-wrap items-center gap-2 text-sm"
                         >
                           {!isNaN(e.d.getTime()) && timeZone && (
                             <span className="text-sm font-medium tabular-nums text-brand">
@@ -266,11 +267,15 @@ const EventsCardContent = memo(function EventsCardContent({
                             </span>
                           )}
                           {/* Flex gaps are not text: a space keeps the time and location apart for the description. */}{" "}
+                          {/* The standard small outline chip, as on ScheduleCard. Its label
+                              span is the flex item that has to clip: an ellipsis set on the
+                              chip never reaches the text, which then ran over the padding.
+                              A normal line height keeps that clip clear of descenders. */}
                           {!!e.location && (
                             <Badge
                               size="sm"
                               variant="outline"
-                              className="max-w-32 truncate text-[0.625rem]"
+                              className="max-w-full leading-normal *:truncate"
                               label={e.location}
                             />
                           )}

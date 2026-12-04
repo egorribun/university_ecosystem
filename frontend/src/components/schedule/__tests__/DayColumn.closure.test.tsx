@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ReactNode } from "react"
+import postcss from "postcss"
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -346,5 +349,56 @@ describe("DayColumn closure paths", () => {
     rerender(<DayColumn {...baseProps} isToday dayComplete />)
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
     expect(confetti()).not.toBeInTheDocument()
+  })
+
+  it("keeps today's accent inside the rounded day card and following its corners", () => {
+    render(<DayColumn {...baseProps} isToday />)
+    // A rounded card with a 1px border: the accent layer is sized to that
+    // border box (inset -1px) and inherits the card's radius.
+    expect(screen.getByRole("tabpanel")).toHaveClass(
+      "sched-day-column-container",
+      "sched-today-col",
+      "rounded-xl",
+      "border",
+      "relative"
+    )
+
+    const pseudoRules = new Map<string, Map<string, string>>()
+    postcss
+      .parse(readFileSync(resolve(process.cwd(), "src/styles/tokens/schedule.css"), "utf8"))
+      .walkRules((rule) => {
+        if (rule.parent?.type !== "root" || !rule.selector.endsWith(".sched-today-col::before")) {
+          return
+        }
+        const declarations = new Map<string, string>()
+        rule.walkDecls((declaration) => {
+          declarations.set(declaration.prop, declaration.value)
+        })
+        pseudoRules.set(rule.selector, declarations)
+      })
+
+    // The desktop grid cells keep their straight strip across the column top.
+    expect(Object.fromEntries(pseudoRules.get(".sched-today-col::before")!)).toEqual({
+      content: '""',
+      position: "absolute",
+      top: "0",
+      left: "0",
+      right: "0",
+      height: "2px",
+      background: "var(--sched-current-border)",
+    })
+    // The rounded day card replaces it with a top border that follows the
+    // corners, stays within the card's bounds and lets taps through.
+    expect(
+      Object.fromEntries(pseudoRules.get(".sched-day-column-container.sched-today-col::before")!)
+    ).toEqual({
+      inset: "-1px",
+      height: "auto",
+      "border-top": "2px solid var(--sched-current-border)",
+      "border-radius": "inherit",
+      background: "none",
+      "pointer-events": "none",
+    })
+    expect(pseudoRules.size).toBe(2)
   })
 })

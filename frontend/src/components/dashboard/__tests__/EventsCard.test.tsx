@@ -3,6 +3,9 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import postcss from "postcss"
+import compiledCss from "@/styles/tailwind.css?inline"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 const {
   eventsState,
@@ -421,6 +424,69 @@ describe("EventsCard", () => {
       vi.useRealTimers()
     }
   })
+
+  it("shows the location as the standard small chip that ellipsizes a long place", () => {
+    const location = "Актовый зал, корпус А, ГУУ, третий этаж, левое крыло"
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date(2026, 8, 1, 9, 0, 0, 0))
+      eventsState.current = {
+        data: [
+          {
+            id: 50,
+            title: "Open lecture",
+            starts_at: new Date(2026, 8, 1, 15, 0, 0, 0).toISOString(),
+            location,
+          },
+        ],
+        isPending: false,
+        isLoading: false,
+        isFetching: false,
+      }
+      renderCard()
+      expectTruncatingLocationChip(location)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  function expectTruncatingLocationChip(location: string) {
+    const label = screen.getByText(location)
+    const chip = label.parentElement!
+    // The same Badge size and variant as ScheduleCard's lesson-type chips: its
+    // own padding and pill shape, no private type size squeezing the text.
+    expect(chip).toHaveClass("rounded-full", "border", "border-border-strong")
+    expectBaseUtility(chip, "padding-inline", "calc(var(--spacing) * 2.5)")
+    expectBaseUtility(chip, "min-height", "calc(var(--spacing) * 7)")
+    expect(chip.className).not.toMatch(/text-\[|max-w-32/)
+    // The chip inherits the row's text-sm, exactly as ScheduleCard's chips do.
+    const metaRow = chip.parentElement!
+    expect(metaRow).toHaveAttribute("aria-hidden", "true")
+    expectBaseUtility(metaRow, "font-size", "var(--text-sm)")
+
+    // The chip never outgrows the row; its label span is the flex item that
+    // clips with an ellipsis, so the text stays inside the chip's padding.
+    expectBaseUtility(chip, "max-width", "100%")
+    expectBaseUtility(chip, "line-height", "var(--leading-normal)")
+    expect(chip).toHaveClass("*:truncate")
+    expect(chip.children).toHaveLength(1)
+    expect(chip.firstElementChild).toBe(label)
+    const childTruncation: string[] = []
+    postcss.parse(compiledCss).walkRules((rule) => {
+      if (!rule.selector.includes(".\\*\\:truncate")) return
+      expect(rule.selector).toMatch(/>\s*\*/)
+      rule.walkDecls((declaration) => {
+        childTruncation.push(`${declaration.prop}: ${declaration.value}`)
+      })
+    })
+    expect(childTruncation).toEqual(
+      expect.arrayContaining(["overflow: hidden", "text-overflow: ellipsis", "white-space: nowrap"])
+    )
+    // The whole place stays in the row's accessible description.
+    expect(screen.getByRole("button", { name: "Open lecture" })).toHaveAccessibleDescription(
+      expect.stringContaining(location)
+    )
+  }
 
   it("absorbs a rejected lazy page prefetch", async () => {
     vi.doMock("@/pages/Events", () => {

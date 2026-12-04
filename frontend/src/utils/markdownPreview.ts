@@ -6,6 +6,10 @@
  * drops the syntax: heading, list and quote markers, emphasis, code fences,
  * rules and table pipes, and link or image syntax collapsed to its text.
  *
+ * Each block (heading, paragraph, list item, quote, table row) reads as a
+ * sentence: a block that does not already end in punctuation is closed with a
+ * full stop, so a heading no longer runs straight into the text below it.
+ *
  * The input is sanitizer output: `strip_html` has removed every tag and
  * serialized the remaining text HTML-escaped. The result is only ever rendered
  * as a React text node, so decoding those entities cannot create markup.
@@ -34,6 +38,9 @@ const CODE_SPAN = /`+([^`]+)`+/g
 // leading character is captured rather than looked behind for older Safari.
 const EMPHASIS = /(^|[^\p{L}\p{N}])(\*{1,3}|_{1,3}|~~)(?=\S)(.*?\S)\2(?![\p{L}\p{N}])/gu
 const SPACES = /[^\S\u00a0]+/g
+// A block that already ends in punctuation (. ! ? … : ; , – —), possibly
+// followed by closing quotes or brackets (" ' » ” ’ ) ]), needs no full stop.
+const CLOSED_BLOCK = /[.!?\u2026:;,\u2013\u2014]["'\u00bb\u201d\u2019)\]]*$/
 
 const stripBlockMarkers = (line: string): string => {
   let content = line
@@ -62,15 +69,45 @@ export function markdownToPreviewText(source: string): string {
       String.fromCharCode(PARKED_OFFSET + char.charCodeAt(0))
     )
 
-  return text
-    .split("\n")
-    .filter((line) => !DROPPED_LINE.test(line))
-    .map((line) => {
-      const content = stripBlockMarkers(line)
-      return stripInlineSyntax(TABLE_ROW.test(content) ? content.replace(/\|/g, " ") : content)
-    })
+  // A heading or table row is a block of its own. A list item, or a quote
+  // after anything but a quote, opens a block. Other lines continue the open
+  // block, as Markdown soft line breaks do; a dropped line closes it.
+  const blocks: string[] = []
+  // "" while no block is open, ">" in a quote paragraph, "p" in any other.
+  let open = ""
+  for (const line of text.split("\n")) {
+    if (DROPPED_LINE.test(line)) {
+      open = ""
+      continue
+    }
+    const content = stripBlockMarkers(line)
+    const markers = line.slice(0, line.length - content.length)
+    const isTableRow = TABLE_ROW.test(content)
+    const words = stripInlineSyntax(isTableRow ? content.replace(/\|/g, " ") : content)
+    const ownBlock = isTableRow || markers.includes("#")
+    const item = !ownBlock && /[^\s>]/.test(markers)
+    const quote = !ownBlock && !item && markers !== ""
+    if (open && !ownBlock && !item && (!quote || open === ">")) {
+      blocks[blocks.length - 1] += ` ${words}`
+    } else {
+      blocks.push(words)
+    }
+    open = ownBlock ? "" : quote ? ">" : item ? "p" : open || "p"
+  }
+
+  const sentences = blocks
+    .map((block) =>
+      block
+        .replace(SPACES, " ")
+        .trim()
+        .replace(PARKED_PUNCTUATION, (char) =>
+          String.fromCharCode(char.charCodeAt(0) - PARKED_OFFSET)
+        )
+    )
+    .filter(Boolean)
+  return sentences
+    .map((sentence, index) =>
+      index === sentences.length - 1 || CLOSED_BLOCK.test(sentence) ? sentence : `${sentence}.`
+    )
     .join(" ")
-    .replace(SPACES, " ")
-    .trim()
-    .replace(PARKED_PUNCTUATION, (char) => String.fromCharCode(char.charCodeAt(0) - PARKED_OFFSET))
 }

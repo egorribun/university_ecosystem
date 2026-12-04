@@ -12,6 +12,9 @@ import { useSlidingIndicator } from "@/hooks/ui/useSlidingIndicator"
 import { useVisualViewportStickyOffset } from "@/hooks/ui/useVisualViewportStickyOffset"
 
 const SORT_CYCLE: EventSortMode[] = ["newest", "popular", "upcoming"]
+// Focus alone leaves a half-visible tab where it is; "nearest" scrolls the tab
+// row only as far as needed and leaves the page alone while the row is on screen.
+const REVEAL_TAB: ScrollIntoViewOptions = { block: "nearest", inline: "nearest" }
 
 interface EventsHeaderProps {
   onAddClick: () => void
@@ -191,10 +194,19 @@ export const EventsHeader = ({
         {/* Row 2: Tabs (Active / Archive / My)
           Wave 124 SW1 — Refactored from framer-motion layoutId to a single
           absolutely-positioned indicator + CSS transition (layoutId requires
-          domMax). Same sliding UX, no framer-motion involvement. */}
+          domMax). Same sliding UX, no framer-motion involvement.
+          Labels never wrap. At the dashboard segment control's text-sm the
+          capsule fits a 390px phone; on a narrower one it keeps its width and
+          the row scrolls sideways to the screen edge, like the category row
+          below. Auto margins centre the capsule only while it fits, so an
+          overflowing one starts at the left edge instead of being cut off, and
+          a chosen tab is scrolled fully into view. (text-body-sm never applied
+          here: cn() read it as a colour and dropped it for the state colour.)
+          isolate makes the capsule the stacking context of the z-negative
+          sliding pill, so the pill paints above the capsule background. */}
         <FadeSection
           delay="100ms"
-          className="flex w-full justify-center"
+          className="flex overflow-x-auto scrollbar-none max-sm:-mx-4 max-sm:px-4"
           role="tablist"
           aria-label={t("events:pageTitle")}
           onKeyDown={(event: React.KeyboardEvent) => {
@@ -220,16 +232,17 @@ export const EventsHeader = ({
             event.preventDefault()
             onTabChange(nextTab.key)
             nextButton.focus()
+            nextButton.scrollIntoView(REVEAL_TAB)
           }}
         >
           <div
             ref={tabsRef}
-            className="relative inline-flex max-w-full items-center gap-1 rounded-xl border border-border-subtle bg-surface-hover p-1 sm:w-auto"
+            className="relative isolate mx-auto inline-flex shrink-0 items-center gap-1 rounded-xl border border-border-subtle bg-surface-hover p-1"
           >
             {tabRect && (
               <div
                 aria-hidden="true"
-                className="absolute left-0 top-0 rounded-lg border border-border-subtle bg-surface shadow-xs z-negative"
+                className="absolute left-0 top-0 rounded-lg border border-border-subtle bg-surface z-negative"
                 style={{
                   transform: `translate3d(${tabRect.left}px, ${tabRect.top}px, 0)`,
                   width: tabRect.width,
@@ -258,16 +271,19 @@ export const EventsHeader = ({
                 // always exists; aria-labelledby on the panel still resolves
                 // to the active tab button, preserving the tablist contract.
                 aria-controls="events-tabpanel"
-                onClick={() => onTabChange(tabItem.key)}
+                onClick={(event) => {
+                  onTabChange(tabItem.key)
+                  event.currentTarget.scrollIntoView(REVEAL_TAB)
+                }}
                 className={cn(
-                  "relative z-base min-h-11 min-w-11 px-2 py-2 text-body-sm font-medium rounded-lg transition-colors duration-fast",
+                  "relative z-base min-h-11 min-w-11 shrink-0 whitespace-nowrap px-2 py-2 text-sm font-medium rounded-lg transition-colors duration-fast",
                   "sm:px-6 sm:text-base",
                   tab === tabItem.key
                     ? "text-text-primary"
                     : "text-(--text-secondary) hover:text-text-primary"
                 )}
               >
-                <span className="relative z-base wrap-break-word">{t(tabItem.labelKey)}</span>
+                <span className="relative z-base">{t(tabItem.labelKey)}</span>
               </button>
             ))}
           </div>
