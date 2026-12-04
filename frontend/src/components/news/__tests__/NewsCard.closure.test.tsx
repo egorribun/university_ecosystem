@@ -805,7 +805,7 @@ describe("NewsCard — derived state follows props", () => {
     // preview exactly as strip_html would return it.
     mocks.sanitizeNewsText.mockImplementation(async (value: string) => value.slice(3))
     const { unmount } = render(<NewsCard {...props} />)
-    const expected = "Итоги рейтинга ГУУ занял 18-е место по методике RAEX."
+    const expected = "Итоги рейтинга. ГУУ занял 18-е место по методике RAEX."
     await waitFor(() => expect(screen.getByTestId("card-preview")).toHaveTextContent(expected))
     expect(lastViewProps().previewText).toBe(expected)
     unmount()

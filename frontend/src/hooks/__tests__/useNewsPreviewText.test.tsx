@@ -17,7 +17,9 @@ describe("useNewsPreviewText", () => {
 
     // Nothing is shown until the sanitizer settles.
     expect(seen[0]).toBe("")
-    await waitFor(() => expect(result.current).toBe("Итоги ГУУ занял 18-е место & вошёл в топ-20."))
+    await waitFor(() =>
+      expect(result.current).toBe("Итоги. ГУУ занял 18-е место & вошёл в топ-20.")
+    )
   })
 
   it("gives another consumer a known preview in its first render", async () => {

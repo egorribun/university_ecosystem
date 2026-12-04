@@ -418,6 +418,19 @@
   background: var(--sched-current-border);
 }
 
+/* The mobile day card (DayColumn) is rounded, and a straight strip crossed its
+   corners. There the accent is a top border on a layer over the card's 1px
+   border box that shares its radius, so it stays inside the card and follows
+   the corners. It is decoration only, so it never takes a tap. */
+.sched-day-column-container.sched-today-col::before {
+  inset: -1px;
+  height: auto;
+  border-top: 2px solid var(--sched-current-border);
+  border-radius: inherit;
+  background: none;
+  pointer-events: none;
+}
+
 /* ═══════════════════════════════════════════════════════
    CONFETTI BURST — DAY COMPLETE CELEBRATION (FIX-68-23)
    ═══════════════════════════════════════════════════════ */

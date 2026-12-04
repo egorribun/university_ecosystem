@@ -153,7 +153,7 @@ describe("NewsCardList", () => {
     const excerpt = screen.getByRole("button").querySelector("span.text-sm.leading-relaxed")
     await waitFor(() =>
       expect(excerpt?.textContent).toBe(
-        "Итоги рейтинга ГУУ занял 18-е место среди вузов. Показатель Значение"
+        "Итоги рейтинга. ГУУ занял 18-е место среди вузов. Показатель Значение"
       )
     )
     expect(excerpt?.textContent).not.toMatch(/[#*|]/)
