@@ -352,19 +352,30 @@ const Register = () => {
             <p id="register-password-hint" className="text-xs text-[color:var(--text-secondary)]">
               {t("auth:register.passwordHint")}
             </p>
-            {passwordStrengthPercent !== null ? (
-              <div className="flex flex-col gap-1">
+            {/* The meter's row appears with the first typed character and stays
+                invisible until the lazily loaded analyser scores the password.
+                The score then only fills the row in, so it never moves the
+                fields and the submit button below it, which a phone could
+                otherwise push off-screen after the user scrolled to it. */}
+            {password ? (
+              <div
+                className={cn(
+                  "flex flex-col gap-1",
+                  passwordStrengthPercent === null && "invisible"
+                )}
+              >
                 <div className="h-1.5 w-full rounded-full bg-surface-hover">
-                  <div
-                    className="h-full rounded-full bg-brand transition-all duration-base"
-                    style={{ width: `${passwordStrengthPercent}%` }}
-                  />
+                  {passwordStrengthPercent !== null ? (
+                    <div
+                      className="h-full rounded-full bg-brand transition-all duration-base"
+                      style={{ width: `${passwordStrengthPercent}%` }}
+                    />
+                  ) : null}
                 </div>
-                {passwordStrengthLabel ? (
-                  <p className="text-xs text-[color:var(--text-secondary)]">
-                    {passwordStrengthLabel}
-                  </p>
-                ) : null}
+                {/* A no-break space keeps one line's height until a label exists. */}
+                <p className="text-xs text-[color:var(--text-secondary)]">
+                  {passwordStrengthLabel || "\u00a0"}
+                </p>
               </div>
             ) : null}
             <div className="flex flex-wrap gap-x-4 gap-y-1">
