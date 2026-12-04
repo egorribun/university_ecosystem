@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url"
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
-// Paths — Wave 112 SW2 fix: token sources live in BOTH `partials/` (legacy
-// glass/motion primitives) and `tokens/` (feature-scoped activity/schedule/
+// Paths — Wave 112 SW2 fix: token sources live in BOTH `partials/` (shared
+// motion primitives) and `tokens/` (feature-scoped activity/schedule/
 // news/events/map token sheets). The old sync-tokens only read partials/
 // which silently truncated `src/theme/tokens.ts` to a handful of exports on
 // every `npm run build` (run-build.mjs calls sync-tokens before vite build).
@@ -118,18 +118,6 @@ const GROUPS = [
     name: "focusRing",
     pattern: /^focus-ring-/,
     transformKey: (k) => k.replace("focus-ring-", ""),
-    valueTransform: (k) => `var(--${k})`,
-  },
-  {
-    name: "shadows",
-    pattern: /^shadow-(sm|md|premium-lift|glass)$/, // Specific whitelist to match existing tokens.ts structure
-    transformKey: (k) => k.replace("shadow-", "").replace("premium-lift", "lg"), // Map premium-lift to lg to match current tokens.ts
-    valueTransform: (k) => `var(--${k})`,
-  },
-  {
-    name: "glass",
-    pattern: /^glass-(bg|border|shadow|blur|tint3)$/,
-    transformKey: (k) => k.replace("glass-", ""),
     valueTransform: (k) => `var(--${k})`,
   },
   {

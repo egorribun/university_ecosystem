@@ -79,7 +79,7 @@ export function EventDetailHero({ imageUrl }: EventDetailHeroProps) {
       <div
         data-aspect-mode={aspectMode}
         className={cn(
-          "relative w-full overflow-hidden rounded-2xl glass-layer-elevated glass-noise border border-glass-border/[calc(var(--opacity-soft)*100%)]",
+          "relative w-full overflow-hidden rounded-xl border border-border-subtle bg-surface-hover",
           containerClass
         )}
         style={{ viewTransitionName: "events-hero" }}
@@ -102,7 +102,7 @@ export function EventDetailHero({ imageUrl }: EventDetailHeroProps) {
         <button
           type="button"
           onClick={() => setLightboxOpen(true)}
-          className="absolute bottom-3 right-3 flex size-11 items-center justify-center rounded-full bg-black/[calc(var(--opacity-strong)*100%)] text-white backdrop-blur-sm transition-transform hover:scale-105 active:scale-95 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black"
+          className="absolute bottom-3 right-3 flex size-11 items-center justify-center rounded-full border border-border-subtle bg-surface text-text-primary shadow-xs transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
           aria-label={t("events:detail.actions.zoom")}
         >
           <ZoomIn size={16} />
@@ -115,7 +115,7 @@ export function EventDetailHero({ imageUrl }: EventDetailHeroProps) {
           // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events -- lightbox backdrop, Escape handled via keydown listener
           <div
             ref={lightboxRef}
-            className="fixed inset-0 z-modal flex items-center justify-center bg-black/90 backdrop-blur-sm"
+            className="fixed inset-0 z-modal flex items-center justify-center bg-page"
             onClick={() => setLightboxOpen(false)}
             role="dialog"
             aria-modal="true"
@@ -128,7 +128,7 @@ export function EventDetailHero({ imageUrl }: EventDetailHeroProps) {
                 event.stopPropagation()
                 setLightboxOpen(false)
               }}
-              className="absolute top-4 right-4 z-10 flex size-11 items-center justify-center rounded-full bg-white/[calc(var(--opacity-dim)*100%)] text-[var(--text-inverse)] hover:bg-white/[calc(var(--opacity-soft)*100%)] transition-colors focus-visible:ring-2 focus-visible:ring-[var(--text-inverse)]"
+              className="absolute top-4 right-4 z-10 flex size-11 items-center justify-center rounded-full border border-border-subtle bg-surface text-text-primary shadow-xs hover:bg-surface-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               aria-label={t("common:buttons.close")}
             >
               <X size={20} />

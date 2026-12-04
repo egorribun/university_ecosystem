@@ -1,253 +1,221 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
+import postcss, { type AnyNode, type Root } from "postcss"
 import { describe, expect, it } from "vitest"
 
 /**
- * AUD-073 contrast contract: the sent bubble's white text must reach WCAG AA
- * (4.5:1) on every colour stop of its gradient. Values are read from the real
- * token files so a palette or gradient change cannot silently regress it.
+ * AUD-073 contrast contract for the flat sent bubble. Own messages paint the
+ * solid accent (`bg-brand`) under the inverse text token (`text-inverse-text`),
+ * so the pair must reach WCAG AA (4.5:1) in both themes, including the hover
+ * accent of the attachment chip, the faint inverse veil of the reply quote and
+ * the translucent action glyphs (3:1, WCAG 1.4.11). Values are resolved from
+ * the authored token sheets, so a palette retune cannot silently regress it.
  */
-const primitives = readFileSync(resolve(process.cwd(), "src/styles/tokens/primitives.css"), "utf8")
-const messenger = readFileSync(resolve(process.cwd(), "src/styles/tokens/messenger.css"), "utf8")
-const tailwind = readFileSync(resolve(process.cwd(), "src/styles/tailwind.css"), "utf8")
 
-const toLinear = (channel: number) => {
-  const value = channel / 255
-  return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+type Rgb = [number, number, number]
+type Rgba = { rgb: Rgb; alpha: number }
+type Theme = "light" | "dark"
+
+const primitives = postcss.parse(
+  readFileSync(resolve(process.cwd(), "src/styles/tokens/primitives.css"), "utf8")
+)
+const semantics = postcss.parse(
+  readFileSync(resolve(process.cwd(), "src/styles/tokens/semantics.css"), "utf8")
+)
+const tailwind = postcss.parse(
+  readFileSync(resolve(process.cwd(), "src/styles/tailwind.css"), "utf8")
+)
+
+/** Unconditional declarations of one selector (media/supports variants excluded). */
+function declarations(root: Root, selector: string) {
+  const values = new Map<string, string>()
+  root.walkRules((rule) => {
+    if (!rule.selectors.includes(selector)) return
+    for (let parent: AnyNode | undefined = rule.parent; parent; parent = parent.parent) {
+      if (parent.type === "atrule" && parent.name !== "layer") return
+    }
+    rule.walkDecls((declaration) => {
+      values.set(declaration.prop, declaration.value)
+    })
+  })
+  return values
 }
 
-const luminance = (hex: string) => {
-  const [r = 0, g = 0, b = 0] = [1, 3, 5].map((offset) =>
-    parseInt(hex.slice(offset, offset + 2), 16)
-  )
-  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b)
+function themeTokens(theme: Theme) {
+  const tokens = new Map<string, string>()
+  for (const root of [primitives, semantics]) {
+    for (const [name, value] of declarations(root, ":root")) tokens.set(name, value)
+    if (theme === "dark") {
+      for (const [name, value] of declarations(root, ".dark")) tokens.set(name, value)
+    }
+  }
+  return tokens
 }
 
-const contrast = (foreground: string, background: string) => {
-  const [light, dark] = [luminance(foreground), luminance(background)].sort((a, b) => b - a) as [
+const NAMED: Record<string, Rgba> = {
+  white: { rgb: [255, 255, 255], alpha: 1 },
+  black: { rgb: [0, 0, 0], alpha: 1 },
+  transparent: { rgb: [0, 0, 0], alpha: 0 },
+}
+
+/** Split a CSS argument list on commas that are not nested inside parentheses. */
+function splitTopLevel(args: string): string[] {
+  const parts: string[] = []
+  let depth = 0
+  let start = 0
+  for (let index = 0; index < args.length; index += 1) {
+    const character = args[index]
+    if (character === "(") depth += 1
+    else if (character === ")") depth -= 1
+    else if (character === "," && depth === 0) {
+      parts.push(args.slice(start, index).trim())
+      start = index + 1
+    }
+  }
+  parts.push(args.slice(start).trim())
+  return parts
+}
+
+/** A color-mix() stop: a colour with an optional trailing "<n>%" weight. */
+function colorStop(stop: string): { color: string; weight: number | undefined } {
+  const space = stop.lastIndexOf(" ")
+  const suffix = space === -1 ? "" : stop.slice(space + 1)
+  if (!suffix.endsWith("%")) return { color: stop, weight: undefined }
+  const weight = Number(suffix.slice(0, -1))
+  if (!Number.isFinite(weight)) throw new Error(`Unsupported color-mix weight "${stop}"`)
+  return { color: stop.slice(0, space), weight: weight / 100 }
+}
+
+function resolveColor(value: string, tokens: ReadonlyMap<string, string>): Rgba {
+  const source = value.trim()
+  const named = NAMED[source]
+  if (named) return named
+  if (/^#[0-9a-f]{6}$/i.test(source)) {
+    const channel = (offset: number) => Number.parseInt(source.slice(offset, offset + 2), 16)
+    return { rgb: [channel(1), channel(3), channel(5)], alpha: 1 }
+  }
+  const reference = /^var\((--[\w-]+)\)$/.exec(source)
+  if (reference) {
+    const next = tokens.get(reference[1]!)
+    if (next === undefined) throw new Error(`Undefined token ${reference[1]}`)
+    return resolveColor(next, tokens)
+  }
+  const mixPrefix = "color-mix(in srgb, "
+  if (source.startsWith(mixPrefix) && source.endsWith(")")) {
+    const [firstStop, secondStop, ...extra] = splitTopLevel(source.slice(mixPrefix.length, -1))
+    if (!firstStop || !secondStop || extra.length > 0) {
+      throw new Error(`Unsupported color-mix "${source}"`)
+    }
+    const firstPart = colorStop(firstStop)
+    const secondPart = colorStop(secondStop)
+    const first = resolveColor(firstPart.color, tokens)
+    const second = resolveColor(secondPart.color, tokens)
+    const firstWeight = firstPart.weight ?? 1 - (secondPart.weight ?? 0.5)
+    const secondWeight = secondPart.weight ?? 1 - firstWeight
+    // CSS Color 5 mixes premultiplied colours.
+    const alpha = first.alpha * firstWeight + second.alpha * secondWeight
+    const channel = (index: 0 | 1 | 2) =>
+      alpha === 0
+        ? 0
+        : (first.rgb[index] * first.alpha * firstWeight +
+            second.rgb[index] * second.alpha * secondWeight) /
+          alpha
+    return { rgb: [channel(0), channel(1), channel(2)], alpha }
+  }
+  throw new Error(`Unsupported colour value "${source}"`)
+}
+
+function resolveNumber(value: string, tokens: ReadonlyMap<string, string>): number {
+  const reference = /^var\((--[\w-]+)\)$/.exec(value.trim())
+  if (!reference) return Number(value)
+  const next = tokens.get(reference[1]!)
+  if (next === undefined) throw new Error(`Undefined token ${reference[1]}`)
+  return resolveNumber(next, tokens)
+}
+
+function opaque(value: string, tokens: ReadonlyMap<string, string>): Rgb {
+  const color = resolveColor(value, tokens)
+  expect(color.alpha, `${value} must be opaque`).toBe(1)
+  return color.rgb
+}
+
+function over(foreground: Rgba, background: Rgb): Rgb {
+  const channel = (index: 0 | 1 | 2) =>
+    foreground.rgb[index] * foreground.alpha + background[index] * (1 - foreground.alpha)
+  return [channel(0), channel(1), channel(2)]
+}
+
+function luminance([red, green, blue]: Rgb): number {
+  const linear = (channel: number) => {
+    const value = channel / 255
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+}
+
+function contrast(first: Rgb, second: Rgb): number {
+  const [light, dark] = [luminance(first), luminance(second)].sort((a, b) => b - a) as [
     number,
     number,
   ]
   return (light + 0.05) / (dark + 0.05)
 }
 
-const primitiveHex = (name: string) => {
-  const declaration = primitives.split("\n").find((line) => line.trim().startsWith(`--${name}:`))
-  const hex = declaration?.match(/#[0-9a-fA-F]{6}\b/)?.[0]
-  if (!hex) throw new Error(`primitive ${name} is not a 6-digit hex colour`)
-  return hex
-}
-
-const sentGradientStops = () => {
-  const gradient = messenger.match(/--messenger-bubble-sent-bg:\s*([^;]+);/)?.[1] ?? ""
-  return [...gradient.matchAll(/var\(--(color-[a-z0-9-]+)\)/g)].map((match) => match[1]!)
-}
-
-const parseWhiteOverlayPercent = (value: string) => {
-  const normalized = value.trim()
-  const prefix = "color-mix(in srgb, white "
-  const suffix = "%, transparent)"
-  if (!normalized.startsWith(prefix) || !normalized.endsWith(suffix)) {
-    throw new Error("value is not a supported white alpha veil")
-  }
-
-  const percent = normalized.slice(prefix.length, normalized.length - suffix.length)
-  const [whole, fraction, ...extra] = percent.split(".")
-  const isDigits = (part: string | undefined) =>
-    part !== undefined &&
-    part.length > 0 &&
-    [...part].every((digit) => digit >= "0" && digit <= "9")
-  if (!isDigits(whole) || (fraction !== undefined && !isDigits(fraction)) || extra.length > 0) {
-    throw new Error("value is not a supported white alpha veil")
-  }
-
-  const numericPercent = Number(percent)
-  if (!Number.isFinite(numericPercent) || numericPercent < 0 || numericPercent > 100) {
-    throw new Error("white alpha veil percent must be finite and between 0 and 100")
-  }
-  return numericPercent / 100
-}
-
-const whiteOverlayPercent = (tokenName: string) => {
-  const declaration = messenger.split("\n").find((line) => line.trim().startsWith(tokenName + ":"))
-  if (!declaration) throw new Error(tokenName + " is missing")
-  let value = declaration.slice(declaration.indexOf(":") + 1).trim()
-  if (value.endsWith(";")) value = value.slice(0, -1).trim()
-  return parseWhiteOverlayPercent(value)
-}
-
-const primitiveNumber = (tokenName: string) => {
-  const declaration = primitives
-    .split("\n")
-    .find((line) => line.trim().startsWith("--" + tokenName + ":"))
-  const value = declaration?.split(":")[1]?.replace(";", "").trim()
-  const number = Number(value)
-  if (!Number.isFinite(number)) throw new Error(tokenName + " is not a numeric primitive")
-  return number
-}
-
-const mixWithWhite = (hex: string, alpha: number) => {
-  const channels = [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16))
-  const blended = channels.map((channel) => Math.round(channel + (255 - channel) * alpha))
-  return "#" + blended.map((channel) => channel.toString(16).padStart(2, "0")).join("")
-}
-
-const channelsOf = (hex: string) =>
-  [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16))
-
-const hexOf = (channels: number[]) =>
-  "#" + channels.map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")
-
-/** Linear sRGB interpolation between two stops, as a 2-stop gradient paints it. */
-const interpolateSrgb = (from: string, to: string, t: number) => {
-  const start = channelsOf(from)
-  const end = channelsOf(to)
-  return hexOf(start.map((channel, index) => channel + ((end[index] ?? 0) - channel) * t))
-}
-
-/** Björn Ottosson's Oklab transform, used for browsers that interpolate gradients in oklab. */
-const hexToOklab = (hex: string) => {
-  const [r = 0, g = 0, b = 0] = channelsOf(hex).map((channel) => toLinear(channel))
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
-  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
-  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
-  return [
-    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
-    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
-    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
-  ]
-}
-
-const linearToSrgbChannel = (linear: number) => {
-  const clamped = Math.min(1, Math.max(0, linear))
-  const encoded = clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * clamped ** (1 / 2.4) - 0.055
-  return encoded * 255
-}
-
-const oklabToHex = ([L = 0, a = 0, b = 0]: number[]) => {
-  const lPrime = L + 0.3963377774 * a + 0.2158037573 * b
-  const mPrime = L - 0.1055613458 * a - 0.0638541728 * b
-  const sPrime = L - 0.0894841775 * a - 1.291485548 * b
-  const [l, m, s] = [lPrime ** 3, mPrime ** 3, sPrime ** 3]
-  return hexOf(
-    [
-      4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-      -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
-    ].map(linearToSrgbChannel)
-  )
-}
-
-const interpolateOklab = (from: string, to: string, t: number) => {
-  const start = hexToOklab(from)
-  const end = hexToOklab(to)
-  return oklabToHex(
-    start.map((component, index) => component + ((end[index] ?? 0) - component) * t)
-  )
-}
-
-describe("sent message bubble contrast", () => {
-  it("keeps white text at WCAG AA on every colour stop of the sent gradient", () => {
-    const gradient = messenger.match(/--messenger-bubble-sent-bg:\s*([^;]+);/)?.[1] ?? ""
-    const stops = [...gradient.matchAll(/var\(--(color-[a-z0-9-]+)\)/g)].map((match) => match[1]!)
-    expect(stops.length).toBeGreaterThanOrEqual(2)
-
-    for (const stop of stops) {
-      expect(contrast(primitiveHex("color-white"), primitiveHex(stop))).toBeGreaterThanOrEqual(4.5)
-    }
+describe("sent message bubble utilities", () => {
+  it.each([
+    ["--color-brand", "var(--primary-main)"],
+    ["--color-brand-hover", "var(--primary-hover)"],
+    ["--color-inverse-text", "var(--text-inverse)"],
+  ])("maps %s to the %s semantic token", (utilityToken, semanticToken) => {
+    const values: string[] = []
+    tailwind.walkAtRules("theme", (theme) => {
+      theme.walkDecls(utilityToken, (declaration) => {
+        values.push(declaration.value)
+      })
+    })
+    expect(values).toEqual([semanticToken])
   })
 
-  it("keeps white text at WCAG AA at every interpolated point of the sent gradient", () => {
-    const stops = sentGradientStops()
-    expect(stops.length).toBeGreaterThanOrEqual(2)
-    const first = primitiveHex(stops[0]!)
-    const last = primitiveHex(stops.at(-1)!)
-    const white = primitiveHex("color-white")
+  it("rejects colour values the resolver cannot measure", () => {
+    const tokens = themeTokens("light")
+    expect(() => resolveColor("var(--missing-token)", tokens)).toThrow("Undefined token")
+    expect(() => resolveColor("color-mix(in srgb, white)", tokens)).toThrow("color-mix")
+    expect(() => resolveColor("color-mix(in srgb, white x%, black)", tokens)).toThrow("weight")
+    expect(() => resolveColor("oklch(0.5 0.1 200)", tokens)).toThrow("Unsupported colour")
+    expect(() => resolveNumber("var(--missing-number)", tokens)).toThrow("Undefined token")
+    expect(resolveNumber("0.25", tokens)).toBe(0.25)
+    expect(resolveColor("transparent", tokens).alpha).toBe(0)
+    expect(resolveColor("color-mix(in srgb, transparent, transparent)", tokens)).toEqual({
+      rgb: [0, 0, 0],
+      alpha: 0,
+    })
+    expect(resolveColor("color-mix(in srgb, white, black)", tokens).rgb).toEqual([
+      127.5, 127.5, 127.5,
+    ])
+  })
+})
 
-    // The oklab helpers must round-trip exact stops, or the samples are meaningless.
-    expect(oklabToHex(hexToOklab(first))).toBe(first)
-    expect(oklabToHex(hexToOklab(last))).toBe(last)
+describe.each<Theme>(["light", "dark"])("sent message bubble contrast in %s mode", (theme) => {
+  const tokens = themeTokens(theme)
+  const text = opaque("var(--text-inverse)", tokens)
+  const accent = opaque("var(--primary-main)", tokens)
+  const accentHover = opaque("var(--primary-hover)", tokens)
 
-    // 101 samples cover the whole gradient, in sRGB and in oklab, the two
-    // interpolation spaces a browser may use for a linear-gradient.
-    for (let step = 0; step <= 100; step += 1) {
-      const t = step / 100
-      expect(contrast(white, interpolateSrgb(first, last, t))).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(white, interpolateOklab(first, last, t))).toBeGreaterThanOrEqual(4.5)
-    }
+  it("keeps the inverse text at WCAG AA on the solid accent fill", () => {
+    expect(contrast(text, accent)).toBeGreaterThanOrEqual(4.5)
   })
 
-  it("uses the AA-safe bubble gradient for white-labeled send buttons", () => {
-    const buttonRule = messenger.match(/\.messenger-send-btn\s*\{([^}]*)\}/)?.[1] ?? ""
-    const sendBackground = buttonRule.match(/background:\s*([^;]+);/)?.[1]?.trim() ?? ""
-    expect(sendBackground).toBe("var(--messenger-bubble-sent-bg)")
-    const sharedSendBackground =
-      messenger
-        .match(/--messenger-send-bg:\s*([^;]+);/)?.[1]
-        ?.replace(/\s+/g, " ")
-        .trim() ?? ""
-    const expectedSharedSendBackground = [
-      "linear-gradient(",
-      "135deg,",
-      "var(--color-violet-500) 0%,",
-      "var(--color-violet-400) 50%,",
-      "var(--color-pink-400) 100%",
-      ")",
-    ].join(" ")
-    expect(sharedSendBackground).toBe(expectedSharedSendBackground)
-    expect(buttonRule).toMatch(/color:\s*var\(--color-white\)/)
-
-    for (const stop of sentGradientStops()) {
-      expect(contrast(primitiveHex("color-white"), primitiveHex(stop))).toBeGreaterThanOrEqual(4.5)
-    }
+  it("keeps attachment chip text at WCAG AA on the hover accent", () => {
+    expect(contrast(text, accentHover)).toBeGreaterThanOrEqual(4.5)
   })
 
-  it("rejects malformed and out-of-range white overlay declarations", () => {
-    expect(() => parseWhiteOverlayPercent("color-mix(in srgb, #ffffff 94%, white 6% )")).toThrow()
-    expect(() => parseWhiteOverlayPercent("color-mix(in srgb, white 101%, transparent)")).toThrow()
-
-    const overflowPercent = "9".repeat(400)
-    expect(() =>
-      parseWhiteOverlayPercent(`color-mix(in srgb, white ${overflowPercent}%, transparent)`)
-    ).toThrow()
+  it("keeps quoted reply text at WCAG AA over the faint inverse veil", () => {
+    const veil = { rgb: text, alpha: resolveNumber("var(--opacity-faint)", tokens) }
+    expect(contrast(text, over(veil, accent))).toBeGreaterThanOrEqual(4.5)
   })
 
-  it("keeps white sent text at AA over the reply and attachment veils", () => {
-    const stops = sentGradientStops()
-    expect(stops.length).toBeGreaterThanOrEqual(2)
-    const veils = [
-      whiteOverlayPercent("--messenger-attachment-bg"),
-      whiteOverlayPercent("--messenger-attachment-bg-hover"),
-      primitiveNumber("opacity-faint"),
-    ]
-
-    for (const stop of stops) {
-      const base = primitiveHex(stop)
-      for (const veil of veils) {
-        expect(
-          contrast(primitiveHex("color-white"), mixWithWhite(base, veil))
-        ).toBeGreaterThanOrEqual(4.5)
-      }
-    }
-  })
-
-  it("keeps sent text and action glyphs above their contrast floors after opacity", () => {
-    expect(tailwind).toMatch(/@utility opacity-hover\s*\{\s*opacity:\s*var\(--opacity-hover\);/)
-    const white = primitiveHex("color-white")
-    const iconOpacity = primitiveNumber("opacity-hover")
-    const stops = sentGradientStops()
-    expect(stops.length).toBeGreaterThanOrEqual(2)
-
-    for (const stop of stops) {
-      const background = primitiveHex(stop)
-      expect(contrast(white, background)).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(mixWithWhite(background, iconOpacity), background)).toBeGreaterThanOrEqual(3)
-    }
-  })
-
-  it("pins the sent bubble text token to white in both themes", () => {
-    expect(messenger).toMatch(
-      /\.messenger-bubble-sent\s*\{[^}]*--text-inverse:\s*var\(--color-white\)/
-    )
+  it("keeps the translucent action glyphs at least 3:1 on the accent", () => {
+    const glyph = { rgb: text, alpha: resolveNumber("var(--opacity-hover)", tokens) }
+    expect(contrast(over(glyph, accent), accent)).toBeGreaterThanOrEqual(3)
   })
 })

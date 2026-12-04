@@ -162,10 +162,10 @@ describe("MessengerSidebar", () => {
     // tokenContrast.test.ts proves the brand pair in both themes.
     const newChat = screen.getByRole("button", { name: "messenger:newChat" })
     expect(newChat).not.toBeDisabled()
-    expect(newChat).toHaveClass("text-brand", "bg-brand-subtle-bg", "border")
+    expect(newChat).toHaveClass("text-brand", "bg-surface", "border", "border-border-subtle")
     expect(newChat.className).not.toContain("msg-active")
     expectBaseUtility(newChat, "color", "var(--color-brand)")
-    expectBaseUtility(newChat, "background-color", "var(--color-brand-subtle-bg)")
+    expectBaseUtility(newChat, "background-color", "var(--color-surface)")
 
     const loadMore = screen.getByRole("button", {
       name: "messenger:pagination.loadingMoreChats",
@@ -174,6 +174,18 @@ describe("MessengerSidebar", () => {
     expect(loadMore).toHaveClass("text-brand", "disabled:opacity-medium")
     expect(loadMore.className).not.toContain("msg-active")
     expectBaseUtility(loadMore, "color", "var(--color-brand)")
+  })
+
+  it("stretches the search input across the sidebar content width", () => {
+    render(<MessengerSidebar {...baseProps} />, { wrapper })
+    // The input itself must be full width: TextField's default leaves the
+    // <input> at `w-auto` (about 20ch), short of the sidebar's right padding.
+    const search = screen.getByPlaceholderText("messenger:search")
+    expect(search).toHaveAttribute("id", "messenger-sidebar-search")
+    expect(search).toHaveClass("w-full", "min-h-11", "py-2.5")
+    expect(search).not.toHaveClass("w-auto")
+    expectBaseUtility(search, "width", "100%")
+    expect(search.parentElement?.parentElement).toHaveClass("w-full")
   })
 
   it("forwards all contacts to ContactList when search is empty", () => {
@@ -252,7 +264,7 @@ describe("MessengerSidebar", () => {
     render(<MessengerSidebar {...baseProps} isMobile />)
 
     const sidebar = mocks.motion.mock.calls.find(
-      ([tag, props]) => tag === "div" && props.className?.includes("panel-glass")
+      ([tag, props]) => tag === "div" && props.className?.includes("md:w-(--layout-max-sidebar)")
     )
     expect(sidebar?.[1]).toMatchObject({
       initial: undefined,
@@ -270,7 +282,7 @@ describe("MessengerSidebar", () => {
     render(<MessengerSidebar {...baseProps} isMobile={false} />)
 
     const sidebar = mocks.motion.mock.calls.find(
-      ([tag, props]) => tag === "div" && props.className?.includes("panel-glass")
+      ([tag, props]) => tag === "div" && props.className?.includes("md:w-(--layout-max-sidebar)")
     )
     expect(sidebar?.[1]).toMatchObject({
       initial: undefined,
@@ -291,7 +303,7 @@ describe("MessengerSidebar", () => {
     render(<MessengerSidebar {...baseProps} isMobile />)
     expect(mocks.translation).toHaveBeenCalledWith(["messenger", "common"])
     const sidebar = mocks.motion.mock.calls.find(
-      ([tag, props]) => tag === "div" && props.className?.includes("panel-glass")
+      ([tag, props]) => tag === "div" && props.className?.includes("md:w-(--layout-max-sidebar)")
     )
     expect(sidebar?.[1]).toMatchObject({
       initial: { x: -300, opacity: 0 },
@@ -299,11 +311,14 @@ describe("MessengerSidebar", () => {
       exit: { x: -300, opacity: 0 },
       transition: { duration: 0.4, ease: [0.22, 1, 0.36, 1] },
     })
+    // Flat sidebar: a solid surface with a 1px divider.
+    expect(sidebar?.[1].className).toContain("bg-surface")
+    expect(sidebar?.[1].className).toContain("border-r")
     const newChat = mocks.motion.mock.calls.find(
       ([tag, props]) => tag === "button" && props.id === "messenger-new-chat-btn"
     )
     expect(newChat?.[1]).toMatchObject({
-      whileHover: { scale: 1.08, backgroundColor: "var(--msg-sidebar-hover)" },
+      whileHover: { scale: 1.08 },
       whileTap: { scale: 0.94 },
     })
   })

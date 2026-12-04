@@ -1,8 +1,7 @@
 import Snackbar from "@/components/ui/Snackbar"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
-import { SpotlightOverlay } from "@/components/ui/Spotlight"
 import { cn } from "@/utils/cn"
-import { m, MotionValue } from "framer-motion"
+import { m } from "framer-motion"
 import { FC, Suspense, lazy, useState, useCallback, useRef } from "react"
 import NewsCardContent from "./NewsCardContent"
 import NewsCardHero from "./NewsCardHero"
@@ -45,11 +44,6 @@ export interface NewsCardViewProps {
     content_en: string
     image_url: string
   }
-  spotlight: {
-    mouseX: MotionValue<number>
-    mouseY: MotionValue<number>
-    onMouseMove: (e: React.MouseEvent<HTMLDivElement>) => void
-  }
   onToggleLike: () => void
   onToggleBookmark: () => void
   onEditOpen: () => void
@@ -89,7 +83,6 @@ export const NewsCardView: FC<NewsCardViewProps> = ({
   editOpen,
   confirmDeleteOpen,
   editData,
-  spotlight,
   onToggleLike,
   onToggleBookmark,
   onEditOpen,
@@ -143,7 +136,6 @@ export const NewsCardView: FC<NewsCardViewProps> = ({
       )}
       <m.article
         ref={articleRef}
-        onMouseMove={spotlight.onMouseMove}
         onMouseEnter={showQuickView}
         onMouseLeave={() => {
           hideQuickView()
@@ -151,16 +143,11 @@ export const NewsCardView: FC<NewsCardViewProps> = ({
         }}
         onPointerDown={handlePointerDown}
         className={cn(
-          "news-card-container relative h-full rounded-2xl overflow-hidden card-matte glass-noise dash-border-shimmer group outline-none transition-[transform,box-shadow] duration-slower ease-premium",
-          hoveringDisabled
-            ? "cursor-default"
-            : "cursor-pointer hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0 active:duration-instant"
+          "news-card-container group relative h-full overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-xs outline-none transition-colors duration-fast",
+          hoveringDisabled ? "cursor-default" : "cursor-pointer hover:border-border-strong"
         )}
         data-testid="news-card"
       >
-        {/* Spotlight */}
-        <SpotlightOverlay mouseX={spotlight.mouseX} mouseY={spotlight.mouseY} className="z-hide" />
-
         {/* Admin menu */}
         {isAdmin && (
           <div className="absolute right-3 top-3 z-surface">

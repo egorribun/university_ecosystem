@@ -8,18 +8,15 @@ interface NavbarPillProps {
 }
 
 /**
- * NavbarPill — morphing inner container (Wave 51: premium glass).
+ * NavbarPill — the navbar's inner container.
  *
  * The parent <nav> has FIXED height (64px always, no layout shift).
- * This container fills that height and transitions visual properties:
- * - Expanded: full width, no border-radius, transparent bg
- * - Compact: bounded matte surface with a restrained gradient accent
+ * This container fills that height and snaps between two flat states:
+ * - Expanded: full width, no border-radius, no surface of its own
+ * - Compact: a bounded solid surface with a 1px subtle border and no shadow
  *
- * Premium features (compact only):
- * - No continuous or layout-triggering animation
- * - ::after gradient overlay for directional lighting (lighter top edge)
- * - glass-noise texture for frosted glass feel
- * - 6s breathing animation (slower, more organic)
+ * No overlays, textures or continuous animation; layout properties snap at the
+ * scroll hysteresis boundary.
  */
 export function NavbarPill({
   isCompact,
@@ -40,10 +37,9 @@ export function NavbarPill({
         ease,
         isCompact
           ? [
-              // Compact matte surface; layout properties snap at the hysteresis boundary.
               "relative mx-auto h-(--navbar-pill-h)",
               "max-w-(--navbar-pill-max-w) rounded-[var(--navbar-pill-radius)]",
-              "bg-(--pill-bg) border border-(--pill-border)",
+              "bg-surface border border-border-subtle shadow-none",
               isPhone ? "px-2" : "px-(--navbar-pill-px)",
             ]
           : [
@@ -54,15 +50,6 @@ export function NavbarPill({
             ]
       )}
     >
-      {/* Directional gradient overlay — top-edge light reflection */}
-      {isCompact && (
-        <div
-          className="pointer-events-none absolute inset-0 rounded-[inherit] z-0"
-          style={{ background: "var(--pill-gradient)" }}
-          aria-hidden="true"
-        />
-      )}
-      {/* Content sits above the gradient overlay */}
       <div className={cn("relative z-[1] flex w-full items-center", isCompact ? "gap-0" : "")}>
         {children}
       </div>

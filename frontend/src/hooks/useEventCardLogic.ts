@@ -6,7 +6,6 @@ import { formatRelativeTime } from "@/utils/date"
 import api from "@/api/client"
 import { useAuth } from "@/contexts/AuthContext"
 import { useEventRegistration, type EventQrStorageMode } from "@/hooks/useEventRegistration"
-import { useSpotlight } from "@/components/ui/Spotlight"
 import type { Event, EventEditDraft } from "@/types/Event"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
@@ -51,7 +50,6 @@ export function useEventCardLogic({
   const campusTimezone = useCampusTimezone()
   const navigate = useNavigate()
   const { t, i18n } = useTranslation(["events", "common"])
-  const spotlight = useSpotlight()
 
   // -- UI State --
   const [snackbar, setSnackbar] = useState<string>("")
@@ -272,7 +270,6 @@ export function useEventCardLogic({
     // Objects/Values
     user,
     t,
-    spotlight,
     menuId,
     timeStatus,
     eventEnded,

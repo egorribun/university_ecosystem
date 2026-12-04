@@ -74,7 +74,10 @@ describe("MfaChallengeView — render shapes", () => {
 
   it("uses the account fallback when the active email is empty", () => {
     render(<MfaChallengeView {...props} activeEmail="" />)
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/your account/i)
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Verify it's you")
+    expect(screen.getByRole("region", { name: "Verify it's you" })).toHaveTextContent(
+      /for your account\./i
+    )
   })
 })
 
@@ -396,15 +399,18 @@ describe("MfaChallengeView — error display", () => {
 })
 
 describe("MfaChallengeView — accessibility", () => {
-  it("keeps tall challenge content reachable in a safe-area scroll container", () => {
+  it("keeps tall challenge content reachable in the document flow with safe-area padding", () => {
     const { container } = render(<MfaChallengeView {...props} />)
-    const scrollShell = container.firstElementChild as HTMLElement
-    const layout = scrollShell.children[1] as HTMLElement
+    const page = container.firstElementChild as HTMLElement
+    const layout = screen.getByRole("region", { name: "Verify it's you" })
 
-    expect(scrollShell).toHaveClass("overflow-y-auto", "overscroll-contain")
+    // No fixed overlay: the page grows with its content and scrolls normally.
+    expect(page).toHaveClass("min-h-dvh")
+    expect(page).not.toHaveClass("fixed")
+    expect(layout).toHaveAttribute("data-auth-screen", "mfa")
     expect(layout).toHaveClass(
-      "pt-[max(3rem,var(--safe-area-top))]",
-      "pb-[max(3rem,var(--safe-area-bottom))]"
+      "pt-[max(3rem,env(safe-area-inset-top))]",
+      "pb-[max(2.5rem,env(safe-area-inset-bottom))]"
     )
   })
 

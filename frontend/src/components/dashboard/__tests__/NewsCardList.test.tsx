@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
@@ -61,35 +61,41 @@ describe("NewsCardList", () => {
     expect(screen.queryByRole("list")).not.toBeInTheDocument()
   })
 
-  it("renders one row per news item with truncated long content", () => {
+  it("renders one row per news item with truncated long content", async () => {
     render(<NewsCardList news={NEWS} loading={false} locale="en" />)
     expect(screen.getByRole("list", { name: "dashboard:aria.newsList" })).toBeInTheDocument()
     const items = screen.getAllByRole("button")
     expect(items).toHaveLength(NEWS.length)
     expect(screen.getByText(NEWS[0]!.title)).toBeInTheDocument()
     expect(screen.getByText(NEWS[1]!.title)).toBeInTheDocument()
-    // Long content gets an ellipsis suffix.
-    expect(screen.getByText(/…$/)).toBeInTheDocument()
+    // Long content gets an ellipsis suffix, after the cut's trailing space.
+    expect(await screen.findByText(/…$/)).toBeInTheDocument()
     const longContent = items[0]?.querySelector("span.text-sm.leading-relaxed")
-    expect(longContent?.textContent).toBe(`${NEWS[0]!.content!.slice(0, 110)}…`)
+    expect(longContent?.textContent).toBe(`${NEWS[0]!.content!.slice(0, 110).trimEnd()}…`)
     // Short content has no ellipsis.
-    expect(screen.getByText("Коротко.")).toBeInTheDocument()
+    expect(await screen.findByText("Коротко.")).toBeInTheDocument()
     expect(items[0]).toHaveClass(
       "group",
-      "list-item-blue",
-      "list-item-blue-hover",
       "flex",
       "items-center",
       "gap-4",
+      "rounded-lg",
+      "border-border-subtle",
+      "bg-surface",
+      "hover:bg-(--bg-surface-hover)",
       "text-left",
       "sm:gap-5"
     )
+    expect(items[0]!.className).not.toMatch(/list-item-blue/)
+    expect(screen.getByText(NEWS[0]!.title)).toHaveClass("font-semibold")
     expect(items[0]).toHaveAttribute("title", NEWS[0]!.title)
     expect(items[0]).toHaveAccessibleName(NEWS[0]!.title)
   })
 
   it("passes axe with row names that contain each visible title", async () => {
     const { container } = render(<NewsCardList news={NEWS} loading={false} locale="en" />)
+    // Audit the settled rows, excerpts included.
+    expect(await screen.findByText("Коротко.")).toBeInTheDocument()
     await checkA11y(container)
   })
 
@@ -111,7 +117,7 @@ describe("NewsCardList", () => {
     expect(button.querySelector("span.text-sm.leading-relaxed")?.textContent).toBe("")
   })
 
-  it("does not append an ellipsis to content exactly at the truncation boundary", () => {
+  it("does not append an ellipsis to content exactly at the truncation boundary", async () => {
     const exact = "x".repeat(110)
     render(
       <NewsCardList
@@ -122,6 +128,66 @@ describe("NewsCardList", () => {
     )
 
     const content = screen.getByRole("button").querySelector("span.text-sm.leading-relaxed")
-    expect(content?.textContent).toBe(exact)
+    await waitFor(() => expect(content?.textContent).toBe(exact))
+  })
+
+  it("previews a Markdown body as its words, like the news feed cards", async () => {
+    // The seeded GUU ranking article, as stored: Markdown with a heading,
+    // emphasis and a table.
+    const markdown = [
+      "## Итоги рейтинга",
+      "",
+      "ГУУ занял **18-е место** среди вузов.",
+      "",
+      "| Показатель | Значение |",
+      "| --- | --- |",
+    ].join("\n")
+    render(
+      <NewsCardList
+        news={[{ id: "md", title: "Рейтинг", content: markdown } as NewsItem]}
+        loading={false}
+        locale="ru"
+      />
+    )
+
+    const excerpt = screen.getByRole("button").querySelector("span.text-sm.leading-relaxed")
+    await waitFor(() =>
+      expect(excerpt?.textContent).toBe(
+        "Итоги рейтинга. ГУУ занял 18-е место среди вузов. Показатель Значение"
+      )
+    )
+    expect(excerpt?.textContent).not.toMatch(/[#*|]/)
+  })
+
+  it("strips the markup the API keeps in rich-text bodies", async () => {
+    // Bodies saved through the API pass nh3: whitelisted tags stay and text
+    // is HTML-escaped.
+    const html = "<p>Лекция <strong>завтра</strong> в 10:00 &amp; онлайн &gt; ссылка</p>"
+    render(
+      <NewsCardList
+        news={[{ id: "html", title: "Лекция", content: html } as NewsItem]}
+        loading={false}
+        locale="ru"
+      />
+    )
+
+    const excerpt = screen.getByRole("button").querySelector("span.text-sm.leading-relaxed")
+    await waitFor(() =>
+      expect(excerpt?.textContent).toBe("Лекция завтра в 10:00 & онлайн > ссылка")
+    )
+  })
+
+  it("cuts a long preview on code points so an emoji is never split", async () => {
+    const emoji = "🎓".repeat(111)
+    render(
+      <NewsCardList
+        news={[{ id: "emoji", title: "Выпускной", content: emoji } as NewsItem]}
+        loading={false}
+        locale="ru"
+      />
+    )
+
+    const excerpt = screen.getByRole("button").querySelector("span.text-sm.leading-relaxed")
+    await waitFor(() => expect(excerpt?.textContent).toBe(`${"🎓".repeat(110)}…`))
   })
 })

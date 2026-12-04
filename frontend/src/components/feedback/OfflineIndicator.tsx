@@ -69,9 +69,11 @@ export function OfflineIndicator() {
         <div
           data-testid="offline-indicator-toast"
           className={cn(
-            "fixed bottom-24 left-1/2 z-toast -translate-x-1/2",
-            "flex items-center gap-2 rounded-2xl px-5 py-3",
-            "text-xs font-black uppercase tracking-widest shadow-2xl backdrop-blur-2xl border",
+            // Centred by auto margins between both edges, so the entrance
+            // slide owns the transform alone.
+            "fixed inset-x-0 bottom-24 z-toast mx-auto w-fit",
+            "flex items-center gap-2 rounded-lg px-4 py-2.5",
+            "text-sm font-medium shadow-md border",
             "transition-all duration-slow ease-out animate-in fade-in slide-in-from-bottom-4",
             isOffline
               ? "bg-(--warning-bg) border-(--warning-text)/[calc(var(--opacity-dim)*100%)] text-(--warning-text)"

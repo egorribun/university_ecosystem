@@ -29,7 +29,7 @@ const themed = (dark: boolean): Decorator => {
     <LazyMotion features={domAnimation}>
       <div className={dark ? "dark" : undefined}>
         <div className="activity-theme" style={{ background: "var(--bg-page)", padding: "2rem" }}>
-          <div className="activity-card-matte" style={{ width: 420 }}>
+          <div className="activity-card-container" style={{ width: 420 }}>
             <Story />
           </div>
         </div>

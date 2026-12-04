@@ -220,9 +220,11 @@ test.describe("SSR document CSP in a browser", () => {
 
     // These are the original server bytes, before either probe is injected.
     const { document } = new JSDOM(served.html).window
-    expect(document.querySelector("section.auth-shell--login form")).not.toBeNull()
+    expect(document.querySelector("section[data-auth-screen='login'] form")).not.toBeNull()
     expect(
-      document.querySelector("section.auth-shell--login form input#email")?.hasAttribute("disabled")
+      document
+        .querySelector("section[data-auth-screen='login'] form input#email")
+        ?.hasAttribute("disabled")
     ).toBe(true)
     expect(document.querySelector('meta[property="csp-nonce"]')?.getAttribute("content")).toBe(
       served.nonce
@@ -254,7 +256,7 @@ test.describe("SSR document CSP in a browser", () => {
         nonce: served.nonce,
         source: bootstrap.textContent,
       })
-    await expect(page.locator("section.auth-shell--login input#email")).toBeEnabled()
+    await expect(page.locator("section[data-auth-screen='login'] input#email")).toBeEnabled()
     expect(await page.evaluate(() => window.__ueUntrustedRan)).toBeUndefined()
     await expect
       .poll(() =>

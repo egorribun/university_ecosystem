@@ -1,26 +1,17 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
-import { useSpotlight } from "@/components/ui/Spotlight"
 import { NewsCardView, type NewsCardViewProps } from "./NewsCardView"
 
 // Wave 197 SW4 — NewsCardView Storybook fixture (CONTEXT-tier, complex).
 //
-// Full presentation card: hero + content + spotlight overlay + quick-view popover
-// + admin menu + edit/delete dialogs (lazy via Suspense). Pure presentation —
-// every interaction is a prop callback. The `spotlight` prop is supplied by the
-// real useSpotlight() hook in a harness (no MotionValue mock needed), wrapped in
-// <LazyMotion features={domAnimation}> for the m.* tree.
+// Full presentation card: hero + content + quick-view popover + admin menu +
+// edit/delete dialogs (lazy via Suspense). Pure presentation — every
+// interaction is a prop callback, wrapped in <LazyMotion features={domAnimation}>
+// for the m.* tree.
 //
 // Variants: Default / Liked / AdminBookmarked / DarkMode.
 
-type HarnessProps = Omit<NewsCardViewProps, "spotlight">
-
-function NewsCardHarness(props: HarnessProps) {
-  const spotlight = useSpotlight()
-  return <NewsCardView {...props} spotlight={spotlight} />
-}
-
-const BASE: HarnessProps = {
+const BASE: NewsCardViewProps = {
   id: "n1",
   title: "University Launches New Interdisciplinary Research Lab",
   created_at: "2026-05-20T09:00:00Z",
@@ -83,22 +74,22 @@ export default meta
 type Story = StoryObj<typeof NewsCardView>
 
 export const Default: Story = {
-  render: () => <NewsCardHarness {...BASE} />,
+  render: () => <NewsCardView {...BASE} />,
   decorators: [themed(false)],
 }
 
 export const Liked: Story = {
-  render: () => <NewsCardHarness {...BASE} isLiked likesCount={129} />,
+  render: () => <NewsCardView {...BASE} isLiked likesCount={129} />,
   decorators: [themed(false)],
 }
 
 export const AdminBookmarked: Story = {
-  render: () => <NewsCardHarness {...BASE} isAdmin isBookmarked />,
+  render: () => <NewsCardView {...BASE} isAdmin isBookmarked />,
   decorators: [themed(false)],
 }
 
 export const DarkMode: Story = {
-  render: () => <NewsCardHarness {...BASE} isLiked likesCount={129} isBookmarked />,
+  render: () => <NewsCardView {...BASE} isLiked likesCount={129} isBookmarked />,
   decorators: [themed(true)],
   parameters: { backgrounds: { default: "dark" } },
 }

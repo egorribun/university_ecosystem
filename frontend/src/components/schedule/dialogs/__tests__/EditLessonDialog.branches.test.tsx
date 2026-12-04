@@ -29,6 +29,7 @@ vi.mock("react-i18next", () => ({
 }))
 
 import {
+  buildLessonUpdatePayload,
   createLessonChoiceUpdater,
   createLessonFieldUpdater,
   createLessonParityUpdater,
@@ -69,6 +70,23 @@ const ISO_SAMPLE: Lesson = {
   id: "l2",
   start_time: "2026-01-15T09:00:00",
   end_time: "2026-01-15T10:30:00",
+}
+
+// The page opens the dialog with the GET /schedule row, which keeps read-only response
+// fields that the backend ScheduleUpdate schema rejects (extra="forbid").
+const RESPONSE_ROW: Lesson = Object.assign({}, ISO_SAMPLE, {
+  created_at: "2026-01-10T08:00:00Z",
+  lesson_type_display: "Лекция",
+})
+
+const RESPONSE_ROW_UPDATE = {
+  subject: "Линейная алгебра",
+  teacher: "Иванова Е.А.",
+  room: "ГУК-305",
+  lesson_type: "lecture",
+  start_time: "2026-01-15T09:00:00",
+  end_time: "2026-01-15T10:30:00",
+  parity: "both",
 }
 
 function makeBaseProps() {
@@ -274,6 +292,32 @@ describe("EditLessonDialog — branches", () => {
     await waitFor(() => expect(props.refresh).toHaveBeenCalledTimes(1))
     // Dialog closed during the optimistic path.
     expect(screen.queryByText("schedule:dialog.editTitle")).not.toBeInTheDocument()
+    expect(logError).not.toHaveBeenCalled()
+  })
+
+  it("builds the PATCH body from the edited fields only", () => {
+    expect(buildLessonUpdatePayload(RESPONSE_ROW, "lecture")).toEqual(RESPONSE_ROW_UPDATE)
+    expect(buildLessonUpdatePayload({ ...RESPONSE_ROW, room: null }, "practice")).toEqual({
+      ...RESPONSE_ROW_UPDATE,
+      room: null,
+      lesson_type: "practice",
+    })
+  })
+
+  it("never sends the row id, created_at or lesson_type_display of the selected lesson", async () => {
+    const user = userEvent.setup()
+    const props = makeBaseProps()
+    renderDialog(props, RESPONSE_ROW)
+
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(apiMocks.patch).toHaveBeenCalledTimes(1))
+    expect(apiMocks.patch).toHaveBeenCalledWith("/schedule/l2", RESPONSE_ROW_UPDATE)
+    const [, payload] = apiMocks.patch.mock.calls[0] as unknown as [string, object]
+    for (const field of ["id", "created_at", "lesson_type_display", "weekday", "group_id"]) {
+      expect(payload).not.toHaveProperty(field)
+    }
+    await waitFor(() => expect(props.refresh).toHaveBeenCalledTimes(1))
     expect(logError).not.toHaveBeenCalled()
   })
 

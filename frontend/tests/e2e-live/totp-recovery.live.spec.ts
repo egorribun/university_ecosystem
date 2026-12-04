@@ -122,25 +122,25 @@ function isApiResponse(suffix: string) {
 }
 
 async function expectOwnedProfileIdentityReady(page: Page, fullName: string, isMobile: boolean) {
-  if (isMobile) {
-    const profileAction = page.getByRole("button", { name: "Открыть профиль", exact: true })
-    await expect(profileAction).toHaveCount(1)
-    await expect(profileAction).toBeVisible()
-    await expect(profileAction).toBeEnabled()
-    await expect(profileAction.locator("img")).toHaveAttribute(
-      "alt",
-      `Аватар пользователя ${fullName}`
-    )
-    return
-  }
-
-  const profileAction = page.getByRole("button", {
-    name: `Открыть профиль: ${fullName}`,
-    exact: true,
-    includeHidden: true,
-  })
+  // Phone and desktop headers share one account menu trigger; its avatar names the owner.
+  const profileAction = page.getByRole("button", { name: "Меню аккаунта", exact: true })
   await expect(profileAction).toHaveCount(1)
+  await expect(profileAction).toBeVisible()
   await expect(profileAction).toBeEnabled()
+  await expect(profileAction).toHaveAttribute("aria-haspopup", "menu")
+  await expect(profileAction.locator("img")).toHaveAttribute(
+    "alt",
+    `Аватар пользователя ${fullName}`
+  )
+  if (isMobile) return
+
+  // Desktop no longer repeats the name or a settings gear in the header row.
+  await expect(page.locator("nav.vt-navbar .navbar-user-name")).toHaveCount(0)
+  await expect(page.locator("nav.vt-navbar #navbar-settings-btn")).toHaveCount(0)
+  await expect(profileAction).toHaveAttribute("id", "navbar-account-btn")
+  await expect(profileAction).toHaveAttribute("aria-expanded", "false")
+  await expect(page.locator("#navbar-account-menu")).toHaveCount(0)
+  await expect(profileAction.locator("img")).toBeVisible()
 }
 
 async function fillOtpInputs(page: Page, code: string) {

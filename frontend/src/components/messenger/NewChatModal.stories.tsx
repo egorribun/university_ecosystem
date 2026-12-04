@@ -3,6 +3,7 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { AppShellProvider } from "@/contexts/AppShellContext"
 import type { User } from "@/types/User"
+import { DocumentTheme } from "../../../.storybook/DocumentTheme"
 import { NewChatModal } from "./NewChatModal"
 
 // Wave 198 SW1 — NewChatModal Storybook fixture (CONTEXT-tier; ex-"A" card).
@@ -10,9 +11,9 @@ import { NewChatModal } from "./NewChatModal"
 // No module mocking needed: the /users search useQuery is `enabled: open &&
 // debouncedSearch.length > 1`, i.e. idle until the user types. So the base story
 // (open + empty search) makes ZERO network calls and renders the modal chrome +
-// search box cleanly. The modal is `fixed inset-0` (NOT createPortal) and does NOT
-// call useMessenger(), so it just needs the ambient providers + LazyMotion (m.*) +
-// the `.messenger-theme` scope for its CSS tokens (`.messenger-card-matte`, etc.).
+// search box cleanly. The modal is portalled to <body> and does NOT call
+// useMessenger(), so it just needs the ambient providers + LazyMotion (m.*).
+// Being outside the decorator's tree, it takes dark mode from the document root.
 //
 // WithResults seeds a per-story QueryClient at ["users", ""] (the initial empty
 // debouncedSearch key). enabled:false still serves cached data, so the listbox
@@ -42,11 +43,11 @@ const themed = (dark: boolean): Decorator => {
   return (Story) => (
     <AppShellProvider>
       <LazyMotion features={domAnimation}>
-        <div className={dark ? "dark" : undefined}>
+        <DocumentTheme dark={dark}>
           <div className="messenger-theme" style={{ minHeight: 600, position: "relative" }}>
             <Story />
           </div>
-        </div>
+        </DocumentTheme>
       </LazyMotion>
     </AppShellProvider>
   )

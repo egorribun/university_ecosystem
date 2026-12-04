@@ -30,7 +30,7 @@ const MENU = [
   { to: "/news", label: "News", icon: Newspaper },
   { to: "/schedule", label: "Schedule", icon: CalendarRange },
   { to: "/events", label: "Events", icon: Calendar },
-  { to: "/profile", label: "Profile", icon: UserIcon },
+  { to: "/settings", label: "Account", icon: UserIcon },
 ]
 
 const noop = () => {}

@@ -20,6 +20,7 @@ import { cn } from "@/utils/cn"
 import { SectionCard, TextField, Button } from "@/components/settings"
 import { AuditLog } from "@/types/Admin"
 import { useDebounced } from "@/hooks/useDebounced"
+import { AdminTableScroll } from "./components/AdminTableScroll"
 
 type SignatureState =
   | "canonicalVerified"
@@ -94,27 +95,24 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
     signatureState === "legacyPipeVerified"
 
   const getActionColor = (action: string) => {
-    if (action.includes("delete"))
-      return "text-error-text bg-error-text/[calc(var(--opacity-subtle)*100%)] border-error-text/[calc(var(--opacity-dim)*100%)]"
-    if (action.includes("create") || action.includes("add"))
-      return "text-brand bg-brand/[calc(var(--opacity-subtle)*100%)] border-brand/[calc(var(--opacity-dim)*100%)]"
+    if (action.includes("delete")) return "bg-error-bg text-error-text"
+    if (action.includes("create") || action.includes("add")) return "bg-brand-subtle text-brand"
     if (action.includes("update") || action.includes("modify"))
-      return "text-warning-text bg-warning-text/[calc(var(--opacity-subtle)*100%)] border-warning-text/[calc(var(--opacity-dim)*100%)]"
-    return "text-(--text-secondary) bg-(--bg-surface-hover)/[calc(var(--opacity-dim)*100%)] border-glass-border/[calc(var(--opacity-subtle)*100%)]"
+      return "bg-warning-bg text-warning-text"
+    return "bg-surface-hover text-text-secondary"
   }
 
   return (
     <>
       <tr
         className={cn(
-          "transition-colors group",
-          signatureState === "invalid"
-            ? "bg-error-text/[calc(var(--opacity-subtle)*100%)] hover:bg-error-text/[calc(var(--opacity-subtle)*100%)]"
-            : "hover:bg-(--bg-surface-hover)/[calc(var(--opacity-subtle)*100%)]",
-          open && "bg-(--bg-surface-hover)/[calc(var(--opacity-subtle)*100%)]"
+          "transition-colors",
+          open && "bg-surface-hover",
+          // Later classes win the merge: an invalid signature stays marked.
+          signatureState === "invalid" ? "bg-error-bg" : "hover:bg-surface-hover"
         )}
       >
-        <td className="px-4 py-4">
+        <td className="px-4 py-3">
           <Button
             id={`audit-row-toggle-${log.id}`}
             type="button"
@@ -123,7 +121,7 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
             onClick={() => setOpen(!open)}
             aria-expanded={open}
             aria-label={open ? t("audit.table.collapseRow") : t("audit.table.expandRow")}
-            className="p-1 min-h-[44px] min-w-[44px] flex items-center justify-center text-(--text-secondary) hover:text-text-primary"
+            className="p-1 min-h-[44px] min-w-[44px] flex items-center justify-center"
           >
             {open ? (
               <ChevronUp className="h-4 w-4" aria-hidden="true" />
@@ -132,66 +130,66 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
             )}
           </Button>
         </td>
-        <td className="px-4 py-4">
+        <td className="px-4 py-3">
           <div className="flex flex-col">
-            <span className="text-sm font-bold text-text-primary">
+            <span className="text-sm font-medium text-text-primary">
               {formatCampusDate(log.created_at, presets.auditDate, "en-US", timeZone)}
             </span>
-            <span className="text-xs text-(--text-secondary) opacity-strong">
+            <span className="text-xs text-text-secondary">
               {formatCampusDate(log.created_at, presets.auditTime, "en-US", timeZone)}
             </span>
           </div>
         </td>
-        <td className="px-4 py-4">
+        <td className="px-4 py-3">
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-brand/[calc(var(--opacity-subtle)*100%)] text-brand">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-hover text-text-secondary">
               <User className="h-4 w-4" aria-hidden="true" />
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="truncate text-sm font-bold text-text-primary">
+              <span className="truncate text-sm font-medium text-text-primary">
                 {log.actor_name || t("audit.details.system")}
               </span>
-              <span className="truncate text-label-xs uppercase tracking-wider text-(--text-secondary) opacity-medium">
+              <span className="truncate font-mono text-xs text-text-secondary">
                 {log.actor_user_id || "SYSTEM"}
               </span>
             </div>
           </div>
         </td>
-        <td className="px-4 py-4">
+        <td className="px-4 py-3">
           <span
             className={cn(
-              "inline-flex items-center rounded-lg border px-2 py-0.5 text-micro font-bold uppercase tracking-wider",
+              "inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium",
               getActionColor(log.action)
             )}
           >
             {log.action.replace(/\./g, " ").toUpperCase()}
           </span>
         </td>
-        <td className="px-4 py-4">
-          <div className="flex items-center gap-1.5 text-sm text-(--text-secondary)">
-            <Activity className="h-3.5 w-3.5 opacity-medium" aria-hidden="true" />
+        <td className="px-4 py-3">
+          <div className="flex items-center gap-1.5 text-sm text-text-secondary">
+            <Activity className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{log.resource_type}</span>
           </div>
         </td>
-        <td className="px-4 py-4 text-center">
+        <td className="px-4 py-3 text-center">
           <div className="flex justify-center">
             {signatureVerified ? (
               <div
-                className="flex h-6 w-6 items-center justify-center rounded-full bg-brand/[calc(var(--opacity-subtle)*100%)] text-brand"
+                className="flex h-6 w-6 items-center justify-center rounded-full text-success-text"
                 title={signatureTitle}
               >
                 <ShieldCheck className="h-4 w-4" aria-hidden="true" />
               </div>
             ) : signatureState === "invalid" ? (
               <div
-                className="flex h-6 w-6 items-center justify-center rounded-full bg-error-text/[calc(var(--opacity-subtle)*100%)] text-error-text"
+                className="flex h-6 w-6 items-center justify-center rounded-full text-error-text"
                 title={signatureTitle}
               >
                 <ShieldAlert className="h-4 w-4" aria-hidden="true" />
               </div>
             ) : (
               <div
-                className="flex h-6 w-6 items-center justify-center rounded-full bg-(--bg-surface-hover)/[calc(var(--opacity-dim)*100%)] text-(--text-secondary)"
+                className="flex h-6 w-6 items-center justify-center rounded-full text-text-secondary"
                 title={signatureTitle}
               >
                 <Info className="h-4 w-4" aria-hidden="true" />
@@ -211,20 +209,20 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
                 transition={reducedMotion ? { duration: 0 } : { duration: 0.2 }}
                 className="overflow-hidden"
               >
-                <div className="mx-4 mb-4 mt-2 rounded-md border border-glass-border bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)] p-6 shadow-sm">
-                  <div className="mb-4 flex items-center gap-2 text-sm font-bold text-text-primary">
-                    <Info className="h-4 w-4 text-brand" aria-hidden="true" />
+                <div className="mx-4 mb-4 mt-1 rounded-lg border border-border-subtle bg-surface p-5">
+                  <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-text-primary">
+                    <Info className="h-4 w-4 text-text-secondary" aria-hidden="true" />
                     <span>{t("audit.details.title")}</span>
                   </div>
 
                   <section
-                    className="mb-6 rounded-md border border-glass-border/[calc(var(--opacity-subtle)*100%)] bg-(--bg-surface-hover)/[calc(var(--opacity-dim)*100%)] p-4"
+                    className="mb-6 rounded-lg border border-border-subtle bg-surface-hover p-4"
                     aria-label={t("audit.details.signatureEvidence")}
                   >
-                    <h3 className="text-sm font-bold text-text-primary">
+                    <h3 className="text-sm font-semibold text-text-primary">
                       {t("audit.details.signatureEvidence")}
                     </h3>
-                    <p className="mt-1 text-sm text-(--text-secondary)">{signatureTitle}</p>
+                    <p className="mt-1 text-sm text-text-secondary">{signatureTitle}</p>
                     {signatureState === "legacyArrayVerified" && (
                       <p className="mt-2 text-sm text-warning-text">
                         {t("audit.details.legacyArrayTrustLimit")}
@@ -237,7 +235,7 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
                     )}
                     <dl className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
                       <div>
-                        <dt className="font-bold text-(--text-secondary)">
+                        <dt className="font-medium text-text-secondary">
                           {t("audit.details.authenticatedFields")}
                         </dt>
                         <dd className="mt-1 break-words font-mono text-text-primary">
@@ -249,7 +247,7 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
                         </dd>
                       </div>
                       <div>
-                        <dt className="font-bold text-(--text-secondary)">
+                        <dt className="font-medium text-text-secondary">
                           {t("audit.details.unauthenticatedFields")}
                         </dt>
                         <dd className="mt-1 break-words font-mono text-text-primary">
@@ -265,7 +263,7 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
 
                   <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="space-y-1">
-                      <span className="text-label-xs font-bold uppercase tracking-widest text-(--text-secondary) opacity-medium">
+                      <span className="text-xs font-medium text-text-secondary">
                         {t("audit.details.resourceId")}
                       </span>
                       <p className="text-sm font-mono text-text-primary select-all">
@@ -273,18 +271,18 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
                       </p>
                     </div>
                     <div className="space-y-1">
-                      <span className="text-label-xs font-bold uppercase tracking-widest text-(--text-secondary) opacity-medium">
+                      <span className="text-xs font-medium text-text-secondary">
                         {t("audit.details.subject")}
                       </span>
                       <p className="text-sm text-text-primary">
                         {log.subject_name || t("audit.details.notAvailable")}
-                        <span className="ml-1 text-xs opacity-medium">
+                        <span className="ml-1 text-xs text-text-secondary">
                           ({log.subject_user_id || t("audit.details.notAvailable")})
                         </span>
                       </p>
                     </div>
                     <div className="space-y-1">
-                      <span className="text-label-xs font-bold uppercase tracking-widest text-(--text-secondary) opacity-medium">
+                      <span className="text-xs font-medium text-text-secondary">
                         {t("audit.details.ipAddress")}
                       </span>
                       <p className="text-sm font-mono text-text-primary">
@@ -292,10 +290,10 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
                       </p>
                     </div>
                     <div className="space-y-1">
-                      <span className="text-label-xs font-bold uppercase tracking-widest text-(--text-secondary) opacity-medium">
+                      <span className="text-xs font-medium text-text-secondary">
                         {t("audit.details.userAgent")}
                       </span>
-                      <p className="text-xs text-(--text-secondary) line-clamp-1 hover:line-clamp-none transition-all cursor-help">
+                      <p className="text-xs text-text-secondary line-clamp-1 hover:line-clamp-none cursor-help">
                         {log.user_agent || t("audit.details.notAvailable")}
                       </p>
                     </div>
@@ -303,11 +301,11 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
 
                   {log.context && Object.keys(log.context).length > 0 && (
                     <div className="mt-6">
-                      <div className="mb-2 flex items-center gap-2 text-label-xs font-bold uppercase tracking-widest text-(--text-secondary) opacity-medium">
+                      <div className="mb-2 flex items-center gap-2 text-xs font-medium text-text-secondary">
                         <Terminal className="h-3 w-3" aria-hidden="true" />
                         <span>{t("audit.details.executionContext")}</span>
                       </div>
-                      <div className="rounded-md border border-glass-border/[calc(var(--opacity-subtle)*100%)] bg-black/[calc(var(--opacity-medium)*100%)] p-4 font-mono text-xs text-white">
+                      <div className="rounded-lg border border-border-subtle bg-surface-hover p-4 font-mono text-xs text-text-primary">
                         <pre className="overflow-x-auto whitespace-pre-wrap">
                           {JSON.stringify(log.context, null, 2)}
                         </pre>
@@ -355,22 +353,22 @@ export function AdminAuditFeature() {
   const total = data?.total ?? 0
 
   return (
-    <div className="min-h-screen w-full bg-page/[calc(var(--opacity-medium)*100%)] py-12">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+    <div className="w-full pb-12">
+      <div className="mx-auto max-w-(--layout-max-wide) px-fluid-x py-(--fluid-py)">
         <m.div
           initial={reducedMotion ? false : { opacity: 0, y: -20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={reducedMotion ? { duration: 0 } : undefined}
-          className="mb-8"
+          className="mb-6"
         >
-          <h1 className="text-4xl font-bold tracking-tight text-text-primary sm:text-5xl">
+          <h1 className="text-2xl font-semibold tracking-tight text-text-primary">
             {t("audit.title")}
           </h1>
-          <p className="mt-2 text-base text-(--text-secondary)">{t("audit.subtitle")}</p>
+          <p className="mt-1 text-sm text-text-secondary">{t("audit.subtitle")}</p>
         </m.div>
 
         {/* Filters */}
-        <SectionCard className="mb-6 flex flex-wrap items-end gap-4 p-6">
+        <SectionCard className="mb-6 flex-row flex-wrap items-end gap-4">
           <TextField
             id="resource-type-filter"
             label={t("audit.filters.resourceType")}
@@ -387,10 +385,10 @@ export function AdminAuditFeature() {
           />
         </SectionCard>
 
-        <div className="overflow-hidden rounded-lg border border-glass-border bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)] shadow-glass">
+        <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface">
           {loading && logs.length === 0 ? (
             <div className="flex justify-center p-20">
-              <div className="h-10 w-10 animate-spin rounded-full border-4 border-brand border-t-transparent" />
+              <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
             </div>
           ) : isError && data === undefined ? (
             <div role="alert" className="p-6 text-center text-sm text-(--error-text)">
@@ -403,49 +401,37 @@ export function AdminAuditFeature() {
                   {t("common:statuses.error")}
                 </div>
               )}
-              <div className="overflow-x-auto">
+              <AdminTableScroll label={t("audit.table.aria")}>
                 <table
                   className="w-full text-left border-collapse"
                   aria-label={t("audit.table.aria")}
                 >
                   <thead>
-                    <tr className="border-b border-glass-border/[calc(var(--opacity-subtle)*100%)] bg-(--bg-surface-hover)/[calc(var(--opacity-dim)*100%)]">
-                      <th scope="col" className="w-12 px-4 py-4">
+                    <tr className="border-b border-border-subtle">
+                      <th scope="col" className="w-12 px-4 py-3">
                         <span className="sr-only">{t("audit.table.expandColumn")}</span>
                       </th>
-                      <th
-                        scope="col"
-                        className="px-4 py-4 text-xs font-bold uppercase tracking-wider text-(--text-secondary) opacity-strong"
-                      >
+                      <th scope="col" className="px-4 py-3 text-xs font-medium text-text-secondary">
                         {t("audit.table.time")}
                       </th>
-                      <th
-                        scope="col"
-                        className="px-4 py-4 text-xs font-bold uppercase tracking-wider text-(--text-secondary) opacity-strong"
-                      >
+                      <th scope="col" className="px-4 py-3 text-xs font-medium text-text-secondary">
                         {t("audit.table.actor")}
                       </th>
-                      <th
-                        scope="col"
-                        className="px-4 py-4 text-xs font-bold uppercase tracking-wider text-(--text-secondary) opacity-strong"
-                      >
+                      <th scope="col" className="px-4 py-3 text-xs font-medium text-text-secondary">
                         {t("audit.table.action")}
                       </th>
-                      <th
-                        scope="col"
-                        className="px-4 py-4 text-xs font-bold uppercase tracking-wider text-(--text-secondary) opacity-strong"
-                      >
+                      <th scope="col" className="px-4 py-3 text-xs font-medium text-text-secondary">
                         {t("audit.table.target")}
                       </th>
                       <th
                         scope="col"
-                        className="px-4 py-4 text-center text-xs font-bold uppercase tracking-wider text-(--text-secondary) opacity-strong"
+                        className="px-4 py-3 text-center text-xs font-medium text-text-secondary"
                       >
                         {t("audit.table.integrity")}
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-glass-border/[calc(var(--opacity-subtle)*100%)]">
+                  <tbody className="divide-y divide-border-subtle">
                     <AnimatePresence mode="popLayout">
                       {logs.map((log) => (
                         <Row key={log.id} log={log} />
@@ -453,10 +439,10 @@ export function AdminAuditFeature() {
                     </AnimatePresence>
                   </tbody>
                 </table>
-              </div>
+              </AdminTableScroll>
 
-              <div className="flex items-center justify-between border-t border-glass-border/[calc(var(--opacity-subtle)*100%)] bg-(--bg-surface)/[calc(var(--opacity-dim)*100%)] px-6 py-4">
-                <div className="text-sm text-(--text-secondary)" aria-live="polite">
+              <div className="flex items-center justify-between border-t border-border-subtle px-4 py-3">
+                <div className="text-sm text-text-secondary" aria-live="polite">
                   {t("audit.pagination.total", { count: total })}
                 </div>
                 <div className="flex gap-2">

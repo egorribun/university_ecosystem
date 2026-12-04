@@ -32,7 +32,7 @@ interface NewsCardEditDialogProps {
 }
 
 const inputClass =
-  "w-full rounded-xl border border-glass-border bg-input-mix px-4 py-2.5 text-input text-text-primary shadow-inner-premium transition focus:border-(--primary-main) focus-ring-premium placeholder:text-(--text-secondary)"
+  "w-full rounded-lg border border-border-subtle bg-surface px-4 py-2.5 text-input text-text-primary transition-colors focus:border-border-focus focus-ring-premium placeholder:text-text-tertiary"
 const textareaClass = cn(inputClass, "min-h-(--space-32) resize-y leading-relaxed")
 const errorClass = "text-error-text text-xs mt-1 font-medium"
 
@@ -47,7 +47,7 @@ type FieldProps = {
 function Field({ label, htmlFor, children, error, required = false }: FieldProps) {
   return (
     <div className="space-y-2">
-      <label htmlFor={htmlFor} className="text-sm font-semibold tracking-wide text-field-label">
+      <label htmlFor={htmlFor} className="text-sm font-medium text-field-label">
         {label}
         {required ? <span className="ml-1 text-(--error-text)">*</span> : null}
       </label>
@@ -369,7 +369,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
               <SmartImage
                 srcRaw={displayImage}
                 alt={t("news:alt.preview")}
-                className="h-20 w-full max-w-44 rounded-lg border border-white/[calc(var(--opacity-subtle)*100%)] object-cover shadow-surface"
+                className="h-20 w-full max-w-44 rounded-lg border border-border-subtle object-cover"
               />
             ) : null}
           </div>

@@ -5,7 +5,7 @@
   "tabs": {
     "ariaLabel": "Settings sections",
     "general": "General",
-    "account": "Profile",
+    "account": "Account",
     "security": "Security",
     "notifications": "Notifications",
     "sessions": "Sessions",
@@ -95,38 +95,17 @@
       "fileTooLarge": "File is larger than 5 MB"
     },
     "avatar": {
-      "title": "Profile photo",
       "subtitle": "PNG, JPG, or WebP up to 5 MB",
-      "change": "Change",
+      "change": "Change photo",
       "delete": "Remove photo",
       "updated": "Avatar updated",
       "deleted": "Avatar removed",
       "uploadFailed": "Couldn't upload avatar",
       "deleteFailed": "Couldn't delete avatar",
       "savedRefreshFailed": "Your avatar change was saved, but your profile could not refresh. Reload the page to see the current state of your avatar."
-    },
-    "cover": {
-      "title": "Profile cover",
-      "subtitle": "Recommended: 1600×400 px or larger",
-      "change": "Change",
-      "updated": "Cover updated",
-      "uploadFailed": "Couldn't upload cover",
-      "remove": "Remove cover",
-      "deleted": "Cover removed",
-      "deleteFailed": "Couldn't remove cover",
-      "savedRefreshFailed": "Your cover change was saved, but your profile could not refresh. Reload the page to see the current state of your cover."
     }
   },
   "account": {
-    "profile": {
-      "title": "Profile",
-      "subtitle": "Name, contact details, and social links",
-      "extra": {
-        "title": "User information",
-        "subtitle": "Name, bio, and other profile data",
-        "hint": "Edit your personal information on the profile page"
-      }
-    },
     "logout": {
       "button": "Sign out",
       "dialogTitle": "Sign out of your account?",

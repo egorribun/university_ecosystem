@@ -1,5 +1,6 @@
 import { useEffect, useId } from "react"
 import { m, AnimatePresence } from "framer-motion"
+import { createPortal } from "react-dom"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { useTranslation } from "react-i18next"
 import { Forward, X } from "lucide-react"
@@ -23,7 +24,7 @@ interface ForwardModalProps {
 }
 
 /**
- * Wave 211 — forward destination picker. Mirrors NewChatModal's a11y + matte
+ * Wave 211 — forward destination picker. Mirrors NewChatModal's a11y + flat
  * shell (focus trap, Escape, role=dialog, reduced-motion guards) but lists CHATS
  * (the user's conversations) as forward destinations instead of users to start a
  * DM with. A row tap dispatches the single-message snapshot-copy forward to that
@@ -66,7 +67,15 @@ export function ForwardModal({
     return () => document.removeEventListener("keydown", handler)
   }, [open, onClose])
 
-  return (
+  // The overlay is portalled to <body>. MainLayout's <main> has a view-transition-name,
+  // which makes it a stacking context: rendered inside it, even a z-modal overlay paints
+  // under the sticky navbar, which then covers the dialog's top edge (its close button
+  // on a short viewport) and stays clickable beside an aria-modal dialog. Nothing is
+  // rendered on the server; the dialog opens only after a user action, so hydration
+  // never meets portalled markup.
+  if (typeof document === "undefined") return null
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <m.div
@@ -77,7 +86,7 @@ export function ForwardModal({
           role="presentation"
         >
           <div
-            className="absolute inset-0 bg-black/[calc(var(--opacity-strong)*100%)] backdrop-blur-md cursor-default"
+            className="absolute inset-0 bg-drawer-overlay cursor-default"
             onClick={onClose}
             aria-hidden="true"
           />
@@ -90,20 +99,19 @@ export function ForwardModal({
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.95, opacity: 0, y: 20 }}
             transition={prefersReducedMotion ? { duration: 0 } : undefined}
-            className="messenger-card-matte w-full max-w-[28rem] backdrop-blur-2xl"
+            // `relative` paints the panel above the absolutely positioned
+            // backdrop, so pointer hits reach the destinations (see NewChatModal).
+            className="relative w-full max-w-[28rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary"
           >
-            <div className="p-6 pb-4 flex items-center justify-between border-b border-(--glass-border)/[calc(var(--opacity-subtle)*100%)] bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)]">
-              <h3
-                id={titleId}
-                className="text-xl font-black tracking-tight text-text-primary sf-pro"
-              >
+            <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
+              <h3 id={titleId} className="text-lg font-semibold tracking-tight text-text-primary">
                 {t("messenger:forwardTo")}
               </h3>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label={t("common:buttons.close")}
-                className="min-h-[44px] min-w-[44px] p-2 rounded-xl flex items-center justify-center hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] text-(--text-secondary) transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)"
+                className="min-h-[44px] min-w-[44px] p-2 rounded-md flex items-center justify-center text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
@@ -117,18 +125,10 @@ export function ForwardModal({
                     role="status"
                     aria-live="polite"
                   >
-                    <div
-                      className="messenger-card-matte mb-5 mx-auto flex size-16 items-center justify-center"
-                      style={{ background: "var(--messenger-card-bg)" }}
-                    >
-                      <Forward
-                        className="size-8 text-(--color-violet-500)"
-                        style={{ opacity: "var(--opacity-strong)" }}
-                        strokeWidth={1.5}
-                        aria-hidden="true"
-                      />
+                    <div className="mb-5 mx-auto flex size-16 items-center justify-center rounded-full bg-surface-hover text-brand">
+                      <Forward className="size-8" strokeWidth={1.5} aria-hidden="true" />
                     </div>
-                    <p className="text-sm font-bold text-(--text-secondary) opacity-medium">
+                    <p className="text-sm font-medium text-text-secondary">
                       {t("messenger:forwardNoChats")}
                     </p>
                   </div>
@@ -153,27 +153,27 @@ export function ForwardModal({
                           prefersReducedMotion || isForwarding ? undefined : { scale: 0.98 }
                         }
                         onClick={() => onSelect(contact.id)}
-                        className="w-full min-h-[60px] flex items-center gap-4 p-3.5 rounded-2xl transition-all text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface) disabled:opacity-medium disabled:cursor-not-allowed"
+                        className="w-full min-h-[60px] flex items-center gap-4 p-3.5 rounded-lg transition-colors text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand disabled:opacity-medium disabled:cursor-not-allowed"
                       >
                         <div className="relative shrink-0">
                           <SmartImage
                             srcRaw={contact.avatar || AVATAR_PLACEHOLDER_URL}
                             fallback={AVATAR_PLACEHOLDER_URL}
                             alt=""
-                            className="w-11 h-11 rounded-2xl object-cover shadow-sm ring-1 ring-black/[calc(var(--opacity-faint)*100%)]"
+                            className="w-11 h-11 rounded-full border border-border-subtle object-cover"
                           />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-base font-black truncate leading-tight text-text-primary group-hover:text-brand transition-colors sf-pro">
+                          <p className="text-base font-medium truncate leading-tight text-text-primary">
                             {contact.name}
                             {contact.id === currentChatId ? (
-                              <span className="ml-2 text-micro font-semibold uppercase tracking-wide text-(--text-secondary) opacity-medium">
+                              <span className="ml-2 text-micro font-medium text-text-secondary">
                                 {t("messenger:forwardCurrentChat")}
                               </span>
                             ) : null}
                           </p>
                           {contact.lastMessage ? (
-                            <p className="text-xs text-(--text-secondary) truncate font-medium opacity-medium">
+                            <p className="text-xs text-text-secondary truncate">
                               {contact.lastMessage}
                             </p>
                           ) : null}
@@ -192,6 +192,7 @@ export function ForwardModal({
           </m.div>
         </m.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   )
 }

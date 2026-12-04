@@ -112,12 +112,35 @@ describe("WeatherWidget", () => {
   it("renders the current weather with tooltip details", () => {
     render(<WeatherWidget />)
 
-    expect(screen.getByText("☀️")).toBeInTheDocument()
     expect(screen.getByText("+21°")).toBeInTheDocument()
 
     const badge = screen.getByLabelText("Weather. Clear sky. Temperature +21°C.")
     expect(badge).toHaveAttribute("title", "Weather · Clear sky · +21°")
     expect(badge).toHaveAttribute("data-animation", "glow")
+  })
+
+  it.each([
+    ["clear", "lucide-sun"],
+    ["mostlyClear", "lucide-sun"],
+    ["cloudy", "lucide-cloud"],
+    ["fog", "lucide-cloud-fog"],
+    ["rainShowers", "lucide-cloud-rain"],
+    ["snowGrains", "lucide-snowflake"],
+    ["thunderstormHail", "lucide-cloud-lightning"],
+    ["unknown", "lucide-thermometer"],
+  ])("draws the %s condition as a %s line icon in a text token colour", (suffix, iconClass) => {
+    weatherStore.setState({ data: weatherStore.createData({ translationKeySuffix: suffix }) })
+
+    render(<WeatherWidget />)
+
+    // The colour emoji ignored the text colour and all but vanished on the
+    // light chip; the line icon follows the secondary text token instead.
+    const badge = screen.getByLabelText("Weather. Clear sky. Temperature +21°C.")
+    const icons = badge.querySelectorAll("svg")
+    expect(icons).toHaveLength(1)
+    expect(icons[0]).toHaveClass("lucide", iconClass, "chip-weather__icon", "text-text-secondary")
+    expect(icons[0]).toHaveAttribute("aria-hidden", "true")
+    expect(badge).not.toHaveTextContent("☀️")
   })
 
   it("disables icon animation when reduced motion is requested", () => {

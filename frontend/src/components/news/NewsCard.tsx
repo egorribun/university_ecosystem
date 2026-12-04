@@ -1,8 +1,7 @@
-import { useSpotlight } from "@/components/ui/Spotlight"
 import { useLanguage } from "@/contexts/LanguageContext"
 import { useNewsInteraction } from "@/hooks/useNewsInteraction"
 import { useBookmarks } from "@/hooks/useBookmarks"
-import { sanitizeNewsText } from "@/utils/sanitize"
+import { useNewsPreviewText } from "@/hooks/useNewsPreviewText"
 import { localizeField } from "@/utils/localize"
 import { inferNewsCategory } from "@/features/news/categories"
 import { estimateReadingTime } from "@/utils/readingTime"
@@ -125,7 +124,6 @@ const NewsCardComponent: FC<NewsCardProps> = ({
     })()
   }, [t, toggleLikeAsync])
 
-  const spotlight = useSpotlight()
   const { isBookmarked, toggleBookmark } = useBookmarks()
   const handleToggleBookmark = useCallback(() => toggleBookmark(id), [id, toggleBookmark])
 
@@ -145,17 +143,7 @@ const NewsCardComponent: FC<NewsCardProps> = ({
   )
   const readingTime = useMemo(() => estimateReadingTime(localizedContent), [localizedContent])
 
-  const [sanitizedPreview, setSanitizedPreview] = useState("")
-
-  useEffect(() => {
-    let mounted = true
-    void sanitizeNewsText(localizedContent).then((text) => {
-      if (mounted) setSanitizedPreview(text)
-    })
-    return () => {
-      mounted = false
-    }
-  }, [localizedContent])
+  const sanitizedPreview = useNewsPreviewText(localizedContent)
 
   const handleDelete = useCallback(async () => {
     setLoading(true)
@@ -246,7 +234,6 @@ const NewsCardComponent: FC<NewsCardProps> = ({
       editTargetId={activeEditSession?.id}
       confirmDeleteOpen={confirmDeleteOpen}
       editData={activeEditSession?.initialData ?? editData}
-      spotlight={spotlight}
       onToggleLike={handleToggleLike}
       onToggleBookmark={handleToggleBookmark}
       onEditOpen={openEdit}

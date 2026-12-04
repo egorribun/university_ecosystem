@@ -56,6 +56,8 @@ vi.mock("@/components/ui/SEO", async (importOriginal) => {
   return { ...actual, usePageSeoReady: mockedUsePageSeoReady }
 })
 
+// The UI font stylesheet would inject its own <style> ahead of the shell's.
+vi.mock("@fontsource-variable/onest", () => ({}))
 vi.mock("@/AppProviders", () => ({
   AppProviders: ({ children }: any) => <div data-testid="app-providers">{children}</div>,
 }))
@@ -157,6 +159,15 @@ describe("__root.tsx components", () => {
     if (originalSelectedLanguageDescriptor) {
       Object.defineProperty(window, "__UE_SELECTED_LANG__", originalSelectedLanguageDescriptor)
     }
+  })
+
+  it("loads the Onest UI font on every route", () => {
+    const rootSource = readFileSync(resolve(process.cwd(), "src/routes/__root.tsx"), "utf8")
+    const entrySource = readFileSync(resolve(process.cwd(), "src/main.tsx"), "utf8")
+
+    expect(rootSource).toMatch(/^import "@fontsource-variable\/onest"$/mu)
+    // The client entry no longer loads its own font faces; Onest is the only UI font.
+    expect(entrySource).not.toMatch(/@fontsource/u)
   })
 
   it("returns campus timezone from the root route loader", async () => {
@@ -270,7 +281,7 @@ describe("__root.tsx components", () => {
       // mounted by both RootComponent and SsrRoot so React also owns its
       // lifecycle during static-SPA mounts and hydration.
       expect(document.querySelectorAll("[data-brand-boot-loader]")).toHaveLength(0)
-      expect(document.head.textContent).toContain("--initial-bg: #f8fafc")
+      expect(document.head.textContent).toContain("--initial-bg: #fafaf9")
       expect(document.head.textContent).toContain("#root.ready")
       expect(document.head.textContent).toContain("@keyframes brand-boot-loader-mark-exit")
       expect(document.head.textContent).not.toContain("@keyframes status-exit")
@@ -324,8 +335,6 @@ describe("__root.tsx components", () => {
 
         expect(document.querySelectorAll('[id="theme-init-script"]')).toHaveLength(1)
 
-        vi.doMock("@fontsource-variable/inter", () => ({}))
-        vi.doMock("@fontsource-variable/outfit", () => ({}))
         vi.doMock("../../styles/tailwind.css", () => ({}))
         vi.doMock("../../App", () => ({
           default: () => {
@@ -383,8 +392,6 @@ describe("__root.tsx components", () => {
         vi.doUnmock("../../App")
         vi.doUnmock("../../app/globalErrorHandlers")
         vi.doUnmock("react-dom/client")
-        vi.doUnmock("@fontsource-variable/inter")
-        vi.doUnmock("@fontsource-variable/outfit")
         vi.doUnmock("../../styles/tailwind.css")
         bootstrapRoot.remove()
         nonceMeta.remove()
@@ -767,10 +774,10 @@ describe("__root.tsx components", () => {
       expect(document.documentElement).toHaveClass("lhci-mode")
       const staticEffects = document.querySelector("style[data-lhci-static-effects]")
       expect(staticEffects).toBeInTheDocument()
-      expect(staticEffects?.textContent).toContain(".lhci-mode .aurora-mesh::after")
+      expect(staticEffects?.textContent).toContain(".lhci-mode .refetch-shimmer::after")
       expect(staticEffects?.textContent).toContain("animation: none !important")
-      expect(staticEffects?.textContent).toContain(".lhci-mode .glass-noise::before")
-      expect(staticEffects?.textContent).toContain("backdrop-filter: none !important")
+      expect(staticEffects?.textContent).toContain(".lhci-mode .sched-flip-colon")
+      expect(staticEffects?.textContent).not.toMatch(/aurora|glass|backdrop/)
       expect(staticEffects?.textContent).toContain(".lhci-mode .skeleton")
       expect(staticEffects?.textContent).toContain(".lhci-mode .skeleton::after")
       expect(document.documentElement.className).toBe("lhci-mode")
@@ -877,12 +884,12 @@ describe("__root.tsx components", () => {
             {
               name: "theme-color",
               media: "(prefers-color-scheme: light)",
-              content: "#f8fafc",
+              content: "#fafaf9",
             },
             {
               name: "theme-color",
               media: "(prefers-color-scheme: dark)",
-              content: "#020617",
+              content: "#100f0e",
             },
             {
               name: "description",

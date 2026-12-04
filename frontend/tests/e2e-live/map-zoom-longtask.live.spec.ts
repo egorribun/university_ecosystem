@@ -10,7 +10,7 @@ import type {
   MeasuredLongTaskSample,
   WindowWithMapZoomObserver,
 } from "./map-zoom-longtask-measurement"
-import type { Page, Request } from "@playwright/test"
+import type { CDPSession, Locator, Page, Request } from "@playwright/test"
 
 const MAP_URL = "/map?z=17&lat=55.7144&lng=37.81478&p=0&b=0"
 const MAP_RESOURCE_HOST = "tiles.openfreemap.org"
@@ -119,16 +119,7 @@ test("live MapLibre zoom has no main-thread long task at or above 50 ms", async 
   page.on("requestfinished", (request) => pendingMapRequests.delete(request))
   page.on("requestfailed", (request) => pendingMapRequests.delete(request))
 
-  await page.route(`https://${MAP_RESOURCE_HOST}/styles/**`, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(deterministicStyle),
-    })
-  )
-  await page.route(`https://${MAP_RESOURCE_HOST}/data/v3/**`, (route) =>
-    route.fulfill({ status: 200, contentType: "application/x-protobuf", body: Buffer.alloc(0) })
-  )
+  await routeDeterministicMapResources(page)
 
   await loginAs(page, "student")
   await page.goto(MAP_URL, { waitUntil: "commit" })
@@ -246,3 +237,239 @@ test.afterEach(async ({ browserName }, info) => {
   if (browserName !== "chromium") return
   await reportMapZoomAfterEach(info, liveTestSlotDeadlineAtMs)
 })
+
+// R20 (§5 «Устранить лаги и микрофризы… при… анимациях зума»). The traceability gap asks
+// to "add a pinch and a wheel zoom sequence to the longtask measurement" at 390 and 1440,
+// RU, light, under the same 50 ms budget. Three gestures keep the three-step phase-mark
+// layout that stopLongTaskMeasurement and the diagnostics attribute tasks to.
+const GESTURE_ZOOM_SEQUENCE = ["wheel-in", "pinch-in", "wheel-out"] as const
+// The same wheel delta and two-finger spreads as map-gesture-isolation.live.spec.ts.
+const GESTURE_WHEEL_DELTA_PX = 500
+const GESTURE_PINCH_HALF_SPREADS_PX = [24, 52, 72] as const
+
+test("live MapLibre wheel and pinch zoom have no long task at or above 50 ms", async ({
+  page,
+  browserName,
+}, testInfo) => {
+  expect(browserName, "longtask entries and CDP touch input require Chromium").toBe("chromium")
+  const mobile = testInfo.project.name === "mobile"
+  await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 })
+
+  const pendingMapRequests = new Set<Request>()
+  let mapRequestRevision = 0
+  page.on("request", (request) => {
+    if (!isMapResource(request)) return
+    pendingMapRequests.add(request)
+    mapRequestRevision += 1
+  })
+  page.on("requestfinished", (request) => pendingMapRequests.delete(request))
+  page.on("requestfailed", (request) => pendingMapRequests.delete(request))
+  await routeDeterministicMapResources(page)
+
+  // A pinch needs two simultaneous touch points in both projects.
+  const touchSession = await page.context().newCDPSession(page)
+  try {
+    await touchSession.send("Emulation.setTouchEmulationEnabled", {
+      enabled: true,
+      maxTouchPoints: 2,
+    })
+    await page.emulateMedia({ colorScheme: "light" })
+    await loginAs(page, "student")
+    await page.goto(MAP_URL, { waitUntil: "commit" })
+
+    const placeholder = page.getByTestId("map-activation-placeholder")
+    await expect(placeholder).toBeVisible()
+    await expect(page.locator("html")).toHaveAttribute("lang", "ru")
+    await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light")
+    await placeholder.scrollIntoViewIfNeeded()
+    const styleResponsePromise = page.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return (
+        url.hostname === MAP_RESOURCE_HOST && url.pathname.startsWith("/styles/") && response.ok()
+      )
+    })
+    const vectorTileResponsePromise = page.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return (
+        url.hostname === MAP_RESOURCE_HOST && url.pathname.startsWith("/data/v3/") && response.ok()
+      )
+    })
+    await placeholder.click()
+    await Promise.all([styleResponsePromise, vectorTileResponsePromise])
+
+    const canvas = page.locator(".maplibregl-canvas")
+    await expect(canvas).toBeVisible()
+    await expect
+      .poll(() =>
+        canvas.evaluate((element) => {
+          const canvasElement = element as HTMLCanvasElement
+          return canvasElement.width > 0 && canvasElement.height > 0
+        })
+      )
+      .toBe(true)
+    await expect.poll(async () => Number.isFinite((await readCamera(page)).zoom)).toBe(true)
+    await canvas.scrollIntoViewIfNeeded()
+    await waitForMapNetworkQuiescence(page, pendingMapRequests, () => mapRequestRevision)
+
+    const origin = await waitForMapGestureOrigin(canvas)
+    await page.mouse.move(origin.x, origin.y)
+    const initialCamera = await readCamera(page)
+    expect(
+      await startMapZoomLongTaskMeasurement(page),
+      "Chromium exposes longtask PerformanceObserver entries"
+    ).toBe(true)
+
+    const longTaskSamples: MeasuredLongTaskSample[] = []
+    try {
+      for (const [index, gesture] of GESTURE_ZOOM_SEQUENCE.entries()) {
+        const measurementStep = index + 1
+        const previousZoom = (await readCamera(page, { step: measurementStep, phase: 1 })).zoom
+        if (gesture === "pinch-in") {
+          await pinchMapOpen(page, touchSession, origin)
+        } else {
+          await page.mouse.wheel(
+            0,
+            gesture === "wheel-in" ? -GESTURE_WHEEL_DELTA_PX : GESTURE_WHEEL_DELTA_PX
+          )
+        }
+        const zoomPoll = expect.poll(
+          async () => (await readCamera(page, { step: measurementStep, phase: 2 })).zoom,
+          { message: `the ${gesture} gesture moves the MapLibre camera` }
+        )
+        if (gesture === "wheel-out") await zoomPoll.toBeLessThan(previousZoom)
+        else await zoomPoll.toBeGreaterThan(previousZoom)
+        await waitForMapNetworkQuiescence(
+          page,
+          pendingMapRequests,
+          () => mapRequestRevision,
+          measurementStep
+        )
+      }
+    } finally {
+      longTaskSamples.push(...(await stopLongTaskMeasurement(page, LONG_TASK_THRESHOLD_MS)))
+    }
+
+    expect((await readCamera(page)).zoom).toBeGreaterThan(initialCamera.zoom)
+    const blockingTasks = longTaskSamples.filter(
+      (sample) => sample.duration >= LONG_TASK_THRESHOLD_MS
+    )
+    if (blockingTasks.length > 0) {
+      reportMapZoomLongTasks(
+        testInfo.project.name,
+        testInfo.retry,
+        blockingTasks.map(({ step, phase, duration }) => ({ step, phase, duration }))
+      )
+      markMapZoomFailure(testInfo, blockingTasks.length, () => readMapZoomAttribution(page))
+    }
+    expect(
+      blockingTasks,
+      "wheel and pinch zoom must not create a main-thread long task of 50 ms or more"
+    ).toEqual([])
+  } finally {
+    await touchSession.send("Emulation.setTouchEmulationEnabled", { enabled: false })
+    await touchSession.detach()
+  }
+})
+
+// Keep helpers below the live declarations: their line numbers identify diagnostic evidence.
+async function routeDeterministicMapResources(page: Page): Promise<void> {
+  await page.route(`https://${MAP_RESOURCE_HOST}/styles/**`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(deterministicStyle),
+    })
+  )
+  await page.route(`https://${MAP_RESOURCE_HOST}/data/v3/**`, (route) =>
+    route.fulfill({ status: 200, contentType: "application/x-protobuf", body: Buffer.alloc(0) })
+  )
+}
+
+async function startMapZoomLongTaskMeasurement(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    if (!PerformanceObserver.supportedEntryTypes.includes("longtask")) return false
+
+    const measurementWindow = window as WindowWithMapZoomObserver
+    const samples: LongTaskSample[] = []
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        if (entry.entryType === "longtask") {
+          samples.push({ startTime: entry.startTime, duration: entry.duration })
+        }
+      }
+    })
+
+    observer.observe({ type: "longtask", buffered: false })
+    measurementWindow.__mapZoomLongTaskObserver = observer
+    measurementWindow.__mapZoomLongTaskSamples = samples
+    measurementWindow.__mapZoomPhaseMarks = []
+    measurementWindow.__mapZoomMeasurementStartedAt = performance.now()
+    return true
+  })
+}
+
+/** Wait until the canvas centre and the widest pinch points all hit the live map. */
+async function waitForMapGestureOrigin(canvas: Locator): Promise<{ x: number; y: number }> {
+  const captured: { origin: { x: number; y: number } | null } = { origin: null }
+  await expect
+    .poll(
+      async () => {
+        captured.origin = await canvas.evaluate(
+          (element, offsets) => {
+            const container = element.closest(".maplibregl-canvas-container")
+            const rect = element.getBoundingClientRect()
+            if (!container || rect.width <= 0 || rect.height <= 0) return null
+            const x = rect.x + rect.width / 2
+            const y = rect.y + rect.height / 2
+            const hitsMap = offsets.every((offset) => {
+              const target = document.elementFromPoint(x + offset, y)
+              return target !== null && container.contains(target)
+            })
+            return hitsMap ? { x, y } : null
+          },
+          [0, -GESTURE_PINCH_HALF_SPREADS_PX[2], GESTURE_PINCH_HALF_SPREADS_PX[2]]
+        )
+        return captured.origin !== null
+      },
+      { message: "the wheel and pinch points hit the live map interaction surface" }
+    )
+    .toBe(true)
+  if (captured.origin === null) throw new Error("map gesture origin was not captured")
+  return captured.origin
+}
+
+/** Spread two touch points apart, letting MapLibre render a frame between moves. */
+async function pinchMapOpen(
+  page: Page,
+  touchSession: CDPSession,
+  origin: { x: number; y: number }
+): Promise<void> {
+  const touchPoints = (halfSpread: number) => [
+    { id: 0, x: origin.x - halfSpread, y: origin.y, force: 1 },
+    { id: 1, x: origin.x + halfSpread, y: origin.y, force: 1 },
+  ]
+  const [startSpread, ...moveSpreads] = GESTURE_PINCH_HALF_SPREADS_PX
+  await touchSession.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: touchPoints(startSpread),
+  })
+  for (const halfSpread of moveSpreads) {
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    )
+    await touchSession.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: touchPoints(halfSpread),
+    })
+  }
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+  )
+  await touchSession.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+}

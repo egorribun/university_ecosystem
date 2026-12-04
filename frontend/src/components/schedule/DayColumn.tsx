@@ -87,11 +87,11 @@ function LessonList({
       <div key={lesson.id}>
         {idx > 0 && gap > 0 && (
           <div className="mb-2.5 flex items-center gap-2 px-1">
-            <div className="sched-timeline-dot" />
-            <div className="sched-timeline-line flex-1" />
+            <div className="h-1.5 w-1.5 shrink-0 rounded-full bg-border-strong" />
+            <div className="h-px flex-1 bg-border-subtle" />
             <span className="sched-break-pill">{t("schedule:break", { minutes: gap })}</span>
-            <div className="sched-timeline-line flex-1" />
-            <div className="sched-timeline-dot" />
+            <div className="h-px flex-1 bg-border-subtle" />
+            <div className="h-1.5 w-1.5 shrink-0 rounded-full bg-border-strong" />
           </div>
         )}
         {canEdit ? (
@@ -102,7 +102,7 @@ function LessonList({
         {onOpenLesson && (
           <button
             type="button"
-            className="mt-1 inline-flex min-h-[44px] min-w-[44px] items-center rounded-lg px-3 py-2 text-sm font-semibold text-brand hover:underline focus-visible:ring-2 focus-visible:ring-brand"
+            className="mt-1 inline-flex min-h-[44px] min-w-[44px] items-center rounded-lg px-3 py-2 text-sm font-medium text-brand hover:underline focus-visible:ring-2 focus-visible:ring-brand"
             aria-label={`${t("schedule:lesson.details")}: ${lesson.subject || t("schedule:dialog.detailsFallback")}`}
             onClick={() => onOpenLesson(lesson)}
           >
@@ -232,9 +232,9 @@ export function DayColumn({
       role="tabpanel"
       aria-labelledby={`day-tab-${day}`}
       className={cn(
-        "sched-card-matte sched-day-column-container group relative isolate mb-3 glass-noise",
+        "sched-day-column-container group relative isolate mb-3 rounded-xl border border-border-subtle bg-surface",
         compact ? "p-4 sm:p-5" : "p-5 sm:p-6",
-        isToday && "sched-today-col ring-2 ring-brand/[calc(var(--opacity-dim)*100%)]",
+        isToday && "sched-today-col ring-1 ring-brand",
         !isToday && heatClass
       )}
     >
@@ -263,11 +263,11 @@ export function DayColumn({
         )}
         {/* Wave 116 polish — h2 under the page <h1> (Schedule) keeps
             heading-order sequential for WCAG 2.4.6. Lighthouse a11y caught
-            this on /schedule full-sweep: `<h3 class="text-lg font-extrabold
-            tracking-tight ...">` skipped h2 under the page title h1. */}
+            this on /schedule full-sweep: an `<h3>` day title skipped h2
+            under the page title h1. */}
         <h2
           className={cn(
-            "text-lg font-extrabold tracking-tight text-text-primary transition-colors duration-fast",
+            "text-lg font-semibold tracking-tight text-text-primary transition-colors duration-fast",
             isToday && "text-brand"
           )}
         >
@@ -282,7 +282,7 @@ export function DayColumn({
           <button
             type="button"
             id={`add-lesson-${day}`}
-            className="ml-auto flex h-9 w-9 min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-brand/[calc(var(--opacity-dim)*100%)] bg-brand/[calc(var(--opacity-subtle)*100%)] text-brand transition-all duration-fast hover:border-brand hover:bg-brand hover:text-inverse-text hover:shadow-sm hover:scale-110 focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1"
+            className="ml-auto flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border-subtle bg-surface text-brand transition-colors duration-fast hover:border-border-strong hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1"
             onClick={(e) => {
               e.stopPropagation()
               onAdd()
@@ -301,14 +301,9 @@ export function DayColumn({
             <OfflineFallback onRetry={onRetry} />
           ) : (
             <EmptyState
-              icon={
-                <div className="sched-empty-icon relative">
-                  <EmptyDayIcon size={24} />
-                  <div className="sched-empty-ring" />
-                </div>
-              }
+              icon={<EmptyDayIcon size={24} />}
               title={t("schedule:mobile.noLessons")}
-              className="max-w-[16rem] border-none bg-transparent py-6 shadow-none backdrop-blur-none"
+              className="max-w-[16rem] border-none bg-transparent py-6"
             />
           )}
         </div>

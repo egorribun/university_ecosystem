@@ -26,6 +26,7 @@ import {
   hasNextAdminDeadLetterPage,
 } from "@/api/hooks/adminNotifications"
 import PageFadeIn from "@/components/motion/PageFadeIn"
+import { AdminTableScroll } from "./components/AdminTableScroll"
 import { ReleaseAnnouncementCard } from "./components/ReleaseAnnouncementCard"
 import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { useLocaleFormatters } from "@/i18n/formatters"
@@ -56,6 +57,12 @@ const formatJobKind = (kind: string, t: ReturnType<typeof useTranslation>["t"]) 
 }
 
 const normalizeTopicKey = (value: string): string => value.trim().toLowerCase()
+
+const TABLE_HEADER_CLASS = "px-4 py-3 text-xs font-medium text-text-secondary"
+const CHECKBOX_CLASS =
+  "h-4 w-4 rounded border-border-strong bg-surface text-brand accent-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+const ROW_ACTION_CLASS =
+  "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg transition-colors disabled:opacity-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
 
 /**
  * AdminNotificationsFeature — Wave 164 SW2 orchestrator.
@@ -324,21 +331,19 @@ export function AdminNotificationsFeature() {
     }
 
     const allSelected = jobs.every((job) => selected.has(job.id))
+    const tableLabel = t("admin:notifications.table.aria") ?? "Dead-letter queue"
 
     return (
-      <div className="mt-4 overflow-hidden rounded-md border border-glass-border bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)] shadow-glass">
-        <div className="overflow-x-auto">
-          <table
-            className="w-full text-left border-collapse"
-            aria-label={t("admin:notifications.table.aria") ?? "Dead-letter queue"}
-          >
+      <div className="mt-4 overflow-hidden rounded-xl border border-border-subtle bg-surface">
+        <AdminTableScroll label={tableLabel}>
+          <table className="w-full text-left border-collapse" aria-label={tableLabel}>
             <thead>
-              <tr className="border-b border-glass-border/[calc(var(--opacity-subtle)*100%)] bg-(--bg-surface-hover)/[calc(var(--opacity-dim)*100%)]">
+              <tr className="border-b border-border-subtle">
                 <th scope="col" className="px-4 py-3">
                   <label className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center">
                     <input
                       type="checkbox"
-                      className="h-4 w-4 rounded border-glass-border bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)] text-brand focus:ring-brand/[calc(var(--opacity-soft)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+                      className={CHECKBOX_CLASS}
                       checked={allSelected}
                       disabled={listQuery.isFetching}
                       onChange={handleSelectAll}
@@ -346,58 +351,37 @@ export function AdminNotificationsFeature() {
                     />
                   </label>
                 </th>
-                <th
-                  scope="col"
-                  className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-(--text-secondary) opacity-strong"
-                >
+                <th scope="col" className={TABLE_HEADER_CLASS}>
                   {t("admin:notifications.table.columns.kind")}
                 </th>
-                <th
-                  scope="col"
-                  className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-(--text-secondary) opacity-strong"
-                >
+                <th scope="col" className={TABLE_HEADER_CLASS}>
                   {t("admin:notifications.table.columns.record")}
                 </th>
-                <th
-                  scope="col"
-                  className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-(--text-secondary) opacity-strong"
-                >
+                <th scope="col" className={TABLE_HEADER_CLASS}>
                   {t("admin:notifications.table.columns.locale")}
                 </th>
-                <th
-                  scope="col"
-                  className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-(--text-secondary) opacity-strong"
-                >
+                <th scope="col" className={TABLE_HEADER_CLASS}>
                   {t("admin:notifications.table.columns.enqueued")}
                 </th>
-                <th
-                  scope="col"
-                  className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-(--text-secondary) opacity-strong"
-                >
+                <th scope="col" className={TABLE_HEADER_CLASS}>
                   {t("admin:notifications.table.columns.attempts")}
                 </th>
-                <th
-                  scope="col"
-                  className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-(--text-secondary) opacity-strong"
-                >
+                <th scope="col" className={TABLE_HEADER_CLASS}>
                   {t("admin:notifications.table.columns.lastError")}
                 </th>
-                <th
-                  scope="col"
-                  className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wider text-(--text-secondary) opacity-strong"
-                >
+                <th scope="col" className={cn(TABLE_HEADER_CLASS, "text-right")}>
                   {t("admin:notifications.table.columns.actions")}
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-glass-border/[calc(var(--opacity-subtle)*100%)]">
+            <tbody className="divide-y divide-border-subtle">
               {jobs.map((job) => {
                 const isSelected = selected.has(job.id)
                 return (
                   <tr
                     key={job.id}
                     className={cn(
-                      "transition-colors hover:bg-(--bg-surface-hover)/[calc(var(--opacity-subtle)*100%)]",
+                      "transition-colors hover:bg-surface-hover",
                       isSelected && "bg-brand/[calc(var(--opacity-subtle)*100%)]"
                     )}
                   >
@@ -405,7 +389,7 @@ export function AdminNotificationsFeature() {
                       <label className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center">
                         <input
                           type="checkbox"
-                          className="h-4 w-4 rounded border-glass-border bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)] text-brand focus:ring-brand/[calc(var(--opacity-soft)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+                          className={CHECKBOX_CLASS}
                           checked={isSelected}
                           disabled={listQuery.isFetching}
                           onChange={() => toggleSelect(job.id)}
@@ -421,10 +405,10 @@ export function AdminNotificationsFeature() {
                     <td className="max-w-(--w-label-sm) truncate px-4 py-3 font-mono text-sm text-text-primary">
                       {job.record_id}
                     </td>
-                    <td className="px-4 py-3 text-sm text-(--text-secondary)">
+                    <td className="px-4 py-3 text-sm text-text-secondary">
                       {job.locale ?? t("admin:notifications.table.localeFallback")}
                     </td>
-                    <td className="px-4 py-3 text-sm text-(--text-secondary) whitespace-nowrap">
+                    <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
                       {formatCampusDate(
                         job.enqueued_at,
                         { dateStyle: "medium", timeStyle: "short" },
@@ -432,10 +416,10 @@ export function AdminNotificationsFeature() {
                         timeZone
                       )}
                     </td>
-                    <td className="px-4 py-3 text-sm font-bold text-text-primary">
+                    <td className="px-4 py-3 text-sm font-medium tabular-nums text-text-primary">
                       {job.attempts}
                     </td>
-                    <td className="max-w-(--w-label-md) px-4 py-3 text-sm text-(--text-secondary)">
+                    <td className="max-w-(--w-label-md) px-4 py-3 text-sm text-text-secondary">
                       <span className="max-w-(--w-label-sm) truncate" title={job.last_error ?? ""}>
                         {job.last_error ?? t("admin:notifications.table.noError")}
                       </span>
@@ -451,7 +435,10 @@ export function AdminNotificationsFeature() {
                             purgeMutation.isPending ||
                             purgeConfirmationIds !== null
                           }
-                          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-brand hover:bg-brand/[calc(var(--opacity-subtle)*100%)] rounded-lg transition-colors disabled:opacity-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+                          className={cn(
+                            ROW_ACTION_CLASS,
+                            "text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-brand"
+                          )}
                           title={t("admin:notifications.actions.retry")}
                           aria-label={t("admin:notifications.actions.retry")}
                         >
@@ -466,7 +453,10 @@ export function AdminNotificationsFeature() {
                             purgeMutation.isPending ||
                             purgeConfirmationIds !== null
                           }
-                          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-error-text hover:bg-error-text/[calc(var(--opacity-subtle)*100%)] rounded-lg transition-colors disabled:opacity-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error-text focus-visible:ring-offset-2"
+                          className={cn(
+                            ROW_ACTION_CLASS,
+                            "text-error-text hover:bg-error-bg focus-visible:ring-error-text"
+                          )}
                           title={t("admin:notifications.actions.purge")}
                           aria-label={t("admin:notifications.actions.purge")}
                         >
@@ -479,27 +469,27 @@ export function AdminNotificationsFeature() {
               })}
             </tbody>
           </table>
-        </div>
+        </AdminTableScroll>
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen w-full bg-page/[calc(var(--opacity-medium)*100%)] py-8">
+    <div className="w-full pb-12">
       <PageFadeIn>
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-8 flex flex-col gap-2">
-            <h1 className="text-4xl font-bold tracking-tight text-text-primary sm:text-5xl">
+        <div className="mx-auto max-w-(--layout-max-wide) px-fluid-x py-(--fluid-py)">
+          <div className="mb-6 flex flex-col gap-1">
+            <h1 className="text-2xl font-semibold tracking-tight text-text-primary">
               {t("admin:notifications.title")}
             </h1>
-            <p className="text-base text-(--text-secondary)">{t("admin:notifications.subtitle")}</p>
+            <p className="text-sm text-text-secondary">{t("admin:notifications.subtitle")}</p>
           </div>
 
-          <SectionCard className="p-6">
-            <h2 className="text-lg font-bold tracking-tight text-text-primary mb-1">
+          <SectionCard className="gap-0">
+            <h2 className="mb-1 text-base font-semibold tracking-tight text-text-primary">
               {t("admin:notifications.topics.title")}
             </h2>
-            <p className="text-sm text-(--text-secondary) mb-6">
+            <p className="mb-6 text-sm text-text-secondary">
               {t("admin:notifications.topics.description")}
             </p>
 
@@ -544,7 +534,7 @@ export function AdminNotificationsFeature() {
             {topicsData && (
               <div className="mt-8 space-y-6">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-text-primary">
+                  <h3 className="text-sm font-semibold text-text-primary">
                     {t("admin:notifications.topics.userSummary", {
                       email: topicsData.email,
                       id: topicsData.user_id,
@@ -554,7 +544,7 @@ export function AdminNotificationsFeature() {
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {topicsData.allowed_topics.length === 0 ? (
-                    <p className="text-sm text-(--text-secondary)">
+                    <p className="text-sm text-text-secondary">
                       {t("admin:notifications.topics.empty")}
                     </p>
                   ) : (
@@ -570,7 +560,7 @@ export function AdminNotificationsFeature() {
                       return (
                         <div
                           key={topic}
-                          className="flex items-center gap-3 rounded-sm border border-glass-border/[calc(var(--opacity-subtle)*100%)] bg-(--bg-surface)/[calc(var(--opacity-dim)*100%)] px-4 py-3 transition-colors hover:bg-(--bg-surface)/[calc(var(--opacity-soft)*100%)]"
+                          className="flex items-center gap-3 rounded-lg border border-border-subtle bg-surface px-4 py-3 transition-colors hover:bg-surface-hover"
                         >
                           <input
                             type="checkbox"
@@ -583,7 +573,7 @@ export function AdminNotificationsFeature() {
                               )
                             }
                             disabled={topicsBusy}
-                            className="h-5 w-5 rounded border-glass-border bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)] text-brand focus:ring-brand/[calc(var(--opacity-soft)*100%)]"
+                            className={CHECKBOX_CLASS}
                           />
                           <label
                             htmlFor={`topic-${normalized}`}
@@ -616,10 +606,10 @@ export function AdminNotificationsFeature() {
             <ReleaseAnnouncementCard />
           </div>
 
-          <SectionCard className="mt-6 p-6">
+          <SectionCard className="mt-6 gap-0">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h2 className="text-lg font-bold tracking-tight text-text-primary">
+                <h2 className="text-base font-semibold tracking-tight text-text-primary">
                   {t("admin:notifications.total", { count: total })}
                 </h2>
               </div>
@@ -637,7 +627,7 @@ export function AdminNotificationsFeature() {
                   onClick={handlePurgeSelected}
                   disabled={disableActions}
                   variant="outline"
-                  className="flex-1 border-error-text/[calc(var(--opacity-dim)*100%)] text-error-text hover:bg-error-text/[calc(var(--opacity-subtle)*100%)] sm:flex-initial"
+                  className="flex-1 text-error-text hover:bg-error-bg sm:flex-initial"
                 >
                   <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
                   {t("admin:notifications.actions.purgeSelected")}
@@ -662,7 +652,7 @@ export function AdminNotificationsFeature() {
             {renderContent()}
             {total > ADMIN_DEAD_LETTER_PAGE_SIZE && (
               <div className="mt-4 flex items-center justify-between gap-3">
-                <span aria-live="polite">
+                <span aria-live="polite" className="text-sm text-text-secondary">
                   {t("common:pagination.pageOf", { current: currentPage, total: pageCount })}
                 </span>
                 <div className="flex gap-2">

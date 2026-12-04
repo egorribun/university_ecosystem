@@ -2,6 +2,7 @@ import { useState, useEffect, useId, type ChangeEvent, type FormEvent } from "re
 import { isAxiosError } from "axios"
 import { useTranslation } from "react-i18next"
 import api from "@/api/client"
+import type { ScheduleUpdate } from "@/api/generated"
 import { logError } from "@/app/logger"
 import { Button } from "@/components/ui/Button"
 import { Input } from "@/components/ui/Input"
@@ -65,6 +66,23 @@ function updateLessonChoice(lesson: Lesson, value: string): Lesson {
 
 export function updateLessonParity(lesson: Lesson, value: string): Lesson {
   return { ...lesson, parity: value as LessonParity }
+}
+
+/**
+ * The PATCH body holds only the fields this form edits. The selected lesson is the
+ * GET /schedule row, whose read-only id, created_at and lesson_type_display fields
+ * the backend ScheduleUpdate schema rejects as extra input.
+ */
+export function buildLessonUpdatePayload(lesson: Lesson, lessonType: string): ScheduleUpdate {
+  return {
+    subject: lesson.subject,
+    teacher: lesson.teacher,
+    room: lesson.room,
+    lesson_type: lessonType,
+    start_time: lesson.start_time,
+    end_time: lesson.end_time,
+    parity: lesson.parity,
+  }
 }
 
 export function replaceLessonById(
@@ -176,10 +194,10 @@ export function EditLessonDialog({
 
     try {
       setIsSaving(true)
-      await api.patch(`/schedule/${optimisticId}`, {
-        ...lesson,
-        lesson_type: backendLessonType,
-      })
+      await api.patch(
+        `/schedule/${optimisticId}`,
+        buildLessonUpdatePayload(lesson, backendLessonType)
+      )
       showSnackbar(t("schedule:snackbar.updated"))
       refresh()
     } catch (err) {
@@ -252,7 +270,7 @@ export function EditLessonDialog({
               <div>
                 <label
                   htmlFor="edit-lesson-subject"
-                  className="mb-2 block text-sm font-semibold opacity-strong"
+                  className="mb-2 block text-sm font-medium text-text-primary"
                 >
                   {t("schedule:form.subject")}
                 </label>
@@ -267,7 +285,7 @@ export function EditLessonDialog({
               <div>
                 <label
                   htmlFor="edit-lesson-teacher"
-                  className="mb-2 block text-sm font-semibold opacity-strong"
+                  className="mb-2 block text-sm font-medium text-text-primary"
                 >
                   {t("schedule:form.teacher")}
                 </label>
@@ -282,7 +300,7 @@ export function EditLessonDialog({
               <div>
                 <label
                   htmlFor="edit-lesson-room"
-                  className="mb-2 block text-sm font-semibold opacity-strong"
+                  className="mb-2 block text-sm font-medium text-text-primary"
                 >
                   {t("schedule:form.room")}
                 </label>
@@ -298,7 +316,7 @@ export function EditLessonDialog({
                 <label
                   id="edit-lesson-type-label"
                   htmlFor="edit-lesson-type-trigger"
-                  className="mb-2 block text-sm font-semibold opacity-strong"
+                  className="mb-2 block text-sm font-medium text-text-primary"
                 >
                   {t("schedule:form.lessonType")}
                 </label>
@@ -315,7 +333,7 @@ export function EditLessonDialog({
                 <div className="flex-1">
                   <label
                     htmlFor="edit-lesson-start-time"
-                    className="mb-2 block text-sm font-semibold opacity-strong"
+                    className="mb-2 block text-sm font-medium text-text-primary"
                   >
                     {t("schedule:form.startTime")}
                   </label>
@@ -330,7 +348,7 @@ export function EditLessonDialog({
                 <div className="flex-1">
                   <label
                     htmlFor="edit-lesson-end-time"
-                    className="mb-2 block text-sm font-semibold opacity-strong"
+                    className="mb-2 block text-sm font-medium text-text-primary"
                   >
                     {t("schedule:form.endTime")}
                   </label>
@@ -347,7 +365,7 @@ export function EditLessonDialog({
                 <label
                   id="edit-lesson-parity-label"
                   htmlFor="edit-lesson-parity-trigger"
-                  className="mb-2 block text-sm font-semibold opacity-strong"
+                  className="mb-2 block text-sm font-medium text-text-primary"
                 >
                   {t("schedule:form.week")}
                 </label>

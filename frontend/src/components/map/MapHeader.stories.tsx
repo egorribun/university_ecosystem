@@ -8,7 +8,7 @@ import { MapHeader } from "./MapHeader"
 // News/Schedule/Events/Activity cross-page pattern. Zero props — the content is
 // i18n-driven via the global I18nextProvider. Wraps its row in `<FadeSection>`
 // (framer-motion `m.*`) → LazyMotion decorator. `.map-theme` supplies the
-// `.map-badge-matte` + `--map-badge-text` tokens. `pauseAnimationAtEnd` freezes
+// `--map-badge-text` token. `pauseAnimationAtEnd` freezes
 // the FadeSection entrance for deterministic Chromatic snapshots.
 //
 // Variants: Default / DarkMode.

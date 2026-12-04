@@ -1,25 +1,16 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
-import { useSpotlight } from "@/components/ui/Spotlight"
 import { EventCardView, type EventCardViewProps } from "./EventCardView"
 
 // Wave 197 SW4 — EventCardView Storybook fixture (CONTEXT-tier, complex).
 //
-// Pattern mirror of NewsCardView: hero + content + spotlight overlay + quick-view
-// + admin menu + edit/delete dialogs (lazy via Suspense). Pure presentation; the
-// `spotlight` prop comes from the real useSpotlight() hook in a harness, wrapped
-// in <LazyMotion features={domAnimation}> for the m.* tree.
+// Pattern mirror of NewsCardView: hero + content + quick-view + admin menu +
+// edit/delete dialogs (lazy via Suspense). Pure presentation, wrapped in
+// <LazyMotion features={domAnimation}> for the m.* tree.
 //
 // Variants: Soon / Live / AdminEnded / DarkMode.
 
-type HarnessProps = Omit<EventCardViewProps, "spotlight">
-
-function EventCardHarness(props: HarnessProps) {
-  const spotlight = useSpotlight()
-  return <EventCardView {...props} spotlight={spotlight} />
-}
-
-const BASE: HarnessProps = {
+const BASE: EventCardViewProps = {
   id: "e1",
   title: "React 19 Patterns Workshop",
   speaker: "Dr. Ivanova",
@@ -90,22 +81,22 @@ export default meta
 type Story = StoryObj<typeof EventCardView>
 
 export const Soon: Story = {
-  render: () => <EventCardHarness {...BASE} />,
+  render: () => <EventCardView {...BASE} />,
   decorators: [themed(false)],
 }
 
 export const Live: Story = {
-  render: () => <EventCardHarness {...BASE} timeStatus="live" isRegistered />,
+  render: () => <EventCardView {...BASE} timeStatus="live" isRegistered />,
   decorators: [themed(false)],
 }
 
 export const AdminEnded: Story = {
-  render: () => <EventCardHarness {...BASE} isAdmin isEnded timeStatus="none" />,
+  render: () => <EventCardView {...BASE} isAdmin isEnded timeStatus="none" />,
   decorators: [themed(false)],
 }
 
 export const DarkMode: Story = {
-  render: () => <EventCardHarness {...BASE} isRegistered timeStatus="live" />,
+  render: () => <EventCardView {...BASE} isRegistered timeStatus="live" />,
   decorators: [themed(true)],
   parameters: { backgrounds: { default: "dark" } },
 }

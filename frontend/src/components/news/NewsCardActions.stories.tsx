@@ -16,7 +16,7 @@ const themed = (dark: boolean): Decorator => {
     <div className={dark ? "dark" : undefined}>
       <div className="news-theme" style={{ background: "var(--bg-page)", padding: "2rem" }}>
         <div
-          className="relative overflow-hidden rounded-2xl border border-glass-border bg-surface"
+          className="relative overflow-hidden rounded-xl border border-border-subtle bg-surface"
           style={{ width: 320, height: 160 }}
         >
           <Story />

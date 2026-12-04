@@ -1,5 +1,3 @@
-import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
-import { expectInlineBackground } from "@/tests/helpers/expectInlineBackground"
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import type { ReactNode } from "react"
@@ -138,9 +136,10 @@ describe("ForwardModal contracts", () => {
     expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite")
     expect(screen.getByText("messenger:forwardNoChats")).toBeInTheDocument()
     const icon = screen.getByText("messenger:forwardNoChats").previousElementSibling!
-    expectInlineBackground(icon, "var(--messenger-card-bg)")
-    expect(icon.querySelector("svg")).toHaveClass("size-8", "text-(--color-violet-500)")
-    expectInlineStyle(icon.querySelector("svg"), { opacity: "var(--opacity-strong)" })
+    expect(icon).toHaveClass("size-16", "rounded-full", "bg-surface-hover", "text-brand")
+    expect(icon).not.toHaveAttribute("style")
+    expect(icon.querySelector("svg")).toHaveClass("size-8")
+    expect(icon.querySelector("svg")).not.toHaveAttribute("style")
   })
 
   it("uses an explicit zero-duration dialog transition under reduced motion", () => {
@@ -207,7 +206,7 @@ describe("ForwardModal contracts", () => {
   it("blocks destination dispatch while forwarding and closes only from modal boundaries", () => {
     const onSelect = vi.fn()
     const onClose = vi.fn()
-    const { container, rerender } = render(
+    const { baseElement, rerender } = render(
       <ForwardModal open onClose={onClose} contacts={contacts} onSelect={onSelect} isForwarding />
     )
 
@@ -223,7 +222,7 @@ describe("ForwardModal contracts", () => {
     fireEvent.click(screen.getByRole("button", { name: "common:buttons.close" }))
     expect(onClose).toHaveBeenCalledOnce()
 
-    fireEvent.click(container.querySelector("[aria-hidden='true']")!)
+    fireEvent.click(baseElement.querySelector("[aria-hidden='true']")!)
     expect(onClose).toHaveBeenCalledTimes(2)
     fireEvent.keyDown(document, { key: "Escape" })
     expect(onClose).toHaveBeenCalledTimes(3)

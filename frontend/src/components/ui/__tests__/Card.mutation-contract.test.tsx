@@ -28,11 +28,12 @@ describe("Card mutation contracts", () => {
       "border-border-subtle",
       "bg-(--bg-surface)",
       "text-text-primary",
-      "shadow-surface",
       "transition-premium",
       "p-4",
       "custom-card"
     )
+    // Flat surface (ADR-057): a fill and a 1px border, no drop shadow.
+    expect(card.className).not.toMatch(/(^|\s)shadow-/)
     expect(card).toHaveStyle({ minHeight: "10px" })
     expect(screen.getByText("Card content")).toBeInTheDocument()
   })
@@ -57,29 +58,16 @@ describe("Card mutation contracts", () => {
     expect(card).not.toHaveClass(...otherPaddingClasses)
   })
 
-  it("adds the complete hoverable state and keeps the non-hoverable state inert", () => {
+  it("adds the flat hoverable state and keeps the non-hoverable state inert", () => {
     const { rerender } = render(<Card data-testid="card" hoverable />)
     const card = screen.getByTestId("card")
-    expect(card).toHaveClass(
-      "hover:-translate-y-1.5",
-      "hover:scale-hover-lift",
-      "hover:shadow-premium-lift",
-      "focus-ring-premium",
-      "motion-reduce:hover:translate-y-0",
-      "motion-reduce:hover:scale-100",
-      "motion-reduce:transition-shadow"
-    )
+    expect(card).toHaveClass("hover:border-border-strong", "focus-ring-premium")
+    // Hover stays flat: no lift, scale or glow shadow.
+    expect(card.className).not.toMatch(/translate-y|scale-hover|shadow-premium/)
 
     rerender(<Card data-testid="card" hoverable={false} />)
-    expect(card).not.toHaveClass(
-      "hover:-translate-y-1.5",
-      "hover:scale-hover-lift",
-      "hover:shadow-premium-lift",
-      "focus-ring-premium",
-      "motion-reduce:hover:translate-y-0",
-      "motion-reduce:hover:scale-100",
-      "motion-reduce:transition-shadow"
-    )
+    expect(card).not.toHaveClass("hover:border-border-strong")
+    expect(card).not.toHaveClass("focus-ring-premium")
   })
 
   it("supports a semantic component and exposes the diagnostic display name", () => {
@@ -91,7 +79,7 @@ describe("Card mutation contracts", () => {
 
     const card = screen.getByTestId("article-card")
     expect(card.tagName).toBe("ARTICLE")
-    expect(card).toHaveClass("p-6", "hover:scale-hover-lift")
+    expect(card).toHaveClass("p-6", "hover:border-border-strong")
     expect(Card.displayName).toBe("Card")
   })
 })

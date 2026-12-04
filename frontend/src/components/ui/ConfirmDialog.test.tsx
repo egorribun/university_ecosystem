@@ -32,12 +32,26 @@ const baseProps = {
 describe("ConfirmDialog — render gating", () => {
   it("renders nothing when open is false", () => {
     const { container } = render(<ConfirmDialog {...baseProps} open={false} />)
-    expect(container.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(container.firstChild).toBeNull()
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
   })
 
   it("renders the dialog when open is true", () => {
     render(<ConfirmDialog {...baseProps} />)
     expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+  })
+
+  it("portals the overlay to the document body, outside the page's stacking context", () => {
+    // MainLayout's <main> has a view-transition-name and so is a stacking context. An
+    // overlay rendered inside it paints under the sticky navbar and the bottom
+    // navigation at any z-index, which then stay bright and clickable. It is portalled.
+    const { container } = render(<ConfirmDialog {...baseProps} />)
+    const dialog = screen.getByRole("alertdialog")
+    const overlay = dialog.parentElement!
+    expect(overlay).toHaveAttribute("role", "presentation")
+    expect(overlay).toHaveClass("fixed", "inset-0", "z-modal", "bg-drawer-overlay")
+    expect(overlay.parentElement).toBe(document.body)
+    expect(container).not.toContainElement(dialog)
   })
 })
 
@@ -136,15 +150,17 @@ describe("ConfirmDialog — variants", () => {
 })
 
 describe("ConfirmDialog — accessibility", () => {
+  // The dialog is portalled to <body>, so the scan covers the base element, not the
+  // (empty) render container.
   it("has no axe violations", async () => {
-    const { container } = render(<ConfirmDialog {...baseProps} />)
-    const results = await axe(container)
+    const { baseElement } = render(<ConfirmDialog {...baseProps} />)
+    const results = await axe(baseElement)
     expect(results).toHaveNoViolations()
   })
 
   it("has no axe violations in danger variant", async () => {
-    const { container } = render(<ConfirmDialog {...baseProps} variant="danger" />)
-    const results = await axe(container)
+    const { baseElement } = render(<ConfirmDialog {...baseProps} variant="danger" />)
+    const results = await axe(baseElement)
     expect(results).toHaveNoViolations()
   })
 })

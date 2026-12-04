@@ -61,7 +61,7 @@ export function EventQuickView({
             position === "top" ? "bottom-full mb-2" : "top-full mt-2"
           }`}
         >
-          <div className="glass-layer-floating glass-noise rounded-xl p-4 shadow-premium-lift border border-glass-border/[calc(var(--opacity-soft)*100%)] max-w-[24rem] mx-auto">
+          <div className="rounded-xl border border-border-subtle bg-surface p-4 shadow-xs max-w-[24rem] mx-auto">
             {/* Category + date */}
             <div className="flex items-center gap-2 mb-2 flex-wrap">
               <EventCategoryBadge category={category} size="sm" />
@@ -85,7 +85,7 @@ export function EventQuickView({
             </div>
 
             {/* Title */}
-            <h4 className="text-sm font-bold text-text-primary line-clamp-2 mb-1.5">{title}</h4>
+            <h4 className="text-sm font-semibold text-text-primary line-clamp-2 mb-1.5">{title}</h4>
 
             {/* Description preview */}
             {description && (
@@ -106,7 +106,7 @@ export function EventQuickView({
                 <Users size={11} />
                 {participantCount}
               </span>
-              <span className="ml-auto text-brand font-semibold">
+              <span className="ml-auto text-brand font-medium">
                 {t("events:quickView.viewDetails")}
               </span>
             </div>

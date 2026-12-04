@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, it, expect, vi } from "vitest"
 import { ForwardModal } from "../ForwardModal"
 import type { Contact } from "../types"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 const mediaQueryState = vi.hoisted(() => ({ reduced: false }))
 const focusTrapMock = vi.hoisted(() => vi.fn(() => ({ current: null })))
@@ -74,6 +75,21 @@ describe("ForwardModal", () => {
       <ForwardModal open={false} onClose={() => {}} contacts={mockContacts} onSelect={() => {}} />
     )
     expect(container.firstChild).toBeNull()
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("portals the overlay to the document body, outside the page's stacking context", () => {
+    // MainLayout's <main> has a view-transition-name and so is a stacking context. An
+    // overlay rendered inside it paints under the sticky navbar at any z-index, so the
+    // navbar covers the dialog's top edge and stays clickable. The overlay is portalled.
+    const { container } = render(
+      <ForwardModal open onClose={() => {}} contacts={mockContacts} onSelect={() => {}} />
+    )
+    const dialog = screen.getByRole("dialog")
+    const overlay = dialog.parentElement!
+    expect(overlay).toHaveAttribute("role", "presentation")
+    expect(overlay.parentElement).toBe(document.body)
+    expect(container).not.toContainElement(dialog)
   })
 
   it("renders dialog with proper ARIA when open=true", () => {
@@ -253,6 +269,25 @@ describe("ForwardModal", () => {
 
     const dialog = screen.getByRole("dialog")
     fireEvent.click(dialog)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("paints the panel above the backdrop so a clicked destination is forwarded to", async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    const onSelect = vi.fn()
+    render(<ForwardModal open onClose={onClose} contacts={mockContacts} onSelect={onSelect} />)
+
+    // JSDOM has no hit testing; see NewChatModal.test.tsx. The absolute
+    // backdrop would take every pointer hit on an unpositioned panel.
+    const dialog = screen.getByRole("dialog")
+    const backdrop = dialog.previousElementSibling as HTMLElement
+    expect(backdrop).toHaveAttribute("aria-hidden", "true")
+    expectBaseUtility(backdrop, "position", "absolute")
+    expectBaseUtility(dialog, "position", "relative")
+
+    await user.click(screen.getByRole("button", { name: /Jane Smith/ }))
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith("contact-2")
     expect(onClose).not.toHaveBeenCalled()
   })
 

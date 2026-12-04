@@ -22,9 +22,9 @@ describe("EventDetailHero", () => {
     render(<EventDetailHero {...baseProps} />)
     const zoom = screen.getByRole("button", { name: "events:detail.actions.zoom" })
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    // The scrim is black in both themes, so the icon stays white.
+    // The button is a flat surface chip, so the icon uses the primary text token.
     expectBaseUtility(zoom, "width", "calc(var(--spacing) * 11)")
-    expectBaseUtility(zoom, "color", "var(--color-white)")
+    expectBaseUtility(zoom, "color", "var(--color-text-primary)")
   })
 
   it("opens and closes the lightbox", async () => {

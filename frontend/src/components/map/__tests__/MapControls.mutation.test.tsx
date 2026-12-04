@@ -36,7 +36,7 @@ interface MapFixture {
 
 function createMapFixture(): MapFixture {
   const container = document.createElement("div")
-  container.className = "map-card-matte"
+  container.setAttribute("data-map-fullscreen-root", "")
   const requestFullscreen = vi.fn().mockResolvedValue(undefined)
   Object.defineProperty(container, "requestFullscreen", {
     configurable: true,
@@ -201,7 +201,7 @@ describe("MapControls mutation contracts", () => {
     expect(getMap).toHaveBeenCalledOnce()
   })
 
-  it("keeps fullscreen safe when the map container or matte is unavailable", async () => {
+  it("keeps fullscreen safe when the map container or fullscreen root is unavailable", async () => {
     const user = userEvent.setup()
     const noContainerMap = { getContainer: vi.fn(() => null) }
     const noContainerRef = {

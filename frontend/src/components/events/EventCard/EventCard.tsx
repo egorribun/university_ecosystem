@@ -46,7 +46,6 @@ const EventCardComponent: FC<EventCardProps> = (props) => {
 
   const {
     user,
-    spotlight,
     menuId,
     timeStatus,
     eventEnded,
@@ -97,7 +96,6 @@ const EventCardComponent: FC<EventCardProps> = (props) => {
         editOpen={editOpen}
         confirmDeleteOpen={confirmDeleteOpen}
         editData={editData as Record<string, unknown>}
-        spotlight={spotlight}
         menuAnchor={menuAnchor}
         setMenuAnchor={setMenuAnchor}
         menuId={menuId}

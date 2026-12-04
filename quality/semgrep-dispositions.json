@@ -14,7 +14,7 @@
         },
         {
           "path": "frontend/src/main.tsx",
-          "sha256": "c52890273b4e7371ea6083f904a7e5a0aa32bad92a386ad5794c46d657689ba6"
+          "sha256": "e6deaacf284a04d64a5e435701b2257e6cc883fb75f2c91a87e2257944a7a36c"
         },
         {
           "path": "frontend/src/env.d.ts",
@@ -94,7 +94,7 @@
       "companions": [
         {
           "path": "frontend/scripts/check-bundle-budget.test.mjs",
-          "sha256": "0c2ff436d8432846e728ba29e7e4a418862555d06c73106798398dc2816c16aa"
+          "sha256": "9c9003ff9a8e9da89e029ad3f6f91f595455eacfe7d77bd9af3889a451dcb4b2"
         }
       ],
       "context": {
@@ -479,12 +479,12 @@
         {
           "path": "frontend/package.json",
           "projection": "npm-manifest-sanitizer/v1",
-          "sha256": "cf9b9bb1f5db0d1d06b558ddb83c3acafbfeb43a7e95778b5990ee340304fb78"
+          "sha256": "e22d504e24a48ebd85f3910a035ff6524070bb3abd0e311a13f0b3927ecfe33e"
         },
         {
           "path": "frontend/package-lock.json",
           "projection": "npm-lockfile-sanitizer/v1",
-          "sha256": "b79abef36be7e8c754972916531ad2656321bf94433209f8fc6af2442e43fcea"
+          "sha256": "0543fe0d1cf30262beeae3eb124c909c700726297e29b3321aef9baf59c56293"
         }
       ],
       "context": {

@@ -171,7 +171,7 @@ export default function NotificationsBell() {
         className={cn(
           "relative nav-action-btn group",
           isOpen
-            ? "bg-(--primary-main)/[calc(var(--opacity-subtle)*100%)] !border-(--primary-main)/[calc(var(--opacity-soft)*100%)] shadow-sm text-(--primary-main)"
+            ? "bg-(--primary-main)/[calc(var(--opacity-subtle)*100%)] !border-(--primary-main)/[calc(var(--opacity-soft)*100%)] text-(--primary-main)"
             : "text-text-primary hover:text-(--primary-main)"
         )}
         data-unread={unreadCount ? "" : undefined}
@@ -211,8 +211,9 @@ export default function NotificationsBell() {
                     "max-sm:left-1/2",
                     // Desktop styles
                     "sm:w-96",
-                    // Glass styles applied directly to motion component for immediate effect
-                    "bg-glass backdrop-blur-xl border border-glass-border rounded-2xl shadow-glass overflow-hidden ring-1 ring-black/[calc(var(--opacity-faint)*100%)]"
+                    // The raised popover surface the account menu uses, so the
+                    // two header panels read as the same layer.
+                    "overflow-hidden rounded-xl border border-(--border-popover) bg-(--bg-popover) text-text-primary shadow-md dark:shadow-lg"
                   )}
                   style={{
                     // The centring offset lives in style, not in the variants:
@@ -226,7 +227,7 @@ export default function NotificationsBell() {
                   ref={dropdownRef}
                 >
                   {/* Header */}
-                  <div className="p-4 border-b border-glass-border flex items-center justify-between bg-(--bg-surface)/[calc(var(--opacity-soft)*100%)]">
+                  <div className="flex items-center justify-between border-b border-(--border-popover) px-4 py-3">
                     <div className="flex items-center gap-2">
                       <h3
                         id="notifications-center-title"
@@ -235,7 +236,7 @@ export default function NotificationsBell() {
                         {t("system:notificationsBell.title")}
                       </h3>
                       {unreadCount > 0 && (
-                        <span className="bg-brand-subtle-bg text-brand text-xs px-2 py-0.5 rounded-full font-medium border border-brand/[calc(var(--opacity-dim)*100%)]">
+                        <span className="rounded-full bg-brand-subtle px-2 py-0.5 text-xs font-medium text-brand">
                           {unreadCount} {t("system:notificationsBell.new")}
                         </span>
                       )}
@@ -248,7 +249,7 @@ export default function NotificationsBell() {
                           void Promise.resolve(markAll()).catch(() => undefined)
                         }}
                         disabled={actionsDisabled}
-                        className="min-h-11 min-w-11 p-2 text-(--text-secondary) hover:text-text-primary hover:bg-(--text-secondary)/[calc(var(--opacity-faint)*100%)] rounded-lg transition-colors focus-ring-premium disabled:opacity-soft disabled:hover:bg-transparent"
+                        className="min-h-11 min-w-11 p-2 text-(--text-secondary) hover:text-text-primary hover:bg-(--bg-popover-hover) rounded-lg transition-colors focus-ring-premium disabled:opacity-soft disabled:hover:bg-transparent"
                         aria-label={t("system:notificationsBell.markAll")}
                         title={t("system:notificationsBell.markAll")}
                       >
@@ -262,7 +263,7 @@ export default function NotificationsBell() {
                             .catch(() => undefined)
                         }}
                         disabled={actionsDisabled}
-                        className="min-h-11 min-w-11 p-2 text-(--text-secondary) hover:text-error-text hover:bg-error-bg/[calc(var(--opacity-subtle)*100%)] rounded-lg transition-colors focus-ring-premium disabled:opacity-soft disabled:hover:bg-transparent"
+                        className="min-h-11 min-w-11 p-2 text-(--text-secondary) hover:text-error-text hover:bg-error-bg rounded-lg transition-colors focus-ring-premium disabled:opacity-soft disabled:hover:bg-transparent"
                         aria-label={t("system:notificationsBell.clear")}
                         title={t("system:notificationsBell.clear")}
                       >
@@ -292,7 +293,7 @@ export default function NotificationsBell() {
                       <div
                         key={failure.failureKey}
                         role="alert"
-                        className="px-4 py-3 border-b border-glass-border flex items-center justify-between gap-3"
+                        className="flex items-center justify-between gap-3 border-b border-(--border-popover) bg-error-bg px-4 py-3"
                       >
                         <p className="text-sm text-error-text">
                           {t("system:errorBoundary.title")}: {actionDetail}
@@ -307,7 +308,7 @@ export default function NotificationsBell() {
                               })
                               .catch(() => undefined)
                           }}
-                          className="min-h-11 text-xs bg-(--border-subtle) hover:bg-(--border-strong) text-text-primary px-3 py-1.5 rounded-lg transition-colors"
+                          className="min-h-11 shrink-0 rounded-lg border border-(--border-popover) bg-(--bg-popover) px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-(--bg-popover-hover)"
                         >
                           {retryLabel}
                         </button>
@@ -319,15 +320,15 @@ export default function NotificationsBell() {
                   <div className="max-h-(--h-hero-lg) sm:max-h-(--h-hero-md) overflow-y-auto custom-scrollbar">
                     {isError && !isRefetching ? (
                       <div className="p-8 text-center flex flex-col items-center gap-3">
-                        <div className="w-12 h-12 rounded-full bg-error-bg/[calc(var(--opacity-dim)*100%)] flex items-center justify-center text-error-text mb-2">
-                          <Info className="w-6 h-6" />
+                        <div className="mb-1 flex h-10 w-10 items-center justify-center rounded-full bg-error-bg text-error-text">
+                          <Info className="h-5 w-5" />
                         </div>
-                        <p className="text-sm text-error-text/[calc(var(--opacity-hover)*100%)]">
+                        <p className="text-sm text-error-text">
                           {t("system:notificationsBell.error")}
                         </p>
                         <button
                           onClick={() => refetch()}
-                          className="text-xs bg-(--border-subtle) hover:bg-(--border-strong) text-text-primary px-3 py-1.5 rounded-lg transition-colors"
+                          className="min-h-11 rounded-lg border border-(--border-popover) bg-(--bg-popover) px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-(--bg-popover-hover)"
                         >
                           {t("system:errorBoundary.retry")}
                         </button>
@@ -338,12 +339,10 @@ export default function NotificationsBell() {
                       </div>
                     ) : data.length === 0 ? (
                       <div className="p-12 text-center text-(--text-secondary) flex flex-col items-center gap-3">
-                        <div className="w-16 h-16 rounded-2xl bg-(--text-secondary)/[calc(var(--opacity-faint)*100%)] flex items-center justify-center mb-2">
-                          <Bell className="w-8 h-8 opacity-dim" />
+                        <div className="mb-1 flex h-12 w-12 items-center justify-center rounded-full bg-(--bg-popover-hover)">
+                          <Bell className="h-6 w-6" />
                         </div>
-                        <p className="text-sm opacity-medium font-medium">
-                          {t("system:notificationsBell.empty")}
-                        </p>
+                        <p className="text-sm font-medium">{t("system:notificationsBell.empty")}</p>
                       </div>
                     ) : (
                       <div className="flex flex-col">
@@ -352,7 +351,7 @@ export default function NotificationsBell() {
                             key={n.id}
                             variants={itemVariants}
                             className={cn(
-                              "relative group border-b border-glass-border last:border-0 p-4 transition-all hover:bg-(--text-secondary)/[calc(var(--opacity-faint)*100%)]",
+                              "relative group border-b border-(--border-popover) last:border-0 p-4 transition-colors hover:bg-(--bg-popover-hover)",
                               !n.read ? "bg-brand/[calc(var(--opacity-faint)*100%)]" : ""
                             )}
                           >
@@ -396,8 +395,8 @@ export default function NotificationsBell() {
                                 className={cn(
                                   "w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-opacity",
                                   !n.read
-                                    ? "bg-brand/[calc(var(--opacity-subtle)*100%)] text-brand dark:text-brand"
-                                    : "bg-(--border-subtle) text-(--text-secondary)"
+                                    ? "bg-brand-subtle text-brand"
+                                    : "bg-(--bg-popover-hover) text-(--text-secondary)"
                                 )}
                               >
                                 {n.type === "chat.message" ? (
@@ -434,7 +433,7 @@ export default function NotificationsBell() {
                                   e.stopPropagation()
                                   void Promise.resolve(markRead(n.id)).catch(() => undefined)
                                 }}
-                                className="absolute top-2 right-2 min-h-11 min-w-11 opacity-0 [@media(hover:none)]:opacity-100 group-hover:opacity-100 focus:opacity-100 transition-opacity p-1.5 rounded-lg text-(--text-secondary) hover:text-text-primary hover:bg-(--border-strong) bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)] backdrop-blur-sm"
+                                className="absolute top-2 right-2 min-h-11 min-w-11 opacity-0 [@media(hover:none)]:opacity-100 group-hover:opacity-100 focus:opacity-100 transition-opacity p-1.5 rounded-lg text-(--text-secondary) hover:text-text-primary hover:bg-(--bg-popover-hover) bg-(--bg-popover)"
                                 title={t("system:notificationsBell.markRead")}
                               >
                                 <CheckCheck className="w-3.5 h-3.5" />
@@ -444,7 +443,7 @@ export default function NotificationsBell() {
                         ))}
 
                         {hasMore && (
-                          <div className="p-3 border-t border-glass-border bg-(--text-secondary)/[calc(var(--opacity-faint)*100%)]">
+                          <div className="border-t border-(--border-popover) p-3">
                             {isFetchMoreError && (
                               <p className="text-xs text-error-text text-center mb-2">
                                 {t("system:notificationsBell.loadMoreError")}
@@ -453,7 +452,7 @@ export default function NotificationsBell() {
                             <button
                               onClick={() => fetchMore(nextCursor)}
                               disabled={!nextCursor || isFetchingMore}
-                              className="w-full py-2 flex items-center justify-center gap-2 text-xs font-medium text-(--text-secondary) hover:text-text-primary bg-(--text-secondary)/[calc(var(--opacity-faint)*100%)] hover:bg-(--border-strong) rounded-lg transition-all disabled:opacity-medium"
+                              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg py-2 text-xs font-medium text-(--text-secondary) transition-colors hover:bg-(--bg-popover-hover) hover:text-text-primary disabled:opacity-medium"
                             >
                               {isFetchingMore ? (
                                 <>

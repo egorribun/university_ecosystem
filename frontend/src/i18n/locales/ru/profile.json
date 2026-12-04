@@ -26,8 +26,6 @@
   "labels": {
     "course": "Курс",
     "recordBook": "Зачётная книжка",
-    "vcard": "Визитка",
-    "viewQR": "Посмотреть QR-код",
     "institute": "Институт",
     "educationLevel": "Уровень образования",
     "department": "Кафедра",
@@ -37,13 +35,8 @@
     "about": "О себе"
   },
   "placeholders": {
-    "status": "Статус не указан",
     "email": "Email не указан",
-    "telegram": "Telegram не указан",
     "about": "Расскажи о себе"
-  },
-  "tooltips": {
-    "scanToSave": "Наведи камеру, чтобы сохранить контакт"
   },
   "fields": {
     "achievementIssuerFallback": "Учёный совет",
@@ -57,8 +50,7 @@
     "error": "Ошибка"
   },
   "sections": {
-    "nowPlaying": "Слушает Spotify",
-    "details": "Сведения",
+    "nowPlaying": "Сейчас играет",
     "profileDetails": "Детали профиля",
     "achievements": "Достижения"
   },
@@ -79,9 +71,23 @@
     "track": "Направление",
     "program": "Образовательная программа",
     "achievements": "Достижения",
-    "save": "СОХРАНИТЬ",
-    "saving": "СОХРАНЯЕМ...",
-    "cancel": "ОТМЕНА"
+    "achievementsEmpty": "Достижений пока нет",
+    "achievementLegend": "Достижение {{number}}",
+    "achievementName": "Название",
+    "achievementIssuer": "Организатор",
+    "achievementDate": "Дата",
+    "achievementMonth": "Месяц",
+    "achievementMonthEmpty": "Месяц не указан",
+    "achievementYear": "Год",
+    "achievementYearPlaceholder": "ГГГГ",
+    "achievementYearMissing": "Укажите год — без него месяц не сохранится",
+    "achievementLink": "Ссылка",
+    "addAchievement": "Добавить достижение",
+    "removeAchievement": "Удалить",
+    "removeAchievementLabel": "Удалить достижение {{number}}",
+    "save": "Сохранить",
+    "saving": "Сохраняем…",
+    "cancel": "Отмена"
   },
   "chips": {
     "teacher": "Преподаватель",

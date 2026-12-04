@@ -17,7 +17,6 @@ from app.models import User, UserProfile
 from app.models.user_loaders import (
     USER_AUTH_WITH_MFA_OPTIONS,
     USER_MFA_COLLECTION_OPTIONS,
-    USER_MFA_RELATIONSHIP_NAMES,
 )
 from app.repositories.base import BaseRepository
 from app.schemas import schemas
@@ -558,7 +557,9 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
 
         self.db.add(user)
         await self.db.flush()
-        await self.db.refresh(user, attribute_names=USER_MFA_RELATIONSHIP_NAMES)
+        # The aggregate already holds the inserted profile, preferences and
+        # education path, and a new account has no MFA rows.  A refresh would
+        # reload the noload children with their mapped strategy and drop them.
         return self._to_dto(user)
 
     async def rehash_password_if_current(
@@ -677,7 +678,8 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
             invite_code.used_by_user_id = user.id
             self.db.add(invite_code)
 
-        await self.db.refresh(user, attribute_names=USER_MFA_RELATIONSHIP_NAMES)
+        # As in create(), the aggregate is returned as built; the invite update
+        # is flushed with the caller's commit in the same transaction.
         return self._to_dto(user)
 
     async def delete_sensitive_data(self, user_id: uuid.UUID | str) -> None:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a deterministic static Inter 400 TTF from the locked Fontsource subsets."""
+"""Build a deterministic static Onest 400 TTF from the locked Fontsource subsets."""
 
 from __future__ import annotations
 
@@ -15,21 +15,21 @@ import brotli
 from fontTools import __version__ as FONTTOOLS_VERSION
 from fontTools.merge import Merger
 from fontTools.ttLib import TTFont
-from fontTools.varLib.instancer import instantiateVariableFont
 
 FONTTOOLS_REQUIRED = "4.66.1"
 BROTLI_REQUIRED = "1.2.0"
-CSS_SHA256 = "78d97e4cbc385b8d0f86f21f650073c149eda98423bbdc49b13a13836d81e571"
+CSS_SHA256 = "08f721ce2fa9c24985eca9062ba7d13612b2f230f391f66f488225dd3078e477"
 INPUTS = {
-    "inter-latin-wght-normal.woff2": "3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62",
-    "inter-latin-ext-wght-normal.woff2": "34b9c504cab7a73e37b746343a449132e56cf7b5481af2cb81dc74dcff25c956",
-    "inter-vietnamese-wght-normal.woff2": "5c66f9e07e90c6d4ac4922cc68d60de26c17b1858e677fb5e603fce3952b3ff2",
-    "inter-cyrillic-wght-normal.woff2": "71d5ee93cc1e9f1d520a3a8b66456de18c7879d8df09d57fcd2eaff75fef0075",
-    "inter-cyrillic-ext-wght-normal.woff2": "ca157063339ac4ad418f214f3abfed119b0798ab4d377386ce5c9e5a7a435ebd",
+    "onest-latin-400-normal.woff2": "93dfb945d217bb541c46e5cdef85bb86095009522fcede783215827e7ca14439",
+    "onest-latin-ext-400-normal.woff2": "f16900be5007dc33d6b0acbd45c4338522445dd0ff10367be4f8ca3299c6c210",
+    "onest-vietnamese-400-normal.woff2": "a88043ba6f065597c8038f69aec64aa2694ad09237d8f488972b9fbbd67227c4",
+    "onest-cyrillic-400-normal.woff2": "51adb4c8c5dc00b8a1974b32754665e5cc7522de621fdd3cb233e6834d98b480",
+    "onest-cyrillic-ext-400-normal.woff2": "8b11cd62dffe13e5220df8889fd50b0247150302617b1b0f73dee25f061eea8d",
 }
-LOCKED_INTER_VERSION = "5.3.0"
-LOCKED_INTER_INTEGRITY = "sha512-OupL48va4JNofb97w6NYeF9S7W/kHNKM0Er8Dem5nqi4jeOLrVJDoE8tZEpnMJmtkvNbB1EIPPwHcdkF6b1oUA=="
+LOCKED_ONEST_VERSION = "5.3.1"
+LOCKED_ONEST_INTEGRITY = "sha512-2uA9HUzQHBB8H7T2R6inmrnqPofB6+svATHM/huIG640duJr4rm+uanmAIheTTlbZvRC0ujMtf2T4U4RX51oEQ=="
 SUBSET_NAME_PARTS = ("latin", "vietnamese", "cyrillic")
+WEIGHT = 400
 
 
 def sha256(path: Path) -> str:
@@ -40,30 +40,30 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def require_locked_inter(frontend_root: Path) -> None:
+def require_locked_onest(frontend_root: Path) -> None:
     lock_path = frontend_root / "package-lock.json"
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
-    package = lock.get("packages", {}).get("node_modules/@fontsource-variable/inter")
+    package = lock.get("packages", {}).get("node_modules/@fontsource/onest")
     if not isinstance(package, dict):
-        raise RuntimeError("Locked @fontsource-variable/inter package entry is missing")
-    if package.get("version") != LOCKED_INTER_VERSION:
+        raise RuntimeError("Locked @fontsource/onest package entry is missing")
+    if package.get("version") != LOCKED_ONEST_VERSION:
         raise RuntimeError(
-            "Inter package version does not match the source-hash manifest"
+            "Onest package version does not match the source-hash manifest"
         )
-    if package.get("integrity") != LOCKED_INTER_INTEGRITY:
+    if package.get("integrity") != LOCKED_ONEST_INTEGRITY:
         raise RuntimeError(
-            "Inter package integrity does not match the source-hash manifest"
+            "Onest package integrity does not match the source-hash manifest"
         )
     if package.get("license") != "OFL-1.1":
-        raise RuntimeError("Inter package license is not OFL-1.1")
+        raise RuntimeError("Onest package license is not OFL-1.1")
 
 
 def require_subset_sources(source_dir: Path) -> list[Path]:
-    css_path = source_dir.parent / "wght.css"
+    css_path = source_dir.parent / f"{WEIGHT}.css"
     if sha256(css_path) != CSS_SHA256:
-        raise RuntimeError("Inter weight stylesheet SHA-256 mismatch")
+        raise RuntimeError("Onest weight stylesheet SHA-256 mismatch")
     css = css_path.read_text(encoding="utf-8")
-    css_sources = set(re.findall(r"url\(\./files/([^\)]+)\)", css))
+    css_sources = set(re.findall(r"url\(\./files/([^\)]+\.woff2)\)", css))
     expected_sources = {
         filename
         for filename in css_sources
@@ -71,7 +71,7 @@ def require_subset_sources(source_dir: Path) -> list[Path]:
     }
     if expected_sources != set(INPUTS):
         raise RuntimeError(
-            "Inter Latin/Cyrillic source subsets changed: "
+            "Onest Latin/Cyrillic source subsets changed: "
             f"expected {sorted(INPUTS)}, found {sorted(expected_sources)}"
         )
 
@@ -79,10 +79,10 @@ def require_subset_sources(source_dir: Path) -> list[Path]:
     for filename, expected_hash in INPUTS.items():
         path = source_dir / filename
         if not path.is_file():
-            raise RuntimeError(f"Required locked Inter subset is missing: {filename}")
+            raise RuntimeError(f"Required locked Onest subset is missing: {filename}")
         actual_hash = sha256(path)
         if actual_hash != expected_hash:
-            raise RuntimeError(f"Inter subset SHA-256 mismatch: {filename}")
+            raise RuntimeError(f"Onest subset SHA-256 mismatch: {filename}")
         paths.append(path)
     return paths
 
@@ -103,31 +103,27 @@ def generate(
         )
     if getattr(brotli, "__version__", None) != BROTLI_REQUIRED:
         raise RuntimeError(f"Brotli {BROTLI_REQUIRED} is required")
-    require_locked_inter(frontend_root)
+    require_locked_onest(frontend_root)
     input_paths = require_subset_sources(source_dir)
     expected_cmap: dict[int, str] = {}
     source_units_per_em: int | None = None
 
-    with tempfile.TemporaryDirectory(prefix="activity-inter-static-") as temp_name:
+    with tempfile.TemporaryDirectory(prefix="activity-onest-static-") as temp_name:
         temp_dir = Path(temp_name)
         static_paths: list[str] = []
         for index, input_path in enumerate(input_paths):
-            variable = TTFont(input_path, recalcBBoxes=False, recalcTimestamp=False)
-            if "fvar" not in variable:
+            static = TTFont(input_path, recalcBBoxes=False, recalcTimestamp=False)
+            if "fvar" in static:
+                raise RuntimeError(f"Onest subset is not static: {input_path.name}")
+            if static["OS/2"].usWeightClass != WEIGHT:
                 raise RuntimeError(
-                    f"Inter subset is no longer variable: {input_path.name}"
-                )
-            axes = {axis.axisTag for axis in variable["fvar"].axes}
-            if axes != {"wght"}:
-                raise RuntimeError(
-                    f"Unexpected variable axes in {input_path.name}: {axes}"
+                    f"Onest subset is not weight {WEIGHT}: {input_path.name}"
                 )
             if source_units_per_em is None:
-                source_units_per_em = variable["head"].unitsPerEm
-            elif variable["head"].unitsPerEm != source_units_per_em:
-                raise RuntimeError("Inter subsets disagree on unitsPerEm")
-            expected_cmap.update(unicode_map(variable))
-            static = instantiateVariableFont(variable, {"wght": 400}, inplace=False)
+                source_units_per_em = static["head"].unitsPerEm
+            elif static["head"].unitsPerEm != source_units_per_em:
+                raise RuntimeError("Onest subsets disagree on unitsPerEm")
+            expected_cmap.update(unicode_map(static))
             static.flavor = None
             static_path = temp_dir / f"subset-{index}.ttf"
             static.save(static_path)
@@ -139,7 +135,7 @@ def generate(
             missing = sorted(set(expected_cmap) - set(merged_cmap))
             extra = sorted(set(merged_cmap) - set(expected_cmap))
             raise RuntimeError(
-                f"Merged Inter cmap changed (missing={missing[:8]}, extra={extra[:8]})"
+                f"Merged Onest cmap changed (missing={missing[:8]}, extra={extra[:8]})"
             )
 
         # A fixed OpenType timestamp makes reruns byte-for-byte reproducible.
@@ -168,12 +164,14 @@ def generate(
         )
     if result["head"].unitsPerEm != source_units_per_em:
         raise RuntimeError("Generated font changed unitsPerEm")
+    if result["OS/2"].usWeightClass != WEIGHT:
+        raise RuntimeError(f"Generated font is not weight {WEIGHT}")
     if "glyf" not in result or "hmtx" not in result or "name" not in result:
         raise RuntimeError("Generated font is missing jsPDF TrueType tables")
 
     return {
         "fonttools_version": FONTTOOLS_VERSION,
-        "weight": 400,
+        "weight": WEIGHT,
         "source_subset_sha256": INPUTS,
         "unicode_codepoints": len(output_cmap),
         "glyphs": result["maxp"].numGlyphs,
@@ -193,15 +191,15 @@ def main() -> int:
     parser.add_argument(
         "--output",
         type=Path,
-        help="Output TTF path (defaults to src/assets/fonts/inter-latin-cyrillic-400.ttf)",
+        help="Output TTF path (defaults to src/assets/fonts/onest-latin-cyrillic-400.ttf)",
     )
     args = parser.parse_args()
     frontend_root = Path(__file__).resolve().parents[1]
     source_dir = args.font_source_dir or (
-        frontend_root / "node_modules" / "@fontsource-variable" / "inter" / "files"
+        frontend_root / "node_modules" / "@fontsource" / "onest" / "files"
     )
     output_path = args.output or (
-        frontend_root / "src" / "assets" / "fonts" / "inter-latin-cyrillic-400.ttf"
+        frontend_root / "src" / "assets" / "fonts" / "onest-latin-cyrillic-400.ttf"
     )
     result = generate(source_dir.resolve(), output_path.resolve(), frontend_root)
     print(json.dumps(result, ensure_ascii=False, indent=2))

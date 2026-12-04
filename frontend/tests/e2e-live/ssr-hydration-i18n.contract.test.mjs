@@ -475,7 +475,7 @@ function documentRequest(scripts, requestedLocale = true) {
       const text = route === "login" ? catalog.actions.signIn : catalog.actions.signUp
       const html = `<!doctype html><html lang="${language}"><head>
         <meta property="csp-nonce" content="${documentNonce}">
-        </head><body><div id="root"><section class="auth-shell--${route}"><form>
+        </head><body><div id="root"><section data-auth-screen="${route}"><form>
         <input id="email" disabled><input id="password" disabled>
         <button id="${route}-submit" type="submit" disabled>${text}</button>
         </form></section></div>${scripts}</body></html>`

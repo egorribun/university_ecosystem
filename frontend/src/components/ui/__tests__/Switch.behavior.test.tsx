@@ -28,7 +28,7 @@ describe("Switch behavior contract", () => {
     const [focusRing, track, thumb] = Array.from(root.children) as HTMLElement[]
 
     expect(JSON.parse(track?.dataset.animate ?? "{}") as Record<string, unknown>).toMatchObject({
-      borderColor: "var(--border-subtle)",
+      borderColor: "var(--border-control)",
       backgroundColor: "var(--bg-surface)",
     })
     expect(JSON.parse(thumb?.dataset.animate ?? "{}") as Record<string, unknown>).toMatchObject({
@@ -48,7 +48,7 @@ describe("Switch behavior contract", () => {
 
     fireEvent.mouseLeave(root)
     expect(JSON.parse(track?.dataset.animate ?? "{}") as Record<string, unknown>).toMatchObject({
-      borderColor: "var(--border-subtle)",
+      borderColor: "var(--border-control)",
       backgroundColor: "var(--bg-surface)",
     })
     expect(container.firstElementChild).toBe(root)
@@ -63,7 +63,7 @@ describe("Switch behavior contract", () => {
     expect(root).toHaveClass("custom-switch")
     expect(JSON.parse(track?.dataset.animate ?? "{}") as Record<string, unknown>).toMatchObject({
       borderColor: "var(--primary-main)",
-      backgroundColor: "color-mix(in srgb, var(--primary-main) 15%, transparent)",
+      backgroundColor: "var(--primary-main)",
     })
     expect(JSON.parse(thumb?.dataset.animate ?? "{}") as Record<string, unknown>).toMatchObject({
       x: 28,
@@ -99,7 +99,7 @@ describe("Switch behavior contract", () => {
 
     fireEvent.mouseEnter(root)
     expect(JSON.parse(track?.dataset.animate ?? "{}") as Record<string, unknown>).toMatchObject({
-      borderColor: "var(--border-subtle)",
+      borderColor: "var(--border-control)",
       backgroundColor: "var(--bg-surface)",
     })
     expect(JSON.parse(thumb?.dataset.animate ?? "{}") as Record<string, unknown>).toMatchObject({

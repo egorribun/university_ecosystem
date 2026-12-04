@@ -65,8 +65,9 @@ const preview: Preview = {
     backgrounds: {
       default: "light",
       values: [
-        { name: "light", value: "#E8F1FB" },
-        { name: "dark", value: "#060B14" },
+        // The page colours of the warm palette: stone-50 and graphite-950.
+        { name: "light", value: "#fafaf9" },
+        { name: "dark", value: "#100f0e" },
       ],
     },
   },

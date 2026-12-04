@@ -9,19 +9,24 @@ import { cn } from "@/utils/cn"
 
 interface MainLayoutProps {
   children: React.ReactNode
+  /**
+   * Shell-level overlays (search, toasts, install prompt). They render after the
+   * chrome, outside `<main>`: its view-transition-name makes it a stacking
+   * context, and a fixed overlay inside it paints under the sticky navbar and
+   * the bottom navigation whatever its own z-index.
+   */
+  overlays?: React.ReactNode
 }
 
 // Wave 116 SW1 — reduced chrome for e2e accessibility scans. The iPhone 15
 // WebKit renderer (Playwright's `mobile-webkit` project) OOMs on MainLayout's
 // 4 full chrome components (Navbar + Footer + BackToTop + MobileBottomNav)
 // plus axe-core's 564 KB bundle on non-compact routes. /login suppresses
-// chrome via `useRouteType().isCompactPage`, which is why it passes. Wave
-// 115 SW1 closed A11Y-113-04 on /login across all 4 projects via the
-// ParticleAuthBackground canvas gate + serial WebKit + legacy axe mode, but
-// /404 still OOMed. This gate renders landmark-only stubs under
+// chrome via `useRouteType().isCompactPage`, which is why it passes (the
+// auth pages are now a static centered card). /404 still OOMed under serial
+// WebKit + legacy axe mode. This gate renders landmark-only stubs under
 // VITE_E2E_MODE so the a11y tree matches prod (nav / contentinfo) without
-// the decorative Framer Motion wrappers, glass effects, i18n menu content,
-// or sticky-scroll handlers.
+// the Framer Motion wrappers, i18n menu content, or sticky-scroll handlers.
 //
 // Tree-shakes in prod: `VITE_E2E_MODE` is only set in
 // `playwright.config.ts:75` webServer.env; regular `npm run build` leaves
@@ -36,7 +41,7 @@ export function handleMainSkipLink(event: React.MouseEvent<HTMLAnchorElement>): 
   mainContent?.scrollIntoView({ block: "start" })
 }
 
-export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
+export const MainLayout: React.FC<MainLayoutProps> = ({ children, overlays }) => {
   const { t } = useTranslation(["navigation", "common"])
   const { isCompactPage, hideFooter, isMessenger } = useRouteType()
 
@@ -103,6 +108,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
       {!isCompactPage && E2E_MODE && (
         <nav data-e2e-stub="mobile-bottom-nav" aria-label={t("navigation:aria.mainNavigation")} />
       )}
+      {overlays}
     </div>
   )
 }

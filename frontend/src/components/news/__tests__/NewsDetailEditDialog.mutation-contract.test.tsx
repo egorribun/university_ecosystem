@@ -448,7 +448,7 @@ describe("NewsDetailEditDialog mutation contracts", () => {
     expect(contentLabel.textContent?.trim()).toBe("*")
     expect(titleEnLabel.textContent?.trim()).toBe("")
     expect(contentEnLabel.textContent?.trim()).toBe("")
-    expect(document.querySelector("label.block.text-sm.font-semibold")).toHaveTextContent("")
+    expect(document.querySelector("label.block.text-sm.font-medium")).toHaveTextContent("")
   })
 
   it("does not revoke a missing preview during close or unmount", () => {

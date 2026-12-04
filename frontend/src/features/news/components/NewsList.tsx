@@ -114,7 +114,7 @@ export const NewsList = ({
               isAdmin ? (
                 <Button
                   id="news-empty-add-btn"
-                  variant="glass"
+                  variant="outline"
                   size="lg"
                   onClick={onAddClick}
                   className="px-6"
@@ -173,7 +173,7 @@ export const NewsList = ({
             style={{ "--stagger-index": Math.min(index, 12) } as CSSProperties}
             className={cn(
               "css-stagger-item",
-              activeKeyboardIndex === index && "ring-2 ring-brand rounded-2xl"
+              activeKeyboardIndex === index && "ring-2 ring-brand rounded-xl"
             )}
           >
             <FeatureErrorBoundary>

@@ -1,9 +1,11 @@
-import { expectInlineBackground } from "@/tests/helpers/expectInlineBackground"
 import { createElement } from "react"
 import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import postcss from "postcss"
+import compiledCss from "@/styles/tailwind.css?inline"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 const {
   eventsState,
@@ -360,16 +362,23 @@ describe("EventsCard", () => {
 
       renderCard()
       const card = screen.getByText("dashboard:events.heading").closest("[aria-busy]")!
-      expect(card).toHaveClass("glass-noise", "refetch-shimmer", "dash-panel-events")
-      expect(card).toHaveClass("motion-reduce:hover:transform-none")
+      expect(card).toHaveClass("refetch-shimmer", "border-border-subtle", "rounded-xl")
+      expect(card.className).not.toMatch(/glass|dash-panel|dash-border-shimmer|\bgroup\b/)
       expect(screen.getByText("dashboard:events.heading").style.fontSize).toBe(
         "clamp(1.35rem, 2.5vw, 1.75rem)"
       )
 
       const todayToggle = screen.getByRole("button", { name: "dashboard:scope.today" })
       const scopeGroup = todayToggle.parentElement!
-      expectInlineBackground(scopeGroup, "var(--dash-btn-bg)")
-      expect(todayToggle).toHaveClass("rounded-md", "bg-brand", "shadow-sm")
+      expect(scopeGroup).toHaveClass("bg-(--bg-surface-hover)")
+      expect(scopeGroup).not.toHaveAttribute("style")
+      expect(todayToggle).toHaveClass(
+        "rounded-md",
+        "bg-brand-solid",
+        "text-on-brand",
+        "font-medium"
+      )
+      expect(todayToggle).not.toHaveClass("shadow-sm")
       expect(screen.getByRole("button", { name: "dashboard:scope.week" })).toHaveClass(
         "rounded-md",
         "text-text-secondary"
@@ -386,13 +395,19 @@ describe("EventsCard", () => {
       expect(eventButtons[1]).toHaveAccessibleName("No-location event")
       expect(eventButtons[0]).toHaveClass(
         "group",
-        "list-item-blue",
-        "list-item-blue-hover",
         "flex",
         "items-center",
-        "active:scale-(--scale-active)"
+        "rounded-lg",
+        "border-border-subtle",
+        "bg-surface",
+        "hover:bg-(--bg-surface-hover)"
       )
+      expect(eventButtons[0]!.className).not.toMatch(/list-item-blue|active:scale/)
       expect(eventButtons[0]).toHaveTextContent("10:00")
+      // Onest with tabular figures (ADR-057: one family), not a monospace face.
+      const eventTime = within(eventButtons[0]!).getByText("10:00")
+      expect(eventTime).toHaveClass("tabular-nums", "text-brand")
+      expect(eventTime).not.toHaveClass("font-mono")
       expect(eventButtons[0]).toHaveTextContent("Room 101")
       expect(eventButtons[1]).not.toHaveTextContent("Room 101")
 
@@ -409,6 +424,69 @@ describe("EventsCard", () => {
       vi.useRealTimers()
     }
   })
+
+  it("shows the location as the standard small chip that ellipsizes a long place", () => {
+    const location = "Актовый зал, корпус А, ГУУ, третий этаж, левое крыло"
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date(2026, 8, 1, 9, 0, 0, 0))
+      eventsState.current = {
+        data: [
+          {
+            id: 50,
+            title: "Open lecture",
+            starts_at: new Date(2026, 8, 1, 15, 0, 0, 0).toISOString(),
+            location,
+          },
+        ],
+        isPending: false,
+        isLoading: false,
+        isFetching: false,
+      }
+      renderCard()
+      expectTruncatingLocationChip(location)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  function expectTruncatingLocationChip(location: string) {
+    const label = screen.getByText(location)
+    const chip = label.parentElement!
+    // The same Badge size and variant as ScheduleCard's lesson-type chips: its
+    // own padding and pill shape, no private type size squeezing the text.
+    expect(chip).toHaveClass("rounded-full", "border", "border-border-strong")
+    expectBaseUtility(chip, "padding-inline", "calc(var(--spacing) * 2.5)")
+    expectBaseUtility(chip, "min-height", "calc(var(--spacing) * 7)")
+    expect(chip.className).not.toMatch(/text-\[|max-w-32/)
+    // The chip inherits the row's text-sm, exactly as ScheduleCard's chips do.
+    const metaRow = chip.parentElement!
+    expect(metaRow).toHaveAttribute("aria-hidden", "true")
+    expectBaseUtility(metaRow, "font-size", "var(--text-sm)")
+
+    // The chip never outgrows the row; its label span is the flex item that
+    // clips with an ellipsis, so the text stays inside the chip's padding.
+    expectBaseUtility(chip, "max-width", "100%")
+    expectBaseUtility(chip, "line-height", "var(--leading-normal)")
+    expect(chip).toHaveClass("*:truncate")
+    expect(chip.children).toHaveLength(1)
+    expect(chip.firstElementChild).toBe(label)
+    const childTruncation: string[] = []
+    postcss.parse(compiledCss).walkRules((rule) => {
+      if (!rule.selector.includes(".\\*\\:truncate")) return
+      expect(rule.selector).toMatch(/>\s*\*/)
+      rule.walkDecls((declaration) => {
+        childTruncation.push(`${declaration.prop}: ${declaration.value}`)
+      })
+    })
+    expect(childTruncation).toEqual(
+      expect.arrayContaining(["overflow: hidden", "text-overflow: ellipsis", "white-space: nowrap"])
+    )
+    // The whole place stays in the row's accessible description.
+    expect(screen.getByRole("button", { name: "Open lecture" })).toHaveAccessibleDescription(
+      expect.stringContaining(location)
+    )
+  }
 
   it("absorbs a rejected lazy page prefetch", async () => {
     vi.doMock("@/pages/Events", () => {

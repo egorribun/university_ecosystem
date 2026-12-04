@@ -18,7 +18,7 @@ function DemoCard() {
         maxWidth: 360,
         background: "var(--bg-surface)",
         color: "var(--text-primary)",
-        border: "1px solid var(--glass-border)",
+        border: "1px solid var(--border-subtle)",
       }}
     >
       <strong>ScaleIn</strong>

@@ -277,7 +277,7 @@ test("authenticated profile update rejects missing and invalid CSRF proof", asyn
         response.request().method() === "GET" &&
         response.status() === 200
     )
-    await page.goto("/profile?edit=1")
+    await page.goto("/settings?edit=1")
     await profileSettled
     const nameInput = page.getByLabel("Имя", { exact: true })
     await expect(nameInput).toHaveValue(initialName)
@@ -307,7 +307,7 @@ test("authenticated profile update rejects missing and invalid CSRF proof", asyn
         waitForCsrfCookieBootstrap(page, waitAbort.signal),
         waitForProfileUpdate(page, waitAbort.signal),
         clickWithExpiredCsrf(page, () =>
-          page.getByRole("button", { name: "СОХРАНИТЬ", exact: true }).click()
+          page.getByRole("button", { name: "Сохранить", exact: true }).click()
         ),
       ]).finally(() => waitAbort.abort())
       expect(
@@ -331,12 +331,12 @@ test("authenticated profile update rejects missing and invalid CSRF proof", asyn
       page.off("response", recordOrder)
     }
     expect((await page.context().cookies()).map((cookie) => cookie.name)).toContain("csrf_token")
-    await expect(page).toHaveURL(/\/profile$/u)
-    await expect(page.getByRole("heading", { level: 1, name: acceptedName })).toBeVisible()
+    await expect(page).toHaveURL(/\/settings$/u)
+    await expect(page.getByRole("heading", { level: 2, name: acceptedName })).toBeVisible()
 
     expect((await readOwnerProfile(page)).full_name).toBe(acceptedName)
     await page.reload()
-    await expect(page.getByRole("heading", { level: 1, name: acceptedName })).toBeVisible()
+    await expect(page.getByRole("heading", { level: 2, name: acceptedName })).toBeVisible()
     expect((await readOwnerProfile(page)).full_name).toBe(acceptedName)
   } finally {
     try {

@@ -3,7 +3,8 @@ import { lazy } from "react"
 import * as v from "valibot"
 import { currentUserQueryOptions } from "@/api/hooks/users"
 import { sessionsQueryOptions } from "@/api/hooks/sessions"
-import { settingsSearchSchema, SETTINGS_TAB } from "@/features/settings/schema"
+import { DEFAULT_SETTINGS_TAB, SETTINGS_TAB } from "@/features/settings/schema"
+import { settingsSearchSchema } from "@/features/settings/searchSchema"
 
 const Settings = lazy(() => import("@/pages/Settings"))
 
@@ -12,18 +13,18 @@ export const Route = createFileRoute("/_auth/settings")({
   // (W128 SW2). The page is verified SSR-safe per W133 SW3 plan
   // exploration: top-level component is a tab-routing shell; only
   // useSearch + useState + useRef at render. Spotify-callback handler
-  // (Settings.tsx:50-75) lives inside useEffect → SSR-safe.
+  // (Settings.tsx) lives inside useEffect → SSR-safe.
   //
-  // Wave 134 SW2 — added validateSearch (Valibot tab + spotify) so the
-  // tab index becomes a deep-linkable URL param (?tab=2 lands on
-  // Security; ?tab=4 lands on Sessions). The tab value is view state;
-  // the page handles it without replacing the focused tablist. On a
-  // direct Sessions deep link, the loader still prefetches its query.
+  // validateSearch makes the tab a deep-linkable URL param
+  // (?tab=security, ?tab=sessions; legacy numeric indices still resolve).
+  // The tab value is view state; the page handles it without replacing the
+  // focused tablist. On a direct Sessions deep link, the loader still
+  // prefetches its query. The default Account tab is omitted from the URL.
   //
   // Browser path uses withCredentials. Node SSR uses W133 SW1
   // requestCookieStorage via the axios interceptor.
   search: {
-    middlewares: [stripSearchParams({ tab: SETTINGS_TAB.GENERAL })],
+    middlewares: [stripSearchParams({ tab: DEFAULT_SETTINGS_TAB })],
   },
   validateSearch: (search: Record<string, unknown>) => v.parse(settingsSearchSchema, search),
   // Keep in-page tab search changes in the same route match. A changed

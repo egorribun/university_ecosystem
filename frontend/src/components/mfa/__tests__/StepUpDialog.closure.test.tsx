@@ -195,8 +195,16 @@ describe("StepUpDialog closure", () => {
 
     const { rerender } = render(<StepUpDialog open onClose={onClose} />)
     expect(await screen.findByRole("heading", { name: "mfa.stepUp.title" })).toHaveClass(
-      "text-xl",
-      "font-bold"
+      "text-lg",
+      "font-semibold"
+    )
+    // A flat dialog surface over the shared overlay token, like the Settings dialogs.
+    expect(screen.getByTestId("step-up-backdrop")).toHaveClass("bg-drawer-overlay")
+    expect(screen.getByRole("dialog").firstElementChild).toHaveClass(
+      "rounded-xl",
+      "border",
+      "border-border-subtle",
+      "bg-surface"
     )
     expect(screen.getByText("mfa.stepUp.description")).toBeInTheDocument()
 

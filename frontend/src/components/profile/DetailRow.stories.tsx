@@ -7,7 +7,9 @@ const themed = (dark: boolean): Decorator => {
     <div className={dark ? "dark" : undefined}>
       <div style={{ background: "var(--bg-page)", padding: "2rem" }}>
         <div style={{ maxWidth: 480, margin: "0 auto" }}>
-          <Story />
+          <dl>
+            <Story />
+          </dl>
         </div>
       </div>
     </div>

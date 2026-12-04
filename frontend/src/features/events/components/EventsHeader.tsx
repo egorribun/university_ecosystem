@@ -12,6 +12,9 @@ import { useSlidingIndicator } from "@/hooks/ui/useSlidingIndicator"
 import { useVisualViewportStickyOffset } from "@/hooks/ui/useVisualViewportStickyOffset"
 
 const SORT_CYCLE: EventSortMode[] = ["newest", "popular", "upcoming"]
+// Focus alone leaves a half-visible tab where it is; "nearest" scrolls the tab
+// row only as far as needed and leaves the page alone while the row is on screen.
+const REVEAL_TAB: ScrollIntoViewOptions = { block: "nearest", inline: "nearest" }
 
 interface EventsHeaderProps {
   onAddClick: () => void
@@ -106,14 +109,14 @@ export const EventsHeader = ({
         {/* Row 1: Icon + Title + Badge */}
         <FadeSection delay="60ms" className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <div className="events-badge-matte hidden sm:flex h-11 w-11 items-center justify-center rounded-xl text-text-primary shrink-0">
+            <div className="hidden sm:flex h-11 w-11 items-center justify-center rounded-xl border border-border-subtle bg-surface text-text-primary shrink-0">
               <Calendar size={20} strokeWidth={2.2} />
             </div>
-            <h1 className="text-fluid-h1 font-extrabold tracking-tight text-text-primary whitespace-nowrap">
+            <h1 className="text-fluid-h1 font-semibold tracking-tight text-text-primary whitespace-nowrap">
               {t("events:pageTitle")}
               {eventsCount != null && (
                 <span
-                  className="events-badge-matte ml-2 inline-flex items-center justify-center rounded-full px-2 py-0.5 align-middle font-bold tabular-nums leading-none"
+                  className="ml-2 inline-flex items-center justify-center rounded-full border border-border-subtle bg-surface px-2 py-0.5 align-middle font-medium text-text-primary tabular-nums leading-none"
                   style={{ fontSize: "0.45em" }}
                 >
                   {eventsCount}
@@ -134,7 +137,7 @@ export const EventsHeader = ({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder={t("events:filters.search")}
-              className="min-h-11 w-full rounded-xl matte-input py-2 pl-9 pr-24 text-sm text-text-primary placeholder:text-(--text-secondary)/[calc(var(--opacity-medium)*100%)] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-shadow"
+              className="min-h-11 w-full rounded-xl matte-input py-2 pl-9 pr-24 text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-shadow"
               aria-label={t("events:filters.search")}
             />
             <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center">
@@ -177,7 +180,7 @@ export const EventsHeader = ({
           {isAdmin && (
             <Button
               id="events-header-add-btn"
-              variant="glass"
+              variant="outline"
               size="sm"
               onClick={onAddClick}
               leadingIcon={<Plus size={16} />}
@@ -191,10 +194,19 @@ export const EventsHeader = ({
         {/* Row 2: Tabs (Active / Archive / My)
           Wave 124 SW1 — Refactored from framer-motion layoutId to a single
           absolutely-positioned indicator + CSS transition (layoutId requires
-          domMax). Same sliding UX, no framer-motion involvement. */}
+          domMax). Same sliding UX, no framer-motion involvement.
+          Labels never wrap. At the dashboard segment control's text-sm the
+          capsule fits a 390px phone; on a narrower one it keeps its width and
+          the row scrolls sideways to the screen edge, like the category row
+          below. Auto margins centre the capsule only while it fits, so an
+          overflowing one starts at the left edge instead of being cut off, and
+          a chosen tab is scrolled fully into view. (text-body-sm never applied
+          here: cn() read it as a colour and dropped it for the state colour.)
+          isolate makes the capsule the stacking context of the z-negative
+          sliding pill, so the pill paints above the capsule background. */}
         <FadeSection
           delay="100ms"
-          className="flex w-full justify-center"
+          className="flex overflow-x-auto scrollbar-none max-sm:-mx-4 max-sm:px-4"
           role="tablist"
           aria-label={t("events:pageTitle")}
           onKeyDown={(event: React.KeyboardEvent) => {
@@ -220,16 +232,17 @@ export const EventsHeader = ({
             event.preventDefault()
             onTabChange(nextTab.key)
             nextButton.focus()
+            nextButton.scrollIntoView(REVEAL_TAB)
           }}
         >
           <div
             ref={tabsRef}
-            className="relative inline-flex max-w-full items-center gap-1 rounded-xl border border-glass-border bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)] p-1 backdrop-blur-md shadow-glass sm:w-auto"
+            className="relative isolate mx-auto inline-flex shrink-0 items-center gap-1 rounded-xl border border-border-subtle bg-surface-hover p-1"
           >
             {tabRect && (
               <div
                 aria-hidden="true"
-                className="absolute left-0 top-0 bg-(--bg-surface) shadow-sm rounded-lg z-negative"
+                className="absolute left-0 top-0 rounded-lg border border-border-subtle bg-surface z-negative"
                 style={{
                   transform: `translate3d(${tabRect.left}px, ${tabRect.top}px, 0)`,
                   width: tabRect.width,
@@ -258,16 +271,19 @@ export const EventsHeader = ({
                 // always exists; aria-labelledby on the panel still resolves
                 // to the active tab button, preserving the tablist contract.
                 aria-controls="events-tabpanel"
-                onClick={() => onTabChange(tabItem.key)}
+                onClick={(event) => {
+                  onTabChange(tabItem.key)
+                  event.currentTarget.scrollIntoView(REVEAL_TAB)
+                }}
                 className={cn(
-                  "relative z-base min-h-11 min-w-11 px-2 py-2 text-body-sm font-semibold rounded-lg transition-colors duration-fast",
+                  "relative z-base min-h-11 min-w-11 shrink-0 whitespace-nowrap px-2 py-2 text-sm font-medium rounded-lg transition-colors duration-fast",
                   "sm:px-6 sm:text-base",
                   tab === tabItem.key
                     ? "text-text-primary"
                     : "text-(--text-secondary) hover:text-text-primary"
                 )}
               >
-                <span className="relative z-base wrap-break-word">{t(tabItem.labelKey)}</span>
+                <span className="relative z-base">{t(tabItem.labelKey)}</span>
               </button>
             ))}
           </div>
@@ -306,9 +322,9 @@ export const EventsHeader = ({
             onClick={() => onCategoryChange("all")}
             aria-current={activeCategory === "all" ? "page" : undefined}
             className={cn(
-              "shrink-0 rounded-full px-3 py-2 text-xs font-semibold tracking-wide transition-all duration-fast whitespace-nowrap min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1",
+              "shrink-0 rounded-full px-3 py-2 text-xs font-medium transition-colors duration-fast whitespace-nowrap min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1",
               activeCategory === "all"
-                ? "bg-brand text-[var(--text-inverse)] shadow-sm"
+                ? "bg-brand-solid text-on-brand"
                 : "matte-chip text-(--text-secondary)"
             )}
           >
@@ -323,8 +339,8 @@ export const EventsHeader = ({
               onClick={() => onCategoryChange(cat.id)}
               aria-current={activeCategory === cat.id ? "page" : undefined}
               className={cn(
-                "shrink-0 rounded-full px-3 py-2 text-xs font-semibold tracking-wide transition-all duration-fast whitespace-nowrap min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1",
-                activeCategory === cat.id ? "shadow-sm" : "matte-chip text-(--text-secondary)"
+                "shrink-0 rounded-full px-3 py-2 text-xs font-medium transition-colors duration-fast whitespace-nowrap min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1",
+                activeCategory !== cat.id && "matte-chip text-(--text-secondary)"
               )}
               style={
                 activeCategory === cat.id
@@ -343,7 +359,7 @@ export const EventsHeader = ({
           <button
             type="button"
             onClick={handleSortCycle}
-            className="ml-auto flex items-center gap-1.5 rounded-full matte-chip px-3 py-2 text-xs font-semibold text-(--text-secondary) shrink-0 min-h-[44px] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1"
+            className="ml-auto flex items-center gap-1.5 rounded-full matte-chip px-3 py-2 text-xs font-medium text-(--text-secondary) shrink-0 min-h-[44px] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1"
             aria-label={`${t("events:sort.label")}: ${
               sortMode === "newest"
                 ? t("events:sort.newest")

@@ -1,4 +1,5 @@
-import { useId, useMemo, type CSSProperties } from "react"
+import { useMemo, type CSSProperties } from "react"
+import { Card } from "@/components/ui/Card"
 import { m } from "framer-motion"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { useTranslation } from "react-i18next"
@@ -26,7 +27,6 @@ export function ActivityTrendChart({
 }: ActivityTrendChartProps) {
   const { t } = useTranslation(["activity"])
   const reduce = useMediaQuery("(prefers-reduced-motion: reduce)")
-  const gradientId = useId() // unique per instance (L3) — must be before early return
 
   const chartWidth = 400 // SVG viewBox width; responsive via CSS width:100%
 
@@ -83,18 +83,19 @@ export function ActivityTrendChart({
 
   if (data.length < 2) {
     return (
-      <div
-        className="activity-chart-card flex items-center justify-center"
+      <Card
+        padding="none"
+        className="items-center justify-center overflow-clip p-4 md:p-6"
         style={{ minHeight: "var(--activity-chart-min-h, 120px)" }}
       >
         <p className="text-sm text-text-secondary">{t("activity:charts.noChartData")}</p>
-      </div>
+      </Card>
     )
   }
 
   return (
-    <div className="activity-chart-card">
-      <h3 className="mb-3 text-sm font-bold uppercase tracking-wider text-text-tertiary">
+    <Card padding="none" className="overflow-clip p-4 md:p-6">
+      <h3 className="mb-3 text-sm font-medium text-text-secondary">
         {t("activity:charts.attendanceTrend")}
       </h3>
       <svg
@@ -104,13 +105,6 @@ export function ActivityTrendChart({
         aria-label={ariaLabel}
         style={{ "--_chart-color": colorVar } as CSSProperties}
       >
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={colorVar} stopOpacity={0.2} />
-            <stop offset="100%" stopColor={colorVar} stopOpacity={0.02} />
-          </linearGradient>
-        </defs>
-
         {/* Grid lines */}
         {yLabels.map((yl, index) => (
           <line
@@ -124,8 +118,8 @@ export function ActivityTrendChart({
           />
         ))}
 
-        {/* Area fill */}
-        <path d={areaPath} fill={`url(#${gradientId})`} />
+        {/* Area fill — a flat, light tint of the line colour */}
+        <path d={areaPath} fill={colorVar} fillOpacity={0.08} />
 
         {/* Trend line */}
         <m.polyline
@@ -192,6 +186,6 @@ export function ActivityTrendChart({
           ))}
         </tbody>
       </table>
-    </div>
+    </Card>
   )
 }

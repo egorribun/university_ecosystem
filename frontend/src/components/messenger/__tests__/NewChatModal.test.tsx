@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ReactNode } from "react"
 import { currentUserQueryKey } from "@/api/hooks/users"
 import { AppShellProvider } from "@/contexts/AppShellContext"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 /**
  * Wave 183 SW10 — NewChatModal unit tests.
@@ -15,7 +16,7 @@ import { AppShellProvider } from "@/contexts/AppShellContext"
  *  - Renders dialog with role=dialog + aria-modal + aria-labelledby.
  *  - Close button has aria-label + min 44x44 touch target.
  *  - Escape key triggers onClose.
- *  - Backdrop click triggers onClose.
+ *  - Overlay click triggers onClose.
  *  - Loading state has role=status + aria-live (W183 SW4).
  *  - User list has role=listbox + role=option (W183 SW4 ARIA APG).
  *  - Search input has aria-label.
@@ -90,7 +91,22 @@ describe("NewChatModal", () => {
       { wrapper }
     )
     expect(container.firstChild).toBeNull()
+    expect(screen.queryByRole("dialog")).toBeNull()
     expect(mocks.apiGet).not.toHaveBeenCalled()
+  })
+
+  it("portals the overlay to the document body, outside the page's stacking context", () => {
+    // MainLayout's <main> has a view-transition-name and so is a stacking context. An
+    // overlay rendered inside it paints under the sticky navbar at any z-index, so the
+    // navbar covers the dialog's top edge and stays clickable. The overlay is portalled.
+    const { container } = render(<NewChatModal open onClose={() => {}} onSelect={() => {}} />, {
+      wrapper,
+    })
+    const dialog = screen.getByRole("dialog")
+    const overlay = dialog.parentElement!
+    expect(overlay).toHaveAttribute("role", "presentation")
+    expect(overlay.parentElement).toBe(document.body)
+    expect(container).not.toContainElement(dialog)
   })
 
   it("renders dialog with proper ARIA when open=true", () => {
@@ -198,6 +214,42 @@ describe("NewChatModal", () => {
 
     const dialog = screen.getByRole("dialog")
     fireEvent.click(dialog)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("paints the panel above the backdrop so a clicked or entered user opens the chat", async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    const onSelect = vi.fn()
+    mocks.apiGet.mockResolvedValue({
+      data: [{ id: "u7", full_name: "User Seven", email: "u7@x.com", avatar_url: null }],
+    })
+    render(<NewChatModal open onClose={onClose} onSelect={onSelect} onCreateGroup={() => {}} />, {
+      wrapper,
+    })
+
+    // JSDOM has no hit testing. A browser paints the absolute backdrop above
+    // an unpositioned sibling, so every pointer hit on a settled, unpositioned
+    // panel (framer leaves transform: none) reaches the backdrop and closes
+    // the dialog. The panel must be positioned after the backdrop.
+    const dialog = screen.getByRole("dialog")
+    const backdrop = dialog.previousElementSibling as HTMLElement
+    expect(backdrop).toHaveAttribute("aria-hidden", "true")
+    expectBaseUtility(backdrop, "position", "absolute")
+    expectBaseUtility(dialog, "position", "relative")
+
+    const search = screen.getByRole("textbox", { name: "messenger:searchUsers" })
+    await user.type(search, "Seven")
+    const option = await screen.findByRole("option", { name: /User Seven/ })
+    await user.click(option)
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith("u7")
+
+    await user.click(search)
+    await user.keyboard("{ArrowDown}")
+    expect(option).toHaveFocus()
+    await user.keyboard("{Enter}")
+    expect(onSelect).toHaveBeenCalledTimes(2)
+    expect(onSelect).toHaveBeenLastCalledWith("u7")
     expect(onClose).not.toHaveBeenCalled()
   })
 
@@ -477,7 +529,7 @@ describe("NewChatModal", () => {
 
       const loading = await screen.findByRole("status", { name: "messenger:loading.users" })
       expect(loading.querySelectorAll('[aria-hidden="true"]')).toHaveLength(5)
-      expect(loading.querySelectorAll(".messenger-skeleton")).toHaveLength(15)
+      expect(loading.querySelectorAll(".animate-pulse.bg-surface-hover")).toHaveLength(15)
       const widthBars = [...loading.querySelectorAll<HTMLElement>("[style]")].filter(
         (element) => element.style.width !== ""
       )

@@ -177,7 +177,7 @@ test("profile editor cancellation and rejected oversized save preserve values be
       }
     })
 
-    await page.goto("/profile?edit=1")
+    await page.goto("/settings?edit=1")
     const nameField = page.getByLabel("Имя", { exact: true })
     const aboutField = page.getByLabel("О себе", { exact: true })
     await expect(nameField).toHaveValue(initialName)
@@ -186,9 +186,9 @@ test("profile editor cancellation and rejected oversized save preserve values be
     const cancelledAbout = `Unsaved profile edit ${identity}`
     await nameField.fill(cancelledName)
     await aboutField.fill(cancelledAbout)
-    await page.getByRole("button", { name: "ОТМЕНА", exact: true }).click()
-    await expect(page).toHaveURL(/\/profile$/u)
-    await expect(page.getByRole("heading", { level: 1, name: initialName })).toBeVisible()
+    await page.getByRole("button", { name: "Отмена", exact: true }).click()
+    await expect(page).toHaveURL(/\/settings$/u)
+    await expect(page.getByRole("heading", { level: 2, name: initialName })).toBeVisible()
     expect(profileUpdateRequests).toBe(0)
 
     const cancelledProfile = await readOwnerProfile(page)
@@ -201,14 +201,14 @@ test("profile editor cancellation and rejected oversized save preserve values be
     expect(ownerAbout(cancelledProfileAfterReload)).toBe(initialAbout)
     expect(profileUpdateRequests).toBe(0)
 
-    await page.goto("/profile?edit=1")
+    await page.goto("/settings?edit=1")
     await expect(nameField).toHaveValue(initialName)
     await expect(aboutField).toHaveValue(initialAbout)
 
     await nameField.fill(rejectedName)
     await aboutField.fill(oversizedAbout)
     const rejectedSaveResponsePromise = waitForProfileUpdate(page)
-    await page.getByRole("button", { name: "СОХРАНИТЬ", exact: true }).click()
+    await page.getByRole("button", { name: "Сохранить", exact: true }).click()
     const rejectedSaveResponse = await rejectedSaveResponsePromise
     expect(
       rejectedSaveResponse.status(),
@@ -223,7 +223,7 @@ test("profile editor cancellation and rejected oversized save preserve values be
         .getByRole("alert")
         .count()
         .catch(() => undefined)
-      const saveButton = page.getByRole("button", { name: "СОХРАНИТЬ", exact: true })
+      const saveButton = page.getByRole("button", { name: "Сохранить", exact: true })
       const saveButtonCount = await saveButton.count().catch(() => 0)
       const saveDisabled =
         saveButtonCount === 1 ? await saveButton.isDisabled().catch(() => undefined) : undefined
@@ -252,7 +252,7 @@ test("profile editor cancellation and rejected oversized save preserve values be
     const retainedDraft = await aboutField.inputValue()
     expect(retainedDraft.length).toBe(oversizedAbout.length)
     expect(retainedDraft === oversizedAbout).toBe(true)
-    await expect(page.getByRole("button", { name: "СОХРАНИТЬ", exact: true })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Сохранить", exact: true })).toBeVisible()
     const rejectedProfile = await readOwnerProfile(page)
     expect(rejectedProfile.full_name).toBe(initialName)
     expect(ownerAbout(rejectedProfile)).toBe(initialAbout)
@@ -261,25 +261,25 @@ test("profile editor cancellation and rejected oversized save preserve values be
     await nameField.fill(updatedName)
     await aboutField.fill(about)
     const saveResponse = waitForProfileUpdate(page)
-    await page.getByRole("button", { name: "СОХРАНИТЬ", exact: true }).click()
+    await page.getByRole("button", { name: "Сохранить", exact: true }).click()
     const savedResponse = await saveResponse
     expect(savedResponse.status(), "profile edits persist through /users/me").toBe(200)
     expect(profileUpdateRequests).toBe(2)
     expect(profileMutationPaths).toEqual(["PUT /api/v1/users/me", "PUT /api/v1/users/me"])
-    await expect(page).toHaveURL(/\/profile$/u)
-    await expect(page.getByRole("heading", { level: 1, name: updatedName })).toBeVisible()
+    await expect(page).toHaveURL(/\/settings$/u)
+    await expect(page.getByRole("heading", { level: 2, name: updatedName })).toBeVisible()
 
     const savedProfile = await readOwnerProfile(page)
     expect(savedProfile.full_name).toBe(updatedName)
     expect(savedProfile.profile_detail?.about).toBe(about)
 
     await page.reload()
-    await expect(page.getByRole("heading", { level: 1, name: updatedName })).toBeVisible()
+    await expect(page.getByRole("heading", { level: 2, name: updatedName })).toBeVisible()
     const reloadedProfile = await readOwnerProfile(page)
     expect(reloadedProfile.full_name).toBe(updatedName)
     expect(reloadedProfile.profile_detail?.about).toBe(about)
 
-    await page.goto("/profile?edit=1")
+    await page.goto("/settings?edit=1")
     await expect(page.getByLabel("Имя", { exact: true })).toHaveValue(updatedName)
     await expect(page.getByLabel("О себе", { exact: true })).toHaveValue(about)
     expect(reloadedProfile.id).toMatch(/^[0-9a-f-]{36}$/iu)
@@ -392,6 +392,159 @@ test("profile API rejects email changes outside the verified change flow", async
     try {
       if (registrationAttempted) {
         await deleteOnlyCreatedAccount(adminPage, email, [fullName], createdUserId)
+      }
+    } finally {
+      await adminContext.close()
+    }
+  }
+})
+
+// R33 (§7 «оптимизировать перерисовку… при обновлении данных»). The traceability gap asks
+// to "confirm the absence of a full-page refetch in a live run" (1440, RU, light). The
+// save must reuse the PUT response: no document request, no profile GET, and the same
+// shell, page and tab panel nodes before and after it.
+type ProfileRenderProbeWindow = Window & {
+  __ueProfileRenderProbe?: Record<"navbar" | "main" | "settings" | "panel", Element | null>
+}
+
+test("profile save updates Settings in place without a page reload or profile refetch", async ({
+  page,
+  browser,
+}, testInfo) => {
+  const liveBaseUrl = process.env.LIVE_BASE_URL
+  if (!liveBaseUrl) throw new Error("LIVE_BASE_URL must be set by the live acceptance runner")
+
+  const identity = crypto.randomUUID()
+  const initialName = `Live Profile Render ${testInfo.project.name} ${identity}`
+  const updatedName = `${initialName} Updated`
+  const email = `live-profile-render-${testInfo.project.name}-${identity}@university.dev`
+  const password = freshPassword()
+  let registrationAttempted = false
+  let createdUserId: string | undefined
+
+  const adminContext = await browser.newContext({
+    baseURL: liveBaseUrl,
+    ignoreHTTPSErrors: true,
+    locale: "ru-RU",
+  })
+  const adminPage = await adminContext.newPage()
+
+  try {
+    await loginAs(adminPage, "admin")
+    await stubBreachedPasswordLookup(page)
+    await page.emulateMedia({ colorScheme: "light" })
+
+    await page.goto("/register")
+    await page.getByLabel("Имя", { exact: true }).fill(initialName)
+    await page.getByRole("textbox", { name: "E-mail" }).fill(email)
+    await page.getByLabel("Пароль", { exact: true }).fill(password)
+    await page.getByLabel("Повторите пароль", { exact: true }).fill(password)
+    await withLiveRegistrationAdmission(page, 1, async () => {
+      registrationAttempted = true
+      const expectedOrigin = new URL(page.url()).origin
+      // The form checks the password before it posts, so the click resolves
+      // first. Wait for the POST so admission records the request it caused.
+      const registrationResponse = page.waitForResponse((response) => {
+        const responseUrl = new URL(response.url())
+        return (
+          response.request().method() === "POST" &&
+          responseUrl.origin === expectedOrigin &&
+          responseUrl.pathname === "/api/v1/auth/register" &&
+          responseUrl.search === "" &&
+          responseUrl.hash === ""
+        )
+      })
+      await Promise.all([
+        page.getByRole("button", { name: "Зарегистрироваться" }).click(),
+        registrationResponse,
+      ])
+    })
+    await expect(page).toHaveURL(/\/login$/u)
+    await loginWith(page, email, password)
+
+    const createdProfile = await readOwnerProfile(page)
+    expect(createdProfile.email).toBe(email)
+    expect(createdProfile.role).toBe("student")
+    expect(createdProfile.full_name).toBe(initialName)
+    createdUserId = createdProfile.id
+
+    await page.goto("/settings?edit=1")
+    await page.waitForFunction(() => window.__APP_HYDRATED === true)
+    await expect(page.locator("html")).toHaveAttribute("lang", "ru")
+    await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light")
+    const nameField = page.getByLabel("Имя", { exact: true })
+    await expect(nameField).toHaveValue(initialName)
+
+    // Element references survive only while this document and these nodes live; a reload
+    // drops the probe and a remount replaces the nodes.
+    const probeInstalled = await page.evaluate(() => {
+      const probe = {
+        navbar: document.querySelector("nav.vt-navbar"),
+        main: document.querySelector("#main-content"),
+        settings: document.querySelector('[data-testid="settings-root"]'),
+        panel: document.querySelector('[role="tabpanel"]'),
+      }
+      ;(window as ProfileRenderProbeWindow).__ueProfileRenderProbe = probe
+      return Object.values(probe).every((element) => element !== null)
+    })
+    expect(probeInstalled, "the Settings shell nodes exist before the save").toBe(true)
+
+    const documentRequests: string[] = []
+    const profileReads: string[] = []
+    const profileMutations: string[] = []
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+        documentRequests.push(path)
+      }
+      if (request.method() === "GET" && path === "/api/v1/users/me") {
+        profileReads.push(path)
+      }
+      if (isProfileMutationRequest(request.method(), path)) {
+        profileMutations.push(request.method() + " " + path)
+      }
+    })
+
+    await nameField.fill(updatedName)
+    const saveResponse = waitForProfileUpdate(page)
+    await page.getByRole("button", { name: "Сохранить", exact: true }).click()
+    expect((await saveResponse).status(), "profile edits persist through /users/me").toBe(200)
+    await expect(page).toHaveURL(/\/settings$/u)
+    await expect(page.getByRole("heading", { level: 2, name: updatedName })).toBeVisible()
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    )
+
+    const retainedNodes = await page.evaluate(() => {
+      const probe = (window as ProfileRenderProbeWindow).__ueProfileRenderProbe
+      if (!probe) return null
+      return {
+        navbar: probe.navbar?.isConnected === true,
+        main: probe.main?.isConnected === true,
+        settings: probe.settings?.isConnected === true,
+        panel: probe.panel?.isConnected === true,
+      }
+    })
+    expect(retainedNodes, "the save keeps the same document").not.toBeNull()
+    expect(retainedNodes, "the save keeps the shell, page and panel mounted").toEqual({
+      navbar: true,
+      main: true,
+      settings: true,
+      panel: true,
+    })
+    expect(documentRequests, "the save makes no document request").toEqual([])
+    expect(profileReads, "the save reuses the PUT response instead of a profile GET").toEqual([])
+    expect(profileMutations).toEqual(["PUT /api/v1/users/me"])
+
+    const savedProfile = await readOwnerProfile(page)
+    expect(savedProfile.full_name).toBe(updatedName)
+  } finally {
+    try {
+      if (registrationAttempted) {
+        await deleteOnlyCreatedAccount(adminPage, email, [initialName, updatedName], createdUserId)
       }
     } finally {
       await adminContext.close()

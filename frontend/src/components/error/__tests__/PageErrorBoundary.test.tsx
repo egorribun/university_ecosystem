@@ -116,10 +116,11 @@ describe("PageErrorBoundary", () => {
     expect(screen.getByRole("alert")).toBeInTheDocument()
     expect(screen.getByText("Page Error")).toBeInTheDocument()
     expect(screen.getByText("Something went wrong loading this page.")).toBeInTheDocument()
+    // The shared solid Button: white copy on the primary-button fill.
     expectBaseUtility(
       screen.getByRole("button", { name: "Try Again" }),
       "color",
-      "var(--color-inverse-text)"
+      "var(--color-on-brand)"
     )
     expect(useTranslationMock).toHaveBeenCalledWith(["system"])
     // DEV error details branch (import.meta.env.DEV is true under vitest)

@@ -104,6 +104,14 @@ describe("Select — rendering & ARIA", () => {
     expect(trigger()).toHaveTextContent("Pick a fruit")
   })
 
+  it("lets a form give the trigger its own control radius", () => {
+    renderSelect({ triggerClassName: "rounded-xs" })
+    // The form radius replaces the default one instead of stacking with it.
+    expect(trigger()).toHaveClass("rounded-xs")
+    expect(trigger()).not.toHaveClass("rounded-lg")
+    expect(trigger().parentElement).not.toHaveClass("rounded-xs")
+  })
+
   it("renders the selected option's label when value matches", () => {
     renderSelect({ value: "banana" })
     expect(trigger()).toHaveTextContent("Banana")
@@ -202,11 +210,18 @@ describe("Select — rendering & ARIA", () => {
     const closed = trigger()
     expect(closed.parentElement).toHaveClass("relative", "w-full")
     expect(closed.className).toContain("flex min-h-12 w-full")
-    expect(closed.className).toContain("border-glass-border bg-glass")
-    expect(closed.className).toContain("hover:border-brand/[calc(var(--opacity-medium)*100%)]")
+    expect(closed.className).toContain("hover:border-(--input-border-hover)")
+    expect(closed.className).not.toMatch(/glass|backdrop-blur/)
     expect(closed.className).toContain("focus:outline-none focus:ring-4")
-    expect(closed.className).toContain("cursor-not-allowed opacity-medium grayscale")
-    expect(closed.className).toContain("text-text-tertiary")
+    // Disabled swaps the field boundary, fill and placeholder tone for the
+    // flat disabled pair instead of fading the whole control.
+    expect(closed.className).toContain(
+      "cursor-not-allowed border-(--bg-disabled) bg-(--bg-disabled) text-(--text-disabled)"
+    )
+    expect(closed.className).not.toMatch(/opacity-medium|grayscale|text-text-tertiary/)
+    view.rerender(<Select id="sel" options={OPTIONS} />)
+    expect(trigger().className).toContain("border-(--input-border) bg-surface")
+    expect(trigger().className).toContain("text-text-tertiary")
     view.rerender(<Select id="sel" options={OPTIONS} error />)
     expect(trigger().className).toContain("border-error-text bg-error-bg")
 
@@ -216,19 +231,18 @@ describe("Select — rendering & ARIA", () => {
     expect(opened.className).toContain(
       "border-brand ring-4 ring-brand/[calc(var(--opacity-subtle)*100%)]"
     )
-    expect(opened.className).toContain("shadow-glow-primary")
+    expect(opened.className).not.toContain("shadow-glow-primary")
     expect(opened.querySelector("svg")).toHaveClass("h-4", "w-4", "rotate-180")
     expect(screen.getByRole("listbox").className).toContain("absolute z-dropdown")
+    expect(screen.getByRole("listbox").className).toContain("border-border-subtle bg-surface")
+    expect(screen.getByRole("listbox").className).not.toMatch(/glass|backdrop-blur/)
     expect(screen.getByRole("listbox").className).toContain("p-1.5")
     const options = screen.getAllByRole("option")
-    expect(options[0]!.className).toContain("bg-brand text-inverse-text shadow-sm")
+    expect(options[0]!.className).toContain("bg-brand text-inverse-text")
+    expect(options[0]!.className).not.toContain("shadow-sm")
     fireEvent.mouseEnter(options[1]!)
-    expect(options[1]!.className).toContain(
-      "bg-brand/[calc(var(--opacity-subtle)*100%)] text-brand"
-    )
-    expect(options[2]!.className).toContain(
-      "text-text-primary hover:bg-brand/[calc(var(--opacity-subtle)*100%)]"
-    )
+    expect(options[1]!.className).toContain("bg-(--bg-surface-hover) text-text-primary")
+    expect(options[2]!.className).toContain("text-text-primary hover:bg-(--bg-surface-hover)")
 
     fireEvent.click(opened)
     expect(opened.querySelector("svg")).not.toHaveClass("rotate-180")

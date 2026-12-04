@@ -107,7 +107,7 @@ describe("NewsTableOfContents", () => {
     const header = screen.getByRole("button", { name: /news:toc.title/ })
     expect(header).toBeDisabled()
     expect(header).toHaveAttribute("aria-expanded", "true")
-    expect(header).not.toHaveClass("hover:bg-(--bg-surface)/[calc(var(--opacity-hover)*100%)]")
+    expect(header).not.toHaveClass("hover:bg-surface-hover")
     expect(header.querySelector("svg.rotate-180")).not.toBeInTheDocument()
     expect(header).toHaveClass(
       "flex",
@@ -117,7 +117,7 @@ describe("NewsTableOfContents", () => {
       "px-4",
       "py-3",
       "text-sm",
-      "font-bold",
+      "font-semibold",
       "transition-colors"
     )
     for (const h of HEADINGS) {
@@ -129,12 +129,10 @@ describe("NewsTableOfContents", () => {
       "news-toc",
       "rounded-xl",
       "border",
-      "border-glass-border/[calc(var(--opacity-soft)*100%)]",
+      "border-border-subtle",
       "overflow-hidden",
-      "transition-all",
-      "duration-base",
-      "glass-layer-surface",
-      "glass-noise"
+      "bg-surface",
+      "shadow-xs"
     )
   })
 
@@ -149,7 +147,7 @@ describe("NewsTableOfContents", () => {
     const header = screen.getByRole("button", { name: /news:toc.title/ })
     expect(header).toHaveAttribute("aria-expanded", "false")
     expect(header).toBeEnabled()
-    expect(header).toHaveClass("hover:bg-(--bg-surface)/[calc(var(--opacity-hover)*100%)]")
+    expect(header).toHaveClass("hover:bg-surface-hover")
     expect(screen.queryByRole("button", { name: "Background" })).not.toBeInTheDocument()
     await user.click(screen.getByText("news:toc.title"))
     expect(header).toHaveAttribute("aria-expanded", "true")
@@ -215,7 +213,7 @@ describe("NewsTableOfContents", () => {
         behavior: "instant",
         block: "start",
       })
-      expect(screen.getByRole("button", { name: "Background" })).toHaveClass("font-semibold")
+      expect(screen.getByRole("button", { name: "Background" })).toHaveClass("font-medium")
 
       reduce = false
       view.rerender(<NewsTableOfContents headings={HEADINGS} />)
@@ -246,8 +244,8 @@ describe("NewsTableOfContents", () => {
           {} as IntersectionObserver
         )
       })
-      expect(screen.getByRole("button", { name: "Background" })).toHaveClass("font-semibold")
-      expect(screen.getByRole("button", { name: "Methodology" })).not.toHaveClass("font-semibold")
+      expect(screen.getByRole("button", { name: "Background" })).toHaveClass("font-medium")
+      expect(screen.getByRole("button", { name: "Methodology" })).not.toHaveClass("font-medium")
 
       act(() => {
         observerState.callbacks[0]?.(
@@ -255,17 +253,17 @@ describe("NewsTableOfContents", () => {
           {} as IntersectionObserver
         )
       })
-      expect(screen.getByRole("button", { name: "Background" })).toHaveClass("font-semibold")
+      expect(screen.getByRole("button", { name: "Background" })).toHaveClass("font-medium")
 
       const errors = collectWindowErrors(() => {
         fireEvent.click(screen.getByRole("button", { name: "Methodology" }))
       })
       expect(errors).toEqual([])
-      expect(screen.getByRole("button", { name: "Background" })).toHaveClass("font-semibold")
+      expect(screen.getByRole("button", { name: "Background" })).toHaveClass("font-medium")
       expect(screen.getByRole("button", { name: "Methodology" })).toHaveClass(
         "text-(--text-secondary)",
         "hover:text-text-primary",
-        "hover:bg-(--bg-surface)/[calc(var(--opacity-hover)*100%)]"
+        "hover:bg-surface-hover"
       )
       rerender(<NewsTableOfContents headings={[...HEADINGS]} />)
       expect(observerState.disconnects[0]).toHaveBeenCalled()

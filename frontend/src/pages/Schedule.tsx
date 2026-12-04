@@ -332,15 +332,6 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     <PageLayout variant="full">
       <SEO title={t("schedule:title.default")} />
       <div className="schedule-theme relative w-full py-6 sm:py-8 md:py-10 px-4 sm:px-6 md:px-10 lg:px-14 text-text-primary">
-        {/* ── Page-level aurora backdrop — lower orbs only (Wave 71b: orbs 1+2 moved into hero card) ── */}
-        <div
-          className="pointer-events-none absolute inset-0 -z-1 overflow-hidden"
-          aria-hidden="true"
-        >
-          <div className="sched-orb-3 absolute bottom-20 left-1/4 h-32 w-32 rounded-full opacity-30 blur-[70px] sm:h-48 sm:w-48 lg:h-64 lg:w-64" />
-          <div className="sched-orb-4 absolute right-1/3 top-1/2 h-28 w-28 rounded-full opacity-25 blur-[60px] sm:h-40 sm:w-40 lg:h-56 lg:w-56" />
-        </div>
-
         <ScheduleHeader
           {...scheduleData}
           nowTick={nowTick}
@@ -364,12 +355,12 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
               <FadeSection delay="var(--motion-duration-base)" aria-busy={isSchedulePending}>
                 {/* ── All lessons filtered out — show reset action (FIX-65-05) ── */}
                 {allFilteredOut && (
-                  <div className="mb-4 flex items-center gap-3 rounded-xl border border-amber-500/[calc(var(--opacity-dim)*100%)] bg-amber-500/[calc(var(--opacity-subtle)*100%)] px-4 py-3 text-sm text-text-secondary">
+                  <div className="mb-4 flex items-center gap-3 rounded-lg border border-border-subtle bg-warning-bg px-4 py-3 text-sm text-warning-text">
                     <span>{t("schedule:empty.allFiltered")}</span>
                     <button
                       type="button"
                       onClick={resetPreferences}
-                      className="ml-auto shrink-0 rounded-lg bg-brand px-3 py-1 text-xs font-semibold text-inverse-text transition-colors hover:bg-brand-hover focus-visible:ring-2 focus-visible:ring-brand"
+                      className="ml-auto min-h-11 shrink-0 rounded-lg bg-brand-solid px-3 py-1 text-xs font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:ring-2 focus-visible:ring-brand"
                     >
                       {t("schedule:empty.resetFilters")}
                     </button>
@@ -377,12 +368,12 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                 )}
                 {/* Error banner (FIX-67-06) */}
                 {scheduleError && !isLoading && (
-                  <div className="mb-4 flex items-center gap-3 rounded-xl border border-error-text/[calc(var(--opacity-dim)*100%)] bg-error-text/[calc(var(--opacity-subtle)*100%)] px-4 py-3 text-sm text-text-secondary">
+                  <div className="mb-4 flex items-center gap-3 rounded-lg border border-border-subtle bg-error-bg px-4 py-3 text-sm text-error-text">
                     <span>{t("schedule:error.loadFailed")}</span>
                     <button
                       type="button"
                       onClick={refresh}
-                      className="ml-auto shrink-0 rounded-lg bg-brand px-3 py-1 text-xs font-semibold text-inverse-text transition-colors hover:bg-brand-hover focus-visible:ring-2 focus-visible:ring-brand"
+                      className="ml-auto min-h-11 shrink-0 rounded-lg bg-brand-solid px-3 py-1 text-xs font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:ring-2 focus-visible:ring-brand"
                     >
                       {t("schedule:error.retry")}
                     </button>

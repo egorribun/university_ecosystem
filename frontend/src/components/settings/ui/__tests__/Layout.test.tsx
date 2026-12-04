@@ -15,6 +15,7 @@ import {
   SessionItem,
   Tab,
   Tabs,
+  tabStripScrollLeft,
 } from "@/components/settings/ui/Layout"
 
 describe("settings layout primitives", () => {
@@ -64,7 +65,14 @@ describe("settings layout primitives", () => {
 
     expect(screen.getByTestId("card").tagName).toBe("ARTICLE")
     expect(screen.getByTestId("card")).toHaveClass("custom-card")
-    expect(screen.getByTestId("default-card")).toHaveClass("rounded-2xl")
+    expect(screen.getByTestId("default-card")).toHaveClass(
+      "rounded-xl",
+      "border",
+      "border-border-subtle",
+      "bg-surface"
+    )
+    expect(screen.getByTestId("default-card").className).not.toMatch(/glass|blur|gradient/u)
+    expect(screen.getByTestId("default-title")).toHaveClass("font-semibold")
     expect(screen.getByTestId("default-title")).toHaveClass("text-base")
     expect(screen.getByTestId("subtitle2")).toHaveClass("text-sm")
     expect(screen.getByTestId("h6")).toHaveClass("text-lg")
@@ -237,5 +245,78 @@ describe("settings layout primitives", () => {
 
     expect(screen.getByRole("tab", { name: "Present" })).toBeInTheDocument()
     view.unmount()
+  })
+})
+
+describe("settings tab strip scrolling", () => {
+  const strip = (scrollLeft: number) => ({ scrollLeft, clientWidth: 390 })
+
+  it.each([
+    ["already visible", strip(0), { offsetLeft: 120, offsetWidth: 80 }, 20, null],
+    // A tab cut off at the end is aligned to its own start (its snap point).
+    ["cut off at the end", strip(0), { offsetLeft: 330, offsetWidth: 120 }, 20, 310],
+    ["cut off at the start", strip(200), { offsetLeft: 150, offsetWidth: 80 }, 20, 130],
+    ["the first tab, kept at the gutter", strip(60), { offsetLeft: 20, offsetWidth: 80 }, 20, 0],
+    ["exactly at the gutter", strip(0), { offsetLeft: 20, offsetWidth: 350 }, 20, null],
+  ] as const)("scrolls a tab %s", (_case, metrics, tab, inset, expected) => {
+    expect(tabStripScrollLeft(metrics, tab, inset)).toBe(expected)
+  })
+
+  it("is a snapping scroller and keeps the selected tab in view on load and on change", () => {
+    const scrollPositions = new WeakMap<Element, number>()
+    const tabIndex = (element: Element) => Number(/-tab-(\d+)$/u.exec(element.id)?.[1] ?? 0)
+    const spies = [
+      vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (
+        this: HTMLElement
+      ) {
+        return this.getAttribute("role") === "tab" ? tabIndex(this) * 100 : 0
+      }),
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (
+        this: HTMLElement
+      ) {
+        return this.getAttribute("role") === "tab" ? 100 : 0
+      }),
+      vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (
+        this: Element
+      ) {
+        return this.getAttribute("role") === "tablist" ? 350 : 0
+      }),
+      vi.spyOn(Element.prototype, "scrollLeft", "get").mockImplementation(function (this: Element) {
+        return scrollPositions.get(this) ?? 0
+      }),
+      vi.spyOn(Element.prototype, "scrollLeft", "set").mockImplementation(function (
+        this: Element,
+        value: number
+      ) {
+        scrollPositions.set(this, value)
+      }),
+    ]
+    try {
+      const tabs = (value: number) => (
+        <Tabs value={value} onChange={vi.fn()} panelId="strip">
+          {["Account", "General", "Security", "Notifications", "Sessions", "Integrations"].map(
+            (label) => (
+              <Tab key={label} label={label} />
+            )
+          )}
+        </Tabs>
+      )
+      // A `?tab=notifications` deep link opens with its tab scrolled into view.
+      const view = render(tabs(3))
+      const tablist = screen.getByRole("tablist")
+      expect(tablist).toHaveClass("overflow-x-auto", "snap-x", "snap-proximity")
+      for (const tab of screen.getAllByRole("tab")) expect(tab).toHaveClass("snap-start")
+      expect(scrollPositions.get(tablist)).toBe(300)
+
+      view.rerender(tabs(0))
+      expect(scrollPositions.get(tablist)).toBe(0)
+
+      // A visible tab leaves the strip where it is.
+      scrollPositions.set(tablist, 30)
+      view.rerender(tabs(1))
+      expect(scrollPositions.get(tablist)).toBe(30)
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
   })
 })

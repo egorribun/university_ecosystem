@@ -13,7 +13,6 @@ import { useDashboardStories } from "@/hooks/useDashboardStories"
 import { useClock } from "@/hooks/useClock"
 
 import { DashboardHero } from "@/components/dashboard/DashboardHero"
-import { DashboardBackdrop } from "@/components/dashboard/DashboardBackdrop"
 import { ScheduleCard } from "@/components/dashboard/ScheduleCard"
 import { NewsCard } from "@/components/dashboard/NewsCard"
 import { EventsCard } from "@/components/dashboard/EventsCard"
@@ -26,17 +25,15 @@ import { breakpoints } from "@/theme/tokens"
 import { useDashboardSchedule } from "@/hooks/useDashboardSchedule"
 import { useDashboardNews } from "@/hooks/useDashboardNews"
 import { useDashboardEvents } from "@/hooks/useDashboardEvents"
-import { WeatherAmbient } from "@/components/dashboard/WeatherAmbient"
 import { WidgetErrorBoundary } from "@/components/error/WidgetErrorBoundary"
-import { useWeather } from "@/hooks/useWeather"
 
 /** Wave 48: Session key for cascade reveal — module-level constant */
 const CASCADE_KEY = "dash-cascade-done"
 
 // Wave 142 SW1 — Path C (content render reduction). Extends W116 SW1 reduced
 // MainLayout pattern (MainLayout.tsx:30) one level down to the page root,
-// suppressing decorative subtrees (DashboardBackdrop, WeatherAmbient,
-// DashboardHero card, DashboardStories carousel) under
+// suppressing decorative subtrees (DashboardHero card, DashboardStories
+// carousel) under
 // VITE_E2E_MODE so the heavy /dashboard DOM (~800-1000 nodes pre-fix) drops
 // below axe-core's 60s analyze threshold in the visual-audit.yml CI workflow.
 // W141 SW1 propagated VITE_E2E_MODE=1 to the visual-audit build (verified by
@@ -57,11 +54,11 @@ const LHCI_MODE = import.meta.env.VITE_LHCI === "true"
 /** Wave 46: Card-shaped skeleton placeholders for SkeletonMorph */
 function ScheduleCardSkeleton() {
   return (
-    <Card className="card-matte glass-noise p-6 md:p-7">
+    <Card padding="none" className="p-6 md:p-7">
       <Skeleton width="60%" height="1.5rem" className="mb-5" />
       <div className="space-y-3">
         {[1, 2, 3].map((i) => (
-          <div key={i} className="flex flex-col gap-2 rounded-xl bg-(--bg-matte-list) px-4 py-3">
+          <div key={i} className="flex flex-col gap-2 rounded-lg bg-(--bg-surface-hover) px-4 py-3">
             <div className="flex items-center gap-2">
               <Skeleton width="5rem" height="1.125rem" />
               <Skeleton width="7.5rem" height="1.25rem" />
@@ -76,11 +73,14 @@ function ScheduleCardSkeleton() {
 
 function NewsCardSkeleton() {
   return (
-    <Card className="card-matte glass-noise p-6 md:p-7">
+    <Card padding="none" className="p-6 md:p-7">
       <Skeleton width="50%" height="1.5rem" className="mb-5" />
       <div className="space-y-3">
         {[1, 2].map((i) => (
-          <div key={i} className="flex items-start gap-4 rounded-xl bg-(--bg-matte-list) px-4 py-3">
+          <div
+            key={i}
+            className="flex items-start gap-4 rounded-lg bg-(--bg-surface-hover) px-4 py-3"
+          >
             <Skeleton width="2.75rem" height="2.75rem" rounded="9999rem" className="shrink-0" />
             <div className="flex-1 space-y-2">
               <Skeleton width="90%" height="1rem" />
@@ -95,7 +95,7 @@ function NewsCardSkeleton() {
 
 function EventsCardSkeleton() {
   return (
-    <Card className="card-matte glass-noise p-6 md:p-7">
+    <Card padding="none" className="p-6 md:p-7">
       <Skeleton width="55%" height="1.5rem" className="mb-5" />
       <div className="mb-4 flex gap-2">
         <Skeleton width="4rem" height="2rem" rounded="0.75rem" />
@@ -103,7 +103,7 @@ function EventsCardSkeleton() {
       </div>
       <div className="space-y-3">
         {[1, 2, 3].map((i) => (
-          <div key={i} className="flex flex-col gap-2 rounded-xl bg-(--bg-matte-list) px-4 py-3">
+          <div key={i} className="flex flex-col gap-2 rounded-lg bg-(--bg-surface-hover) px-4 py-3">
             <Skeleton width="80%" height="1rem" />
             <div className="flex items-center gap-2">
               <Skeleton width="7.5rem" height="0.875rem" />
@@ -125,10 +125,6 @@ export default function Dashboard() {
   const { language } = useLanguage()
   const locale = getLocaleForLanguage(language)
   const { hh, mm, dateStr, time, isReady: clockReady } = useClock(locale)
-
-  // Wave 47: Weather-aware ambient particles
-  const weatherResult = useWeather()
-  const weatherAnimation = weatherResult.data?.animation ?? "none"
 
   // Keep the server and first browser render visible and identical. The
   // session-scoped entrance starts through controls only after hydration.
@@ -223,24 +219,10 @@ export default function Dashboard() {
     <PageLayout variant="full" className="dashboard-theme py-0 md:py-0">
       <SEO title={t("dashboard:pageTitle")} />
 
-      {/* Static editorial backdrop; no per-scroll work or layout-affecting motion. */}
-      <div className="aurora-mesh relative w-full">
-        <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
-          {/* Wave 142 SW1 — Path C: suppress decorative canvas+particles under
-              VITE_E2E_MODE. aria-hidden parent + empty div under E2E reduces
-              ~50-100 nodes (DashboardBackdrop SVG + WeatherAmbient canvas). */}
-          {!E2E_MODE && (
-            <>
-              <DashboardBackdrop isNarrow={isNarrow} prefersReducedMotion={prefersReducedMotion} />
-              {/* Wave 47: Weather-aware ambient particles */}
-              <WeatherAmbient
-                animation={weatherAnimation}
-                disabled={prefersReducedMotion || isNarrow}
-              />
-            </>
-          )}
-        </div>
-
+      {/* Flat page surface; no per-scroll work or layout-affecting motion.
+          The weather appears only as data (icon and temperature) in the
+          hero; there is no weather backdrop. */}
+      <div className="relative w-full">
         {/* Hero — greeting card + stories inside hero at ≥1220px */}
         {/* Wave 142 SW1 — Path C: suppress DashboardHero (large greeting card
             + ~150-200 nodes including time/date layout, badges, decorative
@@ -263,6 +245,8 @@ export default function Dashboard() {
                   stories={stories}
                   loading={loadingStories}
                   maxVisibleStories={9}
+                  // Beside the greeting: whole circles only, none cut at the edge.
+                  fitWholeStories
                 />
               ) : undefined
             }

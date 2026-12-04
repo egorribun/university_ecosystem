@@ -1134,6 +1134,95 @@ def test_outbox_worker_receives_release_file_scanner_guard() -> None:
     assert "backend.config.eventFileScannerEnabled" in template
 
 
+def _campus_zones(resources: list[dict[str, Any]]) -> dict[str, list[Any]]:
+    zones: dict[str, list[Any]] = {}
+    for component in ("backend", "outbox-worker"):
+        deployment = _component_resource(resources, "Deployment", component)
+        container = deployment["spec"]["template"]["spec"]["containers"][0]
+        zones[component] = [
+            item.get("value")
+            for item in container["env"]
+            if item.get("name") == "CAMPUS_TIMEZONE"
+        ]
+    return zones
+
+
+def test_campus_timezone_is_moscow_in_production_releases_only() -> None:
+    """Owner decision 2026-12-03: production runs on Moscow time; others keep UTC."""
+    # The chart default and staging leave the application default (UTC) alone.
+    assert _values(CHART / "values.yaml")["backend"]["config"]["campusTimezone"] == ""
+    assert "campusTimezone" not in _values(STAGING_VALUES)["backend"]["config"]
+    staging = _render_staging(release_name="campus-zone-staging")
+    assert _campus_zones(staging) == {"backend": [], "outbox-worker": []}
+
+    production = subprocess.run(  # noqa: S603 - fixed local Helm contract command
+        _existing_secret_command(
+            "production",
+            "--set-string",
+            "backend.config.campusTimezone=Europe/Moscow",
+        ),
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    resources = [item for item in yaml.safe_load_all(production.stdout) if item]
+    assert _campus_zones(resources) == {
+        "backend": ["Europe/Moscow"],
+        "outbox-worker": ["Europe/Moscow"],
+    }
+
+    # The production deploy branch is the only place that sets the zone.
+    script = (ROOT / ".github/scripts/deploy-helm.sh").read_text(encoding="utf-8")
+    assert script.count("backend.config.campusTimezone=") == 1
+    assert (
+        'if [[ "$DEPLOY_ENVIRONMENT" == "production" ]]; then\n'
+        '    release_args+=(--set-string "backend.config.campusTimezone=Europe/Moscow")\n'
+        "  fi\n"
+    ) in script
+
+
+def test_campus_timezone_has_one_typed_source() -> None:
+    # Inline workload env cannot shadow or duplicate the typed chart value.
+    development = subprocess.run(  # noqa: S603 - fixed local Helm contract command
+        _existing_secret_command(
+            "development",
+            "--set-string",
+            "backend.config.campusTimezone=Europe/Moscow",
+            "--set-string",
+            "backend.env.CAMPUS_TIMEZONE=Asia/Tokyo",
+            "--set-string",
+            "outboxWorker.env.CAMPUS_TIMEZONE=Asia/Tokyo",
+        ),
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    resources = [item for item in yaml.safe_load_all(development.stdout) if item]
+    assert _campus_zones(resources) == {
+        "backend": ["Europe/Moscow"],
+        "outbox-worker": ["Europe/Moscow"],
+    }
+
+    rejected = subprocess.run(  # noqa: S603 - fixed local Helm contract command
+        _existing_secret_command(
+            "development",
+            "--set-string",
+            "backend.config.campusTimezone=Moscow time",
+        ),
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert rejected.returncode != 0
+    assert "campusTimezone" in rejected.stderr
+
+
 def test_staging_render_rejects_a_missing_first_party_digest() -> None:
     result = subprocess.run(  # noqa: S603 - fixed local Helm contract command
         [

@@ -25,8 +25,8 @@ const routeStyleBoundaries = [
   ["Activity", "activity", "_auth/activity.tsx"],
   ["Map", "map", "_auth/map.tsx"],
   ["Messenger", "messenger", "_auth/messenger.tsx"],
-  ["Profile", "profile", "_auth/profile.tsx"],
-  ["Settings", "settings", "_auth/settings.tsx"],
+  // Settings (with the profile as its Account tab) uses only the global flat
+  // tokens; the former profile.css and settings.css sheets were deleted.
   ["Login", "auth", "_public/login.tsx"],
   ["Register", "auth", "_public/register.tsx"],
   ["ForgotPassword", "auth", "_public/forgot-password.tsx"],

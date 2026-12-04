@@ -20,6 +20,7 @@ import { useTranslation } from "react-i18next"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 import * as Sentry from "@sentry/react"
 import { logError } from "@/app/logger"
+import { ErrorActionButton } from "./ErrorActionButton"
 import { extractApiError } from "@/utils/error"
 
 interface PageErrorBoundaryProps {
@@ -62,21 +63,19 @@ export function PageErrorFallback({
       className="flex min-h-(--h-hero-sm) flex-col items-center justify-center gap-6 p-8 text-center"
     >
       <div className="max-w-[28rem]">
-        <h1 className="mb-2 text-2xl font-bold text-text-primary">{t("system:pageError.title")}</h1>
-        <p className="text-text-primary/[calc(var(--opacity-strong)*100%)]">
-          {t("system:pageError.description")}
-        </p>
+        <h1 className="mb-2 text-2xl font-semibold tracking-tight text-text-primary">
+          {t("system:pageError.title")}
+        </h1>
+        <p className="text-text-secondary">{t("system:pageError.description")}</p>
         {import.meta.env.DEV && error && (
           <details className="mt-4 text-left">
-            <summary className="cursor-pointer text-sm text-text-primary/[calc(var(--opacity-medium)*100%)]">
-              Error details
-            </summary>
-            <div className="mt-2 overflow-auto rounded bg-(--glass-bg) p-3 text-left text-xs font-mono">
+            <summary className="cursor-pointer text-sm text-text-secondary">Error details</summary>
+            <div className="mt-2 overflow-auto rounded-lg border border-border-subtle bg-surface-hover p-3 text-left text-xs font-mono">
               {(() => {
                 const apiError = extractApiError(error)
                 return (
                   <div className="space-y-1">
-                    <div className="font-bold text-error-text">
+                    <div className="font-semibold text-error-text">
                       {apiError.status > 0 ? `Status: ${apiError.status}` : "Non-API Error"}
                     </div>
                     <div>{apiError.message}</div>
@@ -106,20 +105,12 @@ export function PageErrorFallback({
         )}
       </div>
       <div className="flex gap-3">
-        <button
-          type="button"
-          onClick={onRetry}
-          className="rounded-full bg-(--primary-main) px-6 py-2 font-medium text-inverse-text transition-opacity hover:opacity-strong"
-        >
+        <ErrorActionButton variant="solid" onClick={onRetry}>
           {t("system:pageError.retry")}
-        </button>
-        <button
-          type="button"
-          onClick={onGoHome}
-          className="rounded-full border border-(--text-primary)/[calc(var(--opacity-soft)*100%)] px-6 py-2 font-medium text-text-primary transition-colors hover:bg-(--glass-bg)"
-        >
+        </ErrorActionButton>
+        <ErrorActionButton variant="outline" onClick={onGoHome}>
           {t("system:pageError.home")}
-        </button>
+        </ErrorActionButton>
       </div>
     </div>
   )

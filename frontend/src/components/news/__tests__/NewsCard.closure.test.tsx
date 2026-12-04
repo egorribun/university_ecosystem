@@ -73,10 +73,6 @@ vi.mock("@/hooks/useBookmarks", () => ({
   }),
 }))
 
-vi.mock("@/components/ui/Spotlight", () => ({
-  useSpotlight: () => ({ mouseX: {}, mouseY: {}, onMouseMove: vi.fn() }),
-}))
-
 vi.mock("@/utils/sanitize", () => ({
   sanitizeNewsText: mocks.sanitizeNewsText,
 }))
@@ -768,13 +764,79 @@ describe("NewsCard — derived state follows props", () => {
         resolveSanitizer = resolve
       })
     )
-    render(<NewsCard {...baseProps} />)
+    render(<NewsCard {...baseProps} content="A body no card has sanitized yet." />)
 
     expect(lastViewProps().loading).toBe(false)
     expect(screen.getByTestId("card-preview")).toHaveTextContent(/^$/)
 
     resolveSanitizer("clean preview")
     expect(await screen.findByText("clean preview")).toBeInTheDocument()
+  })
+
+  it("renders an already sanitized preview in the first commit of a remounted card", async () => {
+    const props = { ...baseProps, content: "A body seen before Back." }
+    const { unmount } = render(<NewsCard {...props} />)
+    await waitFor(() =>
+      expect(screen.getByTestId("card-preview")).toHaveTextContent(
+        "sanitized:en:A body seen before Back."
+      )
+    )
+    unmount()
+    mocks.viewRender.mockClear()
+    mocks.sanitizeNewsText.mockReturnValueOnce(new Promise<string>(() => undefined))
+
+    render(<NewsCard {...props} />)
+
+    expect(mocks.viewRender.mock.calls[0]?.[0].previewText).toBe(
+      "sanitized:en:A body seen before Back."
+    )
+    expect(screen.getByTestId("card-preview")).toHaveTextContent(
+      "sanitized:en:A body seen before Back."
+    )
+  })
+
+  it("previews a Markdown body as plain text and replays that text after Back", async () => {
+    const props = {
+      ...baseProps,
+      content:
+        "## Итоги рейтинга\n\nГУУ занял **18-е место** по методике [RAEX](https://raex-rr.com).",
+    }
+    // Drop the "en:" prefix of the localize mock so the body reaches the
+    // preview exactly as strip_html would return it.
+    mocks.sanitizeNewsText.mockImplementation(async (value: string) => value.slice(3))
+    const { unmount } = render(<NewsCard {...props} />)
+    const expected = "Итоги рейтинга. ГУУ занял 18-е место по методике RAEX."
+    await waitFor(() => expect(screen.getByTestId("card-preview")).toHaveTextContent(expected))
+    expect(lastViewProps().previewText).toBe(expected)
+    unmount()
+    mocks.viewRender.mockClear()
+    mocks.sanitizeNewsText.mockReturnValueOnce(new Promise<string>(() => undefined))
+
+    render(<NewsCard {...props} />)
+
+    expect(mocks.viewRender.mock.calls[0]?.[0].previewText).toBe(expected)
+  })
+
+  it("keeps only the hundred most recently sanitized previews", async () => {
+    const bodyAt = (index: number) => `Bounded body ${index}.`
+    const bodies = Array.from({ length: 101 }, (_, index) => bodyAt(index))
+    const { unmount } = render(
+      <>
+        {bodies.map((body) => (
+          <NewsCard key={body} {...baseProps} id={body} content={body} />
+        ))}
+      </>
+    )
+    await waitFor(() => expect(screen.getAllByText(/^sanitized:en:Bounded body/)).toHaveLength(101))
+    unmount()
+    mocks.sanitizeNewsText.mockImplementation(() => new Promise<string>(() => undefined))
+
+    render(<NewsCard {...baseProps} id="oldest" content={bodyAt(0)} />)
+    render(<NewsCard {...baseProps} id="kept" content={bodyAt(1)} />)
+
+    const previews = screen.getAllByTestId("card-preview")
+    expect(previews[0]).toHaveTextContent(/^$/)
+    expect(previews[1]).toHaveTextContent("sanitized:en:Bounded body 1.")
   })
 
   it("recomputes title, preview, category, reading time and edit data on prop changes", async () => {

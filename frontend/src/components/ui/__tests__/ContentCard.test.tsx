@@ -139,7 +139,8 @@ describe("ContentCard slots", () => {
     )
 
     const media = document.querySelector(".fallback-media")
-    expect(media).toHaveClass("relative", "w-full", "bg-glass")
+    expect(media).toHaveClass("relative", "w-full", "bg-surface-hover")
+    expect(media).not.toHaveClass("bg-glass")
     expect(media).toHaveStyle({ aspectRatio: "16/9" })
     expect(screen.getByText("Empty")).toBeInTheDocument()
     expect(screen.queryByRole("img")).not.toBeInTheDocument()

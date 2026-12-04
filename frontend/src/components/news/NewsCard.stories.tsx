@@ -12,7 +12,7 @@ import NewsCard, { type NewsCardProps } from "./NewsCard"
 // No module mocking needed: NewsCard passes `initialData` into useNewsInteraction,
 // so prop values render immediately and a failed background refetch is silent under
 // the preview QueryClient's retry:false. useBookmarks (localStorage/BroadcastChannel),
-// IndexedDB, useSpotlight, useAuth, useLanguage, sanitizeNewsText (regex fallback)
+// IndexedDB, useAuth, useLanguage, sanitizeNewsText (regex fallback)
 // all work in real-browser Storybook; api.delete is click-only. It delegates to lazy
 // NewsCardView WITHOUT its own Suspense, so the decorator supplies one.
 //

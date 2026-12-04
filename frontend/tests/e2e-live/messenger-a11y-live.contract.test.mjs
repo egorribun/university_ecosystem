@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import test from "node:test"
 import { URL } from "node:url"
+import { runInNewContext } from "node:vm"
 
 const specUrl = new URL("./messenger-a11y.live.spec.ts", import.meta.url)
 const configUrl = new URL("../../playwright.live.config.ts", import.meta.url)
@@ -116,4 +117,47 @@ test("accessibility behavior is driven by the browser and seeded UI, without net
   assert.doesNotMatch(spec, /page\.request\.(?:post|put|patch|delete)\(/u)
   assert.doesNotMatch(spec, /await page\.goto\(["']\/register["']\)/u)
   assert.doesNotMatch(spec, /console\.(?:log|info|debug)\(/u)
+})
+
+test("the R62 720x450 group-dialog reflow uses the RU and EN locale strings", async () => {
+  const spec = await readFile(specUrl, "utf8")
+  const locale = async (language, namespace) =>
+    JSON.parse(
+      await readFile(
+        new URL(`../../src/i18n/locales/${language}/${namespace}.json`, import.meta.url),
+        "utf8"
+      )
+    )
+  const declaration = spec.match(
+    /const GROUP_DIALOG_REFLOW_LABELS = (\{[\s\S]*?\n\}) as const/u
+  )?.[1]
+  assert.ok(declaration, "the reflow labels are a plain object literal")
+  const labels = runInNewContext("(" + declaration + ")")
+  for (const language of ["ru", "en"]) {
+    const [messenger, common] = await Promise.all([
+      locale(language, "messenger"),
+      locale(language, "common"),
+    ])
+    assert.deepEqual(JSON.parse(JSON.stringify(labels[language])), {
+      newChat: messenger.newChat,
+      close: common.buttons.close,
+      search: messenger.searchUsers,
+      groupTab: messenger.modeGroup,
+      groupName: messenger.groupName,
+      removeMember: messenger.removeMember.replace("{{name}}", "Иван Соколов"),
+      createGroup: messenger.createGroup,
+    })
+  }
+
+  const reflow = spec.slice(spec.indexOf('test("Messenger group dialog reflows at 720x450'))
+  assert.match(reflow, /page\.setViewportSize\(\{ width: 720, height: 450 \}\)/u)
+  assert.match(reflow, /for \(const language of \["ru", "en"\] as const\)/u)
+  assert.match(reflow, /toHaveAttribute\("lang", language\)/u)
+  assert.match(reflow, /toHaveAttribute\("data-color-scheme", "light"\)/u)
+  assert.match(reflow, /bounds\.x \+ bounds\.width, [^)]*\)\.toBeLessThanOrEqual\(720\)/u)
+  assert.match(reflow, /bounds\.y \+ bounds\.height, [^)]*\)\.toBeLessThanOrEqual\(450\)/u)
+  assert.match(reflow, /dimensions\.scroll, [^)]*\)\.toBeGreaterThan\(dimensions\.client\)/u)
+  assert.match(reflow, /rect\.width < 44 \|\| rect\.height < 44/u)
+  assert.match(reflow, /groupCreate\)\.toBeDisabled\(\)/u)
+  assert.doesNotMatch(reflow, /groupCreate\.click\(|test\.skip\(/u)
 })

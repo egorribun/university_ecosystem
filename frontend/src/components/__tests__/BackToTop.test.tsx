@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import postcss, { type AtRule } from "postcss"
 import { renderToString } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import BackToTop from "@/components/motion/BackToTop"
@@ -248,7 +251,46 @@ describe("BackToTop", () => {
       expect(screen.getByRole("button", { name: getLabel() })).toBeInTheDocument()
     )
     const wrap = screen.getByRole("button", { name: getLabel() }).parentElement?.parentElement
-    expect(wrap).toHaveClass("fixed", "right-6", "z-tooltip", "back-to-top-wrap")
+    // Below the navbar, the bottom nav and every modal layer (it used to sit
+    // at z-tooltip, over open dialogs).
+    expect(wrap).toHaveClass("fixed", "right-6", "z-(--z-sidebar)", "back-to-top-wrap")
+    expect(wrap).not.toHaveClass("z-tooltip")
     expect(wrap).toHaveStyle({ pointerEvents: "auto" })
+    // The FAB itself is a flat 48px round surface with a 1px subtle border.
+    expect(screen.getByRole("button", { name: getLabel() })).toHaveClass(
+      "size-12",
+      "rounded-full",
+      "border",
+      "border-border-subtle",
+      "bg-surface-raised",
+      "shadow-xs"
+    )
+  })
+
+  it("clears the phone bottom nav and hides while a modal is open", () => {
+    const authored = readFileSync(resolve(process.cwd(), "src/styles/tailwind.css"), "utf8")
+    const sheet = postcss.parse(authored)
+    const rules: Array<{ selector: string; media: string | null; decls: Record<string, string> }> =
+      []
+    sheet.walkRules((rule) => {
+      if (!rule.selector.includes(".back-to-top-wrap")) return
+      const decls: Record<string, string> = {}
+      rule.walkDecls((declaration) => {
+        decls[declaration.prop] = declaration.value
+      })
+      const media = rule.parent?.type === "atrule" ? (rule.parent as AtRule).params : null
+      rules.push({ selector: rule.selector, media, decls })
+    })
+
+    expect(rules).toContainEqual({
+      selector: ".back-to-top-wrap",
+      media: "(width < 48rem)",
+      decls: { "margin-bottom": "calc(var(--bottom-nav-h) + var(--safe-area-bottom))" },
+    })
+    expect(rules).toContainEqual({
+      selector: 'body:has([aria-modal="true"]) .back-to-top-wrap',
+      media: null,
+      decls: { visibility: "hidden" },
+    })
   })
 })

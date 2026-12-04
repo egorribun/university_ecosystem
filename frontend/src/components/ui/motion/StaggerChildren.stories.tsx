@@ -20,7 +20,7 @@ function StaggerItem({ index, label }: { index: number; label: string }) {
           borderRadius: 14,
           background: "var(--bg-surface)",
           color: "var(--text-primary)",
-          border: "1px solid var(--glass-border)",
+          border: "1px solid var(--border-subtle)",
         }}
       >
         <strong>{label}</strong>

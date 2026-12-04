@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import postcss, { type AtRule } from "postcss"
 import { describe, it, expect, vi } from "vitest"
 import { StoryList } from "../StoryList"
 import type { StoryItem } from "@/types/Story"
@@ -71,5 +74,39 @@ describe("StoryList", () => {
 
     await user.hover(screen.getByLabelText("Story: Story 1"))
     expect(handlePrefetch).toHaveBeenCalled()
+  })
+
+  it("sizes the strip to whole circles only when asked (the dashboard hero)", () => {
+    const { rerender } = render(<StoryList stories={mockStories} onOpenStory={vi.fn()} />)
+    const strip = screen.getByRole("list")
+    expect(strip).not.toHaveClass("story-strip-whole")
+
+    rerender(<StoryList stories={mockStories} onOpenStory={vi.fn()} fitWholeStories />)
+    expect(screen.getByRole("list")).toHaveClass(
+      "story-strip-whole",
+      "snap-x",
+      "snap-mandatory",
+      "overflow-x-auto"
+    )
+    for (const item of screen.getAllByRole("listitem")) expect(item).toHaveClass("snap-start")
+  })
+
+  it("defines the whole-circle width from the circle and gap pitch", () => {
+    const authored = readFileSync(resolve(process.cwd(), "src/styles/tailwind.css"), "utf8")
+    const utility = postcss
+      .parse(authored)
+      .nodes.find(
+        (node): node is AtRule =>
+          node.type === "atrule" && node.name === "utility" && node.params === "story-strip-whole"
+      )
+    const decls: Record<string, string> = {}
+    utility?.walkDecls((declaration) => {
+      decls[declaration.prop] = declaration.value.replace(/\s+/gu, "")
+    })
+    expect(decls).toEqual({
+      width:
+        "calc(round(down,100%+var(--fluid-gap),var(--size-story-md)+var(--fluid-gap))-var(--fluid-gap))",
+      "max-width": "100%",
+    })
   })
 })

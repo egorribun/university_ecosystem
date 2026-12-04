@@ -26,8 +26,6 @@
   "labels": {
     "course": "Course",
     "recordBook": "Record book",
-    "vcard": "Contact card",
-    "viewQR": "View QR code",
     "institute": "Institute",
     "educationLevel": "Education level",
     "department": "Department",
@@ -37,13 +35,8 @@
     "about": "About"
   },
   "placeholders": {
-    "status": "Status not set",
     "email": "Email not specified",
-    "telegram": "Telegram not specified",
     "about": "Tell us about yourself"
-  },
-  "tooltips": {
-    "scanToSave": "Scan with your camera to save the contact"
   },
   "fields": {
     "achievementIssuerFallback": "Academic Board",
@@ -58,7 +51,6 @@
   },
   "sections": {
     "nowPlaying": "Now playing",
-    "details": "Details",
     "profileDetails": "Profile details",
     "achievements": "Achievements"
   },
@@ -79,9 +71,23 @@
     "track": "Specialization",
     "program": "Education program",
     "achievements": "Achievements",
-    "save": "SAVE",
-    "saving": "SAVING...",
-    "cancel": "CANCEL"
+    "achievementsEmpty": "No achievements yet",
+    "achievementLegend": "Achievement {{number}}",
+    "achievementName": "Title",
+    "achievementIssuer": "Organizer",
+    "achievementDate": "Date",
+    "achievementMonth": "Month",
+    "achievementMonthEmpty": "No month",
+    "achievementYear": "Year",
+    "achievementYearPlaceholder": "YYYY",
+    "achievementYearMissing": "Add a year — the month is not saved without it",
+    "achievementLink": "Link",
+    "addAchievement": "Add achievement",
+    "removeAchievement": "Remove",
+    "removeAchievementLabel": "Remove achievement {{number}}",
+    "save": "Save",
+    "saving": "Saving…",
+    "cancel": "Cancel"
   },
   "chips": {
     "teacher": "Teacher",

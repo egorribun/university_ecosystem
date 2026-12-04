@@ -188,8 +188,8 @@ test.describe("@a11y local-injected axe-core regression", () => {
     //
     // W147 SW1 iter 1: 60_000 ms ceiling (was 30_000 ms initial) after
     // local empirical: 30s capped axe.run pre-emptively on chromium with
-    // full WCAG 2.0/2.1/2.2 AA tag set against /login DOM (ParticleAuthBg
-    // even under VITE_E2E_MODE reductions + Framer Motion glass effects =
+    // full WCAG 2.0/2.1/2.2 AA tag set against /login DOM (then a particle
+    // canvas and glass effects, even under VITE_E2E_MODE reductions =
     // ~80 rules × O(elements) including expensive color-contrast walk).
     // 60_000 ms gives axe.run the headroom it needs while staying under
     // Playwright's 90_000 ms test timeout so failures still surface as

@@ -17,8 +17,6 @@ import { Button } from "@/components/ui/Button"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import Snackbar from "@/components/ui/Snackbar"
 import { SEO } from "@/components/ui/SEO"
-import useMediaQuery from "@/hooks/useMediaQuery"
-import { breakpoints } from "@/theme/tokens"
 import { useEventDetailQuery, useEventNavigation } from "@/api/hooks/events"
 import { useSwipe } from "@/hooks/useSwipe"
 import { useRelatedEvents } from "@/hooks/useRelatedEvents"
@@ -38,7 +36,6 @@ import { EventDetailNavigation } from "@/components/events/EventDetailNavigation
 import { RelatedEvents } from "@/components/events/RelatedEvents"
 import { EventDetailSkeleton } from "@/components/events/EventDetailSkeleton"
 import { EventDetailEditDialog } from "@/components/events/EventDetailEditDialog"
-import { EventsBackdrop } from "@/components/events/EventsBackdrop"
 
 export default function EventDetail() {
   const { id } = useParams({ strict: false }) as { id: string }
@@ -47,8 +44,6 @@ export default function EventDetail() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const isRestoring = useIsRestoring()
-  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
-  const isNarrow = useMediaQuery(`(max-width: ${breakpoints.content})`)
   const { t, i18n } = useTranslation(["events", "common"])
   const language: ResolvedLang = i18n.language?.startsWith("en") ? "en" : "ru"
 
@@ -167,7 +162,7 @@ export default function EventDetail() {
     return (
       <>
         <SEO title={t("events:pageTitle")} description={t("events:pageDescription")} />
-        <EventDetailSkeleton isNarrow={isNarrow} prefersReducedMotion={prefersReducedMotion} />
+        <EventDetailSkeleton />
       </>
     )
   }
@@ -179,9 +174,8 @@ export default function EventDetail() {
     return (
       <>
         <SEO title={t("events:pageTitle")} description={t("events:pageDescription")} />
-        <div className="events-theme aurora-mesh relative min-h-[60vh] flex items-center justify-center px-4">
-          <EventsBackdrop isNarrow={isNarrow} prefersReducedMotion={prefersReducedMotion} />
-          <div className="relative z-[1] glass-layer-surface glass-noise rounded-2xl p-8 sm:p-10 max-w-[28rem] text-center space-y-4">
+        <div className="events-theme relative min-h-[60vh] flex items-center justify-center px-4">
+          <div className="relative z-[1] rounded-xl border border-border-subtle bg-surface shadow-xs p-8 sm:p-10 max-w-[28rem] text-center space-y-4">
             <div
               className="mb-2 inline-flex h-16 w-16 items-center justify-center rounded-full bg-surface-hover text-text-secondary"
               aria-hidden="true"
@@ -193,7 +187,7 @@ export default function EventDetail() {
                 ? t("events:detail.messages.notFound")
                 : t("events:detail.messages.loadFailed")}
             </p>
-            <Button variant="glass" onClick={() => navigate({ to: "/events" })}>
+            <Button variant="outline" onClick={() => navigate({ to: "/events" })}>
               {t("common:buttons.back")}
             </Button>
           </div>
@@ -209,12 +203,9 @@ export default function EventDetail() {
       <div ref={progressRef} className="events-reading-progress" aria-hidden="true" />
 
       <div
-        className="events-theme aurora-mesh relative min-h-screen overflow-clip touch-pan-y"
+        className="events-theme relative min-h-screen overflow-clip touch-pan-y"
         {...swipeHandlers}
       >
-        {/* Backdrop decoratives */}
-        <EventsBackdrop isNarrow={isNarrow} prefersReducedMotion={prefersReducedMotion} />
-
         {/* Content */}
         <div className="relative z-[1] px-4 sm:px-6 md:px-10 lg:px-14 pb-20 pt-6 sm:pt-8">
           <SEO
@@ -226,7 +217,7 @@ export default function EventDetail() {
           <Button
             onClick={handleBack}
             leadingIcon={<ArrowBackIcon size={18} />}
-            variant="glass"
+            variant="outline"
             className="mb-6"
           >
             {t("common:buttons.back")}
@@ -257,14 +248,7 @@ export default function EventDetail() {
             {/* Hero image with view transition + lightbox */}
             {event.image_url && <EventDetailHero imageUrl={event.image_url} />}
 
-            {/* Description */}
-            {event.description && (
-              <p className="whitespace-pre-line text-base leading-relaxed text-text-primary max-w-[65ch]">
-                {event.description}
-              </p>
-            )}
-
-            {/* Body — About editor + Files */}
+            {/* Body — the description section (summary and long text) and files */}
             <EventDetailBody
               event={event}
               language={language}

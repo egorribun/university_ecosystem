@@ -45,7 +45,7 @@ describe("Footer", () => {
 
     const links = container.querySelectorAll("a.footer-link-premium")
     // Navigation column: dashboard + news + schedule + events + map (5)
-    // Profile column: profile + settings (2)
+    // Account column: Settings → Account + Settings → General (2)
     // Total: 7
     expect(links.length).toBe(7)
 
@@ -55,8 +55,9 @@ describe("Footer", () => {
     findLinkByHref(container, "/schedule")
     findLinkByHref(container, "/events")
     findLinkByHref(container, "/map")
-    findLinkByHref(container, "/profile")
-    findLinkByHref(container, "/settings")
+    findLinkByHref(container, "/settings?tab=general")
+    expect(container.querySelector('a.footer-link-premium[href="/settings"]')).not.toBeNull()
+    expect(container.querySelector('a.footer-link-premium[href^="/profile"]')).toBeNull()
   })
 
   it("renders copyright with the current year", async () => {
@@ -104,12 +105,13 @@ describe("Footer", () => {
     expect(container.querySelector(".footer-stagger-item")).not.toBeInTheDocument()
   })
 
-  it("marks the static accent divider as decorative", async () => {
+  it("drops the decorative gradient accent divider", async () => {
     const { container } = await renderWithRouter({ ui: Footer, path: "/", authProvider: false })
 
-    expect(container.querySelector("footer > .footer-accent-stripe")).toHaveAttribute(
-      "aria-hidden",
-      "true"
+    expect(container.querySelector(".footer-accent-stripe")).not.toBeInTheDocument()
+    expect(container.querySelector("footer")?.firstElementChild).toHaveClass(
+      "relative",
+      "z-surface"
     )
   })
 
@@ -135,6 +137,46 @@ describe("Footer", () => {
 
     const link = findLinkByHref(container, "/news")
     expect(link.dataset.status).toBe("active")
+  })
+
+  it.each([
+    // The Account tab is the default, so its URL carries no `tab`.
+    ["/settings", "account"],
+    ["/settings?edit=1", "account"],
+    ["/settings?tab=general", "general"],
+    ["/settings?tab=security", "neither"],
+  ] as const)("marks only the footer link of the open Settings tab on %s", async (url, active) => {
+    const { container } = await renderWithRouter({
+      ui: Footer,
+      path: "/settings",
+      initialPath: url,
+      authProvider: false,
+    })
+
+    const account = container.querySelector<HTMLAnchorElement>(
+      'a.footer-link-premium[href="/settings"]'
+    )!
+    const general = findLinkByHref(container, "/settings?tab=general")
+    expect(account.dataset.status).toBe(active === "account" ? "active" : undefined)
+    expect(general.dataset.status).toBe(active === "general" ? "active" : undefined)
+  })
+
+  it("keeps the footer copy at the readable 80% white and in sentence-case headings", async () => {
+    const { container } = await renderWithRouter({ ui: Footer, path: "/", authProvider: false })
+
+    const bottomLines = Array.from(container.querySelectorAll("footer p")).slice(-2)
+    expect(bottomLines).toHaveLength(2)
+    for (const line of bottomLines) {
+      expect(line).toHaveClass("text-sm", "opacity-hover")
+      expect(line.className).not.toMatch(/opacity-(?:dim|medium|soft)/)
+    }
+    for (const heading of Array.from(container.querySelectorAll("footer h3"))) {
+      expect(heading.className).not.toMatch(/\buppercase\b|tracking-widest/)
+    }
+    // The mark sits on the shared light plate, which stays light in dark mode.
+    expect(container.querySelector("footer img")?.parentElement).toHaveClass(
+      "bg-(--brand-mark-plate)"
+    )
   })
 
   it("does NOT mark inactive links with data-status='active'", async () => {

@@ -555,3 +555,40 @@ test("only the original failed zoom assertion arms the afterEach diagnostic", as
   )
   assert.doesNotMatch(spec.slice(assertion, hook), /await reportMapZoomAfterEach/u)
 })
+
+test("the R20 wheel and pinch sequence reuses the three-step long-task measurement", async () => {
+  const [spec, measurement] = await Promise.all([
+    readFile(specUrl, "utf8"),
+    readFile(measurementUrl, "utf8"),
+  ])
+  const start = spec.indexOf(
+    'test("live MapLibre wheel and pinch zoom have no long task at or above 50 ms"'
+  )
+  assert.ok(start > spec.indexOf('test("live MapLibre zoom has no main-thread long task'))
+  const gesture = spec.slice(start)
+  // Three gestures produce the 3 steps x 3 phases + stop mark layout the classifier orders.
+  assert.match(
+    spec,
+    /const GESTURE_ZOOM_SEQUENCE = \["wheel-in", "pinch-in", "wheel-out"\] as const/u
+  )
+  assert.match(measurement, /marks\.length === 10/u)
+  assert.equal([...spec.matchAll(/await routeDeterministicMapResources\(page\)/gu)].length, 2)
+  assert.match(gesture, /mobile \? \{ width: 390, height: 844 \} : \{ width: 1440, height: 900 \}/u)
+  assert.match(gesture, /toHaveAttribute\("lang", "ru"\)/u)
+  assert.match(gesture, /toHaveAttribute\("data-color-scheme", "light"\)/u)
+  assert.match(
+    gesture,
+    /Emulation\.setTouchEmulationEnabled", \{\s*enabled: true,\s*maxTouchPoints: 2/u
+  )
+  assert.match(gesture, /await startMapZoomLongTaskMeasurement\(page\)/u)
+  assert.match(gesture, /await page\.mouse\.wheel\(/u)
+  assert.match(gesture, /await pinchMapOpen\(page, touchSession, origin\)/u)
+  for (const type of ["touchStart", "touchMove", "touchEnd"]) {
+    assert.match(gesture, new RegExp(`Input\\.dispatchTouchEvent", \\{\\s*type: "${type}"`, "u"))
+  }
+  assert.match(gesture, /stopLongTaskMeasurement\(page, LONG_TASK_THRESHOLD_MS\)/u)
+  assert.match(gesture, /sample\.duration >= LONG_TASK_THRESHOLD_MS/u)
+  assert.match(gesture, /\.toEqual\(\[\]\)/u)
+  assert.match(gesture, /observer\.observe\(\{ type: "longtask", buffered: false \}\)/u)
+  assert.doesNotMatch(gesture, /test\.skip\(/u)
+})

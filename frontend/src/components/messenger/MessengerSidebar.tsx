@@ -67,9 +67,7 @@ export function MessengerSidebar({
   // reduction at MotionConfig level via W127 hoist, but framer-motion docs
   // recommend explicit per-component guards for prop-level control).
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
-  const newChatHoverAnim = prefersReducedMotion
-    ? undefined
-    : { scale: 1.08, backgroundColor: "var(--msg-sidebar-hover)" }
+  const newChatHoverAnim = prefersReducedMotion ? undefined : { scale: 1.08 }
   const newChatTapAnim = prefersReducedMotion ? undefined : { scale: 0.94 }
   const sidebarInitial =
     isMobile && !prefersReducedMotion ? { x: -MOBILE_MENU_WIDTH, opacity: 0 } : undefined
@@ -108,20 +106,14 @@ export function MessengerSidebar({
       transition={
         prefersReducedMotion ? { duration: 0 } : { duration: 0.4, ease: [0.22, 1, 0.36, 1] }
       }
-      className="panel-glass relative z-deep flex h-full w-full flex-col md:w-(--layout-max-sidebar) lg:w-(--layout-max-sidebar)"
+      className="relative z-deep flex h-full w-full flex-col border-r border-border-subtle bg-surface md:w-(--layout-max-sidebar) lg:w-(--layout-max-sidebar)"
     >
-      {/* Wave 183 polish-v1: dropped `.header-glass border-b` cheap divider +
-          `bg-(--bg-surface-raised)` search wrapper that introduced a hard
-          background-color edge against the chat list below. Header + search
-          now share the panel-glass surface; ambient gradient divider below
-          (`.messenger-controls-divider`) provides intentional separation
-          matching W181 violet/pink palette. Increased header padding
-          (px-5 pt-5 pb-4) for breathing room around the title — user
-          reported "верхняя часть левого блока" needed visual upgrade. */}
-      <div className="sticky top-0 z-deep flex items-center justify-between bg-surface/[calc(var(--opacity-medium)*100%)] px-5 pt-5 pb-4 backdrop-blur-xl">
-        <h1 className="sf-pro text-2xl font-bold tracking-tight">{t("messenger:title")}</h1>
-        {/* The icon is the brand colour on the brand-subtle fill (>= 3:1 in
-            both themes); the msg-active token is a row background, not a
+      {/* Header + search share the flat sidebar surface; a 1px subtle border
+          under the search separates the controls from the chat list. */}
+      <div className="sticky top-0 z-deep flex items-center justify-between bg-surface px-5 pt-5 pb-4">
+        <h1 className="text-2xl font-semibold tracking-tight">{t("messenger:title")}</h1>
+        {/* The icon is the brand colour on the flat surface (>= 3:1 in both
+            themes); the msg-active token is a row background, not a
             foreground, and left the icon at ~1.15:1. */}
         <m.button
           id="messenger-new-chat-btn"
@@ -129,27 +121,27 @@ export function MessengerSidebar({
           whileHover={newChatHoverAnim}
           whileTap={newChatTapAnim}
           onClick={handleStartNewChat}
-          className="rounded-full border border-brand/[calc(var(--opacity-dim)*100%)] bg-brand-subtle-bg p-2 text-brand min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)"
+          className="rounded-lg border border-border-subtle bg-surface p-2 text-brand min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
           aria-label={t("messenger:newChat")}
         >
           <SquarePen className="h-5 w-5" strokeWidth={2.5} />
         </m.button>
       </div>
 
-      <div className="px-5 pb-4">
+      <div className="border-b border-border-subtle px-5 pb-4">
         <TextField
           id="messenger-sidebar-search"
           ref={searchInputRef}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          inputClassName="matte-input border-none py-2.5 outline-none transition-all"
+          inputClassName="min-h-11 py-2.5"
           leadingIcon={<Search className="h-4 w-4" />}
           placeholder={t("messenger:search")}
-          className="w-full"
+          // fullWidth widens the input itself. A wrapper className alone left
+          // TextField's default `w-auto` input at its intrinsic ~20ch width.
+          fullWidth
         />
       </div>
-
-      <div className="messenger-controls-divider" aria-hidden="true" />
 
       <ContactList
         contacts={filteredContacts}
@@ -186,7 +178,7 @@ export function MessengerSidebar({
             onClick={() => {
               void onLoadMoreChats()
             }}
-            className="w-full min-h-[44px] rounded-full px-4 py-2 text-sm font-semibold text-brand transition-colors hover:bg-(--bg-surface-hover) disabled:opacity-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500)"
+            className="w-full min-h-[44px] rounded-lg px-4 py-2 text-sm font-medium text-brand transition-colors hover:bg-surface-hover disabled:opacity-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           >
             {isLoadingMoreChats
               ? t("messenger:pagination.loadingMoreChats")

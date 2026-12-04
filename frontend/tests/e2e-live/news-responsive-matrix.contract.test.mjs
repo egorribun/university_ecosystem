@@ -78,3 +78,37 @@ test("the bounded News overflow diagnostic names only tag and class geometry", a
   assert.match(spec, /metrics\.documentWidth > width \+ 1 \|\| metrics\.viewportWidth !== width/u)
   assert.doesNotMatch(spec, /innerText|innerHTML/u)
 })
+
+test("the R62 720x450 News recheck measures 44 px targets in RU and EN", async () => {
+  const [spec, newsHeader, englishNewsSource, russianNewsSource] = await Promise.all([
+    readFile(specUrl, "utf8"),
+    readFile(newsHeaderUrl, "utf8"),
+    readFile(englishNewsUrl, "utf8"),
+    readFile(russianNewsUrl, "utf8"),
+  ])
+  const reflow = spec.slice(spec.indexOf('test("seeded News reflows at the 720x450'))
+  assert.ok(reflow.length > 0)
+  assert.match(spec, /const REFLOW_VIEWPORT = \{ width: 720, height: 450 \} as const/u)
+  assert.match(spec, /const REFLOW_MIN_TARGET_PX = 44\n/u)
+  const toolbarName = /Фильтр новостей|Filter news/u
+  const searchName = /Поиск новостей|Search news/u
+  for (const source of [englishNewsSource, russianNewsSource]) {
+    const news = JSON.parse(source)
+    assert.match(news.aria.categoryFilter, toolbarName)
+    assert.match(news.search.placeholder, searchName)
+  }
+  assert.ok(reflow.includes('getByRole("toolbar", { name: /Фильтр новостей|Filter news/u })'))
+  assert.ok(reflow.includes('getByRole("textbox", { name: /Поиск новостей|Search news/u })'))
+  assert.match(newsHeader, /className="min-h-11 w-full rounded-xl/u)
+  assert.match(newsHeader, /min-h-\[44px\] min-w-\[44px\]/u)
+  assert.match(reflow, /for \(const language of \["ru", "en"\] as const\)/u)
+  assert.match(reflow, /await selectLanguageThroughSettings\(page, language\)/u)
+  assert.match(reflow, /toHaveAttribute\("data-color-scheme", "light"\)/u)
+  for (const key of ["ArrowLeft", "ArrowRight", "Enter"]) {
+    assert.ok(reflow.includes(`page.keyboard.press("${key}")`))
+  }
+  assert.match(reflow, /metrics\.documentWidth,[\s\S]*?\.toBeLessThanOrEqual\(width \+ 1\)/u)
+  assert.match(reflow, /toBeGreaterThanOrEqual\(\s*REFLOW_MIN_TARGET_PX\s*\)/u)
+  assert.match(reflow, /targetWidth < REFLOW_MIN_TARGET_PX \|\| height < REFLOW_MIN_TARGET_PX/u)
+  assert.doesNotMatch(reflow, /test\.skip\(/u)
+})

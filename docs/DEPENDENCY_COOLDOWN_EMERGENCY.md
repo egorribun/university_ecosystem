@@ -616,6 +616,14 @@ window reaches the cutoff at 2026-12-03T09:59:27Z, remove the cutoff and the
 temporary exact constraint and keep the floor. No other package receives an
 exception.
 
+Closure, 2026-12-03: this exception is closed. After the boundary, the fixed
+cutoff and the temporary `semver==3.1.3` constraint were removed from
+`pyproject.toml` and `uv.lock`; the durable floor `semver>=3.1.3,<4` remains.
+Pinned uv 0.12.23 re-locked from the existing cache offline without package
+upgrades, and `uv lock --check` passes. All 236 package records remain
+unchanged, and the lock still resolves semver 3.1.3, which the ordinary
+seven-day cooldown now admits. This entry is history, not an active permission.
+
 ## Exact busybox security exception, 2026-12-03
 
 CVE-2026-140044 (HIGH in the required Trivy image scans) reports that the

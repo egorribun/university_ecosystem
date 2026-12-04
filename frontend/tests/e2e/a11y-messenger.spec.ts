@@ -29,7 +29,7 @@ import { useMockApi } from "./utils/mockApi"
  * (axe-core injection memory pressure on those projects).
  *
  * The mock user has 0 contacts / 0 chats / 0 messages so the empty-state +
- * MessengerBackdrop + i18n hero-text are what axe scans. ContactList +
+ * flat page surface + i18n hero-text are what axe scans. ContactList +
  * ChatWindow + TypingIndicator render paths are NOT exercised here (Docker
  * chain scope per W181 NEW caveat #2 carry-forward).
  *

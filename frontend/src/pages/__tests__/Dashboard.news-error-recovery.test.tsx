@@ -54,12 +54,9 @@ vi.mock("@/components/layout/PageLayout", () => ({
   PageLayout: ({ children }: { children: ReactNode }) => <main>{children}</main>,
 }))
 vi.mock("@/components/dashboard/DashboardHero", () => ({ DashboardHero: () => null }))
-vi.mock("@/components/dashboard/DashboardBackdrop", () => ({ DashboardBackdrop: () => null }))
-vi.mock("@/components/dashboard/WeatherAmbient", () => ({ WeatherAmbient: () => null }))
 vi.mock("@/components/dashboard/ScheduleCard", () => ({ ScheduleCard: () => null }))
 vi.mock("@/components/dashboard/EventsCard", () => ({ EventsCard: () => null }))
 vi.mock("@/components/stories", () => ({ DashboardStories: () => null }))
-vi.mock("@/components/dashboard/NewsCardBackground", () => ({ NewsCardBackground: () => null }))
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { to: string }) => (
     <a href={to} {...props}>
@@ -208,7 +205,7 @@ it("keeps exhausted dashboard news requests stopped when revealing the card", as
     expect(state()).toMatchObject({ status: "error", fetchStatus: "idle" })
     const region = view.container.querySelector(".vt-dash-news")
     expect(region).toHaveAttribute("aria-busy", "false")
-    expect(region?.querySelector(".dash-panel-news")).toBeInTheDocument()
+    expect(region?.querySelector(".refetch-shimmer[data-refetching='false']")).toBeInTheDocument()
     expect(region?.querySelector(".skeleton-morph-content")).toHaveAttribute("data-loaded", "true")
 
     // Flush the settled view once more: a new observer must not restart it.

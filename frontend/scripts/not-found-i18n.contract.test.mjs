@@ -62,6 +62,16 @@ test("the generated 404 shell applies the selected RU/EN locale without raw keys
         document.querySelector('a[data-i18n="notFound.login"]')?.getAttribute("href"),
         "/login"
       )
+      // The header's product name follows the language too, outside the four
+      // notFound.* strings.
+      assert.equal(
+        document.querySelector("[data-not-found-brand]")?.textContent,
+        getStrings(language).meta.title
+      )
+      assert.equal(
+        document.querySelector("[data-not-found-brand]")?.closest("a")?.getAttribute("href"),
+        "/dashboard"
+      )
     } finally {
       restoreWindow()
       restoreDocument()

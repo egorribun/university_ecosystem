@@ -1,4 +1,3 @@
-import { expectInlineBackground } from "@/tests/helpers/expectInlineBackground"
 import { fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -249,7 +248,7 @@ describe("MobileMenu closure paths", () => {
     )
     expect(overlayState.setOverlayState).toHaveBeenCalledWith("mobile-drawer", {
       scrollLocked: true,
-      blurred: true,
+      blurred: false,
     })
 
     const backdrop = screen.getByTestId("mobile-menu-backdrop")
@@ -267,21 +266,22 @@ describe("MobileMenu closure paths", () => {
       "inset-y-0",
       "right-0",
       "z-overlay",
-      "drawer-glass",
-      "glass-noise",
-      "shadow-glass-strong"
+      "border-l",
+      "border-border-subtle",
+      "bg-surface",
+      "shadow-md"
     )
+    expect(dialog.className).not.toMatch(/glass|backdrop-blur/)
+    expect(backdrop.className).not.toMatch(/backdrop-blur/)
     const closeButtons = screen.getAllByRole("button", { name: "navigation:aria.closeMenu" })
     expect(closeButtons.at(-1)).toHaveAttribute("data-motion-while-tap", '{"scale":0.9}')
     expect(closeButtons.at(-1)).toHaveAttribute(
       "data-motion-transition",
       '{"type":"spring","stiffness":260,"damping":25,"mass":1}'
     )
-    const separator = dialog.querySelector('[style*="var(--glass-border)"]') as HTMLElement | null
-    expectInlineBackground(
-      separator,
-      "linear-gradient(90deg, transparent, var(--glass-border), transparent)"
-    )
+    const separator = dialog.querySelector(".h-px.bg-border-subtle")
+    expect(separator).toHaveAttribute("aria-hidden", "true")
+    expect(dialog.querySelector("[style*='gradient']")).toBeNull()
 
     const navEntries = motionState.entries.filter(({ tag }) => tag === "li")
     expect(navEntries[0]?.props.initial).toEqual({ opacity: 0, x: 20 })
@@ -295,9 +295,9 @@ describe("MobileMenu closure paths", () => {
     expect(screen.getByRole("link", { name: "Home" })).not.toHaveAttribute("data-active")
 
     await user.click(screen.getByRole("button", { name: "profile-action" }))
-    expect(go).toHaveBeenCalledWith("/profile")
+    expect(go).toHaveBeenLastCalledWith("/settings", { tab: "account" })
     await user.click(screen.getByRole("button", { name: "settings-action" }))
-    expect(go).toHaveBeenCalledWith("/settings")
+    expect(go).toHaveBeenLastCalledWith("/settings", { tab: "general" })
     await user.click(screen.getByRole("button", { name: "notifications-action" }))
     expect(notificationClick).toHaveBeenCalledOnce()
     await user.click(screen.getByRole("button", { name: "search-action" }))
@@ -347,7 +347,7 @@ describe("MobileMenu closure paths", () => {
 
     expect(overlayState.setOverlayState).toHaveBeenCalledWith("mobile-drawer", {
       scrollLocked: true,
-      blurred: true,
+      blurred: false,
     })
     view.rerender(
       <MobileMenu
@@ -427,7 +427,7 @@ describe("MobileMenu closure paths", () => {
 
     expect(overlayState.setOverlayState).toHaveBeenNthCalledWith(1, "mobile-drawer", {
       scrollLocked: true,
-      blurred: true,
+      blurred: false,
     })
 
     view.rerender(
@@ -488,7 +488,7 @@ describe("MobileMenu closure paths", () => {
     document.removeEventListener("keydown", listener)
   })
 
-  it("exposes the drawer description, backdrop semantics, safe width, and accent", () => {
+  it("exposes the drawer description, scrim semantics, safe width, and no accent gradient", () => {
     renderMenu({ isAuth: false, user: null })
 
     const backdrop = screen.getByTestId("mobile-menu-backdrop")
@@ -504,7 +504,7 @@ describe("MobileMenu closure paths", () => {
       "pb-[env(safe-area-inset-bottom,0px)]"
     )
     expect(screen.getByText("navigation:aria.mobileMenuDescription")).toBeInTheDocument()
-    expect(document.querySelector('[style*="var(--drawer-accent-gradient)"]')).toBeInTheDocument()
+    expect(document.querySelector('[style*="var(--drawer-accent-gradient)"]')).toBeNull()
   })
 
   it("clamps a negative swipe offset instead of translating the drawer left", () => {

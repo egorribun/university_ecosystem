@@ -98,7 +98,7 @@ async function chooseLanguage(page: Page, languageOption: RegExp) {
 }
 
 async function selectLanguageThroughSettings(page: Page, locale: EventLocale) {
-  await page.goto("/settings")
+  await page.goto("/settings?tab=general")
   await expect(page.getByRole("heading", { name: /Settings|Настройки/u })).toBeVisible()
   await openLanguageOptions(page)
 

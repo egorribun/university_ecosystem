@@ -23,7 +23,7 @@ let inputVariantsCache: InputVariantFn | null = null
 function inputVariants(props?: InputVariantProps): string {
   if (inputVariantsCache === null) {
     inputVariantsCache = cva(
-      "flex min-h-12 w-full rounded-lg border border-border-subtle bg-surface px-4 py-3 text-base font-medium text-text-primary shadow-sm transition-all duration-slow placeholder:text-text-tertiary focus:border-border-focus input-focus-glow disabled:cursor-not-allowed disabled:opacity-medium file:border-0 file:bg-transparent file:text-sm file:font-medium",
+      "flex min-h-12 w-full rounded-lg border border-(--input-border) bg-surface px-4 py-3 text-base font-normal text-text-primary transition-colors duration-fast placeholder:text-(--input-placeholder) focus:border-border-focus input-focus-glow disabled:cursor-not-allowed disabled:border-(--bg-disabled) disabled:bg-(--bg-disabled) disabled:text-(--text-disabled) file:border-0 file:bg-transparent file:text-sm file:font-medium",
       {
         variants: {
           error: {

@@ -1,5 +1,6 @@
 import { useId } from "react"
 import { cn } from "@/utils/cn"
+import { BodyPortal } from "@/components/ui/BodyPortal"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import { AnimatePresence, m } from "framer-motion"
 
@@ -38,80 +39,75 @@ export function ConfirmDialog({
   return (
     <AnimatePresence>
       {open && (
-        <m.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-modal flex items-center justify-center bg-drawer-overlay p-4 backdrop-blur-md"
-          role="presentation"
-        >
+        <BodyPortal key="confirm-dialog">
           <m.div
-            ref={dialogRef}
-            tabIndex={-1}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape") return
-              event.preventDefault()
-              event.stopPropagation()
-              if (!isLoading) onCancel()
-            }}
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby={titleId}
-            aria-describedby={messageId}
-            initial={{ scale: 0.9, opacity: 0, y: 20 }}
-            animate={{ scale: 1, opacity: 1, y: 0 }}
-            exit={{ scale: 0.9, opacity: 0, y: 20 }}
-            className="w-full max-w-[28rem] overflow-hidden rounded-2xl border border-(--glass-border) bg-(--bg-surface) shadow-premium dark:bg-page"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-modal flex items-center justify-center bg-drawer-overlay p-4"
+            role="presentation"
           >
-            <div className="flex flex-col gap-4 p-8">
-              <h3 id={titleId} className="sf-pro text-xl font-bold tracking-tight">
-                {title}
-              </h3>
-              <p
-                id={messageId}
-                className="text-base font-medium leading-relaxed text-text-secondary"
-              >
-                {message}
-              </p>
-              <div className="flex justify-end gap-3 pt-4">
-                <m.button
-                  type="button"
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.95 }}
-                  onClick={onCancel}
-                  disabled={isLoading}
-                  className="rounded-sm border border-border-subtle px-6 py-3 text-sm font-bold transition-colors focus-ring-premium disabled:opacity-50 disabled:pointer-events-none"
-                >
-                  {cancelText}
-                </m.button>
-                <m.button
-                  type="button"
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.95 }}
-                  onClick={onConfirm}
-                  disabled={isLoading}
-                  aria-busy={isLoading}
-                  className={cn(
-                    "rounded-sm px-6 py-3 text-sm font-bold text-inverse-text shadow-surface transition-all focus-ring-premium disabled:opacity-50 disabled:pointer-events-none flex items-center gap-2",
-                    variant === "danger"
-                      ? "bg-error-text shadow-glow-error"
-                      : variant === "warning"
-                        ? "bg-warning-text shadow-glow-warning"
-                        : "bg-brand shadow-glow-primary"
-                  )}
-                >
-                  {isLoading && (
-                    <div
-                      className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white"
-                      aria-hidden="true"
-                    />
-                  )}
-                  {confirmText}
-                </m.button>
+            <m.div
+              ref={dialogRef}
+              tabIndex={-1}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return
+                event.preventDefault()
+                event.stopPropagation()
+                if (!isLoading) onCancel()
+              }}
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby={titleId}
+              aria-describedby={messageId}
+              initial={{ scale: 0.9, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.9, opacity: 0, y: 20 }}
+              className="w-full max-w-[28rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-md"
+            >
+              <div className="flex flex-col gap-4 p-6 sm:p-8">
+                <h3 id={titleId} className="text-xl font-semibold tracking-tight">
+                  {title}
+                </h3>
+                <p id={messageId} className="text-base leading-relaxed text-text-secondary">
+                  {message}
+                </p>
+                <div className="flex justify-end gap-3 pt-4">
+                  <button
+                    type="button"
+                    onClick={onCancel}
+                    disabled={isLoading}
+                    className="min-h-11 rounded-lg border border-border-subtle bg-surface px-5 py-2.5 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-ring-premium disabled:opacity-50 disabled:pointer-events-none"
+                  >
+                    {cancelText}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onConfirm}
+                    disabled={isLoading}
+                    aria-busy={isLoading}
+                    className={cn(
+                      "flex min-h-11 items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-medium transition-colors focus-ring-premium disabled:opacity-50 disabled:pointer-events-none",
+                      variant === "danger"
+                        ? "bg-error-text text-inverse-text"
+                        : variant === "warning"
+                          ? "bg-warning-text text-inverse-text"
+                          : "bg-brand-solid text-on-brand hover:bg-brand-solid-hover"
+                    )}
+                  >
+                    {isLoading && (
+                      <div
+                        className="h-4 w-4 animate-spin rounded-full border-2 border-current/30 border-t-current"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {confirmText}
+                  </button>
+                </div>
               </div>
-            </div>
+            </m.div>
           </m.div>
-        </m.div>
+        </BodyPortal>
       )}
     </AnimatePresence>
   )

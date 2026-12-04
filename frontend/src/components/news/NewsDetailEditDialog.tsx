@@ -21,10 +21,7 @@ type FieldProps = {
 function Field({ label, htmlFor, children, required = false }: FieldProps) {
   return (
     <div className="flex flex-col gap-2">
-      <label
-        htmlFor={htmlFor}
-        className="text-sm font-semibold tracking-wide text-(--text-secondary)"
-      >
+      <label htmlFor={htmlFor} className="text-sm font-medium text-(--text-secondary)">
         {label}
         {required && <span className="ml-1 text-(--error-text)">*</span>}
       </label>
@@ -262,14 +259,14 @@ export function NewsDetailEditDialog({
                 />
               </Field>
               <div className="space-y-3">
-                <label className="block text-sm font-semibold text-(--text-secondary)">
+                <label className="block text-sm font-medium text-(--text-secondary)">
                   {t("news:form.image")}
                 </label>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                   <Button
                     type="button"
                     onClick={() => imageInputRef.current?.click()}
-                    variant="glass"
+                    variant="outline"
                     className="w-full sm:w-auto"
                     disabled={saving}
                   >
@@ -286,7 +283,7 @@ export function NewsDetailEditDialog({
                     onChange={handleImageChange}
                   />
                   {imageUrl && (
-                    <div className="overflow-hidden rounded-lg border border-glass-border/[calc(var(--opacity-soft)*100%)] shadow-sm">
+                    <div className="overflow-hidden rounded-lg border border-border-subtle">
                       <SmartImage
                         srcRaw={imageUrl}
                         alt={t("news:alt.editPreview")}

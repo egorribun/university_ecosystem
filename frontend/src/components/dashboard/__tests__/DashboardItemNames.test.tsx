@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from "react"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createInstance } from "i18next"
 import { I18nextProvider } from "react-i18next"
@@ -81,10 +81,13 @@ describe.each(["en", "ru"])("Dashboard item names in %s", (language) => {
     await renderLocalized(language, <NewsCardList news={news} loading={false} locale={language} />)
     const button = screen.getByRole("button")
     expect(button).toHaveAccessibleName("Campus research")
-    expect(button).toHaveAccessibleDescription(
-      language === "en"
-        ? "Published on November 08, 2026 at 10:30 AM Join our laboratory tour."
-        : "Опубликовано: 08 ноября 2026 г. в 10:30 Join our laboratory tour."
+    // The excerpt arrives once the sanitizer settles.
+    await waitFor(() =>
+      expect(button).toHaveAccessibleDescription(
+        language === "en"
+          ? "Published on November 08, 2026 at 10:30 AM Join our laboratory tour."
+          : "Опубликовано: 08 ноября 2026 г. в 10:30 Join our laboratory tour."
+      )
     )
     fireEvent.click(button)
     expect(state.navigate).toHaveBeenCalledWith({ to: "/news/$id", params: { id: "news-1" } })
@@ -146,20 +149,29 @@ describe.each(["en", "ru"])("Dashboard item names in %s", (language) => {
       .getAllByRole("button")
       .filter((button) => button.hasAttribute("aria-describedby"))
     expect(rows).toHaveLength(4)
+    // The excerpts arrive once the sanitizer settles; wait for them before
+    // the axe run so their updates land inside RTL's async wrapper.
+    await waitFor(() => {
+      expect(rows[0]).toHaveAccessibleDescription(
+        language === "en"
+          ? "Published on November 08, 2026 at 10:30 AM First preview"
+          : "Опубликовано: 08 ноября 2026 г. в 10:30 First preview"
+      )
+      expect(rows[1]).toHaveAccessibleDescription(
+        language === "en"
+          ? "Published on November 09, 2026 at 11:45 AM First preview"
+          : "Опубликовано: 09 ноября 2026 г. в 11:45 First preview"
+      )
+      expect(rows[2]).toHaveAccessibleDescription(
+        language === "en"
+          ? "Published on November 08, 2026 at 10:30 AM First preview"
+          : "Опубликовано: 08 ноября 2026 г. в 10:30 First preview"
+      )
+    })
     await checkA11y(document.body.querySelector("main")!)
     // Each row lists its date tooltip first, then its excerpt or metadata.
     const ids = rows.map((button) => button.getAttribute("aria-describedby")!.split(" ")[0])
     expect(new Set(ids).size).toBe(4)
-    expect(rows[0]).toHaveAccessibleDescription(
-      language === "en"
-        ? "Published on November 08, 2026 at 10:30 AM First preview"
-        : "Опубликовано: 08 ноября 2026 г. в 10:30 First preview"
-    )
-    expect(rows[1]).toHaveAccessibleDescription(
-      language === "en"
-        ? "Published on November 09, 2026 at 11:45 AM First preview"
-        : "Опубликовано: 09 ноября 2026 г. в 11:45 First preview"
-    )
     for (const id of ids) {
       const target = document.getElementById(id!)!
       expect(target).not.toBeVisible()

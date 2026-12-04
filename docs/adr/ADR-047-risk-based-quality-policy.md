@@ -3129,6 +3129,7 @@ itself or from the one listed host:
   - Those keys match no upload ownership pattern, so ownership-based cleanup
     never deletes an image that several rows share.
   - The demo user no longer has an external avatar.
+  - Neither do the admin and the six extra users from the admin seed.
   - The live E2E and authenticated visual-audit stubs for picsum, and the
     preconnect hints, are removed because nothing requests that host.
 
@@ -3294,3 +3295,179 @@ projection restores the NATS diagnostic source, ledger and policy before the
 earlier layers. The inventory remains 242 baseline identities, 524 dispositions
 and 15 Semgrep rows. This record is not scanner, hosted-check or live-acceptance
 evidence; AUD-154 remains open.
+
+## Decisions recorded on 2026-12-03
+
+### PDF export font provenance rebind (owner approved 2026-12-03)
+
+The owner moved the activity PDF export font from Inter to Onest on
+2026-12-03. The generator now reads the locked `@fontsource/onest` package,
+and the subset and its provenance file are renamed to
+`onest-latin-cyrillic-400.*`. The 18 font-provenance records 264-281 approved
+on 2026-10-20 are rebound one-to-one: 16 public checksums and the two npm SRI
+findings in records 270 and 272. Only the identity and the evidence change.
+Records 271-281 move to the renamed provenance path. Records 280 and 281 keep
+their finding digests because the tool wheels are unchanged. Category, owner,
+review date and the 2027-01-10 expiry are unchanged. The verifier's
+`public_package_integrity_metadata` scope swaps the Inter provenance path for
+the Onest path instead of adding one.
+
+A newest `_pdf_font` projection layer heads the chain. It restores the exact
+predecessor rows, each checked by its before and after digest, before the
+redesign layer runs. A restored historical policy is judged with the
+predecessor path scope. The inventory remains 242 baseline identities,
+524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. The owner
+approved the one-to-one rebind on 2026-12-03. This record is not scanner,
+hosted-check or release evidence.
+
+### Redesign Semgrep companion rebind (owner approved 2026-12-03)
+
+The owner's redesign decision of 2026-12-02 makes Onest the only UI font,
+loaded from `frontend/src/routes/__root.tsx`, moves the profile into
+Settings → Account and puts the signed-in identity behind a header account
+menu. Two Semgrep companions change. `frontend/src/main.tsx` (ledger row 1,
+index 0) drops its Inter and Outfit imports, and
+`frontend/scripts/check-bundle-budget.test.mjs` (ledger row 4, index 3) drops
+the deleted Profile and Settings style rows. Their companion digests in
+`quality/semgrep-dispositions.json` and the public-integrity identities in
+disposition records 366 and 380 are rebound one-to-one. Only the identity
+and the evidence change; path, detector type, category, owner, review date
+and the 2027-01-10 expiry are unchanged. Both ledger rows keep their
+finding, context, approval date and expiry. The evidence of both records
+states that the owner approved the one-to-one rebind on 2026-12-03.
+
+The header probe in `frontend/scripts/authenticated-visual-audit.mjs`, the
+primary file of the Semgrep `detect-redos` row 3 (index 2), now follows the
+account menu. Its digest-pinned source changes, but its Semgrep context and
+its companion are unchanged, so no disposition record is rebound for it.
+
+The `_redesign` projection layer in `tests/test_verify_secrets_baseline.py`
+restores the exact predecessors before the older layers run. In the ledger
+it reverses the two companion digests, and in the audit helper it reverses
+six exact fragments; each result must match its pinned predecessor digest.
+For the policy, the newer `_pdf_font` layer runs first, and each of records
+366 and 380 must match its canonical digest before and after the
+restoration. The inventory remains 242 baseline identities,
+524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This record
+is not scanner, hosted-check or release evidence.
+
+### Campus timezone chart source projection (owner approved 2026-12-03)
+
+The owner decided on 2026-12-03 that production runs on Europe/Moscow campus
+time. Staging and production reject a free-form `backend.env`, so the chart
+gains a typed `backend.config.campusTimezone`, empty by default. The schema
+accepts an empty string or an IANA-style zone name of at most 64 characters.
+The backend and outbox-worker deployments render `CAMPUS_TIMEZONE` only when
+the value is set, and the production branch of `.github/scripts/deploy-helm.sh`
+passes `Europe/Moscow`. Production Compose sets the same value; the code
+default, development and CI stay on UTC.
+
+`charts/university-ecosystem/values.yaml` and its `values.schema.json` are
+digest-pinned in the AUD-380 source chain. A newest `_campus_timezone`
+projection layer heads that chart source chain. `_CAMPUS_TIMEZONE_PINS` binds
+the exact current and predecessor SHA-256 of each file, and
+`_CAMPUS_TIMEZONE_INSERTIONS` names the anchor line and the exact five-line
+block inserted after it. The layer removes exactly that block, requires the
+predecessor digest and hands the result to the NOV16 comment and NOV12 chart
+layers, which continue to the unchanged AUD-380 pins. A file that already
+matches its predecessor passes through; any other content fails closed. The
+inserted blocks hold no digest, credential or key reference.
+
+No identity is added: `.secrets.baseline` only moves two `values.yaml` line
+numbers, and the inventory remains 242 baseline identities, 524 dispositions,
+27 Gitleaks fingerprints and 15 Semgrep rows. The owner approved the
+projection rebind on 2026-12-03. This record is not scanner, hosted-check or
+release evidence.
+
+## Decisions recorded on 2026-12-04
+
+### DOMPurify 3.4.18 security floor projection rebind (owner approved 2026-12-04)
+
+The required Node.js Dependency Audit fails on `56d8c6f12` with the moderate
+advisory GHSA-qm7q-q8h9-jg8q: DOMPurify below 3.4.18 can let
+`SAFE_FOR_TEMPLATES` template expressions reassemble when sanitized output is
+reparsed. The lock resolved one optional DOMPurify 3.4.17 record through
+jsPDF's compatible `^3.3.1` range. The existing `dompurify` override in
+`frontend/package.json` advances from `>=3.4.17` to `>=3.4.18`. The lock was
+re-resolved with `--package-lock-only --ignore-scripts --before=2026-11-21`, so
+the 3.5 line is not selected. Only that record's version, registry tarball and
+SHA-512 integrity change; its license, optional flag, `@types/trusted-types`
+dependency and the other 2,349 lock entries are unchanged. 3.4.18 was published
+on 2026-11-14, older than the seven-day minimum release age, and declares no
+preinstall, install or postinstall script. No advisory allowlist, severity threshold, npm age or
+script policy changes, and no override is added.
+
+Both edits are bound entries of the SafeHtml row's npm sanitizer projections
+(row 15, index 14; D2). This is an identity-only rebind under D3, as the
+micromatch rebind was. The two projected companion digests in
+`quality/semgrep-dispositions.json` and their public-integrity identities in
+disposition records 451 and 494 are rebound one-to-one: the manifest projection
+moves from `cf9b9bb1…` to `9eb8ab90…` and the lock projection from `b79abef3…`
+to `bed83072…`. Each record's identity becomes the SHA-1 of the new projection
+hex. Path, detector type, category, owner, review date, evidence and the
+2027-01-10 expiry are unchanged. The ledger row keeps its finding, context,
+other companions, approval date and expiry.
+
+A newest `_dompurify` projection layer in `tests/test_verify_secrets_baseline.py`
+heads the chain. In the ledger it reverses the two companion digests, and the
+result must match the redesign layer's pinned digest. For each live manifest it
+reverses exactly the bound override line or the lock record's version, tarball
+and integrity lines, and both the gate projector and the independent
+re-implementation must then reproduce the predecessor projection before the
+micromatch and npm projection layers continue. Records 451 and 494 must each
+match their canonical digests before and after restoration, and only their
+identity bytes may differ; the `_pdf_font` and micromatch policy layers apply
+this layer first. The inventory remains 242 baseline identities,
+524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. The owner
+approved the one-to-one rebind on 2026-12-04. This record is not scanner,
+hosted-check or release evidence.
+
+### DOMPurify 3.5.0 security floor projection rebind (owner approved 2026-12-04)
+
+The required Review Dependencies check fails on pull request #1782 for
+DOMPurify 3.4.18 with the high-severity advisory GHSA-hrxw-jjj6-2g2j, published
+on 2026-12-03: below 3.5.0 a nested `form` element can let a
+`SAFE_FOR_TEMPLATES` template expression reassemble when sanitized output is
+reparsed. The npm audit database does not report it yet, so the required
+Node.js Dependency Audit is expected to fail next. The lock resolves one
+optional DOMPurify 3.4.18 record through jsPDF's compatible `^3.3.1` range; no
+application module imports DOMPurify, and jsPDF loads it only for its `html()`
+method, which the application does not call. The existing `dompurify` override
+in `frontend/package.json` advances from `>=3.4.18` to `>=3.5.0`. The lock was
+re-resolved with `--package-lock-only --ignore-scripts --before=2026-11-27`, so
+3.5.1 is not selected. Only that record's version, registry tarball and SHA-512
+integrity change; its license, optional flag, `@types/trusted-types` dependency
+and the other 2,349 lock entries are unchanged. 3.5.0 was published on
+2026-11-22, older than the seven-day minimum release age, and declares no
+preinstall, install or postinstall script; 3.5.1, published on 2026-12-02, is
+younger than that age and is not adopted. The 3.5.0 behavioral changes concern
+DOM-node and `IN_PLACE` input, `sanitize` calls from hooks and
+`CUSTOM_ELEMENT_HANDLING` inside SVG or MathML; jsPDF passes only a string with
+the default configuration. No advisory allowlist, severity threshold, npm age
+or script policy changes, and no override is added.
+
+Both edits are bound entries of the SafeHtml row's npm sanitizer projections
+(row 15, index 14; D2). This is an identity-only rebind under D3, as the
+DOMPurify 3.4.18 rebind was. The two projected companion digests in
+`quality/semgrep-dispositions.json` and their public-integrity identities in
+disposition records 451 and 494 are rebound one-to-one: the manifest projection
+moves from `9eb8ab90…` to `e22d504e…` and the lock projection from `bed83072…`
+to `0543fe0d…`. Each record's identity becomes the SHA-1 of the new projection
+hex. Path, detector type, category, owner, review date, evidence and the
+2027-01-10 expiry are unchanged. The ledger row keeps its finding, context,
+other companions, approval date and expiry.
+
+A newest `_dompurify35` projection layer in
+`tests/test_verify_secrets_baseline.py` heads the chain. In the ledger it
+reverses the two companion digests, and the result must match the DOMPurify
+3.4.18 layer's pinned digest. For each live manifest it reverses exactly the
+bound override line or the lock record's version, tarball and integrity lines,
+and both the gate projector and the independent re-implementation must then
+reproduce the predecessor projection before the DOMPurify 3.4.18, micromatch and
+npm projection layers continue. Records 451 and 494 must each match their
+canonical digests before and after restoration, and only their identity bytes
+may differ; the DOMPurify 3.4.18 policy layer applies this layer first, and
+through it the `_pdf_font` and micromatch policy layers. The inventory remains
+242 baseline identities, 524 dispositions, 27 Gitleaks fingerprints and 15
+Semgrep rows. The owner approved the one-to-one rebind on 2026-12-04. This
+record is not scanner, hosted-check or release evidence.

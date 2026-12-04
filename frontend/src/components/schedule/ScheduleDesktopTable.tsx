@@ -96,7 +96,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
           aria-label={t("schedule:title.default")}
           aria-rowcount={tableRows.length + 1}
           aria-colcount={colCount}
-          className="sched-card-matte w-full text-text-primary"
+          className="w-full overflow-clip rounded-xl border border-border-subtle bg-surface text-text-primary"
           style={{
             display: "grid",
             gridTemplateColumns: `var(--sched-grid-header-w) repeat(${visibleDays.length}, minmax(var(--sched-grid-col-min), 1fr))`,
@@ -116,7 +116,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
             <div
               role="columnheader"
               aria-colindex={1}
-              className="sched-sticky-col sched-sticky-header flex items-center justify-center border-b border-r px-2 py-3 text-xs font-bold text-text-muted-subtle"
+              className="sched-sticky-col sched-sticky-header flex items-center justify-center border-b border-r px-2 py-3 text-xs font-medium text-text-muted-subtle"
               style={{ borderColor: "var(--sched-grid-border)" }}
             >
               {t("schedule:table.rowNumber")}
@@ -140,11 +140,9 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                     } as React.CSSProperties
                   }
                 >
-                  <span className={cn("tracking-tight", isTodayCol && "text-brand font-bold")}>
-                    {label}
-                  </span>
+                  <span className={cn("tracking-tight", isTodayCol && "text-brand")}>{label}</span>
                   {isTodayCol && (
-                    <span className="sched-today-badge inline-flex items-center gap-1 rounded-full bg-brand px-2 py-0.5 text-[0.5625rem] font-bold text-inverse-text shadow-glow-primary">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-brand px-2 py-0.5 text-[0.5625rem] font-medium text-inverse-text">
                       <TodayIcon size={9} aria-hidden="true" />
                       {t("schedule:toolbar.today")}
                     </span>
@@ -153,7 +151,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                     <button
                       type="button"
                       aria-label={t("schedule:actions.addLesson", { day: label })}
-                      className="flex h-6 w-6 min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-text-secondary transition-all duration-fast hover:bg-brand hover:text-inverse-text focus-visible:ring-2 focus-visible:ring-brand"
+                      className="flex h-6 w-6 min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-text-secondary transition-colors duration-fast hover:bg-surface-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand"
                       onClick={(e) => {
                         e.stopPropagation()
                         setAddDay(day)
@@ -185,12 +183,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                   <OfflineFallback onRetry={refresh} />
                 ) : (
                   <EmptyState
-                    icon={
-                      <div className="sched-empty-icon relative">
-                        <TodayIcon size={28} />
-                        <div className="sched-empty-ring" />
-                      </div>
-                    }
+                    icon={<TodayIcon size={28} />}
                     title={t("schedule:table.noLessons")}
                     description={t("schedule:empty.selectGroup")}
                   />
@@ -217,7 +210,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                 <div
                   role="rowheader"
                   aria-colindex={1}
-                  className="sched-sticky-col flex items-center justify-center border-b border-r px-2 py-2 text-xs font-bold text-text-secondary"
+                  className="sched-sticky-col flex items-center justify-center border-b border-r px-2 py-2 text-xs font-medium text-text-secondary"
                   style={{ borderColor: "var(--sched-grid-border)" }}
                 >
                   {rowIdx + 1}
@@ -246,7 +239,15 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                         )}
                         style={{ borderColor: "var(--sched-grid-border)" }}
                       >
-                        <div className="sched-empty-cell w-full" />
+                        {/* Empty cells stay blank: no placeholder blocks that
+                            read as loading skeletons. Lessons fill a day from
+                            the first row down, so an empty first cell means
+                            the whole day is free; it carries one quiet label. */}
+                        {rowIdx === 0 && (
+                          <span aria-hidden="true" className="text-xs text-text-tertiary">
+                            {t("schedule:table.emptyDay")}
+                          </span>
+                        )}
                       </div>
                     )
                   }

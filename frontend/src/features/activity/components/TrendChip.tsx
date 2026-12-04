@@ -45,7 +45,6 @@ export default function TrendChip({
           <TrendingDownIcon className="activity-trend-icon" />
         )
       }
-      className="font-extrabold"
     >
       {`${rounded > 0 ? "+" : ""}${amount}${suffix}`}
     </Badge>

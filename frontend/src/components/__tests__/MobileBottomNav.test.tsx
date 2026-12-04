@@ -61,7 +61,8 @@ describe("MobileBottomNav", () => {
     expect(nav).toBeInTheDocument()
     expect(nav).not.toHaveAttribute("aria-hidden")
     const links = within(nav).getAllByRole("link")
-    expect(links).toHaveLength(5)
+    // The account moved to the header avatar menu: four section tabs remain.
+    expect(links).toHaveLength(4)
     expect(
       links.map((link) => ({
         label: link.getAttribute("aria-label"),
@@ -72,7 +73,6 @@ describe("MobileBottomNav", () => {
       { label: "News", href: "/news" },
       { label: "Events", href: "/events" },
       { label: "Schedule", href: "/schedule" },
-      { label: "Profile", href: "/profile" },
     ])
     expect(links[0]).toHaveAttribute("aria-current", "page")
     for (const link of links.slice(1)) {
@@ -86,7 +86,8 @@ describe("MobileBottomNav", () => {
     }
 
     const indicator = container.querySelector("[data-nav-indicator]") as HTMLElement
-    expect(indicator).toHaveClass("w-1/5", "transition-[transform,opacity]")
+    expect(indicator).toHaveClass("w-1/4", "transition-[transform,opacity]")
+    expect(indicator.firstElementChild).toHaveClass("bg-(--bg-surface-hover)")
     expect(indicator.className).not.toContain("transition-all")
     expect(indicator).toHaveStyle({ transform: "translate3d(0%, 0, 0)" })
 
@@ -96,24 +97,43 @@ describe("MobileBottomNav", () => {
       "bottom-0",
       "grid",
       "h-[calc(var(--bottom-nav-h)+var(--safe-area-bottom))]",
-      "grid-cols-5",
+      "grid-cols-4",
       "items-stretch",
+      "border-border-subtle",
+      "bg-surface",
       "transition-[transform,opacity]",
       "md:hidden",
       "translate-y-0",
       "opacity-100"
     )
+    expect(nav.className).not.toMatch(/glass|backdrop-blur|shadow-up/)
     expect(links[0]!.querySelector("[data-nav-icon]")).toHaveClass(
       "-translate-y-px",
       "text-(--nav-active-color)"
     )
-    expect(links[0]!.querySelector("[data-nav-label]")).toHaveClass("opacity-100")
+    // Every tab shows its label in sentence case; only the colour marks the
+    // active one (a lone label made the other icons unnamed on screen).
+    expect(links[0]!.querySelector("[data-nav-label]")).toHaveClass(
+      "text-xs",
+      "text-(--nav-active-color)"
+    )
     expect(links[1]!.querySelector("[data-nav-icon]")).toHaveClass(
       "translate-y-0",
       "text-(--text-secondary)",
       "group-hover:text-(--text-primary)"
     )
-    expect(links[1]!.querySelector("[data-nav-label]")).toHaveClass("opacity-0")
+    expect(links[1]!.querySelector("[data-nav-label]")).toHaveClass(
+      "text-xs",
+      "text-(--text-secondary)"
+    )
+    for (const link of links) {
+      const label = link.querySelector("[data-nav-label]")!
+      expect(label.className).not.toMatch(/\buppercase\b|\bopacity-0\b|text-\[10px\]/)
+      expect(label).toHaveTextContent(link.getAttribute("aria-label")!)
+    }
+    // Schedule and Events no longer share a calendar glyph.
+    expect(links[2]!.querySelector("svg")).toHaveClass("lucide-ticket")
+    expect(links[3]!.querySelector("svg")).toHaveClass("lucide-calendar-days")
 
     const spacer = container.querySelector("[data-bottom-nav-spacer]")
     expect(spacer).toHaveClass("block", "h-[calc(var(--bottom-nav-h)+var(--safe-area-bottom))]")
@@ -413,13 +433,7 @@ describe("MobileBottomNav", () => {
   })
 
   it("uses the active indicator position for every navigable section", async () => {
-    for (const [index, path] of [
-      "/dashboard",
-      "/news",
-      "/events",
-      "/schedule",
-      "/profile",
-    ].entries()) {
+    for (const [index, path] of ["/dashboard", "/news", "/events", "/schedule"].entries()) {
       const { container, unmount } = await renderWithRouter({
         ui: MobileBottomNav,
         path,

@@ -9,7 +9,7 @@ import { ActivityTrendChart } from "./ActivityTrendChart"
 // chart whose trend line draws in via framer-motion `m.polyline` pathLength.
 // Props: plain `data: {date,value}[]` + required `ariaLabel` (+ optional
 // colorVar/height/formatDate). No context beyond i18n (global preview
-// decorator) BUT it renders `.activity-chart-card` + reads `--activity-*`
+// decorator) BUT it renders a flat `Card` + reads `--activity-*`
 // tokens scoped under `.activity-theme`, and `m.*` needs a
 // `LazyMotion features={domAnimation}` ancestor (preview.tsx provides
 // neither — mirror of AppProviders W124 SW1). `pauseAnimationAtEnd` lets
@@ -67,7 +67,7 @@ export const Default: Story = {
     docs: {
       description: {
         story:
-          "7-point attendance trend. The m.polyline draws in via pathLength 0→1 (settled for Chromatic via pauseAnimationAtEnd). The gradient area fill uses a useId-unique gradient id per FIX-86-02.",
+          "7-point attendance trend. The m.polyline draws in via pathLength 0→1 (settled for Chromatic via pauseAnimationAtEnd). The area under the line is a flat, light tint of the line colour.",
       },
     },
   },

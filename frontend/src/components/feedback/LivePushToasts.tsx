@@ -574,41 +574,30 @@ export default function LivePushToasts() {
             aria-live="polite"
             aria-atomic="true"
             className={cn(
-              "pointer-events-auto relative overflow-hidden flex items-start gap-4 p-4 rounded-2xl",
-              "glass-noise backdrop-blur-2xl border border-(--glass-border) shadow-premium",
-              "bg-(--glass-bg-high) dark:bg-(--glass-bg-high)",
+              "pointer-events-auto relative overflow-hidden flex items-start gap-3 p-4 rounded-xl",
+              "border border-border-subtle bg-surface text-text-primary shadow-md",
               "border-l-[3px]",
               severityAccent
             )}
           >
-            {/* Glass sheen overlay */}
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-linear-to-br from-white/[calc(var(--opacity-faint)*100%)] via-transparent to-transparent"
-            />
-
             <div className={cn("shrink-0 mt-0.5 relative z-base", severityIconColor)}>
               <Icon className="h-5 w-5" />
             </div>
 
-            <div className="flex-1 min-w-0 pr-4 relative z-base">
-              <h4 className="text-sm font-black tracking-tight mb-0.5 truncate uppercase text-text-primary">
-                {title}
-              </h4>
-              <p className="text-xs font-semibold opacity-hover leading-relaxed text-pretty text-(--text-secondary)">
-                {body}
-              </p>
+            <div className="flex-1 min-w-0 pr-2 relative z-base">
+              <h4 className="mb-0.5 truncate text-sm font-semibold text-text-primary">{title}</h4>
+              <p className="text-sm leading-relaxed text-pretty text-text-secondary">{body}</p>
 
               {currentToast?.url && (
                 <button
                   onClick={handleAction}
                   className={cn(
-                    "mt-3 inline-flex min-h-11 items-center gap-1.5 px-2 text-label-md font-black uppercase tracking-widest hover:underline",
+                    "mt-2 -ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium transition-colors hover:bg-surface-hover",
                     severityIconColor
                   )}
                 >
                   {t("notifications:toast.open")}
-                  <ExternalLink className="h-3 w-3" />
+                  <ExternalLink className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
@@ -616,17 +605,16 @@ export default function LivePushToasts() {
             <m.button
               type="button"
               onClick={() => handleClose()}
-              className="group/btn relative z-base flex h-7 w-7 min-h-11 min-w-11 items-center justify-center rounded-full bg-linear-to-tr from-white/[calc(var(--opacity-faint)*100%)] to-white/[calc(var(--opacity-subtle)*100%)] text-(--text-secondary) transition-all duration-base hover:scale-110 hover:shadow-premium active:scale-95"
+              className="relative z-base -m-2 flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text-secondary transition-colors duration-fast hover:bg-surface-hover hover:text-text-primary"
               aria-label={t("common:buttons.close")}
             >
-              <X className="h-3.5 w-3.5 opacity-hover transition-opacity group-hover/btn:opacity-100" />
+              <X className="h-4 w-4" />
             </m.button>
 
             {!prefersReducedMotion && (
-              <div className="absolute bottom-0 left-0 right-0 h-0.5 overflow-hidden rounded-b-xl bg-white/[calc(var(--opacity-faint)*100%)]">
+              <div className="absolute bottom-0 left-0 right-0 h-0.5 overflow-hidden bg-border-subtle">
                 <m.div
-                  className={cn("absolute bottom-0 left-0 h-0.5 opacity-heavy", severityIconColor)}
-                  style={{ background: "linear-gradient(to right, currentColor, transparent)" }}
+                  className={cn("absolute bottom-0 left-0 h-0.5 bg-current", severityIconColor)}
                   initial={{ width: "100%" }}
                   animate={{ width: "0%" }}
                   transition={getToastProgressTransition()}

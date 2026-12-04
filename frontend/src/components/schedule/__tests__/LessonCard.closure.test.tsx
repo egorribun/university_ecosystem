@@ -110,7 +110,7 @@ describe("LessonCard", () => {
       "gap-1.5",
       "p-3",
       "mt-5",
-      "sched-current-glow",
+      "border-brand",
       "cursor-pointer"
     )
     expect(card).toHaveStyle({ "--sched-stagger-i": "3", "--sched-progress": "42" })
@@ -119,7 +119,7 @@ describe("LessonCard", () => {
   it.each([
     ["ГУК-305", "ГУК", "var(--color-blue-700)"],
     ["Б-201", "Б", "var(--color-rose-600)"],
-    ["В-112", "В", "var(--color-slate-600)"],
+    ["В-112", "В", "var(--color-stone-600)"],
   ])(
     "paints the %s building badge with its AA badge shade, not the identity color",
     (room, building, badgeVar) => {
@@ -195,7 +195,7 @@ describe("LessonCard", () => {
     )
     const compactCard = container.firstElementChild!
     expect(compactCard).toHaveClass("gap-1", "p-2.5")
-    expect(compactCard).not.toHaveClass("cursor-pointer", "sched-current-glow", "mt-5")
+    expect(compactCard).not.toHaveClass("cursor-pointer", "border-brand", "mt-5")
     expect(compactCard).not.toHaveAttribute("role")
     expect(compactCard).toHaveStyle({ "--sched-progress": "0" })
     expect(screen.queryByLabelText("schedule:aria.deleteLesson")).not.toBeInTheDocument()
@@ -214,7 +214,7 @@ describe("LessonCard", () => {
     )
     const fullCard = container.firstElementChild!
     expect(fullCard).toHaveClass("sched-accent-lab", "gap-1.5", "p-3", "cursor-pointer")
-    expect(fullCard).not.toHaveClass("sched-conflict", "sched-current-glow", "mt-5")
+    expect(fullCard).not.toHaveClass("sched-conflict", "border-brand", "mt-5")
     expect(fullCard).toHaveAttribute("role", "button")
     expect(screen.getByLabelText("schedule:aria.deleteLesson")).toBeInTheDocument()
   })
@@ -258,10 +258,8 @@ describe("LessonCard", () => {
     [false, "line-clamp-2", "2"],
     [true, "line-clamp-1", "1"],
   ])(
-    "breaks a long single-word subject into an ellipsis clamp instead of clipping it (compact: %s)",
+    "wraps the title only between words and ends an overflow with an ellipsis (compact: %s)",
     (compact, clampClass, clampLines) => {
-      // At 1440px a grid column is 169px, narrower than "Программирование"
-      // in the card title face, so the word itself must be able to break.
       const subject = "Программирование на Python"
       const { container } = render(
         <LessonCard {...baseProps} compact={compact} lesson={makeLesson({ subject })} />
@@ -274,22 +272,39 @@ describe("LessonCard", () => {
       // clamp clips overflow and draws the ellipsis on its last line...
       expectBaseUtility(title, "-webkit-line-clamp", clampLines)
       expectBaseUtility(title, "overflow", "hidden")
-      // ...and the word can hyphenate (or break without a dictionary) so the
-      // overflow lands below the clamp rather than past the card edge.
+      // ...lines break only between words: the stage-2 review found
+      // "Математиче-ский" and "Программиро-вание" hyphenated mid-word...
       const titleCss = scheduleDeclarations(".sched-card-title")
-      expect(titleCss.get("overflow-wrap")).toBe("anywhere")
-      expect(titleCss.get("hyphens")).toBe("auto")
+      expect(titleCss.get("overflow-wrap")).toBe("normal")
+      expect(titleCss.get("word-break")).toBe("normal")
+      expect(titleCss.get("hyphens")).toBe("none")
       expect(titleCss.has("white-space")).toBe(false)
-      expect(titleCss.has("word-break")).toBe(false)
+      // ...and a single word wider than the card ends with an ellipsis on its
+      // own line instead of being clipped at the card edge.
+      expect(titleCss.get("text-overflow")).toBe("ellipsis")
 
-      // Hyphenation follows the subject's language: Russian timetable data is
-      // shown unchanged in the English UI.
+      // Russian timetable data is shown unchanged in the English UI.
       expect(title).toHaveAttribute("lang", "ru")
       // The full subject stays available on hover and in the card's name.
       expect(title).toHaveAttribute("title", subject)
       expect(container.firstElementChild?.getAttribute("aria-label")).toContain(subject)
     }
   )
+
+  it("sets week-grid titles at a size that fits long subject words in a 169px column", () => {
+    // At 1440px a grid column is 169px: 4px cell padding, a 1px card border
+    // and 12px card padding per side leave a 135px line. The fluid card size
+    // reaches 18px there, where "Программирование" is wider than the line.
+    const scheduleTokens = scheduleDeclarations(".schedule-theme")
+    expect(scheduleTokens.get("--fs-sched-card-title")).toBe("clamp(0.9375rem, 1.6vw, 1.125rem)")
+    expect(scheduleTokens.get("--fs-sched-grid-title")).toBe("0.875rem")
+    expect(scheduleDeclarations(".sched-grid-cell .sched-card-title").get("font-size")).toBe(
+      "var(--fs-sched-grid-title)"
+    )
+    expect(scheduleDeclarations(".sched-card-title").get("font-size")).toBe(
+      "var(--fs-sched-card-title)"
+    )
+  })
 
   it("keeps the inherited language for Latin subjects and omits an empty tooltip", () => {
     const { container, rerender } = render(<LessonCard {...baseProps} lesson={makeLesson()} />)

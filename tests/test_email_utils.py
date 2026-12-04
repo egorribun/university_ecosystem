@@ -248,8 +248,19 @@ def test_build_lockout_email_content():
     """Test generating lockout email content with a name."""
     subject, _plain, html = build_lockout_email_content("John Doe")
     assert "John Doe" in html
+    assert html.startswith('<div style="font-family:Onest,Arial,sans-serif">\n')
+    assert "Inter" not in html
     assert isinstance(subject, str)
     assert len(subject) > 0
+
+
+def test_build_reset_email_content_uses_the_onest_stack():
+    """The reset email names the product font ahead of its fallbacks."""
+    _subject, _plain, html = build_reset_email_content(
+        "https://example.com/reset?token=123", "John Doe"
+    )
+    assert html.startswith('<div style="font-family:Onest,Arial,sans-serif">\n')
+    assert "Inter" not in html
 
 
 def test_build_lockout_email_content_no_name():

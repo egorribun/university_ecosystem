@@ -45,33 +45,35 @@ describe("DateBullet closure branches", () => {
       "w-12",
       "min-h-12",
       "min-w-12",
-      "date-bullet-premium",
-      "transition-transform",
-      "duration-base",
-      "hover:scale-105",
+      "border",
+      "border-border-subtle",
+      "bg-(--bg-surface-hover)",
       "focus-visible:ring-2",
       "focus-visible:ring-brand",
       "focus-visible:ring-offset-1",
       "focus-visible:rounded-full"
     )
+    // Flat surface: no radial-gradient "premium" fill and no hover scale.
+    expect(bullet?.className).not.toMatch(/date-bullet-premium|hover:scale/)
     expect(screen.getByText("15")).toHaveClass(
       "relative",
       "z-[1]",
-      "font-black",
+      "font-semibold",
       "leading-none",
       "tracking-tight",
       "text-brand",
       "text-base"
     )
+    // The month keeps the locale's own case and a readable 12px size.
     expect(screen.getByText("Jun")).toHaveClass(
       "relative",
       "z-[1]",
-      "font-bold",
-      "uppercase",
+      "font-medium",
       "leading-tight",
-      "text-brand/[calc(var(--opacity-strong)*100%)]",
-      "text-[0.6rem]"
+      "text-brand",
+      "text-xs"
     )
+    expect(screen.getByText("Jun")).not.toHaveClass("uppercase")
     expect(useTranslationMock).toHaveBeenCalledWith("common")
   })
 
@@ -85,7 +87,7 @@ describe("DateBullet closure branches", () => {
     expect(bullet).toBeInTheDocument()
     expect(bullet).toHaveClass("min-h-10", "min-w-10")
     expect(screen.getByText("—")).toHaveClass("text-sm")
-    expect(screen.getByText("--")).toHaveClass("text-[0.5rem]")
+    expect(screen.getByText("--")).toHaveClass("text-[0.6875rem]")
   })
 
   it("does not substitute the browser timezone when campus configuration is absent", () => {

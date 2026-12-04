@@ -11,7 +11,7 @@ import { RelatedNews } from "./RelatedNews"
 // SmartImage + an inferred NewsCategoryBadge + a campus-zone date. Returns
 // null when items is empty.
 //
-// Variants: Default (3 items, last image-less → gradient fallback) / DarkMode.
+// Variants: Default (3 items, last image-less → flat fallback) / DarkMode.
 
 const RELATED: NewsItem[] = [
   {

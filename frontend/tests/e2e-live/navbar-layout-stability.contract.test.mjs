@@ -114,8 +114,14 @@ test("mobile navigation preserves native rapid input, final content, and history
   )
   assert.match(
     rapid,
-    /const rapidPaths = \["\/events", "\/schedule", "\/profile", "\/news"\] as const/u
+    /const rapidPaths = \["\/events", "\/schedule", "\/dashboard", "\/news"\] as const/u
   )
+  // The account lives in the header avatar menu, so the bar has no profile tab.
+  assert.match(
+    navigationSpec,
+    /const NAVIGATION_PATHS = \["\/dashboard", "\/news", "\/events", "\/schedule"\] as const/u
+  )
+  assert.match(rapid, /a\[data-tab-key="\/profile"\]'\)\)\.toHaveCount\(0\)/u)
   const burst = rapid.slice(
     rapid.indexOf("for (const point of points)"),
     rapid.indexOf('await expectCurrentRoute("/news")')
@@ -497,4 +503,39 @@ test("drawer probe preserves native transitions and captures the first bounded p
       else delete globalThis[name]
     }
   }
+})
+
+test("the R10 scripted scroll bounds requestAnimationFrame gaps at 1440 and 390", async () => {
+  const deferredOverlays = await readFile(
+    new URL("../../src/components/layout/DeferredGlobalOverlays.tsx", import.meta.url),
+    "utf8"
+  )
+  const start = spec.indexOf(
+    'test("navbar scripted scroll keeps every animation frame gap within 100 ms"'
+  )
+  const end = spec.indexOf("\n})\n", start)
+  const scroll = spec.slice(start, end)
+  const helper = spec.slice(
+    spec.indexOf("async function recordNavbarScriptedScroll("),
+    spec.indexOf("async function assertDrawerCloseReady(")
+  )
+  assert.ok(start >= 0 && end > start && helper.length > 0)
+  assert.match(spec, /const NAVBAR_SCROLL_FRAME_GAP_LIMIT_MS = 100\n/u)
+  const overlayEvent = deferredOverlays.match(/DEFERRED_GLOBAL_OVERLAYS_READY_EVENT = "([^"]+)"/u)
+  assert.ok(spec.includes(`const NAVBAR_DEFERRED_OVERLAYS_READY_EVENT = "${overlayEvent?.[1]}"`))
+  assert.match(scroll, /mobile \? \{ width: 390, height: 844 \} : \{ width: 1440, height: 900 \}/u)
+  assert.match(scroll, /\{ name: "ue:language", value: "ru", url: liveBaseUrl \}/u)
+  assert.match(scroll, /\{ name: "ue-mode", value: "light", url: liveBaseUrl \}/u)
+  assert.match(scroll, /toHaveAttribute\("data-color-scheme", "light"\)/u)
+  assert.match(scroll, /__ueDeferredGlobalOverlaysReady === true/u)
+  assert.match(
+    scroll,
+    /toHaveLength\(\s*2 \* stepsPerDirection \+ NAVBAR_SCROLL_SETTLE_FRAMES\s*\)/u
+  )
+  assert.match(scroll, /expect\(frames\.compactSeen, [^)]*\)\.toBe\(true\)/u)
+  assert.match(scroll, /\.toBeLessThanOrEqual\(NAVBAR_SCROLL_FRAME_GAP_LIMIT_MS\)/u)
+  assert.match(helper, /window\.scrollTo\(\{ top: position, behavior: "instant" \}\)/u)
+  assert.match(helper, /requestAnimationFrame\(frame\)/u)
+  assert.match(helper, /classList\.contains\("relative"\)/u)
+  assert.doesNotMatch(scroll + helper, /test\.skip\(|waitForTimeout|setTimeout|page\.route\(/u)
 })

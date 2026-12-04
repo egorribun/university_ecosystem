@@ -4,22 +4,16 @@ import { MfaChallengeView } from "./MfaChallengeView"
 import type { useMfaFlow } from "@/hooks/auth/useLoginFlow"
 import type { MfaMethodChallengeOut } from "@/api/generated"
 
-// Wave 194 SW2 — MfaChallengeView Storybook fixture.
+// MfaChallengeView Storybook fixture.
 //
 // Like LoginCredentialForm, the component consumes the `useMfaFlow()` return as
-// a single `mfa` prop (+ activeEmail) — never the
-// coupled hook — so the story supplies a tsc-typed mock object. Challenges are
-// (method + challenge_token + challenge_expires_at required). The component is a
-// `fixed inset-0` full-screen overlay that renders <ParticleAuthBackground />.
+// a single `mfa` prop (+ activeEmail) — never the coupled hook — so the story
+// supplies a tsc-typed mock object. The view renders inside the static
+// `AuthLayout` card, so every variant is deterministic for visual snapshots.
+// LazyMotion is added for `m.*` descendants (OtpEntry).
 //
-// §Honesty: ParticleAuthBackground is a live 1000-particle rAF canvas (its
-// VITE_E2E_MODE short-circuit is test-only, not active in Storybook), so the orb
-// background is non-deterministic for Chromatic. Collect-only mode (W112 SW1)
-// auto-accepts the drift; the glass card UI in front is stable. LazyMotion added
-// for any `m.*` descendants (Button/OtpEntry).
-//
-// Variants: OtpOnly, EmailAndOtp, GeneralError,
-// GeneralError (page-level locked banner), DarkMode.
+// Variants: OtpOnly, EmailAndOtp, GeneralError (page-level locked banner),
+// DarkMode.
 
 const FUTURE = "2026-12-31T23:59:59Z"
 
@@ -61,26 +55,22 @@ function buildMfa(
   }
 }
 
-const themed = (dark: boolean): Decorator => {
-  // eslint-disable-next-line react/display-name -- Storybook decorator, not a render component
-  return (Story) => (
-    <LazyMotion features={domAnimation}>
-      <div className={dark ? "dark" : undefined}>
-        <Story />
-      </div>
-    </LazyMotion>
-  )
-}
+const themed = (dark: boolean): Decorator =>
+  function MfaStoryFrame(Story) {
+    return (
+      <LazyMotion features={domAnimation}>
+        <div className={dark ? "dark" : undefined}>
+          <Story />
+        </div>
+      </LazyMotion>
+    )
+  }
 
 const meta: Meta<typeof MfaChallengeView> = {
   title: "Auth/MfaChallengeView",
   component: MfaChallengeView,
   parameters: {
     layout: "fullscreen",
-    // The live ParticleAuthBackground canvas cannot be frozen into a stable
-    // image. Omit this snapshot to avoid perpetual visual diffs; it does not
-    // replace separate behavior and accessibility checks.
-    chromatic: { disableSnapshot: true },
   },
   tags: ["autodocs"],
 }

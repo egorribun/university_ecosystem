@@ -273,7 +273,13 @@ describe("ScheduleDesktopTable", () => {
     const tokens = declarationsFor(".schedule-theme")
     const columnMin = length(tokens.get("--sched-grid-col-min"), "px")
     const header = length(tokens.get("--sched-grid-header-w"), "rem")
-    const border = length(declarationsFor(".sched-card-matte").get("border")?.split(" ")[0], "px")
+    // The grid is a flat surface framed by Tailwind's 1px `border`.
+    const tableSource = readFileSync(
+      resolve(process.cwd(), "src/components/schedule/ScheduleDesktopTable.tsx"),
+      "utf8"
+    )
+    expect(tableSource).toContain("rounded-xl border border-border-subtle bg-surface")
+    const border = 1
     const days = 6
     const gridWidth = (min: number) => header + days * min + 2 * border
 
@@ -435,6 +441,39 @@ describe("ScheduleDesktopTable", () => {
     expect(within(grid).getAllByRole("gridcell", { name: "No lesson" })).toHaveLength(5)
     // The filled Monday cell carries the stable keyboard-nav id (W120 SW3).
     expect(grid.querySelector("#sched-cell-0-0")).not.toBeNull()
+  })
+
+  it("leaves empty cells blank and marks a free day with one quiet label", async () => {
+    // Monday has two lessons and Wednesday one, so Wednesday's second cell is
+    // empty inside a day with lessons; Tuesday, Thursday-Saturday are free.
+    await renderTable(baseProps())
+
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    const emptyCells = within(grid).getAllByRole("gridcell", { name: "No lesson" })
+    expect(emptyCells).toHaveLength(9)
+    // The stage-2 review read the old grey placeholder blocks as loading
+    // skeletons: no empty cell renders a placeholder surface any more.
+    expect(grid.querySelector(".sched-empty-cell")).toBeNull()
+    expect(declarationsFor(".sched-empty-cell").size).toBe(0)
+    for (const cell of emptyCells) {
+      expect(cell).not.toHaveAttribute("aria-busy")
+      expect(cell.querySelector("[class*='skeleton']")).toBeNull()
+    }
+
+    // A free day shows "No lessons" once, in its first row; the cell's own
+    // label already names it for assistive technology.
+    const freeDayLabels = within(grid).getAllByText("No lessons")
+    expect(freeDayLabels).toHaveLength(4)
+    for (const [index, label] of freeDayLabels.entries()) {
+      expect(label).toHaveAttribute("aria-hidden", "true")
+      expect(label).toHaveClass("text-xs", "text-text-tertiary")
+      expect(label.parentElement).toBe(grid.querySelector(`#sched-cell-0-${[1, 3, 4, 5][index]}`))
+    }
+
+    // Wednesday's second row is empty but the day has a lesson: it stays blank.
+    const wednesdaySecondRow = grid.querySelector("#sched-cell-1-2")!
+    expect(wednesdaySecondRow).toHaveAttribute("aria-label", "No lesson")
+    expect(wednesdaySecondRow).toBeEmptyDOMElement()
   })
 
   it("renders break duration only for a positive gap between same-day lessons", async () => {

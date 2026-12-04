@@ -2,12 +2,92 @@ import { describe, expect, it, vi } from "vitest"
 
 import {
   buildVCardString,
-  calculateAvatarSize,
-  calculateHeroLayout,
-  calculateStatusIndicator,
+  formatAchievementDate,
   formatDuration,
+  parseAchievementDrafts,
   parseAchievements,
+  serializeAchievementDrafts,
 } from "@/components/profile/profileUtils"
+
+describe("achievement records", () => {
+  it("splits line-based records on line breaks only, so names keep commas", () => {
+    expect(
+      parseAchievements("Olympiad, first place|GUU|2026-04\nDean's list; spring|Faculty")
+    ).toMatchObject([
+      { name: "Olympiad, first place", issuer: "GUU", date: "2026-04" },
+      { name: "Dean's list; spring", issuer: "Faculty", date: undefined },
+    ])
+    // Values without a line break keep the older comma/semicolon separators.
+    expect(parseAchievements("Award|GUU, Mentor; Speaker").map((item) => item.name)).toEqual([
+      "Award",
+      "Mentor",
+      "Speaker",
+    ])
+    expect(parseAchievements("A\r\n\r\n ,; \rB").map((item) => item.name)).toEqual(["A", "B"])
+  })
+
+  it("round-trips editor drafts through the stored string", () => {
+    const stored = "Hackathon winner|Student council|2026-04|https://example.test/a\nMentor"
+    const drafts = parseAchievementDrafts(stored)
+    expect(drafts).toEqual([
+      {
+        name: "Hackathon winner",
+        issuer: "Student council",
+        date: "2026-04",
+        url: "https://example.test/a",
+      },
+      { name: "Mentor", issuer: "", date: "", url: "" },
+    ])
+    expect(serializeAchievementDrafts(drafts)).toBe(stored)
+    // The editor keeps the raw link; only the read-only list sanitises it.
+    expect(parseAchievementDrafts("Award|GUU|2026|javascript:alert(1)")[0]?.url).toBe(
+      "javascript:alert(1)"
+    )
+  })
+
+  it("serialises drafts without empty records, trailing fields or separators in fields", () => {
+    expect(serializeAchievementDrafts([])).toBe("")
+    expect(
+      serializeAchievementDrafts([
+        { name: "  ", issuer: "", date: "", url: "" },
+        { name: "Award", issuer: "", date: "2026-04", url: "" },
+        { name: "", issuer: "Only issuer", date: "", url: "" },
+        { name: "Two\nlines | here", issuer: "", date: "", url: "" },
+      ])
+    ).toBe("Award||2026-04\n|Only issuer\nTwo lines here")
+    // A lone record with a comma is marked as line-based by a trailing break.
+    expect(serializeAchievementDrafts([{ name: "A, B", issuer: "", date: "", url: "" }])).toBe(
+      "A, B\n"
+    )
+    expect(serializeAchievementDrafts([{ name: "Plain", issuer: "", date: "", url: "" }])).toBe(
+      "Plain"
+    )
+  })
+
+  it.each([
+    ["2026-04", "en-US", null, "April 2026"],
+    ["2026-04", "ru", null, "апрель 2026 г."],
+    ["2026-04-15", "en-US", null, "April 15, 2026"],
+    // Calendar values never shift with the zone.
+    ["2026-01", "en-US", "Pacific/Kiritimati", "January 2026"],
+    ["2026-01-01", "en-US", "Pacific/Pago_Pago", "January 1, 2026"],
+    // An instant is placed on the campus calendar: 22:30 UTC is already
+    // 1 May in Moscow.
+    ["2026-04-30T22:30:00Z", "en-US", "Europe/Moscow", "May 1, 2026"],
+    ["2026-04-30T22:30:00Z", "en-US", "UTC", "April 30, 2026"],
+    // Without a zone, or for anything else, the value is shown as written.
+    ["2026-04-30T22:30:00Z", "en-US", null, "2026-04-30T22:30:00Z"],
+    ["2026-13", "en-US", null, "2026-13"],
+    ["2026-02-30", "en-US", null, "2026-02-30"],
+    ["2026-13-01", "en-US", null, "2026-13-01"],
+    ["2026-04-30Tlater", "en-US", "UTC", "2026-04-30Tlater"],
+    ["2026", "en-US", "UTC", "2026"],
+    ["  ", "en-US", "UTC", ""],
+    [undefined, "en-US", "UTC", ""],
+  ] as const)("formats the achievement date %s (%s, %s)", (value, locale, zone, expected) => {
+    expect(formatAchievementDate(value, locale, zone)).toBe(expected)
+  })
+})
 
 describe("profileUtils closure paths", () => {
   it("parses null, empty, and delimited achievement records", () => {
@@ -130,27 +210,10 @@ describe("profileUtils closure paths", () => {
     expect(lines).toContain("TITLE:Researcher")
   })
 
-  it("formats duration and layout values at lower and responsive bounds", () => {
+  it("formats duration values at their lower bound", () => {
     expect(formatDuration(null)).toBe("0:00")
     expect(formatDuration(-1)).toBe("0:00")
     expect(formatDuration(61_000)).toBe("1:01")
     expect(formatDuration(3_661_000)).toBe("61:01")
-
-    expect(calculateAvatarSize(true, true)).toBe(120)
-    expect(calculateAvatarSize(false, true)).toBe(188)
-    expect(calculateAvatarSize(false, false)).toBe(168)
-
-    expect(calculateHeroLayout(120, true)).toEqual({
-      avatarFloat: 66,
-      heroPaddingBottom: "54px",
-      heroTextPaddingTop: "172px",
-    })
-    expect(calculateHeroLayout(40, false)).toEqual({
-      avatarFloat: 22,
-      heroPaddingBottom: "28px",
-      heroTextPaddingTop: "104px",
-    })
-    expect(calculateStatusIndicator(40)).toEqual({ size: 12, offset: 6 })
-    expect(calculateStatusIndicator(200)).toEqual({ size: 32, offset: 16 })
   })
 })

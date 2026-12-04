@@ -769,3 +769,34 @@ async def test_owned_notification_queue_fixture_rejects_collisions_before_insert
     assert len(rows) == 1
     await db_session.refresh(existing)
     assert {name: getattr(existing, name) for name in before} == before
+
+
+async def test_seeded_admin_and_extra_profiles_have_no_external_avatar(
+    db_session, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """img-src allows no third-party image host (ADR-047), so seeded profiles
+    leave avatar_url empty and the client shows its own fallback avatar."""
+    from pathlib import Path
+    from uuid import uuid4
+
+    from scripts import seed_admin_data
+
+    source = Path(seed_admin_data.__file__).read_text(encoding="utf-8")
+    assert "picsum" not in source
+
+    assert seed_admin_data._admin_profile(uuid4()).avatar_url is None
+
+    groups = await seed_admin_data.seed_extra_groups(db_session)
+    users = await seed_admin_data.seed_extra_users(db_session, groups)
+    await db_session.flush()
+    capsys.readouterr()
+
+    profiles = (
+        await db_session.scalars(
+            select(models.UserProfile).where(
+                models.UserProfile.user_id.in_([user.id for user in users])
+            )
+        )
+    ).all()
+    assert len(profiles) == len(seed_admin_data.EXTRA_USERS)
+    assert [profile.avatar_url for profile in profiles] == [None] * len(profiles)

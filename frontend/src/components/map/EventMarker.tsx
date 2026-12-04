@@ -108,7 +108,8 @@ export function EventMarker({
             }
           }}
         >
-          {/* SVG pin shape — smaller than building pins */}
+          {/* SVG pin shape — smaller than building pins. Like the building pins,
+              the marker artwork keeps raw shadow/rim/plate values over the tiles. */}
           <svg
             width={36}
             height={45}
@@ -155,7 +156,7 @@ export function EventMarker({
               >
                 <CalendarDays size={14} color="white" strokeWidth={2.5} />
               </div>
-              <p className="font-bold text-sm leading-tight line-clamp-2">{event.title}</p>
+              <p className="font-semibold text-sm leading-tight line-clamp-2">{event.title}</p>
             </div>
 
             {/* Date/time */}

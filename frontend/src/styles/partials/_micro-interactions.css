@@ -169,17 +169,14 @@
   .stagger-item {
     opacity: 0;
     transform: translateY(12px);
-    filter: blur(4px);
     transition:
       opacity var(--motion-duration-base) var(--ease-premium),
-      transform var(--motion-duration-base) var(--ease-premium),
-      filter var(--motion-duration-base) var(--ease-premium);
+      transform var(--motion-duration-base) var(--ease-premium);
   }
 
   .stagger-item[data-visible="true"] {
     opacity: 1;
     transform: translateY(0);
-    filter: blur(0);
   }
 
   /*
@@ -308,46 +305,7 @@
   }
 }
 
-/* ── Weather Ambient Keyframes (Wave 47) ───────────────── */
-/* CSS-only particles for rain and snow effects on dashboard. */
-
-@keyframes weather-rain-fall {
-  0% {
-    transform: translateY(-10px) translateX(0);
-    opacity: 0;
-  }
-  10% {
-    opacity: var(--_particle-opacity, 0.2);
-  }
-  90% {
-    opacity: var(--_particle-opacity, 0.2);
-  }
-  100% {
-    transform: translateY(calc(100vh + 10px)) translateX(-4px);
-    opacity: 0;
-  }
-}
-
-@keyframes weather-snow-fall {
-  0% {
-    transform: translateY(-10px) translateX(0) rotate(0deg);
-    opacity: 0;
-  }
-  10% {
-    opacity: var(--_particle-opacity, 0.15);
-  }
-  50% {
-    transform: translateY(50vh) translateX(15px) rotate(180deg);
-  }
-  90% {
-    opacity: var(--_particle-opacity, 0.15);
-  }
-  100% {
-    transform: translateY(calc(100vh + 10px)) translateX(-10px) rotate(360deg);
-    opacity: 0;
-  }
-}
-
+/* Weather widgets (map badge and panel) stay still under reduced motion. */
 @media (prefers-reduced-motion: reduce) {
   [class*="weather-"] {
     animation: none !important;

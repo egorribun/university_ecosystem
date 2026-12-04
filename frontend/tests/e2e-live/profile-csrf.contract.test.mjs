@@ -8,7 +8,7 @@ import { parse } from "@babel/parser"
 
 const specUrl = new URL("./profile-csrf.live.spec.ts", import.meta.url)
 const configUrl = new URL("../../playwright.live.config.ts", import.meta.url)
-const profilePageUrl = new URL("../../src/pages/Profile.tsx", import.meta.url)
+const profilePageUrl = new URL("../../src/pages/settings/hooks/useProfileForm.ts", import.meta.url)
 const apiClientUrl = new URL("../../src/api/client.ts", import.meta.url)
 const usersApiUrl = new URL("../../../app/api/users.py", import.meta.url)
 const csrfMiddlewareUrl = new URL("../../../app/core/csrf.py", import.meta.url)
@@ -66,7 +66,7 @@ test("live profile mutation proves CSRF rejection and the real UI path", async (
   const csrfCookieClear = spec.indexOf('await page.context().clearCookies({ name: "csrf_token" })')
   const bootstrapRegistered = spec.indexOf("waitForCsrfCookieBootstrap(page, waitAbort.signal)")
   const bootstrapStatus = spec.search(/expect\(\s*csrfBootstrapResponse\.status\(\)/u)
-  const saveClick = spec.indexOf('getByRole("button", { name: "СОХРАНИТЬ", exact: true }).click()')
+  const saveClick = spec.indexOf('getByRole("button", { name: "Сохранить", exact: true }).click()')
   const saveRequestCheck = spec.indexOf("saveRequest.postDataJSON()")
   assert.ok(profileSettled >= 0, "the signed-in profile refresh is awaited before the draft")
   assert.ok(
@@ -158,7 +158,7 @@ test("live profile mutation proves CSRF rejection and the real UI path", async (
   const invalidAttemptCheck = spec.indexOf(
     'expect(invalidCsrfAttempt.status, "invalid signed CSRF proof is rejected")'
   )
-  const profileEditorEntry = spec.indexOf('await page.goto("/profile?edit=1")')
+  const profileEditorEntry = spec.indexOf('await page.goto("/settings?edit=1")')
   assert.ok(
     rejectedWrites[0] > missingStatusCheck && rejectedWrites[0] < invalidAttemptCheck,
     "the owner profile is read after missing-proof rejection"
@@ -168,7 +168,7 @@ test("live profile mutation proves CSRF rejection and the real UI path", async (
     "the owner profile is read after forged-proof rejection and before normal UI recovery"
   )
   assert.match(spec, /getByLabel\(["']Имя["']/u)
-  assert.match(spec, /getByRole\(["']button["'],\s*\{\s*name:\s*["']СОХРАНИТЬ["']/u)
+  assert.match(spec, /getByRole\(["']button["'],\s*\{\s*name:\s*["']Сохранить["']/u)
   assert.match(spec, /the normal same-origin UI mutation succeeds/u)
   assert.match(spec, /waitForResponse/u)
   assert.match(spec, /page\.request\.get\(["']\/api\/v1\/users\/me["']\)/u)

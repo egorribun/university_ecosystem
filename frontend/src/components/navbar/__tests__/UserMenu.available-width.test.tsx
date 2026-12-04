@@ -10,58 +10,70 @@ vi.mock("@/components/feedback/NotificationsBell", () => ({
 }))
 vi.mock("@/components/media/SmartImage", () => ({ default: () => <span /> }))
 
-// jsdom does not lay out container queries. These checks cover the responsive
-// wiring and accessible fallback; hosted browser screenshots must verify pixels.
-describe("UserMenu available-width fallback", () => {
+const t = (key: string) => key
+
+// The header shows only the 44px avatar trigger at every width; the user's
+// identity lives in the account menu, so long names never squeeze the nav.
+describe("UserMenu available-width identity", () => {
   it.each([
     "Al",
     "Тест Студентов",
     "Alexandra Catherine Montgomery-Wellington",
     "Александра Екатерина Константинопольская",
     "A".repeat(120),
-  ])("keeps the complete identity and profile action for %s", async (full_name) => {
+  ])("keeps the complete identity in the account menu for %s", async (full_name) => {
     const go = vi.fn()
     const { container, rerender } = render(
-      <UserMenu user={{ ...testUser, full_name }} isAuth loading={false} go={go} t={(key) => key} />
+      <UserMenu
+        user={{ ...testUser, full_name }}
+        isAuth
+        loading={false}
+        go={go}
+        onLogout={vi.fn()}
+        t={t}
+      />
     )
-    const avatar = screen.getByRole("button", { name: "navigation:aria.openProfile" })
-    expect(container.firstElementChild).toHaveClass("@container/profile-actions")
-    expect(avatar).toHaveAccessibleDescription(full_name)
-    expect(avatar).toHaveClass("size-11", "shrink-0")
-    const name = screen.getByRole("button", { name: `navigation:aria.openProfile: ${full_name}` })
-    expect(name.parentElement).toHaveClass("hidden", "@min-[18rem]/profile-actions:block")
-    expect(name).toHaveTextContent(full_name)
-    await userEvent.click(avatar)
-    expect(go).toHaveBeenCalledExactlyOnceWith("/profile")
-    expect(screen.getByRole("button", { name: "navigation:menu.settings" })).toBeEnabled()
+    expect(container.firstElementChild).not.toHaveClass("@container/profile-actions")
+    expect(screen.queryByText(full_name)).not.toBeInTheDocument()
+    const trigger = screen.getByRole("button", { name: "navigation:aria.accountMenu" })
+    expect(trigger).toHaveClass("h-11", "w-11", "shrink-0")
+
+    await userEvent.click(trigger)
+    expect(screen.getByText(full_name)).toHaveClass("truncate")
+    expect(screen.getByText(testUser.email)).toHaveClass("truncate")
+    expect(screen.getByRole("menu")).toHaveAccessibleDescription(`${full_name} ${testUser.email}`)
+    await userEvent.click(screen.getByRole("menuitem", { name: "navigation:menu.account" }))
+    expect(go).toHaveBeenCalledExactlyOnceWith("/settings", { tab: "account" })
+
     rerender(
       <UserMenu
         user={{ ...testUser, full_name }}
         isAuth
         loading={false}
         go={go}
-        t={(key) => key}
+        onLogout={vi.fn()}
+        t={t}
         isCompact
       />
     )
-    expect(container.firstElementChild).not.toHaveClass("@container/profile-actions")
-    expect(name).toBeDisabled()
-    expect(name).toHaveAttribute("aria-hidden", "true")
-    expect(avatar).toBeEnabled()
-    expect(avatar).toHaveAccessibleDescription(full_name)
+    expect(trigger).toBeEnabled()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
   })
-  it("keeps the generic profile action when the name is empty", () => {
+
+  it("shows only the email when the name is empty", async () => {
     render(
       <UserMenu
         user={{ ...testUser, full_name: "" }}
         isAuth
         loading={false}
         go={vi.fn()}
-        t={(key) => key}
+        onLogout={vi.fn()}
+        t={t}
       />
     )
-    const avatar = screen.getAllByRole("button", { name: "navigation:aria.openProfile" })[0]
-    expect(avatar).not.toHaveAttribute("aria-describedby")
-    expect(avatar).toBeEnabled()
+    const trigger = screen.getByRole("button", { name: "navigation:aria.accountMenu" })
+    expect(trigger).toBeEnabled()
+    await userEvent.click(trigger)
+    expect(screen.getByRole("menu")).toHaveAccessibleDescription(testUser.email)
   })
 })

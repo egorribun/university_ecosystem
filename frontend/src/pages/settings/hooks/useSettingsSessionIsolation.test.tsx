@@ -6,7 +6,6 @@ import type { User } from "@/types/User"
 import { rotateBrowserSession } from "@/stores/sessionEpoch"
 import { useDndSettings } from "./useDndSettings"
 import { useAvatarUpload } from "./useAvatarUpload"
-import { useCoverUpload } from "./useCoverUpload"
 import { useEmailChange } from "./useEmailChange"
 import { useEmailMfa } from "./useEmailMfa"
 import { useTotpEnrollment } from "./useTotpEnrollment"
@@ -82,7 +81,6 @@ function renderSettings() {
     () => ({
       dnd: useDndSettings(setSnackbar),
       avatar: useAvatarUpload(setSnackbar),
-      cover: useCoverUpload(setSnackbar),
       email: useEmailChange({ setSnackbar, openStepUpFor }),
       emailMfa: useEmailMfa({ setSnackbar, openStepUpFor }),
       totp: useTotpEnrollment({ setSnackbar, openStepUpFor }),
@@ -109,7 +107,6 @@ beforeEach(() => {
 type SettingsHook = ReturnType<typeof renderSettings>
 type AsyncAction =
   | "avatar"
-  | "cover"
   | "email"
   | "emailStart"
   | "emailConfirm"
@@ -126,11 +123,11 @@ const challenge = {
 }
 async function prepareAction(kind: AsyncAction, hook: SettingsHook) {
   const { result, openStepUpFor, setSnackbar } = hook
-  if (kind === "avatar" || kind === "cover") {
+  if (kind === "avatar") {
     return {
       request: mocks.post,
       run: () =>
-        result.current[kind].upload(new File(["image"], "profile.png", { type: "image/png" })),
+        result.current.avatar.upload(new File(["image"], "profile.png", { type: "image/png" })),
     }
   }
   if (kind === "email") {
@@ -235,7 +232,7 @@ describe("settings session isolation", () => {
     expect(setSnackbar).not.toHaveBeenCalled()
   })
 
-  it.each(["avatar", "cover", "email", "emailMfa", "totp"] as const)(
+  it.each(["avatar", "email", "emailMfa", "totp"] as const)(
     "does not adopt or cache %s's delayed profile refresh after account switch",
     async (kind) => {
       const pending = deferred<User>()
@@ -332,7 +329,6 @@ describe("settings session isolation", () => {
     await act(async () => {
       result.current.dnd.handleDndToggle({} as ChangeEvent<HTMLInputElement>, true)
       await result.current.avatar.remove()
-      await result.current.cover.remove()
       await result.current.totp.handleStartTotp()
       await result.current.emailMfa.handleStartEmailMfa()
     })
@@ -342,7 +338,7 @@ describe("settings session isolation", () => {
     expect(mocks.startEmailVerification).not.toHaveBeenCalled()
   })
 
-  it.each(["avatar", "cover"] as const)(
+  it.each(["avatar"] as const)(
     "does not start %s profile refresh after a stale write completes",
     async (kind) => {
       const pending = deferred<unknown>()
@@ -381,14 +377,14 @@ describe("settings session isolation", () => {
     })
   })
 
-  it.each(["coverUpload", "coverRemove", "emailConfirm", "emailDisable"] as const)(
+  it.each(["avatarUpload", "avatarRemove", "emailConfirm", "emailDisable"] as const)(
     "warns after committed %s when the real query refresh rejects",
     async (kind) => {
       const hook = renderSettings()
       const action =
-        kind === "coverRemove"
-          ? { request: mocks.delete, run: () => hook.result.current.cover.remove() }
-          : await prepareAction(kind === "coverUpload" ? "cover" : kind, hook)
+        kind === "avatarRemove"
+          ? { request: mocks.delete, run: () => hook.result.current.avatar.remove() }
+          : await prepareAction(kind === "avatarUpload" ? "avatar" : kind, hook)
       mocks.fetchCurrentUser.mockRejectedValueOnce(new Error("profile refresh failed"))
 
       await act(action.run)
@@ -400,8 +396,8 @@ describe("settings session isolation", () => {
       expect(hook.setSnackbar).toHaveBeenCalledOnce()
       expect(hook.setSnackbar).toHaveBeenLastCalledWith({
         text:
-          kind === "coverUpload" || kind === "coverRemove"
-            ? "settings:media.cover.savedRefreshFailed"
+          kind === "avatarUpload" || kind === "avatarRemove"
+            ? "settings:media.avatar.savedRefreshFailed"
             : "settings:security.snackbar.emailMfaSavedRefreshFailed",
         severity: "warning",
       })
@@ -412,14 +408,14 @@ describe("settings session isolation", () => {
     }
   )
 
-  it.each(["coverUpload", "coverRemove", "emailConfirm", "emailDisable"] as const)(
+  it.each(["avatarUpload", "avatarRemove", "emailConfirm", "emailDisable"] as const)(
     "suppresses the rejected %s refresh after the session changes",
     async (kind) => {
       const hook = renderSettings()
       const action =
-        kind === "coverRemove"
-          ? { request: mocks.delete, run: () => hook.result.current.cover.remove() }
-          : await prepareAction(kind === "coverUpload" ? "cover" : kind, hook)
+        kind === "avatarRemove"
+          ? { request: mocks.delete, run: () => hook.result.current.avatar.remove() }
+          : await prepareAction(kind === "avatarUpload" ? "avatar" : kind, hook)
       const pending = deferred<User>()
       mocks.fetchCurrentUser.mockReturnValueOnce(pending.promise)
       let operation!: Promise<void>
@@ -479,7 +475,6 @@ describe("settings session isolation", () => {
     (
       [
         "avatar",
-        "cover",
         "email",
         "emailStart",
         "emailConfirm",
@@ -524,7 +519,7 @@ describe("settings session isolation", () => {
     expect(hook.result.current.totp.totpBusy).toBe(false)
   })
 
-  it.each(["avatar", "cover"] as const)(
+  it.each(["avatar"] as const)(
     "does not dispatch a %s upload from an obsolete tab",
     async (kind) => {
       const hook = renderSettings()

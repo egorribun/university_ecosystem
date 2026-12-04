@@ -130,9 +130,9 @@ export default defineConfig({
               cwd: __dirname,
               env: {
                 VITE_BACKEND_ORIGIN: process.env.VITE_BACKEND_ORIGIN ?? "",
-                // Signal Playwright context so ParticleAuthBackground
-                // skips its 1000-particle canvas loop. See src/components/ui/
-                // ParticleAuthBackground.tsx + tests/e2e/a11y-public.spec.ts for the
+                // Signal Playwright context so MainLayout and the dashboard
+                // render their reduced E2E chrome. See src/components/layout/
+                // MainLayout.tsx + tests/e2e/a11y-public.spec.ts for the
                 // WebKit renderer memory exhaustion that motivated this gate.
                 VITE_E2E_MODE: E2E_LIGHT_MODE ? "1" : "0",
               },

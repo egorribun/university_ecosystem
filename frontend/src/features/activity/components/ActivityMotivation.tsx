@@ -37,7 +37,7 @@ export function ActivityMotivation({
     <div className="mb-6 flex flex-wrap items-center gap-3" aria-live="polite">
       {streak > 2 && (
         <div
-          className="activity-motivation-chip inline-flex items-center gap-1.5"
+          className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3.5 py-1.5 text-sm font-medium text-text-primary"
           aria-label={t("activity:a11y.streak")}
         >
           <Flame size={16} className="text-[var(--activity-streak-accent)]" aria-hidden="true" />

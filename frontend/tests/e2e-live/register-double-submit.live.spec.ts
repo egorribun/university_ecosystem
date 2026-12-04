@@ -214,7 +214,7 @@ test("rapid double submit on a 360px registration form creates one account", asy
       expect(registerPostCount).toBe(1)
       trace.push("receipt-verified")
       await expect(page).toHaveURL(/\/login$/u)
-      await expect(page.locator("section.auth-shell--login")).toBeVisible()
+      await expect(page.locator("section[data-auth-screen='login']")).toBeVisible()
       await loginWith(page, email, password)
       trace.push("logged-in")
       const identityDeadlineAtMs = liveTestSlotDeadlineAtMs(testInfo)

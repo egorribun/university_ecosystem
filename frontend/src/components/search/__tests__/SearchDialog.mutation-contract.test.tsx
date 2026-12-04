@@ -268,8 +268,23 @@ describe("SearchDialog mutation contracts", () => {
     openDialog()
     const dialog = screen.getByRole("dialog", { name: "common:search.title" })
     expect(dialog).toHaveAttribute("aria-modal", "true")
-    expect(dialog).toHaveClass("glass-layer-floating", "w-full", "max-w-[36rem]")
-    expect(screen.getByRole("presentation")).toHaveClass("fixed", "inset-0", "z-modal")
+    expect(dialog).toHaveClass(
+      "w-full",
+      "max-w-[36rem]",
+      "rounded-xl",
+      "border",
+      "border-border-subtle",
+      "bg-surface",
+      "shadow-xs"
+    )
+    expect(screen.getByRole("presentation")).toHaveClass(
+      "fixed",
+      "inset-0",
+      "z-modal",
+      "bg-drawer-overlay",
+      // The page gutter keeps the panel off the screen edges on a phone.
+      "px-fluid-x"
+    )
     expect(screen.getByRole("textbox")).toHaveAttribute("type", "text")
     expect(screen.getByText("common:search.navigate")).toBeInTheDocument()
     expect(screen.getByText("common:search.select")).toBeInTheDocument()

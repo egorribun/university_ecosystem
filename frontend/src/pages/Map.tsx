@@ -11,7 +11,7 @@ const MapFeature = lazy(() =>
 
 function MapSkeleton() {
   return (
-    <div className="map-theme aurora-mesh relative w-full py-6 sm:py-8 md:py-10 px-4 sm:px-6 md:px-10 lg:px-14">
+    <div className="map-theme relative w-full py-6 sm:py-8 md:py-10 px-4 sm:px-6 md:px-10 lg:px-14">
       {/* Header skeleton */}
       <div className="flex items-center gap-4 mb-8">
         <Skeleton className="hidden sm:block h-14 w-14 rounded-xl" />

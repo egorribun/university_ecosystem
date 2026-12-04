@@ -27,7 +27,6 @@ vi.mock("@/hooks/useMapEvents", () => ({ useMapEvents: () => ({ events: [], isLo
 vi.mock("@/hooks/useMapWeather", () => ({ useMapWeather: () => ({ data: undefined }) }))
 vi.mock("@/hooks/useMapKeyboardShortcuts", () => ({ useMapKeyboardShortcuts: () => undefined }))
 
-vi.mock("@/components/map/MapBackdrop", () => ({ MapBackdrop: () => null }))
 vi.mock("@/components/map/MapHeader", () => ({ MapHeader: () => null }))
 vi.mock("@/components/map/MapWeatherBadge", () => ({ MapWeatherBadge: () => null }))
 vi.mock("@/components/map/MapCategoryFilter", () => ({ MapCategoryFilter: () => null }))
@@ -85,6 +84,7 @@ describe("MapFeature deferred MapLibre loading", () => {
   })
 
   it("restores focus to the map region after pointer activation replaces the placeholder", async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, "focus")
     render(
       <Suspense fallback={null}>
         <MapFeature />
@@ -94,10 +94,16 @@ describe("MapFeature deferred MapLibre loading", () => {
     fireEvent.pointerDown(screen.getByRole("button", { name: "campusMap.interactiveHint" }))
 
     expect(await screen.findByTestId("map-component")).toBeInTheDocument()
-    expect(screen.getByRole("region", { name: "campusMap.ariaLabel" })).toHaveFocus()
+    const region = screen.getByRole("region", { name: "campusMap.ariaLabel" })
+    expect(region).toHaveFocus()
+    // A press is not keyboard navigation: the scripted focus that follows it
+    // opts out of the focus-visible ring Chrome would otherwise draw.
+    expect(focus.mock.contexts).toEqual([region])
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true, focusVisible: false })
   })
 
   it("activates the map from a direct click and restores focus", async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, "focus")
     render(
       <Suspense fallback={null}>
         <MapFeature />
@@ -108,6 +114,7 @@ describe("MapFeature deferred MapLibre loading", () => {
 
     expect(await screen.findByTestId("map-component")).toBeInTheDocument()
     expect(screen.getByRole("region", { name: "campusMap.ariaLabel" })).toHaveFocus()
+    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true })
   })
 
   it("activates from keyboard focus on the accessible placeholder", async () => {
@@ -118,12 +125,52 @@ describe("MapFeature deferred MapLibre loading", () => {
     )
 
     const placeholder = screen.getByRole("button", { name: "campusMap.interactiveHint" })
+    const focus = vi.spyOn(HTMLElement.prototype, "focus")
     act(() => {
       placeholder.focus()
     })
 
     expect(await screen.findByTestId("map-component")).toBeInTheDocument()
-    expect(screen.getByRole("region", { name: "campusMap.ariaLabel" })).toHaveFocus()
+    const region = screen.getByRole("region", { name: "campusMap.ariaLabel" })
+    expect(region).toHaveFocus()
+    // Keyboard focus moves on with the browser's own focus-visible decision.
+    expect(focus.mock.contexts).toEqual([placeholder, region])
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true })
+  })
+
+  it("leaves focus alone when a press lands on the already active map", async () => {
+    render(
+      <Suspense fallback={null}>
+        <MapFeature />
+      </Suspense>
+    )
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "campusMap.interactiveHint" }))
+    expect(await screen.findByTestId("map-component")).toBeInTheDocument()
+    const region = screen.getByRole("region", { name: "campusMap.ariaLabel" })
+    act(() => {
+      region.blur()
+    })
+    const focus = vi.spyOn(HTMLElement.prototype, "focus")
+
+    fireEvent.pointerDown(screen.getByTestId("map-component"))
+
+    expect(focus).not.toHaveBeenCalled()
+    expect(region).not.toHaveFocus()
+  })
+
+  it("shows the shared focus ring on the map region for keyboard focus only", () => {
+    render(
+      <Suspense fallback={null}>
+        <MapFeature />
+      </Suspense>
+    )
+
+    expect(screen.getByRole("region", { name: "campusMap.ariaLabel" })).toHaveClass(
+      "focus-visible:outline-none",
+      "focus-visible:ring-2",
+      "focus-visible:ring-brand"
+    )
   })
 
   it("does not auto-load MapLibre when the placeholder reaches the viewport", async () => {

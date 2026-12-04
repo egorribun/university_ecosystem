@@ -89,7 +89,7 @@ const NewsCardContent = ({
       <p className="text-sm leading-relaxed text-(--text-secondary) line-clamp-2">{preview}</p>
 
       {/* Footer — likes, comments, CTA */}
-      <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-3 border-t border-glass-border/[calc(var(--opacity-soft)*100%)]">
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-3 border-t border-border-subtle">
         <div className="relative z-deep flex items-center gap-4">
           {/* Like */}
           <button
@@ -106,13 +106,13 @@ const NewsCardContent = ({
             <span className={cn(celebrating && "news-heart-celebrate")}>
               <HeartIcon size={16} fill={isLiked ? "currentColor" : "none"} />
             </span>
-            <span className="text-xs font-bold tabular-nums">{likesCount}</span>
+            <span className="text-xs font-medium tabular-nums">{likesCount}</span>
           </button>
 
           {/* Comments */}
           <div className="flex items-center gap-1.5 text-(--text-secondary)">
             <CommentIcon size={16} />
-            <span className="text-xs font-bold tabular-nums">{commentsCount}</span>
+            <span className="text-xs font-medium tabular-nums">{commentsCount}</span>
           </div>
 
           {/* Reading time (W59-10) */}
@@ -156,9 +156,7 @@ const NewsCardContent = ({
 
         {/* CTA — reveals on hover */}
         <div className="ms-auto flex shrink-0 items-center gap-1 text-brand opacity-0 translate-x-1 transition duration-base ease-out group-hover:opacity-100 group-hover:translate-x-0 group-focus-within:opacity-100 group-focus-within:translate-x-0">
-          <span className="text-xs font-semibold tracking-wide hidden sm:inline">
-            {t("common:cta.learnMore")}
-          </span>
+          <span className="text-xs font-medium hidden sm:inline">{t("common:cta.learnMore")}</span>
           <ArrowIcon size={14} />
         </div>
       </div>

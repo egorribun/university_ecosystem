@@ -10,6 +10,7 @@ interface MobileDrawerProfileProps {
   t: (key: string) => string
 }
 
+/** Drawer identity card; it opens the account section in Settings. */
 export function MobileDrawerProfile({ user, onProfileClick, t }: MobileDrawerProfileProps) {
   const avatarCacheV = useMemo(() => {
     const raw = user.avatar_updated_at ?? user.avatar_version ?? user.updated_at ?? undefined
@@ -19,37 +20,28 @@ export function MobileDrawerProfile({ user, onProfileClick, t }: MobileDrawerPro
   const avatarSource = user.avatar_url || ""
   const hasAvatar = Boolean(avatarSource)
   const roleKey = user.role === "admin" ? "admin" : user.role === "teacher" ? "teacher" : "student"
+  const accountLabel = t("navigation:menu.account")
 
   return (
     <button
       type="button"
       onClick={onProfileClick}
-      className="flex w-full items-center gap-4 rounded-2xl border-none p-4 text-left transition-[transform,opacity,background-color] duration-200 hover:bg-(--bg-surface-hover)/[calc(var(--opacity-soft)*100%)] cursor-pointer"
-      style={{
-        background: "linear-gradient(135deg, var(--quick-action-icon-bg), transparent 60%)",
-      }}
-      aria-label={t("navigation:aria.openProfile")}
+      className="flex w-full cursor-pointer items-center gap-4 rounded-xl border-none bg-transparent p-4 text-left transition-colors duration-200 hover:bg-(--bg-surface-hover)"
+      aria-label={user.full_name ? `${accountLabel}: ${user.full_name}` : accountLabel}
     >
-      {/* Avatar with gradient ring */}
-      <div className="relative shrink-0">
-        <div
-          className="absolute -inset-0.5 rounded-full"
-          style={{ background: "var(--drawer-accent-gradient)" }}
-          aria-hidden="true"
-        />
-        <SmartImage
-          srcRaw={hasAvatar ? avatarSource : AVATAR_PLACEHOLDER_URL}
-          cacheV={hasAvatar ? avatarCacheV : undefined}
-          fallback={AVATAR_PLACEHOLDER_URL}
-          alt={user.full_name || t("navigation:aria.profileAvatar")}
-          className="relative block h-12 w-12 rounded-full border-2 border-(--bg-surface) object-cover shadow-sm"
-        />
-      </div>
-      <div className="flex flex-col min-w-0">
-        <span className="font-bold text-base text-(--text-primary) truncate">{user.full_name}</span>
+      <SmartImage
+        srcRaw={hasAvatar ? avatarSource : AVATAR_PLACEHOLDER_URL}
+        cacheV={hasAvatar ? avatarCacheV : undefined}
+        fallback={AVATAR_PLACEHOLDER_URL}
+        alt={user.full_name || t("navigation:aria.profileAvatar")}
+        className="block h-12 w-12 shrink-0 rounded-full border border-border-subtle object-cover"
+      />
+      <div className="flex min-w-0 flex-col">
+        <span className="truncate text-base font-semibold text-(--text-primary)">
+          {user.full_name}
+        </span>
         {user.role && (
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-(--text-secondary) mt-0.5">
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-(--nav-active-color)" />
+          <span className="mt-0.5 text-xs text-(--text-secondary)">
             {t(`navigation:role.${roleKey}`)}
           </span>
         )}

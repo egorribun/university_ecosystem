@@ -134,22 +134,43 @@ describe("EventsHeader", () => {
 
   it("calls onTabChange when a tab is clicked", () => {
     render(<EventsHeader {...defaultProps} />)
+    const archiveTab = screen.getByRole("tab", { name: /Past events/i })
+    const reveal = vi.spyOn(archiveTab, "scrollIntoView")
     fireEvent.click(screen.getByText(/Past events/i))
     expect(defaultProps.onTabChange).toHaveBeenCalledWith("archive")
+    // A tapped tab half hidden at the row's edge scrolls fully into view,
+    // moving only the tab row, never the page.
+    expect(reveal).toHaveBeenCalledOnce()
+    expect(reveal).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" })
   })
 
-  it("centers the status tablist across the available width", () => {
+  it("centers the status capsule while it fits and scrolls the row sideways when it does not", () => {
     render(<EventsHeader {...defaultProps} />)
 
-    expect(screen.getByRole("tablist")).toHaveClass("flex", "justify-center", "w-full")
+    const tablist = screen.getByRole("tablist")
+    // The tablist itself is the scroll container and bleeds to the phone's
+    // screen edge exactly like the category toolbar below it.
+    expect(tablist).toHaveClass("flex", "max-sm:-mx-4", "max-sm:px-4")
+    expect(tablist).not.toHaveClass("justify-center", "w-full")
+    expectBaseUtility(tablist, "overflow-x", "auto")
+    expectBaseUtility(tablist, "scrollbar-width", "none")
+
+    // Auto margins centre the capsule only while there is free space; an
+    // overflowing capsule starts at the scroll origin instead of being clipped
+    // on the left. It keeps its full width rather than squeezing the tabs.
+    const capsule = screen.getAllByRole("tab")[0]!.parentElement!
+    expect(capsule).toHaveClass("inline-flex")
+    expect(capsule).not.toHaveClass("max-w-full")
+    expectBaseUtility(capsule, "margin-inline", "auto")
+    expectBaseUtility(capsule, "flex-shrink", "0")
     for (const tab of screen.getAllByRole("tab")) expect(tab).toHaveClass("min-h-11")
   })
 
   it.each([
     ["en", ["Current", "Past events", "My events"]],
-    ["ru", ["Актуальные", "Прошедшие", "Мои события"]],
+    ["ru", ["Актуальные", "Прошедшие", "Мои мероприятия"]],
   ] as const)(
-    "allows %s tab text to reflow inside the capsule without reducing targets",
+    "keeps every %s tab label on one line without reducing targets",
     async (language, labels) => {
       await act(async () => {
         await i18n.changeLanguage(language)
@@ -157,13 +178,21 @@ describe("EventsHeader", () => {
       render(<EventsHeader {...defaultProps} />)
       const tabs = screen.getAllByRole("tab")
       expect(tabs.map((tab) => tab.textContent)).toEqual(labels)
-      const capsule = tabs[0]!.parentElement!
-      expectBaseUtility(capsule, "max-width", "100%")
       for (const tab of tabs) {
+        // min-w-11 replaces the flex item's automatic minimum width, so without
+        // shrink-0 the tabs would be squeezed below their labels again.
+        expectBaseUtility(tab, "flex-shrink", "0")
+        expectBaseUtility(tab, "white-space", "nowrap")
         expectBaseUtility(tab, "min-width", "calc(var(--spacing) * 11)")
         expectBaseUtility(tab, "min-height", "calc(var(--spacing) * 11)")
         expectBaseUtility(tab, "padding-inline", "var(--spacing-2)")
-        expectBaseUtility(tab.querySelector("span")!, "overflow-wrap", "break-word")
+        // The phone type size is the dashboard segment control's text-sm, and
+        // it survives cn(): text-body-sm was merged away as a colour class.
+        expect(tab).toHaveClass("text-sm", "sm:text-base")
+        expect(tab).not.toHaveClass("text-body-sm")
+        expectBaseUtility(tab, "font-size", "var(--text-sm)")
+        // Breaking inside a word ("Актуальны|е") is never allowed.
+        expect(tab.querySelector("span")).not.toHaveClass("wrap-break-word")
       }
     }
   )
@@ -171,6 +200,7 @@ describe("EventsHeader", () => {
   it("uses roving focus and arrow keys for the status tabs", () => {
     render(<EventsHeader {...defaultProps} tab="active" />)
     const tabs = screen.getAllByRole("tab")
+    const reveal = vi.spyOn(tabs[1]!, "scrollIntoView")
 
     expect(tabs[0]).toHaveAttribute("tabindex", "0")
     expect(tabs[1]).toHaveAttribute("tabindex", "-1")
@@ -179,6 +209,9 @@ describe("EventsHeader", () => {
 
     expect(defaultProps.onTabChange).toHaveBeenCalledWith("archive")
     expect(tabs[1]).toHaveFocus()
+    // Focus alone does not scroll a half-visible tab; the row reveals it.
+    expect(reveal).toHaveBeenCalledOnce()
+    expect(reveal).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" })
   })
 
   it("supports Home, End, left navigation, and active-tab fallback focus", () => {

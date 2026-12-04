@@ -16,7 +16,11 @@ describe("AchievementsSection keyboard access", () => {
     const heading = screen.getByRole("heading", { level: 3, name: "Dean's list" })
     const button = within(heading).getByRole("button", { name: "Dean's list" })
     expect(button.tagName).toBe("BUTTON")
-    expect(button).toHaveClass("focus-visible:ring-2", "min-h-11", "min-w-11")
+    // A 44px target (20px line + 12px padding each side) whose padding is
+    // taken back out of the flow, so the organizer line sits right under it.
+    expect(button).toHaveClass("focus-visible:ring-2", "py-3", "-my-3", "min-w-11")
+    expect(button).not.toHaveClass("min-h-11")
+    expect(button.closest("li")).toHaveClass("gap-1", "py-4")
 
     await user.tab()
     expect(button).toHaveFocus()
@@ -36,7 +40,7 @@ describe("AchievementsSection keyboard access", () => {
     expect(onAchievementClick).toHaveBeenCalledWith(achievement)
   })
 
-  it("keeps card-body pointer activation working", async () => {
+  it("describes each achievement action with its issuer", async () => {
     const user = userEvent.setup()
     const achievement = {
       key: "community",
@@ -48,8 +52,12 @@ describe("AchievementsSection keyboard access", () => {
       <AchievementsSection achievements={[achievement]} onAchievementClick={onAchievementClick} />
     )
 
+    const button = screen.getByRole("button", { name: "Community Research" })
+    expect(button).toHaveAccessibleDescription("Northbridge University")
     await user.click(screen.getByText("Northbridge University"))
+    expect(onAchievementClick).not.toHaveBeenCalled()
 
+    await user.click(button)
     expect(onAchievementClick).toHaveBeenCalledTimes(1)
     expect(onAchievementClick).toHaveBeenCalledWith(achievement)
   })

@@ -10,7 +10,8 @@ import { MapSidebar } from "./MapSidebar"
 // undefined, so a real building from getCampusBuildings("ru") drives it. Calls
 // useAppShell() (setOverlayState) which throws without a provider, so the
 // decorator wraps in the real <AppShellProvider> (state + browser-guarded scroll
-// helpers — Storybook-safe). No framer-motion; no portal.
+// helpers — Storybook-safe). No framer-motion. The mobile sheet is portalled to
+// <body> in its own `.map-theme` wrapper; the dark variant is the inline panel.
 //
 // Variants: Desktop (inline panel) / Mobile (bottom sheet) / DarkMode.
 

@@ -1,7 +1,7 @@
 type _MockedModuleType1 = typeof import("jspdf")
 import { readFile } from "node:fs/promises"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import fontUrl from "@/assets/fonts/inter-latin-cyrillic-400.ttf?url"
+import fontUrl from "@/assets/fonts/onest-latin-cyrillic-400.ttf?url"
 import i18n from "@/i18n/config"
 
 const { documents, useBuiltinFont } = vi.hoisted(() => ({
@@ -120,13 +120,13 @@ describe.each([
   })
 
   it("maps Cyrillic and mixed-script titles and the date to Unicode in the generated PDF", async () => {
-    const fontBytes = await readFile("src/assets/fonts/inter-latin-cyrillic-400.ttf")
+    const fontBytes = await readFile("src/assets/fonts/onest-latin-cyrillic-400.ttf")
     const fetchFont = vi.fn(async (input: RequestInfo | URL) => {
       expect(String(input)).toBe(fontUrl)
       return new Response(fontBytes)
     })
     vi.stubGlobal("fetch", fetchFont)
-    const titles = ["Расписание / Активность", "École / Łódź / Việt Nam / Москва / ӿ"]
+    const titles = ["Расписание / Активность", "École / Łódź / Việt Nam / Москва / ә"]
     const date = new Date().toLocaleDateString()
 
     for (const title of titles) {
@@ -146,7 +146,7 @@ describe.each([
   })
 
   it("detects the original failure when the active font is forced to built-in Helvetica", async () => {
-    const fontBytes = await readFile("src/assets/fonts/inter-latin-cyrillic-400.ttf")
+    const fontBytes = await readFile("src/assets/fonts/onest-latin-cyrillic-400.ttf")
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(fontBytes)))
     useBuiltinFont.current = true
 

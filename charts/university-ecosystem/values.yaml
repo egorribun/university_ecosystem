@@ -259,6 +259,11 @@ backend:
     # k8s/flagd/ in the same namespace by the GitOps stack.
     flagdHost: "flagd"
     flagdPort: 8013
+    # IANA campus timezone rendered as CAMPUS_TIMEZONE for the API and outbox
+    # worker (backend.env must stay empty in staging/production). Empty keeps
+    # the application default, UTC. The production release sets Europe/Moscow
+    # in .github/scripts/deploy-helm.sh.
+    campusTimezone: ""
 
 # Frontend Service (Node SSR)
 frontend:

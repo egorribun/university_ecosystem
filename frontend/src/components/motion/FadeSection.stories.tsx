@@ -14,14 +14,14 @@ function DemoCard() {
     <div
       style={{
         padding: "1.5rem 2rem",
-        borderRadius: 16,
+        borderRadius: 12,
         maxWidth: 360,
         background: "var(--bg-surface)",
         color: "var(--text-primary)",
-        border: "1px solid var(--glass-border)",
+        border: "1px solid var(--border-subtle)",
       }}
     >
-      <strong>FadeSection</strong>
+      <strong style={{ fontWeight: 600 }}>FadeSection</strong>
       <p style={{ marginTop: 6, color: "var(--text-secondary)" }}>
         Children wrapped with a staggered entrance delay.
       </p>

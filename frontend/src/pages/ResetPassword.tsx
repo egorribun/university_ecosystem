@@ -15,8 +15,6 @@ import "@/styles/tokens/auth.css"
 import {
   Eye as Visibility,
   EyeOff as VisibilityOff,
-  ChevronLeft,
-  Lock as LockIcon,
   CheckCircle2,
   ShieldCheck,
   AlertTriangle,
@@ -24,10 +22,19 @@ import {
 import { useForm } from "react-hook-form"
 import { valibotResolver } from "@hookform/resolvers/valibot"
 
-import { Button, TextField, SectionCard, Alert } from "@/components/settings"
+import {
+  AuthHeader,
+  AuthLayout,
+  authInputClassName,
+  authLabelClassName,
+  authLinkClassName,
+  authPrimaryButtonClassName,
+} from "@/components/auth/AuthLayout"
+import { Button } from "@/components/ui/Button"
+import { Input } from "@/components/ui/Input"
 import { ProgressBar } from "@/components/ui/ProgressBar"
-import { AuthBackdrop } from "@/components/auth/AuthBackdrop"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import { cn } from "@/utils/cn"
 import { newPasswordSchema, type NewPasswordValues } from "@/features/auth/schemas"
 import {
   bindLegacyResetTokenTarget,
@@ -199,8 +206,8 @@ export default function ResetPassword() {
   // Every key names its namespace explicitly ("auth:…", "common:…").
   const { t, i18n } = useTranslation()
   const passwordStrengthLanguage = i18n.resolvedLanguage ?? i18n.language
-  // Wave 186 SW3 — useReducedMotion via project's useMediaQuery (jsdom-safe
-  // per W184 SW6). Drops AuthBackdrop blur on mobile/reduced-motion.
+  // useMediaQuery is jsdom- and SSR-safe; reduced motion renders every view in
+  // its final state.
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const navigate = useNavigate()
   const router = useRouter()
@@ -648,265 +655,248 @@ export default function ResetPassword() {
   }, [isSuccess, token, tokenSourceReady])
 
   return (
-    <div className="auth-theme min-h-screen bg-page text-text-primary flex items-center justify-center p-(--fluid-px) relative overflow-hidden">
-      {/* Wave 186 SW3 — Replaces inline glow blocks (~20 lines of
-          duplicated decorative code) with AuthBackdrop component.
-          Teal/cyan ambient orbs scoped under .auth-theme. */}
-      <AuthBackdrop prefersReducedMotion={prefersReducedMotion} />
-
+    // Both views title the region with one id; AnimatePresence mounts one at a time.
+    <AuthLayout screen="reset-password" labelledBy="reset-heading">
       <m.div
+        data-auth-entrance=""
         initial={!prefersReducedMotion && { opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-(--layout-max-modal) z-modal"
       >
-        <SectionCard className="p-(--fluid-card-p) border-glass-border shadow-glass backdrop-blur-2xl rounded-4xl">
-          <div className="space-y-8">
-            <AnimatePresence mode="wait">
-              {isSuccess ? (
-                <m.div
-                  key="success"
-                  initial={!prefersReducedMotion && { opacity: 0, scale: 0.95 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  className="space-y-6 pt-4 text-center"
-                >
-                  <div className="flex justify-center">
-                    <div className="h-20 w-20 rounded-lg bg-success-bg flex items-center justify-center text-success-text">
-                      <CheckCircle2 size={40} />
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <h2
-                      ref={focusSuccessHeading}
-                      tabIndex={-1}
-                      className="text-2xl font-black tracking-tight text-text-primary"
-                    >
-                      {t("auth:reset.successTitle")}
-                    </h2>
-                    <p className="text-sm text-text-secondary font-medium leading-relaxed">
-                      {t("auth:reset.successMessage")}
-                    </p>
-                  </div>
-                  <div className="pt-4">
-                    <Button
-                      id="reset-success-login"
-                      as={Link}
-                      to="/login"
-                      variant="solid"
-                      className="w-full h-12 rounded-lg"
-                    >
-                      {t("auth:actions.goToLogin")}
-                    </Button>
-                  </div>
-                </m.div>
-              ) : (
-                <m.div
-                  key="form"
-                  initial={!prefersReducedMotion && { opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  className="space-y-6"
-                >
-                  <div className="text-center space-y-2">
-                    <h1 className="text-5xl font-black tracking-tight text-text-primary">
-                      {t("auth:reset.title")}
-                    </h1>
-                    <p className="text-sm text-text-secondary font-medium">
-                      {t("auth:reset.subtitle")}
-                    </p>
-                  </div>
+        <AnimatePresence mode="wait">
+          {isSuccess ? (
+            <m.div
+              key="success"
+              data-auth-view="success"
+              initial={!prefersReducedMotion && { opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+            >
+              <CheckCircle2 className="mx-auto mb-6 size-10 text-success-text" aria-hidden="true" />
+              <AuthHeader
+                id="reset-heading"
+                title={t("auth:reset.successTitle")}
+                subtitle={t("auth:reset.successMessage")}
+                headingRef={focusSuccessHeading}
+                headingTabIndex={-1}
+              />
+              <Button
+                id="reset-success-login"
+                as={Link}
+                to="/login"
+                variant="solid"
+                size="md"
+                fullWidth
+                className={authPrimaryButtonClassName}
+              >
+                {t("auth:actions.goToLogin")}
+              </Button>
+            </m.div>
+          ) : (
+            <m.div
+              key="form"
+              data-auth-view="form"
+              initial={!prefersReducedMotion && { opacity: 0 }}
+              animate={{ opacity: 1 }}
+            >
+              <AuthHeader
+                id="reset-heading"
+                title={t("auth:reset.title")}
+                subtitle={t("auth:reset.subtitle")}
+              />
 
-                  <form
-                    {...API_SUBMITTED_FORM}
-                    method="post"
-                    onSubmit={handleTelemetrySubmit}
-                    autoComplete="on"
-                    className="space-y-6"
-                  >
-                    <div className="space-y-4">
-                      <div className="space-y-2">
-                        <TextField
-                          id="reset-password-input"
-                          label={t("auth:fields.password")}
-                          {...register("password")}
-                          value={password}
-                          type={showPass ? "text" : "password"}
-                          onKeyUp={(event: React.KeyboardEvent<HTMLInputElement>) =>
-                            setCapsPass(event.getModifierState("CapsLock"))
-                          }
-                          onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) =>
-                            setCapsPass(event.getModifierState("CapsLock"))
-                          }
-                          autoComplete="new-password"
-                          disabled={controlsDisabled}
-                          className="rounded-lg"
-                          error={!!errors.password}
-                          helperText={
-                            errors.password?.message ? t(errors.password.message) : undefined
-                          }
-                          trailingIcon={
-                            <button
-                              id="reset-password-toggle"
-                              type="button"
-                              disabled={controlsDisabled}
-                              onClick={() => setShowPass(!showPass)}
-                              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md transition-colors hover:bg-black/[calc(var(--opacity-subtle)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand dark:hover:bg-white/[calc(var(--opacity-subtle)*100%)]"
-                              aria-label={t(
-                                showPass
-                                  ? "auth:actions.hideCredential"
-                                  : "auth:actions.showPassword"
-                              )}
-                            >
-                              {showPass ? (
-                                <VisibilityOff size={16} aria-hidden="true" />
-                              ) : (
-                                <Visibility size={16} aria-hidden="true" />
-                              )}
-                            </button>
-                          }
-                        />
-
-                        {strength !== null && (
-                          <div className="px-1 space-y-1">
-                            <ProgressBar
-                              value={STRENGTH_VALUES[strength]}
-                              barClassName={
-                                strength < 2
-                                  ? "bg-error-text"
-                                  : strength < 3
-                                    ? "bg-warning-text"
-                                    : "bg-success-text"
-                              }
-                              className="h-1.5"
-                            />
-                            <div className="flex justify-between items-center">
-                              <p className="text-label-xs font-bold uppercase tracking-widest text-text-secondary opacity-strong">
-                                {t("auth:register.passwordStrength")}
-                              </p>
-                              <p className="text-label-xs font-bold text-brand uppercase tracking-widest">
-                                {
-                                  [
-                                    t("common:strength.very_weak"),
-                                    t("common:strength.weak"),
-                                    t("common:strength.medium"),
-                                    t("common:strength.strong"),
-                                    t("common:strength.very_strong"),
-                                  ][strength]
-                                }
-                              </p>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      {!!feedback && (
-                        <div className="flex gap-2 px-2 py-2 rounded-xs bg-brand/[calc(var(--opacity-subtle)*100%)] border border-brand/[calc(var(--opacity-subtle)*100%)]">
-                          <ShieldCheck
-                            size={16}
-                            className="text-(--primary-main) shrink-0 mt-0.5"
-                          />
-                          <p className="text-xs font-medium text-brand/[calc(var(--opacity-hover)*100%)] leading-relaxed">
-                            {feedback}
-                          </p>
-                        </div>
-                      )}
-
-                      <div className="space-y-2">
-                        <TextField
-                          id="reset-confirm-input"
-                          label={t("auth:fields.confirmPassword")}
-                          {...register("confirmPassword")}
-                          value={confirmPassword}
-                          type={showConfirm ? "text" : "password"}
-                          onKeyUp={(event: React.KeyboardEvent<HTMLInputElement>) =>
-                            setCapsConfirm(event.getModifierState("CapsLock"))
-                          }
-                          onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) =>
-                            setCapsConfirm(event.getModifierState("CapsLock"))
-                          }
-                          fullWidth
-                          autoComplete="new-password"
-                          disabled={controlsDisabled}
-                          className="rounded-lg"
-                          error={!!errors.confirmPassword}
-                          helperText={
-                            errors.confirmPassword?.message
-                              ? t(errors.confirmPassword.message)
-                              : undefined
-                          }
-                          trailingIcon={
-                            <button
-                              id="reset-confirm-toggle"
-                              type="button"
-                              disabled={controlsDisabled}
-                              onClick={() => setShowConfirm(!showConfirm)}
-                              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md transition-colors hover:bg-black/[calc(var(--opacity-subtle)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand dark:hover:bg-white/[calc(var(--opacity-subtle)*100%)]"
-                              aria-label={
-                                showConfirm
-                                  ? t("auth:confirmationVisibility.hide")
-                                  : t("auth:confirmationVisibility.show")
-                              }
-                            >
-                              {showConfirm ? (
-                                <VisibilityOff size={16} aria-hidden="true" />
-                              ) : (
-                                <Visibility size={16} aria-hidden="true" />
-                              )}
-                            </button>
-                          }
-                        />
-                      </div>
-
-                      {(capsPass || capsConfirm) && (
-                        <div className="flex items-center gap-2 px-2 py-1.5 rounded-xs bg-warning-bg border border-warning-text/[calc(var(--opacity-subtle)*100%)] text-warning-text">
-                          <AlertTriangle size={16} />
-                          <p className="text-xs font-bold uppercase tracking-wider">
-                            {t("auth:messages.capsLock")}
-                          </p>
-                        </div>
-                      )}
-
-                      {pwned && (
-                        <Alert severity="warning" className="rounded-sm py-2">
-                          {t("auth:reset.pwnedWarning")}
-                        </Alert>
-                      )}
-                    </div>
-
-                    {errors.root?.message && (
-                      <p role="alert" className="text-center text-sm font-bold text-error-text">
-                        {errors.root.message}
-                      </p>
-                    )}
-
-                    <div className="space-y-4 pt-2">
-                      <Button
-                        id="reset-submit-btn"
-                        type="submit"
-                        variant="solid"
-                        className="w-full h-14 rounded-lg text-base font-black shadow-premium hover:shadow-glass"
+              <form
+                {...API_SUBMITTED_FORM}
+                method="post"
+                onSubmit={handleTelemetrySubmit}
+                autoComplete="on"
+                className="flex flex-col gap-6"
+              >
+                <div className="flex flex-col gap-4">
+                  <div className="flex flex-col gap-2">
+                    <label htmlFor="reset-password-input" className={authLabelClassName}>
+                      {t("auth:fields.password")}
+                    </label>
+                    <div className="relative">
+                      <Input
+                        id="reset-password-input"
+                        {...register("password")}
+                        value={password}
+                        type={showPass ? "text" : "password"}
+                        onKeyUp={(event: React.KeyboardEvent<HTMLInputElement>) =>
+                          setCapsPass(event.getModifierState("CapsLock"))
+                        }
+                        onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) =>
+                          setCapsPass(event.getModifierState("CapsLock"))
+                        }
+                        autoComplete="new-password"
                         disabled={controlsDisabled}
-                        loading={isSubmitting}
-                        startIcon={<LockIcon size={20} />}
+                        error={!!errors.password}
+                        aria-describedby={
+                          errors.password?.message ? "reset-password-error" : undefined
+                        }
+                        className={cn(authInputClassName, "pr-14")}
+                      />
+                      <button
+                        id="reset-password-toggle"
+                        type="button"
+                        disabled={controlsDisabled}
+                        onClick={() => setShowPass(!showPass)}
+                        className="absolute inset-y-0 right-1 inline-flex min-h-11 min-w-11 items-center justify-center rounded-xs text-text-secondary transition-colors hover:bg-black/[calc(var(--opacity-subtle)*100%)] hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand dark:hover:bg-white/[calc(var(--opacity-subtle)*100%)]"
+                        aria-label={t(
+                          showPass ? "auth:actions.hideCredential" : "auth:actions.showPassword"
+                        )}
                       >
-                        {t("auth:reset.saveButton")}
-                      </Button>
-
-                      <div className="pt-2 text-center">
-                        <Link
-                          to="/forgot-password"
-                          className="inline-flex items-center gap-2 text-sm font-bold text-text-secondary hover:text-brand transition-colors group"
-                        >
-                          <ChevronLeft className="h-4 w-4 transition-transform group-hover:-translate-x-1" />
-                          {t("auth:reset.linkHelp")}
-                        </Link>
-                      </div>
+                        {showPass ? (
+                          <VisibilityOff className="size-4" aria-hidden="true" />
+                        ) : (
+                          <Visibility className="size-4" aria-hidden="true" />
+                        )}
+                      </button>
                     </div>
-                  </form>
-                </m.div>
-              )}
-            </AnimatePresence>
-          </div>
-        </SectionCard>
+                    {errors.password?.message ? (
+                      <p id="reset-password-error" role="alert" className="text-xs text-error-text">
+                        {t(errors.password.message)}
+                      </p>
+                    ) : null}
+
+                    {strength !== null && (
+                      <div className="flex flex-col gap-1">
+                        <ProgressBar
+                          value={STRENGTH_VALUES[strength]}
+                          barClassName={
+                            strength < 2
+                              ? "bg-error-text"
+                              : strength < 3
+                                ? "bg-warning-text"
+                                : "bg-success-text"
+                          }
+                          className="h-1.5"
+                        />
+                        <div className="flex items-center justify-between gap-4 text-xs">
+                          <p className="text-text-secondary">
+                            {t("auth:register.passwordStrength")}
+                          </p>
+                          <p className="font-medium text-text-primary">
+                            {
+                              [
+                                t("common:strength.very_weak"),
+                                t("common:strength.weak"),
+                                t("common:strength.medium"),
+                                t("common:strength.strong"),
+                                t("common:strength.very_strong"),
+                              ][strength]
+                            }
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {!!feedback && (
+                    <div className="flex gap-2 text-xs text-text-secondary">
+                      <ShieldCheck
+                        className="mt-px size-4 shrink-0 text-brand"
+                        aria-hidden="true"
+                      />
+                      <p>{feedback}</p>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col gap-2">
+                    <label htmlFor="reset-confirm-input" className={authLabelClassName}>
+                      {t("auth:fields.confirmPassword")}
+                    </label>
+                    <div className="relative">
+                      <Input
+                        id="reset-confirm-input"
+                        {...register("confirmPassword")}
+                        value={confirmPassword}
+                        type={showConfirm ? "text" : "password"}
+                        onKeyUp={(event: React.KeyboardEvent<HTMLInputElement>) =>
+                          setCapsConfirm(event.getModifierState("CapsLock"))
+                        }
+                        onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) =>
+                          setCapsConfirm(event.getModifierState("CapsLock"))
+                        }
+                        autoComplete="new-password"
+                        disabled={controlsDisabled}
+                        error={!!errors.confirmPassword}
+                        aria-describedby={
+                          errors.confirmPassword?.message ? "reset-confirm-error" : undefined
+                        }
+                        className={cn(authInputClassName, "pr-14")}
+                      />
+                      <button
+                        id="reset-confirm-toggle"
+                        type="button"
+                        disabled={controlsDisabled}
+                        onClick={() => setShowConfirm(!showConfirm)}
+                        className="absolute inset-y-0 right-1 inline-flex min-h-11 min-w-11 items-center justify-center rounded-xs text-text-secondary transition-colors hover:bg-black/[calc(var(--opacity-subtle)*100%)] hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand dark:hover:bg-white/[calc(var(--opacity-subtle)*100%)]"
+                        aria-label={
+                          showConfirm
+                            ? t("auth:confirmationVisibility.hide")
+                            : t("auth:confirmationVisibility.show")
+                        }
+                      >
+                        {showConfirm ? (
+                          <VisibilityOff className="size-4" aria-hidden="true" />
+                        ) : (
+                          <Visibility className="size-4" aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
+                    {errors.confirmPassword?.message ? (
+                      <p id="reset-confirm-error" role="alert" className="text-xs text-error-text">
+                        {t(errors.confirmPassword.message)}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  {(capsPass || capsConfirm) && (
+                    <div className="flex items-center gap-2 text-xs font-medium text-warning-text">
+                      <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+                      <p>{t("auth:messages.capsLock")}</p>
+                    </div>
+                  )}
+
+                  {pwned && (
+                    <div
+                      role="alert"
+                      className="rounded-xs border border-warning-text/[calc(var(--opacity-medium)*100%)] bg-warning-bg/[calc(var(--opacity-subtle)*100%)] px-3 py-2 text-sm text-text-primary"
+                    >
+                      {t("auth:reset.pwnedWarning")}
+                    </div>
+                  )}
+                </div>
+
+                {errors.root?.message && (
+                  <p role="alert" className="text-center text-sm font-medium text-error-text">
+                    {errors.root.message}
+                  </p>
+                )}
+
+                <Button
+                  id="reset-submit-btn"
+                  type="submit"
+                  variant="solid"
+                  size="md"
+                  fullWidth
+                  className={authPrimaryButtonClassName}
+                  disabled={controlsDisabled}
+                  loading={isSubmitting}
+                >
+                  {t("auth:reset.saveButton")}
+                </Button>
+
+                <p className="text-center text-sm">
+                  <Link to="/forgot-password" className={cn(authLinkClassName, "px-1")}>
+                    {t("auth:reset.linkHelp")}
+                  </Link>
+                </p>
+              </form>
+            </m.div>
+          )}
+        </AnimatePresence>
       </m.div>
-    </div>
+    </AuthLayout>
   )
 }

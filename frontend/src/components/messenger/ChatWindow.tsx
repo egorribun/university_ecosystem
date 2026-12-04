@@ -55,7 +55,7 @@ interface ChatWindowProps {
    * real bubble dimensions per W184 plan risk #4) BEFORE checking
    * messages.length === 0. Prevents the W183 SW5 "Say hi" empty state
    * from flashing briefly during the initial message history fetch.
-   * Uses `.messenger-skeleton` shimmer class from W181 SW1.
+   * Uses flat pulsing surface placeholders.
    */
   isLoading?: boolean
   /**
@@ -338,7 +338,7 @@ export const ChatWindow = memo(function ChatWindow({
   // doesn't flash the error banner while the spinner should win) but
   // BEFORE the no-messages-yet branch (so network errors don't disguise
   // themselves as "Say hi" UX). Mirrors ContactList isError pattern
-  // (W184 SW3) for visual consistency: TriangleAlert + matte card +
+  // (W184 SW3) for visual consistency: TriangleAlert + icon container +
   // Retry CTA wired to React Query's refetch().
   if (isError) {
     return (
@@ -359,18 +359,10 @@ export const ChatWindow = memo(function ChatWindow({
           }
           className="flex w-full max-w-[24rem] flex-col items-center"
         >
-          <div
-            className="messenger-card-matte mb-5 flex size-16 items-center justify-center"
-            style={{ background: "var(--messenger-card-bg)" }}
-          >
-            <TriangleAlert
-              className="size-8 text-(--color-violet-500)"
-              style={{ opacity: "var(--opacity-strong)" }}
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
+          <div className="mb-5 flex size-16 items-center justify-center rounded-full bg-surface-hover text-brand">
+            <TriangleAlert className="size-8" strokeWidth={1.5} aria-hidden="true" />
           </div>
-          <h3 className="sf-pro mb-2 text-base font-bold leading-tight text-(--text-primary)">
+          <h3 className="mb-2 text-base font-semibold leading-tight text-text-primary">
             {t("messenger:error.failedToLoadMessages")}
           </h3>
           <p className="mb-6 text-sm leading-relaxed text-(--text-secondary)">
@@ -382,7 +374,7 @@ export const ChatWindow = memo(function ChatWindow({
               whileHover={prefersReducedMotion ? undefined : { scale: 1.04 }}
               whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
               onClick={onRetry}
-              className="messenger-send-btn inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 text-sm font-semibold text-(--text-inverse) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-brand-solid px-5 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
             >
               <RotateCcw className="size-4" strokeWidth={2.5} aria-hidden="true" />
               <span>{t("messenger:error.retry")}</span>
@@ -425,10 +417,10 @@ export const ChatWindow = memo(function ChatWindow({
                 )}
                 aria-hidden="true"
               >
-                <div className="messenger-skeleton size-9 shrink-0 rounded-full" />
+                <div className="size-9 shrink-0 animate-pulse rounded-full bg-surface-hover motion-reduce:animate-none" />
                 <div
                   className={cn(
-                    "messenger-skeleton min-h-[44px] rounded-2xl",
+                    "min-h-[44px] animate-pulse rounded-2xl bg-surface-hover motion-reduce:animate-none",
                     isMineSkeleton
                       ? "rounded-br-sm md:rounded-br-2xl md:rounded-bl-sm"
                       : "rounded-bl-sm"
@@ -447,8 +439,8 @@ export const ChatWindow = memo(function ChatWindow({
   // message list is empty (new chat OR cleared chat). Pre-W183 the
   // virtualizer rendered nothing for an empty messages array — user saw
   // a blank chat area with no context about why or what to do next.
-  // Now mirrors the ChatArea empty-state visual language: matte icon
-  // container, violet accent, encouragement copy.
+  // Now mirrors the ChatArea empty-state visual language: round icon
+  // container, accent icon, encouragement copy.
   if (messages.length === 0) {
     return (
       <div
@@ -468,18 +460,10 @@ export const ChatWindow = memo(function ChatWindow({
           }
           className="flex w-full max-w-[24rem] flex-col items-center text-center"
         >
-          <div
-            className="messenger-card-matte mb-5 flex size-16 items-center justify-center"
-            style={{ background: "var(--messenger-card-bg)" }}
-          >
-            <MessageCircleHeart
-              className="size-8 text-(--color-violet-500)"
-              style={{ opacity: "var(--opacity-strong)" }}
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
+          <div className="mb-5 flex size-16 items-center justify-center rounded-full bg-surface-hover text-brand">
+            <MessageCircleHeart className="size-8" strokeWidth={1.5} aria-hidden="true" />
           </div>
-          <h3 className="sf-pro mb-2 text-base font-bold leading-tight text-(--text-primary)">
+          <h3 className="mb-2 text-base font-semibold leading-tight text-text-primary">
             {t("messenger:noMessages.title")}
           </h3>
           <p className="text-sm leading-relaxed text-(--text-secondary)">
@@ -514,18 +498,10 @@ export const ChatWindow = memo(function ChatWindow({
           }
           className="flex w-full max-w-[24rem] flex-col items-center"
         >
-          <div
-            className="messenger-card-matte mb-5 flex size-16 items-center justify-center"
-            style={{ background: "var(--messenger-card-bg)" }}
-          >
-            <SearchX
-              className="size-8 text-(--color-violet-500)"
-              style={{ opacity: "var(--opacity-strong)" }}
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
+          <div className="mb-5 flex size-16 items-center justify-center rounded-full bg-surface-hover text-brand">
+            <SearchX className="size-8" strokeWidth={1.5} aria-hidden="true" />
           </div>
-          <h3 className="sf-pro mb-2 text-base font-bold leading-tight text-(--text-primary)">
+          <h3 className="mb-2 text-base font-semibold leading-tight text-text-primary">
             {t("messenger:noMessages.searchEmpty.title")}
           </h3>
           <p className="mb-6 text-sm leading-relaxed text-(--text-secondary)">
@@ -537,7 +513,7 @@ export const ChatWindow = memo(function ChatWindow({
               whileHover={prefersReducedMotion ? undefined : { scale: 1.04 }}
               whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
               onClick={onClearSearch}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-(--color-violet-500)/[calc(var(--opacity-soft)*100%)] bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)] px-5 text-sm font-semibold text-(--text-primary) transition-colors hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-subtle bg-surface px-5 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
             >
               <X className="size-4" strokeWidth={2.5} aria-hidden="true" />
               <span>{t("messenger:noMessages.searchEmpty.clearSearch")}</span>
@@ -556,7 +532,7 @@ export const ChatWindow = memo(function ChatWindow({
             type="button"
             onClick={() => void onLoadOlder()}
             disabled={isLoadingOlder}
-            className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-(--glass-border) bg-(--bg-surface-raised) px-4 text-sm font-semibold text-(--text-primary) transition-colors hover:bg-(--bg-surface-hover) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) disabled:cursor-wait disabled:opacity-medium"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border-subtle bg-surface px-4 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-wait disabled:opacity-medium"
           >
             {isLoadingOlder
               ? t("messenger:history.loadingOlder")
@@ -620,7 +596,7 @@ export const ChatWindow = memo(function ChatWindow({
                     W184 SW1 stays intact). */}
                 {message.showDateDivider && message.dateLabel ? (
                   <div className="flex justify-center py-2">
-                    <span className="rounded-full bg-(--bg-surface-raised)/[calc(var(--opacity-medium)*100%)] px-3 py-1 text-micro font-semibold uppercase tracking-wide text-(--text-secondary)">
+                    <span className="rounded-full border border-border-subtle bg-surface px-3 py-1 text-micro font-medium text-text-secondary">
                       {message.dateLabel}
                     </span>
                   </div>
@@ -647,7 +623,7 @@ export const ChatWindow = memo(function ChatWindow({
                         srcRaw={message.senderAvatar || AVATAR_PLACEHOLDER_URL}
                         fallback={AVATAR_PLACEHOLDER_URL}
                         alt={message.senderName || ""}
-                        className="w-8 h-8 md:w-9 md:h-9 rounded-full object-cover shadow-sm ring-1 ring-black/[calc(var(--opacity-faint)*100%)] dark:ring-white/[calc(var(--opacity-faint)*100%)]"
+                        className="w-8 h-8 md:w-9 md:h-9 rounded-full border border-border-subtle object-cover"
                       />
                     )}
                   </div>
@@ -666,10 +642,11 @@ export const ChatWindow = memo(function ChatWindow({
                       // Wave 205 SW6 — deleted tombstone (D1: persistent, WhatsApp-style).
                       // The row stays; content was cleared server-side. Drops
                       // attachments + affordance + status + seen marker; uses the neutral
-                      // received-bubble style (not the violet sent bubble) + italic muted text.
+                      // received-bubble surface (not the accent sent bubble) + italic muted text.
                       <div
+                        data-bubble="deleted"
                         className={cn(
-                          "relative max-w-full px-4 py-2.5 text-base messenger-bubble-received rounded-2xl",
+                          "relative max-w-full rounded-2xl border border-border-subtle bg-surface px-4 py-2.5 text-base",
                           message.isMe
                             ? "rounded-br-sm md:rounded-br-2xl md:rounded-bl-sm"
                             : "rounded-bl-sm"
@@ -679,7 +656,7 @@ export const ChatWindow = memo(function ChatWindow({
                           {t("messenger:messageDeleted")}
                         </p>
                         <div className="mt-(--space-1) flex justify-end opacity-hover">
-                          <span className="text-micro font-bold uppercase tracking-wider text-text-secondary">
+                          <span className="text-micro font-medium tabular-nums text-text-secondary">
                             {message.timestamp}
                           </span>
                         </div>
@@ -690,8 +667,9 @@ export const ChatWindow = memo(function ChatWindow({
                       // optimistic PATCH on save (handleSaveEdit). Uses the neutral
                       // received-bubble style so the editor reads as an input, not a sent bubble.
                       <div
+                        data-bubble="editing"
                         className={cn(
-                          "relative w-full max-w-full messenger-bubble-received rounded-2xl px-3 py-2.5",
+                          "relative w-full max-w-full rounded-2xl border border-border-subtle bg-surface px-3 py-2.5",
                           message.isMe
                             ? "rounded-br-sm md:rounded-br-2xl md:rounded-bl-sm"
                             : "rounded-bl-sm"
@@ -719,20 +697,20 @@ export const ChatWindow = memo(function ChatWindow({
                           rows={2}
                           // eslint-disable-next-line jsx-a11y/no-autofocus
                           autoFocus
-                          className="w-full resize-none rounded-lg bg-(--bg-surface)/[calc(var(--opacity-medium)*100%)] px-3 py-2 text-base leading-relaxed text-(--text-primary) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500)"
+                          className="w-full resize-none rounded-lg border border-border-subtle bg-page px-3 py-2 text-base leading-relaxed text-text-primary focus-visible:border-border-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                         />
                         <div className="mt-2 flex items-center justify-end gap-2">
                           <button
                             type="button"
                             onClick={handleCancelEdit}
-                            className="-my-0.5 inline-flex min-h-[44px] min-w-[44px] items-center rounded-full px-4 text-sm font-semibold text-(--text-secondary) transition-colors hover:text-(--text-primary) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)"
+                            className="-my-0.5 inline-flex min-h-[44px] min-w-[44px] items-center rounded-lg px-4 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                           >
                             {t("common:buttons.cancel")}
                           </button>
                           <button
                             type="button"
                             onClick={() => handleSaveEdit(message.id)}
-                            className="messenger-send-btn -my-0.5 inline-flex min-h-[44px] min-w-[44px] items-center rounded-full px-5 text-sm font-semibold text-[var(--text-inverse)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)"
+                            className="-my-0.5 inline-flex min-h-[44px] min-w-[44px] items-center rounded-lg bg-brand-solid px-5 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                           >
                             {t("common:buttons.save")}
                           </button>
@@ -740,17 +718,18 @@ export const ChatWindow = memo(function ChatWindow({
                       </div>
                     ) : (
                       <div
+                        data-bubble={message.isMe ? "sent" : "received"}
                         className={cn(
                           "relative max-w-full px-4 py-2.5 text-base",
                           message.isMe
-                            ? "messenger-bubble-sent text-[var(--text-inverse)] rounded-2xl rounded-br-sm md:rounded-br-2xl md:rounded-bl-sm"
-                            : "messenger-bubble-received text-text-primary rounded-2xl rounded-bl-sm"
+                            ? "bg-brand text-inverse-text rounded-2xl rounded-br-sm md:rounded-br-2xl md:rounded-bl-sm"
+                            : "border border-border-subtle bg-surface text-text-primary rounded-2xl rounded-bl-sm"
                         )}
                       >
                         {/* Wave 211 — "Forwarded from X" header (snapshot-copy
                           forwarding). Sits at the top of the bubble (above
                           attachments + content), Telegram-style. Theme-aware:
-                          text-inverse on the violet sent bubble, brand-main on
+                          text-inverse on the accent sent bubble, brand-main on
                           the neutral received bubble. forwardedFromName is
                           null/absent for non-forwards; a forward carries
                           replyTo=null, so this is mutually exclusive with the
@@ -790,7 +769,7 @@ export const ChatWindow = memo(function ChatWindow({
                                     <button
                                       type="button"
                                       aria-label={`${t("messenger:viewAvatar")}: ${attachment.name}`}
-                                      className="block min-h-[44px] min-w-[44px] w-full rounded-xl border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--color-violet-500)"
+                                      className="block min-h-[44px] min-w-[44px] w-full rounded-xl border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
                                       onClick={() => {
                                         // Rendering already proved this immutable URL safe.
                                         window.open(
@@ -813,24 +792,37 @@ export const ChatWindow = memo(function ChatWindow({
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className={cn(
-                                      "flex items-center gap-3 p-3 rounded-xl transition-colors border border-white/[calc(var(--opacity-faint)*100%)]",
+                                      "flex items-center gap-3 p-3 rounded-xl border transition-colors",
+                                      // The sent chip moves to the hover accent, which only
+                                      // raises the contrast of its inverse text.
                                       message.isMe
-                                        ? "bg-(--messenger-attachment-bg) hover:bg-(--messenger-attachment-bg-hover)"
-                                        : "bg-(--bg-surface-raised)/[calc(var(--opacity-medium)*100%)] hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)]"
+                                        ? "border-(--text-inverse)/[calc(var(--opacity-dim)*100%)] bg-brand hover:bg-brand-hover"
+                                        : "border-border-subtle bg-page hover:bg-surface-hover"
                                     )}
                                   >
                                     <div
                                       className={cn(
                                         "p-2 rounded-lg",
                                         message.isMe
-                                          ? "bg-(--messenger-attachment-bg) text-[var(--text-inverse)]"
-                                          : "bg-(--bg-surface-raised) text-(--brand-main)"
+                                          ? "bg-brand-hover text-[var(--text-inverse)]"
+                                          : "bg-surface-hover text-(--brand-main)"
                                       )}
                                     >
                                       <File size={20} />
                                     </div>
                                     <div className="flex-1 min-w-0">
-                                      <p className="truncate text-sm font-bold">
+                                      {/* The name sets its colour like the size line below.
+                                        Inherited from the link, it would replay the link's
+                                        transition-colors on a theme switch and lag behind
+                                        the rest of the bubble. */}
+                                      <p
+                                        className={cn(
+                                          "truncate text-sm font-medium",
+                                          message.isMe
+                                            ? "text-[color:var(--text-inverse)]"
+                                            : "text-text-primary"
+                                        )}
+                                      >
                                         {attachment.name}
                                       </p>
                                       <p
@@ -855,15 +847,15 @@ export const ChatWindow = memo(function ChatWindow({
                           sender name. Body = the snippet (line-clamped 2) OR an
                           italic "original deleted" placeholder when the target was
                           soft-deleted. Border-l accent + faint tint, theme-aware
-                          per sent (text-inverse on violet) vs received (violet on
-                          neutral). */}
+                          per sent (text-inverse on the accent) vs received (accent
+                          on the neutral surface). */}
                         {message.replyTo ? (
                           <div
                             className={cn(
                               "mb-2 rounded-lg border-l-2 px-2.5 py-1.5",
                               message.isMe
                                 ? "border-(--text-inverse)/[calc(var(--opacity-medium)*100%)] bg-(--text-inverse)/[calc(var(--opacity-faint)*100%)]"
-                                : "border-(--color-violet-500)/[calc(var(--opacity-medium)*100%)] bg-(--color-violet-500)/[calc(var(--opacity-faint)*100%)]"
+                                : "border-brand bg-brand-subtle-bg"
                             )}
                           >
                             <p
@@ -906,9 +898,9 @@ export const ChatWindow = memo(function ChatWindow({
                           {onStartReply || onForward || message.isMe ? (
                             <div className="flex items-center gap-0.5">
                               {/* Wave 207 — reply affordance on ALL bubbles (not just
-                              own). On the violet sent bubble it uses text-inverse +
+                              own). On the accent sent bubble it uses text-inverse +
                               inverse focus ring (matching edit/delete); on the neutral
-                              received bubble it uses text-secondary + violet focus
+                              received bubble it uses text-secondary + accent focus
                               ring. The button keeps the same glyph and styling while
                               exposing the shared 44px hit area contract. */}
                               {onStartReply ? (
@@ -920,7 +912,7 @@ export const ChatWindow = memo(function ChatWindow({
                                     "-m-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md p-1.5 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2",
                                     message.isMe
                                       ? "opacity-hover text-[var(--text-inverse)] focus-visible:ring-[var(--text-inverse)]"
-                                      : "opacity-medium text-(--text-secondary) focus-visible:ring-(--color-violet-500)"
+                                      : "opacity-medium text-(--text-secondary) focus-visible:ring-brand"
                                   )}
                                 >
                                   <Reply className="size-4" strokeWidth={2} aria-hidden="true" />
@@ -929,8 +921,8 @@ export const ChatWindow = memo(function ChatWindow({
                               {/* Wave 211 — forward affordance on ALL bubbles (like
                               reply). Opens the ForwardModal destination picker. Same
                               44px hit area + theme-aware styling as reply (text-inverse
-                              + inverse ring on the violet sent bubble; text-secondary +
-                              violet ring on the neutral received bubble). */}
+                              + inverse ring on the accent sent bubble; text-secondary +
+                              accent ring on the neutral received bubble). */}
                               {onForward ? (
                                 <button
                                   type="button"
@@ -940,7 +932,7 @@ export const ChatWindow = memo(function ChatWindow({
                                     "-m-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md p-1.5 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2",
                                     message.isMe
                                       ? "opacity-hover text-[var(--text-inverse)] focus-visible:ring-[var(--text-inverse)]"
-                                      : "opacity-medium text-(--text-secondary) focus-visible:ring-(--color-violet-500)"
+                                      : "opacity-medium text-(--text-secondary) focus-visible:ring-brand"
                                   )}
                                 >
                                   <Forward className="size-4" strokeWidth={2} aria-hidden="true" />
@@ -999,7 +991,7 @@ export const ChatWindow = memo(function ChatWindow({
                               </span>
                             ) : null}
                             <span
-                              className="text-micro font-bold uppercase tracking-wider"
+                              className="text-micro font-medium tabular-nums"
                               style={{
                                 color: message.isMe
                                   ? "var(--text-inverse)"
@@ -1018,8 +1010,8 @@ export const ChatWindow = memo(function ChatWindow({
                                     : t("messenger:aria.messageSent")
                                 }
                               >
-                                {/* The sent bubble pins --text-inverse to white. Full-opacity
-                            status icons keep the sent/read indicators legible in both themes. */}
+                                {/* Full-opacity status icons in the inverse text colour keep the
+                            sent/read indicators legible on the accent bubble in both themes. */}
                                 {message.status === "read" ? (
                                   <CheckCheck
                                     className="w-3 h-3 text-[var(--text-inverse)]"
@@ -1041,7 +1033,7 @@ export const ChatWindow = memo(function ChatWindow({
                       picker. Hidden on deleted tombstones + while inline-editing.
                       Pills render read-only without onToggleReaction (tests/
                       storybook); the +react affordance + picker need the handler.
-                      reactedByMe pills get the violet tint; clicking a pill toggles
+                      reactedByMe pills get the accent tint; clicking a pill toggles
                       that emoji. data-reaction-ui marks the outside-click exemptions. */}
                     {!message.deletedAt &&
                     editingMessageId !== message.id &&
@@ -1075,7 +1067,7 @@ export const ChatWindow = memo(function ChatWindow({
                             }}
                             aria-label={t("messenger:reactions.add")}
                             aria-expanded={reactionPickerForId === message.id}
-                            className="-m-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-(--text-secondary) opacity-medium transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-1 focus-visible:ring-offset-(--bg-surface)"
+                            className="-m-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-(--text-secondary) opacity-medium transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 focus-visible:ring-offset-(--bg-surface)"
                           >
                             <SmilePlus className="size-4" strokeWidth={2} aria-hidden="true" />
                           </button>
@@ -1088,7 +1080,7 @@ export const ChatWindow = memo(function ChatWindow({
                         role="group"
                         aria-label={t("messenger:reactions.add")}
                         className={cn(
-                          "messenger-card-matte flex items-center gap-1 rounded-full px-2 py-1",
+                          "flex items-center gap-1 rounded-full border border-border-subtle bg-surface px-2 py-1 shadow-xs",
                           message.isMe ? "self-end" : "self-start"
                         )}
                       >
@@ -1104,7 +1096,7 @@ export const ChatWindow = memo(function ChatWindow({
                               }
                             }}
                             aria-label={t("messenger:reactions.react", { emoji })}
-                            className="-m-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-xl transition-transform hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500)"
+                            className="-m-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-xl transition-transform hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                           >
                             <span aria-hidden="true">{emoji}</span>
                           </button>
@@ -1153,7 +1145,7 @@ export const ChatWindow = memo(function ChatWindow({
           }
           whileHover={prefersReducedMotion ? undefined : { scale: 1.05 }}
           whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
-          className="messenger-send-btn absolute bottom-4 right-4 z-10 inline-flex size-11 items-center justify-center rounded-full text-[var(--text-inverse)] shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-violet-500) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-surface)"
+          className="absolute bottom-4 right-4 z-10 inline-flex size-11 items-center justify-center rounded-full border border-border-subtle bg-surface text-text-primary shadow-xs transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
         >
           <ArrowDown className="size-5" strokeWidth={2.5} aria-hidden="true" />
         </m.button>

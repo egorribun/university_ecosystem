@@ -251,7 +251,6 @@ def _admin_profile(user_id) -> UserProfile:
         about="Учётная запись для управления системой ГУУ — тестовая для W150 polish-arc.",
         telegram="@guu_admin",
         status="Online — мониторинг системы",
-        avatar_url="https://picsum.photos/seed/avatar_admin/256/256",
     )
 
 
@@ -350,7 +349,6 @@ async def seed_extra_users(db, groups: dict[str, Group]) -> list[User]:
                         user_id=existing.id,
                         full_name=full_name,
                         telegram=telegram,
-                        avatar_url=f"https://picsum.photos/seed/avatar_{email.split('@')[0]}/256/256",
                     )
                 )
 
@@ -390,7 +388,6 @@ async def seed_extra_users(db, groups: dict[str, Group]) -> list[User]:
             user_id=user.id,
             full_name=full_name,
             telegram=telegram,
-            avatar_url=f"https://picsum.photos/seed/avatar_{email.split('@')[0]}/256/256",
         )
         db.add(profile)
 

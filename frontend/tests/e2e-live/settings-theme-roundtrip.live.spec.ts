@@ -77,7 +77,7 @@ test("theme and language preferences survive reload and are restored", async ({ 
   // This seeded student is synthetic and exists only in the disposable live stand.
   // Theme state is browser-local; the test does not write or clean up account data.
   await loginAs(page, "student")
-  await page.goto("/settings")
+  await page.goto("/settings?tab=general")
   await expect(page.getByRole("heading", { name: /Settings|Настройки/i })).toBeVisible()
 
   await openThemeOptions(page)

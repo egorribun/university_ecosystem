@@ -1,16 +1,27 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
-import { Mail, RotateCcw, ShieldCheck, Zap } from "lucide-react"
+import { RotateCcw } from "lucide-react"
 
-import ParticleAuthBackground from "@/components/ui/ParticleAuthBackground"
 import { OtpEntry } from "@/components/mfa/OtpEntry"
 import { Button } from "@/components/ui/Button"
+import { Input } from "@/components/ui/Input"
 import type { useMfaFlow } from "@/hooks/auth/useLoginFlow"
+import { cn } from "@/utils/cn"
+import {
+  AuthHeader,
+  AuthLayout,
+  authInputClassName,
+  authLinkClassName,
+  authPrimaryButtonClassName,
+} from "./AuthLayout"
 
 type MfaChallengeViewProps = {
   activeEmail: string
   mfa: ReturnType<typeof useMfaFlow>
 }
+
+const secondaryActionClassName =
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-xs px-3 text-sm font-medium text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-medium"
 
 export function MfaChallengeView({ activeEmail, mfa }: MfaChallengeViewProps) {
   const { t } = useTranslation("auth")
@@ -33,180 +44,155 @@ export function MfaChallengeView({ activeEmail, mfa }: MfaChallengeViewProps) {
   } = mfa
 
   return (
-    <div className="fixed inset-0 min-h-screen w-full overflow-y-auto overscroll-contain bg-linear-to-b from-slate-50 to-slate-100 dark:from-slate-950 dark:to-slate-900">
-      <ParticleAuthBackground />
-      <div className="relative z-navbar flex min-h-screen items-center justify-center px-4 py-12 pt-[max(3rem,var(--safe-area-top))] pb-[max(3rem,var(--safe-area-bottom))] sm:px-6 lg:px-8">
-        <div className="w-full max-w-[42rem] rounded-4xl glass-high-fidelity p-8">
-          <div className="flex flex-col items-center gap-6 text-center">
-            <div className="inline-flex items-center gap-2 rounded-full border border-glass-border-subtle bg-surface-hover/[calc(var(--opacity-subtle)*100%)] px-4 py-1 text-sm font-semibold tracking-wide text-text-primary">
-              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              {t("mfa.verifyTitle")}
-            </div>
-            <div className="space-y-3">
-              <h1 className="text-3xl font-extrabold leading-tight sm:text-4xl">
-                {t("mfa.verifySubtitle", {
-                  email: activeEmail || t("mfa.unknownEmail"),
-                })}
-              </h1>
-            </div>
+    <AuthLayout screen="mfa" labelledBy="mfa-heading">
+      <AuthHeader
+        id="mfa-heading"
+        title={t("mfa.verifyTitle")}
+        subtitle={t("mfa.verifySubtitle", {
+          email: activeEmail || t("mfa.unknownEmail"),
+        })}
+      />
 
-            {generalMfaError ? (
-              <div
-                role="alert"
-                aria-live="assertive"
-                className="w-full rounded-md border border-error-text/[calc(var(--opacity-medium)*100%)] bg-error-bg/[calc(var(--opacity-dim)*100%)] px-4 py-3 text-sm font-semibold text-error-text"
-              >
-                {generalMfaError}
+      <div className="flex flex-col gap-6">
+        {generalMfaError ? (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="rounded-xs border border-error-text/[calc(var(--opacity-medium)*100%)] bg-error-bg/[calc(var(--opacity-dim)*100%)] px-4 py-3 text-sm font-medium text-error-text"
+          >
+            {generalMfaError}
+          </div>
+        ) : null}
+
+        {showRecoveryInput ? (
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault()
+              const value = recoveryCode.trim()
+              if (value) handleRecoveryVerify(value)
+            }}
+          >
+            <div className="flex flex-col gap-1 text-center">
+              <h2 className="text-base font-semibold text-text-primary">
+                {t("mfa.recovery.heading")}
+              </h2>
+              <p className="text-sm text-text-secondary">{t("mfa.recovery.description")}</p>
+            </div>
+            <Input
+              type="text"
+              placeholder="XXXX-XXXX-XXXX-XXXX"
+              autoComplete="one-time-code"
+              disabled={mfaBusy}
+              className={cn(authInputClassName, "text-center font-mono tracking-widest")}
+              aria-label={t("mfa.recovery.inputLabel")}
+              value={recoveryCode}
+              onChange={(event) => setRecoveryCode(event.target.value)}
+            />
+            <Button
+              type="submit"
+              disabled={mfaBusy}
+              loading={mfaBusy}
+              variant="solid"
+              size="md"
+              fullWidth
+              className={authPrimaryButtonClassName}
+            >
+              {t("mfa.recovery.submit")}
+            </Button>
+            <button
+              type="button"
+              className={cn(authLinkClassName, "self-center text-sm")}
+              onClick={() => {
+                setRecoveryCode("")
+                setShowRecoveryInput(false)
+              }}
+            >
+              {t("mfa.recovery.useOtp")}
+            </button>
+          </form>
+        ) : (
+          <>
+            {emailChallenge ? (
+              <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-1 text-center">
+                  <h2 className="text-base font-semibold text-text-primary">
+                    {t("mfa.email.title")}
+                  </h2>
+                  <p className="text-sm text-text-secondary">
+                    {t("mfa.email.sentTo", {
+                      hint: emailChallenge.delivery_hint ?? activeEmail,
+                    })}
+                  </p>
+                </div>
+                <OtpEntry
+                  method="email_otp"
+                  loading={mfaBusy}
+                  error={mfaErrorSource === "email_otp" ? mfaError : null}
+                  helperText={t("mfa.email.expires")}
+                  onSubmit={handleEmailOtpVerify}
+                />
+                <button
+                  type="button"
+                  className={secondaryActionClassName}
+                  disabled={mfaBusy || resendSeconds > 0}
+                  onClick={handleResendEmailOtp}
+                >
+                  <RotateCcw className="size-4" aria-hidden="true" />
+                  {resendSeconds > 0
+                    ? t("mfa.email.resendIn", { seconds: resendSeconds })
+                    : t("mfa.email.resend")}
+                </button>
               </div>
             ) : null}
 
-            {showRecoveryInput ? (
-              <form
-                className="w-full space-y-4"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  const value = recoveryCode.trim()
-                  if (value) handleRecoveryVerify(value)
-                }}
-              >
-                <h3 className="text-lg font-black tracking-tight text-center text-text-primary">
-                  {t("mfa.recovery.heading")}
-                </h3>
-                <p className="text-sm text-center text-(--text-secondary) font-medium leading-relaxed">
-                  {t("mfa.recovery.description")}
-                </p>
-                <input
-                  type="text"
-                  placeholder="XXXX-XXXX-XXXX-XXXX"
-                  autoComplete="one-time-code"
-                  disabled={mfaBusy}
-                  className="w-full h-14 text-center text-xl font-mono tracking-widest rounded-2xl bg-(--bg-surface-raised)/[calc(var(--opacity-medium)*100%)] text-text-primary border-2 border-(--glass-border)/[calc(var(--opacity-dim)*100%)] focus:outline-none focus:border-(--brand-main) focus:ring-4 focus:ring-(--brand-main)/[calc(var(--opacity-subtle)*100%)] transition-all duration-base"
-                  aria-label={t("mfa.recovery.inputLabel")}
-                  value={recoveryCode}
-                  onChange={(event) => setRecoveryCode(event.target.value)}
-                />
-                <Button
-                  type="submit"
-                  disabled={mfaBusy}
-                  loading={mfaBusy}
-                  variant="solid"
-                  size="lg"
-                  fullWidth
-                >
-                  {t("mfa.recovery.submit")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="text-brand hover:underline"
-                  onClick={() => {
-                    setRecoveryCode("")
-                    setShowRecoveryInput(false)
-                  }}
-                >
-                  {t("mfa.recovery.useOtp")}
-                </Button>
-              </form>
-            ) : (
+            {otpChallenge && (
               <>
-                {emailChallenge ? (
-                  <div className="w-full space-y-4 rounded-2xl border border-border-subtle bg-surface-raised p-4 text-start">
-                    <div className="flex items-start gap-3">
-                      <Mail className="mt-0.5 h-5 w-5 shrink-0 text-brand" aria-hidden="true" />
-                      <div>
-                        <h2 className="font-bold text-text-primary">{t("mfa.email.title")}</h2>
-                        <p className="text-sm text-text-secondary">
-                          {t("mfa.email.sentTo", {
-                            hint: emailChallenge.delivery_hint ?? activeEmail,
-                          })}
-                        </p>
-                      </div>
-                    </div>
-                    <OtpEntry
-                      method="email_otp"
-                      loading={mfaBusy}
-                      error={mfaErrorSource === "email_otp" ? mfaError : null}
-                      helperText={t("mfa.email.expires")}
-                      onSubmit={handleEmailOtpVerify}
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      fullWidth
-                      disabled={mfaBusy || resendSeconds > 0}
-                      onClick={handleResendEmailOtp}
-                      leadingIcon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}
-                    >
-                      {resendSeconds > 0
-                        ? t("mfa.email.resendIn", { seconds: resendSeconds })
-                        : t("mfa.email.resend")}
-                    </Button>
-                  </div>
-                ) : null}
-
-                {otpChallenge && (
-                  <>
-                    {emailChallenge && (
-                      <div className="relative z-base w-full py-2">
-                        <div className="absolute inset-0 flex items-center">
-                          <div className="w-full border-t border-glass-border-subtle"></div>
-                        </div>
-                        <div className="relative flex justify-center text-xs uppercase">
-                          <span className="bg-surface px-2 text-text-secondary">{t("mfa.or")}</span>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="w-full">
-                      <OtpEntry
-                        method="totp"
-                        loading={mfaBusy}
-                        error={mfaErrorSource === "totp" ? mfaError : null}
-                        helperText={null}
-                        onSubmit={handleOtpVerify}
-                      />
-                    </div>
-                  </>
-                )}
-
-                {otpChallenge || emailChallenge ? (
-                  <div className="flex flex-col items-center gap-3">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="text-brand hover:underline"
-                      onClick={() => setShowRecoveryInput(true)}
-                      id="use-recovery-code-toggle"
-                    >
-                      {t("mfa.recovery.useRecovery")}
-                    </Button>
-                  </div>
-                ) : null}
-
-                {!otpChallenge && !emailChallenge && (
-                  <div className="w-full rounded-md border border-warning-text/[calc(var(--opacity-medium)*100%)] bg-warning-bg/[calc(var(--opacity-subtle)*100%)] px-4 py-3 text-sm font-semibold text-warning-text">
-                    {t("mfa.noMethods")}
+                {emailChallenge && (
+                  <div className="flex items-center gap-3 text-xs text-text-secondary">
+                    <span className="h-px flex-1 bg-border-subtle" aria-hidden="true" />
+                    <span>{t("mfa.or")}</span>
+                    <span className="h-px flex-1 bg-border-subtle" aria-hidden="true" />
                   </div>
                 )}
+
+                <OtpEntry
+                  method="totp"
+                  loading={mfaBusy}
+                  error={mfaErrorSource === "totp" ? mfaError : null}
+                  helperText={null}
+                  onSubmit={handleOtpVerify}
+                />
               </>
             )}
 
-            <Button
-              type="button"
-              onClick={() => window.location.reload()}
-              variant="outline"
-              size="sm"
-              className="rounded-full border-brand/[calc(var(--opacity-medium)*100%)] text-brand hover:bg-brand/[calc(var(--opacity-subtle)*100%)]"
-              leadingIcon={<Zap className="h-4 w-4" aria-hidden="true" />}
-            >
-              {t("mfa.startOver")}
-            </Button>
-          </div>
-        </div>
+            {otpChallenge || emailChallenge ? (
+              <button
+                type="button"
+                className={cn(authLinkClassName, "self-center text-sm")}
+                onClick={() => setShowRecoveryInput(true)}
+                id="use-recovery-code-toggle"
+              >
+                {t("mfa.recovery.useRecovery")}
+              </button>
+            ) : null}
+
+            {!otpChallenge && !emailChallenge && (
+              <div className="rounded-xs border border-warning-text/[calc(var(--opacity-medium)*100%)] bg-warning-bg/[calc(var(--opacity-subtle)*100%)] px-4 py-3 text-sm font-medium text-warning-text">
+                {t("mfa.noMethods")}
+              </div>
+            )}
+          </>
+        )}
+
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className={cn(secondaryActionClassName, "self-center")}
+        >
+          {t("mfa.startOver")}
+        </button>
       </div>
-    </div>
+    </AuthLayout>
   )
 }

@@ -18,10 +18,12 @@ describe("cn utility", () => {
     expect(cn("p-4", "p-2")).toBe("p-2")
     expect(cn("p-2", "px-4")).toBe("p-2 px-4") // Specific override wins
     expect(cn("px-4 p-4", "p-2")).toBe("p-2") // Absolute override wins
-    expect(cn("text-red-500", "text-blue-500")).toBe("text-blue-500")
+    expect(cn("text-text-secondary", "text-text-primary")).toBe("text-text-primary")
   })
 
   it("should handle objects and arrays", () => {
-    expect(cn({ "bg-red": true, "text-white": false }, ["p-4", "m-2"])).toBe("bg-red p-4 m-2")
+    expect(cn({ "bg-surface": true, "text-inverse-text": false }, ["p-4", "m-2"])).toBe(
+      "bg-surface p-4 m-2"
+    )
   })
 })

@@ -13,7 +13,7 @@ import {
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
 import { Button } from "@/components/settings/SettingsUI"
-import { GlassCard } from "@/components/ui/GlassCard"
+import { Card } from "@/components/ui/Card"
 import { useAuthUser } from "@/stores/useAuthStore"
 import { useAnnouncer } from "@/components/ui/LiveRegionProvider"
 
@@ -57,6 +57,16 @@ const UPDATE_TOAST_VARIANTS = {
   animate: { opacity: 1 },
   exit: { opacity: 0 },
 }
+
+const PROMPT_CLOSE_CLASS =
+  "-mr-2 -mt-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
+
+/** Flat toast fills: the tinted severity surfaces, or the raised neutral surface. */
+const FEEDBACK_SURFACE_CLASS = {
+  error: "bg-error-bg border-error-text/[calc(var(--opacity-dim)*100%)] text-error-text",
+  success: "bg-success-bg border-success-text/[calc(var(--opacity-dim)*100%)] text-success-text",
+  info: "bg-surface-raised border-border-subtle text-text-primary",
+} as const
 
 export const isInstallPromptStandalone = () => {
   if (typeof window === "undefined") return false
@@ -373,10 +383,11 @@ export default function InstallPrompt() {
                 : undefined
             }
           >
-            <GlassCard
-              intensity="high"
-              radius="lg"
-              className="z-toast w-auto max-w-[24rem] max-h-[calc(100dvh-env(safe-area-inset-bottom)-6rem)] overflow-y-auto overscroll-contain border-glass-border shadow-2xl ring-1 ring-black/[calc(var(--opacity-faint)*100%)] p-6 pointer-events-auto"
+            {/* The prompt floats over the page, so it keeps the elevation
+                that the flat Card primitive no longer adds. */}
+            <Card
+              padding="lg"
+              className="z-toast w-auto max-w-[24rem] max-h-[calc(100dvh-env(safe-area-inset-bottom)-6rem)] overflow-y-auto overscroll-contain pointer-events-auto shadow-surface"
             >
               <div
                 className={cn(
@@ -397,22 +408,22 @@ export default function InstallPrompt() {
                   <div className="space-y-4 min-h-[220px]">
                     <div className="flex items-start justify-between gap-4">
                       <div className="flex items-center gap-3">
-                        <div className="p-2.5 rounded-2xl bg-brand/[calc(var(--opacity-subtle)*100%)] text-brand">
+                        <div className="rounded-lg bg-brand-subtle p-2.5 text-brand">
                           <Download className="h-5 w-5" />
                         </div>
-                        <h2 className="text-lg font-black tracking-tight text-text-primary sf-pro">
+                        <h2 className="text-base font-semibold tracking-tight text-text-primary">
                           {t("system:installPrompt.installTitle", { appName })}
                         </h2>
                       </div>
                       <button
                         onClick={handleInstallDismiss}
                         aria-label={t("system:installPrompt.closeOffer")}
-                        className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-xl hover:bg-(--bg-surface-hover)/[calc(var(--opacity-soft)*100%)] text-(--text-secondary) transition-colors"
+                        className={PROMPT_CLOSE_CLASS}
                       >
                         <X className="h-5 w-5" />
                       </button>
                     </div>
-                    <p className="text-sm font-medium text-(--text-secondary) leading-relaxed opacity-hover">
+                    <p className="text-sm leading-relaxed text-text-secondary">
                       {t("system:installPrompt.description")}
                     </p>
                     <div className="flex gap-2 pt-2">
@@ -420,25 +431,19 @@ export default function InstallPrompt() {
                         variant="solid"
                         onClick={handleInstall}
                         disabled={!deferredPrompt || installing}
-                        className="flex-1 h-12 rounded-2xl font-black shadow-lg shadow-brand/[calc(var(--opacity-dim)*100%)]"
+                        className="flex-1"
                         loading={installing}
                       >
                         {t("system:installPrompt.install")}
                       </Button>
-                      <Button
-                        variant="ghost"
-                        onClick={handleInstallDismiss}
-                        className="h-12 rounded-2xl font-black px-6"
-                      >
+                      <Button variant="ghost" onClick={handleInstallDismiss} className="px-6">
                         {t("system:installPrompt.later")}
                       </Button>
                     </div>
                   </div>
                 )}
 
-                {showInstallPanel && showPushPanel && (
-                  <div className="h-px bg-glass-border/[calc(var(--opacity-subtle)*100%)]" />
-                )}
+                {showInstallPanel && showPushPanel && <div className="h-px bg-border-subtle" />}
 
                 {showPushPanel && (
                   // The default-permission education panel is only opened by a
@@ -446,28 +451,28 @@ export default function InstallPrompt() {
                   <div className="space-y-4 min-h-[260px]">
                     <div className="flex items-start justify-between gap-4">
                       <div className="flex items-center gap-3">
-                        <div className="p-2.5 rounded-2xl bg-brand/[calc(var(--opacity-subtle)*100%)] text-brand">
+                        <div className="rounded-lg bg-brand-subtle p-2.5 text-brand">
                           <Bell className="h-5 w-5" />
                         </div>
-                        <h2 className="text-lg font-black tracking-tight text-text-primary sf-pro">
+                        <h2 className="text-base font-semibold tracking-tight text-text-primary">
                           {t("system:installPrompt.notificationsTitle")}
                         </h2>
                       </div>
                       <button
                         onClick={handlePushDismiss}
                         aria-label={t("system:installPrompt.notificationsClose")}
-                        className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-xl hover:bg-(--bg-surface-hover)/[calc(var(--opacity-soft)*100%)] text-(--text-secondary) transition-colors"
+                        className={PROMPT_CLOSE_CLASS}
                       >
                         <X className="h-5 w-5" />
                       </button>
                     </div>
 
-                    <p className="text-sm font-medium text-(--text-secondary) leading-relaxed opacity-hover">
+                    <p className="text-sm leading-relaxed text-text-secondary">
                       {t("system:installPrompt.manageNotifications")}
                     </p>
 
                     <div className="space-y-4">
-                      <p className="text-xs font-bold text-(--text-secondary) opacity-medium leading-relaxed px-1">
+                      <p className="text-xs leading-relaxed text-text-secondary">
                         {t("system:installPrompt.defaultPermissionDescription")}
                       </p>
                       <div className="flex items-center gap-3">
@@ -476,11 +481,11 @@ export default function InstallPrompt() {
                           size="sm"
                           onClick={() => void enableNotifications()}
                           disabled={pushBusy || pushInitializing}
-                          className="rounded-xl font-black h-10 px-6 shadow-lg shadow-brand/[calc(var(--opacity-dim)*100%)]"
+                          className="px-5"
                         >
                           {t("system:installPrompt.allow")}
                         </Button>
-                        <span className="text-label-md font-bold text-(--text-secondary) uppercase tracking-wider opacity-medium">
+                        <span className="text-xs font-medium text-text-secondary">
                           {t("system:installPrompt.status", { status: permissionText })}
                         </span>
                       </div>
@@ -488,7 +493,7 @@ export default function InstallPrompt() {
                   </div>
                 )}
               </div>
-            </GlassCard>
+            </Card>
           </m.div>
         )}
       </AnimatePresence>
@@ -499,28 +504,28 @@ export default function InstallPrompt() {
             initial={FEEDBACK_VARIANTS.initial}
             animate={FEEDBACK_VARIANTS.animate}
             exit={FEEDBACK_VARIANTS.exit}
-            className="fixed top-24 left-1/2 -translate-x-1/2 z-toast w-full max-w-[24rem] px-6"
+            className="fixed inset-x-0 top-24 z-toast mx-auto w-full max-w-[24rem] px-6"
           >
             <div
               className={cn(
-                "flex items-center gap-3 p-4 rounded-2xl border backdrop-blur-2xl shadow-2xl",
+                "flex items-center gap-3 rounded-lg border py-2 pl-4 pr-2 shadow-md",
                 feedback.severity === "error"
-                  ? "bg-error-bg/[calc(var(--opacity-dim)*100%)] border-error-text/[calc(var(--opacity-soft)*100%)] text-error-text"
+                  ? FEEDBACK_SURFACE_CLASS.error
                   : feedback.severity === "success"
-                    ? "bg-success-bg/[calc(var(--opacity-dim)*100%)] border-success-text/[calc(var(--opacity-soft)*100%)] text-success-text"
-                    : "bg-brand/[calc(var(--opacity-subtle)*100%)] border-brand/[calc(var(--opacity-dim)*100%)] text-brand"
+                    ? FEEDBACK_SURFACE_CLASS.success
+                    : FEEDBACK_SURFACE_CLASS.info
               )}
             >
               {feedback.severity === "error" ? (
-                <AlertTriangle className="h-5 w-5" />
+                <AlertTriangle className="h-5 w-5 shrink-0" />
               ) : (
-                <CheckCircle2 className="h-5 w-5" />
+                <CheckCircle2 className="h-5 w-5 shrink-0" />
               )}
-              <p className="text-sm font-black tracking-tight flex-1">{feedback.text}</p>
+              <p className="flex-1 text-sm font-medium">{feedback.text}</p>
               <button
                 onClick={handleFeedbackClose}
                 aria-label={t("common:buttons.close")}
-                className="min-h-11 min-w-11 inline-flex items-center justify-center"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg opacity-strong transition-opacity hover:opacity-100"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -535,27 +540,20 @@ export default function InstallPrompt() {
             initial={UPDATE_TOAST_VARIANTS.initial}
             animate={UPDATE_TOAST_VARIANTS.animate}
             exit={UPDATE_TOAST_VARIANTS.exit}
-            className="fixed bottom-24 left-1/2 -translate-x-1/2 z-toast w-full max-w-[28rem] px-6"
+            className="fixed inset-x-0 bottom-24 z-toast mx-auto w-full max-w-[28rem] px-6"
           >
-            <div className="flex items-center gap-4 p-4 rounded-2xl border border-brand/[calc(var(--opacity-dim)*100%)] bg-brand/[calc(var(--opacity-faint)*100%)] backdrop-blur-2xl shadow-2xl text-brand">
-              <RefreshCw className="h-6 w-6 animate-spin-slow" />
+            <div className="flex items-center gap-3 rounded-lg border border-border-subtle bg-surface-raised py-2 pl-4 pr-2 text-text-primary shadow-md">
+              <RefreshCw className="h-5 w-5 shrink-0 text-brand animate-spin-slow" />
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-black tracking-tight">
-                  {t("system:installPrompt.updateAvailable")}
-                </p>
+                <p className="text-sm font-medium">{t("system:installPrompt.updateAvailable")}</p>
               </div>
-              <Button
-                variant="solid"
-                size="sm"
-                onClick={handleUpdateReload}
-                className="rounded-xl px-4 h-9 font-black shadow-lg shadow-brand/[calc(var(--opacity-dim)*100%)]"
-              >
+              <Button variant="solid" size="sm" onClick={handleUpdateReload}>
                 {t("system:installPrompt.reload")}
               </Button>
               <button
                 onClick={handleCloseUpdateToast}
                 aria-label={t("common:buttons.close")}
-                className="min-h-11 min-w-11 inline-flex items-center justify-center hover:bg-brand/[calc(var(--opacity-subtle)*100%)] rounded-lg transition-colors"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
               >
                 <X className="h-4 w-4" />
               </button>

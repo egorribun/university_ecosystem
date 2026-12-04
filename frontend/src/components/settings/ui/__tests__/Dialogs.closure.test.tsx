@@ -20,7 +20,7 @@ describe("settings Dialog closure paths", () => {
     )
 
     const dialog = screen.getByRole("dialog", { name: "Title" })
-    expect(dialog).toHaveClass("max-w-[28rem]")
+    expect(dialog).toHaveClass("max-w-[40rem]")
     expect(dialog).toHaveAttribute("aria-labelledby", "dialog-title")
     expect(screen.getByText("Body")).toBeInTheDocument()
 
@@ -30,12 +30,42 @@ describe("settings Dialog closure paths", () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it("uses the full-width branch when requested", () => {
+  // The stage-1 capture showed `maxWidth="xs" fullWidth` (the achievement and
+  // QR dialogs) spanning 1393px: fullWidth dropped the cap. Every size keeps
+  // its cap with or without fullWidth.
+  it.each([
+    ["xs", "max-w-[22rem]"],
+    ["sm", "max-w-[30rem]"],
+    ["md", "max-w-[40rem]"],
+    ["lg", "max-w-[52rem]"],
+    ["xl", "max-w-[64rem]"],
+  ])("keeps the %s cap whether or not fullWidth is set", (maxWidth, cap) => {
+    for (const fullWidth of [true, false]) {
+      const view = render(
+        <Dialog open onClose={vi.fn()} maxWidth={maxWidth} fullWidth={fullWidth}>
+          <DialogContent>Body</DialogContent>
+        </Dialog>
+      )
+      const dialog = screen.getByRole("dialog")
+      expect(dialog).toHaveClass("w-full", cap, "max-h-[calc(100dvh-2rem)]", "overflow-y-auto")
+      expect(dialog.className).not.toMatch(/max-w-none|overflow-hidden/u)
+      view.unmount()
+    }
+  })
+
+  it("centres the modal layer above the navbar, bottom nav and floating button", () => {
     render(
-      <Dialog open onClose={vi.fn()} maxWidth="xs" fullWidth>
-        <DialogContent>Wide</DialogContent>
+      <Dialog open onClose={vi.fn()}>
+        <DialogContent>Body</DialogContent>
       </Dialog>
     )
-    expect(screen.getByRole("dialog")).toHaveClass("w-full")
+    expect(screen.getByRole("presentation")).toHaveClass(
+      "fixed",
+      "inset-0",
+      "z-modal",
+      "flex",
+      "items-center",
+      "justify-center"
+    )
   })
 })

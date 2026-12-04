@@ -25,6 +25,7 @@ from app.core.protocols import AsyncDatabaseSession
 from app.models import ActiveSession, User
 from app.models.user_loaders import (
     USER_AUTH_LOAD_OPTIONS,
+    USER_TOTP_RELATIONSHIP_NAMES,
     ensure_mfa_relationships_loaded,
 )
 from app.repositories.active_session_repository import ActiveSessionRepository
@@ -291,10 +292,13 @@ async def get_current_user_full(
     db: FromDishka[AsyncDatabaseSession],
 ) -> User:
     """
-    Get current user with ALL MFA and Profile relationships loaded.
+    Get current user with the TOTP factor list loaded for a ``UserOut``.
     Use this for endpoints that return full user profile (UserOut).
+
+    The resolver already joined the 1:1 children with
+    ``USER_AUTH_LOAD_OPTIONS``; the factor list costs one more query.
     """
-    await ensure_mfa_relationships_loaded(db, user)
+    await ensure_mfa_relationships_loaded(db, user, USER_TOTP_RELATIONSHIP_NAMES)
     return user
 
 
@@ -424,7 +428,7 @@ async def require_fresh_mfa(
     identical.
     """
 
-    await ensure_mfa_relationships_loaded(db, user)
+    await ensure_mfa_relationships_loaded(db, user, USER_TOTP_RELATIONSHIP_NAMES)
     # Treat PostgreSQL as authoritative at this authorization boundary.  A
     # ``lazy="noload"`` collection can legitimately be empty in the identity
     # map even when a confirmed enrollment exists; relying only on that cached

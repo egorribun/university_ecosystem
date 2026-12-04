@@ -9,17 +9,21 @@ import useScrollRestoration from "@/hooks/useScrollRestoration"
 import { breakpoints } from "@/theme/tokens"
 
 import { getNavigationConfig } from "@/config/navigation"
-import { parseCacheVersion } from "@/utils/cache"
 import { useScrollBehavior } from "@/hooks/ui/useScrollBehavior"
-import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
 import type { NavbarViewport } from "./useNavbarMorph"
 
 export type NavbarLogicResult = ReturnType<typeof useNavbarLogic>
 
+/** Search params a navbar destination carries, such as a Settings tab. */
+type NavbarSearch = Readonly<Record<string, string>>
+
+/** Opens a navbar destination; a bare link to the current page scrolls it to the top. */
+export type NavbarGo = (to: string, search?: NavbarSearch) => void
+
 export const useNavbarLogic = () => {
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
-  const { user, isAuth, loading } = useAuth()
+  const { user, isAuth, loading, logout } = useAuth()
   const { t } = useTranslation(["navigation"])
 
   const [mobileMenuStart, setMobileMenuStart] = useState(false)
@@ -101,23 +105,15 @@ export const useNavbarLogic = () => {
     setMobileMenuStart(false)
   }, [pathname])
 
-  const avatarCacheV = useMemo(() => {
-    const raw = user?.avatar_updated_at ?? user?.avatar_version ?? user?.updated_at ?? undefined
-    return parseCacheVersion(raw)
-  }, [user])
-
-  const avatarFallback = AVATAR_PLACEHOLDER_URL
-  const avatarSource = user?.avatar_url || ""
-  const hasAvatar = Boolean(avatarSource)
-
   const menuLinks = useMemo(() => {
     return getNavigationConfig(t, user?.role)
   }, [t, user?.role])
 
-  const profileAlt = user?.full_name
-    ? t("navigation:aria.profileAvatarNamed", { name: user.full_name })
-    : t("navigation:aria.profileAvatar")
-  const profileTitle = t("navigation:aria.openProfile")
+  // The account menu signs out through the shared auth flow; the protected
+  // layout then redirects to /login once the session is cleared.
+  const onLogout = useCallback(() => {
+    void logout()
+  }, [logout])
 
   const isActive = useCallback(
     (to: string) => {
@@ -131,13 +127,15 @@ export const useNavbarLogic = () => {
 
   const isSameTarget = useCallback((to: string) => isSamePath(to), [isSamePath])
 
-  const go = useCallback(
-    (to: string) => {
-      if (isSameTarget(to)) {
+  // A destination with search params (a Settings tab) always navigates: the
+  // pathname alone cannot tell whether that tab is the one already open.
+  const go = useCallback<NavbarGo>(
+    (to, search) => {
+      if (search === undefined && isSameTarget(to)) {
         scrollToTop(prefersReducedMotion ? "auto" : "smooth")
       } else {
         markScrollFromBottom()
-        navigate({ to })
+        navigate(search === undefined ? { to } : { to, search })
       }
     },
     [isSameTarget, markScrollFromBottom, navigate, prefersReducedMotion, scrollToTop]
@@ -159,17 +157,12 @@ export const useNavbarLogic = () => {
     navRef,
     burgerBtnRef,
     drawerTrapRef,
-    avatarCacheV,
-    avatarFallback,
-    avatarSource,
-    hasAvatar,
     menuLinks,
-    profileAlt,
-    profileTitle,
     isActive,
     user,
     isAuth,
     loading,
+    onLogout,
     t,
   }
 }

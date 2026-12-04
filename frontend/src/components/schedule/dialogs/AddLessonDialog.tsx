@@ -1,6 +1,7 @@
 import { useState, useEffect, useId, type ChangeEvent, type FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 import api from "@/api/client"
+import type { ScheduleCreate } from "@/api/generated"
 import { logError } from "@/app/logger"
 import { Button } from "@/components/ui/Button"
 import { Input } from "@/components/ui/Input"
@@ -139,7 +140,8 @@ export function AddLessonDialog({
     // Resolve backend lesson type
     const backendType = resolveBackendLessonType(addFields.lessonType, lessonTypeConfigs)
 
-    const payload = {
+    // Typed by the backend create schema, so no field outside it can be posted.
+    const payload: ScheduleCreate = {
       subject: addFields.subject,
       teacher: addFields.teacher,
       room: addFields.room,
@@ -220,7 +222,7 @@ export function AddLessonDialog({
             <div>
               <label
                 htmlFor="add-lesson-subject"
-                className="mb-2 block text-sm font-semibold opacity-strong"
+                className="mb-2 block text-sm font-medium text-text-primary"
               >
                 {t("schedule:form.subject")}
               </label>
@@ -234,7 +236,7 @@ export function AddLessonDialog({
             <div>
               <label
                 htmlFor="add-lesson-teacher"
-                className="mb-2 block text-sm font-semibold opacity-strong"
+                className="mb-2 block text-sm font-medium text-text-primary"
               >
                 {t("schedule:form.teacher")}
               </label>
@@ -248,7 +250,7 @@ export function AddLessonDialog({
             <div>
               <label
                 htmlFor="add-lesson-room"
-                className="mb-2 block text-sm font-semibold opacity-strong"
+                className="mb-2 block text-sm font-medium text-text-primary"
               >
                 {t("schedule:form.room")}
               </label>
@@ -263,7 +265,7 @@ export function AddLessonDialog({
               <label
                 id="add-lesson-type-label"
                 htmlFor="add-lesson-type-trigger"
-                className="mb-2 block text-sm font-semibold opacity-strong"
+                className="mb-2 block text-sm font-medium text-text-primary"
               >
                 {t("schedule:form.lessonType")}
               </label>
@@ -280,7 +282,7 @@ export function AddLessonDialog({
               <div className="flex-1">
                 <label
                   htmlFor="add-lesson-start-time"
-                  className="mb-2 block text-sm font-semibold opacity-strong"
+                  className="mb-2 block text-sm font-medium text-text-primary"
                 >
                   {t("schedule:form.startTime")}
                 </label>
@@ -295,7 +297,7 @@ export function AddLessonDialog({
               <div className="flex-1">
                 <label
                   htmlFor="add-lesson-end-time"
-                  className="mb-2 block text-sm font-semibold opacity-strong"
+                  className="mb-2 block text-sm font-medium text-text-primary"
                 >
                   {t("schedule:form.endTime")}
                 </label>
@@ -312,7 +314,7 @@ export function AddLessonDialog({
               <label
                 id="add-lesson-parity-label"
                 htmlFor="add-lesson-parity-trigger"
-                className="mb-2 block text-sm font-semibold opacity-strong"
+                className="mb-2 block text-sm font-medium text-text-primary"
               >
                 {t("schedule:form.week")}
               </label>

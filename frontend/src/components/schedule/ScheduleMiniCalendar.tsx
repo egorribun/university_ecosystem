@@ -181,7 +181,7 @@ export function ScheduleMiniCalendar({
   )
 
   return (
-    <div className={cn("sched-matte-card rounded-xl p-4", className)}>
+    <div className={cn("rounded-xl border border-border-subtle bg-surface p-4", className)}>
       {/* ── Month navigation ──────────────────────────── */}
       <div className="mb-3 flex items-center justify-between">
         <button
@@ -208,7 +208,7 @@ export function ScheduleMiniCalendar({
               setInternalMonth(currentDay)
               onMonthChange?.(currentDay)
             }}
-            className="ml-1 rounded-md bg-brand px-2 py-0.5 text-[0.5625rem] font-bold text-inverse-text transition-colors hover:bg-brand-hover focus-visible:ring-2 focus-visible:ring-brand"
+            className="ml-1 rounded-md bg-brand-solid px-2 py-0.5 text-[0.5625rem] font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:ring-2 focus-visible:ring-brand"
           >
             {t("common:today")}
           </button>
@@ -261,8 +261,8 @@ export function ScheduleMiniCalendar({
                 className="flex h-8 items-center justify-center"
                 role="presentation"
               >
-                {/* THEME-71-03: use sched-skeleton-shimmer instead of Tailwind animate-pulse */}
-                <div className="h-6 w-6 sched-skeleton-shimmer rounded-full" />
+                {/* Flat placeholder, the same pulse as the shared Skeleton. */}
+                <div className="h-6 w-6 animate-pulse rounded-full bg-surface-hover motion-reduce:animate-none" />
               </div>
             ))
           : (() => {

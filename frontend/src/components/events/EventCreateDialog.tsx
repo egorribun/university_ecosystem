@@ -372,7 +372,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
                   fullWidth
                 />
                 <div className="space-y-3">
-                  <label className="mb-0.5 block px-1 text-xs font-bold uppercase tracking-widest text-(--text-secondary)">
+                  <label className="mb-0.5 block px-1 text-xs font-medium text-(--text-secondary)">
                     {t("events:form.image")}
                   </label>
                   <Button
@@ -380,7 +380,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
                     onClick={() => imageInputRef.current?.click()}
                     variant="outline"
                     disabled={imageUploading || isCreating}
-                    className="w-full justify-start gap-2 bg-(--bg-surface)/[calc(var(--opacity-dim)*100%)]"
+                    className="w-full justify-start gap-2"
                   >
                     {imageUploading ? (
                       t("common:statuses.uploading")
@@ -410,7 +410,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
                     </p>
                   )}
                   {(preview || draft.image_url) && (
-                    <div className="mt-3 overflow-hidden rounded-md border border-glass-border shadow-glass">
+                    <div className="mt-3 overflow-hidden rounded-lg border border-border-subtle">
                       <SmartImage
                         srcRaw={preview || draft.image_url}
                         alt={t("events:alt.preview")}

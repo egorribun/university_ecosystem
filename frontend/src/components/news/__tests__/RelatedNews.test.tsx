@@ -49,15 +49,15 @@ describe("RelatedNews", () => {
       "flex-col",
       "rounded-xl",
       "overflow-hidden",
-      "card-matte",
-      "glass-noise",
       "border",
-      "border-glass-border/[calc(var(--opacity-soft)*100%)]",
-      "transition-all",
+      "border-border-subtle",
+      "bg-surface",
+      "shadow-xs",
+      "transition-colors",
       "duration-base",
-      "hover:shadow-premium-lift",
-      "hover:-translate-y-1"
+      "hover:border-border-strong"
     )
+    expect(links[0]).not.toHaveClass("card-matte")
   })
 
   it("uses the stable English category for a mixed-keyword Russian card", async () => {
@@ -73,7 +73,7 @@ describe("RelatedNews", () => {
     await renderWithRouter({ ui: () => <RelatedNews items={[mixedKeywordItem]} />, extraRoutes })
 
     const card = screen.getByRole("link", { name: /GUU ranks among/i })
-    expectInlineStyle(card.querySelector(".news-badge-matte"), {
+    expectInlineStyle(card.querySelector("span.rounded-full"), {
       "--_badge-accent": "var(--cat-purple-text)",
     })
   })
@@ -111,6 +111,7 @@ describe("RelatedNews", () => {
     const links = screen.getAllByRole("link")
     expect(links[1]?.querySelector("svg")).toBeInTheDocument()
     expect(links[1]?.querySelector(".h-32")).toBeInTheDocument()
-    expect(links[0]?.querySelector("span.uppercase")).toBeInTheDocument()
+    expect(links[0]?.querySelector("span.text-xs.font-medium")).toBeInTheDocument()
+    expect(links[0]?.querySelector(".uppercase")).toBeNull()
   })
 })

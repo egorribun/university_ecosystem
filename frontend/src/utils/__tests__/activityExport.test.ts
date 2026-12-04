@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import fontUrl from "@/assets/fonts/inter-latin-cyrillic-400.ttf?url"
+import fontUrl from "@/assets/fonts/onest-latin-cyrillic-400.ttf?url"
 import { exportActivityAsPng, exportActivityAsPdf } from "../activityExport"
 
 const { pdfMocks } = vi.hoisted(() => ({
@@ -95,13 +95,13 @@ describe("activityExport", () => {
       expect(fetch).toHaveBeenCalledExactlyOnceWith(fontUrl, {
         signal: expect.any(AbortSignal),
       })
-      expect(pdfMocks.addFileToVFS).toHaveBeenCalledWith("inter-latin-cyrillic-400.ttf", "AAEC")
+      expect(pdfMocks.addFileToVFS).toHaveBeenCalledWith("onest-latin-cyrillic-400.ttf", "AAEC")
       expect(pdfMocks.addFont).toHaveBeenCalledWith(
-        "inter-latin-cyrillic-400.ttf",
-        "InterLatinCyrillic",
+        "onest-latin-cyrillic-400.ttf",
+        "OnestLatinCyrillic",
         "normal"
       )
-      expect(pdfMocks.setFont).toHaveBeenCalledWith("InterLatinCyrillic", "normal")
+      expect(pdfMocks.setFont).toHaveBeenCalledWith("OnestLatinCyrillic", "normal")
       expect(pdfMocks.save).toHaveBeenCalledExactlyOnceWith("activity.pdf")
     })
   })

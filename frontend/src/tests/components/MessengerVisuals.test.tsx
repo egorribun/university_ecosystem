@@ -40,7 +40,7 @@ describe("Messenger Visual Overhaul", () => {
     )
 
     const listContainer = container.firstChild as HTMLElement
-    expect(listContainer.className).toContain("msg-sidebar-bg")
+    expect(listContainer.className).toContain("bg-surface")
     expect(listContainer.className).toContain("custom-scrollbar")
   })
 
@@ -56,7 +56,7 @@ describe("Messenger Visual Overhaul", () => {
     // (the legacy class had no CSS rules; entrance animation lives in the
     // W181 SW1 .messenger-stagger-item utility).
     expect(contactItem.className).toContain("messenger-stagger-item")
-    expect(contactItem.className).toContain("rounded-2xl")
+    expect(contactItem.className).toContain("rounded-lg")
   })
 
   it("ChatWindow should have virtualizer and relative positioning", () => {

@@ -9,7 +9,6 @@ const staticSsrRoutes = [
   ["Events", "events.index"],
   ["EventDetail", "events.$id"],
   ["Schedule", "schedule"],
-  ["Profile", "profile"],
 ]
 
 function assertStaticSsrBoundary(pageName, routeSource, parentSource) {
@@ -31,6 +30,16 @@ test("keeps static SSR page imports and explicit full SSR boundaries", async () 
     )
     assertStaticSsrBoundary(pageName, source, parent)
   }
+})
+
+test("keeps the legacy profile URL as a full-SSR redirect to the Settings Account tab", async () => {
+  const parent = await readFile(new URL("../src/routes/_auth.tsx", import.meta.url), "utf8")
+  const source = await readFile(new URL("../src/routes/_auth/profile.tsx", import.meta.url), "utf8")
+  assert.match(parent, /^\s*ssr:\s*true\b/mu)
+  assert.match(source, /^\s*ssr:\s*true\b/mu)
+  assert.match(source, /beforeLoad:[\s\S]*throw redirect\(\{[\s\S]*to:\s*"\/settings"/u)
+  assert.match(source, /tab:\s*SETTINGS_TAB\.ACCOUNT/u)
+  assert.doesNotMatch(source, /@\/pages\/|\blazy\s*\(|\bcomponent:/u)
 })
 
 test("rejects restricted SSR and nested lazy hydration boundaries", () => {

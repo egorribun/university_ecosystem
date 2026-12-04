@@ -11,7 +11,7 @@ const meta: Meta<typeof StoryViewer> = {
   },
   decorators: [
     (Story) => (
-      <div className="min-h-screen bg-gray-900">
+      <div className="min-h-screen bg-page">
         <Story />
       </div>
     ),

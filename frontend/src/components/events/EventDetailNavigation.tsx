@@ -25,29 +25,34 @@ export function EventDetailNavigation({
   if (!prevId && !nextId) return null
 
   return (
-    <nav aria-label={t("events:detail.nav.label")} className="flex items-stretch gap-4 mt-10">
+    // Phones stack the two cards so each title has the full width; titles wrap
+    // to two lines before they are cut off.
+    <nav
+      aria-label={t("events:detail.nav.label")}
+      className="mt-10 flex flex-col gap-3 sm:flex-row sm:items-stretch sm:gap-4"
+    >
       {/* Previous event */}
       {prevId ? (
         <Link
           to="/events/$id"
           params={{ id: prevId }}
-          className="group flex flex-1 items-center gap-3 rounded-xl events-nav-btn px-4 py-3 min-h-[44px] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+          className="group flex flex-1 items-center gap-3 rounded-xl border border-border-subtle bg-surface px-4 py-3 transition-colors duration-fast hover:border-border-strong hover:bg-surface-hover min-h-[44px] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
         >
           <ChevronLeft
             size={16}
             className="shrink-0 text-(--text-secondary) transition-transform duration-fast group-hover:-translate-x-0.5"
           />
           <div className="min-w-0">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-(--text-secondary)">
+            <div className="text-xs font-medium text-(--text-secondary)">
               {t("events:detail.nav.prev")}
             </div>
-            <div className="text-sm font-semibold text-text-primary line-clamp-1 transition-colors duration-fast group-hover:text-brand">
+            <div className="text-sm font-semibold text-text-primary line-clamp-2 transition-colors duration-fast group-hover:text-brand">
               {prevTitle}
             </div>
           </div>
         </Link>
       ) : (
-        <div className="flex-1" />
+        <div className="hidden flex-1 sm:block" />
       )}
 
       {/* Next event */}
@@ -55,13 +60,13 @@ export function EventDetailNavigation({
         <Link
           to="/events/$id"
           params={{ id: nextId }}
-          className="group flex flex-1 items-center justify-end gap-3 rounded-xl events-nav-btn px-4 py-3 text-right min-h-[44px] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+          className="group flex flex-1 items-center justify-end gap-3 rounded-xl border border-border-subtle bg-surface px-4 py-3 transition-colors duration-fast hover:border-border-strong hover:bg-surface-hover text-right min-h-[44px] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
         >
           <div className="min-w-0">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-(--text-secondary)">
+            <div className="text-xs font-medium text-(--text-secondary)">
               {t("events:detail.nav.next")}
             </div>
-            <div className="text-sm font-semibold text-text-primary line-clamp-1 transition-colors duration-fast group-hover:text-brand">
+            <div className="text-sm font-semibold text-text-primary line-clamp-2 transition-colors duration-fast group-hover:text-brand">
               {nextTitle}
             </div>
           </div>
@@ -71,7 +76,7 @@ export function EventDetailNavigation({
           />
         </Link>
       ) : (
-        <div className="flex-1" />
+        <div className="hidden flex-1 sm:block" />
       )}
     </nav>
   )

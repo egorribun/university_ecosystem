@@ -9,6 +9,7 @@ import {
   SlidersHorizontal as ControlsIcon,
 } from "lucide-react"
 import { Badge } from "@/components/ui/Badge"
+import { Card } from "@/components/ui/Card"
 import { Select } from "@/components/ui/Select"
 import FadeSection from "@/components/motion/FadeSection"
 import { FlipCountdown } from "@/components/schedule/FlipCountdown"
@@ -122,15 +123,15 @@ export function ScheduleHeader({
       {/* ── Title row (matches News page style) ──────────── */}
       <FadeSection delay="60ms" className="flex items-center gap-3 flex-wrap">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <div className="sched-badge-matte hidden sm:flex h-11 w-11 items-center justify-center rounded-xl text-text-primary shrink-0">
+          <div className="hidden sm:flex h-11 w-11 items-center justify-center rounded-lg border border-border-subtle bg-surface text-text-primary shrink-0">
             <CalendarIcon size={20} strokeWidth={2.2} aria-hidden="true" />
           </div>
-          <h1 className="text-fluid-h1 font-extrabold tracking-tight text-text-primary whitespace-nowrap">
+          <h1 className="text-2xl font-semibold tracking-tight text-text-primary whitespace-nowrap">
             {user?.role === "student" ? t("schedule:title.student") : t("schedule:title.default")}
             {activeGroupName && (
               <span
-                className="sched-badge-matte ml-2 inline-flex items-center justify-center rounded-full px-2 py-0.5 align-middle font-bold leading-none"
-                style={{ fontSize: "0.45em" }}
+                className="ml-2 inline-flex items-center justify-center rounded-full border border-border-subtle bg-surface px-2 py-0.5 align-middle font-medium leading-none text-text-secondary"
+                style={{ fontSize: "0.6em" }}
               >
                 {t("schedule:header.groupName", { name: activeGroupName })}
               </span>
@@ -143,7 +144,7 @@ export function ScheduleHeader({
             type="button"
             onClick={onOpenSettings}
             aria-label={t("schedule:toolbar.settings")}
-            className="sched-settings-btn ml-auto flex h-10 w-10 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-text-secondary hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand"
+            className="ml-auto flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border-subtle bg-surface text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand"
           >
             <ControlsIcon size={18} aria-hidden="true" />
           </button>
@@ -155,28 +156,24 @@ export function ScheduleHeader({
         <div className={cn("no-print", !isMobile && "max-w-4xl")}>
           {currentLesson ? (
             /* ── CURRENT LESSON — premium card with progress ring ── */
-            <div className="sched-status-card sched-current-glow p-5 sm:p-6">
+            <Card padding="none" className="border-brand p-5 sm:p-6">
               <div className="relative z-base flex items-center gap-5">
                 <div className="relative shrink-0">
                   <ProgressRing progress={currentProgress} size={isMobile ? 64 : 80} />
                   <div className="absolute inset-0 flex items-center justify-center">
-                    <span className="text-lg font-extrabold text-brand tabular-nums">
+                    <span className="text-lg font-semibold text-brand tabular-nums">
                       {Math.max(0, 100 - currentProgress)}%
                     </span>
                   </div>
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="mb-2 flex flex-wrap items-center gap-2">
-                    <Badge
-                      size="sm"
-                      tone="primary"
-                      className="sched-badge-matte font-semibold shadow-glow-primary"
-                    >
+                    <Badge size="sm" tone="primary">
                       {t("schedule:chips.current")}
                     </Badge>
                     {timeLeftShort && (
                       <span
-                        className="inline-flex items-center gap-1 rounded-lg matte-chip px-2 py-0.5 text-xs font-semibold font-mono tabular-nums text-text-secondary"
+                        className="inline-flex items-center gap-1 rounded-lg border border-border-subtle bg-surface-hover px-2 py-0.5 text-xs font-medium tabular-nums text-text-secondary"
                         aria-live="polite"
                         aria-label={timeLeftText}
                       >
@@ -185,7 +182,7 @@ export function ScheduleHeader({
                       </span>
                     )}
                   </div>
-                  <h3 className="mb-1.5 text-xl font-extrabold tracking-tight text-text-primary">
+                  <h3 className="mb-1.5 text-xl font-semibold tracking-tight text-text-primary">
                     {currentLesson.subject}
                   </h3>
                   <div className="flex flex-wrap items-center gap-3 text-sm text-text-secondary">
@@ -201,22 +198,22 @@ export function ScheduleHeader({
                         {currentLesson.room}
                       </span>
                     )}
-                    <span className="flex items-center gap-1 font-mono tabular-nums">
+                    <span className="flex items-center gap-1 tabular-nums">
                       <ClockIcon size={14} className="text-brand" aria-hidden="true" />
                       {`${getTimeStr(currentLesson)}–${getEndTimeStr(currentLesson)}`}
                     </span>
                   </div>
                 </div>
               </div>
-            </div>
+            </Card>
           ) : nextLesson ? (
             /* ── NEXT LESSON — compact status card ─────────── */
-            <div className="sched-status-card px-4 py-3">
+            <Card padding="none" className="px-4 py-3">
               <div className="relative z-base flex flex-wrap items-center gap-2">
-                <Badge size="xs" tone="primary" className="sched-badge-matte font-semibold">
+                <Badge size="xs" tone="primary" variant="outline">
                   {t("schedule:chips.next")}
                 </Badge>
-                <h3 className="text-base font-extrabold tracking-tight text-text-primary">
+                <h3 className="text-base font-semibold tracking-tight text-text-primary">
                   {nextLesson.subject}
                 </h3>
                 {/* Inline metadata — same row */}
@@ -232,13 +229,13 @@ export function ScheduleHeader({
                     {nextLesson.room}
                   </span>
                 )}
-                <span className="flex items-center gap-1 text-xs font-mono tabular-nums text-text-secondary">
+                <span className="flex items-center gap-1 text-xs tabular-nums text-text-secondary">
                   <ClockIcon size={12} className="text-brand opacity-60" aria-hidden="true" />
                   {`${getTimeStr(nextLesson)}–${getEndTimeStr(nextLesson)}`}
                 </span>
                 {timeLeftShort && (
                   <span
-                    className="inline-flex items-center gap-1 rounded-md matte-chip px-1.5 py-0.5 text-[0.625rem] font-semibold font-mono tabular-nums text-text-secondary"
+                    className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface-hover px-1.5 py-0.5 text-[0.625rem] font-medium tabular-nums text-text-secondary"
                     aria-live="polite"
                     aria-label={timeLeftText}
                   >
@@ -250,10 +247,10 @@ export function ScheduleHeader({
                   <FlipCountdown targetMinutes={nextStartMinutes} />
                 )}
               </div>
-            </div>
+            </Card>
           ) : (
             /* ── DAY COMPLETE — warm motivational message ── */
-            <div className="sched-stats-card p-5">
+            <Card padding="none" className="p-5">
               <p className="text-center text-sm font-medium text-text-secondary">
                 <CompleteIcon
                   size={16}
@@ -262,7 +259,7 @@ export function ScheduleHeader({
                 />
                 {totalLessons > 0 ? t("schedule:dayComplete") : t("schedule:summary.noMoreToday")}
               </p>
-            </div>
+            </Card>
           )}
         </div>
       </FadeSection>
@@ -271,7 +268,7 @@ export function ScheduleHeader({
       {(user?.role === "teacher" || user?.role === "admin") && (
         <FadeSection delay="var(--motion-duration-base)" className="mt-6 max-w-[24rem]">
           <label
-            className="mb-2 block text-sm font-semibold"
+            className="mb-2 block text-sm font-medium"
             htmlFor="schedule-group-selector-trigger"
           >
             {t("schedule:form.groupLabel")}

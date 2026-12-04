@@ -120,9 +120,7 @@ export function ActivityHeatmap({
 
   return (
     <CardShell tone="neutral" aria-label={ariaLabel}>
-      <h3 className="mb-3 text-sm font-bold uppercase tracking-wider text-text-tertiary">
-        {t("heatmap.title")}
-      </h3>
+      <h3 className="mb-3 text-sm font-medium text-text-secondary">{t("heatmap.title")}</h3>
       <div className="activity-heatmap-container overflow-x-auto">
         <div
           className="inline-grid gap-[3px]"

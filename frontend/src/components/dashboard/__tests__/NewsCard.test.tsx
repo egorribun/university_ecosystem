@@ -75,10 +75,6 @@ vi.mock("@/components/dashboard/NewsCardList", () => ({
   ),
 }))
 
-vi.mock("@/components/dashboard/NewsCardBackground", () => ({
-  NewsCardBackground: () => <div data-testid="dashboard-news-background" />,
-}))
-
 import { NewsCard, prepareOnKey } from "../NewsCard"
 
 beforeEach(() => {
@@ -93,20 +89,10 @@ describe("dashboard NewsCard closure paths", () => {
     const viewAll = screen.getByRole("link", { name: "dashboard:aria.viewAllNews" })
     const card = screen.getByTestId("dashboard-news-card")
     expect(useTranslationMock).toHaveBeenCalledWith(["dashboard", "common"])
-    expect(card).toHaveClass(
-      "group",
-      "glass-noise",
-      "refetch-shimmer",
-      "dash-border-shimmer",
-      "transition-all",
-      "duration-base",
-      "ease-back-out",
-      "p-6",
-      "md:p-7",
-      "motion-reduce:hover:transform-none",
-      "dash-panel-news",
-      "custom"
-    )
+    expect(card).toHaveClass("refetch-shimmer", "p-6", "md:p-7", "custom")
+    expect(card.className).not.toMatch(/glass|dash-panel|dash-border-shimmer|\bgroup\b/)
+    // The decorative category wash is gone; the card is a flat surface.
+    expect(card.querySelector("[style*='gradient']")).toBeNull()
     expect(card).toHaveAttribute("aria-busy", "true")
     expect(screen.getByTestId("dashboard-news-list")).toHaveAttribute("data-loading", "true")
     expect(screen.getByText("dashboard:viewAll")).toBeInTheDocument()

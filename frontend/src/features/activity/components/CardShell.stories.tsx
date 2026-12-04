@@ -3,10 +3,10 @@ import CardShell from "./CardShell"
 
 // Wave 196 SW3 — CardShell Storybook fixture (LEAF tier batch 2).
 //
-// Tone-accented matte card wrapper for the Activity dashboard. Renders from
-// `tone` + `children` + `aria-label`; the tone maps to an `--_accent` CSS var
-// (`.activity-card-matte`). `.activity-theme` supplies the `--activity-*-accent`
-// tokens. No framer-motion. `render:` provides sample children.
+// Flat statistic card wrapper for the Activity dashboard (the shared `Card`).
+// Renders from `tone` + `children` + `aria-label`; the tone is exposed as
+// `data-tone`. `.activity-theme` supplies the `--activity-*-accent` tokens.
+// No framer-motion. `render:` provides sample children.
 //
 // Variants: Neutral / Success / Info / Warning / DarkMode.
 
@@ -26,8 +26,8 @@ const themed = (dark: boolean): Decorator => {
 
 const Sample = ({ label }: { label: string }) => (
   <>
-    <p className="text-micro font-semibold uppercase tracking-wider text-text-tertiary">{label}</p>
-    <p className="text-3xl font-black tracking-tighter text-text-primary">92%</p>
+    <p className="text-sm font-medium text-text-secondary">{label}</p>
+    <p className="text-3xl font-semibold tracking-tight text-text-primary">92%</p>
     <p className="text-sm text-text-secondary">Across the last 30 days</p>
   </>
 )

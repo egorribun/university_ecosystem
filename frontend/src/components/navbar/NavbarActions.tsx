@@ -4,11 +4,10 @@ import { type NavbarLogicResult } from "./useNavbarLogic"
 import { type NavbarMorphState } from "./useNavbarMorph"
 import NotificationsBell from "@/components/feedback/NotificationsBell"
 import MessengerButton from "@/components/layout/MessengerButton"
-import SmartImage from "@/components/media/SmartImage"
+import { AccountMenu } from "./AccountMenu"
 import { DesktopNav } from "./DesktopNav"
 import { UserMenu } from "./UserMenu"
 import { NavbarOverflowMenu } from "./NavbarOverflowMenu"
-import { springSoft } from "@/utils/animations"
 
 interface NavbarActionsProps {
   logic: NavbarLogicResult
@@ -23,11 +22,7 @@ export const NavbarActions = ({ logic, morph }: NavbarActionsProps) => {
     isAuth,
     user,
     loading,
-    avatarSource,
-    avatarFallback,
-    avatarCacheV,
-    profileAlt,
-    profileTitle,
+    onLogout,
     go,
     isActive,
     isSameTarget,
@@ -46,26 +41,9 @@ export const NavbarActions = ({ logic, morph }: NavbarActionsProps) => {
         <MessengerButton />
         <NotificationsBell />
         {isAuth && user && !loading ? (
-          <m.button
-            type="button"
-            aria-label={profileTitle}
-            title={profileTitle}
-            className="flex size-11 items-center justify-center rounded-full border-none bg-transparent p-0"
-            onClick={() => go("/profile")}
-            whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
-            transition={prefersReducedMotion ? { duration: 0 } : springSoft}
-          >
-            <SmartImage
-              srcRaw={avatarSource || undefined}
-              cacheV={avatarSource ? avatarCacheV : undefined}
-              fallback={avatarFallback}
-              alt={profileAlt}
-              title={profileTitle}
-              className="pointer-events-none block size-8 shrink-0 rounded-full border-2 border-brand/[calc(var(--opacity-medium)*100%)] object-cover"
-            />
-          </m.button>
+          <AccountMenu user={user} go={go} onLogout={onLogout} t={t} avatarClassName="size-8" />
         ) : (
-          <div className="size-11 shrink-0 rounded-full bg-brand/[calc(var(--opacity-soft)*100%)] animate-pulse" />
+          <div className="size-11 shrink-0 rounded-full bg-(--bg-surface-hover) animate-pulse" />
         )}
         <button
           type="button"
@@ -132,6 +110,7 @@ export const NavbarActions = ({ logic, morph }: NavbarActionsProps) => {
         isAuth={!!isAuth}
         loading={loading}
         go={go}
+        onLogout={onLogout}
         t={t}
         isCompact={isCompact}
         prefersReducedMotion={prefersReducedMotion}
