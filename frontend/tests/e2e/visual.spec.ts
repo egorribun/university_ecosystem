@@ -8,6 +8,8 @@ test.describe("Visual regression tests", () => {
     process.platform !== "win32",
     "Visual baselines are currently checked in for Windows only"
   )
+  // Baselines render clocks and countdowns, and the stands and CI run in UTC.
+  test.use({ timezoneId: "UTC" })
 
   test.beforeEach(async ({ page }) => {
     // Freeze time to Saturday, June 27, 2026, matching the baseline creation date
