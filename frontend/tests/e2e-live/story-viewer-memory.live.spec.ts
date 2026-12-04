@@ -31,7 +31,6 @@ type DOMCounters = {
 
 type MemorySnapshot = {
   domCounters: DOMCounters
-  jsHeapUsedBytes: number
 }
 
 type StoryBootstrapStatus = ServiceWorkerBootstrapEventDetail["status"] | null
@@ -408,12 +407,9 @@ async function settleViewerCleanup(page: Page, cdp: CDPSession): Promise<MemoryS
           })
       )
       await cdp.send("HeapProfiler.collectGarbage")
-      const [domCounters, heapUsage] = await Promise.all([
-        cdp.send("Memory.getDOMCounters") as Promise<DOMCounters>,
-        cdp.send("Runtime.getHeapUsage") as Promise<{ usedSize: number }>,
-      ])
+      const domCounters = (await cdp.send("Memory.getDOMCounters")) as DOMCounters
       if (inFlight.pending.size !== 0 || inFlight.generation !== generation) return false
-      snapshot = { domCounters, jsHeapUsedBytes: heapUsage.usedSize }
+      snapshot = { domCounters }
       return true
     })
     .toBe(true)

@@ -36,6 +36,7 @@ from app.api.openapi_responses import (
     combine,
 )
 from app.api.validation import raise_validation_error
+from app.auth.mfa import count_remaining_recovery_codes
 from app.auth.rbac import PermissionChecker, SpiceDBUnavailableError
 from app.auth.relationships import sync_group_participant
 from app.core.config import settings
@@ -198,6 +199,8 @@ async def me(
 ) -> schemas.UserOut:
     _enforce_profile_cache_integrity(request)
     pending_email = await service.get_pending_email(user.id)
+    # ``recovery_codes`` is ``noload``; one COUNT reports the unused codes.
+    recovery_codes_left = await count_remaining_recovery_codes(db, user=user)
     await log_data_access(
         db,
         actor_user_id=user.id,
@@ -209,7 +212,22 @@ async def me(
     )
     response_data = map_user_orm_to_dict(user)
     response_data["pending_email"] = pending_email
+    response_data["recovery_codes_left"] = recovery_codes_left
     return schemas.UserOut.model_validate(response_data)
+
+
+async def _own_profile_out(
+    db: AsyncDatabaseSession, user: UserAuthDTO, profile: object
+) -> schemas.UserOut:
+    """The caller's own profile with the real count of unused recovery codes.
+
+    ``recovery_codes`` is ``noload`` and the profile DTOs carry no codes, so one
+    COUNT fills the field. Admin endpoints keep 0 and never disclose another
+    user's count.
+    """
+    out = schemas.UserOut.model_validate(profile)
+    remaining = await count_remaining_recovery_codes(db, user=user)
+    return out.model_copy(update={"recovery_codes_left": remaining})
 
 
 @users_router.put(
@@ -222,11 +240,12 @@ async def me(
 async def update_me(
     data: schemas.UserProfileUpdate,
     request: Request,
+    db: FromDishka[AsyncDatabaseSession],
     service: FromDishka[UserProfileService],
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
 ) -> schemas.UserOut:
     user_dto = await service.update_user_profile(user, data, request)
-    return schemas.UserOut.model_validate(user_dto)
+    return await _own_profile_out(db, user, user_dto)
 
 
 @users_router.post(
@@ -239,13 +258,14 @@ async def update_me(
 async def change_email(
     payload: schemas.UserEmailChangeIn,
     request: Request,
+    db: FromDishka[AsyncDatabaseSession],
     bg: BackgroundTasks,
     auth_service: FromDishka[AuthService],
     _: None = Depends(require_fresh_mfa),
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
 ) -> schemas.UserOut:
     user_dto = await auth_service.initiate_email_change(user, payload, request, bg)
-    return schemas.UserOut.model_validate(user_dto)
+    return await _own_profile_out(db, user, user_dto)
 
 
 @users_router.post(
@@ -258,11 +278,12 @@ async def change_email(
 async def verify_email_change(
     payload: schemas.UserEmailConfirmIn,
     request: Request,
+    db: FromDishka[AsyncDatabaseSession],
     auth_service: FromDishka[AuthService],
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
 ) -> schemas.UserOut:
     user_dto = await auth_service.confirm_email_change(user, payload.token, request)
-    return schemas.UserOut.model_validate(user_dto)
+    return await _own_profile_out(db, user, user_dto)
 
 
 @users_router.post(
@@ -332,12 +353,13 @@ async def upload_avatar(
     file: UploadFile = File(...),
     *,
     request: Request,
+    db: FromDishka[AsyncDatabaseSession],
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
     service: FromDishka[UserMediaService],
 ) -> schemas.UserOut:
     await scan_for_malware(file, locale=None, size_bytes=file.size)
     user_dto = await service.upload_avatar(user, file)
-    return schemas.UserOut.model_validate(user_dto)
+    return await _own_profile_out(db, user, user_dto)
 
 
 @users_router.post(
@@ -352,12 +374,13 @@ async def upload_cover(
     file: UploadFile = File(...),
     *,
     request: Request,
+    db: FromDishka[AsyncDatabaseSession],
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
     service: FromDishka[UserMediaService],
 ) -> schemas.UserOut:
     await scan_for_malware(file, locale=None, size_bytes=file.size)
     user_dto = await service.upload_cover(user, file)
-    return schemas.UserOut.model_validate(user_dto)
+    return await _own_profile_out(db, user, user_dto)
 
 
 @users_router.delete(
@@ -371,11 +394,12 @@ async def upload_cover(
 @inject
 async def delete_avatar(
     request: Request,
+    db: FromDishka[AsyncDatabaseSession],
     service: FromDishka[UserMediaService],
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
 ) -> schemas.UserOut:
     user_dto = await service.delete_avatar(user)
-    return schemas.UserOut.model_validate(user_dto)
+    return await _own_profile_out(db, user, user_dto)
 
 
 @users_router.delete(
@@ -389,11 +413,12 @@ async def delete_avatar(
 @inject
 async def delete_cover(
     request: Request,
+    db: FromDishka[AsyncDatabaseSession],
     service: FromDishka[UserMediaService],
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
 ) -> schemas.UserOut:
     user_dto = await service.delete_cover(user)
-    return schemas.UserOut.model_validate(user_dto)
+    return await _own_profile_out(db, user, user_dto)
 
 
 @users_router.post("", response_model=schemas.UserOut)
