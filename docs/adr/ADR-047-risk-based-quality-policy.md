@@ -3421,3 +3421,53 @@ this layer first. The inventory remains 242 baseline identities,
 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. The owner
 approved the one-to-one rebind on 2026-12-04. This record is not scanner,
 hosted-check or release evidence.
+
+### DOMPurify 3.5.0 security floor projection rebind (owner approved 2026-12-04)
+
+The required Review Dependencies check fails on pull request #1782 for
+DOMPurify 3.4.18 with the high-severity advisory GHSA-hrxw-jjj6-2g2j, published
+on 2026-12-03: below 3.5.0 a nested `form` element can let a
+`SAFE_FOR_TEMPLATES` template expression reassemble when sanitized output is
+reparsed. The npm audit database does not report it yet, so the required
+Node.js Dependency Audit is expected to fail next. The lock resolves one
+optional DOMPurify 3.4.18 record through jsPDF's compatible `^3.3.1` range; no
+application module imports DOMPurify, and jsPDF loads it only for its `html()`
+method, which the application does not call. The existing `dompurify` override
+in `frontend/package.json` advances from `>=3.4.18` to `>=3.5.0`. The lock was
+re-resolved with `--package-lock-only --ignore-scripts --before=2026-11-27`, so
+3.5.1 is not selected. Only that record's version, registry tarball and SHA-512
+integrity change; its license, optional flag, `@types/trusted-types` dependency
+and the other 2,349 lock entries are unchanged. 3.5.0 was published on
+2026-11-22, older than the seven-day minimum release age, and declares no
+preinstall, install or postinstall script; 3.5.1, published on 2026-12-02, is
+younger than that age and is not adopted. The 3.5.0 behavioral changes concern
+DOM-node and `IN_PLACE` input, `sanitize` calls from hooks and
+`CUSTOM_ELEMENT_HANDLING` inside SVG or MathML; jsPDF passes only a string with
+the default configuration. No advisory allowlist, severity threshold, npm age
+or script policy changes, and no override is added.
+
+Both edits are bound entries of the SafeHtml row's npm sanitizer projections
+(row 15, index 14; D2). This is an identity-only rebind under D3, as the
+DOMPurify 3.4.18 rebind was. The two projected companion digests in
+`quality/semgrep-dispositions.json` and their public-integrity identities in
+disposition records 451 and 494 are rebound one-to-one: the manifest projection
+moves from `9eb8ab90…` to `e22d504e…` and the lock projection from `bed83072…`
+to `0543fe0d…`. Each record's identity becomes the SHA-1 of the new projection
+hex. Path, detector type, category, owner, review date, evidence and the
+2027-01-10 expiry are unchanged. The ledger row keeps its finding, context,
+other companions, approval date and expiry.
+
+A newest `_dompurify35` projection layer in
+`tests/test_verify_secrets_baseline.py` heads the chain. In the ledger it
+reverses the two companion digests, and the result must match the DOMPurify
+3.4.18 layer's pinned digest. For each live manifest it reverses exactly the
+bound override line or the lock record's version, tarball and integrity lines,
+and both the gate projector and the independent re-implementation must then
+reproduce the predecessor projection before the DOMPurify 3.4.18, micromatch and
+npm projection layers continue. Records 451 and 494 must each match their
+canonical digests before and after restoration, and only their identity bytes
+may differ; the DOMPurify 3.4.18 policy layer applies this layer first, and
+through it the `_pdf_font` and micromatch policy layers. The inventory remains
+242 baseline identities, 524 dispositions, 27 Gitleaks fingerprints and 15
+Semgrep rows. The owner approved the one-to-one rebind on 2026-12-04. This
+record is not scanner, hosted-check or release evidence.
