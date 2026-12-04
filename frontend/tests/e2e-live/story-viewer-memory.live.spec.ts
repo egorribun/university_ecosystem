@@ -417,6 +417,31 @@ async function settleViewerCleanup(page: Page, cdp: CDPSession): Promise<MemoryS
   return snapshot
 }
 
+// The warm baseline counts only once two consecutive settled readings agree. Client-side
+// waits (a query retry backoff, a 429 Retry-After wait, a socket reconnect) can hold
+// listeners on non-DOM targets with nothing on the wire; a single early reading captured
+// them as a baseline that the measured cycles, once they were released, never returned to.
+async function settleStableBaseline(
+  page: Page,
+  cdp: CDPSession
+): Promise<{ snapshot: MemorySnapshot; readings: number }> {
+  let previous = await settleViewerCleanup(page, cdp)
+  let readings = 1
+  let stable: MemorySnapshot | undefined
+  await expect
+    .poll(async () => {
+      const next = await settleViewerCleanup(page, cdp)
+      readings += 1
+      const agreed = JSON.stringify(next.domCounters) === JSON.stringify(previous.domCounters)
+      previous = next
+      if (agreed) stable = next
+      return agreed
+    })
+    .toBe(true)
+  if (stable === undefined) throw new Error("No stable story memory baseline")
+  return { snapshot: stable, readings }
+}
+
 // Like the counters, a retained-heap snapshot counts only if no API request was in flight
 // or started while V8 wrote it.
 async function settleHeapSummary(page: Page, cdp: CDPSession): Promise<HeapSnapshotSummary> {
@@ -568,7 +593,15 @@ storyVisibilityTest(
           () =>
             (window as StoryDeferredOverlaysProbeWindow).__ueDeferredGlobalOverlaysReady === true
         )
-        const warmSnapshot = await settleViewerCleanup(page, cdp)
+        const { snapshot: warmSnapshot, readings: baselineReadings } = await settleStableBaseline(
+          page,
+          cdp
+        )
+        // Diagnostic: more than two readings means transient listeners were still settling.
+        testInfo.annotations.push({
+          type: "story-memory-baseline-readings",
+          description: String(baselineReadings),
+        })
         warmRegions = await captureStoryMemoryRegions(page)
         const warmListenerCounts = await captureStoryMemoryListeners(cdp)
         cycle0Trace = {

@@ -90,7 +90,7 @@ test("live Stories acceptance proves heap plateau and hidden-tab pause after vie
     orderWarmUpLoop
   )
   const orderWarmSnapshot = spec.indexOf(
-    "const warmSnapshot = await settleViewerCleanup(page, cdp)"
+    "const { snapshot: warmSnapshot, readings: baselineReadings } = await settleStableBaseline("
   )
   const orderMeasuredLoop = spec.indexOf("for (let cycle = 0; cycle < MEASURED_CYCLES; cycle += 1)")
   const orderPerCycleEquality = spec.indexOf(
@@ -138,7 +138,7 @@ test("live Stories acceptance proves heap plateau and hidden-tab pause after vie
   )
   assert.match(
     spec,
-    /__ueDeferredGlobalOverlaysReady === true[\s\S]*?const warmSnapshot = await settleViewerCleanup/u
+    /__ueDeferredGlobalOverlaysReady === true[\s\S]*?await settleStableBaseline\(/u
   )
   assert.match(installPrompt, /window\.addEventListener\(PWA_REFRESH_EVENT/u)
   assert.match(pwaEvents, /PWA_REFRESH_EVENT = "pwa:need-refresh"/u)
