@@ -786,6 +786,51 @@ describe("Register behaviour details", () => {
     await waitFor(() => expect(strengthLabel("good")).not.toBeInTheDocument())
   })
 
+  it("reserves the strength row with the first character so a late score never moves the form", async () => {
+    passwordAnalysis.deferred = true
+    await renderRegister()
+    const hint = document.getElementById("register-password-hint")!
+    const chips = hint.nextElementSibling
+    expect(chips).toHaveTextContent(tAuth("register.passwordChip.minLength"))
+
+    fireEvent.change(field("fields.password"), { target: { value: "password123" } })
+
+    // Same commit as the typed value: an invisible row, one label line high,
+    // that holds the meter's place while the analyser is still loading.
+    const row = hint.nextElementSibling as HTMLElement
+    expect(row).not.toBe(chips)
+    expect(row.nextElementSibling).toBe(chips)
+    expect(row).toHaveClass("invisible")
+    expect(row.querySelector('[class~="bg-surface-hover"]')).toBeEmptyDOMElement()
+    const label = row.querySelector("p")!
+    expect(label.textContent).toBe("\u00a0")
+    await waitFor(() => expect(passwordAnalysis.pending).toHaveLength(1))
+
+    await act(async () => passwordAnalysis.pending[0]!.resolve({ score: 3 }))
+
+    // The score fills the reserved row in place instead of inserting one.
+    expect(hint.nextElementSibling).toBe(row)
+    expect(row).not.toHaveClass("invisible")
+    expect(row.querySelector('[class~="bg-surface-hover"] > [class~="bg-brand"]')).toHaveStyle({
+      width: "75%",
+    })
+    expect(row.querySelector("p")).toBe(label)
+    expect(label).toHaveTextContent(tAuth("register.passwordStrengthLevel.good"))
+
+    // A failed analysis hides the meter again but keeps its place.
+    passwordAnalysis.deferred = false
+    passwordAnalysis.mode = "throw"
+    fireEvent.change(field("fields.password"), { target: { value: "password456" } })
+    await waitFor(() => expect(row).toHaveClass("invisible"))
+    expect(hint.nextElementSibling).toBe(row)
+    expect(row.querySelector('[class~="bg-brand"]')).not.toBeInTheDocument()
+    expect(label.textContent).toBe("\u00a0")
+
+    // Only an empty password gives the row up.
+    fireEvent.change(field("fields.password"), { target: { value: "" } })
+    expect(hint.nextElementSibling).toBe(chips)
+  })
+
   it("drops the previous strength when a later analysis fails", async () => {
     await renderRegister()
 
