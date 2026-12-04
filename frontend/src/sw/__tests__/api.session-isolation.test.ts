@@ -64,6 +64,16 @@ const storage = {
     return (await this.open(options.cacheName)).match(request)
   },
 }
+// Delivers the page's handshake reply synchronously, so that once the microtask
+// queue drains a request has either started its fetch or is waiting for identity.
+class ImmediateChannel {
+  readonly port1 = { onmessage: null as ((event: { data: unknown }) => void) | null, close() {} }
+  readonly port2 = { postMessage: (data: unknown) => this.port1.onmessage?.({ data }), close() {} }
+}
+function drainMicrotasks() {
+  return new Promise<void>((done) => setTimeout(done, 0))
+}
+
 let api: typeof import("../api")
 const fetchMock = vi.fn<typeof fetch>()
 async function request(path = "/api/v1/events/my", init?: RequestInit, clientId = "client-a") {
@@ -1308,13 +1318,90 @@ describe("private API session isolation", () => {
   it("treats a suspension without an established session as a clear", async () => {
     await storage.open("api-cache:stale")
     expect(api.getSessionCacheScope()).toBeNull()
+    // In flight before the suspension, unconfirmed and unscoped: nothing resumes it.
+    const held = await heldRequest(undefined)
     await api.suspendSessionCaches()
     expect(entries.has("api-cache:stale")).toBe(false)
 
-    const held = await heldRequest(undefined)
     api.setSessionHash("account-a", "account-a:live")
     held.delayed.resolve(new Response("pre-login payload"))
     expect((await held.result).type).toBe("error")
+  })
+
+  it("holds a request during a first-key suspension and serves it under the published identity", async () => {
+    vi.stubGlobal("MessageChannel", ImmediateChannel)
+    expect(api.getSessionCacheScope()).toBeNull()
+    const suspended = api.suspendSessionCaches()
+    const result = request()
+    await drainMicrotasks()
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    api.setSessionHash("account-a", "account-a:live")
+    expect(await (await result).text()).toBe("private A")
+    expect(entries.get("api-cache:account-a:live")?.size).toBe(1)
+    await suspended
+  })
+
+  it("adds no wait for an unconfirmed request while no suspension is open", async () => {
+    vi.stubGlobal("MessageChannel", ImmediateChannel)
+    const result = request()
+    await drainMicrotasks()
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(await (await result).text()).toBe("private A")
+    expect(entries.size).toBe(0)
+  })
+
+  it("fails closed when a logout ends the wait", async () => {
+    api.setSessionHash("account-a", "account-a:live")
+    vi.stubGlobal("MessageChannel", ImmediateChannel)
+    const suspended = api.suspendSessionCaches()
+    const waiting = heldRequest()
+    await drainMicrotasks()
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    await api.clearSessionCaches()
+    // Unconfirmed after the logout: network only, and fenced by a later login.
+    const unconfirmed = await waiting
+    api.setSessionHash("account-a", "account-a:live")
+    unconfirmed.delayed.resolve(new Response("logged-out payload"))
+    expect((await unconfirmed.result).type).toBe("error")
+    await suspended
+    expect([...entries.values()].every((cache) => cache.size === 0)).toBe(true)
+  })
+
+  it("waits for one window only, even when another suspension follows", async () => {
+    api.setSessionHash("account-a", "account-a:live")
+    vi.stubGlobal("MessageChannel", ImmediateChannel)
+    const first = api.suspendSessionCaches()
+    const waiting = heldRequest()
+    await drainMicrotasks()
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    const second = api.suspendSessionCaches()
+    const unconfirmed = await waiting
+    api.setSessionHash("account-a", "account-a:live")
+    unconfirmed.delayed.resolve(new Response("first-window payload"))
+    expect((await unconfirmed.result).type).toBe("error")
+    await Promise.all([first, second])
+  })
+
+  it("waits no longer than the suspension limit and then fails closed", async () => {
+    api.setSessionHash("account-a", "account-a:live")
+    vi.stubGlobal("MessageChannel", ImmediateChannel)
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    const suspended = api.suspendSessionCaches()
+    const waiting = heldRequest()
+    await vi.advanceTimersByTimeAsync(api.SESSION_SUSPENSION_LIMIT_MS - 1)
+    expect(fetchMock).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+
+    const unconfirmed = await waiting
+    await suspended
+    // A restore after the limit is a new session; the unconfirmed response stays fenced.
+    api.setSessionHash("account-a", "account-a:live")
+    unconfirmed.delayed.resolve(new Response("late payload"))
+    expect((await unconfirmed.result).type).toBe("error")
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it.each([
@@ -1339,10 +1426,14 @@ describe("private API session isolation", () => {
 
   it("keeps work started during a suspension fenced after a restore and a later logout", async () => {
     api.setSessionHash("account-a", "account-a:live")
+    vi.stubGlobal("MessageChannel", ImmediateChannel)
     const suspended = api.suspendSessionCaches()
-    // The page has not answered yet, so this request runs unconfirmed and unscoped.
-    const duringSuspension = await heldRequest()
+    // The page has not answered yet, so this request waits for the restored identity.
+    const waiting = heldRequest()
+    await drainMicrotasks()
+    expect(fetchMock).not.toHaveBeenCalled()
     api.setSessionHash("account-a", "account-a:live")
+    const duringSuspension = await waiting
     await suspended
     await api.clearSessionCaches()
     expect(api.getSessionCacheScope()).toBeNull()

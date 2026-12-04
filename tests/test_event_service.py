@@ -796,6 +796,8 @@ async def test_create_event_swallows_creator_sync_failure(
 ):
     import grpc.aio
 
+    from app.auth.relationships import CREATOR_SYNC_ATTEMPTS
+
     mock_event = create_mock_event()
     mock_repo.create.return_value = mock_event
     mock_spicedb_relationship_writes.WriteRelationships.side_effect = (
@@ -808,7 +810,10 @@ async def test_create_event_swallows_creator_sync_failure(
     )
 
     creator_id = uuid4()
-    with patch("app.auth.relationships.logger.warning") as warning:
+    with (
+        patch("app.auth.relationships.CREATOR_RETRY_DELAY_SECONDS", 0),
+        patch("app.auth.relationships.logger.warning") as warning,
+    ):
         result = await event_service.create_event(
             _create_event_payload(datetime.now(UTC)), creator_id
         )
@@ -819,6 +824,7 @@ async def test_create_event_swallows_creator_sync_failure(
         "event_creator_relationship_sync_failed",
         operation="touch",
         relationship_ref=log_reference("event-creator", mock_event.id, creator_id),
+        attempts=CREATOR_SYNC_ATTEMPTS,
         error_type="RelationshipWriteError",
     )
 

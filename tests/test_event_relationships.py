@@ -272,10 +272,107 @@ async def test_sync_event_creator_is_best_effort_and_logs_warning(
         "event_creator_relationship_sync_failed",
         operation="touch",
         relationship_ref=log_reference("event-creator", event_id, user_id),
+        attempts=1,
         error_type="RelationshipWriteError",
     )
     assert str(event_id) not in str(warning.call_args)
     assert str(user_id) not in str(warning.call_args)
+
+
+@pytest.mark.asyncio
+async def test_sync_event_creator_retries_a_transient_failure_until_confirmed(
+    mock_spicedb_relationship_writes,
+):
+    # The writer's own attempts all fail; the next full write confirms the grant.
+    writer_attempts = 1 + len(relationships.RETRY_DELAYS_SECONDS)
+    write = mock_spicedb_relationship_writes.WriteRelationships
+    write.side_effect = [_rpc_error(grpc.StatusCode.UNAVAILABLE)] * writer_attempts + [
+        None
+    ]
+    event_id, user_id = uuid4(), uuid4()
+    sleep = AsyncMock()
+    with (
+        patch.object(relationships.asyncio, "sleep", sleep),
+        patch.object(relationships.logger, "info") as info,
+        patch.object(relationships.logger, "warning") as warning,
+    ):
+        await sync_event_creator(event_id, user_id)
+
+    assert write.await_count == writer_attempts + 1
+    assert sleep.await_args_list[-1].args == (
+        relationships.CREATOR_RETRY_DELAY_SECONDS,
+    )
+    info.assert_called_once_with(
+        "event_creator_relationship_sync_retry",
+        operation="touch",
+        relationship_ref=log_reference("event-creator", event_id, user_id),
+        attempt=1,
+        error_type="AioRpcError",
+    )
+    warning.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_sync_event_creator_logs_once_when_retries_are_exhausted(
+    mock_spicedb_relationship_writes,
+):
+    write = mock_spicedb_relationship_writes.WriteRelationships
+    write.side_effect = _rpc_error(grpc.StatusCode.UNAVAILABLE)
+    event_id, user_id = uuid4(), uuid4()
+    with (
+        patch.object(relationships.asyncio, "sleep", AsyncMock()),
+        patch.object(relationships.logger, "info") as info,
+        patch.object(relationships.logger, "warning") as warning,
+    ):
+        # Must not raise: the event commit has already succeeded.
+        await sync_event_creator(event_id, user_id)
+
+    writer_attempts = 1 + len(relationships.RETRY_DELAYS_SECONDS)
+    assert write.await_count == relationships.CREATOR_SYNC_ATTEMPTS * writer_attempts
+    assert info.call_count == relationships.CREATOR_SYNC_ATTEMPTS - 1
+    warning.assert_called_once_with(
+        "event_creator_relationship_sync_failed",
+        operation="touch",
+        relationship_ref=log_reference("event-creator", event_id, user_id),
+        attempts=relationships.CREATOR_SYNC_ATTEMPTS,
+        error_type="RelationshipWriteError",
+    )
+    assert str(event_id) not in str(warning.call_args)
+    assert str(user_id) not in str(warning.call_args)
+
+
+@pytest.mark.asyncio
+async def test_sync_event_creator_retries_a_write_that_ran_out_of_time(
+    mock_spicedb_relationship_writes, monkeypatch
+):
+    monkeypatch.setattr(relationships, "WRITE_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(relationships, "CREATOR_RETRY_DELAY_SECONDS", 0)
+    write = mock_spicedb_relationship_writes.WriteRelationships
+    write.side_effect = [_rpc_error(grpc.StatusCode.UNAVAILABLE), None]
+    with patch.object(relationships.logger, "info") as info:
+        await sync_event_creator(uuid4(), uuid4())
+
+    # The first pause outlasts the write budget, so the next full write confirms.
+    assert write.await_count == 2
+    assert info.call_args.kwargs["error_type"] == "TimeoutError"
+
+
+@pytest.mark.asyncio
+async def test_sync_event_creator_does_not_retry_a_permanent_failure(
+    mock_spicedb_relationship_writes,
+):
+    write = mock_spicedb_relationship_writes.WriteRelationships
+    write.side_effect = _rpc_error(grpc.StatusCode.PERMISSION_DENIED)
+    sleep = AsyncMock()
+    with (
+        patch.object(relationships.asyncio, "sleep", sleep),
+        patch.object(relationships.logger, "warning") as warning,
+    ):
+        await sync_event_creator(uuid4(), uuid4())
+
+    assert write.await_count == 1
+    sleep.assert_not_awaited()
+    assert warning.call_args.kwargs["attempts"] == 1
 
 
 # ---------------------------------------------------------------------------
