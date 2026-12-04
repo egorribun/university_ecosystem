@@ -479,12 +479,12 @@
         {
           "path": "frontend/package.json",
           "projection": "npm-manifest-sanitizer/v1",
-          "sha256": "cf9b9bb1f5db0d1d06b558ddb83c3acafbfeb43a7e95778b5990ee340304fb78"
+          "sha256": "9eb8ab903dc24e81700f4130028faeee244fa2cf506e6e1ca39615658390662f"
         },
         {
           "path": "frontend/package-lock.json",
           "projection": "npm-lockfile-sanitizer/v1",
-          "sha256": "b79abef36be7e8c754972916531ad2656321bf94433209f8fc6af2442e43fcea"
+          "sha256": "bed8307225c5b40756ad8c3463b91105a812c922fa656a52eee02a044b44f2dd"
         }
       ],
       "context": {

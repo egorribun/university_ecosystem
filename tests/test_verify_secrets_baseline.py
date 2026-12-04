@@ -40726,8 +40726,12 @@ def _npm_projection_source_predecessor(path: str, actual: bytes) -> bytes:
         reference_digest = _npm_reference_digest(projection, actual)
     except (AssertionError, KeyError, TypeError, ValueError) as exc:
         raise AssertionError(message) from exc
-    gate_digest, reference_digest = _micromatch_manifest_predecessor(
+    # The newer DOMPurify layer maps its exact bound edit back first.
+    historical, gate_digest, reference_digest = _dompurify_manifest_predecessor(
         path, actual, gate_digest, reference_digest
+    )
+    gate_digest, reference_digest = _micromatch_manifest_predecessor(
+        path, historical, gate_digest, reference_digest
     )
     assert gate_digest == projected.hex(), message
     assert reference_digest == projected, message
@@ -40836,8 +40840,8 @@ def test_npm_projection_companions_are_bound_to_current_manifests() -> None:
         projected,
         _before,
     ) in _NPM_PROJECTION_COMPANIONS:
-        if path == "frontend/package.json":
-            projected = _MICROMATCH_PROJECTED
+        # The DOMPurify layer holds the current projection of both manifests.
+        projected = next(row[4] for row in _DOMPURIFY_COMPANIONS if row[1] == path)
         live = (root / path).read_bytes()
         assert companions[path] == {
             "path": path,
@@ -41797,7 +41801,8 @@ def _micromatch_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _micromatch_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = copy.deepcopy(policy)
+    # The newer DOMPurify layer restores its exact predecessor rows first.
+    restored = _dompurify_policy_predecessor(policy)
     records = restored["records"]
     if len(records) <= 451:
         return restored
@@ -41850,8 +41855,10 @@ def _micromatch_manifest_predecessor(
 def test_micromatch_rebind_restores_only_the_approved_policy_row() -> None:
     reverse = _micromatch_policy_predecessor
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    policy = _dompurify_policy_predecessor(
+        json.loads(
+            (root / "quality/security-false-positive-dispositions.json").read_bytes()
+        )
     )
     unchanged = copy.deepcopy(policy)
     restored = reverse(policy)
@@ -42632,6 +42639,8 @@ def _redesign_row_digest(row: dict[str, Any]) -> bytes:
 
 
 def _redesign_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer DOMPurify layer restores its exact predecessor ledger first.
+    actual = _dompurify_source_if_current(path, actual)
     pins = _REDESIGN_PINS.get(path)
     if pins is None:
         return actual
@@ -42657,6 +42666,7 @@ def _redesign_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _redesign_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _dompurify_source_if_current(path, actual)
     pins = _REDESIGN_PINS.get(path)
     if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
         return _redesign_source_predecessor(path, actual)
@@ -42699,7 +42709,7 @@ def _redesign_live_policy() -> dict[str, Any]:
 def test_redesign_rebind_restores_exact_source_predecessors() -> None:
     root = Path(__file__).resolve().parents[1]
     for path, (previous, current) in _REDESIGN_PINS.items():
-        live = (root / path).read_bytes()
+        live = _dompurify_source_predecessor(path, (root / path).read_bytes())
         assert hashlib.sha256(live).digest() == current
         restored = _redesign_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
@@ -43251,7 +43261,8 @@ def _pdf_font_row_digest(row: dict[str, Any]) -> bytes:
 
 
 def _pdf_font_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = copy.deepcopy(policy)
+    # The newer DOMPurify layer restores its exact predecessor rows first.
+    restored = _dompurify_policy_predecessor(policy)
     records = restored["records"]
     for record, (
         previous_path,
@@ -43282,8 +43293,10 @@ def _pdf_font_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _pdf_font_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    return _dompurify_policy_predecessor(
+        json.loads(
+            (root / "quality/security-false-positive-dispositions.json").read_bytes()
+        )
     )
 
 
@@ -43581,3 +43594,545 @@ def test_pdf_font_scope_judges_each_generation_with_its_own_pair() -> None:
         else:
             near[272]["identity"]["hashed_secret_bytes"] = value
         assert _pdf_font_predecessor_scope(near) is live_scope
+
+
+# DOMPurify security floor, 2026-12-03: the required Node.js dependency audit
+# reports GHSA-qm7q-q8h9-jg8q (moderate) for DOMPurify below 3.4.18. The frontend
+# override advances from >=3.4.17 to >=3.4.18 and the lock changes only its one
+# optional DOMPurify record from 3.4.17 to 3.4.18 (version, registry tarball and
+# SHA-512 integrity). Both are bound entries of the SafeHtml row's npm sanitizer
+# projections (ledger row 15, index 14), so the two projected companion digests and
+# their policy records 451 and 494 are rebound one-to-one by identity bytes only, as
+# ADR-047 D3 requires and the micromatch rebind did: path, type, category, owner,
+# review date, evidence and expiry are unchanged. The owner approved this bump's
+# rebind on 2026-12-04; _DOMPURIFY_REBIND_STATUS records that approval and ADR-047
+# states the same sentence. This newest layer heads the chain: it restores the
+# exact predecessor ledger and policy rows, and maps each live manifest projection
+# back through its exact bound-byte reversal before the micromatch and npm
+# projection layers run. No identity is added: the inventory stays 524/242/27/15.
+_DOMPURIFY_LEDGER = "quality/semgrep-dispositions.json"
+_DOMPURIFY_REBIND_STATUS = "The owner approved the one-to-one rebind on 2026-12-04"
+# (policy record, companion, projection, previous projected pin, current pin)
+_DOMPURIFY_COMPANIONS = (
+    (
+        451,
+        "frontend/package.json",
+        "npm-manifest-sanitizer/v1",
+        _MICROMATCH_PROJECTED,
+        bytes.fromhex(
+            "9e b8 ab 90 3d c2 4e 81 70 0f 41 30 02 8f ae ee"
+            " 24 4f a2 cf 50 6e 6e 1c a3 96 15 65 83 90 66 2f"
+        ),
+    ),
+    (
+        494,
+        "frontend/package-lock.json",
+        "npm-lockfile-sanitizer/v1",
+        _NPM_PROJECTION_COMPANIONS[1][5],
+        bytes.fromhex(
+            "be d8 30 72 25 c5 b4 07 56 ad 8c 34 63 b9 11 05"
+            " a8 12 c9 22 fa 65 6a 52 ee e0 2a 04 4b 44 f2 dd"
+        ),
+    ),
+)
+# ledger (exact predecessor digest, exact current digest)
+_DOMPURIFY_LEDGER_PINS = (
+    _REDESIGN_PINS[_REDESIGN_LEDGER][1],
+    bytes.fromhex(
+        "dd 06 27 45 37 cc 8a 9d 44 95 9e 5e 6d 38 8b f9"
+        " 34 ce ba e8 ad 1f 42 69 6e 06 c4 c6 dd 37 9f 5f"
+    ),
+)
+# Registry SHA-512 integrity of each locked DOMPurify tarball.
+_DOMPURIFY_INTEGRITY = {
+    "3.4.17": bytes.fromhex(
+        "07 fa 52 95 85 47 43 9f 24 a8 84 83 ff 20 e3 b8"
+        " 9d 72 7f 32 37 e2 6d 60 17 89 40 a1 dd 9b c1 24"
+        " 61 88 de 0a e4 29 77 1f c0 1f ee 1a 81 d8 f9 93"
+        " 2f dd 75 b5 d1 2e 76 79 d7 9f 91 67 85 1a 33 d3"
+    ),
+    "3.4.18": bytes.fromhex(
+        "a1 f7 b7 c0 8f ee 36 6e bc 1c 89 c0 05 81 49 62"
+        " a4 31 47 0d 44 68 a0 23 35 da c5 54 aa a3 51 8f"
+        " 94 66 ea ef 35 dd 8b fc 7b 90 7b 4f 7b b3 fe 11"
+        " 8a f5 a2 67 23 fa b5 3e da a1 3f 1a b6 37 e1 c2"
+    ),
+}
+
+
+def _dompurify_lock_record(version: str) -> bytes:
+    integrity = base64.b64encode(_DOMPURIFY_INTEGRITY[version]).decode("ascii")
+    return (
+        '    "node_modules/dompurify": {\n'
+        f'      "version": "{version}",\n'
+        '      "resolved": "https://registry.npmjs.org/dompurify/-/'
+        f'dompurify-{version}.tgz",\n'
+        f'      "integrity": "sha512-{integrity}",\n'
+    ).encode("ascii")
+
+
+# companion -> the exact bound bytes (current, predecessor)
+_DOMPURIFY_REVERSALS = {
+    "frontend/package.json": (
+        b'    "dompurify": ">=3.4.18",\n',
+        b'    "dompurify": ">=3.4.17",\n',
+    ),
+    "frontend/package-lock.json": (
+        _dompurify_lock_record("3.4.18"),
+        _dompurify_lock_record("3.4.17"),
+    ),
+}
+# policy record -> canonical SHA-256 of the record (before, after)
+_DOMPURIFY_ROWS = {
+    451: (
+        bytes.fromhex(
+            "9d ae b4 e3 f1 d3 3a 93 2f dd e4 0e c4 f5 b5 55"
+            " 22 c5 5b 05 a8 9b 51 01 61 55 b2 44 1c 1f 29 80"
+        ),
+        bytes.fromhex(
+            "62 80 de 1d 12 e5 2e e9 9a c8 80 2e 28 9c 45 fc"
+            " 0f d4 6c 51 3f d3 7b 8e 27 2c 61 f6 e7 ba 6e 71"
+        ),
+    ),
+    494: (
+        bytes.fromhex(
+            "5e bd 18 d7 96 ba e6 88 c7 e7 be cd 3d 3c 36 e7"
+            " 18 9a 2e 3a 72 5c e9 7f 85 5d 57 5e 84 74 3f 82"
+        ),
+        bytes.fromhex(
+            "9c 5f 70 c5 24 6a 1b 3e cb d2 4d 9f 6d 78 96 aa"
+            " 10 e0 f4 46 6a cf 02 1a a7 9a cc 07 db 8d 23 c9"
+        ),
+    ),
+}
+
+
+def _dompurify_row_digest(row: dict[str, Any]) -> bytes:
+    return hashlib.sha256(
+        json.dumps(
+            row, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+    ).digest()
+
+
+def _dompurify_source_predecessor(path: str, actual: bytes) -> bytes:
+    if path != _DOMPURIFY_LEDGER:
+        return actual
+    previous, current = _DOMPURIFY_LEDGER_PINS
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    historical = actual
+    for _record, _path, _projection, previous_pin, current_pin in _DOMPURIFY_COMPANIONS:
+        fragment = current_pin.hex().encode("ascii")
+        assert historical.count(fragment) == 1, message
+        historical = historical.replace(fragment, previous_pin.hex().encode("ascii"), 1)
+    assert hashlib.sha256(historical).digest() == previous, message
+    return historical
+
+
+def _dompurify_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        path == _DOMPURIFY_LEDGER
+        and hashlib.sha256(actual).digest() == _DOMPURIFY_LEDGER_PINS[1]
+    ):
+        return _dompurify_source_predecessor(path, actual)
+    return actual
+
+
+def _dompurify_manifest_predecessor(
+    path: str, actual: bytes, gate_digest: str, reference_digest: bytes
+) -> tuple[bytes, str, bytes]:
+    """Map a live manifest projection back through the exact bound edit."""
+
+    row = next((row for row in _DOMPURIFY_COMPANIONS if row[1] == path), None)
+    if row is None or gate_digest != row[4].hex():
+        # Earlier projections and drift remain subject to the older layers.
+        return actual, gate_digest, reference_digest
+    _record, _path, projection, previous, current = row
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert reference_digest == current, message
+    current_bytes, previous_bytes = _DOMPURIFY_REVERSALS[path]
+    assert actual.count(current_bytes) == 1, message
+    historical = actual.replace(current_bytes, previous_bytes, 1)
+    from scripts.quality import semgrep_dispositions_gate as gate
+
+    assert gate.projected_companion_digest(projection, historical) == (
+        previous.hex()
+    ), message
+    assert _npm_reference_digest(projection, historical) == previous, message
+    return historical, previous.hex(), previous
+
+
+def _dompurify_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    restored = copy.deepcopy(policy)
+    records = restored["records"]
+    for record, _path, _projection, previous, current in _DOMPURIFY_COMPANIONS:
+        if len(records) <= record:
+            continue
+        row = records[record]
+        if row["identity"]["hashed_secret_bytes"] != _nov15_identity(current.hex()):
+            # Historical layers validate any earlier or unrecognized identity.
+            continue
+        assert len(records) == 524, "DOMPurify disposition count changed"
+        before, after = _DOMPURIFY_ROWS[record]
+        assert _dompurify_row_digest(row) == after, (
+            "DOMPurify disposition approval metadata changed"
+        )
+        # D3: only the identity bytes were rebound; every other field is kept.
+        row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+        assert _dompurify_row_digest(row) == before, (
+            "DOMPurify predecessor approval metadata changed"
+        )
+    return restored
+
+
+def _dompurify_live_policy() -> dict[str, Any]:
+    root = Path(__file__).resolve().parents[1]
+    return json.loads(
+        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    )
+
+
+def test_dompurify_rebind_restores_exact_ledger_predecessor() -> None:
+    root = Path(__file__).resolve().parents[1]
+    previous, current = _DOMPURIFY_LEDGER_PINS
+    live = (root / _DOMPURIFY_LEDGER).read_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _dompurify_source_predecessor(_DOMPURIFY_LEDGER, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _dompurify_source_predecessor(_DOMPURIFY_LEDGER, restored) == restored
+    assert _dompurify_source_if_current(_DOMPURIFY_LEDGER, live) == restored
+    assert _dompurify_source_if_current(_DOMPURIFY_LEDGER, restored) == restored
+    # The older redesign and micromatch layers continue from the restored ledger,
+    # whichever generation they receive.
+    assert _redesign_source_predecessor(_DOMPURIFY_LEDGER, live) == (
+        _redesign_source_predecessor(_DOMPURIFY_LEDGER, restored)
+    )
+    oldest = _micromatch_source_predecessor(_DOMPURIFY_LEDGER, live)
+    assert oldest == _micromatch_source_predecessor(_DOMPURIFY_LEDGER, restored)
+    assert hashlib.sha256(oldest).digest() == _MICROMATCH_LEDGER_PREVIOUS
+    assert _dompurify_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_dompurify_companions_bind_the_rebound_identities() -> None:
+    from scripts.quality import semgrep_dispositions_gate as gate
+
+    root = Path(__file__).resolve().parents[1]
+    ledger_bytes = (root / _DOMPURIFY_LEDGER).read_bytes()
+    ledger = json.loads(ledger_bytes)
+    policy = _dompurify_live_policy()
+    assert len(ledger["dispositions"]) == 15
+    assert len(policy["records"]) == 524
+    row = ledger["dispositions"][14]
+    assert row["path"] == "frontend/src/components/ui/SafeHtml.tsx"
+    for record, path, projection, previous, current in _DOMPURIFY_COMPANIONS:
+        live = (root / path).read_bytes()
+        assert gate.projected_companion_digest(projection, live) == current.hex()
+        assert _npm_reference_digest(projection, live) == current
+        assert [item for item in row["companions"] if item["path"] == path] == [
+            {"path": path, "projection": projection, "sha256": current.hex()}
+        ]
+        assert ledger_bytes.count(current.hex().encode("ascii")) == 1
+        assert previous.hex().encode("ascii") not in ledger_bytes
+        policy_row = policy["records"][record]
+        identity = policy_row["identity"]
+        assert identity["hashed_secret_bytes"] == _nov15_identity(current.hex())
+        assert identity["path"] == _DOMPURIFY_LEDGER
+        assert identity["type"] == "Hex High Entropy String"
+        assert policy_row["category"] == "public_integrity_digest"
+        assert policy_row["approval_status"] == "approved"
+        assert policy_row["owner"] == "egorribun"
+        assert (
+            policy_row["reviewed_on"] == {451: "2026-11-05", 494: "2026-11-06"}[record]
+        )
+        assert policy_row["expires_on"] == "2027-01-10"
+        # D3: the evidence keeps its pre-rebind text; ADR-047 holds the approval.
+        assert "DOMPurify" not in policy_row["evidence"]
+        assert _DOMPURIFY_REBIND_STATUS not in policy_row["evidence"]
+
+
+def test_dompurify_rebind_status_matches_adr_047() -> None:
+    adr = (
+        Path(__file__).resolve().parents[1]
+        / "docs/adr/ADR-047-risk-based-quality-policy.md"
+    ).read_text(encoding="utf-8")
+    sections = [
+        section
+        for section in adr.split("\n### ")
+        if section.startswith("DOMPurify 3.4.18 security floor projection rebind")
+    ]
+    assert len(sections) == 1
+    # Compare prose independently of the Markdown line wrapping.
+    text = " ".join(sections[0].split())
+    assert text.count(_DOMPURIFY_REBIND_STATUS) == 1
+    assert "identity-only rebind under D3" in text
+
+
+def test_dompurify_rebind_is_owner_approved() -> None:
+    adr = (
+        Path(__file__).resolve().parents[1]
+        / "docs/adr/ADR-047-risk-based-quality-policy.md"
+    ).read_text(encoding="utf-8")
+    sections = [
+        section
+        for section in adr.split("\n### ")
+        if section.startswith("DOMPurify 3.4.18 security floor projection rebind")
+    ]
+    assert len(sections) == 1
+    heading, _, body = sections[0].partition("\n")
+    text = " ".join(body.split())
+    policy = _dompurify_live_policy()
+    pending = [
+        place
+        for place, wording in (
+            ("status", _DOMPURIFY_REBIND_STATUS),
+            ("ADR-047 heading", heading),
+            ("ADR-047 section", text),
+            *(
+                (f"record {record}", policy["records"][record]["evidence"])
+                for record, *_ in _DOMPURIFY_COMPANIONS
+            ),
+        )
+        if "pending owner approval" in wording
+    ]
+    assert pending == [], (
+        "DOMPurify one-to-one rebind is not recorded as owner approved"
+    )
+    assert _DOMPURIFY_REBIND_STATUS == (
+        "The owner approved the one-to-one rebind on 2026-12-04"
+    )
+    assert heading.endswith("(owner approved 2026-12-04)")
+    assert f"{_DOMPURIFY_REBIND_STATUS}." in text
+
+
+@pytest.mark.parametrize("companion_index", [0, 1])
+def test_dompurify_manifests_restore_only_the_bound_dompurify_bytes(
+    companion_index: int,
+) -> None:
+    from scripts.quality import semgrep_dispositions_gate as gate
+
+    _record, path, projection, previous, current = _DOMPURIFY_COMPANIONS[
+        companion_index
+    ]
+    live = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    live_digest = gate.projected_companion_digest(projection, live)
+    assert live_digest == current.hex()
+    historical, gate_digest, reference_digest = _dompurify_manifest_predecessor(
+        path, live, live_digest, _npm_reference_digest(projection, live)
+    )
+    assert (gate_digest, reference_digest) == (previous.hex(), previous)
+    assert gate.projected_companion_digest(projection, historical) == previous.hex()
+    assert len(historical.splitlines()) == len(live.splitlines())
+    current_document = json.loads(live)
+    previous_document = json.loads(historical)
+    if path == "frontend/package.json":
+        # Only the override floor moves; no override is added or removed.
+        assert current_document["overrides"]["dompurify"] == ">=3.4.18"
+        assert previous_document["overrides"]["dompurify"] == ">=3.4.17"
+        previous_document["overrides"]["dompurify"] = ">=3.4.18"
+    else:
+        key = "node_modules/dompurify"
+        record = current_document["packages"][key]
+        before = previous_document["packages"][key]
+        assert {field for field in record if record[field] != before[field]} == {
+            "version",
+            "resolved",
+            "integrity",
+        }
+        assert record["version"] == "3.4.18" and before["version"] == "3.4.17"
+        assert record["optional"] is True and "hasInstallScript" not in record
+        assert [
+            name
+            for name in current_document["packages"]
+            if name.rsplit("node_modules/", 1)[-1] == "dompurify"
+        ] == [key]
+        previous_document["packages"][key] = record
+    # Every other manifest field and lock entry is byte-for-byte unchanged.
+    assert previous_document == current_document
+    # Already-restored or unrelated digests pass through to the older layers.
+    assert _dompurify_manifest_predecessor(
+        path, historical, previous.hex(), previous
+    ) == (historical, previous.hex(), previous)
+    assert _dompurify_manifest_predecessor("unrelated", live, "x", b"x") == (
+        live,
+        "x",
+        b"x",
+    )
+
+
+@pytest.mark.parametrize("companion_index", [0, 1])
+@pytest.mark.parametrize("mutation", ["missing", "duplicate", "bound"])
+def test_dompurify_manifest_rejects_spoofed_bound_drift(
+    companion_index: int, mutation: str
+) -> None:
+    _record, path, _projection, _previous, current = _DOMPURIFY_COMPANIONS[
+        companion_index
+    ]
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    fragment = _DOMPURIFY_REVERSALS[path][0]
+    assert actual.count(fragment) == 1
+    if mutation == "missing":
+        changed = actual.replace(fragment, b"", 1)
+    elif mutation == "duplicate":
+        changed = actual + fragment
+    else:
+        changed = _npm_bound_edit(path, actual)
+    # Claim the current projection so that the exact byte guards are the ones
+    # that fire.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _dompurify_manifest_predecessor(path, changed, current.hex(), current)
+    # The full chain rejects the same drift.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _nov21_source_predecessor(path, changed)
+
+
+def test_dompurify_rebind_changes_only_two_existing_identities() -> None:
+    policy = _dompurify_live_policy()
+    unchanged = copy.deepcopy(policy)
+    restored = _dompurify_policy_predecessor(policy)
+    assert policy == unchanged
+    assert len(restored["records"]) == len(policy["records"]) == 524
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == sorted(_DOMPURIFY_ROWS)
+    for record, _path, _projection, previous, _current in _DOMPURIFY_COMPANIONS:
+        live_row = policy["records"][record]
+        before = restored["records"][record]
+        # D3: an identity-bytes-only rebind; path, type and evidence are kept.
+        assert {key for key in live_row if live_row[key] != before[key]} == {"identity"}
+        assert {
+            key
+            for key in live_row["identity"]
+            if live_row["identity"][key] != before["identity"][key]
+        } == {"hashed_secret_bytes"}
+        assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(
+            previous.hex()
+        )
+        assert _dompurify_row_digest(before) == _DOMPURIFY_ROWS[record][0]
+    assert _dompurify_policy_predecessor(restored) == restored
+    # The older PDF font layer accepts the restored rows and changes only its own.
+    font = _pdf_font_policy_predecessor(restored)
+    assert [
+        index
+        for index, (current, previous) in enumerate(
+            zip(restored["records"], font["records"], strict=True)
+        )
+        if current != previous
+    ] == sorted(_PDF_FONT_ROWS)
+    assert _pdf_font_policy_predecessor(policy) == font
+    # The older micromatch layer maps record 451 one generation further back.
+    micromatch = _micromatch_policy_predecessor(restored)
+    assert [
+        index
+        for index, (current, previous) in enumerate(
+            zip(restored["records"], micromatch["records"], strict=True)
+        )
+        if current != previous
+    ] == [451]
+    assert _micromatch_policy_predecessor(policy) == micromatch
+    _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_DOMPURIFY_ROWS))
+@pytest.mark.parametrize(
+    "field",
+    [
+        "path",
+        "type",
+        "category",
+        "evidence",
+        "owner",
+        "expires_on",
+        "reviewed_on",
+        "approval",
+    ],
+)
+def test_dompurify_policy_rejects_approval_drift(record: int, field: str) -> None:
+    policy = _dompurify_live_policy()
+    row = policy["records"][record]
+    if field in {"path", "type"}:
+        row["identity"][field] += " changed"
+    elif field == "approval":
+        row["approval_status"] = "pending"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _dompurify_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_dompurify_policy_rejects_inventory_drift(change: str) -> None:
+    policy = _dompurify_live_policy()
+    if change == "missing":
+        policy["records"].pop()
+    else:
+        policy["records"].append(copy.deepcopy(policy["records"][-1]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _dompurify_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_DOMPURIFY_ROWS))
+def test_dompurify_full_chain_rejects_identity_drift(record: int) -> None:
+    policy = _dompurify_live_policy()
+    policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
+    with pytest.raises(AssertionError):
+        _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize("companion_index", [0, 1])
+@pytest.mark.parametrize("mutation", ["missing", "duplicate", "changed"])
+def test_dompurify_rejects_spoofed_ledger_drift(
+    companion_index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = (Path(__file__).resolve().parents[1] / _DOMPURIFY_LEDGER).read_bytes()
+    fragment = _DOMPURIFY_COMPANIONS[companion_index][4].hex().encode("ascii")
+    assert actual.count(fragment) == 1
+    replacement = b"" if mutation == "missing" else fragment + fragment
+    if mutation == "changed":
+        replacement = fragment[:-2] + b"!" + fragment[-1:]
+    changed = actual.replace(fragment, replacement, 1)
+    previous, _current = _DOMPURIFY_LEDGER_PINS
+    # Pass the digest guard so that the exact fragment guards are the ones that fire.
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_DOMPURIFY_LEDGER_PINS",
+        (previous, hashlib.sha256(changed).digest()),
+    )
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _dompurify_source_predecessor(_DOMPURIFY_LEDGER, changed)
+
+
+def test_dompurify_rejects_unrecognized_ledger() -> None:
+    actual = (Path(__file__).resolve().parents[1] / _DOMPURIFY_LEDGER).read_bytes()
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _dompurify_source_predecessor(_DOMPURIFY_LEDGER, actual + b"\n")
+    # The chained older layers reject the same drift after the newest layer.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _aud154_combined_source_predecessor(_DOMPURIFY_LEDGER, actual + b"\n")
+
+
+def test_dompurify_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = _dompurify_live_policy()
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / _DOMPURIFY_LEDGER).read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    # Each rebound record keeps its index; no other record carries either identity.
+    for record, _path, _projection, previous, current in _DOMPURIFY_COMPANIONS:
+        holders = [
+            index
+            for index, row in enumerate(policy["records"])
+            if row["identity"]["hashed_secret_bytes"]
+            in (_nov15_identity(current.hex()), _nov15_identity(previous.hex()))
+        ]
+        assert holders == [record]

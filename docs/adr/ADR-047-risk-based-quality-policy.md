@@ -3378,3 +3378,46 @@ numbers, and the inventory remains 242 baseline identities, 524 dispositions,
 27 Gitleaks fingerprints and 15 Semgrep rows. The owner approved the
 projection rebind on 2026-12-03. This record is not scanner, hosted-check or
 release evidence.
+
+## Decisions recorded on 2026-12-04
+
+### DOMPurify 3.4.18 security floor projection rebind (owner approved 2026-12-04)
+
+The required Node.js Dependency Audit fails on `56d8c6f12` with the moderate
+advisory GHSA-qm7q-q8h9-jg8q: DOMPurify below 3.4.18 can let
+`SAFE_FOR_TEMPLATES` template expressions reassemble when sanitized output is
+reparsed. The lock resolved one optional DOMPurify 3.4.17 record through
+jsPDF's compatible `^3.3.1` range. The existing `dompurify` override in
+`frontend/package.json` advances from `>=3.4.17` to `>=3.4.18`. The lock was
+re-resolved with `--package-lock-only --ignore-scripts --before=2026-11-21`, so
+the 3.5 line is not selected. Only that record's version, registry tarball and
+SHA-512 integrity change; its license, optional flag, `@types/trusted-types`
+dependency and the other 2,349 lock entries are unchanged. 3.4.18 was published
+on 2026-11-14, older than the seven-day minimum release age, and declares no
+preinstall, install or postinstall script. No advisory allowlist, severity threshold, npm age or
+script policy changes, and no override is added.
+
+Both edits are bound entries of the SafeHtml row's npm sanitizer projections
+(row 15, index 14; D2). This is an identity-only rebind under D3, as the
+micromatch rebind was. The two projected companion digests in
+`quality/semgrep-dispositions.json` and their public-integrity identities in
+disposition records 451 and 494 are rebound one-to-one: the manifest projection
+moves from `cf9b9bb1…` to `9eb8ab90…` and the lock projection from `b79abef3…`
+to `bed83072…`. Each record's identity becomes the SHA-1 of the new projection
+hex. Path, detector type, category, owner, review date, evidence and the
+2027-01-10 expiry are unchanged. The ledger row keeps its finding, context,
+other companions, approval date and expiry.
+
+A newest `_dompurify` projection layer in `tests/test_verify_secrets_baseline.py`
+heads the chain. In the ledger it reverses the two companion digests, and the
+result must match the redesign layer's pinned digest. For each live manifest it
+reverses exactly the bound override line or the lock record's version, tarball
+and integrity lines, and both the gate projector and the independent
+re-implementation must then reproduce the predecessor projection before the
+micromatch and npm projection layers continue. Records 451 and 494 must each
+match their canonical digests before and after restoration, and only their
+identity bytes may differ; the `_pdf_font` and micromatch policy layers apply
+this layer first. The inventory remains 242 baseline identities,
+524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. The owner
+approved the one-to-one rebind on 2026-12-04. This record is not scanner,
+hosted-check or release evidence.
