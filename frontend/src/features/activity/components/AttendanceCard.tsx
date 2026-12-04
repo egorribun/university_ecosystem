@@ -54,7 +54,7 @@ export function AttendanceCard({ attendance, hasInitiallyLoaded, ringSize }: Att
               {t("activity:sections.attendance.title")}
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-(--fs-activity-card-title) font-semibold tracking-tight tabular-nums lining-nums">
+              <span className="text-(length:--fs-activity-card-title) font-semibold tracking-tight tabular-nums lining-nums">
                 {attendancePctAnimated}%
               </span>
               <TrendChip value={attendance?.trend} unit="percentagePoints" />

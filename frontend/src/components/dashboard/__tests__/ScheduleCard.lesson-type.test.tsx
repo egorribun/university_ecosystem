@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import i18n from "@/i18n/config"
 import type { DashboardLesson } from "@/hooks/useDashboardSchedule"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 const scheduleState = vi.hoisted(() => ({ data: [] as unknown[] }))
 
@@ -77,5 +78,14 @@ describe("ScheduleCard lesson types", () => {
 
   it("uses the same practice wording as the schedule in English", async () => {
     expect(await renderLessonTypes("en")).toEqual(["Lecture", "Practice", "Lab", "consultation"])
+  })
+
+  it("sets the lesson-type chips at the small badge size, like the events card's location chip", async () => {
+    await renderLessonTypes("en")
+    const chip = screen.getByText("Lecture").parentElement!
+    expect(chip).toHaveClass("min-h-7", "text-(length:--fs-badge-sm)")
+    expectBaseUtility(chip, "font-size", "var(--fs-badge-sm)")
+    // The lesson meta beside it keeps the row's 14px.
+    expectBaseUtility(chip.parentElement!, "font-size", "var(--text-sm)")
   })
 })

@@ -10,6 +10,7 @@ import { Select } from "@/components/ui/Select"
 import { TextField } from "@/components/ui/TextField"
 import { Textarea } from "@/components/ui/Textarea"
 import { collectWindowErrors } from "@/tests/helpers/windowErrors"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 // Select calls useTranslation("common"); the other six components below don't
 // use i18n, so a file-level stub is the simplest self-contained provider.
@@ -143,6 +144,15 @@ describe("Textarea", () => {
     const area = screen.getByPlaceholderText("t")
     expect(area).toHaveAttribute("aria-invalid", "true")
     expect(area).toHaveAttribute("rows", "5")
+  })
+
+  it("sets the base type size beside its text colour", () => {
+    render(<Textarea aria-label="size probe" />)
+    const area = screen.getByRole("textbox", { name: "size probe" })
+    // A bare text-(--fs-base) compiled to a colour and cn() dropped it for
+    // text-text-primary, so the field inherited its parent's size.
+    expect(area).toHaveClass("text-(length:--fs-base)", "text-text-primary")
+    expectBaseUtility(area, "font-size", "var(--fs-base)")
   })
 
   it("styles the error and fixed-width states differently from the default field", () => {

@@ -39,6 +39,7 @@ import { SchedulePageProvider, useSchedulePage } from "@/contexts/SchedulePageCo
 import { useScheduleUIStore } from "@/stores/scheduleUIStore"
 import type { User } from "@/types/User"
 import type { Lesson } from "@/components/schedule/scheduleUtils"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 type Props = ComponentProps<typeof ScheduleMobileView>
 
@@ -154,6 +155,15 @@ describe("ScheduleMobileView", () => {
   it("renders a day tab per weekday", () => {
     renderView()
     expect(screen.getAllByRole("tab")).toHaveLength(baseProps.weekdayBackend.length)
+  })
+
+  it("keeps the day tab labels at the body size rather than the small chip size", () => {
+    renderView()
+    for (const tab of screen.getAllByRole("tab")) {
+      expect(tab).toHaveClass("text-base")
+      expect(tab).not.toHaveClass("text-(length:--fs-badge-sm)")
+      expectBaseUtility(tab, "font-size", "var(--text-base)")
+    }
   })
 
   it("exposes lesson counts only for populated days and keeps tab state coherent", async () => {

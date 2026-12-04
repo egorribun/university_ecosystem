@@ -199,7 +199,10 @@ describe("PageErrorBoundary", () => {
     )
 
     expect(screen.getByText("Status: 422")).toBeInTheDocument()
-    expect(screen.getByText("Trace ID: trace-123")).toBeInTheDocument()
+    const traceId = screen.getByText("Trace ID: trace-123")
+    // The trace id is set at the label size, not coloured with a size token.
+    expect(traceId).toHaveClass("text-(length:--fs-label-xs)")
+    expectBaseUtility(traceId, "font-size", "var(--fs-label-xs)")
     expect(screen.getByText(/Title is required/)).toBeInTheDocument()
     expect(screen.getByText(/General failure/)).toBeInTheDocument()
   })

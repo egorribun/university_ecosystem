@@ -227,7 +227,7 @@ export function EventFileManager({
         <div>
           <h3
             id="event-files-heading"
-            className="mb-2 text-(--fs-base) font-semibold text-text-primary"
+            className="mb-2 text-(length:--fs-base) font-semibold text-text-primary"
           >
             {t("events:detail.sections.files.title")}
           </h3>

@@ -256,12 +256,14 @@ describe("ChatWindow motion and layout mutation contract", () => {
       const bubble = row.querySelector<HTMLElement>(".animate-pulse.min-h-\\[44px\\]")!
       expect(row).toHaveAttribute("aria-hidden", "true")
       if (index % 2 === 1) {
-        expect(bubble).toHaveClass("rounded-br-sm", "md:rounded-br-2xl", "md:rounded-bl-sm")
+        expect(bubble).toHaveClass("rounded-br-sm")
         expect(bubble).not.toHaveClass("rounded-bl-sm")
       } else {
         expect(bubble).toHaveClass("rounded-bl-sm")
-        expect(bubble).not.toHaveClass("rounded-br-sm", "md:rounded-bl-sm")
+        expect(bubble).not.toHaveClass("rounded-br-sm")
       }
+      // The right-hand tail holds at every width: no breakpoint moves it.
+      expect(bubble.className).not.toMatch(/md:rounded/)
     })
     expect(container.querySelectorAll('[aria-hidden="true"]')).toHaveLength(6)
   })
@@ -856,6 +858,11 @@ describe("ChatWindow motion and layout mutation contract", () => {
     expect(sentRow).not.toHaveClass("flex-row")
     expect(receivedRow).toHaveClass("flex-row", "justify-start")
     expect(receivedRow).not.toHaveClass("flex-row-reverse")
+    // Own messages stay on the right on desktop too: no breakpoint restores a
+    // left-aligned (Slack-style) row for either side.
+    for (const row of [sentRow, receivedRow]) {
+      expect(row.className).not.toMatch(/(?:sm|md|lg|xl):(?:flex-row|justify-)/)
+    }
 
     const forwardedHeaders = [...container.querySelectorAll<HTMLElement>(".italic")].filter(
       (element) => element.textContent?.includes("messenger:forwardedFrom")
@@ -923,10 +930,10 @@ describe("ChatWindow motion and layout mutation contract", () => {
       "border-border-subtle",
       "bg-surface",
       "rounded-2xl",
-      "rounded-br-sm",
-      "md:rounded-br-2xl",
-      "md:rounded-bl-sm"
+      "rounded-br-sm"
     )
+    expect(tombstone).not.toHaveClass("rounded-bl-sm")
+    expect(tombstone.className).not.toMatch(/md:rounded/)
     expect(tombstone.querySelector("p")).toHaveClass(
       "italic",
       "leading-relaxed",
@@ -1399,7 +1406,8 @@ describe("ChatWindow motion and layout mutation contract", () => {
     })
     const { container, rerender } = render(<ChatWindow messages={[deletedOwn, deletedReceived]} />)
     const tombstones = [...container.querySelectorAll<HTMLElement>('[data-bubble="deleted"]')]
-    expect(tombstones[0]).toHaveClass("rounded-br-sm", "md:rounded-br-2xl", "md:rounded-bl-sm")
+    expect(tombstones[0]).toHaveClass("rounded-br-sm")
+    expect(tombstones[0]).not.toHaveClass("rounded-bl-sm")
     expect(tombstones[1]).toHaveClass("rounded-bl-sm")
     expect(tombstones[1]).not.toHaveClass("rounded-br-sm")
 
@@ -1415,8 +1423,9 @@ describe("ChatWindow motion and layout mutation contract", () => {
       "px-3",
       "py-2.5"
     )
-    expect(ownEditor).toHaveClass("rounded-br-sm", "md:rounded-br-2xl", "md:rounded-bl-sm")
+    expect(ownEditor).toHaveClass("rounded-br-sm")
     expect(ownEditor).not.toHaveClass("rounded-bl-sm")
+    expect(ownEditor.className).not.toMatch(/md:rounded/)
 
     rerender(
       <ChatWindow
@@ -1427,7 +1436,7 @@ describe("ChatWindow motion and layout mutation contract", () => {
     )
     const receivedEditor = container.querySelector('[data-bubble="editing"]')!
     expect(receivedEditor).toHaveClass("rounded-bl-sm")
-    expect(receivedEditor).not.toHaveClass("rounded-br-sm", "md:rounded-bl-sm")
+    expect(receivedEditor).not.toHaveClass("rounded-br-sm")
   })
 
   it("keeps reply and forward hit targets side-aware", () => {

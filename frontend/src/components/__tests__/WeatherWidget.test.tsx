@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
 
 import WeatherWidget from "../ui/WeatherWidget"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 import type { WeatherAnimationVariant } from "@/utils/weatherIcons"
 
 const translations: Record<string, string> = {
@@ -117,6 +118,15 @@ describe("WeatherWidget", () => {
     const badge = screen.getByLabelText("Weather. Clear sky. Temperature +21°C.")
     expect(badge).toHaveAttribute("title", "Weather · Clear sky · +21°")
     expect(badge).toHaveAttribute("data-animation", "glow")
+  })
+
+  it("keeps the reading at the greeting row's body size, not the small chip size", () => {
+    render(<WeatherWidget />)
+
+    const badge = screen.getByLabelText("Weather. Clear sky. Temperature +21°C.")
+    expect(badge).toHaveClass("text-base")
+    expect(badge).not.toHaveClass("text-(length:--fs-badge-sm)")
+    expectBaseUtility(badge, "font-size", "var(--text-base)")
   })
 
   it.each([

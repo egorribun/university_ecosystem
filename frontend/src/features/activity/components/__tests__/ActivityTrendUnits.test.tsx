@@ -9,6 +9,7 @@ import { ParticipationCard } from "../ParticipationCard"
 import TrendChip from "../TrendChip"
 import enActivity from "@/i18n/locales/en/activity.json"
 import ruActivity from "@/i18n/locales/ru/activity.json"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 type Language = "en" | "ru"
 
@@ -129,6 +130,28 @@ describe("activity trend units", () => {
     const attendance = within(screen.getByRole("group", { name }))
     expect(attendance.getByText(expected)).toBeVisible()
     expect(attendance.queryByText(/[-−]0[.,]0/)).not.toBeInTheDocument()
+  })
+})
+
+describe("activity card type sizes", () => {
+  it("sets each card figure at the card-title size and its trend at the extra-small chip size", async () => {
+    await renderActivityCards("en")
+
+    for (const [name, trend] of [
+      [enActivity.a11y.attendanceCard, "+2.5 pp"],
+      [enActivity.a11y.gradesCard, "+0.5 points"],
+      [enActivity.a11y.participationCard, "+2 events"],
+    ] as const) {
+      const card = screen.getByRole("group", { name })
+      const chip = within(card).getByText(trend).parentElement!
+      expect(chip).toHaveClass("text-(length:--fs-badge)")
+      expectBaseUtility(chip, "font-size", "var(--fs-badge)")
+      // The figure leads the chip's row. A bare text-(--fs-activity-card-title)
+      // compiled to a colour, so it fell back to the inherited body size.
+      const figure = chip.parentElement!.firstElementChild as HTMLElement
+      expect(figure).toHaveClass("tabular-nums", "text-(length:--fs-activity-card-title)")
+      expectBaseUtility(figure, "font-size", "var(--fs-activity-card-title)")
+    }
   })
 })
 

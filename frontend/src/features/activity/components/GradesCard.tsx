@@ -59,7 +59,7 @@ export function GradesCard({ grades, hasInitiallyLoaded, ringSize }: GradesCardP
               {t("activity:sections.grades.title")}
             </p>
             <div className="flex items-center gap-2">
-              <span className="text-(--fs-activity-card-title) font-semibold tracking-tight tabular-nums lining-nums">
+              <span className="text-(length:--fs-activity-card-title) font-semibold tracking-tight tabular-nums lining-nums">
                 {grades?.scale === "gpa"
                   ? `GPA ${gradesAnimated}`
                   : grades?.scale === "100"
