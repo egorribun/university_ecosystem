@@ -421,9 +421,7 @@ export const ChatWindow = memo(function ChatWindow({
                 <div
                   className={cn(
                     "min-h-[44px] animate-pulse rounded-2xl bg-surface-hover motion-reduce:animate-none",
-                    isMineSkeleton
-                      ? "rounded-br-sm md:rounded-br-2xl md:rounded-bl-sm"
-                      : "rounded-bl-sm"
+                    isMineSkeleton ? "rounded-br-sm" : "rounded-bl-sm"
                   )}
                   style={{ width: `${widthPct}%` }}
                 />
@@ -604,11 +602,12 @@ export const ChatWindow = memo(function ChatWindow({
                 <m.div
                   {...entranceMotion}
                   className={cn(
-                    "flex items-end gap-2 md:gap-3 w-full md:flex-row group",
+                    "flex items-end gap-2 md:gap-3 w-full group",
                     message.isGroupStart === false ? "py-0.5" : "py-1",
-                    message.isMe
-                      ? "flex-row-reverse justify-start md:justify-start"
-                      : "flex-row justify-start"
+                    // Own messages sit on the right and others on the left at
+                    // every width (Telegram/WhatsApp style); the reversed row
+                    // keeps the DOM, and so the focus order, unchanged.
+                    message.isMe ? "flex-row-reverse justify-start" : "flex-row justify-start"
                   )}
                 >
                   {/* Wave 208 SW5 — sender grouping: hide the avatar (keep a
@@ -647,9 +646,7 @@ export const ChatWindow = memo(function ChatWindow({
                         data-bubble="deleted"
                         className={cn(
                           "relative max-w-full rounded-2xl border border-border-subtle bg-surface px-4 py-2.5 text-base",
-                          message.isMe
-                            ? "rounded-br-sm md:rounded-br-2xl md:rounded-bl-sm"
-                            : "rounded-bl-sm"
+                          message.isMe ? "rounded-br-sm" : "rounded-bl-sm"
                         )}
                       >
                         <p className="italic leading-relaxed text-text-secondary">
@@ -670,9 +667,7 @@ export const ChatWindow = memo(function ChatWindow({
                         data-bubble="editing"
                         className={cn(
                           "relative w-full max-w-full rounded-2xl border border-border-subtle bg-surface px-3 py-2.5",
-                          message.isMe
-                            ? "rounded-br-sm md:rounded-br-2xl md:rounded-bl-sm"
-                            : "rounded-bl-sm"
+                          message.isMe ? "rounded-br-sm" : "rounded-bl-sm"
                         )}
                       >
                         <label className="sr-only" htmlFor={`edit-message-${message.id}`}>
@@ -722,7 +717,7 @@ export const ChatWindow = memo(function ChatWindow({
                         className={cn(
                           "relative max-w-full px-4 py-2.5 text-base",
                           message.isMe
-                            ? "bg-brand text-inverse-text rounded-2xl rounded-br-sm md:rounded-br-2xl md:rounded-bl-sm"
+                            ? "bg-brand text-inverse-text rounded-2xl rounded-br-sm"
                             : "border border-border-subtle bg-surface text-text-primary rounded-2xl rounded-bl-sm"
                         )}
                       >

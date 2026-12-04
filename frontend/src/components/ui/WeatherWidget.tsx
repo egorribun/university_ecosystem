@@ -100,9 +100,11 @@ export default function WeatherWidget({ className }: WeatherWidgetProps) {
   return (
     <span className={wrapperClassName}>
       <Tooltip content={tooltipContent}>
+        {/* The reading sits in the greeting's meta row, so it keeps the row's
+            body size beside the week and date instead of the small chip size. */}
         <Badge
           size="sm"
-          className="chip-weather focus-ring-premium"
+          className="chip-weather focus-ring-premium text-base"
           aria-live="polite"
           aria-label={ariaLabel}
           role="status"

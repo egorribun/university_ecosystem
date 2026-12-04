@@ -129,7 +129,10 @@ const EventsCardContent = memo(function EventsCardContent({
       {...props}
     >
       <div className="relative z-base space-y-5">
-        <div className="relative z-base flex items-center justify-between gap-3">
+        {/* Like the schedule and news cards, the link wraps under the title when
+            both do not fit (a narrow phone, or the three-column desktop grid)
+            instead of being squeezed until its label is clipped. */}
+        <div className="relative z-base flex flex-wrap items-center justify-between gap-3">
           <h2
             className="font-semibold text-text-primary"
             style={{ fontSize: "clamp(1.35rem, 2.5vw, 1.75rem)" }}
@@ -246,11 +249,11 @@ const EventsCardContent = memo(function EventsCardContent({
                           {e.title}
                         </span>
                         {/* The title alone names the row; time and place are its description.
-                            Like ScheduleCard's lesson row, the row sets the type size its chip inherits. */}
+                            The chip sets its own size, like ScheduleCard's lesson chips. */}
                         <span
                           id={eventMetaId}
                           aria-hidden="true"
-                          className="flex flex-wrap items-center gap-2 text-sm"
+                          className="flex flex-wrap items-center gap-2"
                         >
                           {!isNaN(e.d.getTime()) && timeZone && (
                             <span className="text-sm font-medium tabular-nums text-brand">

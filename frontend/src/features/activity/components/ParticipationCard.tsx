@@ -58,7 +58,7 @@ export function ParticipationCard({
               {t("activity:sections.participation.title")}
             </p>
             <div className="flex items-center gap-2">
-              <span className="text-(--fs-activity-card-title) font-semibold tracking-tight tabular-nums lining-nums text-text-primary">
+              <span className="text-(length:--fs-activity-card-title) font-semibold tracking-tight tabular-nums lining-nums text-text-primary">
                 {t("activity:sections.participation.eventsCount", {
                   value: partEventsAnimated,
                   count: participation?.events ?? 0,

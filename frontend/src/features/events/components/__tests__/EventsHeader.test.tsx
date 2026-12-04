@@ -385,6 +385,11 @@ describe("EventsHeader", () => {
       height: "32px",
     })
     expect(indicator?.getAttribute("style")).toContain("250ms")
+    // The pill takes the raised popover fill (white in light, a step lighter
+    // than the track in dark), not the card surface that sank in dark mode.
+    expect(indicator).toHaveClass("bg-(--bg-popover)")
+    expect(indicator).not.toHaveClass("bg-surface")
+    expectBaseUtility(indicator as HTMLElement, "background-color", "var(--bg-popover)")
 
     vi.mocked(useMediaQuery).mockReturnValue(true)
     rerender(<EventsHeader {...defaultProps} tab="archive" />)
