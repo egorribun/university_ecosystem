@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/react"
 import postcss, { type AnyNode } from "postcss"
 import { describe, expect, it, vi } from "vitest"
 
+import compiledTailwindCss from "@/styles/tailwind.css?inline"
 import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 import { expectInlineBackground } from "@/tests/helpers/expectInlineBackground"
 
@@ -47,6 +48,30 @@ function scheduleDeclarations(selector: string) {
     })
   })
   return values
+}
+
+const tailwindCss = postcss.parse(compiledTailwindCss)
+
+/** Compiled declarations of one utility class, with their selector and media context. */
+function utilityDeclarations(className: string) {
+  const classSelector = `.${CSS.escape(className)}`
+  const found: { selector: string; media: string[]; prop: string; value: string }[] = []
+  tailwindCss.walkDecls((declaration) => {
+    const selectors: string[] = []
+    const media: string[] = []
+    for (let parent: AnyNode | undefined = declaration.parent; parent; parent = parent.parent) {
+      if (parent.type === "rule") selectors.unshift(parent.selector)
+      else if (parent.type === "atrule" && parent.name === "media") media.unshift(parent.params)
+    }
+    if (!selectors.some((selector) => selector.includes(classSelector))) return
+    found.push({
+      selector: selectors.join(" "),
+      media,
+      prop: declaration.prop,
+      value: declaration.value.replace(/\s+/gu, ""),
+    })
+  })
+  return found
 }
 
 const baseProps = {
@@ -304,6 +329,40 @@ describe("LessonCard", () => {
     expect(scheduleDeclarations(".sched-card-title").get("font-size")).toBe(
       "var(--fs-sched-card-title)"
     )
+  })
+
+  it("scrolls into view clear of the sticky navbar and the phone bottom bar", () => {
+    const navbarMargin = "not-focus-visible:scroll-mt-(--navbar-height)"
+    const bottomBarMargin = "max-md:scroll-mb-[calc(var(--bottom-nav-h)+var(--safe-area-bottom))]"
+    render(<LessonCard {...baseProps} lesson={makeLesson()} isCurrent onOpen={vi.fn()} />)
+    expect(screen.getByRole("button", { name: /Linear Algebra/ })).toHaveClass(
+      navbarMargin,
+      bottomBarMargin
+    )
+
+    // The top margin is the navbar token, and only outside keyboard focus, so
+    // the global :focus-visible scroll margin still governs focused cards.
+    expect(utilityDeclarations(navbarMargin)).toEqual([
+      {
+        selector: expect.stringMatching(/:not\(\*?:focus-visible\)/u),
+        media: [],
+        prop: "scroll-margin-top",
+        value: "var(--navbar-height)",
+      },
+    ])
+    // MobileBottomNav is `md:hidden` and as tall as this same expression, so
+    // the bottom margin applies exactly where that bar is shown.
+    const [bottomBarHidden] = utilityDeclarations("md:hidden")
+    expect(bottomBarHidden).toMatchObject({ prop: "display", value: "none" })
+    expect(bottomBarHidden!.media).toHaveLength(1)
+    expect(utilityDeclarations(bottomBarMargin)).toEqual([
+      {
+        selector: expect.any(String),
+        media: [`not all and ${bottomBarHidden!.media[0]}`],
+        prop: "scroll-margin-bottom",
+        value: "calc(var(--bottom-nav-h)+var(--safe-area-bottom))",
+      },
+    ])
   })
 
   it("keeps the inherited language for Latin subjects and omits an empty tooltip", () => {
