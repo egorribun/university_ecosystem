@@ -442,6 +442,9 @@ test("mobile navbar shell geometry stays fixed through scrolling and route navig
   await loginAs(page, "student")
   await page.goto("/news")
   await expect(page.getByRole("main")).toBeVisible()
+  // The router's first client render resets the scroll position; scroll only
+  // after hydration so that reset cannot undo the scroll below.
+  await page.waitForFunction(() => window.__APP_HYDRATED === true)
 
   const navbar = page.locator("nav.vt-navbar")
   await expect(navbar).toBeVisible()
