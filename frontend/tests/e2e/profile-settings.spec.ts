@@ -48,11 +48,13 @@ test.describe("Profile Settings — Wave 11", () => {
   test("anonymous settings navigation reaches a usable login and preserves its destination", async ({
     page,
   }) => {
-    const destination = "/settings?tab=2"
-    await page.goto(destination, { waitUntil: "domcontentloaded" })
+    // A legacy numeric tab is canonicalised to its named tab before the
+    // login redirect, so the preserved destination is the canonical URL.
+    await page.goto("/settings?tab=2", { waitUntil: "domcontentloaded" })
 
     await expect(page).toHaveURL(
-      (url) => url.pathname === "/login" && url.searchParams.get("redirect") === destination
+      (url) =>
+        url.pathname === "/login" && url.searchParams.get("redirect") === "/settings?tab=security"
     )
     const email = page.getByRole("textbox", { name: /^e-?mail$/i })
     const password = page.getByLabel(/^(пароль|password)$/i)
