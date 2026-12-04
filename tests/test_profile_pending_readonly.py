@@ -68,7 +68,13 @@ async def test_profile_response_does_not_update_users_and_keeps_signed_audit(
     monkeypatch, case
 ):
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
-    names = ["users", "active_sessions", "email_change_tokens", "data_access_logs"]
+    names = [
+        "users",
+        "active_sessions",
+        "email_change_tokens",
+        "recovery_codes",
+        "data_access_logs",
+    ]
     try:
         async with engine.begin() as connection:
             await connection.exec_driver_sql(
@@ -168,6 +174,8 @@ async def test_profile_response_does_not_update_users_and_keeps_signed_audit(
                     categories.append("audit_insert")
                 elif "FROM EMAIL_CHANGE_TOKENS" in sql:
                     categories.append("pending_select")
+                elif "FROM RECOVERY_CODES" in sql:
+                    categories.append("recovery_count")
                 elif sql.startswith("UPDATE ACTIVE_SESSIONS "):
                     categories.append("session_update")
                 else:
@@ -187,7 +195,7 @@ async def test_profile_response_does_not_update_users_and_keeps_signed_audit(
                 )
                 assert response.model_dump(mode="json") == expected
             event.remove(engine.sync_engine, "before_cursor_execute", observe)
-            expected_sql = ["pending_select", "audit_insert"]
+            expected_sql = ["pending_select", "recovery_count", "audit_insert"]
             if case == "dirty-user":
                 expected_sql.insert(0, "user_update")
             if case == "dirty-session":

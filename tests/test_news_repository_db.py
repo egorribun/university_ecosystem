@@ -14,6 +14,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy import event as sa_event
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -55,6 +56,38 @@ async def test_comment_crud_and_get(news_repo_db, db_session, user_factory):
     await news_repo_db.delete_comment(comment)
     await db_session.flush()
     assert await news_repo_db.get_comment(comment.id) is None
+
+
+@pytest.mark.asyncio
+async def test_comment_writes_do_not_reselect_the_noload_author(
+    news_repo_db, db_session, user_factory
+):
+    """``NewsComment.user`` is ``lazy="noload"`` and no comment response reads it.
+
+    ``refresh(comment, ["user"])`` selected the row id again and still left the
+    author unloaded, so a create or an edit writes the row without a SELECT.
+    """
+    user = await user_factory()
+    news = await _add_news(db_session)
+    statements: list[str] = []
+
+    def record(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(" ".join(statement.split()))
+
+    engine = db_session.bind.sync_engine
+    sa_event.listen(engine, "before_cursor_execute", record)
+    try:
+        comment = await news_repo_db.create_comment(news.id, user.id, "Hello")
+        await news_repo_db.update_comment(comment, "Edited")
+    finally:
+        sa_event.remove(engine, "before_cursor_execute", record)
+
+    comment_statements = [
+        statement.split(" ", 1)[0]
+        for statement in statements
+        if "news_comments" in statement
+    ]
+    assert comment_statements == ["INSERT", "UPDATE"]
 
 
 @pytest.mark.asyncio

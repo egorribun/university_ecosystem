@@ -172,9 +172,20 @@ class LoginSessionManager:
                 mode="python",
             )
 
+        # Recovery codes are never loaded for a response; one COUNT reports the
+        # unused ones. A code consumed by this MFA verification is already flushed.
+        # The count reads only the account id, which the user DTOs carry too.
+        from app.auth.mfa import count_remaining_recovery_codes
+
+        recovery_codes_left = await count_remaining_recovery_codes(
+            db_session, user=cast("User", user)
+        )
+
         return schemas.TokenWithProfile(
             access_token=token if include_token else None,
-            user=UserOut.model_validate(public_user_input),
+            user=UserOut.model_validate(public_user_input).model_copy(
+                update={"recovery_codes_left": recovery_codes_left}
+            ),
             session=session_payload,
         )
 

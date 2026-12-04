@@ -100,6 +100,8 @@ test("the shared heap helper is the story-viewer memory helper", () => {
     assert.ok(story.has(name), name + " exists in the story-viewer memory spec")
     assert.equal(shared.get(name), story.get(name), name + " is copied verbatim")
   }
+  // The snapshots carry only the DOM counters; the plateau rule reads retained heap.
+  assert.doesNotMatch(heapPlateau, /Runtime\.getHeapUsage|jsHeapUsedBytes/u)
   assert.ok(heapPlateau.includes("export const HEAP_PLATEAU_WINDOW = 5"))
   assert.match(
     storySpec,

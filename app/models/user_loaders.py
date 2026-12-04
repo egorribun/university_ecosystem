@@ -31,8 +31,9 @@ USER_TOTP_RELATIONSHIP_NAMES: tuple[str, ...] = ("totp_enrollments",)
 
 # What a ``UserOut`` response built from any ORM user reads: the 1:1 children,
 # the TOTP factor list and the email-change tokens behind ``pending_email``.
-# Challenges never enter a response, and recovery codes are not loaded:
-# ``recovery_codes_left`` is not read by the client.
+# Challenges never enter a response, and recovery codes are not loaded: the
+# login, MFA and ``/users/me`` responses report ``recovery_codes_left`` with one
+# COUNT of the unused codes (``count_remaining_recovery_codes``).
 USER_OUT_RELATIONSHIP_NAMES: tuple[str, ...] = (
     "preferences",
     "spotify",

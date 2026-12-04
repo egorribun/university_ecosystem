@@ -195,8 +195,11 @@ async def test_password_and_profile_adapters() -> None:
     with (
         patch.object(api, "_enforce_profile_cache_integrity"),
         patch.object(api, "log_data_access", AsyncMock()) as log,
+        patch.object(
+            api, "count_remaining_recovery_codes", AsyncMock(return_value=3)
+        ) as count_codes,
         patch.object(api, "map_user_orm_to_dict", return_value={}),
-        _patch_user_out(sentinel.user_out),
+        _patch_user_out(sentinel.user_out) as user_out,
     ):
         result = await call_injected(
             api.me,
@@ -206,36 +209,62 @@ async def test_password_and_profile_adapters() -> None:
         )
     assert result is sentinel.user_out
     log.assert_awaited_once()
+    count_codes.assert_awaited_once_with(db, user=user)
+    user_out.assert_called_once_with({"pending_email": None, "recovery_codes_left": 3})
 
     service = MagicMock()
     service.update_user_profile = AsyncMock(return_value=user)
-    with _patch_user_out(sentinel.user_out):
+    with patch.object(
+        api, "_own_profile_out", AsyncMock(return_value=sentinel.user_out)
+    ) as own_out:
         result = await call_injected(
             api.update_me,
             MagicMock(),
             request=request,
             user=user,
-            provides={"UserProfileService": service},
+            provides={"UserProfileService": service, "AsyncDatabaseSession": db},
         )
     assert result is sentinel.user_out
+    own_out.assert_awaited_once_with(db, user, user)
+
+
+@pytest.mark.asyncio
+async def test_own_profile_out_fills_the_recovery_code_count() -> None:
+    user = _user()
+    db = AsyncMock()
+    validated = MagicMock()
+    validated.model_copy.return_value = sentinel.user_out
+    with (
+        patch.object(
+            api, "count_remaining_recovery_codes", AsyncMock(return_value=2)
+        ) as count_codes,
+        _patch_user_out(validated) as user_out,
+    ):
+        result = await api._own_profile_out(db, user, sentinel.profile)
+    assert result is sentinel.user_out
+    user_out.assert_called_once_with(sentinel.profile)
+    count_codes.assert_awaited_once_with(db, user=user)
+    validated.model_copy.assert_called_once_with(update={"recovery_codes_left": 2})
 
 
 @pytest.mark.asyncio
 async def test_email_password_compliance_and_media_adapters() -> None:
     request = _request()
     user = _user()
+    db = AsyncMock()
     expected = object()
     auth = MagicMock()
     auth.initiate_email_change = AsyncMock(return_value=user)
     auth.confirm_email_change = AsyncMock(return_value=user)
-    with _patch_user_out(expected):
+    own_out = AsyncMock(return_value=expected)
+    with patch.object(api, "_own_profile_out", own_out):
         result = await call_injected(
             api.change_email,
             schemas.UserEmailChangeIn(email="new@example.com", password="pw"),
             bg=MagicMock(),
             request=request,
             user=user,
-            provides={"AuthService": auth},
+            provides={"AuthService": auth, "AsyncDatabaseSession": db},
         )
         assert result is expected
         result = await call_injected(
@@ -243,7 +272,7 @@ async def test_email_password_compliance_and_media_adapters() -> None:
             schemas.UserEmailConfirmIn(token="token"),
             request=request,
             user=user,
-            provides={"AuthService": auth},
+            provides={"AuthService": auth, "AsyncDatabaseSession": db},
         )
     assert result is expected
 
@@ -285,28 +314,28 @@ async def test_email_password_compliance_and_media_adapters() -> None:
     file = SimpleNamespace(size=10)
     with (
         patch.object(api, "scan_for_malware", AsyncMock()) as scan,
-        _patch_user_out(expected),
+        patch.object(api, "_own_profile_out", own_out),
     ):
         assert await call_injected(
             api.upload_avatar,
             file,
             request=request,
             user=user,
-            provides={"UserMediaService": media},
+            provides={"UserMediaService": media, "AsyncDatabaseSession": db},
         )
         assert await call_injected(
             api.upload_cover,
             file,
             request=request,
             user=user,
-            provides={"UserMediaService": media},
+            provides={"UserMediaService": media, "AsyncDatabaseSession": db},
         )
         assert (
             await call_injected(
                 api.delete_avatar,
                 request=request,
                 user=user,
-                provides={"UserMediaService": media},
+                provides={"UserMediaService": media, "AsyncDatabaseSession": db},
             )
             is expected
         )
@@ -315,11 +344,13 @@ async def test_email_password_compliance_and_media_adapters() -> None:
                 api.delete_cover,
                 request=request,
                 user=user,
-                provides={"UserMediaService": media},
+                provides={"UserMediaService": media, "AsyncDatabaseSession": db},
             )
             is expected
         )
     assert scan.await_count == 2
+    assert own_out.await_count == 6
+    own_out.assert_awaited_with(db, user, user)
 
 
 @pytest.mark.asyncio

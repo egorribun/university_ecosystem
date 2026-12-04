@@ -178,7 +178,8 @@ test("live Stories acceptance proves heap plateau and hidden-tab pause after vie
   )
   assert.match(spec, /HeapProfiler\.collectGarbage/u)
   assert.match(spec, /Memory\.getDOMCounters/u)
-  assert.match(spec, /Runtime\.getHeapUsage/u)
+  // Nothing reads the used JS heap: the plateau rule uses retained-heap snapshots.
+  assert.doesNotMatch(spec, /Runtime\.getHeapUsage|jsHeapUsedBytes/u)
   assert.match(spec, /const HEAP_PLATEAU_TOLERANCE_BYTES = 512 \* 1024/u)
   // The plateau compares retained heap without V8 compiled code (shared heap-plateau rule).
   assert.match(spec, /retainedHeap\.push\(await settleHeapSummary\(page, cdp\)\)/u)
@@ -740,7 +741,6 @@ test("story memory snapshots discard API traffic during frames and CDP capture",
             }
             return { documents: 1, nodes: 1, jsEventListeners: active ? 99 : 42 }
           }
-          if (method === "Runtime.getHeapUsage") return { usedSize: 42 }
           throw new Error(`unexpected CDP method: ${method}`)
         },
       }
@@ -756,6 +756,7 @@ test("story memory snapshots discard API traffic during frames and CDP capture",
         page.emit("request")
       }
       const snapshot = await helpers.settleViewerCleanup(page, cdp)
+      assert.deepEqual(Object.keys(snapshot), ["domCounters"])
       assert.equal(snapshot.domCounters.jsEventListeners, 42)
       if (phase === "cdp") assert.equal(domCaptures, 2)
     })
