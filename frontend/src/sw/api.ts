@@ -25,12 +25,32 @@ type Suspension = {
 }
 let suspension: Suspension | null = null
 
+type IdentityWindow = { waiters: Array<() => void>; timer: ReturnType<typeof setTimeout> }
+// A suspension announces that the page will publish its identity again. The window
+// ends at the next transition (that identity, a clear or another suspension) or at
+// the limit, whichever comes first.
+let identityWindow: IdentityWindow | null = null
+
 function endSuspension() {
   const ending = suspension
   if (!ending) return
   suspension = null
   clearTimeout(ending.timer)
   for (const wake of ending.waiters) wake()
+}
+
+function closeIdentityWindow() {
+  const closing = identityWindow
+  if (!closing) return
+  identityWindow = null
+  clearTimeout(closing.timer)
+  for (const wake of closing.waiters) wake()
+}
+
+/** Settles when the open identity window ends; null when no window is open. */
+function identityWindowEnd(): Promise<void> | null {
+  const open = identityWindow
+  return open ? new Promise<void>((wake) => open.waiters.push(wake)) : null
 }
 
 /** A fresh scope on every identity transition fences writes from an older session,
@@ -49,6 +69,7 @@ export function setSessionHash(hash: string | null, restoredScope?: string) {
   currentSessionHash = next
   currentSessionScope = next ? (scope ?? `${next}:${crypto.randomUUID()}`) : null
   endSuspension()
+  closeIdentityWindow()
 }
 
 /** True when a request captured under `scope`/`lineage` still owns the session.
@@ -187,7 +208,17 @@ export function initApiCaching() {
         request.method === "GET"),
     async ({ request, event }) => {
       if (isPublicImageProxy(new URL(request.url), request)) return fetch(request)
-      const confirmed = await ensureSessionIdentity(event)
+      let confirmed = await ensureSessionIdentity(event)
+      if (!confirmed) {
+        // While a page re-derives its key, wait (at most once, within the same limit)
+        // for the identity it publishes instead of fetching into a fenced response.
+        // Scope and lineage are captured only afterwards, after a fresh confirmation.
+        const windowEnd = identityWindowEnd()
+        if (windowEnd) {
+          await windowEnd
+          confirmed = await ensureSessionIdentity(event)
+        }
+      }
       const lineage = sessionLineage
       const scope = currentSessionScope
       // Fail closed until this worker receives a confirmed session identity.
@@ -244,6 +275,7 @@ export async function clearSessionCaches() {
   sessionEpoch += 1
   sessionLineage = ++lineageCounter
   endSuspension()
+  closeIdentityWindow()
   setSessionHash(null)
   const cacheNames = await caches.keys()
   await Promise.all(
@@ -272,6 +304,12 @@ export async function suspendSessionCaches() {
   const scope = currentSessionScope
   const lineage = sessionLineage
   const purge = clearSessionCaches()
+  // Opened even without an established session: a first key is announced the same way.
+  // Any end of this window clears the timer, so the timer only ever ends this one.
+  identityWindow = {
+    waiters: [],
+    timer: setTimeout(closeIdentityWindow, SESSION_SUSPENSION_LIMIT_MS),
+  }
   if (scope) {
     // Any end of this suspension clears the timer, so it only ever ends this one.
     suspension = {

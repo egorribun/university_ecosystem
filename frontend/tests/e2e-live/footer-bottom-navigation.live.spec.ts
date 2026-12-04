@@ -400,6 +400,11 @@ async function verifyRapidMobileNavigation(page: Page, hasTouch: boolean): Promi
       }
     }
   }
+  // Measure navigation under a controlling worker, not its activation: a worker
+  // that takes control mid-burst re-runs the page's session identity handshake.
+  await expect
+    .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+    .toBe(true)
   page.on("console", onConsole)
   try {
     // Native browser input, not DOM.click/dispatchEvent. Await only input
