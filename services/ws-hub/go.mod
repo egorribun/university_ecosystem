@@ -29,7 +29,7 @@ require (
 )
 
 require (
-	github.com/alicebob/miniredis/v2 v2.40.0
+	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/lestrrat-go/httprc/v3 v3.0.6
 	github.com/moby/moby/api v1.57.0
 	github.com/quic-go/quic-go v0.66.0
