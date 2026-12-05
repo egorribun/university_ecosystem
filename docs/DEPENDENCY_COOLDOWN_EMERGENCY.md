@@ -677,3 +677,41 @@ Closure procedure:
    `docs/superpowers/plans/STATUS.md`. Confirm on the then-current
    source that the frontend and Caddy Trivy image scans report no
    CVE-2026-140044 finding.
+
+## Exact minimatch security exception, 2026-12-05
+
+[GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w) (low)
+affects `minimatch` 11.0.6 through 11.0.9; 11.0.10 fixes it. It was published
+on 2026-12-04 at 21:52 UTC, and from then on the required check "Security
+Audit / Node.js Dependency Audit" failed in its step "Block moderate and low
+npm advisories" for the locked 11.0.8. On 2026-12-05 owner egorribun explicitly
+approved early adoption of exactly `minimatch 11.0.10` as an emergency
+exception to the cooldown. The owner is the approving security reviewer. The
+official npm publication of 11.0.10 is `2026-11-30T19:39:15.988Z`, and
+`frontend/.npmrc` keeps `min-release-age=7`, so the exception expires at
+`2026-12-07T19:39:15.988Z`.
+
+The exception covers only the development-tooling minimatch engine of the
+frontend. In `frontend/package.json` the devDependency pin and the
+`minimatch@>=10` override move from 11.0.8 to 11.0.10, and so does the
+dependency of the repository-owned adapter
+`frontend/scripts/minimatch-3-compat/package.json`. In
+`frontend/package-lock.json` the root devDependency, the adapter dependency and
+the version, resolved URL and integrity of `node_modules/minimatch` move to
+11.0.10. The registry metadata of 11.0.10 keeps the dependency list
+(`brace-expansion ^5.0.12`, `@isaacs/nonrecursive-glob-match ^1.1.0`), license
+and engines of 11.0.8, and the two eslint-plugin minimatch 3 links still
+resolve to the adapter. The npm sanitizer projections of the SafeHtml
+Semgrep row do not select minimatch, so their companion digests and the
+disposition records 451 and 494 are unchanged.
+
+No other package receives a cooldown exception, and the npm configuration,
+audit commands and global maturity rule remain unchanged. No advisory
+suppression, scanner bypass, merge or deployment is authorized by this
+exception. All required hosted checks remain mandatory on the final source.
+
+Closure procedure: after `2026-12-07T19:39:15.988Z` the release is mature and
+the exact pins remain as ordinary reproducibility pins; no source change is
+required. Close the exception with a docs-only change that appends a closing
+paragraph to this entry and updates the early-exception tracking in
+`docs/superpowers/plans/STATUS.md`.
