@@ -13,7 +13,17 @@ from app.models import RecoveryCode, User
 from app.services.audit_service import AuditService, SecurityEvent
 
 if TYPE_CHECKING:
+    import uuid
+    from typing import Protocol
+
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    class _HasUserId(Protocol):
+        """Anything that names a user: the ORM row or a profile DTO."""
+
+        @property
+        def id(self) -> uuid.UUID: ...
+
 
 _audit = AuditService()
 _MAX_RECOVERY_CODES = 10  # total codes issued per generate_recovery_codes() call
@@ -136,7 +146,7 @@ async def verify_recovery_code(db: AsyncSession, *, user: User, code: str) -> bo
     return False
 
 
-async def count_remaining_recovery_codes(db: AsyncSession, *, user: User) -> int:
+async def count_remaining_recovery_codes(db: AsyncSession, *, user: _HasUserId) -> int:
     stmt = (
         select(func.count())
         .select_from(RecoveryCode)

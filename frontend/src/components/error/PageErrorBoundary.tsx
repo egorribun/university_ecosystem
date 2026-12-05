@@ -80,7 +80,7 @@ export function PageErrorFallback({
                     </div>
                     <div>{apiError.message}</div>
                     {apiError.traceId && (
-                      <div className="opacity-70 text-(--fs-label-xs)">
+                      <div className="opacity-70 text-(length:--fs-label-xs)">
                         Trace ID: {apiError.traceId}
                       </div>
                     )}

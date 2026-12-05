@@ -3,7 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/utils/cn"
 
 const textareaVariants = cva(
-  "flex min-h-(--min-h-textarea) w-full rounded-(--radius-lg) border border-(--input-border) bg-(--bg-surface) px-(--space-4) py-(--space-3) text-(--fs-base) font-normal text-text-primary transition-colors duration-fast placeholder:text-(--input-placeholder) focus:border-border-focus focus-ring-premium disabled:cursor-not-allowed disabled:border-(--bg-disabled) disabled:bg-(--bg-disabled) disabled:text-(--text-disabled)",
+  "flex min-h-(--min-h-textarea) w-full rounded-(--radius-lg) border border-(--input-border) bg-(--bg-surface) px-(--space-4) py-(--space-3) text-(length:--fs-base) font-normal text-text-primary transition-colors duration-fast placeholder:text-(--input-placeholder) focus:border-border-focus focus-ring-premium disabled:cursor-not-allowed disabled:border-(--bg-disabled) disabled:bg-(--bg-disabled) disabled:text-(--text-disabled)",
   {
     variants: {
       error: {

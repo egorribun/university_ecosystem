@@ -201,8 +201,12 @@ export const StoryViewer = ({
               className="h-full w-full bg-black object-center"
             />
           ) : (
-            <div className="flex w-full items-center justify-between px-fluid-x">
-              <span className="text-(--fs-fluid-display) font-semibold">
+            <div
+              // Centred, so the previous/next arrows at the stage edges do not
+              // cover the monogram.
+              className="flex w-full items-center justify-center px-fluid-x"
+            >
+              <span className="text-(length:--fs-fluid-display) font-semibold">
                 {viewerStory.title.slice(0, 2).toUpperCase()}
               </span>
             </div>
@@ -223,7 +227,13 @@ export const StoryViewer = ({
               )}
             >
               {viewerStory.title && (
-                <h2 id={dialogTitleId} className="text-(--fs-h2) font-semibold leading-snug">
+                <h2
+                  id={dialogTitleId}
+                  // The approved caption reads at the body size, like the text
+                  // under it. Base styles give headings the page text colour,
+                  // so the white on the dark scrim is set here.
+                  className="text-base font-semibold leading-snug text-white"
+                >
                   {viewerStory.title}
                 </h2>
               )}

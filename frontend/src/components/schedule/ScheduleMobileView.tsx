@@ -190,8 +190,10 @@ export function ScheduleMobileView({
                   tabIndex={isActive ? 0 : -1}
                   variant={isActive ? "solid" : "outline"}
                   tone={isActive ? "primary" : "default"}
+                  // Day tabs are controls that borrow the pill shape, so the
+                  // label keeps the body size rather than the small chip size.
                   className={cn(
-                    "relative shrink-0 font-medium transition-colors duration-fast",
+                    "relative shrink-0 text-base font-medium transition-colors duration-fast",
                     isActive
                       ? "text-inverse-text"
                       : "border-border-subtle bg-surface text-text-primary hover:bg-surface-hover",

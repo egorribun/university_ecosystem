@@ -427,6 +427,25 @@ describe("raised popover over dark cards", () => {
   })
 })
 
+describe("active segment pill on the hover-fill track", () => {
+  // The events tab capsule is a --bg-surface-hover track under a sliding pill
+  // filled with --bg-popover: white on the stone track in light, and a lighter
+  // graphite step in dark so the active tab is raised, not sunken.
+  it("keeps the white pill on the light track", () => {
+    const tokens = themeTokens("light")
+    expect(opaque("var(--bg-popover)", tokens)).toEqual(opaque("var(--bg-surface)", tokens))
+    expect(opaque("var(--bg-popover)", tokens)).toEqual([255, 255, 255])
+  })
+
+  it("lifts the dark pill above its track", () => {
+    const tokens = themeTokens("dark")
+    const pill = opaque("var(--bg-popover)", tokens)
+    const track = opaque("var(--bg-surface-hover)", tokens)
+    expect(luminance(pill)).toBeGreaterThan(luminance(track))
+    expect(luminance(opaque("var(--bg-surface)", tokens))).toBeLessThan(luminance(track))
+  })
+})
+
 /*
  * Palette key pairs (redesign stage 2: warm stone light theme, warm graphite
  * dark theme). Every text pair keeps 4.5:1 and every control boundary 3:1 on

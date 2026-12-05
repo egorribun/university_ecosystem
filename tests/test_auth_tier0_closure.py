@@ -411,6 +411,8 @@ async def test_build_token_response_covers_no_pending_email_and_no_signing_key()
     manager = module.LoginSessionManager(
         MagicMock(), MagicMock(), MagicMock(), MagicMock()
     )
+    db = MagicMock(scalar=AsyncMock(return_value=4))
+    user_out = MagicMock()
 
     with (
         patch.object(
@@ -422,15 +424,18 @@ async def test_build_token_response_covers_no_pending_email_and_no_signing_key()
         ),
         patch(
             "app.schemas.schemas.UserOut.model_validate",
-            return_value=MagicMock(),
+            return_value=user_out,
         ),
         patch.object(
             module.schemas, "TokenWithProfile", return_value=MagicMock()
         ) as token_model,
     ):
         result = await manager.build_token_response(
-            user, "token", session, MagicMock(), include_token=True
+            user, "token", session, db, include_token=True
         )
 
     assert result is token_model.return_value
     assert token_model.call_args.kwargs["session"] is None
+    db.scalar.assert_awaited_once()
+    user_out.model_copy.assert_called_once_with(update={"recovery_codes_left": 4})
+    assert token_model.call_args.kwargs["user"] is user_out.model_copy.return_value

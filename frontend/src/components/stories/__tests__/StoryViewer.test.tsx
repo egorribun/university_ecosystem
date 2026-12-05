@@ -752,6 +752,13 @@ describe("StoryViewer", () => {
     const imageOverlay = imageStage.querySelector('[class*="absolute bottom-0"]')!
     expect(imageOverlay).toHaveClass("bg-cover-scrim")
     expect(imageOverlay).not.toHaveAttribute("style")
+    // The caption keeps the approved body size and sets its white itself: the
+    // base heading colour is the page text colour, dark in the light theme.
+    const title = screen.getByRole("heading", { name: "Story 1" })
+    expect(title).toHaveClass("text-base", "text-white")
+    expect(title.className).not.toMatch(/--fs-h2/)
+    expectBaseUtility(title, "font-size", "var(--text-base)")
+    expectBaseUtility(title, "color", "var(--color-white)")
 
     rerender(
       <StoryViewer
@@ -767,7 +774,12 @@ describe("StoryViewer", () => {
     const textOverlay = textStage.querySelector('[class*="absolute bottom-0"]')!
     expect(textOverlay).toHaveClass("bg-cover-scrim")
     expect(textOverlay).not.toHaveAttribute("style")
-    expect(screen.getByText("FA")).toBeInTheDocument()
+    // The monogram is set at the display size, centred clear of the arrows.
+    const initials = screen.getByText("FA")
+    expect(initials).toHaveClass("text-(length:--fs-fluid-display)")
+    expectBaseUtility(initials, "font-size", "var(--fs-fluid-display)")
+    expect(initials.parentElement).toHaveClass("justify-center")
+    expect(initials.parentElement).not.toHaveClass("justify-between")
   })
 
   it("keeps the labelled-by fallback and overlay branches explicit", async () => {

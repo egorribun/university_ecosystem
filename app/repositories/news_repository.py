@@ -409,7 +409,6 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         comment = models.NewsComment(news_id=news_id, user_id=user_id, content=content)
         self.db.add(comment)
         await self.db.flush()
-        await self.db.refresh(comment, ["user"])
         comment.record_event(NewsCommentCreated(comment_id=comment.id, locale=locale))
         flag_dirty(comment)
         await self.db.flush()
@@ -422,7 +421,6 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         comment.content = content
         self.db.add(comment)
         await self.db.flush()
-        await self.db.refresh(comment, ["user"])
         return comment
 
     async def delete_comment(self, comment: models.NewsComment) -> None:

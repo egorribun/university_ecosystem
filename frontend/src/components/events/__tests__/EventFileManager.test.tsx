@@ -14,6 +14,7 @@ vi.mock("react-i18next", () => ({
 
 import { EventFileManager } from "@/components/events/EventFileManager"
 import type { Event } from "@/types/Event"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 const baseEvent: Event = {
   id: "evt-1",
@@ -75,7 +76,10 @@ describe("EventFileManager", () => {
 
   it("renders the file list and upload form when editable", () => {
     render(<EventFileManager {...baseProps} />)
-    expect(screen.getByText("events:detail.sections.files.title")).toBeInTheDocument()
+    const heading = screen.getByRole("heading", { name: "events:detail.sections.files.title" })
+    // The heading is set at the base size, not coloured with a size token.
+    expect(heading).toHaveClass("text-(length:--fs-base)")
+    expectBaseUtility(heading, "font-size", "var(--fs-base)")
     expect(screen.getByText("Lecture slides.pdf")).toBeInTheDocument()
     expect(screen.getByText("Reading list.pdf")).toBeInTheDocument()
     expect(screen.getByText("events:detail.sections.files.pickFile")).toBeInTheDocument()

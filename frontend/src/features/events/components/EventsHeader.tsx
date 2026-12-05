@@ -203,7 +203,10 @@ export const EventsHeader = ({
           a chosen tab is scrolled fully into view. (text-body-sm never applied
           here: cn() read it as a colour and dropped it for the state colour.)
           isolate makes the capsule the stacking context of the z-negative
-          sliding pill, so the pill paints above the capsule background. */}
+          sliding pill, so the pill paints above the capsule background. The
+          pill uses the raised popover fill: white on the light track, and in
+          dark a graphite step lighter than the track instead of the darker
+          card surface, which made the active tab read as sunken. */}
         <FadeSection
           delay="100ms"
           className="flex overflow-x-auto scrollbar-none max-sm:-mx-4 max-sm:px-4"
@@ -242,7 +245,7 @@ export const EventsHeader = ({
             {tabRect && (
               <div
                 aria-hidden="true"
-                className="absolute left-0 top-0 rounded-lg border border-border-subtle bg-surface z-negative"
+                className="absolute left-0 top-0 rounded-lg border border-border-subtle bg-(--bg-popover) z-negative"
                 style={{
                   transform: `translate3d(${tabRect.left}px, ${tabRect.top}px, 0)`,
                   width: tabRect.width,

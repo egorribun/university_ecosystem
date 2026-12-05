@@ -30,6 +30,7 @@ READ_ONLY_CHECKOUT_JOBS = (
     ("reusable-setup-python.yml", "setup"),
     ("unauthenticated-routes-smoke.yml", "unauthed-smoke"),
     ("visual-audit.yml", "visual-audit"),
+    ("visual-baselines-linux.yml", "visual-linux"),
 )
 
 

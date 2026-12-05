@@ -12,7 +12,8 @@ backend request path after the domain commit:
   Group schedules are gated by ``group#view``, which includes ``participant``.
 
 A transient SpiceDB failure is retried a bounded number of times within the
-write timeout. A failure that remains is logged and never fails the request. The
+write timeout; the creator grant also gets a bounded number of further full
+writes. A failure that remains is logged and never fails the request. The
 event and group backfill scripts restore missing grants for current database
 rows. They do not remove stale grants left by failed deletes or reordered
 concurrent writes. These writes are owned by the backend request path and
@@ -73,6 +74,14 @@ _TRANSIENT_CODES: Final = frozenset(
         grpc.StatusCode.ABORTED,
     }
 )
+
+# The creator grant decides whether an author can edit the event they have just
+# created, so a creator TOUCH whose own retries ended on a transient failure (or
+# on WRITE_TIMEOUT_SECONDS) gets further full attempts after a pause. Worst case
+# on the request path: CREATOR_SYNC_ATTEMPTS * WRITE_TIMEOUT_SECONDS plus the
+# pauses. The sync stays best effort: a failure that remains is logged only.
+CREATOR_SYNC_ATTEMPTS: Final = 2
+CREATOR_RETRY_DELAY_SECONDS: Final = 1.0
 
 _OPERATIONS: Final[dict[str, RelationshipUpdate.Operation.ValueType]] = {
     "touch": RelationshipUpdate.OPERATION_TOUCH,
@@ -238,25 +247,58 @@ def _update(
     )
 
 
+def _is_retryable_write_failure(err: RelationshipWriteError) -> bool:
+    """True when the write ended on a transient failure or on its time bound."""
+    cause = err.__cause__
+    # TimeoutError (the exhausted WRITE_TIMEOUT_SECONDS) is an OSError.
+    return isinstance(cause, (grpc.aio.AioRpcError, OSError)) and _is_transient(cause)
+
+
 async def sync_event_creator(event_id: UUID | int, user_id: UUID | int | None) -> None:
     """Best-effort ``event#creator`` TOUCH after the event commit.
 
-    A missing creator is a no-op. A SpiceDB failure is logged and swallowed so
-    that the committed event is never reported as failed; the backfill script
-    reconciles missed relations.
+    A missing creator is a no-op. A transient failure is retried up to
+    ``CREATOR_SYNC_ATTEMPTS`` full writes; a failure that remains is logged and
+    swallowed so that the committed event is never reported as failed. The
+    backfill script reconciles missed relations.
     """
     if user_id is None:
         return
+    relationship_ref = log_reference("event-creator", event_id, user_id)
+    writer = EventRelationshipWriter(await acquire_shared_spicedb_channel())
+    for attempt in range(1, CREATOR_SYNC_ATTEMPTS):
+        try:
+            await writer.touch_creator(event_id, user_id)
+            return
+        except RelationshipWriteError as err:
+            if not _is_retryable_write_failure(err):
+                _log_creator_sync_failed(relationship_ref, err, attempts=attempt)
+                return
+            logger.info(
+                "event_creator_relationship_sync_retry",
+                operation="touch",
+                relationship_ref=relationship_ref,
+                attempt=attempt,
+                error_type=type(err.__cause__).__name__,
+            )
+        await asyncio.sleep(CREATOR_RETRY_DELAY_SECONDS)
+    # The last attempt: its failure is final.
     try:
-        writer = EventRelationshipWriter(await acquire_shared_spicedb_channel())
         await writer.touch_creator(event_id, user_id)
     except RelationshipWriteError as err:
-        logger.warning(
-            "event_creator_relationship_sync_failed",
-            operation="touch",
-            relationship_ref=log_reference("event-creator", event_id, user_id),
-            error_type=type(err).__name__,
-        )
+        _log_creator_sync_failed(relationship_ref, err, attempts=CREATOR_SYNC_ATTEMPTS)
+
+
+def _log_creator_sync_failed(
+    relationship_ref: str, err: RelationshipWriteError, *, attempts: int
+) -> None:
+    logger.warning(
+        "event_creator_relationship_sync_failed",
+        operation="touch",
+        relationship_ref=relationship_ref,
+        attempts=attempts,
+        error_type=type(err).__name__,
+    )
 
 
 async def sync_event_attendee(

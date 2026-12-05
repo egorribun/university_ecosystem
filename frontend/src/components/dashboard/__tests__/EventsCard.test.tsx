@@ -179,6 +179,19 @@ describe("EventsCard", () => {
     )
   })
 
+  it("lets the view-all link wrap under the title instead of squeezing it", () => {
+    renderCard()
+    const heading = screen.getByRole("heading", { name: "dashboard:events.heading" })
+    const link = screen.getByRole("link", { name: "dashboard:aria.viewAllEvents" })
+    const header = heading.parentElement!
+    expect(link.parentElement).toBe(header)
+    // Same header row as the schedule and news cards: on one line while both
+    // fit, otherwise the link drops to the next line at its full width.
+    expectBaseUtility(header, "flex-wrap", "wrap")
+    expectBaseUtility(header, "justify-content", "space-between")
+    expectBaseUtility(link, "white-space", "nowrap")
+  })
+
   it("shows an event after switching to the week scope", async () => {
     const user = userEvent.setup()
     renderCard()
@@ -459,10 +472,13 @@ describe("EventsCard", () => {
     expectBaseUtility(chip, "padding-inline", "calc(var(--spacing) * 2.5)")
     expectBaseUtility(chip, "min-height", "calc(var(--spacing) * 7)")
     expect(chip.className).not.toMatch(/text-\[|max-w-32/)
-    // The chip inherits the row's text-sm, exactly as ScheduleCard's chips do.
+    // The chip sets the small badge size itself, exactly as ScheduleCard's
+    // chips do; the row no longer passes a size down for it to inherit.
+    expect(chip).toHaveClass("text-(length:--fs-badge-sm)")
+    expectBaseUtility(chip, "font-size", "var(--fs-badge-sm)")
     const metaRow = chip.parentElement!
     expect(metaRow).toHaveAttribute("aria-hidden", "true")
-    expectBaseUtility(metaRow, "font-size", "var(--text-sm)")
+    expect(metaRow.className).not.toMatch(/(?:^|\s)text-(?:xs|sm|base)(?:\s|$)/)
 
     // The chip never outgrows the row; its label span is the flex item that
     // clips with an ellipsis, so the text stays inside the chip's padding.

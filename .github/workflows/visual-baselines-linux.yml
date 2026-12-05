@@ -1,0 +1,83 @@
+# Advisory Linux run of the visual snapshot suite (frontend/tests/e2e/visual.spec.ts).
+#
+# The suite has Windows and Linux baselines. This is the only Linux run that opts
+# in with VISUAL_LINUX_E2E=true; every blocking e2e job, including the nightly
+# browser matrix, keeps skipping the suite on Linux. The job renders in the
+# official Playwright container, pinned by the same digest as
+# scripts/run-docker-visual-tests.{ps1,sh}, so its bundled Chromium matches the
+# locked Playwright driver.
+#
+# Advisory: the job is catalogued with the advisory profile and is not a
+# required status check, so a visual difference reports without blocking a merge.
+name: Visual Baselines (Linux Advisory)
+
+on:
+  pull_request:
+    paths:
+      - "frontend/**"
+      - ".github/workflows/visual-baselines-linux.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visual-baselines-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  visual-linux:
+    name: Visual baselines (Linux, advisory)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      # Chromium needs more shared memory than the container's default /dev/shm.
+      options: --ipc=host
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      VISUAL_LINUX_E2E: "true"
+      # Build with the committed WASM modules instead of rebuilding them.
+      SKIP_WASM_BUILD: "1"
+      # The SPA prerender preview binds localhost, which resolves to ::1 first in the container.
+      NODE_OPTIONS: --dns-result-order=ipv4first
+      # Same build memory envelope as reusable-e2e-tests.yml on the hosted runner.
+      ROLLDOWN_WORKER_THREADS: "2"
+      FRONTEND_BUILD_MAX_RSS_MB: "2048"
+      FRONTEND_BUILD_MAX_OLD_SPACE_MB: "1536"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run visual snapshot suite
+        run: npx playwright test tests/e2e/visual.spec.ts --project=chromium --reporter=list,html
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-linux-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: frontend/playwright-report/
+          retention-days: 14
+
+      - name: Upload visual diffs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-linux-diffs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: frontend/test-results/
+          retention-days: 7

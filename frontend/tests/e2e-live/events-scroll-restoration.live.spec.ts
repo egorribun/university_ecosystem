@@ -175,6 +175,9 @@ async function verifyEventsHistoryForLanguage(page: Page, locale: EventLocale) {
   const selectedEvent = page.getByRole("link", { name: locale.eventTitle })
   await expect(selectedEvent).toBeVisible()
   await page.evaluate(() => document.fonts.ready.then(() => undefined))
+  // The pointer still rests where the category pill was clicked; keep its hover
+  // state out of the baseline exactly as it is kept out of the restored reading.
+  await page.mouse.move(0, 0)
   await selectedEvent.scrollIntoViewIfNeeded()
   await expect.poll(() => selectedEvent.evaluate(isStaggerRowSettled)).toBe(true)
   const selectedHref = await selectedEvent.getAttribute("href")

@@ -1436,6 +1436,7 @@
         "app.api.deps.auth.require_fresh_mfa"
       ],
       "dishka_signals": [
+        "FromDishka[AsyncDatabaseSession]",
         "FromDishka[AuthService]",
         "inject"
       ],
@@ -1473,6 +1474,7 @@
         "app.api.deps.auth.get_current_user_auth_dto"
       ],
       "dishka_signals": [
+        "FromDishka[AsyncDatabaseSession]",
         "FromDishka[UserMediaService]",
         "inject"
       ],
@@ -1485,6 +1487,7 @@
         "app.api.deps.auth.get_current_user_auth_dto"
       ],
       "dishka_signals": [
+        "FromDishka[AsyncDatabaseSession]",
         "FromDishka[UserMediaService]",
         "inject"
       ],
@@ -1604,6 +1607,7 @@
         "app.api.deps.auth.get_current_user_auth_dto"
       ],
       "dishka_signals": [
+        "FromDishka[AsyncDatabaseSession]",
         "FromDishka[UserProfileService]",
         "inject"
       ],
@@ -1628,6 +1632,7 @@
         "app.api.deps.auth.get_current_user_auth_dto"
       ],
       "dishka_signals": [
+        "FromDishka[AsyncDatabaseSession]",
         "FromDishka[UserMediaService]",
         "inject"
       ],
@@ -1640,6 +1645,7 @@
         "app.api.deps.auth.get_current_user_auth_dto"
       ],
       "dishka_signals": [
+        "FromDishka[AsyncDatabaseSession]",
         "FromDishka[UserMediaService]",
         "inject"
       ],
@@ -1652,6 +1658,7 @@
         "app.api.deps.auth.get_current_user_auth_dto"
       ],
       "dishka_signals": [
+        "FromDishka[AsyncDatabaseSession]",
         "FromDishka[AuthService]",
         "inject"
       ],

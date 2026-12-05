@@ -137,12 +137,15 @@ async def test_comment_crud_methods():
     created = await repo.create_comment(uuid.uuid4(), uuid.uuid4(), "hello")
     assert created.content == "hello"
     db.add.assert_called_once_with(created)
-    db.flush.assert_awaited()
-    db.refresh.assert_awaited_with(created, ["user"])
+    # One flush writes the row, the second records its source event.
+    assert db.flush.await_count == 2
 
     updated = await repo.update_comment(created, "updated")
     assert updated.content == "updated"
     assert db.add.call_count == 2
+    assert db.flush.await_count == 3
+    # ``NewsComment.user`` is ``lazy="noload"`` and no caller reads it.
+    db.refresh.assert_not_awaited()
     db.delete.reset_mock()
     await repo.delete_comment(created)
     db.delete.assert_awaited_once_with(created)

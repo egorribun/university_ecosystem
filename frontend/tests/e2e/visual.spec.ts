@@ -4,10 +4,15 @@ import { useMockApi } from "./utils/mockApi"
 test.describe("Visual regression tests", () => {
   // Restrict to chromium to prevent minor font/layout rendering variations between browser engines
   test.skip(({ browserName }) => browserName !== "chromium", "Visual tests are chromium-only")
+  // Linux baselines run only in the advisory Linux visual job, which opts in;
+  // every other Linux e2e run keeps skipping this suite.
   test.skip(
-    process.platform !== "win32",
-    "Visual baselines are currently checked in for Windows only"
+    process.platform !== "win32" &&
+      !(process.platform === "linux" && process.env.VISUAL_LINUX_E2E === "true"),
+    "Visual baselines run on Windows, and on Linux only with VISUAL_LINUX_E2E=true"
   )
+  // Baselines render clocks and countdowns, and the stands and CI run in UTC.
+  test.use({ timezoneId: "UTC" })
 
   test.beforeEach(async ({ page }) => {
     // Freeze time to Saturday, June 27, 2026, matching the baseline creation date

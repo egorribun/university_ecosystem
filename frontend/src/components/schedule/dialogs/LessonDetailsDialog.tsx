@@ -44,7 +44,10 @@ export function LessonDetailsDialog({
             <span className="text-sm font-medium text-text-secondary">
               {t("schedule:dialog.typeLabel")}:
             </span>
+            {/* The lesson's facts are the dialog's content, so their chips keep
+                the body size instead of the small chip size under 14px labels. */}
             <Badge
+              className="text-base"
               style={{
                 background: getLessonTypeColor(lesson.lesson_type),
                 color: "var(--sched-on-accent)",
@@ -61,7 +64,7 @@ export function LessonDetailsDialog({
               <Badge
                 variant="outline"
                 leadingIcon={<AccessTimeIcon size={16} />}
-                className="border-brand text-brand"
+                className="border-brand text-base text-brand"
               >
                 {`${getTimeStr(lesson)}–${getEndTimeStr(lesson)}`}
               </Badge>
@@ -75,7 +78,7 @@ export function LessonDetailsDialog({
               <Badge
                 variant="outline"
                 leadingIcon={<RoomIcon size={16} className="text-brand" />}
-                className="border-border-subtle bg-surface-hover text-text-primary"
+                className="border-border-subtle bg-surface-hover text-base text-text-primary"
               >
                 {lesson.room || "—"}
               </Badge>
@@ -89,7 +92,7 @@ export function LessonDetailsDialog({
               <Badge
                 variant="outline"
                 leadingIcon={<TeacherIcon size={16} className="text-brand" />}
-                className="border-border-subtle bg-surface-hover text-text-primary"
+                className="border-border-subtle bg-surface-hover text-base text-text-primary"
               >
                 {lesson.teacher || "—"}
               </Badge>

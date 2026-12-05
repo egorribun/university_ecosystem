@@ -11,6 +11,11 @@ from uuid import uuid4
 import pytest
 
 
+def _recovery_count_db(count: int | None) -> MagicMock:
+    """A session whose only query is the unused recovery-code COUNT."""
+    return MagicMock(scalar=AsyncMock(return_value=count))
+
+
 @pytest.mark.asyncio
 async def test_finalize_login_updates_plain_user_after_mfa_completion() -> None:
     """MFA completion updates plain ORM-like objects without model_copy()."""
@@ -186,16 +191,19 @@ async def test_build_token_response_handles_pending_email_and_signing_key() -> N
         ),
     ):
         with_pending = await manager.build_token_response(
-            user, "token", session, MagicMock(), include_token=False
+            user, "token", session, _recovery_count_db(7), include_token=False
         )
+        # An empty scalar result still reports zero codes.
         without_pending = await manager.build_token_response(
-            user, "token", None, MagicMock(), include_token=True
+            user, "token", None, _recovery_count_db(None), include_token=True
         )
 
     assert with_pending.access_token is None
     assert with_pending.user.pending_email == "new@example.com"
+    assert with_pending.user.recovery_codes_left == 7
     assert with_pending.session.signing_key == "key-1"
     assert without_pending.access_token == "token"
+    assert without_pending.user.recovery_codes_left == 0
     assert without_pending.session is None
 
 
@@ -237,9 +245,12 @@ async def test_build_token_response_accepts_bounded_education_dto() -> None:
         "app.services.auth_service.attach_pending_email",
         AsyncMock(return_value=None),
     ):
-        response = await manager.build_token_response(user, "token", None, MagicMock())
+        response = await manager.build_token_response(
+            user, "token", None, _recovery_count_db(0)
+        )
 
     assert response.user.id == user_id
+    assert response.user.recovery_codes_left == 0
     assert response.user.education_path is not None
     assert response.user.education_path.model_dump() == {
         "institute": "Example University",

@@ -240,7 +240,9 @@ it.
   viewport. Explicit 1440 in R10, R17, R19, R20, R29, R79, R85 and R86. Mocked
   profile-responsive (R34), push offer (R54), and visual-regression desktop
   (Windows only).
-  **Gap**: messenger and profile visual baselines exist only for Windows.
+  **Gap**: messenger and profile visual baselines (`visual.spec.ts`) exist for
+  Windows and Linux; the Linux run is the advisory `visual-baselines-linux.yml`
+  job, not a required check, and has not yet run on a hosted runner.
 
 ### Locales
 
