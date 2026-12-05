@@ -14,7 +14,7 @@
 - PDF-экспорт активности и HTML писем используют Onest; 18 записей происхождения шрифта (264–281) перепривязаны один к одному ([ADR-047](../../adr/ADR-047-risk-based-quality-policy.md#pdf-export-font-provenance-rebind-owner-approved-2026-12-03)).
 - `create-admin` при сбросе пароля существующего администратора гасит его неиспользованные ссылки сброса пароля; тестовая роль RLS получила только нужные права на `password_reset_tokens`.
 - Production работает по времени кампуса Europe/Moscow: типизированный `backend.config.campusTimezone` в Helm (production-ветка `deploy-helm.sh`) и `CAMPUS_TIMEZONE` в production Compose; код, разработка и CI остаются в UTC ([ADR-047](../../adr/ADR-047-risk-based-quality-policy.md#campus-timezone-chart-source-projection-owner-approved-2026-12-03)).
-- DOMPurify 3.5.0 закрывает GHSA-qm7q-q8h9-jg8q (moderate) и GHSA-hrxw-jjj6-2g2j (high), из-за которых обязательные проверки Node.js Dependency Audit и Review Dependencies падали на PR #1782: override поднят до `>=3.4.18`, затем до `>=3.5.0`, в lock каждый раз изменены только версия, tarball и integrity записи `node_modules/dompurify`; 3.5.1 моложе семидневного минимального возраста релиза и не выбрана. Проекционные компаньоны SafeHtml и записи 451 и 494 перепривязаны один к одному только по identity, как требует решение D3; владелец одобрил обе перепривязки 2026-12-04 ([3.4.18](../../adr/ADR-047-risk-based-quality-policy.md#dompurify-3418-security-floor-projection-rebind-owner-approved-2026-12-04), [3.5.0](../../adr/ADR-047-risk-based-quality-policy.md#dompurify-350-security-floor-projection-rebind-owner-approved-2026-12-04)).
+- DOMPurify 3.5.0 закрывает GHSA-qm7q-q8h9-jg8q (moderate) и GHSA-hrxw-jjj6-2g2j (high), из-за которых обязательные проверки Node.js Dependency Audit и Review Dependencies падали на PR #1782: override поднят до `>=3.4.18`, затем до `>=3.5.0`, в lock каждый раз изменены только версия, tarball и integrity записи `node_modules/dompurify`; 3.5.1 моложе семидневного минимального возраста релиза и не выбрана. Проекционные компаньоны SafeHtml и записи 451 и 494 перепривязаны один к одному только по identity, как требует решение D3; владелец одобрил обе перепривязки 2026-12-04 ([3.4.18](../../adr/ADR-047-risk-based-quality-policy.md#dompurify-3418-security-floor-projection-rebind-owner-approved-2026-12-04), [3.5.0](../../adr/ADR-047-risk-based-quality-policy.md#dompurify-350-security-floor-projection-rebind-owner-approved-2026-12-04)). minimatch 11.0.10 закрывает GHSA-3924-r96c-gp9w (low), из-за которого Node.js Dependency Audit падает с 2026-12-04: пин devDependencies, override `minimatch@>=10` и зависимость адаптера `minimatch-3-compat` подняты с 11.0.8, в lock изменены эти две ссылки и версия, tarball и integrity записи `node_modules/minimatch`. Проекции SafeHtml не выбирают minimatch, записи 451 и 494 не меняются; досрочное принятие — в [runbook](../../DEPENDENCY_COOLDOWN_EMERGENCY.md#exact-minimatch-security-exception-2026-12-05).
 
 ### `main`
 
@@ -126,9 +126,9 @@ Snapshot снят под владельцем схемы: роль прилож�
   charset-normalizer 3.5.3 с прежними категорией и сроком. Пакет 96 PNG переснимается на почти финальном
   источнике (2026-11-30).
 - Досрочно приняты: cross-spawn 7.1.2 (до 2026-12-06 03:57 UTC), OpenSSL 3.5.10-r0 и apk-tools 3.0.11-r0 в Caddy
-  (до 2026-12-08), BusyBox 1.37.0-r31 в Caddy и r32 в runtime frontend (до 2026-12-08 09:54 UTC, решение 2026-12-03).
-  Исключение semver 3.1.3 закрыто 2026-12-03. Запись 483 перепривязана к доказательству baseline с часами ревизии
-  202607020001 на моменте baseline (2026-12-01).
+  (до 2026-12-08), BusyBox 1.37.0-r31 в Caddy и r32 в runtime frontend (до 2026-12-08 09:54 UTC, решение 2026-12-03),
+  minimatch 11.0.10 во frontend (до 2026-12-07 19:39 UTC, решение 2026-12-05). Исключение semver 3.1.3 закрыто
+  2026-12-03. Запись 483 перепривязана к доказательству baseline с часами ревизии 202607020001 на моменте baseline (2026-12-01).
 - OpenSSL 3.5.10-r0 досрочно принят и в runtime frontend (до 2026-12-08 15:27 UTC). Из #1752 отложены до
   выпуска setup-uv, codeql-action и TruffleHog; cargo-deny-action 2.1.4 принят с явным `unmaintained = "all"`;
   webtransport-go 0.14.0 — после 2026-12-06 08:39 UTC. Смена роли на admin и обратно через API отклоняется:
