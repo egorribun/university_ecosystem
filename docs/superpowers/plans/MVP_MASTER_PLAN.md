@@ -209,7 +209,10 @@
   версии, что зависимость проекта: `mcr.microsoft.com/playwright:v1.65.1-noble`, закреплённый по
   digest. Linux-эталон канонический. Для 5 кейсов `frontend/tests/e2e/visual.spec.ts` в репозитории
   есть эталоны win32 и Linux; Linux-набор сверяет рекомендательный workflow
-  `visual-baselines-linux.yml`, это не обязательная проверка.
+  `visual-baselines-linux.yml`, это не обязательная проверка. Локально тот же прогон повторяют
+  `scripts/run-docker-visual-tests.ps1` (`-Update` перезаписывает отличающиеся
+  `*-chromium-linux.png`) и `scripts/run-docker-visual-tests.sh` (`--update`): `npm ci` ставит
+  зависимости в именованный том Docker, хостовые `node_modules` в контейнер не попадают.
 - **Бюджеты** по действующему измерителю `frontend/scripts/check-bundle-budget.mjs`:
   - main JS — меньше 500 KB;
   - initial JS gzip — не больше 420 KiB;
