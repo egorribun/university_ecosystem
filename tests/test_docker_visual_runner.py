@@ -14,13 +14,19 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 POWERSHELL = shutil.which("pwsh")
+IMAGE_PREFIX = "mcr.microsoft.com/playwright:v"
+VOLUME_MOUNT = "university-ecosystem-visual-node-modules:/work/frontend/node_modules"
 
 
 @pytest.mark.skipif(POWERSHELL is None, reason="PowerShell 7 (pwsh) is unavailable")
-@pytest.mark.parametrize("exit_code", [0, 17, 125])
+@pytest.mark.parametrize(
+    "exit_codes",
+    [(0, 0), (17, 0), (125, 0), (0, 17), (0, 125)],
+    ids=["pass", "install-17", "install-125", "suite-17", "suite-125"],
+)
 @pytest.mark.parametrize("update", [False, True], ids=["verify", "update"])
-def test_visual_wrapper_preserves_docker_exit_and_arguments(
-    tmp_path: Path, exit_code: int, update: bool
+def test_visual_wrapper_isolates_modules_and_preserves_docker_exit(
+    tmp_path: Path, exit_codes: tuple[int, int], update: bool
 ) -> None:
     assert POWERSHELL is not None
     git = shutil.which("git")
@@ -35,14 +41,16 @@ def test_visual_wrapper_preserves_docker_exit_and_arguments(
 
     fake_bin = tmp_path / "fake bin"
     fake_bin.mkdir()
-    command_log = tmp_path / "docker-arguments.json"
+    command_log = tmp_path / "docker-arguments.jsonl"
     fake_script = fake_bin / "record_docker.py"
     fake_script.write_text(
         "import json, os, sys\n"
         "from pathlib import Path\n"
-        "Path(os.environ['FAKE_DOCKER_LOG']).write_text(\n"
-        "    json.dumps(sys.argv[1:]), encoding='utf-8')\n"
-        "sys.exit(int(os.environ['FAKE_DOCKER_EXIT']))\n",
+        "log = Path(os.environ['FAKE_DOCKER_LOG'])\n"
+        "calls = log.read_text(encoding='utf-8').splitlines() if log.exists() else []\n"
+        "with log.open('a', encoding='utf-8') as handle:\n"
+        "    handle.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+        "sys.exit(int(os.environ['FAKE_DOCKER_EXITS'].split(',')[len(calls)]))\n",
         encoding="utf-8",
     )
     if os.name == "nt":
@@ -67,7 +75,7 @@ def test_visual_wrapper_preserves_docker_exit_and_arguments(
             "FAKE_DOCKER_PYTHON": sys.executable,
             "FAKE_DOCKER_SCRIPT": str(fake_script),
             "FAKE_DOCKER_LOG": str(command_log),
-            "FAKE_DOCKER_EXIT": str(exit_code),
+            "FAKE_DOCKER_EXITS": ",".join(str(code) for code in exit_codes),
             # -NoProfile still uses the .NET startup cache on Unix.
             "XDG_CACHE_HOME": str(tmp_path / "powershell-cache"),
         }
@@ -91,24 +99,53 @@ def test_visual_wrapper_preserves_docker_exit_and_arguments(
         timeout=30,
     )
 
-    arguments = json.loads(command_log.read_text(encoding="utf-8"))
-    assert arguments[:7] == [
-        "run",
-        "--rm",
-        "-it",
-        "-v",
+    calls = [
+        json.loads(line)
+        for line in command_log.read_text(encoding="utf-8").splitlines()
+    ]
+    install_exit, suite_exit = exit_codes
+    assert len(calls) == (1 if install_exit else 2)
+    image_index = calls[0].index(
+        next(arg for arg in calls[0] if arg.startswith(IMAGE_PREFIX))
+    )
+    container = calls[0][: image_index + 1]
+    assert container[:4] == ["run", "--rm", "--init", "--ipc=host"]
+    assert "-it" not in container
+    mounts = [
+        container[index + 1]
+        for index, arg in enumerate(container)
+        if arg in {"-v", "--mount"}
+    ]
+    assert mounts == [
         f"{str(project).replace('/', chr(92))}:/work",
-        "-w",
-        "/work/frontend",
+        "type=tmpfs,destination=/work/node_modules",
+        VOLUME_MOUNT,
     ]
-    assert arguments[7].startswith("mcr.microsoft.com/playwright:")
-    assert arguments[8:] == [
-        "npx",
-        "playwright",
-        "test",
-        "tests/e2e/visual.spec.ts",
-        "--project=chromium",
-        *(["--update-snapshots"] if update else []),
+    environment_flags = [
+        container[index + 1] for index, arg in enumerate(container) if arg == "-e"
     ]
-    assert completed.returncode == exit_code, completed.stdout + completed.stderr
-    assert ("Visual command finished." in completed.stdout) == (exit_code == 0)
+    assert environment_flags == [
+        "CI=true",
+        "VISUAL_LINUX_E2E=true",
+        "SKIP_WASM_BUILD=1",
+        "NODE_OPTIONS=--dns-result-order=ipv4first",
+        "ROLLDOWN_WORKER_THREADS=2",
+        "FRONTEND_BUILD_MAX_RSS_MB=2048",
+        "FRONTEND_BUILD_MAX_OLD_SPACE_MB=1536",
+    ]
+    assert container[container.index("-w") + 1] == "/work/frontend"
+    assert calls[0][image_index + 1 :] == ["npm", "ci", "--no-audit", "--no-fund"]
+    if not install_exit:
+        assert calls[1][: image_index + 1] == container
+        assert calls[1][image_index + 1 :] == [
+            "npx",
+            "playwright",
+            "test",
+            "tests/e2e/visual.spec.ts",
+            "--project=chromium",
+            "--reporter=list,html",
+            *(["--update-snapshots"] if update else []),
+        ]
+    expected_exit = install_exit or suite_exit
+    assert completed.returncode == expected_exit, completed.stdout + completed.stderr
+    assert ("Visual command finished." in completed.stdout) == (expected_exit == 0)
