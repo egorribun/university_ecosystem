@@ -61,13 +61,6 @@ function getIsDark() {
 }
 const SERVER_SNAPSHOT = false
 
-/* ── Focus handed to the map viewport when the map replaces its placeholder ── */
-const MAP_FOCUS_OPTIONS: FocusOptions = { preventScroll: true }
-// A press activates the map before the browser's own mouse focus, so this focus
-// is scripted with nothing focused before it, and Chrome would draw the
-// keyboard focus ring for it. A press is not keyboard navigation.
-const POINTER_MAP_FOCUS_OPTIONS: FocusOptions = { ...MAP_FOCUS_OPTIONS, focusVisible: false }
-
 /**
  * MapFeature — central orchestrator for the campus map page.
  * Single view mode: MapLibre GL 3D map.
@@ -109,28 +102,10 @@ export function MapFeature() {
   /* ── MapLibre GL map ref ── */
   const mapLibreRef = useRef<MapRef | null>(null)
   const mapViewportRef = useRef<HTMLDivElement | null>(null)
-  const [mapReady, setMapReady] = useState(false)
-  const mapPlaceholderRef = useRef<HTMLButtonElement | null>(null)
-  const restoreMapFocusRef = useRef<FocusOptions | null>(null)
-  const activateMap = useCallback((preserveFocus = false, byPointer = false) => {
-    let focusOptions: FocusOptions | null = null
-    if (preserveFocus || document.activeElement === mapPlaceholderRef.current) {
-      focusOptions = byPointer ? POINTER_MAP_FOCUS_OPTIONS : MAP_FOCUS_OPTIONS
-    }
-    restoreMapFocusRef.current = focusOptions
-    setMapReady(true)
-  }, [])
-
-  useEffect(() => {
-    const focusOptions = restoreMapFocusRef.current
-    if (!mapReady || !focusOptions) return
-    restoreMapFocusRef.current = null
-    mapViewportRef.current?.focus(focusOptions)
-  }, [mapReady])
 
   /* ── URL-state sync (Wave 120 SW5 — Item #2) ──
      Reads ?z/lat/lng/p/b on mount → if all five present + valid, MapLibreMap
-     uses URL viewport instead of cinematic intro. On every map.moveend,
+     uses URL viewport instead of the campus intro. On every map.moveend,
      debounced ~500ms, URL is updated. Pattern matches Events / Activity /
      News URL-state from Wave 112 SW3 (FIX-77-03 viewTransition: false +
      replace: true via useURLState).
@@ -186,15 +161,11 @@ export function MapFeature() {
   )
 
   /* ── Building selection ── */
-  const handleBuildingClick = useCallback(
-    (letter: BuildingId) => {
-      activateMap()
-      setSelectedBuilding(letter)
-      setSelectedFloor(1)
-      setSelectedRoom(null)
-    },
-    [activateMap]
-  )
+  const handleBuildingClick = useCallback((letter: BuildingId) => {
+    setSelectedBuilding(letter)
+    setSelectedFloor(1)
+    setSelectedRoom(null)
+  }, [])
 
   const handleFloorChange = useCallback((floor: number) => {
     setSelectedFloor(floor)
@@ -212,15 +183,11 @@ export function MapFeature() {
   }, [])
 
   /* ── Navigate to a specific room (from search or schedule) ── */
-  const navigateToRoom = useCallback(
-    (letter: BuildingId, floor: number, roomId: string) => {
-      activateMap()
-      setSelectedBuilding(letter)
-      setSelectedFloor(floor)
-      setSelectedRoom(roomId)
-    },
-    [activateMap]
-  )
+  const navigateToRoom = useCallback((letter: BuildingId, floor: number, roomId: string) => {
+    setSelectedBuilding(letter)
+    setSelectedFloor(floor)
+    setSelectedRoom(roomId)
+  }, [])
 
   /* ── Escape key → close sidebar ── */
   useEffect(() => {
@@ -299,7 +266,6 @@ export function MapFeature() {
               role="region"
               aria-label={t("campusMap.ariaLabel")}
               tabIndex={-1}
-              onPointerDown={() => activateMap(!mapReady, true)}
             >
               <WidgetErrorBoundary
                 widgetName="MapLibreGL"
@@ -310,46 +276,37 @@ export function MapFeature() {
                   </div>
                 }
               >
-                {mapReady ? (
-                  <Suspense
-                    fallback={
-                      <div className="h-full min-h-[inherit] flex items-center justify-center">
-                        <div className="animate-pulse rounded-full border border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-secondary">
-                          {t("campusMap.loading")}
-                        </div>
-                      </div>
-                    }
-                  >
-                    <MapLibreMapComponent
-                      selectedBuilding={selectedBuilding}
-                      activeCategory={activeCategory}
-                      highlightedBuilding={nextLessonInfo?.building ?? null}
-                      onSelectBuilding={handleBuildingClick}
-                      onDeselectBuilding={handleCloseSidebar}
-                      mapRef={mapLibreRef}
-                      isDark={isDark}
-                      timePeriod={timePeriod}
-                      weatherCondition={weatherData?.condition}
-                      mapEvents={mapEvents}
-                      urlInitialViewport={latchedInitialViewport}
-                      onMapMoveEnd={handleMapMoveEnd}
-                    />
-                  </Suspense>
-                ) : (
-                  <button
-                    type="button"
-                    data-testid="map-activation-placeholder"
-                    ref={mapPlaceholderRef}
-                    className="absolute inset-0 flex min-h-[inherit] cursor-pointer items-center justify-center p-6 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
-                    aria-label={t("campusMap.interactiveHint")}
-                    onFocus={() => activateMap(true)}
-                    onClick={() => activateMap(true)}
-                  >
-                    <span className="rounded-full border border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-secondary">
-                      {t("campusMap.interactiveHint")}
-                    </span>
-                  </button>
-                )}
+                {/* The map loads as soon as the page opens. Until its lazy MapLibre
+                    chunk is ready, this placeholder is only a loading state. */}
+                <Suspense
+                  fallback={
+                    <div
+                      data-testid="map-loading-placeholder"
+                      className="absolute inset-0 flex min-h-[inherit] items-center justify-center p-6"
+                      role="status"
+                      aria-busy="true"
+                    >
+                      <span className="animate-pulse rounded-full border border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-secondary motion-reduce:animate-none">
+                        {t("campusMap.loading")}
+                      </span>
+                    </div>
+                  }
+                >
+                  <MapLibreMapComponent
+                    selectedBuilding={selectedBuilding}
+                    activeCategory={activeCategory}
+                    highlightedBuilding={nextLessonInfo?.building ?? null}
+                    onSelectBuilding={handleBuildingClick}
+                    onDeselectBuilding={handleCloseSidebar}
+                    mapRef={mapLibreRef}
+                    isDark={isDark}
+                    timePeriod={timePeriod}
+                    weatherCondition={weatherData?.condition}
+                    mapEvents={mapEvents}
+                    urlInitialViewport={latchedInitialViewport}
+                    onMapMoveEnd={handleMapMoveEnd}
+                  />
+                </Suspense>
               </WidgetErrorBoundary>
             </div>
 

@@ -151,10 +151,10 @@ async function openLiveMap(page: Page, viewport: { width: number; height: number
 
     await loginAs(page, "student")
     await page.goto(MAP_URL, { waitUntil: "commit" })
-    const placeholder = page.getByTestId("map-activation-placeholder")
-    await expect(placeholder).toBeVisible({ timeout: 30_000 })
-    await placeholder.scrollIntoViewIfNeeded()
-    await placeholder.click()
+    // The map loads with the page; its placeholder is only a loading state, not a control.
+    const mapViewport = page.locator(".map-viewport")
+    await expect(mapViewport).toBeVisible({ timeout: 30_000 })
+    await mapViewport.scrollIntoViewIfNeeded()
 
     const canvas = page.locator(".maplibregl-canvas")
     await expect(canvas).toBeVisible({ timeout: 30_000 })

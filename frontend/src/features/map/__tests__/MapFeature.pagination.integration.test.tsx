@@ -127,7 +127,6 @@ it("appends the 51st map marker through the real cursor query and pending UI", a
         </QueryClientProvider>
       </I18nextProvider>
     )
-    fireEvent.pointerDown(screen.getByTestId("map-activation-placeholder"))
 
     const firstMarker = await screen.findByRole("button", { name: "Event: Campus event 1" })
     expect(firstMarker).toBeVisible()

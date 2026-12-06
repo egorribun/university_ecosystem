@@ -1,6 +1,6 @@
 type _MockedModuleType1 = typeof import("@sentry/react")
 type _MockedModuleType2 = typeof import("@/app/logger")
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen } from "@testing-library/react"
 import { useEffect, type ComponentType, type ReactNode } from "react"
 import { describe, expect, it, vi } from "vitest"
 
@@ -116,13 +116,8 @@ describe("MapFeature lazy-load recovery", () => {
 
     const first = render(<MapFeature />, { onCaughtError })
 
-    const activation = screen.getByRole("button", { name: "campusMap.interactiveHint" })
-    expect(activation).toBeInTheDocument()
-    expect(mocks.loadMapLibre).not.toHaveBeenCalled()
-
-    fireEvent.click(activation)
-
-    expect(await screen.findByText("campusMap.loading")).toBeInTheDocument()
+    // The map loads as soon as the page opens; no activation is needed.
+    expect(screen.getByText("campusMap.loading")).toBeInTheDocument()
     expect(mocks.loadMapLibre).toHaveBeenCalledTimes(1)
 
     await act(async () => {
@@ -149,21 +144,12 @@ describe("MapFeature lazy-load recovery", () => {
 
     first.unmount()
 
+    // Reopening the page retries with a fresh lazy identity.
     const second = render(<MapFeature />, { onCaughtError })
 
-    const reactivation = screen.getByRole("button", { name: "campusMap.interactiveHint" })
-    expect(reactivation).toBeInTheDocument()
     expect(screen.queryByText("campusMap.loadError")).not.toBeInTheDocument()
-
-    await act(async () => {
-      await Promise.resolve()
-    })
-    expect(mocks.loadMapLibre).toHaveBeenCalledTimes(1)
-
-    fireEvent.click(reactivation)
-
-    await waitFor(() => expect(mocks.loadMapLibre).toHaveBeenCalledTimes(2))
     expect(screen.getByText("campusMap.loading")).toBeInTheDocument()
+    expect(mocks.loadMapLibre).toHaveBeenCalledTimes(2)
 
     await act(async () => {
       secondAttempt.resolve({ default: LoadedMap })

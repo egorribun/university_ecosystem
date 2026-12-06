@@ -5,6 +5,7 @@
 - Decision approved: 2026-10-28 (MapLibre 6.15.0, 286 KiB)
 - Revised: 2026-11-22 (MapLibre 6.18.0, 290 KiB)
 - Revised: 2026-11-25 (MapLibre 6.19.0, 292 KiB)
+- Addendum: 2026-12-06 (owner decision: the map loads with the `/map` page)
 - Scope: one MapLibre 6.19.0 client chunk
 
 ## Context
@@ -176,3 +177,59 @@ Required before treating the implementation as validated:
 - Existing direct-HTML grammar, size ceilings and artifact catalog contracts
   remain enforced. No report-count or registry acceptance is inferred solely
   from this ADR.
+
+## Addendum: the map loads with the `/map` page (owner decision 2026-12-06)
+
+Until this change, `MapFeature` kept MapLibre behind a click-to-load
+placeholder. The Lighthouse `/map/` run gives no input, so it never executed
+MapLibre, and the route met the shared lab budget (performance at least 0.95,
+LCP at most 2,500 ms, TBT at most 200 ms, CLS at most 0.05).
+
+On 2026-12-06 the owner decided that the campus map must open automatically.
+`MapFeature` now renders the lazy MapLibre component as soon as the page
+renders, with no click and no wait for first input. The former placeholder is
+only the Suspense loading state (`role="status"`, `aria-busy="true"`). The chunk
+stays lazy: it loads through `loadMapLibre()` and `React.lazy`, and route intent
+preloading is unchanged. Static initial reachability, the vendor-map module
+composition and the 292 KiB allowance above do not change.
+
+The `/map/` lab run now includes the MapLibre download and evaluation, WebGL
+setup and the style and tile work. The owner accepts relaxing the thresholds of
+the `/map/` route only, by the minimum the measurement requires. Global
+thresholds and the thresholds of every other route stay as they are.
+
+Local measurement, 2026-12-06: `npm run lhci:windows` with
+`LHCI_URLS=map/`, a `VITE_LHCI` production build, mobile emulation, devtools
+throttling, Lighthouse 13.5.0 and Chrome 158 with `--disable-gpu`, three runs per
+source. The host was shared with other jobs; its benchmark index was 4,700 to
+5,100. Medians:
+
+| `/map/`                  | Click gate (before) | Map with the page (after)              |
+| ------------------------ | ------------------- | -------------------------------------- |
+| Performance score        | 0.64                | 0.59                                   |
+| Total blocking time      | 18 ms               | 231 ms (221 to 236)                    |
+| Largest contentful paint | 10,796 ms           | 10,792 ms                              |
+| Cumulative layout shift  | 0.055               | 0.055                                  |
+| Speed index              | 9,159 ms            | 11,246 ms                              |
+| Accessibility score      | 1.00                | 0.96 (`target-size` on dense map pins) |
+
+The largest new task is about 215 ms in the `MapLibreMap` chunk, where the map
+is created and first rendered. The `vendor-map` tasks take 54 to 65 ms.
+
+These local numbers do not set the `/map/` thresholds, which this change leaves
+unchanged:
+
+- The unchanged route already fails LCP and CLS locally. The LCP element is the
+  page heading with about 9.5 s of render delay, and the layout shift comes from
+  the map viewport, in both columns. The hosted runner passes this route, so the
+  local performance score, LCP and CLS reflect this environment, not the change.
+- TBT depends on the CPU. Devtools throttling slows the host by a fixed factor,
+  and this desktop host is faster than a hosted runner, so the hosted TBT is
+  expected to be higher. This run does not establish it.
+
+The `/map/` thresholds are therefore set from the first hosted Lighthouse
+result for this source: the measured median plus a small margin, in a
+`/map/`-scoped assertion entry of `frontend/scripts/run-lhci.mjs` and of the
+duplicated assertion-only gate in `.lighthouserc.js`. The `/map` script entry
+in `budget.json` (230 KiB) feeds only the informational `performance-budget`
+audit, which no assertion reads; MapLibre now exceeds it on this route.
