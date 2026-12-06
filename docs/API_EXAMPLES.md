@@ -90,7 +90,8 @@ Registration, `POST /api/v1/password/reset` and
 
 - `422`: request validation. Each `detail` item names the rejected input in
   `loc`, for example `["body", "email"]`, and keeps `type`, `msg` and, where
-  present, `ctx`. It never echoes the submitted `input`. Email addresses on
+  present, `ctx`; `POST /api/v1/password/reset` and `/password/forgot` keep only
+  `loc`, `msg` and `type`. No 422 echoes the submitted `input`. Email addresses on
   special-use domains (`.test`, `.local`, `.localhost`, `.invalid`, `.onion`,
   `.arpa`) are rejected here.
 - `400`: a problem document whose `detail` is the localized reason. An invalid,
