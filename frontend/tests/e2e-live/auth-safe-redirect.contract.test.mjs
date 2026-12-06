@@ -150,6 +150,45 @@ test("the live sign-out lands on the login form by its exact Email field name", 
   assert.doesNotMatch(logoutSpec, /E-mail/u)
 })
 
+test("the live sign-out checks Clear-Site-Data where the browser keeps it, and its effect", () => {
+  // Chromium acts on Clear-Site-Data in its network stack and strips it from the
+  // response headers it gives the page, so Playwright's provisional headers()
+  // never carry it, on secure and insecure origins alike. Only the raw network
+  // headers do, and only for a response no service worker rebuilt.
+  assert.doesNotMatch(
+    logoutSpec,
+    /\.headers\(\)\s*\[\s*["']clear-site-data["']\s*\]/iu,
+    "the provisional response headers never carry Clear-Site-Data"
+  )
+  const settled = logoutSpec.indexOf("const logout = await logoutResponse")
+  const leaves = logoutSpec.indexOf("// A sign-out chosen here", settled)
+  assert.ok(settled > 0 && leaves > settled, "the logout response check precedes the landing")
+  const responseChecks = logoutSpec.slice(settled, leaves)
+  const expectations = [
+    /expect\(logout\.status\(\),[^)]*\)\.toBe\(200\)/u,
+    /expect\(logout\.fromServiceWorker\(\),[^)]*\)\.toBe\(false\)/u,
+    /expect\(\s*await logout\.headerValue\("clear-site-data"\),[^)]*\)\.toContain\(\s*'"storage"'\s*\)/u,
+    /\.poll\(\s*\(\) =>\s*page\.evaluate\(\(key\) => window\.localStorage\.getItem\(key\), STORAGE_PROBE_KEY\)[\s\S]*?\.toBeNull\(\)/u,
+  ]
+  const positions = expectations.map((pattern) => responseChecks.search(pattern))
+  assert.ok(
+    positions.every((position) => position >= 0),
+    "the confirmed response is the page's own, carries storage clearing, and clears storage"
+  )
+  assert.deepEqual(
+    positions,
+    [...positions].sort((left, right) => left - right),
+    "the storage check follows the response checks"
+  )
+
+  // The probe exists in the origin's storage before the sign-out starts.
+  const planted = logoutSpec.search(
+    /await page\.evaluate\(\(key\) => window\.localStorage\.setItem\(key, "[^"]+"\), STORAGE_PROBE_KEY\)/u
+  )
+  assert.ok(planted > 0 && planted < logoutSpec.indexOf("await signOut.click()"))
+  assert.match(logoutSpec, /^const STORAGE_PROBE_KEY = "[a-z-]+"$/mu)
+})
+
 test("each live callback submits the seeded form and checks its hostile target and landing", async () => {
   for (const [index, [, target]] of cases.entries()) {
     const { events, student, run } = scenario(index)

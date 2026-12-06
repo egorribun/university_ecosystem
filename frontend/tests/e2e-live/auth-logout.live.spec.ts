@@ -1,5 +1,9 @@
 import { expect, loginAs, test } from "./fixtures"
 
+// The app never writes this key: only the browser's handling of the logout
+// response's Clear-Site-Data removes it.
+const STORAGE_PROBE_KEY = "live-logout-storage-probe"
+
 // The confirmed logout response carries Clear-Site-Data, which removes the
 // browser-session marker in every tab of the origin while the request is
 // still settling. The account must still leave this tab and its siblings.
@@ -25,6 +29,7 @@ test("account-menu sign-out lands on the login page and clears sibling tabs", as
     await page.waitForFunction(() => window.__APP_HYDRATED === true)
     const name = page.getByRole("heading", { level: 2, name: fullName, exact: true })
     await expect(name).toBeVisible()
+    await page.evaluate((key) => window.localStorage.setItem(key, "signed-in"), STORAGE_PROBE_KEY)
 
     // Phone and desktop headers share one account menu trigger.
     const account = page.getByRole("button", { name: "Меню аккаунта", exact: true })
@@ -40,7 +45,19 @@ test("account-menu sign-out lands on the login page and clears sibling tabs", as
     await signOut.click()
     const logout = await logoutResponse
     expect(logout.status(), "POST /api/v1/auth/logout status").toBe(200)
-    expect(logout.headers()["clear-site-data"]).toContain('"storage"')
+    // The page's own request reached the server: no service worker answered it.
+    expect(logout.fromServiceWorker(), "logout answered by the service worker").toBe(false)
+    // Chromium acts on Clear-Site-Data in its network stack and leaves it out of
+    // the headers it gives the page, and Playwright's headers() reports those;
+    // the raw network headers keep it.
+    expect(await logout.headerValue("clear-site-data"), "raw Clear-Site-Data").toContain(
+      '"storage"'
+    )
+    await expect
+      .poll(() => page.evaluate((key) => window.localStorage.getItem(key), STORAGE_PROBE_KEY), {
+        message: "the browser cleared the origin's storage",
+      })
+      .toBeNull()
 
     // A sign-out chosen here starts the next sign-in afresh, without a return page.
     await expect(page).toHaveURL(new URL("/login", origin).href)
