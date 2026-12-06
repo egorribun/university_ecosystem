@@ -116,7 +116,7 @@ export const NewsCardView: FC<NewsCardViewProps> = ({
   return (
     <>
       <m.article
-        ref={preview.setCard}
+        {...preview.cardProps}
         onMouseLeave={handleTransitionReset}
         onPointerDown={handlePointerDown}
         className={cn(
@@ -171,7 +171,7 @@ export const NewsCardView: FC<NewsCardViewProps> = ({
             onToggleLike={onToggleLike}
             onToggleBookmark={onToggleBookmark}
             hoveringDisabled={hoveringDisabled}
-            previewTrigger={preview.trigger}
+            previewTrigger={preview.triggerProps}
           />
         </div>
 

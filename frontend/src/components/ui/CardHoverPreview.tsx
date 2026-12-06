@@ -19,13 +19,10 @@ interface CardHoverPreviewProps {
  */
 export function CardHoverPreview({ preview, children }: CardHoverPreviewProps) {
   if (!preview.open) return null
-  const { panel } = preview
   return (
     <FloatingPortal>
       <div
-        ref={panel.ref}
-        style={panel.isPositioned ? panel.style : { ...panel.style, visibility: "hidden" }}
-        {...panel.props}
+        {...preview.panelProps}
         data-testid="card-hover-preview"
         className={`css-scale-in z-tooltip ${CARD_HOVER_PREVIEW_PANEL_CLASS}`}
       >

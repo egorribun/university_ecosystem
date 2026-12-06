@@ -263,7 +263,7 @@ describe("NewsCardContent closure", () => {
     render(
       <NewsCardContent
         {...baseProps}
-        previewTrigger={{ ref, props: { onFocus, "aria-describedby": "preview-1" } }}
+        previewTrigger={{ ref, onFocus, "aria-describedby": "preview-1" }}
       />
     )
 
