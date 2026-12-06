@@ -6,9 +6,11 @@ import type { NowPlaying } from "@/types/spotify"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import { captureSessionEpoch, getSessionEpoch } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
+import { SPOTIFY_REAUTH_EVENT } from "@/constants/spotify"
+
+export { SPOTIFY_REAUTH_EVENT }
 
 export const nowPlayingQueryKey = ["spotify", "now-playing"] as const
-export const SPOTIFY_REAUTH_EVENT = "spotify:reauth-required"
 
 const isTestEnv = import.meta.env.MODE === "test"
 

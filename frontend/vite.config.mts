@@ -413,9 +413,15 @@ export default defineConfig(({ mode }) => {
             // React and ReactDOM form the shared framework chunk.
             if (id.includes("node_modules/react-dom") || id.includes("node_modules/react/"))
               return "vendor-react"
+            // Lucide's shared icon runtime stays with Framer Motion, but each
+            // icon module follows the components that draw it. Grouping every
+            // icon here put the icons of lazy routes and overlays (the story
+            // viewer's play and pause, for example) in the application
+            // shell's initial preload graph.
             if (
               id.includes("node_modules/framer-motion") ||
-              id.includes("node_modules/lucide-react")
+              (id.includes("node_modules/lucide-react") &&
+                !id.includes("node_modules/lucide-react/dist/esm/icons/"))
             )
               return "vendor-ui"
             if (id.includes("node_modules/@tanstack/react-query")) return "vendor-query"
