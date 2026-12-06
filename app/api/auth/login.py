@@ -15,6 +15,7 @@ from fastapi import (
 )
 from fastapi.security import OAuth2PasswordRequestForm
 
+from app.api.auth.password_rejection import password_rejected_detail
 from app.api.deps import (
     get_current_user_from_dishka,
     get_current_user_optional,
@@ -532,11 +533,12 @@ async def register(
             status_code=status.HTTP_400_BAD_REQUEST, detail=detail
         ) from exc
     except ValueError as exc:
-        # Password policy and breach check rejections; ``code`` names the field.
+        # Password policy and breach check rejections: ``code`` names the
+        # field and ``reason`` the rule the client localizes.
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"error": "password_rejected", "message": str(exc)},
+            detail=password_rejected_detail(str(exc), exc),
         ) from exc
     except Exception as exc:  # RZ-22-01-JUSTIFIED: convert-to-domain — converts registration errors to HTTP 400 (reviewed TD-27-04)
         await db.rollback()

@@ -15,6 +15,7 @@ import {
   authLinkClassName,
   authPrimaryButtonClassName,
 } from "@/components/auth/AuthLayout"
+import { PasswordRequirements } from "@/components/auth/PasswordRequirements"
 import { Input } from "@/components/ui/Input"
 import { Select } from "@/components/ui/Select"
 import { Button } from "@/components/ui/Button"
@@ -88,8 +89,7 @@ const Register = () => {
   const email = watch("email")
   const confirmPassword = watch("confirmPassword")
 
-  // Calculate strict checks for UI feedback chips
-  const minLenOk = password.length >= 8
+  // The checklist shows the policy's rules and whether the confirmation matches.
   const matchOk = confirmPassword.length > 0 && password === confirmPassword
   const needsInvite = role === "teacher" || role === "admin"
 
@@ -181,11 +181,6 @@ const Register = () => {
 
   const passwordToggleClassName =
     "absolute inset-y-0 right-1 flex min-h-11 min-w-11 items-center justify-center rounded-xs text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-  const passwordChipClassName = (satisfied: boolean) =>
-    cn(
-      "inline-flex items-center gap-1.5 text-xs",
-      satisfied ? "text-brand" : "text-[color:var(--text-secondary)]"
-    )
 
   return (
     <AuthLayout screen="register" labelledBy="register-heading">
@@ -382,7 +377,7 @@ const Register = () => {
               </button>
             </div>
             <p id="register-password-hint" className="text-xs text-[color:var(--text-secondary)]">
-              {t("auth:register.passwordHint")}
+              {t("auth:register.policyHint")}
             </p>
             {/* The meter's row appears with the first typed character and stays
                 invisible until the lazily loaded analyser scores the password.
@@ -410,16 +405,10 @@ const Register = () => {
                 </p>
               </div>
             ) : null}
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
-              <span className={passwordChipClassName(minLenOk)}>
-                <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-                {t("auth:register.passwordChip.minLength")}
-              </span>
-              <span className={passwordChipClassName(matchOk)}>
-                <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-                {t("auth:register.passwordChip.match")}
-              </span>
-            </div>
+            <PasswordRequirements
+              password={password}
+              extra={[{ id: "match", label: "auth:register.passwordChip.match", met: matchOk }]}
+            />
             {capsPass && (
               <p className="text-xs font-medium text-warning-text">{t("auth:messages.capsLock")}</p>
             )}

@@ -4,6 +4,9 @@ import userEvent from "@testing-library/user-event"
 
 import { PasswordSection } from "../PasswordSection"
 
+/** A new password that meets every rule of the server's policy. */
+const ACCEPTED = "New-password-1"
+
 const baseProps = {
   setSnackbar: vi.fn(),
   currentPasswordValue: "",
@@ -83,5 +86,26 @@ describe("PasswordSection", () => {
     expect(submit).toBeEnabled()
     await user.click(submit)
     expect(onSubmit).toHaveBeenCalledOnce()
+  })
+
+  it("checks the new password against each rule of the server's policy", async () => {
+    const user = userEvent.setup()
+    const metStates = () =>
+      [...document.querySelectorAll("[data-requirement]")].map((item) => [
+        item.getAttribute("data-requirement"),
+        item.getAttribute("data-met"),
+      ])
+    const { rerender } = render(<PasswordSection {...baseProps} />)
+    await user.click(screen.getAllByRole("button")[0]!)
+
+    expect(metStates()).toEqual(
+      ["length", "uppercase", "lowercase", "digit", "special"].map((rule) => [rule, "false"])
+    )
+
+    rerender(<PasswordSection {...baseProps} newPasswordValue={ACCEPTED} />)
+
+    expect(metStates()).toEqual(
+      ["length", "uppercase", "lowercase", "digit", "special"].map((rule) => [rule, "true"])
+    )
   })
 })

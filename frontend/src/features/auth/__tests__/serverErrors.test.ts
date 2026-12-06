@@ -2,7 +2,11 @@ import { AxiosError, AxiosHeaders, type AxiosResponse } from "axios"
 import type { TFunction } from "i18next"
 import { afterEach, beforeAll, describe, expect, it } from "vitest"
 
-import { describeAuthSubmitError, type AuthSubmitForm } from "@/features/auth/serverErrors"
+import {
+  describeAuthSubmitError,
+  describePasswordRejection,
+  type AuthSubmitForm,
+} from "@/features/auth/serverErrors"
 import i18n from "@/i18n/config"
 
 const t = i18n.t.bind(i18n) as TFunction
@@ -97,7 +101,7 @@ describe("describeAuthSubmitError", () => {
     [
       "a short password",
       issue("password", "string_too_short"),
-      passwordField("Password must be at least 8 characters"),
+      passwordField("Password must be at least 12 characters"),
     ],
     [
       "a long password",
@@ -147,7 +151,7 @@ describe("describeAuthSubmitError", () => {
 
     expect(failure).toEqual({
       fields: {
-        ...passwordField("Password must be at least 8 characters"),
+        ...passwordField("Password must be at least 12 characters"),
         email: "Invalid email address",
       },
       form: null,
@@ -214,6 +218,59 @@ describe("describeAuthSubmitError", () => {
     })
   })
 
+  it.each([
+    ["password_too_short", "Password must be at least 12 characters"],
+    ["password_too_long", "Password must be at most 200 characters"],
+    [
+      "password_missing_classes",
+      "Use upper- and lowercase letters, a digit and a special character",
+    ],
+    ["password_too_weak", "Too easy to guess. Avoid common words and patterns"],
+    [
+      "password_breached",
+      "This password has appeared in breaches — please choose a different one.",
+    ],
+    ["password_check_unavailable", "The service is temporarily unavailable. Try again later."],
+  ])("localizes a password rejected for %s on the password field", (reason, expected) => {
+    // The server's own text can be in another language: the reason wins.
+    const error = responseError(400, {
+      detail: "Пароль отклонён сервером",
+      code: "password_rejected",
+      reason,
+    })
+
+    expect(failureOf(error)).toEqual({ fields: passwordField(expected), form: null })
+    expect(failureOf(error, "password-reset")).toEqual({
+      fields: passwordField(expected),
+      form: null,
+    })
+  })
+
+  it("localizes a password rejection's reason in the active language", async () => {
+    await i18n.changeLanguage("ru")
+    const error = responseError(400, {
+      detail: "Password is too weak",
+      code: "password_rejected",
+      reason: "password_too_weak",
+    })
+
+    expect(failureOf(error)).toEqual({
+      fields: passwordField("Пароль легко угадать. Избегайте частых слов и шаблонов"),
+      form: null,
+    })
+  })
+
+  it("falls back to the server's text for a reason this client does not know", () => {
+    const detail = "Choose a password without your name"
+    const error = responseError(400, {
+      detail,
+      code: "password_rejected",
+      reason: "password_contains_name",
+    })
+
+    expect(failureOf(error)).toEqual({ fields: passwordField(detail), form: null })
+  })
+
   it.each([400, 403, 404, 409])("shows the localized detail of a %s rejection", (status) => {
     const detail = "Ссылка для сброса пароля недействительна или устарела."
 
@@ -243,5 +300,46 @@ describe("describeAuthSubmitError", () => {
       fields: {},
       form: "The service is temporarily unavailable. Try again later.",
     })
+  })
+})
+
+describe("describePasswordRejection", () => {
+  beforeAll(async () => {
+    await i18n.loadNamespaces("auth")
+    await i18n.changeLanguage("en")
+  })
+
+  it("localizes the rule a rejected new password broke", () => {
+    const error = responseError(400, {
+      detail: "Bad request: weak",
+      code: "password_rejected",
+      reason: "password_missing_classes",
+    })
+
+    expect(describePasswordRejection(error, t)).toBe(
+      "Use upper- and lowercase letters, a digit and a special character"
+    )
+  })
+
+  it("keeps the server's text, or the generic copy, without a known reason", () => {
+    const withText = responseError(400, { detail: "  Too common  ", code: "password_rejected" })
+    const blank = responseError(400, { detail: "", code: "password_rejected" })
+
+    expect(describePasswordRejection(withText, t)).toBe("Too common")
+    expect(describePasswordRejection(blank, t)).toBe("Choose a different password")
+  })
+
+  it.each([
+    ["another 400", responseError(400, { detail: "Wrong current password" })],
+    ["another code", responseError(400, { detail: "Same", code: "password_same" })],
+    ["a non-object body", responseError(400, "Bad Request")],
+    [
+      "another status",
+      responseError(422, { detail: "Rejected", code: "password_rejected", reason: "x" }),
+    ],
+    ["a network error", new AxiosError("Network Error", "ERR_NETWORK")],
+    ["a non-HTTP failure", new Error("offline")],
+  ])("returns null for %s", (_label, error) => {
+    expect(describePasswordRejection(error, t)).toBeNull()
   })
 })

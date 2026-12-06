@@ -19,7 +19,7 @@ from app.core.exceptions.domain import DomainException
 from app.core.exceptions.handlers import (
     domain_exception_handler,
     http_exception_handler,
-    password_reset_request_validation_exception_handler,
+    safe_request_validation_exception_handler,
 )
 from app.core.lifespan import lifespan
 from app.core.logging import get_logger
@@ -69,7 +69,7 @@ app.add_exception_handler(AppException, app_exception_handler)
 app.add_exception_handler(DomainException, domain_exception_handler)
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(
-    RequestValidationError, password_reset_request_validation_exception_handler
+    RequestValidationError, safe_request_validation_exception_handler
 )
 
 

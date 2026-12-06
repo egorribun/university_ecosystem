@@ -30,6 +30,7 @@ import {
   authLinkClassName,
   authPrimaryButtonClassName,
 } from "@/components/auth/AuthLayout"
+import { PasswordRequirements } from "@/components/auth/PasswordRequirements"
 import { Button } from "@/components/ui/Button"
 import { Input } from "@/components/ui/Input"
 import { ProgressBar } from "@/components/ui/ProgressBar"
@@ -737,9 +738,7 @@ export default function ResetPassword() {
                         autoComplete="new-password"
                         disabled={controlsDisabled}
                         error={!!errors.password}
-                        aria-describedby={
-                          errors.password?.message ? "reset-password-error" : undefined
-                        }
+                        aria-describedby={`reset-password-hint${errors.password?.message ? " reset-password-error" : ""}`}
                         className={cn(authInputClassName, "pr-14")}
                       />
                       <button
@@ -759,6 +758,19 @@ export default function ResetPassword() {
                         )}
                       </button>
                     </div>
+                    <p id="reset-password-hint" className="text-xs text-text-secondary">
+                      {t("auth:register.policyHint")}
+                    </p>
+                    <PasswordRequirements
+                      password={password}
+                      extra={[
+                        {
+                          id: "match",
+                          label: "auth:register.passwordChip.match",
+                          met: confirmPassword.length > 0 && password === confirmPassword,
+                        },
+                      ]}
+                    />
                     {errors.password?.message ? (
                       <p id="reset-password-error" role="alert" className="text-xs text-error-text">
                         {errors.password.type === "server"

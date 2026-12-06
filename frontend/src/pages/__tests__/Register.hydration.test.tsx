@@ -137,7 +137,8 @@ it("hydrates without recovery and submits the first valid registration once", as
       exact: true,
       selector: "input",
     })
-    const submittedPassword = crypto.randomUUID()
+    // A fresh value with every character class the password policy requires.
+    const submittedPassword = `${crypto.randomUUID()}-Aa1`
     await user.type(fullName, "Hydration Student")
     await user.type(email, "person@example.com")
     await user.type(password, submittedPassword)

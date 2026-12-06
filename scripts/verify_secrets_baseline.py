@@ -1356,12 +1356,14 @@ _SYNTHETIC_ACHIEVEMENT_URL_TEST_FIXTURE_IDENTITIES = frozenset(
 
 _AUTH_VALIDATION_UI_COPY_IDENTITIES = frozenset(
     {
+        # validation.passwordMinLength, rebound one-to-one on 2026-12-06 when
+        # the copy moved from 8 to 12 characters (owner approved).
         (
             "frontend/src/i18n/locales/en/auth.json",
             "Secret Keyword",
             (
-                *(62, 125, 86, 169, 88, 4, 255, 60, 50, 43),
-                *(151, 167, 231, 205, 186, 37, 220, 146, 9, 87),
+                *(64, 107, 141, 217, 110, 195, 104, 189, 45, 213),
+                *(15, 64, 2, 28, 150, 208, 215, 55, 209, 8),
             ),
         ),
         (

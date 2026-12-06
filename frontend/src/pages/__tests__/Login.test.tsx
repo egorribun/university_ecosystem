@@ -252,6 +252,26 @@ describe("Login page", () => {
     expect(screen.queryByText(tAuth("login.registered"))).not.toBeInTheDocument()
   })
 
+  it("forgets a registration once another account came and went outside the login page", async () => {
+    // This tab registered an address, then left /login (say, for a reset link).
+    useRegistrationNoticeStore.setState({ email: "new.student@example.com" })
+    window.localStorage.setItem("auth:lastEmail", JSON.stringify("other@example.com"))
+    // Another tab signs another account in, this tab adopts it, and that
+    // account signs out here later: the auth store mirrors both changes.
+    act(() => useAuthStore.setState({ user: { ...testUser, email: "other@example.com" } }))
+    act(() => useAuthStore.setState({ user: null }))
+
+    await renderLogin()
+
+    expect(useRegistrationNoticeStore.getState().email).toBeNull()
+    expect(screen.queryByText(tAuth("login.registered"))).not.toBeInTheDocument()
+    // The form offers the signed-out account's remembered address, never the
+    // registered one.
+    expect(
+      screen.getByLabelText(matchText(tAuth("fields.email")), { selector: 'input[type="email"]' })
+    ).toHaveValue("other@example.com")
+  })
+
   it("redirects authed user away from /login (W174 §Honesty #3, W177 SW1)", async () => {
     // Wave 177 SW1+SW2 regression test. With skipMeOverride:true, renderLogin
     // does NOT add the /users/me → 401 override → default msw (handlers.ts:373)

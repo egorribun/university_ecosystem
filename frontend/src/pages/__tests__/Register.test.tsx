@@ -16,6 +16,9 @@ import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 const tAuth = (key: string, options: Record<string, unknown> = {}) => i18n.t(`auth:${key}`, options)
 const matchText = (text: string) => (content: string) => content.startsWith(text)
 
+/** A password that meets every rule of the server's policy. */
+const ACCEPTED = "Long-enough-1"
+
 type AxeColor = { parseString: (value: string) => void }
 const contrastColors = (
   axeCore.commons as unknown as {
@@ -87,7 +90,11 @@ const renderRegister = () =>
 /** Fills a valid student registration, or a teacher's with an invite code. */
 const fillRegistration = async (
   user: ReturnType<typeof userEvent.setup>,
-  { email = "user@example.com", inviteCode }: { email?: string; inviteCode?: string } = {}
+  {
+    email = "user@example.com",
+    inviteCode,
+    password = ACCEPTED,
+  }: { email?: string; inviteCode?: string; password?: string } = {}
 ) => {
   await user.type(screen.getByLabelText(matchText(tAuth("fields.name"))), "Test User")
   if (inviteCode !== undefined) {
@@ -96,8 +103,8 @@ const fillRegistration = async (
     await user.type(screen.getByLabelText(matchText(tAuth("fields.inviteCode"))), inviteCode)
   }
   await user.type(screen.getByLabelText(matchText(tAuth("fields.email"))), email)
-  await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), "password123")
-  await user.type(screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))), "password123")
+  await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), password)
+  await user.type(screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))), password)
 }
 
 /** The FastAPI 422 body for one rejected input. */
@@ -266,6 +273,13 @@ describe("Register page", () => {
       "register-password-error",
       "Password must include: uppercase letter.",
     ],
+    [
+      "a password the strength check rejected",
+      "password",
+      { detail: "Password is too weak", code: "password_rejected", reason: "password_too_weak" },
+      "register-password-error",
+      "Too easy to guess. Avoid common words and patterns",
+    ],
   ])(
     "shows the server's rejection of %s on its field",
     async (_label, _field, body, errorId, message) => {
@@ -375,6 +389,51 @@ describe("Register page", () => {
     expect(alert.textContent).toBe("Failed to create user")
   })
 
+  it("keeps a password the policy rejects on the form without posting it", async () => {
+    const post = vi.spyOn(api, "post")
+    const user = userEvent.setup()
+    await renderRegister()
+
+    // Enough for the old eight-character rule, short of every other rule.
+    await fillRegistration(user, { password: "password123" })
+    await user.click(screen.getByRole("button", { name: tAuth("actions.signUp") }))
+
+    expect(await screen.findByText(tAuth("validation.passwordMinLength"))).toHaveAttribute(
+      "id",
+      "register-password-error"
+    )
+    expect(
+      [...document.querySelectorAll('[data-met="false"]')].map((item) =>
+        item.getAttribute("data-requirement")
+      )
+    ).toEqual(["length", "uppercase", "special"])
+    expect(post).not.toHaveBeenCalled()
+    post.mockRestore()
+  })
+
+  it("states the server's password policy in the hint the field describes itself with", async () => {
+    await renderRegister()
+
+    const hint = document.getElementById("register-password-hint")
+    expect(hint?.textContent).toBe(
+      "At least 12 characters with upper- and lowercase letters, a digit and a special character. Common or leaked passwords are rejected."
+    )
+    expect(screen.getByLabelText(matchText(tAuth("fields.password")))).toHaveAttribute(
+      "aria-describedby",
+      "register-password-hint"
+    )
+    expect(
+      screen.getAllByRole("listitem").map((item) => item.textContent?.replace(/\s+/g, " "))
+    ).toEqual([
+      "≥ 12 characters (not met)",
+      "Uppercase letter (not met)",
+      "Lowercase letter (not met)",
+      "Digit (not met)",
+      "Special character (not met)",
+      "Passwords match (not met)",
+    ])
+  })
+
   it("rejects a special-use email domain before it posts", async () => {
     const post = vi.spyOn(api, "post")
     const user = userEvent.setup()
@@ -409,11 +468,8 @@ describe("Register page", () => {
 
     await user.type(screen.getByLabelText(matchText(tAuth("fields.name"))), "Test User")
     await user.type(screen.getByLabelText(matchText(tAuth("fields.email"))), "user@example.com")
-    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), "password123")
-    await user.type(
-      screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))),
-      "password123"
-    )
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), ACCEPTED)
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))), ACCEPTED)
     await user.click(screen.getByRole("button", { name: tAuth("actions.signUp") }))
 
     const alert = await screen.findByRole("alert")
@@ -438,11 +494,8 @@ describe("Register page", () => {
 
     await user.type(screen.getByLabelText(matchText(tAuth("fields.name"))), "Test User")
     await user.type(screen.getByLabelText(matchText(tAuth("fields.email"))), "user@example.com")
-    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), "password123")
-    await user.type(
-      screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))),
-      "password123"
-    )
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), ACCEPTED)
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))), ACCEPTED)
 
     const submitButton = screen.getByRole("button", { name: tAuth("actions.signUp") })
     await user.click(submitButton)
@@ -450,7 +503,7 @@ describe("Register page", () => {
     await waitFor(() => expect(screen.getByText("Sign in page")).toBeInTheDocument())
     // The login page receives the address in memory, never the password.
     expect(useRegistrationNoticeStore.getState().email).toBe("user@example.com")
-    expect(JSON.stringify(useRegistrationNoticeStore.getState())).not.toContain("password123")
+    expect(JSON.stringify(useRegistrationNoticeStore.getState())).not.toContain(ACCEPTED)
     // Neither the URL nor the history entry carries the address.
     expect(router.state.location.href).toBe("/login")
     expect(JSON.stringify(router.state.location.state)).not.toContain("user@example.com")
@@ -459,7 +512,7 @@ describe("Register page", () => {
         email: "user@example.com",
         full_name: "Test User",
         invite_code: "",
-        password: "password123",
+        password: ACCEPTED,
         role: "student",
       },
     ])
@@ -471,7 +524,7 @@ describe("Register page", () => {
 
     await user.type(screen.getByLabelText(matchText(tAuth("fields.name"))), "Test User")
     await user.type(screen.getByLabelText(matchText(tAuth("fields.email"))), "user@example.com")
-    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), "password123")
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), ACCEPTED)
     await user.type(screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))), "different")
 
     await user.click(screen.getByRole("combobox"))
@@ -484,10 +537,7 @@ describe("Register page", () => {
     expect(await screen.findByText("Passwords do not match")).toBeInTheDocument()
 
     await user.clear(screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))))
-    await user.type(
-      screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))),
-      "password123"
-    )
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))), ACCEPTED)
     await user.click(screen.getByRole("button", { name: tAuth("actions.signUp") }))
     expect(inviteInput).toBeInTheDocument()
   })
@@ -534,25 +584,33 @@ describe("Register page", () => {
     expect(screen.getByText(tAuth("register.inviteOptional"))).toBeInTheDocument()
   })
 
-  it("uses strict password chip boundaries and exposes the selected strength", async () => {
+  it("checks every rule of the password policy and exposes the selected strength", async () => {
     const user = userEvent.setup()
     await renderRegister()
     const password = screen.getByLabelText(matchText(tAuth("fields.password")))
     const confirm = screen.getByLabelText(matchText(tAuth("fields.confirmPassword")))
-    const minLengthChip = screen.getByText(tAuth("register.passwordChip.minLength"))
-    const matchChip = screen.getByText(tAuth("register.passwordChip.match"))
+    const chip = (rule: string) => screen.getByText(tAuth(`register.passwordChip.${rule}`))
+    const metRules = () =>
+      [...document.querySelectorAll("[data-requirement]")]
+        .filter((item) => item.getAttribute("data-met") === "true")
+        .map((item) => item.getAttribute("data-requirement"))
 
-    await user.type(password, "1234567")
-    expect(minLengthChip).toHaveClass("text-[color:var(--text-secondary)]")
-    await user.type(password, "8")
-    expect(minLengthChip).toHaveClass("text-brand")
+    await user.type(password, "a".repeat(11))
+    expect(metRules()).toEqual(["lowercase"])
+    expect(chip("minLength")).toHaveClass("text-[color:var(--text-secondary)]")
+    await user.type(password, "A")
+    expect(metRules()).toEqual(["length", "uppercase", "lowercase"])
+    expect(chip("minLength")).toHaveClass("text-brand")
+    expect(chip("digit")).toHaveClass("text-[color:var(--text-secondary)]")
+    await user.type(password, "1!")
+    expect(metRules()).toEqual(["length", "uppercase", "lowercase", "digit", "special"])
     expect(document.querySelector('[style="width: 75%;"]')).toBeInTheDocument()
     expect(screen.getByText(tAuth("register.passwordStrengthLevel.good"))).toBeInTheDocument()
 
-    await user.type(confirm, "12345678")
-    expect(matchChip).toHaveClass("text-brand")
+    await user.type(confirm, `${"a".repeat(11)}A1!`)
+    expect(chip("match")).toHaveClass("text-brand")
     await user.clear(confirm)
-    expect(matchChip).toHaveClass("text-[color:var(--text-secondary)]")
+    expect(chip("match")).toHaveClass("text-[color:var(--text-secondary)]")
   })
 
   it.each(["light", "dark"] as const)(
@@ -582,22 +640,24 @@ describe("Register page", () => {
             )
           }
         }
+        const chips = ["minLength", "uppercase", "lowercase", "digit", "special", "match"].map(
+          (rule) => screen.getByText(tAuth(`register.passwordChip.${rule}`))
+        )
         const nodes = [
           document.getElementById("register-role-description"),
           document.getElementById("register-password-hint"),
-          screen.getByText(tAuth("register.passwordChip.minLength")),
-          screen.getByText(tAuth("register.passwordChip.match")),
+          ...chips,
         ]
         for (const node of nodes) expectReadable(node)
 
         const user = userEvent.setup()
         const password = screen.getByLabelText(matchText(tAuth("fields.password")))
         const confirmation = screen.getByLabelText(matchText(tAuth("fields.confirmPassword")))
-        await user.type(password, "1234567")
+        await user.type(password, "Aa1!aaa")
         expectReadable(await screen.findByText(tAuth("register.passwordStrengthLevel.good")))
-        await user.type(password, "8")
-        await user.type(confirmation, "12345678")
-        for (const chip of nodes.slice(2)) expectReadable(chip)
+        await user.type(password, "aaaaa")
+        await user.type(confirmation, "Aa1!aaaaaaaa")
+        for (const chip of chips) expectReadable(chip)
       } finally {
         document.documentElement.className = rootClass
         document.body.className = bodyClass
@@ -798,11 +858,8 @@ describe("Register page", () => {
     await renderRegister()
     await user.type(screen.getByLabelText(matchText(tAuth("fields.name"))), "Test User")
     await user.type(screen.getByLabelText(matchText(tAuth("fields.email"))), "user@example.com")
-    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), "password123")
-    await user.type(
-      screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))),
-      "password123"
-    )
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), ACCEPTED)
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))), ACCEPTED)
     await user.click(screen.getByRole("button", { name: tAuth("actions.signUp") }))
 
     const alert = await screen.findByRole("alert")
@@ -826,11 +883,8 @@ describe("Register page", () => {
     await renderRegister()
     await user.type(screen.getByLabelText(matchText(tAuth("fields.name"))), "Test User")
     await user.type(screen.getByLabelText(matchText(tAuth("fields.email"))), "user@example.com")
-    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), "password123")
-    await user.type(
-      screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))),
-      "password123"
-    )
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), ACCEPTED)
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))), ACCEPTED)
     await user.click(screen.getByRole("button", { name: tAuth("actions.signUp") }))
 
     const alert = await screen.findByRole("alert")
@@ -845,11 +899,8 @@ describe("Register page", () => {
     await renderRegister()
     await user.type(screen.getByLabelText(matchText(tAuth("fields.name"))), "Test User")
     await user.type(screen.getByLabelText(matchText(tAuth("fields.email"))), "user@example.com")
-    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), "password123")
-    await user.type(
-      screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))),
-      "password123"
-    )
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), ACCEPTED)
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))), ACCEPTED)
     await user.click(screen.getByRole("button", { name: tAuth("actions.signUp") }))
     expect(await screen.findByText(tAuth("messages.serviceUnavailable"))).toBeInTheDocument()
     expect(useRegistrationNoticeStore.getState().email).toBeNull()
@@ -864,11 +915,8 @@ describe("Register page", () => {
     await renderRegister()
     await user.type(screen.getByLabelText(matchText(tAuth("fields.name"))), "Test User")
     await user.type(screen.getByLabelText(matchText(tAuth("fields.email"))), "user@example.com")
-    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), "password123")
-    await user.type(
-      screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))),
-      "password123"
-    )
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), ACCEPTED)
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))), ACCEPTED)
     await user.click(screen.getByRole("button", { name: tAuth("actions.signUp") }))
 
     const alert = await screen.findByRole("alert")
@@ -882,11 +930,8 @@ describe("Register page", () => {
     await renderRegister()
     await user.type(screen.getByLabelText(matchText(tAuth("fields.name"))), "Test User")
     await user.type(screen.getByLabelText(matchText(tAuth("fields.email"))), "user@example.com")
-    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), "password123")
-    await user.type(
-      screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))),
-      "password123"
-    )
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), ACCEPTED)
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))), ACCEPTED)
 
     await user.click(screen.getByRole("button", { name: tAuth("actions.signUp") }))
 
@@ -905,7 +950,7 @@ describe("Register page", () => {
 
     const nameError = await screen.findByText("Name must be at least 2 characters")
     const emailError = screen.getByText("Invalid email address")
-    const passwordError = screen.getByText("Password must be at least 8 characters")
+    const passwordError = screen.getByText("Password must be at least 12 characters")
     const confirmError = screen.getByText("Please confirm your password")
 
     const name = screen.getByLabelText(matchText(tAuth("fields.name")))
@@ -952,6 +997,8 @@ describe("Register behaviour details", () => {
     await renderRegister()
 
     expect(screen.queryByText(tAuth("messages.capsLock"))).not.toBeInTheDocument()
+    expect(document.querySelectorAll("[data-requirement]")).toHaveLength(6)
+    expect(document.querySelectorAll('[data-met="true"]')).toHaveLength(0)
     expect(screen.getByText(tAuth("register.passwordChip.minLength"))).toHaveClass(
       "text-[color:var(--text-secondary)]"
     )

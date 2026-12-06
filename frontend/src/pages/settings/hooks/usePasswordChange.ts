@@ -5,6 +5,8 @@ import { useTranslation } from "react-i18next"
 import { isAxiosError } from "axios"
 
 import api from "@/api/client"
+import { newPasswordIssue } from "@/features/auth/schemas"
+import { describePasswordRejection } from "@/features/auth/serverErrors"
 import type { SetSnackbar } from "@/pages/settings/types"
 
 export interface UsePasswordChangeOptions {
@@ -45,6 +47,9 @@ export function usePasswordChange({
   const [confirmPasswordValue, setConfirmPasswordValue] = useState("")
   const [passwordBusy, setPasswordBusy] = useState(false)
   const [passwordError, setPasswordError] = useState<string | null>(null)
+  // A broken policy rule and a server rejection of the new password belong to
+  // the new-password field rather than the confirmation.
+  const [passwordErrorOnNew, setPasswordErrorOnNew] = useState(false)
   const [currentPasswordError, setCurrentPasswordError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -53,6 +58,7 @@ export function usePasswordChange({
     setConfirmPasswordValue("")
     setPasswordBusy(false)
     setPasswordError(null)
+    setPasswordErrorOnNew(false)
     setCurrentPasswordError(null)
   }, [captureOperation])
 
@@ -77,24 +83,16 @@ export function usePasswordChange({
 
   const isNewPasswordError = useMemo(() => {
     if (!passwordError) return false
-    return [
-      t("settings:security.password.errors.newRequired"),
-      t("settings:security.password.errors.same"),
-    ].includes(passwordError)
-  }, [passwordError, t])
-
-  const confirmPasswordMessage = useMemo(() => {
-    if (!passwordError) return null
-    if (
+    return (
+      passwordErrorOnNew ||
       [
         t("settings:security.password.errors.newRequired"),
         t("settings:security.password.errors.same"),
       ].includes(passwordError)
-    ) {
-      return null
-    }
-    return passwordError
-  }, [passwordError, t])
+    )
+  }, [passwordError, passwordErrorOnNew, t])
+
+  const confirmPasswordMessage = isNewPasswordError ? null : passwordError
 
   const handlePasswordSubmit = useCallback(
     async (options?: { skipStepUp?: boolean }) => {
@@ -103,6 +101,7 @@ export function usePasswordChange({
 
       setCurrentPasswordError(null)
       setPasswordError(null)
+      setPasswordErrorOnNew(false)
       let hasError = false
 
       // Validate current password
@@ -111,10 +110,14 @@ export function usePasswordChange({
         hasError = true
       }
 
-      // Validate new password
+      // Validate new password: present, within the server's policy, confirmed
       let derivedError: string | null = null
+      const ruleIssue = newPasswordIssue(newPasswordValue)
       if (!newPasswordValue) {
         derivedError = t("settings:security.password.errors.newRequired")
+      } else if (ruleIssue) {
+        derivedError = t(ruleIssue)
+        setPasswordErrorOnNew(true)
       } else if (!confirmPasswordValue) {
         derivedError = t("settings:security.password.errors.confirmRequired")
       } else if (newPasswordValue !== confirmPasswordValue) {
@@ -162,6 +165,14 @@ export function usePasswordChange({
             if (!isCurrent()) return
             await handlePasswordSubmit({ skipStepUp: true })
           })
+          return
+        }
+
+        // A rejected new password: the localized rule on the new-password field.
+        const rejection = describePasswordRejection(error, t)
+        if (rejection) {
+          setPasswordError(rejection)
+          setPasswordErrorOnNew(true)
           return
         }
 
