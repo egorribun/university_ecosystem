@@ -20,7 +20,8 @@ export type SubmitMfaChallengePayload = {
 export type AuthContextType = {
   isAuth: boolean
   login: (email: string, password: string, trustDevice?: boolean) => Promise<PendingMfaState | null>
-  logout: (options?: LogoutOptions) => Promise<void>
+  /** Resolves `true` when this tab signed its account out. */
+  logout: (options?: LogoutOptions) => Promise<boolean>
   user: UserState
   loading: boolean
   authOperation: boolean

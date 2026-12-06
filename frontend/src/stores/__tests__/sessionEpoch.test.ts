@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   acceptBrowserSessionGeneration,
+  adoptSignedOutBrowserSession,
   beginBrowserSessionTransition,
   captureSessionEpoch,
   establishBrowserSession,
@@ -12,6 +13,7 @@ import {
   isCurrentBrowserSession,
   matchesBrowserSession,
   rotateBrowserSession,
+  subscribeSessionIdentity,
 } from "../sessionEpoch"
 
 const KEY = "ecosystem.session.generation.v1"
@@ -880,4 +882,114 @@ describe("account lifetime epochs", () => {
       }
     }
   )
+})
+
+describe("site data cleared after a transition", () => {
+  it("recognises a transition whose marker was cleared with nothing written since", () => {
+    const transition = beginBrowserSessionTransition("logout")
+    expect(transition.status).toBe("verified")
+    expect(transition.isCleared()).toBe(false)
+
+    // A confirmed logout response's Clear-Site-Data removes the marker.
+    localStorage.clear()
+
+    expect(transition.isCurrent()).toBe(false)
+    expect(transition.isCleared()).toBe(true)
+  })
+
+  it("does not treat a successor's marker, a later transition or a new epoch as cleared", () => {
+    const succeeded = beginBrowserSessionTransition("logout")
+    localStorage.setItem(KEY, JSON.stringify({ nonce: "successor", hash: "profile-successor" }))
+    expect(succeeded.isCleared()).toBe(false)
+
+    resetBrowserSessionState()
+    const superseded = beginBrowserSessionTransition("logout")
+    expect(beginBrowserSessionTransition("login").status).toBe("verified")
+    localStorage.clear()
+    expect(superseded.isCleared()).toBe(false)
+
+    resetBrowserSessionState()
+    const invalidated = beginBrowserSessionTransition("logout")
+    localStorage.clear()
+    invalidateSessionEpoch()
+    expect(invalidated.isCleared()).toBe(false)
+  })
+
+  it("never reports a denied transition as cleared", () => {
+    localStorage.setItem(KEY, JSON.stringify({ nonce: "owned-generation", hash: "profile-a" }))
+    acceptBrowserSessionGeneration()
+    const originalSetItem = Storage.prototype.setItem.bind(localStorage)
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      originalSetItem(KEY, JSON.stringify({ nonce: "foreign-generation", hash: "profile-b" }))
+    })
+    let mismatched: ReturnType<typeof beginBrowserSessionTransition>
+    try {
+      mismatched = beginBrowserSessionTransition("logout")
+    } finally {
+      storageWrite.mockRestore()
+    }
+    expect(mismatched.status).toBe("denied")
+    localStorage.clear()
+    expect(mismatched.isCleared()).toBe(false)
+
+    localStorage.setItem(KEY, "not-json")
+    const refused = beginBrowserSessionTransition("logout")
+    localStorage.clear()
+    expect(refused.status).toBe("denied")
+    expect(refused.isCleared()).toBe(false)
+  })
+})
+
+describe("adopting a cleared marker in a signed-out tab", () => {
+  it("binds to the absence so the next login is verified", async () => {
+    localStorage.setItem(KEY, JSON.stringify({ nonce: "signed-out", hash: "profile-a" }))
+    acceptBrowserSessionGeneration()
+    localStorage.clear()
+    expect(isCurrentBrowserSession()).toBe(false)
+    expect(beginBrowserSessionTransition("login").status).toBe("denied")
+    const listener = vi.fn()
+    const unsubscribe = subscribeSessionIdentity(listener)
+
+    try {
+      adoptSignedOutBrowserSession()
+      await Promise.resolve()
+
+      expect(listener).toHaveBeenCalledOnce()
+      expect(isCurrentBrowserSession()).toBe(true)
+      expect(beginBrowserSessionTransition("login").status).toBe("verified")
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it("keeps a present marker stale", () => {
+    localStorage.setItem(KEY, JSON.stringify({ nonce: "tab-a", hash: "profile-a" }))
+    acceptBrowserSessionGeneration()
+    localStorage.setItem(KEY, JSON.stringify({ nonce: "tab-b", hash: "profile-b" }))
+
+    adoptSignedOutBrowserSession()
+
+    expect(hasStaleBrowserSessionBinding()).toBe(true)
+    expect(isCurrentBrowserSession()).toBe(false)
+  })
+
+  it("keeps a failed-rotation latch when the marker is later removed", () => {
+    localStorage.setItem(KEY, JSON.stringify({ nonce: "owned", hash: "profile-owned" }))
+    acceptBrowserSessionGeneration()
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError")
+    })
+    try {
+      rotateBrowserSession()
+    } finally {
+      storageWrite.mockRestore()
+    }
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
+    localStorage.clear()
+
+    adoptSignedOutBrowserSession()
+
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
+    expect(isCurrentBrowserSession()).toBe(false)
+  })
 })

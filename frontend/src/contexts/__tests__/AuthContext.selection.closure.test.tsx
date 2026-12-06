@@ -31,7 +31,7 @@ const pending: PendingMfaState = {
 
 const actionSet = () => ({
   login: vi.fn(async () => null),
-  logout: vi.fn(async () => undefined),
+  logout: vi.fn(async () => false),
   setUser: vi.fn(),
   refresh: vi.fn(async () => undefined),
   submitMfaChallenge: vi.fn(async () => true),

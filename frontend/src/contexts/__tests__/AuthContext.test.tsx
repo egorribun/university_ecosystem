@@ -198,6 +198,48 @@ describe("AuthProvider caching", () => {
     queryClient.clear()
   })
 
+  it("finishes a confirmed logout after its Clear-Site-Data removed the session marker", async () => {
+    const broadcasts: unknown[] = []
+    class FakeBroadcastChannel {
+      constructor(readonly name: string) {}
+      addEventListener() {}
+      removeEventListener() {}
+      postMessage(data: unknown) {
+        broadcasts.push([this.name, data])
+      }
+      close() {}
+    }
+    vi.stubGlobal("BroadcastChannel", FakeBroadcastChannel)
+    try {
+      const { queryClient, wrapper } = setup()
+      const { result, unmount } = renderHook(() => useAuth(), { wrapper })
+      await waitFor(() => expect(result.current.user?.id).toBe(testUser.id))
+      const personalKey = ["messenger", "conversations", testUser.id]
+      queryClient.setQueryData(personalKey, [{ id: "private-thread" }])
+      vi.mocked(api.post).mockImplementationOnce(async () => {
+        // The browser applies the response's Clear-Site-Data before the request settles.
+        localStorage.clear()
+        return { status: 200, data: {} } as never
+      })
+      let signedOut: boolean | undefined
+
+      await act(async () => {
+        signedOut = await result.current.logout()
+      })
+
+      expect(signedOut).toBe(true)
+      await waitFor(() => expect(result.current.user).toBeNull())
+      expect(queryClient.getQueryData(personalKey)).toBeUndefined()
+      expect(queryClient.getQueryData(currentUserQueryKey)).toBeNull()
+      // Other tabs leave their protected pages through the shared profile channel.
+      expect(broadcasts).toContainEqual(["ecosystem.profile.sync", { type: "unauthorized" }])
+      unmount()
+      queryClient.clear()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("synchronizes cached profile state when storage changes", { timeout: 20000 }, async () => {
     localStorage.setItem("token", "token-789")
     const { queryClient, wrapper } = setup()

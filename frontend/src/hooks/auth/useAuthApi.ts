@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react"
 import {
+  adoptSignedOutBrowserSession,
   beginBrowserSessionTransition,
   captureSessionEpoch,
   type BrowserSessionTransitionOperation,
@@ -36,6 +37,7 @@ import {
   clearLogoutNotice,
   markLogoutUnconfirmed,
   markOfflineChangesDiscarded,
+  markSignedOut,
 } from "@/stores/logoutNoticeStore"
 import { captureOfflineSession, discardOfflineSession } from "@/api/offlineMutationQueue"
 import { incrementSessionEpoch } from "@/api/interceptors/etagCache"
@@ -124,12 +126,12 @@ export const useAuthApi = (
   const beginAuthTransition = useCallback((operation: BrowserSessionTransitionOperation) => {
     const localAttempt = ++authTransitionAttemptRef.current
     const transition = beginBrowserSessionTransition(operation)
+    const isLatestLocalAttempt = () =>
+      mounted.current && authTransitionAttemptRef.current === localAttempt
     return {
       status: transition.status,
-      isCurrent: () =>
-        mounted.current &&
-        authTransitionAttemptRef.current === localAttempt &&
-        transition.isCurrent(),
+      isCurrent: () => isLatestLocalAttempt() && transition.isCurrent(),
+      isCleared: () => isLatestLocalAttempt() && transition.isCleared(),
     }
   }, [])
 
@@ -176,6 +178,10 @@ export const useAuthApi = (
       trustDevice = false
     ): Promise<PendingMfaState | null> => {
       if (authOperation) return null
+      // A tab without an account may still be bound to the marker that a
+      // confirmed logout removed, here or in another tab; reloading would bind
+      // it to that absence too.
+      if (user === null) adoptSignedOutBrowserSession()
       const transition = beginAuthTransition("login")
       if (transition.status === "denied") throw new Error(t("login.sessionChanged"))
       const ownsSession = transition.isCurrent
@@ -257,15 +263,33 @@ export const useAuthApi = (
       t,
       updatePendingMfa,
       updateSessionSigningKey,
+      user,
     ]
   )
 
   const logout = useCallback(
-    async ({ serverRevocationConfirmed = false }: LogoutOptions = {}) => {
+    async ({ serverRevocationConfirmed = false }: LogoutOptions = {}): Promise<boolean> => {
       const endingOfflineSession = captureOfflineSession()
       const transition = beginAuthTransition("logout")
-      if (transition.status === "denied") return
+      if (transition.status === "denied") {
+        if (!mounted.current) return false
+        // Another tab changed or removed the shared generation, so the browser's
+        // cookies may belong to another sign-in: send nothing with them. This tab
+        // still leaves its account, without clearing shared storage or other tabs.
+        if (!serverRevocationConfirmed) {
+          markLogoutUnconfirmed()
+          logWarning("Server logout could not be confirmed; local cleanup will continue")
+        }
+        markSignedOut()
+        handleUnauthorized({ broadcast: false, persist: false })
+        return true
+      }
       const ownsSession = transition.isCurrent
+      // A confirmed logout's Clear-Site-Data removes the generation marker this
+      // transition owns, so ownership alone would disown the server's own answer.
+      let serverSignedOut = false
+      const ownsOutcome = () => ownsSession() || (serverSignedOut && transition.isCleared())
+      let signedOut = false
       try {
         // Owner decision 2026-11-24: sign-out discards the session's unsent offline changes
         // and says so. Do it first: a confirmed logout's Clear-Site-Data wipes them silently.
@@ -283,9 +307,15 @@ export const useAuthApi = (
             logWarning("Failed to release push binding on logout")
           })
           // Do not send an old account's request with a successor's cookies.
-          if (!ownsSession()) return
-          await api.post("/auth/logout")
-          if (ownsSession()) clearLogoutNotice()
+          if (!ownsSession()) return false
+          try {
+            await api.post("/auth/logout")
+          } catch (error) {
+            // A 401 means the server already treats this session as signed out.
+            if (!isAxiosError(error) || error.response?.status !== 401) throw error
+          }
+          serverSignedOut = true
+          if (ownsOutcome()) clearLogoutNotice()
         } else if (serverRevocationConfirmed && ownsSession()) {
           clearLogoutNotice()
         }
@@ -300,8 +330,14 @@ export const useAuthApi = (
           }
         }
       } finally {
-        if (mounted.current && ownsSession()) handleUnauthorized()
+        if (mounted.current && ownsOutcome()) {
+          markSignedOut()
+          handleUnauthorized()
+          if (serverSignedOut) adoptSignedOutBrowserSession()
+          signedOut = true
+        }
       }
+      return signedOut
     },
     [beginAuthTransition, handleUnauthorized, user]
   )

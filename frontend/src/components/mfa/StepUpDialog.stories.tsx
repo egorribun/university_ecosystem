@@ -34,7 +34,7 @@ const PENDING_MFA: PendingMfaState = {
 
 const authActions = {
   login: async () => null,
-  logout: async () => {},
+  logout: async () => false,
   setUser: () => {},
   refresh: async () => {},
   submitMfaChallenge: async () => true,
