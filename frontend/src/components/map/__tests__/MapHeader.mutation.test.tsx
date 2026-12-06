@@ -10,26 +10,23 @@ vi.mock("react-i18next", () => ({
 import { MapHeader } from "@/components/map/MapHeader"
 
 describe("MapHeader mutation contracts", () => {
-  it("uses the map namespace and preserves the title badge styling and copy", () => {
+  it("uses the map namespace and the shared page-header title and badge", () => {
     useTranslationMock.mockReturnValue({ t: (key: string) => `translated:${key}` })
 
-    render(<MapHeader />)
+    const { container } = render(<MapHeader />)
 
     expect(useTranslationMock).toHaveBeenCalledWith("map")
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-      "translated:page.titletranslated:page.badge"
-    )
+    // The badge sits beside the heading, so the heading name is the bare title.
+    expect(
+      screen.getByRole("heading", { level: 1, name: "translated:page.title" })
+    ).toBeInTheDocument()
     const badge = screen.getByText("translated:page.badge")
-    expect(badge).toHaveClass(
-      "border-border-subtle",
-      "bg-surface",
-      "rounded-full",
-      "px-2",
-      "py-0.5"
-    )
-    // Small badge copy uses the AA text token, not the icon accent (~2.4:1).
-    expect(badge).toHaveClass("text-(--map-badge-text)")
-    expect(badge).not.toHaveClass("text-[var(--map-accent-icon)]")
-    expect((badge as HTMLElement).style.fontSize).toBe("0.6em")
+    expect(badge).not.toHaveAttribute("role")
+    // The shared neutral pill replaced the map-only teal badge.
+    expect(badge).toHaveClass("border-border-subtle", "bg-surface", "text-text-secondary")
+    expect(badge).not.toHaveClass("text-(--map-badge-text)")
+    expect(badge.getAttribute("style")).toBeNull()
+    // The search and category row follows 16px below the header.
+    expect(container.querySelector("header")).toHaveClass("mb-4")
   })
 })

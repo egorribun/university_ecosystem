@@ -31,6 +31,11 @@ describe("MapCategoryFilter", () => {
     expect(radios.slice(2).every((radio) => radio.getAttribute("aria-checked") === "false")).toBe(
       true
     )
+    // The shared filter chip: 44px targets and the brand fill for the
+    // selection, as on the News and Events category rows.
+    for (const radio of radios) expect(radio).toHaveClass("min-h-[44px]", "rounded-full", "border")
+    expect(radios[1]).toHaveClass("bg-brand-solid", "text-on-brand")
+    expect(radios[0]).toHaveClass("bg-surface-mix", "text-text-secondary")
   })
 
   it("reports the selected category", async () => {

@@ -37427,6 +37427,8 @@ _VISUAL_READINESS_CONTRACT_REVERSALS = (
 
 
 def _visual_readiness_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer page header layer restores its exact predecessor contract first.
+    actual = _page_header_source_if_current(path, actual)
     pins = _VISUAL_READINESS_SOURCE_PINS.get(path)
     if pins is None:
         return actual
@@ -37533,8 +37535,8 @@ def test_visual_readiness_companion_remains_exactly_bound() -> None:
     [_VISUAL_READINESS_AUDIT, _VISUAL_READINESS_CONTRACT, _VISUAL_READINESS_LEDGER],
 )
 def test_visual_readiness_projection_restores_exact_predecessor(path: str) -> None:
-    root = Path(__file__).resolve().parents[1]
-    actual = _nov21_source_predecessor(path, (root / path).read_bytes())
+    # The newer page header layer yields its exact predecessor contract and ledger.
+    actual = _nov21_source_predecessor(path, _page_header_restored(path))
     previous, current = _VISUAL_READINESS_SOURCE_PINS[path]
     assert hashlib.sha256(actual).digest() == current
     historical = _visual_readiness_source_predecessor(path, actual)
@@ -37600,8 +37602,8 @@ def test_visual_readiness_projection_rejects_extra_source_bytes(path: str) -> No
 def test_visual_readiness_projection_rejects_drift_with_spoofed_postimage(
     path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    root = Path(__file__).resolve().parents[1]
-    actual = (root / path).read_bytes()
+    # The newer page header layer yields its exact predecessor contract and ledger.
+    actual = _page_header_restored(path)
     if path == _VISUAL_READINESS_AUDIT:
         fragment = _VISUAL_READINESS_AUDIT_REVERSALS[0][0]
     elif path == _VISUAL_READINESS_CONTRACT:
@@ -37629,7 +37631,8 @@ def test_visual_readiness_projection_checks_added_test_block(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     path = _VISUAL_READINESS_CONTRACT
-    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    # The newer page header layer yields its exact predecessor contract.
+    actual = _page_header_restored(path)
     fragment = b'  let busy = "false"\n'
     assert actual.count(fragment) == 1
     changed = actual.replace(fragment, b'  let busy = "true"\n', 1)
@@ -40996,8 +40999,11 @@ def test_npm_sealed_predecessor_maps_only_sealed_manifest_digests() -> None:
 
 def test_npm_projection_policy_changes_only_the_two_manifest_identities() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    # The newer page header layer restores its own record 471 first.
+    policy = _page_header_policy_predecessor(
+        json.loads(
+            (root / "quality/security-false-positive-dispositions.json").read_bytes()
+        )
     )
     previous = _npm_projection_policy_predecessor(policy)
     assert [
@@ -44239,6 +44245,8 @@ _DOMPURIFY35_ROWS = {
 def _dompurify35_source_predecessor(path: str, actual: bytes) -> bytes:
     if path != _DOMPURIFY_LEDGER:
         return actual
+    # The newer page header layer restores its exact predecessor ledger first.
+    actual = _page_header_source_if_current(path, actual)
     previous, current = _DOMPURIFY35_LEDGER_PINS
     digest = hashlib.sha256(actual).digest()
     if digest == previous:
@@ -44261,6 +44269,7 @@ def _dompurify35_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _dompurify35_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _page_header_source_if_current(path, actual)
     if (
         path == _DOMPURIFY_LEDGER
         and hashlib.sha256(actual).digest() == _DOMPURIFY35_LEDGER_PINS[1]
@@ -44294,7 +44303,8 @@ def _dompurify35_manifest_predecessor(
 
 
 def _dompurify35_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = copy.deepcopy(policy)
+    # The newer page header layer restores its exact predecessor row first.
+    restored = _page_header_policy_predecessor(policy)
     records = restored["records"]
     for record, _path, _projection, previous, current in _DOMPURIFY35_COMPANIONS:
         if len(records) <= record:
@@ -44318,8 +44328,10 @@ def _dompurify35_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _dompurify35_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    return _page_header_policy_predecessor(
+        json.loads(
+            (root / "quality/security-false-positive-dispositions.json").read_bytes()
+        )
     )
 
 
@@ -44343,9 +44355,9 @@ def _dompurify35_restored(path: str) -> bytes:
 
 
 def test_dompurify35_rebind_restores_exact_ledger_predecessor() -> None:
-    root = Path(__file__).resolve().parents[1]
     previous, current = _DOMPURIFY35_LEDGER_PINS
-    live = (root / _DOMPURIFY_LEDGER).read_bytes()
+    # The newer page header layer yields this layer's current ledger.
+    live = _page_header_restored(_DOMPURIFY_LEDGER)
     assert hashlib.sha256(live).digest() == current
     restored = _dompurify35_source_predecessor(_DOMPURIFY_LEDGER, live)
     assert hashlib.sha256(restored).digest() == previous
@@ -44372,7 +44384,8 @@ def test_dompurify35_companions_bind_the_rebound_identities() -> None:
     from scripts.quality import semgrep_dispositions_gate as gate
 
     root = Path(__file__).resolve().parents[1]
-    ledger_bytes = (root / _DOMPURIFY_LEDGER).read_bytes()
+    # The newer page header layer yields this layer's current ledger.
+    ledger_bytes = _page_header_restored(_DOMPURIFY_LEDGER)
     ledger = json.loads(ledger_bytes)
     policy = _dompurify35_live_policy()
     assert len(ledger["dispositions"]) == 15
@@ -44661,7 +44674,8 @@ def test_dompurify35_full_chain_rejects_identity_drift(record: int) -> None:
 def test_dompurify35_rejects_spoofed_ledger_drift(
     companion_index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    actual = (Path(__file__).resolve().parents[1] / _DOMPURIFY_LEDGER).read_bytes()
+    # The newer page header layer yields this layer's current ledger.
+    actual = _page_header_restored(_DOMPURIFY_LEDGER)
     fragment = _DOMPURIFY35_COMPANIONS[companion_index][4].hex().encode("ascii")
     assert actual.count(fragment) == 1
     replacement = b"" if mutation == "missing" else fragment + fragment
@@ -44709,3 +44723,420 @@ def test_dompurify35_rebind_adds_no_identity() -> None:
             if row["identity"]["hashed_secret_bytes"] in identities
         ]
         assert holders == [record]
+
+
+# Shared page header, 2026-12-06: the Events heading moves into the shared
+# PageHeader component, which renders the title as the heading's only text and the
+# count pill after the <h1>. The visual smoke contract follows that markup: its
+# Events heading test reads PageHeader.tsx and checks that the pill follows the
+# heading. The contract is the companion of the Semgrep detect-redos row for
+# frontend/scripts/authenticated-visual-audit.mjs (ledger row 3, index 2), so its
+# companion digest and the public-integrity identity in policy record 471 are
+# rebound one-to-one (owner approved the rebind on 2026-12-06). As in the
+# 2026-11-20 visual-readiness rebind of the same record, only the identity bytes
+# change: path, type, category, owner, review date, evidence and expiry are kept,
+# and the ledger row keeps its finding, reason, context, line digest, approval
+# date and expiry. This newest layer heads the chain: the DOMPurify 3.5.0 layer
+# applies it first to the ledger and the policy, and the visual-readiness layer
+# applies it first to the contract, so it restores the exact predecessor bytes and
+# row before any older layer runs. No identity is added: the inventory stays
+# 524/242/27/15.
+_PAGE_HEADER_LEDGER = "quality/semgrep-dispositions.json"
+_PAGE_HEADER_CONTRACT = "frontend/scripts/visual-smoke-contract.test.mjs"
+_PAGE_HEADER_AUDIT = "frontend/scripts/authenticated-visual-audit.mjs"
+_PAGE_HEADER_LEDGER_ROW = 2
+_PAGE_HEADER_RECORD = 471
+# path -> (exact predecessor digest, exact current digest)
+_PAGE_HEADER_PINS = {
+    _PAGE_HEADER_CONTRACT: (
+        _VISUAL_READINESS_SOURCE_PINS[_VISUAL_READINESS_CONTRACT][1],
+        bytes.fromhex(
+            "d3 eb 18 05 dc bc b2 94 46 88 d8 93 d8 f2 a1 bb"
+            " 8f 4d f6 58 f8 c0 28 5c 84 00 9e 9c ea 1c ff 40"
+        ),
+    ),
+    _PAGE_HEADER_LEDGER: (
+        _DOMPURIFY35_LEDGER_PINS[1],
+        bytes.fromhex(
+            "15 0a 92 c9 ff 90 ae 9e 63 1e fa fb cf 46 19 18"
+            " 38 c1 92 55 5a 77 8c 2e 95 c1 f6 95 99 1d eb 22"
+        ),
+    ),
+}
+# policy record 471 -> canonical SHA-256 of the record (before, after)
+_PAGE_HEADER_ROW_SHA256 = (
+    bytes.fromhex(
+        "7e 37 31 9d fe 9c 7e e6 b6 06 54 76 18 e7 bd 30"
+        " cd 90 1a 57 75 60 ec 2a 63 b9 d8 0e 60 db 3e 3c"
+    ),
+    bytes.fromhex(
+        "0a ea fe a7 75 62 ba a7 f8 75 51 89 88 4a 71 8b"
+        " bc fc fc a5 f5 be b3 76 6d e7 e8 bf 26 90 e2 d6"
+    ),
+)
+# The exact contract edits inside the Events heading test (current bytes,
+# predecessor bytes).
+_PAGE_HEADER_CONTRACT_REVERSALS = (
+    (
+        b'test("Events localized heading ignores a count badge while preserving visibility", async () => {\n'
+        b"  const [audit, eventsHeader, pageHeader, eventsFeature] = await Promise.all([\n",
+        b'test("Events localized heading ignores the nested count badge while preserving visibility", async () => {\n'
+        b"  const [audit, eventsHeader, eventsFeature] = await Promise.all([\n",
+    ),
+    (
+        b'    readFile(sourceFile("frontend", "src", "components", "ui", "PageHeader.tsx"), "utf8"),\n',
+        b"",
+    ),
+    (
+        b"  assert.match(\n"
+        b"    eventsHeader,\n"
+        b'    /<PageHeader[\\s\\S]*?title=\\{t\\("events:pageTitle"\\)\\}[\\s\\S]*?badge=\\{eventsCount\\}/u\n'
+        b"  )\n"
+        b"  // The shared header renders the title as the heading's only text and the\n"
+        b"  // count pill after the heading, so the audit's direct text nodes are the title.\n"
+        b'  const headingMarkup = pageHeader.match(/<h1\\b[\\s\\S]*?<\\/h1>/u)?.[0] ?? ""\n'
+        b"  assert.match(headingMarkup, />\\s*\\{title\\}\\s*<\\/h1>$/u)\n"
+        b"  assert.match(pageHeader, /<\\/h1>[\\s\\S]*?\\{badge != null && \\([\\s\\S]*?<span[\\s\\S]*?\\{badge\\}/u)\n",
+        b'  const headingMarkup = eventsHeader.match(/<h1\\b[\\s\\S]*?<\\/h1>/u)?.[0] ?? ""\n'
+        b'  assert.match(headingMarkup, /\\{t\\("events:pageTitle"\\)\\}/u)\n'
+        b"  assert.match(headingMarkup, /\\{eventsCount != null && \\([\\s\\S]*?<span[\\s\\S]*?\\{eventsCount\\}/u)\n",
+    ),
+)
+
+
+def _page_header_row_digest(row: dict[str, Any]) -> bytes:
+    return hashlib.sha256(
+        json.dumps(
+            row, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+    ).digest()
+
+
+def _page_header_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _PAGE_HEADER_PINS.get(path)
+    if pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _PAGE_HEADER_LEDGER:
+        contract_previous, contract_current = _PAGE_HEADER_PINS[_PAGE_HEADER_CONTRACT]
+        reversals: tuple[tuple[bytes, bytes], ...] = (
+            (
+                contract_current.hex().encode("ascii"),
+                contract_previous.hex().encode("ascii"),
+            ),
+        )
+    else:
+        reversals = _PAGE_HEADER_CONTRACT_REVERSALS
+    historical = actual
+    for current_fragment, previous_fragment in reversals:
+        assert historical.count(current_fragment) == 1, message
+        historical = historical.replace(current_fragment, previous_fragment, 1)
+    assert hashlib.sha256(historical).digest() == previous, message
+    return historical
+
+
+def _page_header_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _PAGE_HEADER_PINS.get(path)
+    if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
+        return _page_header_source_predecessor(path, actual)
+    return actual
+
+
+def _page_header_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    restored = copy.deepcopy(policy)
+    records = restored["records"]
+    if len(records) <= _PAGE_HEADER_RECORD:
+        return restored
+    row = records[_PAGE_HEADER_RECORD]
+    previous, current = _PAGE_HEADER_PINS[_PAGE_HEADER_CONTRACT]
+    if row["identity"]["hashed_secret_bytes"] != _nov15_identity(current.hex()):
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "page header disposition count changed"
+    before, after = _PAGE_HEADER_ROW_SHA256
+    assert _page_header_row_digest(row) == after, (
+        "page header disposition approval metadata changed"
+    )
+    # Only the identity bytes were rebound; every other field is kept.
+    row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+    assert _page_header_row_digest(row) == before, (
+        "page header predecessor approval metadata changed"
+    )
+    return restored
+
+
+def _page_header_live_policy() -> dict[str, Any]:
+    root = Path(__file__).resolve().parents[1]
+    return json.loads(
+        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    )
+
+
+def _page_header_restored(path: str) -> bytes:
+    """Return a live file mapped back to its generation before the page header."""
+
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    return _page_header_source_predecessor(path, actual)
+
+
+def test_page_header_rebind_restores_exact_source_predecessors() -> None:
+    root = Path(__file__).resolve().parents[1]
+    for path, (previous, current) in _PAGE_HEADER_PINS.items():
+        live = (root / path).read_bytes()
+        assert hashlib.sha256(live).digest() == current
+        restored = _page_header_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert restored == _page_header_restored(path)
+        assert _page_header_source_predecessor(path, restored) == restored
+        assert _page_header_source_if_current(path, live) == restored
+        assert _page_header_source_if_current(path, restored) == restored
+    # The older DOMPurify 3.5.0, micromatch and AUD-154 layers continue from the
+    # restored ledger, whichever generation they receive.
+    ledger = (root / _PAGE_HEADER_LEDGER).read_bytes()
+    prior_ledger = _page_header_restored(_PAGE_HEADER_LEDGER)
+    older = _dompurify35_source_predecessor(_PAGE_HEADER_LEDGER, ledger)
+    assert older == _dompurify35_source_predecessor(_PAGE_HEADER_LEDGER, prior_ledger)
+    assert hashlib.sha256(older).digest() == _DOMPURIFY35_LEDGER_PINS[0]
+    assert _dompurify35_source_if_current(_PAGE_HEADER_LEDGER, ledger) == older
+    oldest = _micromatch_source_predecessor(_PAGE_HEADER_LEDGER, ledger)
+    assert oldest == _micromatch_source_predecessor(_PAGE_HEADER_LEDGER, prior_ledger)
+    assert hashlib.sha256(oldest).digest() == _MICROMATCH_LEDGER_PREVIOUS
+    assert _aud154_historical_source_bytes(_PAGE_HEADER_LEDGER, ledger) == (
+        _aud154_historical_source_bytes(_PAGE_HEADER_LEDGER, prior_ledger)
+    )
+    # The older visual-readiness and NOV20 layers continue from the restored
+    # contract, whichever generation they receive.
+    contract = (root / _PAGE_HEADER_CONTRACT).read_bytes()
+    prior_contract = _page_header_restored(_PAGE_HEADER_CONTRACT)
+    readiness = _visual_readiness_source_predecessor(_PAGE_HEADER_CONTRACT, contract)
+    assert readiness == _visual_readiness_source_predecessor(
+        _PAGE_HEADER_CONTRACT, prior_contract
+    )
+    readiness_previous, _ = _VISUAL_READINESS_SOURCE_PINS[_VISUAL_READINESS_CONTRACT]
+    assert hashlib.sha256(readiness).digest() == readiness_previous
+    assert _nov20_live_predecessor(_PAGE_HEADER_CONTRACT, contract) == readiness
+    assert _page_header_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _page_header_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_page_header_companion_binds_the_rebound_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    ledger_bytes = (root / _PAGE_HEADER_LEDGER).read_bytes()
+    ledger = json.loads(ledger_bytes)
+    policy = _page_header_live_policy()
+    assert len(ledger["dispositions"]) == 15
+    assert len(policy["records"]) == 524
+    previous, current = _PAGE_HEADER_PINS[_PAGE_HEADER_CONTRACT]
+    pin = hashlib.sha256((root / _PAGE_HEADER_CONTRACT).read_bytes()).hexdigest()
+    assert pin == current.hex()
+    entry = ledger["dispositions"][_PAGE_HEADER_LEDGER_ROW]
+    assert entry["path"] == _PAGE_HEADER_AUDIT
+    assert (
+        entry["check_id"] == "javascript.lang.security.audit.detect-redos.detect-redos"
+    )
+    assert entry["companions"] == [{"path": _PAGE_HEADER_CONTRACT, "sha256": pin}]
+    assert ledger_bytes.count(pin.encode("ascii")) == 1
+    assert previous.hex().encode("ascii") not in ledger_bytes
+    # The Semgrep disposition itself is unchanged: the predecessor ledger differs
+    # only in this one companion digest.
+    before = json.loads(_page_header_restored(_PAGE_HEADER_LEDGER))
+    assert before["dispositions"][_PAGE_HEADER_LEDGER_ROW]["companions"] == [
+        {"path": _PAGE_HEADER_CONTRACT, "sha256": previous.hex()}
+    ]
+    before["dispositions"][_PAGE_HEADER_LEDGER_ROW]["companions"] = entry["companions"]
+    assert before == ledger
+    row = policy["records"][_PAGE_HEADER_RECORD]
+    identity = row["identity"]
+    assert identity["hashed_secret_bytes"] == _nov15_identity(pin)
+    assert identity["path"] == _PAGE_HEADER_LEDGER
+    assert identity["type"] == "Hex High Entropy String"
+    assert row["category"] == "public_integrity_digest"
+    assert row["approval_status"] == "approved"
+    assert row["owner"] == "egorribun"
+    assert row["reviewed_on"] == "2026-11-06"
+    assert row["expires_on"] == "2027-01-10"
+    # The evidence keeps its pre-rebind text, as in the visual-readiness rebind.
+    assert f"for {_PAGE_HEADER_CONTRACT}, declared by Semgrep" in row["evidence"]
+    assert "2026-12-06" not in row["evidence"]
+
+
+def test_page_header_rebind_changes_only_one_existing_identity() -> None:
+    policy = _page_header_live_policy()
+    unchanged = copy.deepcopy(policy)
+    restored = _page_header_policy_predecessor(policy)
+    assert policy == unchanged
+    assert len(restored["records"]) == len(policy["records"]) == 524
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == [_PAGE_HEADER_RECORD]
+    live_row = policy["records"][_PAGE_HEADER_RECORD]
+    before = restored["records"][_PAGE_HEADER_RECORD]
+    assert {key for key in live_row if live_row[key] != before[key]} == {"identity"}
+    assert {
+        key
+        for key in live_row["identity"]
+        if live_row["identity"][key] != before["identity"][key]
+    } == {"hashed_secret_bytes"}
+    previous, _current = _PAGE_HEADER_PINS[_PAGE_HEADER_CONTRACT]
+    assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(previous.hex())
+    assert _page_header_row_digest(before) == _PAGE_HEADER_ROW_SHA256[0]
+    assert _page_header_row_digest(live_row) == _PAGE_HEADER_ROW_SHA256[1]
+    assert _page_header_policy_predecessor(restored) == restored
+    # The older DOMPurify 3.5.0 layer applies this layer first and then maps only
+    # its own two records one generation further back.
+    older = _dompurify35_policy_predecessor(restored)
+    assert [
+        index
+        for index, (current, previous_row) in enumerate(
+            zip(restored["records"], older["records"], strict=True)
+        )
+        if current != previous_row
+    ] == sorted(_DOMPURIFY35_ROWS)
+    assert _dompurify35_policy_predecessor(policy) == older
+    # The visual-readiness layer maps record 471 to its 2026-11-20 predecessor.
+    readiness = _visual_readiness_policy_predecessor(restored)
+    assert [
+        index
+        for index, (current, previous_row) in enumerate(
+            zip(restored["records"], readiness["records"], strict=True)
+        )
+        if current != previous_row
+    ] == [_PAGE_HEADER_RECORD]
+    assert readiness["records"][_PAGE_HEADER_RECORD]["identity"][
+        "hashed_secret_bytes"
+    ] == _nov15_identity(
+        _VISUAL_READINESS_SOURCE_PINS[_VISUAL_READINESS_CONTRACT][0].hex()
+    )
+    _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "path",
+        "type",
+        "category",
+        "evidence",
+        "owner",
+        "expires_on",
+        "reviewed_on",
+        "approval",
+    ],
+)
+def test_page_header_policy_rejects_approval_drift(field: str) -> None:
+    policy = _page_header_live_policy()
+    row = policy["records"][_PAGE_HEADER_RECORD]
+    if field in {"path", "type"}:
+        row["identity"][field] += " changed"
+    elif field == "approval":
+        row["approval_status"] = "pending"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _page_header_policy_predecessor(policy)
+    # The older layers apply this layer first and reject the same drift.
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _dompurify35_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_page_header_policy_rejects_inventory_drift(change: str) -> None:
+    policy = _page_header_live_policy()
+    if change == "missing":
+        policy["records"].pop()
+    else:
+        policy["records"].append(copy.deepcopy(policy["records"][-1]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _page_header_policy_predecessor(policy)
+
+
+def test_page_header_full_chain_rejects_identity_drift() -> None:
+    policy = _page_header_live_policy()
+    policy["records"][_PAGE_HEADER_RECORD]["identity"]["hashed_secret_bytes"][0] ^= 1
+    with pytest.raises(AssertionError):
+        _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize(
+    "fragment_index", range(len(_PAGE_HEADER_CONTRACT_REVERSALS) + 1)
+)
+@pytest.mark.parametrize("mutation", ["missing", "duplicate", "changed"])
+def test_page_header_rejects_spoofed_source_drift(
+    fragment_index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if fragment_index < len(_PAGE_HEADER_CONTRACT_REVERSALS):
+        path = _PAGE_HEADER_CONTRACT
+        fragment = _PAGE_HEADER_CONTRACT_REVERSALS[fragment_index][0]
+    else:
+        path = _PAGE_HEADER_LEDGER
+        fragment = _PAGE_HEADER_PINS[_PAGE_HEADER_CONTRACT][1].hex().encode("ascii")
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    assert actual.count(fragment) == 1
+    replacement = b"" if mutation == "missing" else fragment + fragment
+    if mutation == "changed":
+        replacement = fragment[:-2] + b"!" + fragment[-1:]
+    changed = actual.replace(fragment, replacement, 1)
+    previous, _current = _PAGE_HEADER_PINS[path]
+    # Pass the digest guard so that the exact fragment guards are the ones that fire.
+    monkeypatch.setitem(
+        _PAGE_HEADER_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _page_header_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_PAGE_HEADER_PINS))
+def test_page_header_rejects_unrecognized_source(path: str) -> None:
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes() + b"\n"
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _page_header_source_predecessor(path, actual)
+    # The chained older layers reject the same drift after the newest layer.
+    if path == _PAGE_HEADER_LEDGER:
+        with pytest.raises(AssertionError, match="conditional disposition source"):
+            _dompurify35_source_predecessor(path, actual)
+        with pytest.raises(AssertionError, match="conditional disposition source"):
+            _aud154_combined_source_predecessor(path, actual)
+    else:
+        with pytest.raises(AssertionError, match="conditional disposition source"):
+            _visual_readiness_source_predecessor(path, actual)
+        with pytest.raises(AssertionError, match="conditional disposition source"):
+            _nov20_live_predecessor(path, actual)
+
+
+def test_page_header_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = _page_header_live_policy()
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / _PAGE_HEADER_LEDGER).read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    fingerprints = [
+        line
+        for line in (root / ".gitleaksignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert len(fingerprints) == 27
+    # Record 471 keeps its index; no other record carries any generation's
+    # identity of the contract.
+    generations = (
+        _PAGE_HEADER_PINS[_PAGE_HEADER_CONTRACT][1],
+        *_VISUAL_READINESS_SOURCE_PINS[_VISUAL_READINESS_CONTRACT],
+    )
+    identities = [_nov15_identity(pin.hex()) for pin in generations]
+    holders = [
+        index
+        for index, row in enumerate(policy["records"])
+        if row["identity"]["hashed_secret_bytes"] in identities
+    ]
+    assert holders == [_PAGE_HEADER_RECORD]

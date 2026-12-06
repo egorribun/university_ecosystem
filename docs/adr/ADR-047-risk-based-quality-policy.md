@@ -3471,3 +3471,34 @@ through it the `_pdf_font` and micromatch policy layers. The inventory remains
 242 baseline identities, 524 dispositions, 27 Gitleaks fingerprints and 15
 Semgrep rows. The owner approved the one-to-one rebind on 2026-12-04. This
 record is not scanner, hosted-check or release evidence.
+
+## Decisions recorded on 2026-12-06
+
+### Shared page header Semgrep companion rebind (owner approved 2026-12-06)
+
+The Events heading moves into the shared `PageHeader` component, which renders
+the title as the heading's only text and the count pill after the `<h1>`. The
+visual smoke contract `frontend/scripts/visual-smoke-contract.test.mjs`
+follows that markup: its Events heading test reads `PageHeader.tsx` and checks
+that the pill follows the heading. The contract is the companion of the
+Semgrep `detect-redos` row for `frontend/scripts/authenticated-visual-audit.mjs`
+(ledger row 3, index 2). Its companion digest in
+`quality/semgrep-dispositions.json` moves from `4843bf21…` to `d3eb1805…`, and
+the public-integrity identity in disposition record 471 is rebound one-to-one
+to the SHA-1 of the new digest hex. As in the 2026-11-20 visual-readiness
+rebind of the same record, only the identity bytes change: path, detector
+type, category, owner, review date, evidence and the 2027-01-10 expiry are
+unchanged. The ledger row keeps its finding, reason, context, line digest,
+approval date and expiry, and the audit helper is unchanged.
+
+A newest `_page_header` projection layer in
+`tests/test_verify_secrets_baseline.py` heads the chain. In the ledger it
+reverses the companion digest, and the result must match the `_dompurify35`
+layer's pinned digest. In the contract it reverses three exact fragments of
+the Events heading test, and the result must match the visual-readiness
+layer's pinned digest. Record 471 must match its canonical digest before and
+after restoration, and only its identity bytes may differ; the `_dompurify35`
+policy layer applies this layer first. The inventory remains 242 baseline
+identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows.
+The owner approved the one-to-one rebind on 2026-12-06. This record is not
+scanner, hosted-check or release evidence.

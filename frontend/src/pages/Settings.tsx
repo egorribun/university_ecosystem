@@ -1,8 +1,10 @@
 import { useState, useCallback, useEffect, useId } from "react"
 import { useSearch, useNavigate } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
+import { Settings as SettingsIcon } from "lucide-react"
 
 import { PageLayout } from "@/components/layout/PageLayout"
+import { PageHeader } from "@/components/ui/PageHeader"
 import { Tabs, Tab, Snackbar } from "@/components/settings"
 import { StepUpDialog } from "@/components/mfa/StepUpDialog"
 import {
@@ -133,9 +135,7 @@ export default function Settings() {
         className="flex min-h-full w-full flex-col bg-page text-text-primary"
       >
         <div className="w-full">
-          <h1 className="mb-6 text-2xl font-semibold tracking-tight text-text-primary">
-            {t("settings:page.title")}
-          </h1>
+          <PageHeader icon={SettingsIcon} title={t("settings:page.title")} className="mb-4" />
 
           <div className="mb-6">
             {/* Below `md` the strip bleeds to the screen edges (the page

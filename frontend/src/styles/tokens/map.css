@@ -15,14 +15,9 @@
     /* ── Sidebar ──────────────────────────────────── */
     --map-sidebar-bg: var(--bg-surface);
 
-    /* ── Badge / accent ───────────────────────────── */
-    --map-badge-bg: color-mix(in srgb, var(--color-teal-500) 12%, var(--bg-surface));
-    /* Small-text teal for the title badge: teal-700 is 5.24:1 on stone-50
-       (teal-500 measured ~2.4:1). Icons keep the brighter --map-accent-icon. */
-    --map-badge-text: var(--color-teal-700);
-    /* Selected category chip: the badge's AA teal copy on a slightly stronger
-       tint (its old teal-500 copy measured ~2.2:1 on this fill). */
-    --map-chip-active-bg: color-mix(in srgb, var(--color-teal-500) 15%, var(--bg-surface));
+    /* ── Accent ───────────────────────────────────── */
+    /* The title badge and category chips use the shared page-header and
+       filter-chip styles (ADR-057), not a map-specific teal. */
     --map-accent-icon: var(--color-teal-500);
     --map-on-accent: var(--text-inverse);
     --map-accent: var(--color-teal-500);
@@ -49,10 +44,7 @@
       0 1px 2px color-mix(in srgb, black 20%, transparent),
       0 4px 12px color-mix(in srgb, black 15%, transparent);
 
-    /* Badge / accent dark */
-    --map-badge-bg: color-mix(in srgb, var(--color-teal-400) 18%, var(--bg-surface));
-    --map-badge-text: var(--color-teal-400);
-    --map-chip-active-bg: color-mix(in srgb, var(--color-teal-400) 20%, var(--bg-surface));
+    /* Accent dark */
     --map-accent-icon: var(--color-teal-400);
     --map-accent: var(--color-teal-400);
     --map-event-color: var(--color-amber-400);
@@ -719,12 +711,6 @@
   }
 
   /* Merged from second reduced-motion block (Wave 109) */
-  .map-category-chip:hover {
-    transform: none;
-  }
-  .map-category-chip[data-active="true"] {
-    animation: none;
-  }
   .map-event-pin {
     animation: none;
   }
@@ -734,49 +720,6 @@
   .map-sidebar-fade-in {
     animation: none;
   }
-}
-
-/* ═══════════════════════════════════════════════════════
-   CATEGORY FILTER CHIPS
-   ═══════════════════════════════════════════════════════ */
-
-.map-category-chip {
-  background: color-mix(in srgb, var(--bg-surface-hover) 60%, transparent);
-  border: 1px solid var(--border-subtle);
-  border-radius: 9999px;
-  padding: 6px 14px;
-  font-size: var(--fs-sm, 0.875rem);
-  font-weight: 600;
-  transition:
-    border-color 0.15s ease,
-    background-color 0.15s ease,
-    transform 0.15s ease;
-}
-
-.map-category-chip:hover {
-  background: color-mix(in srgb, var(--bg-surface-hover) 80%, transparent);
-  border-color: var(--border-strong);
-  transform: translateY(-1px);
-}
-
-@keyframes map-chip-select {
-  0% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.05);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-/* Theme-aware AA pair (light: teal-700 copy, dark: teal-400 copy); the token
-   contrast test resolves both declarations below in each theme. */
-.map-category-chip[data-active="true"] {
-  background: var(--map-chip-active-bg);
-  color: var(--map-badge-text);
-  animation: map-chip-select 0.25s var(--ease-premium, ease-out);
 }
 
 /* ═══════════════════════════════════════════════════════

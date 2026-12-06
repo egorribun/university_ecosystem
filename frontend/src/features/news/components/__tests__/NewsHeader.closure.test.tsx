@@ -1,26 +1,10 @@
-import { act, screen } from "@testing-library/react"
-import { afterEach, describe, expect, it, vi, type Mock } from "vitest"
+import { act, screen, within } from "@testing-library/react"
+import { describe, expect, it, vi } from "vitest"
 
 import { NewsHeader } from "@/features/news/components/NewsHeader"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 
 type Props = Parameters<typeof NewsHeader>[0]
-
-let intersectionCallback: IntersectionObserverCallback | undefined
-let disconnectMock: Mock<() => void> | undefined
-
-class TestIntersectionObserver {
-  constructor(callback: IntersectionObserverCallback) {
-    intersectionCallback = callback
-    disconnectMock = vi.fn<() => void>()
-  }
-
-  observe() {}
-
-  disconnect() {
-    disconnectMock?.()
-  }
-}
 
 const renderHeader = async (overrides: Partial<Props> = {}) => {
   const props: Props = {
@@ -44,44 +28,27 @@ const renderHeader = async (overrides: Partial<Props> = {}) => {
   return { ...result, props }
 }
 
-afterEach(() => {
-  vi.unstubAllGlobals()
-  intersectionCallback = undefined
-  disconnectMock = undefined
-})
+describe("NewsHeader — category row and optional branches", () => {
+  it("keeps the category row in the page flow with the sort control outside the chip scroller", async () => {
+    const { container } = await renderHeader()
+    const row = container.querySelector(".news-category-bar")
+    const toolbar = screen.getByRole("toolbar", { name: /filter news by category/i })
+    const sort = screen.getByRole("button", { name: /sort: popular/i })
 
-describe("NewsHeader — sticky observer and optional branches", () => {
-  it("tracks sticky state and disconnects the observer on unmount", async () => {
-    vi.stubGlobal("IntersectionObserver", TestIntersectionObserver)
-    const { container, unmount } = await renderHeader()
-    const stickyCategories = container.querySelector(".news-sticky-categories")
-
-    expect(stickyCategories).toHaveAttribute("data-stuck", "false")
     expect(screen.getByRole("heading")).toBeInTheDocument()
-
-    act(() => {
-      intersectionCallback?.([], {} as IntersectionObserver)
-    })
-    expect(stickyCategories).toHaveAttribute("data-stuck", "false")
-
-    act(() => {
-      intersectionCallback?.(
-        [{ isIntersecting: false } as IntersectionObserverEntry],
-        {} as IntersectionObserver
-      )
-    })
-    expect(stickyCategories).toHaveAttribute("data-stuck", "true")
-
-    act(() => {
-      intersectionCallback?.(
-        [{ isIntersecting: true } as IntersectionObserverEntry],
-        {} as IntersectionObserver
-      )
-    })
-    expect(stickyCategories).toHaveAttribute("data-stuck", "false")
-
-    unmount()
-    expect(disconnectMock).toHaveBeenCalledOnce()
+    // The row scrolls with the page: it has no stuck-state hook any more.
+    expect(row).not.toHaveAttribute("data-stuck")
+    expect(row).toContainElement(toolbar)
+    // On phones the chips scroll sideways; the sort toggle stays visible.
+    expect(row).toContainElement(sort)
+    expect(toolbar).not.toContainElement(sort)
+    expect(within(toolbar).getByRole("button", { name: /saved/i })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
+    // The category row sits after <header>, so a scrolled chip never counts
+    // as header overflow on a narrow phone.
+    expect(container.querySelector("header")).not.toContainElement(toolbar)
   })
 
   it("renders the optional category/count states and forwards their handlers", async () => {

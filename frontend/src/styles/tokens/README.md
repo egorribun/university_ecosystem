@@ -103,7 +103,7 @@ scoped context has a different design language.
 If you find a duplicated token across scoped files (same name, same value
 in two `.{events,news,…}-theme` blocks) without a semantic difference,
 that **IS** drift — consolidate to `semantics.css`. Wave 121 SW4 did
-exactly this for the `--cat-{color}-{bg|text}` palette (was duplicated
+exactly this for the `--cat-{color}-text` palette (was duplicated
 identically across `events.css` + `news.css`, now lives in
 `semantics.css :root` + `.dark`).
 
@@ -161,7 +161,7 @@ Tokens follow `--{category}-{prop}-{variant}`:
 | `--color-blue-500`         | color    | blue     | 500     |
 | `--bg-page`                | bg       | page     | (none)  |
 | `--text-primary`           | text     | primary  | (none)  |
-| `--cat-emerald-bg`         | cat      | emerald  | bg      |
+| `--cat-emerald-text`       | cat      | emerald  | text    |
 | `--focus-ring-default`     | focus    | ring     | default |
 | `--motion-duration-medium` | motion   | duration | medium  |
 

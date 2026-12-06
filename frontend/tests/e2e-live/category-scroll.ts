@@ -89,7 +89,7 @@ export async function expectCategorySwitchPreservesScroll(
   await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(target)
 
   // Bring the pill into the horizontal toolbar viewport only. Avoid the
-  // driver's vertical scroll-into-view for a sticky element during the test.
+  // driver's vertical scroll-into-view, which would move the page under test.
   await category.evaluate((button) => {
     const toolbar = button.closest<HTMLElement>('[role="toolbar"]')
     if (!toolbar) throw new Error("Category toolbar is missing")

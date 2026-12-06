@@ -265,32 +265,36 @@ describe.each(THEMES)("control boundaries in %s mode", (theme) => {
   )
 })
 
-describe.each(THEMES)("map title badge in %s mode", (theme) => {
-  const tokens = themeTokens(theme, [[map, ".map-theme"]])
+describe.each(THEMES)("shared page-header badge and filter chips in %s mode", (theme) => {
+  const tokens = themeTokens(theme)
 
-  it.each(["--bg-page", "--bg-surface", "--map-badge-bg"])(
-    "keeps the badge copy at least 4.5:1 against %s",
-    (surface) => {
-      const text = opaque("var(--map-badge-text)", tokens)
-      expect(contrast(text, opaque(`var(${surface})`, tokens))).toBeGreaterThanOrEqual(4.5)
+  // PageHeader badges sit on --bg-surface; idle FilterChips fill with
+  // --bg-surface-mix and hover to --bg-surface-hover.
+  it.each(["--bg-surface", "--bg-surface-mix", "--bg-surface-hover"])(
+    "keeps badge and idle chip copy at least 4.5:1 on %s",
+    (fill) => {
+      const copy = opaque("var(--text-secondary)", tokens)
+      expect(contrast(copy, opaque(`var(${fill})`, tokens))).toBeGreaterThanOrEqual(4.5)
     }
   )
+
+  it("keeps the selected chip label at least 4.5:1 on the brand fill", () => {
+    const label = opaque("var(--text-on-primary)", tokens)
+    expect(contrast(label, opaque("var(--primary-solid)", tokens))).toBeGreaterThanOrEqual(4.5)
+  })
 })
 
-describe.each(THEMES)("selected map category chip in %s mode", (theme) => {
-  const tokens = themeTokens(theme, [[map, ".map-theme"]])
-  const selector = '.map-category-chip[data-active="true"]'
-
-  it("keeps the chip label at least 4.5:1 on its own fill", () => {
-    const chip = declarations(map, selector)
-    const label = opaque(chip.get("color") ?? "", tokens)
-    const fill = opaque(chip.get("background") ?? "", tokens)
-    expect(contrast(label, fill)).toBeGreaterThanOrEqual(4.5)
-  })
-
-  it("leaves both themes to the token pair instead of a raw override", () => {
-    expect(declarations(map, selector).get("color")).toBe("var(--map-badge-text)")
-    expect(declarations(map, `.dark ${selector}`).size).toBe(0)
+describe("map page palette", () => {
+  it("leaves the title badge and category chips to the shared styles", () => {
+    for (const selector of [".map-theme", ".dark .map-theme"]) {
+      const names = [...declarations(map, selector).keys()]
+      expect(names.filter((name) => /^--map-(?:badge|chip)-/.test(name))).toEqual([])
+    }
+    const chipSelectors: string[] = []
+    map.walkRules((rule) => {
+      if (rule.selector.includes("category-chip")) chipSelectors.push(rule.selector)
+    })
+    expect(chipSelectors).toEqual([])
   })
 })
 
@@ -596,12 +600,13 @@ describe.each(THEMES)("category badges in %s mode", (theme) => {
   describe.each(["blue", "purple", "amber", "emerald", "sky", "rose", "slate"])(
     "%s badge",
     (category) => {
+      // The category colour is drawn straight on the neutral surfaces; the
+      // selected filter chip uses the shared brand fill, not a category tint.
       it.each(["--bg-page", "--bg-surface", "--bg-surface-hover"])(
-        "keeps its label at least 4.5:1 on its tint over %s",
-        (backdrop) => {
+        "keeps its colour at least 4.5:1 on %s",
+        (surface) => {
           const copy = opaque(`var(--cat-${category}-text)`, tokens)
-          const fill = onBackdrop(`--cat-${category}-bg`, backdrop, tokens)
-          expect(contrast(copy, fill)).toBeGreaterThanOrEqual(4.5)
+          expect(contrast(copy, opaque(`var(${surface})`, tokens))).toBeGreaterThanOrEqual(4.5)
         }
       )
     }

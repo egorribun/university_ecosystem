@@ -16,30 +16,7 @@
     /* ── Detail page ───────────────────────────────────── */
     --events-body-max-width: 65ch;
     --events-section-spacing: 2em;
-
-    /* ── Sticky category nav ──────────────────────────── */
-    --events-sticky-top: 64px;
   }
-}
-
-/* ═══════════════════════════════════════════════════════
-   STICKY CATEGORY NAV
-   ═══════════════════════════════════════════════════════ */
-
-.events-sticky-categories {
-  position: sticky;
-  top: calc(var(--events-sticky-top) + var(--visual-viewport-offset-top, 0px));
-  /* Above card badges (z-surface) so a stuck bar stays readable and clickable. */
-  z-index: var(--z-sticky, 100);
-  padding-block: var(--space-2, 0.5rem);
-  transition:
-    background-color var(--motion-duration-base, 0.3s) var(--ease-premium, ease),
-    box-shadow var(--motion-duration-base, 0.3s) var(--ease-premium, ease);
-}
-
-.events-sticky-categories[data-stuck="true"] {
-  background-color: var(--bg-surface, #fff);
-  box-shadow: 0 1px 0 var(--border-subtle);
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -166,7 +143,7 @@
 
   .events-theme.events-theme [aria-hidden="true"],
   .events-reading-progress,
-  .events-sticky-categories {
+  .events-category-bar {
     display: none;
   }
 
@@ -188,10 +165,6 @@
 @media (prefers-reduced-motion: reduce) {
   .events-reading-progress {
     display: none;
-  }
-
-  .events-sticky-categories {
-    transition: none;
   }
 
   /* View transitions off — browser handles this natively

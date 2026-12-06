@@ -17,9 +17,6 @@
     --news-paragraph-spacing: 1.75em;
     --news-pullquote-border: 3px solid var(--color-brand);
     --news-pullquote-fs: clamp(1.125rem, 1.6vw, 1.375rem);
-
-    /* ── Sticky category nav (Wave 57) ────────────────── */
-    --news-sticky-top: 64px;
   }
 
   /* Category badge colors (dark) live in semantics.css .dark (Wave 121 SW4).
@@ -224,28 +221,6 @@
   .news-toc {
     font-size: 0.875rem;
   }
-
-  /* ═══════════════════════════════════════════════════════
-     STICKY CATEGORY NAV (Wave 57)
-     ═══════════════════════════════════════════════════════ */
-
-  .news-sticky-categories {
-    position: sticky;
-    top: calc(var(--news-sticky-top) + var(--visual-viewport-offset-top, 0px));
-    /* Keep the sticky transition geometry-neutral; adding block padding only
-       after the observer marks the bar stuck scroll-anchors WebKit by 16px. */
-    padding-block: var(--space-2, 0.5rem);
-    /* Above card badges (z-surface) so a stuck bar stays readable and clickable. */
-    z-index: var(--z-sticky, 100);
-    transition:
-      background-color var(--motion-duration-base, 0.3s) var(--ease-premium, ease),
-      box-shadow var(--motion-duration-base, 0.3s) var(--ease-premium, ease);
-  }
-
-  .news-sticky-categories[data-stuck="true"] {
-    background-color: var(--bg-surface, #fff);
-    box-shadow: 0 1px 0 var(--border-subtle);
-  }
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -416,7 +391,7 @@
 
   .news-theme.news-theme [aria-hidden="true"],
   .news-theme.news-theme .news-reading-progress,
-  .news-theme.news-theme .news-sticky-categories {
+  .news-theme.news-theme .news-category-bar {
     display: none;
   }
 
@@ -468,10 +443,6 @@
     font-size: inherit;
     line-height: inherit;
     padding-right: 0;
-  }
-
-  .news-sticky-categories[data-stuck="true"] {
-    transition: none;
   }
 
   .news-reading-progress {

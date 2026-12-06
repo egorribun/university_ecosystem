@@ -6,7 +6,7 @@ import { MapCategoryFilter } from "./MapCategoryFilter"
 // Category chip row (role="radiogroup" + aria-checked), mirroring the events
 // page category filter. Renders from `active` + `onChange` props alone; chip
 // labels come from the global I18nextProvider. No framer-motion → no LazyMotion.
-// `.map-theme` supplies the `.map-category-chip` token values.
+// Chips are the shared FilterChip (ADR-057 "Filter chips").
 //
 // Variants: AllActive / StudyActive / DarkMode.
 
