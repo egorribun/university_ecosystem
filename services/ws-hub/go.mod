@@ -33,7 +33,7 @@ require (
 	github.com/lestrrat-go/httprc/v3 v3.0.6
 	github.com/moby/moby/api v1.57.0
 	github.com/quic-go/quic-go v0.66.0
-	github.com/quic-go/webtransport-go v0.13.0
+	github.com/quic-go/webtransport-go v0.14.0
 	github.com/sony/gobreaker/v2 v2.4.0
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/nats v0.45.0
