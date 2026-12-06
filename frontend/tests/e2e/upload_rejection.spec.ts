@@ -38,9 +38,15 @@ test.describe("Malicious upload rejection", () => {
     await expect(submitBtn).toBeEnabled()
     await submitBtn.click()
 
-    // Assert that the exact malware rejection error is shown in a toast/snackbar
-    await expect(page.getByText("Файл содержит вредоносное содержимое")).toBeVisible({
+    // Assert that the exact malware rejection error is shown in the snackbar's
+    // toast. The snackbar also announces it from a visually hidden polite live
+    // region, the only copy of the text that carries aria-live.
+    const rejection = "Файл содержит вредоносное содержимое"
+    await expect(
+      page.getByText(rejection, { exact: true }).and(page.locator(":not([aria-live])"))
+    ).toBeVisible({
       timeout: 10000,
     })
+    await expect(page.locator("[aria-live]").filter({ hasText: rejection })).toHaveText(rejection)
   })
 })
