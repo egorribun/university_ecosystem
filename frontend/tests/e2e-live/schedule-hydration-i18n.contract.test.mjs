@@ -12,20 +12,31 @@ const scheduleHeaderUrl = new URL(
   "../../src/components/schedule/ScheduleHeader.tsx",
   import.meta.url
 )
+const pageHeaderUrl = new URL("../../src/components/ui/PageHeader.tsx", import.meta.url)
 const hydrationUrl = new URL("../../src/app/hydration.ts", import.meta.url)
 const fixturesUrl = new URL("./fixtures.ts", import.meta.url)
 
-const [spec, config, authRoute, scheduleRoute, schedulePage, scheduleHeader, hydration, fixtures] =
-  await Promise.all([
-    readFile(specUrl, "utf8"),
-    readFile(configUrl, "utf8"),
-    readFile(authRouteUrl, "utf8"),
-    readFile(scheduleRouteUrl, "utf8"),
-    readFile(schedulePageUrl, "utf8"),
-    readFile(scheduleHeaderUrl, "utf8"),
-    readFile(hydrationUrl, "utf8"),
-    readFile(fixturesUrl, "utf8"),
-  ])
+const [
+  spec,
+  config,
+  authRoute,
+  scheduleRoute,
+  schedulePage,
+  scheduleHeader,
+  pageHeader,
+  hydration,
+  fixtures,
+] = await Promise.all([
+  readFile(specUrl, "utf8"),
+  readFile(configUrl, "utf8"),
+  readFile(authRouteUrl, "utf8"),
+  readFile(scheduleRouteUrl, "utf8"),
+  readFile(schedulePageUrl, "utf8"),
+  readFile(scheduleHeaderUrl, "utf8"),
+  readFile(pageHeaderUrl, "utf8"),
+  readFile(hydrationUrl, "utf8"),
+  readFile(fixturesUrl, "utf8"),
+])
 
 test("schedule hydration acceptance exercises real RU and EN document requests", () => {
   assert.match(spec, /loginAs\(page,\s*["']student["']\)/u)
@@ -64,7 +75,9 @@ test("schedule assertions cover server markup, hydration, real content, and tran
   assert.match(authRoute, /ssr:\s*true/u)
   assert.match(schedulePage, /<ScheduleDesktopTable/u)
   assert.match(schedulePage, /<ScheduleMobileView/u)
-  assert.match(scheduleHeader, /<h1[\s\S]{0,260}schedule:title\.student/u)
+  // The shared PageHeader renders the localized title as the page <h1>.
+  assert.match(scheduleHeader, /<PageHeader[\s\S]{0,260}schedule:title\.student/u)
+  assert.match(pageHeader, /<h1[\s\S]{0,260}\{title\}/u)
 })
 
 test("schedule hydration has matching desktop/mobile projects and disables diagnostics artifacts", () => {

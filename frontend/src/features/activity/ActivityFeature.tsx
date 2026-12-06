@@ -8,6 +8,7 @@ import useActivityData from "@/hooks/useActivityData"
 import { useActivityComparative } from "@/hooks/useActivityComparative"
 import { useSlidingIndicator } from "@/hooks/ui/useSlidingIndicator"
 import { Card } from "@/components/ui/Card"
+import { PageHeader } from "@/components/ui/PageHeader"
 
 import { ActivityMotivation } from "./components/ActivityMotivation"
 import { AttendanceCard } from "./components/AttendanceCard"
@@ -84,23 +85,13 @@ export function ActivityFeature() {
     <div className="activity-theme relative w-full overflow-x-clip py-6 sm:py-8 md:py-10 px-4 sm:px-6 md:px-10 lg:px-14">
       <div ref={contentRef} className="relative">
         {/* ── Header ──────────────────────────────── */}
-        <header>
-          <FadeSection delay="60ms" className="mb-4 flex flex-wrap items-center gap-3 sm:gap-4">
-            <div className="hidden sm:flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface text-[var(--activity-present-accent)]">
-              <TimelineIcon size={20} aria-hidden="true" />
-            </div>
-            <h1 className="flex-1 text-2xl font-semibold tracking-tight text-text-primary">
-              {t("activity:title")}
-              <span
-                className="ml-2 inline-flex items-center justify-center rounded-full border border-border-subtle bg-surface px-2 py-0.5 align-middle font-medium leading-none text-text-secondary"
-                style={{ fontSize: "0.6em" }}
-              >
-                {t("activity:hero.badge")}
-              </span>
-            </h1>
-            <ActivityExportButton contentRef={contentRef} />
-          </FadeSection>
-        </header>
+        <PageHeader
+          icon={TimelineIcon}
+          title={t("activity:title")}
+          badge={t("activity:hero.badge")}
+          className="mb-4"
+          actions={<ActivityExportButton contentRef={contentRef} />}
+        />
 
         {/* ── Motivation ──────────────────────────── */}
         {!isError && hasAnyData && (
@@ -118,7 +109,7 @@ export function ActivityFeature() {
         <FadeSection delay="100ms">
           <div
             ref={periodSelectorRef}
-            className="relative isolate mx-auto mb-6 flex w-fit items-center gap-1 rounded-full border border-border-subtle bg-surface p-1 print:hidden"
+            className="relative isolate mb-6 flex w-fit items-center gap-1 rounded-full border border-border-subtle bg-surface p-1 print:hidden"
             role="radiogroup"
             aria-label={t("activity:a11y.periodSelector")}
           >

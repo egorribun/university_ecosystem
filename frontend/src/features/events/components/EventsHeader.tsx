@@ -1,15 +1,16 @@
 import { Calendar, Plus, Search, X, ArrowUpDown, Filter as FilterIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
-import { useRef, useEffect, useState } from "react"
-import FadeSection from "@/components/motion/FadeSection"
+import { useRef } from "react"
 import { Button } from "@/components/ui/Button"
+import { FilterChip } from "@/components/ui/FilterChip"
+import { FilterChipBar } from "@/components/ui/FilterChipBar"
+import { PageHeader } from "@/components/ui/PageHeader"
 import { ALL_EVENT_CATEGORIES, type EventCategory } from "@/features/events/categories"
 import { cn } from "@/utils/cn"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import type { EventDateRange, EventSortMode, EventTabKey } from "../types"
 import { useEventFilterPopover } from "@/components/events/EventFilterPopover"
 import { useSlidingIndicator } from "@/hooks/ui/useSlidingIndicator"
-import { useVisualViewportStickyOffset } from "@/hooks/ui/useVisualViewportStickyOffset"
 
 const SORT_CYCLE: EventSortMode[] = ["newest", "popular", "upcoming"]
 // Focus alone leaves a half-visible tab where it is; "nearest" scrolls the tab
@@ -55,28 +56,9 @@ export const EventsHeader = ({
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const searchInputRef = useRef<HTMLInputElement>(null)
 
-  /* ── Sticky detection via IntersectionObserver ── */
-  const sentinelRef = useRef<HTMLDivElement>(null)
-  const stickyRef = useRef<HTMLDivElement>(null)
-  const [isStuck, setIsStuck] = useState(false)
-  useVisualViewportStickyOffset(stickyRef)
-
   /* ── Tab indicator (Wave 124 SW1 — replaces framer-motion layoutId) ── */
   const tabsRef = useRef<HTMLDivElement>(null)
   const tabRect = useSlidingIndicator(tabsRef, tab)
-
-  useEffect(() => {
-    const sentinel = sentinelRef.current!
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry) setIsStuck(!entry.isIntersecting)
-      },
-      { threshold: 0, rootMargin: "-64px 0px 0px 0px" }
-    )
-    observer.observe(sentinel)
-    return () => observer.disconnect()
-  }, [])
 
   /* ── Sort cycle ── */
   const handleSortCycle = () => {
@@ -84,6 +66,12 @@ export const EventsHeader = ({
     const next = SORT_CYCLE[(idx + 1) % SORT_CYCLE.length]!
     onSortChange(next)
   }
+  const currentSortLabel =
+    sortMode === "newest"
+      ? t("events:sort.newest")
+      : sortMode === "popular"
+        ? t("events:sort.popular")
+        : t("events:sort.upcoming")
 
   /* ── Filter popover (date range + location) ── */
   const filter = useEventFilterPopover({
@@ -100,33 +88,18 @@ export const EventsHeader = ({
     { key: "my", labelKey: "events:tabs.my" },
   ]
 
-  // The sticky category bar is a sibling of <header>, not a child: a sticky
-  // box never leaves its containing block, so inside the short header it
-  // scrolled away with it instead of staying above the list (MVP spec §4).
+  // The category row is a sibling of <header>: on phones its chips scroll
+  // sideways past the viewport, and the header itself must stay inside it.
   return (
     <>
-      <header className="space-y-5">
-        {/* Row 1: Icon + Title + Badge */}
-        <FadeSection delay="60ms" className="flex items-center gap-3 flex-wrap">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <div className="hidden sm:flex h-11 w-11 items-center justify-center rounded-xl border border-border-subtle bg-surface text-text-primary shrink-0">
-              <Calendar size={20} strokeWidth={2.2} />
-            </div>
-            <h1 className="text-fluid-h1 font-semibold tracking-tight text-text-primary whitespace-nowrap">
-              {t("events:pageTitle")}
-              {eventsCount != null && (
-                <span
-                  className="ml-2 inline-flex items-center justify-center rounded-full border border-border-subtle bg-surface px-2 py-0.5 align-middle font-medium text-text-primary tabular-nums leading-none"
-                  style={{ fontSize: "0.45em" }}
-                >
-                  {eventsCount}
-                </span>
-              )}
-            </h1>
-          </div>
-
-          {/* Search */}
-          <div className="relative ml-auto w-full sm:w-64 lg:w-72">
+      <PageHeader
+        icon={Calendar}
+        title={t("events:pageTitle")}
+        badge={eventsCount}
+        badgeLabel={t("events:pageTitle") + ": " + eventsCount}
+        className="mb-4"
+        search={
+          <>
             <Search
               size={16}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-(--text-secondary) pointer-events-none"
@@ -175,9 +148,10 @@ export const EventsHeader = ({
               </button>
             </div>
             {filter.popoverNode}
-          </div>
-
-          {isAdmin && (
+          </>
+        }
+        actions={
+          isAdmin && (
             <Button
               id="events-header-add-btn"
               variant="outline"
@@ -188,29 +162,31 @@ export const EventsHeader = ({
             >
               {t("events:actions.openCreate")}
             </Button>
-          )}
-        </FadeSection>
-
-        {/* Row 2: Tabs (Active / Archive / My)
+          )
+        }
+      >
+        {/* Status tabs (Active / Archive / My)
           Wave 124 SW1 — Refactored from framer-motion layoutId to a single
           absolutely-positioned indicator + CSS transition (layoutId requires
           domMax). Same sliding UX, no framer-motion involvement.
-          Labels never wrap. At the dashboard segment control's text-sm the
-          capsule fits a 390px phone; on a narrower one it keeps its width and
-          the row scrolls sideways to the screen edge, like the category row
-          below. Auto margins centre the capsule only while it fits, so an
-          overflowing one starts at the left edge instead of being cut off, and
-          a chosen tab is scrolled fully into view. (text-body-sm never applied
-          here: cn() read it as a colour and dropped it for the state colour.)
+          Labels never wrap. Like every segmented control, the capsule starts
+          at the row's left edge; at the dashboard segment control's text-sm it
+          fits a 390px phone, and on a narrower one it keeps its width while
+          the row scrolls sideways and a chosen tab is scrolled fully into
+          view. (text-body-sm never applied here: cn() read it as a colour and
+          dropped it for the state colour.)
           isolate makes the capsule the stacking context of the z-negative
           sliding pill, so the pill paints above the capsule background. The
           pill uses the raised popover fill: white on the light track, and in
           dark a graphite step lighter than the track instead of the darker
-          card surface, which made the active tab read as sunken. */}
-        <FadeSection
-          delay="100ms"
-          className="flex overflow-x-auto scrollbar-none max-sm:-mx-4 max-sm:px-4"
+          card surface, which made the active tab read as sunken.
+          tabIndex -1 keeps the tablist container out of the tab order (APG
+          roving focus: only the selected tab is a tab stop) while it still
+          handles the arrow keys its tabs bubble up. */}
+        <div
+          className="flex overflow-x-auto scrollbar-none"
           role="tablist"
+          tabIndex={-1}
           aria-label={t("events:pageTitle")}
           onKeyDown={(event: React.KeyboardEvent) => {
             if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return
@@ -240,7 +216,7 @@ export const EventsHeader = ({
         >
           <div
             ref={tabsRef}
-            className="relative isolate mx-auto inline-flex shrink-0 items-center gap-1 rounded-xl border border-border-subtle bg-surface-hover p-1"
+            className="relative isolate inline-flex shrink-0 items-center gap-1 rounded-xl border border-border-subtle bg-surface-hover p-1"
           >
             {tabRect && (
               <div
@@ -290,98 +266,42 @@ export const EventsHeader = ({
               </button>
             ))}
           </div>
-        </FadeSection>
-      </header>
+        </div>
+      </PageHeader>
 
-      {/* Sentinel for sticky detection */}
-      <div ref={sentinelRef} className="mt-5 h-0" aria-hidden="true" />
-
-      {/* Row 3: Category pills + sort toggle -- sticky on scroll */}
-      <div ref={stickyRef} className="events-sticky-categories mb-6 sm:mb-8" data-stuck={isStuck}>
-        <FadeSection
-          delay="140ms"
-          className="flex items-center gap-2 sm:flex-wrap max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:scrollbar-none max-sm:pb-1 max-sm:-mx-4 max-sm:px-4"
-          role="toolbar"
-          aria-label={t("events:aria.categoryFilter")}
-          onKeyDown={(e: React.KeyboardEvent) => {
-            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
-            const buttons = (e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>(
-              "button"
-            )
-            const focused = document.activeElement as HTMLElement
-            const idx = Array.from(buttons).indexOf(focused as HTMLButtonElement)
-            if (idx === -1) return
-            e.preventDefault()
-            const next =
-              e.key === "ArrowRight"
-                ? buttons[(idx + 1) % buttons.length]
-                : buttons[(idx - 1 + buttons.length) % buttons.length]
-            next?.focus()
-          }}
-        >
-          {/* "All" pill */}
-          <button
-            type="button"
-            onClick={() => onCategoryChange("all")}
-            aria-current={activeCategory === "all" ? "page" : undefined}
-            className={cn(
-              "shrink-0 rounded-full px-3 py-2 text-xs font-medium transition-colors duration-fast whitespace-nowrap min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1",
-              activeCategory === "all"
-                ? "bg-brand-solid text-on-brand"
-                : "matte-chip text-(--text-secondary)"
-            )}
-          >
-            {t("events:categories.all")}
-          </button>
-
-          {/* Category pills */}
-          {ALL_EVENT_CATEGORIES.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => onCategoryChange(cat.id)}
-              aria-current={activeCategory === cat.id ? "page" : undefined}
-              className={cn(
-                "shrink-0 rounded-full px-3 py-2 text-xs font-medium transition-colors duration-fast whitespace-nowrap min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1",
-                activeCategory !== cat.id && "matte-chip text-(--text-secondary)"
-              )}
-              style={
-                activeCategory === cat.id
-                  ? {
-                      backgroundColor: `var(--cat-${cat.color}-bg)`,
-                      color: `var(--cat-${cat.color}-text)`,
-                    }
-                  : undefined
-              }
-            >
-              {t(cat.labelKey)}
-            </button>
-          ))}
-
-          {/* Sort toggle */}
-          <button
-            type="button"
+      <FilterChipBar
+        className="events-category-bar mb-6 sm:mb-8"
+        label={t("events:aria.categoryFilter")}
+        activeKey={activeCategory}
+        trailing={
+          <FilterChip
             onClick={handleSortCycle}
-            className="ml-auto flex items-center gap-1.5 rounded-full matte-chip px-3 py-2 text-xs font-medium text-(--text-secondary) shrink-0 min-h-[44px] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1"
-            aria-label={`${t("events:sort.label")}: ${
-              sortMode === "newest"
-                ? t("events:sort.newest")
-                : sortMode === "popular"
-                  ? t("events:sort.popular")
-                  : t("events:sort.upcoming")
-            }`}
+            aria-label={`${t("events:sort.label")}: ${currentSortLabel}`}
+            icon={<ArrowUpDown size={13} aria-hidden="true" />}
           >
-            <ArrowUpDown size={13} />
-            <span>
-              {sortMode === "newest"
-                ? t("events:sort.newest")
-                : sortMode === "popular"
-                  ? t("events:sort.popular")
-                  : t("events:sort.upcoming")}
-            </span>
-          </button>
-        </FadeSection>
-      </div>
+            {currentSortLabel}
+          </FilterChip>
+        }
+      >
+        <FilterChip
+          active={activeCategory === "all"}
+          aria-current={activeCategory === "all" ? "page" : undefined}
+          onClick={() => onCategoryChange("all")}
+        >
+          {t("events:categories.all")}
+        </FilterChip>
+
+        {ALL_EVENT_CATEGORIES.map((cat) => (
+          <FilterChip
+            key={cat.id}
+            active={activeCategory === cat.id}
+            aria-current={activeCategory === cat.id ? "page" : undefined}
+            onClick={() => onCategoryChange(cat.id)}
+          >
+            {t(cat.labelKey)}
+          </FilterChip>
+        ))}
+      </FilterChipBar>
     </>
   )
 }

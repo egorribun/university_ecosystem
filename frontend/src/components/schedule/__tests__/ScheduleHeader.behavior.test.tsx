@@ -135,7 +135,7 @@ describe("ScheduleHeader user-visible behavior", () => {
 
       rerenderHeader({ selectedGroup: "g2" })
       expect(selector).toHaveTextContent("CS-2025")
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Group CS-2025")
+      expect(screen.getByText("Group CS-2025")).toBeInTheDocument()
       expect(screen.queryByText("Group CS-2024")).not.toBeInTheDocument()
     }
   )
@@ -147,8 +147,9 @@ describe("ScheduleHeader user-visible behavior", () => {
     "localizes role titles and the actual selected group in %s",
     async (language, studentTitle, defaultTitle, groupTitle) => {
       const { rerenderHeader } = await renderHeader({}, language)
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(studentTitle)
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(groupTitle)
+      // The group pill sits beside the heading, so the heading name is exactly the title.
+      expect(screen.getByRole("heading", { level: 1, name: studentTitle })).toBeInTheDocument()
+      expect(screen.getByText(groupTitle)).toBeInTheDocument()
       expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
 
       rerenderHeader({ user: { ...testUser, role: "teacher" } })

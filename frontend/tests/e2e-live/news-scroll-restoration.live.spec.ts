@@ -147,7 +147,7 @@ async function verifyNewsHistoryForLanguage(page: Page, language: "en" | "ru") {
   await expect(listHeading).toBeVisible()
 
   const scienceFilter = page.getByRole("button", { name: locale.categoryOption })
-  const allCategories = page.locator(".news-sticky-categories").getByRole("button", {
+  const allCategories = page.locator(".news-category-bar").getByRole("button", {
     name: locale.allCategories,
   })
   const beforeFilterScrollY = await expectCategorySwitchPreservesScroll(page, {

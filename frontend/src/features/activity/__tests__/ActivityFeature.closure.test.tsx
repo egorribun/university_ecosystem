@@ -215,9 +215,14 @@ describe("ActivityFeature closure", () => {
     expect(screen.queryByTestId("activity-comparative-card")).not.toBeInTheDocument()
   })
 
-  it("centers the shared period control and exposes empty and retry states", () => {
+  it("left-aligns the period control like every segmented control and exposes empty and retry states", () => {
     const { rerender } = render(<ActivityFeature />)
-    expect(screen.getByRole("radiogroup")).toHaveClass("mx-auto")
+    const periodControl = screen.getByRole("radiogroup")
+    expect(periodControl).toHaveClass("w-fit")
+    expect(periodControl).not.toHaveClass("mx-auto")
+    // The shared page header: the heading is the bare title, the badge sits beside it.
+    expect(screen.getByRole("heading", { level: 1, name: "activity:title" })).toBeInTheDocument()
+    expect(screen.getByText("activity:hero.badge")).toBeInTheDocument()
 
     activityData.hasAnyData = false
     rerender(<ActivityFeature />)

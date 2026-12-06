@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next"
+import { FilterChip } from "@/components/ui/FilterChip"
 import { MAP_CATEGORIES, type MapCategory } from "@/data/campusBuildings"
 
 interface MapCategoryFilterProps {
@@ -7,8 +8,8 @@ interface MapCategoryFilterProps {
 }
 
 /**
- * Category chip row — role="radiogroup" + aria-checked.
- * Matches events page category filter pattern.
+ * Category chip row — role="radiogroup" + aria-checked with one tab stop.
+ * The chips are the shared `FilterChip` used by the News and Events rows.
  */
 export function MapCategoryFilter({ active, onChange }: MapCategoryFilterProps) {
   const { t } = useTranslation("map")
@@ -53,19 +54,17 @@ export function MapCategoryFilter({ active, onChange }: MapCategoryFilterProps) 
       {allCategories.map((cat) => {
         const isActive = active === cat
         return (
-          <button
+          <FilterChip
             key={cat}
-            type="button"
+            active={isActive}
             role="radio"
             aria-checked={isActive}
             tabIndex={isActive ? 0 : -1}
             onKeyDown={handleKeyDown}
             onClick={() => onChange(cat)}
-            className="map-category-chip text-xs"
-            data-active={isActive || undefined}
           >
             {t(`categories.${cat}`)}
-          </button>
+          </FilterChip>
         )
       })}
     </div>

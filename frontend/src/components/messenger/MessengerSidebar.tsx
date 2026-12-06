@@ -1,9 +1,10 @@
 import { ContactList } from "@/components/messenger"
+import { PageHeader } from "@/components/ui/PageHeader"
 import { TextField } from "@/components/ui/TextField"
 import { useMessengerController } from "@/hooks/features/useMessengerController"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { m } from "framer-motion"
-import { Search, SquarePen } from "lucide-react"
+import { MessageSquare, Search, SquarePen } from "lucide-react"
 import { Dispatch, SetStateAction, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate } from "@tanstack/react-router"
@@ -110,22 +111,27 @@ export function MessengerSidebar({
     >
       {/* Header + search share the flat sidebar surface; a 1px subtle border
           under the search separates the controls from the chat list. */}
-      <div className="sticky top-0 z-deep flex items-center justify-between bg-surface px-5 pt-5 pb-4">
-        <h1 className="text-2xl font-semibold tracking-tight">{t("messenger:title")}</h1>
-        {/* The icon is the brand colour on the flat surface (>= 3:1 in both
-            themes); the msg-active token is a row background, not a
-            foreground, and left the icon at ~1.15:1. */}
-        <m.button
-          id="messenger-new-chat-btn"
-          type="button"
-          whileHover={newChatHoverAnim}
-          whileTap={newChatTapAnim}
-          onClick={handleStartNewChat}
-          className="rounded-lg border border-border-subtle bg-surface p-2 text-brand min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-          aria-label={t("messenger:newChat")}
-        >
-          <SquarePen className="h-5 w-5" strokeWidth={2.5} />
-        </m.button>
+      <div className="sticky top-0 z-deep bg-surface px-5 pt-5 pb-4">
+        <PageHeader
+          icon={MessageSquare}
+          title={t("messenger:title")}
+          actions={
+            // The icon is the brand colour on the flat surface (>= 3:1 in both
+            // themes); the msg-active token is a row background, not a
+            // foreground, and left the icon at ~1.15:1.
+            <m.button
+              id="messenger-new-chat-btn"
+              type="button"
+              whileHover={newChatHoverAnim}
+              whileTap={newChatTapAnim}
+              onClick={handleStartNewChat}
+              className="rounded-lg border border-border-subtle bg-surface p-2 text-brand min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+              aria-label={t("messenger:newChat")}
+            >
+              <SquarePen className="h-5 w-5" strokeWidth={2.5} />
+            </m.button>
+          }
+        />
       </div>
 
       <div className="border-b border-border-subtle px-5 pb-4">

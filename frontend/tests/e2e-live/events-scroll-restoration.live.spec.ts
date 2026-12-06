@@ -154,7 +154,7 @@ async function verifyEventsHistoryForLanguage(page: Page, locale: EventLocale) {
   await expect(page).toHaveURL(/\/events\?tab=archive$/u)
   const archiveUrl = page.url()
 
-  const categories = page.locator(".events-sticky-categories")
+  const categories = page.locator(".events-category-bar")
   const lecture = categories.getByRole("button", { name: locale.categoryOption })
   const allCategories = categories.getByRole("button", { name: locale.allCategories })
   await expectCategorySwitchPreservesScroll(page, {

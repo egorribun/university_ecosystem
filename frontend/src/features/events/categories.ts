@@ -12,7 +12,7 @@ type CategoryRule = {
   id: EventCategory
   /** i18n key for display label */
   labelKey: string
-  /** CSS color token name (maps to --cat-{color}-bg / --cat-{color}-text) */
+  /** CSS color token name (maps to --cat-{color}-text) */
   color: string
   /** Keyword patterns to match event_type field (case-insensitive) */
   patterns: RegExp

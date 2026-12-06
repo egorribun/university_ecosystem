@@ -1,7 +1,7 @@
 import { useMemo } from "react"
 import { useTranslation } from "react-i18next"
 import {
-  Calendar as CalendarIcon,
+  CalendarRange,
   Clock as ClockIcon,
   MapPin as RoomIcon,
   User as TeacherIcon,
@@ -10,6 +10,7 @@ import {
 } from "lucide-react"
 import { Badge } from "@/components/ui/Badge"
 import { Card } from "@/components/ui/Card"
+import { PageHeader } from "@/components/ui/PageHeader"
 import { Select } from "@/components/ui/Select"
 import FadeSection from "@/components/motion/FadeSection"
 import { FlipCountdown } from "@/components/schedule/FlipCountdown"
@@ -119,38 +120,27 @@ export function ScheduleHeader({
   }, [nextStartMinutes, minutesNow])
 
   return (
-    <header className="relative mb-6 sm:mb-8 space-y-4">
-      {/* ── Title row (matches News page style) ──────────── */}
-      <FadeSection delay="60ms" className="flex items-center gap-3 flex-wrap">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <div className="hidden sm:flex h-11 w-11 items-center justify-center rounded-lg border border-border-subtle bg-surface text-text-primary shrink-0">
-            <CalendarIcon size={20} strokeWidth={2.2} aria-hidden="true" />
-          </div>
-          <h1 className="text-2xl font-semibold tracking-tight text-text-primary whitespace-nowrap">
-            {user?.role === "student" ? t("schedule:title.student") : t("schedule:title.default")}
-            {activeGroupName && (
-              <span
-                className="ml-2 inline-flex items-center justify-center rounded-full border border-border-subtle bg-surface px-2 py-0.5 align-middle font-medium leading-none text-text-secondary"
-                style={{ fontSize: "0.6em" }}
-              >
-                {t("schedule:header.groupName", { name: activeGroupName })}
-              </span>
-            )}
-          </h1>
-        </div>
-        {/* ── Controls button — opens settings panel ── */}
-        {onOpenSettings && (
+    <PageHeader
+      icon={CalendarRange}
+      title={user?.role === "student" ? t("schedule:title.student") : t("schedule:title.default")}
+      badge={
+        activeGroupName ? t("schedule:header.groupName", { name: activeGroupName }) : undefined
+      }
+      className="relative mb-6 sm:mb-8"
+      actions={
+        // Controls button — opens the settings panel.
+        onOpenSettings && (
           <button
             type="button"
             onClick={onOpenSettings}
             aria-label={t("schedule:toolbar.settings")}
-            className="ml-auto flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border-subtle bg-surface text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand"
+            className="flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border-subtle bg-surface text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand"
           >
             <ControlsIcon size={18} aria-hidden="true" />
           </button>
-        )}
-      </FadeSection>
-
+        )
+      }
+    >
       {/* ── Status card: Current / Next / Stats ─────── */}
       <FadeSection delay="120ms">
         <div className={cn("no-print", !isMobile && "max-w-4xl")}>
@@ -282,6 +272,6 @@ export function ScheduleHeader({
           />
         </FadeSection>
       )}
-    </header>
+    </PageHeader>
   )
 }

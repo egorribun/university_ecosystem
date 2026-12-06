@@ -74,7 +74,7 @@
       "companions": [
         {
           "path": "frontend/scripts/visual-smoke-contract.test.mjs",
-          "sha256": "4843bf219111d207955ddb5b440948248f25877e147f17f22ac36731f7e01e35"
+          "sha256": "d3eb1805dcbcb2944688d893d8f2a1bb8f4df658f8c0285c84009e9cea1cff40"
         }
       ],
       "context": {
