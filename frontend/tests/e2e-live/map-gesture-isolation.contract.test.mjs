@@ -77,6 +77,12 @@ test("live map gesture acceptance covers browser isolation and camera invariants
       ),
     "scenario waits for the real lazy map that loads with the page"
   )
+  // The route's loading skeleton shares the .map-viewport sizing class and is replaced by
+  // the map feature, so the scenario waits for and scrolls only the feature's fullscreen root.
+  assert.match(mapFeature, /className="map-viewport [^"]*"\s+data-map-fullscreen-root=""/u)
+  assert.match(spec, /const mapViewport = mapFeatureViewport\(page\)/u)
+  assert.match(spec, /page\.locator\("\.map-viewport\[data-map-fullscreen-root\]"\)/u)
+  assert.doesNotMatch(spec, /locator\("\.map-viewport"\)/u)
   assert.ok(/\.maplibregl-canvas/u.test(spec), "scenario sends gestures to the real map canvas")
   assert.ok(/page\.mouse\.wheel\(/u.test(spec), "desktop wheel gesture is covered")
   const outsideMapWheel = spec.slice(

@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test"
 import { expect, test, type Page } from "./test"
 import { useMockApi } from "./utils/mockApi"
 import { gotoWithTransientRetry } from "./utils/navigation"
@@ -44,6 +45,16 @@ const deterministicStyle = {
   ],
 }
 
+/**
+ * The map feature's own viewport. While the lazy map feature loads, the /map route shows a
+ * skeleton that reuses the `.map-viewport` sizing class. A scroll resolves its element once,
+ * so a scroll bound to that skeleton fails when React replaces it; the feature viewport, the
+ * only fullscreen root, stays attached.
+ */
+function mapFeatureViewport(page: Page): Locator {
+  return page.locator(".map-viewport[data-map-fullscreen-root]")
+}
+
 type WheelObservation = { defaultPrevented: boolean; targetInsideMap: boolean } | null
 type WindowWithWheelObservation = Window & { __mapWheelObservation?: WheelObservation }
 
@@ -84,7 +95,7 @@ async function openMapPage(
   })
 
   // The map loads with the page; this viewport holds its loading state, then the map.
-  const mapViewport = page.locator(".map-viewport")
+  const mapViewport = mapFeatureViewport(page)
   await expect(mapViewport).toBeVisible({ timeout: 30_000 })
   return { mapViewport, touchSession }
 }
