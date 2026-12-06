@@ -50,24 +50,15 @@ function OpenedViewConsumer() {
   )
 }
 
-let now = 5_000
-let nextFrameId = 0
-const frames = new Map<number, FrameRequestCallback>()
-
-function tick(timestamp: number) {
-  now = timestamp
-  expect(frames.size).toBe(1)
-  const [id, callback] = [...frames.entries()][0]!
-  frames.delete(id)
-  act(() => callback(timestamp))
+function advance(ms: number) {
+  act(() => vi.advanceTimersByTime(ms))
 }
 
 describe("DashboardStories public opened-view commit contract", () => {
   beforeEach(() => {
-    now = 5_000
-    nextFrameId = 0
-    frames.clear()
-    vi.spyOn(performance, "now").mockImplementation(() => now)
+    // jsdom keeps its own focus bookkeeping on setImmediate and setInterval;
+    // faking only the clock the stories use lets the timer count measure them.
+    vi.useFakeTimers({ now: 5_000, toFake: ["setTimeout", "clearTimeout", "performance"] })
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
     vi.spyOn(window, "matchMedia").mockImplementation(
       (query) =>
@@ -82,20 +73,14 @@ describe("DashboardStories public opened-view commit contract", () => {
           dispatchEvent: vi.fn(),
         }) as MediaQueryList
     )
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      const id = nextFrameId++
-      frames.set(id, callback)
-      return id
-    })
-    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => frames.delete(id))
   })
 
   afterEach(() => {
     try {
       cleanup()
     } finally {
+      vi.useRealTimers()
       vi.restoreAllMocks()
-      frames.clear()
     }
   })
 
@@ -109,7 +94,7 @@ describe("DashboardStories public opened-view commit contract", () => {
     )
     fireEvent.click(screen.getByRole("button", { name: "Story: One" }))
     expect(screen.getByLabelText("Opened view progress")).toHaveTextContent("One: 0")
-    tick(7_600)
+    advance(2_600)
     const activeProgress = () =>
       document.querySelector('[role="dialog"] [role="progressbar"][aria-live="polite"]')
     expect(activeProgress()).toHaveAttribute("aria-valuenow", "40")
@@ -118,14 +103,16 @@ describe("DashboardStories public opened-view commit contract", () => {
     expect(screen.getByRole("dialog", { name: "Two" })).toBeInTheDocument()
     expect(screen.getByLabelText("Opened view progress")).toHaveTextContent("Two: 0")
     expect(activeProgress()).toHaveAttribute("aria-valuenow", "0")
-    tick(8_900)
+    advance(1_300)
     expect(activeProgress()).toHaveAttribute("aria-valuenow", "20")
     fireEvent.click(screen.getByRole("button", { name: "stories.viewer.aria.prev" }))
     expect(screen.getByRole("dialog", { name: "One" })).toBeInTheDocument()
     expect(screen.getByLabelText("Opened view progress")).toHaveTextContent("One: 0")
     expect(activeProgress()).toHaveAttribute("aria-valuenow", "0")
     unmount()
-    expect(frames.size).toBe(0)
+    // Only the focus trap's zero-delay focus return remains, and nothing follows it.
+    advance(0)
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it("publishes zero committed progress when reopening a played story", () => {
@@ -137,7 +124,7 @@ describe("DashboardStories public opened-view commit contract", () => {
       </StrictMode>
     )
     fireEvent.click(screen.getByRole("button", { name: "Story: One" }))
-    tick(7_600)
+    advance(2_600)
     expect(
       document.querySelector('[role="dialog"] [role="progressbar"][aria-live="polite"]')
     ).toHaveAttribute("aria-valuenow", "40")
@@ -148,6 +135,8 @@ describe("DashboardStories public opened-view commit contract", () => {
     expect(screen.getByRole("dialog", { name: "One" })).toBeInTheDocument()
     expect(screen.getByLabelText("Opened view progress")).toHaveTextContent("One: 0")
     unmount()
-    expect(frames.size).toBe(0)
+    // Only the focus trap's zero-delay focus return remains, and nothing follows it.
+    advance(0)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

@@ -10,6 +10,10 @@ export interface UseFocusTrapOptions {
   active: boolean
   /** Callback invoked when the underlying trap deactivates. */
   onDeactivate?: () => void
+  /** Called when another trap activates above this one and takes over focus. */
+  onPause?: () => void
+  /** Called when the trap above this one deactivates and focus returns here. */
+  onUnpause?: () => void
   /** Element focused when the trap activates. */
   initialFocus?: InitialFocusTarget
   /** Fallback target if no focusable element is found. */
@@ -25,6 +29,8 @@ export interface UseFocusTrapOptions {
 export default function useFocusTrap<T extends HTMLElement>({
   active,
   onDeactivate,
+  onPause,
+  onUnpause,
   initialFocus,
   fallbackFocus,
   allowOutsideClick = true,
@@ -34,13 +40,17 @@ export default function useFocusTrap<T extends HTMLElement>({
   const containerRef = useRef<T | null>(null)
   const trapRef = useRef<FocusTrap | null>(null)
   const deactivateRef = useRef(onDeactivate)
+  const pauseRef = useRef(onPause)
+  const unpauseRef = useRef(onUnpause)
   const skipDeactivateRef = useRef(false)
   const initialFocusRef = useRef<InitialFocusTarget | undefined>(initialFocus)
 
   useEffect(() => {
     deactivateRef.current = onDeactivate
+    pauseRef.current = onPause
+    unpauseRef.current = onUnpause
     initialFocusRef.current = initialFocus
-  }, [onDeactivate, initialFocus])
+  }, [onDeactivate, onPause, onUnpause, initialFocus])
 
   useEffect(() => {
     const container = containerRef.current
@@ -73,6 +83,10 @@ export default function useFocusTrap<T extends HTMLElement>({
         const callback = deactivateRef.current
         if (callback) callback()
       },
+      // focus-trap keeps one stack of traps: activating another one pauses
+      // this trap, and deactivating that one unpauses it again.
+      onPause: () => pauseRef.current?.(),
+      onUnpause: () => unpauseRef.current?.(),
     })
 
     trap.activate()

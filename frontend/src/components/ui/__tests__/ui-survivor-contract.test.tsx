@@ -441,10 +441,9 @@ describe("EmptyState and ProgressBar survivor contracts", () => {
     expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow")
     expect(screen.getByRole("progressbar").firstElementChild).toHaveStyle({ width: "0%" })
 
-    rerender(<ProgressBar value={null} liveRegion animated={false} />)
+    rerender(<ProgressBar value={null} animated={false} />)
     const inactiveProgress = screen.getByRole("progressbar")
     const inactiveBar = inactiveProgress.firstElementChild as HTMLElement
-    expect(inactiveProgress).toHaveAttribute("aria-live", "polite")
     expect(inactiveProgress).not.toHaveAttribute("aria-valuenow")
     expect(inactiveBar).toHaveStyle({ width: "0%" })
     expect(inactiveBar).not.toHaveClass("transition-all", "duration-base", "ease-out")

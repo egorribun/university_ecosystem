@@ -5,25 +5,30 @@ import { Link } from "@tanstack/react-router"
 import { ChevronLeft, ChevronRight, X } from "lucide-react"
 import { cn } from "@/utils/cn"
 import { Button, type ButtonProps } from "@/components/ui/Button"
-import { ProgressBar } from "@/components/ui/ProgressBar"
 import SmartImage from "@/components/media/SmartImage"
 import type { DashboardStory } from "@/hooks/useDashboardStories"
 import { useSwipe } from "@/hooks/useSwipe"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { useAppShell } from "@/contexts/AppShellContext"
+import { StoryProgressSegments, type StoryRun } from "./StoryProgressSegments"
 
 const STORY_VIEWER_OVERLAY_ID = "story-viewer"
 
 interface StoryViewerProps {
   stories: DashboardStory[]
   activeStoryIndex: number | null
+  /** Whole-step progress of the active story (see useStoryPlayback). */
   progress: number
+  /** Timing of the active story's animated bar. */
+  run: StoryRun
   onClose: () => void
   onNext: () => void
   onPrev: () => void
   onPause: () => void
   onResume: () => void
+  /** Reports whether another dialog has opened over the viewer and taken focus. */
+  onCoveredChange: (covered: boolean) => void
 }
 
 function noopSubscription(): void {}
@@ -55,11 +60,13 @@ export const StoryViewer = ({
   stories,
   activeStoryIndex,
   progress,
+  run,
   onClose,
   onNext,
   onPrev,
   onPause,
   onResume,
+  onCoveredChange,
 }: StoryViewerProps) => {
   const { t } = useTranslation("dashboard")
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
@@ -77,6 +84,10 @@ export const StoryViewer = ({
   const dialogTrapRef = useFocusTrap<HTMLDivElement>({
     active: activeStoryIndex !== null,
     initialFocus: () => closeButtonRef.current ?? undefined,
+    // A dialog opened over the viewer (search, for example) pauses this trap;
+    // playback and the story shortcuts wait until it closes.
+    onPause: () => onCoveredChange(true),
+    onUnpause: () => onCoveredChange(false),
   })
 
   // The app shell owns body scroll locking so overlapping overlays (mobile
@@ -87,19 +98,6 @@ export const StoryViewer = ({
     setOverlayState(STORY_VIEWER_OVERLAY_ID, { blurred: false, scrollLocked: true })
     return () => setOverlayState(STORY_VIEWER_OVERLAY_ID, null)
   }, [isOpen, setOverlayState])
-
-  // Reduced motion stops auto-advance, so the current story's progress never
-  // moves. Its segment is then shown full, statically: the last filled
-  // segment marks the story on screen, as the moving fill does otherwise.
-  const progressForIndex = useCallback(
-    (index: number) => {
-      const currentIndex = activeStoryIndex!
-      if (index < currentIndex) return 100
-      if (index > currentIndex) return 0
-      return prefersReducedMotion ? 100 : progress
-    },
-    [activeStoryIndex, prefersReducedMotion, progress]
-  )
 
   const swipeHandlers = useSwipe({
     onSwipeLeft: onNext,
@@ -265,29 +263,14 @@ export const StoryViewer = ({
             </div>
           )}
 
-          <div className="absolute left-(--space-4) right-(--space-4) top-(--space-4) flex items-center gap-(--space-2) sm:left-(--space-6) sm:right-(--space-6)">
-            {stories.map((story, index) => (
-              <ProgressBar
-                key={story.id}
-                value={progressForIndex(index)}
-                ariaLabel={t("stories.viewer.aria.progress", {
-                  index: index + 1,
-                  total: stories.length,
-                  title: story.title,
-                })}
-                className="h-1 flex-1 bg-white/[calc(var(--opacity-soft)*100%)]"
-                barClassName={cn(
-                  "bg-white",
-                  prefersReducedMotion
-                    ? "motion-reduce:transition-none"
-                    : "duration-rapid ease-linear"
-                )}
-                animated={!prefersReducedMotion}
-                // Wave 54: only active bar announces to screen reader (A11Y-54-01)
-                liveRegion={index === activeStoryIndex}
-              />
-            ))}
-          </div>
+          <StoryProgressSegments
+            stories={stories}
+            activeIndex={activeStoryIndex}
+            progress={progress}
+            run={run}
+            // Reduced motion keeps playback and shows its progress in steps.
+            reducedMotion={prefersReducedMotion}
+          />
 
           <button
             ref={closeButtonRef}

@@ -8,8 +8,6 @@ type ProgressBarProps = {
   className?: string
   barClassName?: string
   ariaLabel?: string
-  /** Wave 54: Only set aria-live on active bars to avoid screen reader flood (A11Y-54-01) */
-  liveRegion?: boolean
 } & Omit<HTMLAttributes<HTMLDivElement>, "role">
 
 export function ProgressBar({
@@ -19,7 +17,6 @@ export function ProgressBar({
   className,
   barClassName,
   ariaLabel,
-  liveRegion = false,
   ...rest
 }: ProgressBarProps) {
   const safeMax = max > 0 ? max : 100
@@ -32,7 +29,6 @@ export function ProgressBar({
   return (
     <div
       role="progressbar"
-      aria-live={liveRegion ? "polite" : undefined}
       aria-valuemin={0}
       aria-valuemax={safeMax}
       aria-valuenow={normalized ?? undefined}

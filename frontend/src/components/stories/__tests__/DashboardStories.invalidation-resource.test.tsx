@@ -24,14 +24,15 @@ const stories: StoryItem[] = ["One", "Two"].map((title) => ({
   is_active: true,
 }))
 
-const frames = new Map<number, FrameRequestCallback>()
-let nextFrameId = 0
+function advance(ms: number) {
+  act(() => vi.advanceTimersByTime(ms))
+}
 
 describe("DashboardStories invalidated playback acquisition", () => {
   beforeEach(() => {
-    nextFrameId = 0
-    frames.clear()
-    vi.spyOn(performance, "now").mockReturnValue(5_000)
+    // jsdom keeps its own focus bookkeeping on setImmediate and setInterval;
+    // faking only the clock the stories use lets the timer count measure them.
+    vi.useFakeTimers({ now: 5_000, toFake: ["setTimeout", "clearTimeout", "performance"] })
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
     vi.spyOn(window, "matchMedia").mockImplementation(
       (query) =>
@@ -46,19 +47,14 @@ describe("DashboardStories invalidated playback acquisition", () => {
           dispatchEvent: vi.fn(),
         }) as MediaQueryList
     )
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      const id = nextFrameId++
-      frames.set(id, callback)
-      return id
-    })
-    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
-      frames.delete(Number(id) >>> 0)
-    })
   })
 
   afterEach(() => {
     cleanup()
+    // Restore the setTimeout spy before the real timers return, so it cannot
+    // reinstall the fake one.
     vi.restoreAllMocks()
+    vi.useRealTimers()
   })
 
   it.each([
@@ -66,7 +62,7 @@ describe("DashboardStories invalidated playback acquisition", () => {
     { label: "empty", remaining: [] },
   ])("does not acquire playback for a $label collection with no active story", ({ remaining }) => {
     const outsideCallback = vi.fn()
-    const outsideFrame = window.requestAnimationFrame(outsideCallback)
+    setTimeout(outsideCallback, 10_000)
     const onStoryOpen = vi.fn()
     const ui = (collection: StoryItem[]) => (
       <StrictMode>
@@ -76,45 +72,41 @@ describe("DashboardStories invalidated playback acquisition", () => {
       </StrictMode>
     )
     const { rerender, unmount } = render(ui(stories))
-    // Only overlay registration is used; no app-shell scroll/restore request.
-    expect([...frames.keys()]).toEqual([outsideFrame])
+    // A closed viewer schedules nothing of its own.
+    expect(vi.getTimerCount()).toBe(1)
     expect(
       collectWindowErrors(() => {
         fireEvent.click(screen.getByRole("button", { name: "Story: Two" }))
       })
     ).toEqual([])
     expect(screen.getByRole("dialog", { name: "Two" })).toBeInTheDocument()
-    expect(frames.size).toBe(2)
-    const [playbackFrame, stalePlayback] = [...frames.entries()].find(
-      ([id]) => id !== outsideFrame
-    )!
+    advance(0)
+    expect(vi.getTimerCount()).toBe(2)
 
-    vi.mocked(window.requestAnimationFrame).mockClear()
-    vi.mocked(window.cancelAnimationFrame).mockClear()
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout")
     rerender(ui(remaining))
 
-    // Allocation history matters: scheduling and immediately cancelling an
-    // invalid story's frame would still leave the settled queue looking empty.
-    expect(window.requestAnimationFrame).not.toHaveBeenCalled()
-    expect(window.cancelAnimationFrame).toHaveBeenCalledWith(playbackFrame)
-    expect(window.cancelAnimationFrame).not.toHaveBeenCalledWith(outsideFrame)
+    // Allocation history matters: scheduling and immediately clearing a step
+    // for the missing story would still leave the settled queue looking right.
+    // Playback steps always wait a positive time; the focus trap's focus
+    // return is the only zero-delay timer.
+    expect(setTimeoutSpy.mock.calls.filter(([, delay]) => (delay ?? 0) > 0)).toEqual([])
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     for (const item of remaining) {
       expect(screen.getByRole("button", { name: `Story: ${item.title}` })).not.toHaveAttribute(
         "data-active"
       )
     }
-    expect([...frames.keys()]).toEqual([outsideFrame])
+    advance(0)
+    expect(vi.getTimerCount()).toBe(1)
 
-    act(() => stalePlayback(11_500))
+    advance(6_500)
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(onStoryOpen).toHaveBeenCalledExactlyOnceWith(stories[1])
-    expect(window.requestAnimationFrame).not.toHaveBeenCalled()
-    expect([...frames.keys()]).toEqual([outsideFrame])
+    expect(outsideCallback).not.toHaveBeenCalled()
+    advance(3_500)
+    expect(outsideCallback).toHaveBeenCalledOnce()
     unmount()
-    expect([...frames.keys()]).toEqual([outsideFrame])
-    frames.delete(outsideFrame)
-    act(() => outsideCallback(11_500))
-    expect(outsideCallback).toHaveBeenCalledExactlyOnceWith(11_500)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

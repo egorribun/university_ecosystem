@@ -13,6 +13,10 @@ const dashboardStoriesUrl = new URL(
   "../../src/components/stories/DashboardStories.tsx",
   import.meta.url
 )
+const storyPlaybackUrl = new URL(
+  "../../src/components/stories/useStoryPlayback.ts",
+  import.meta.url
+)
 const visibilityFixtureUrl = new URL("./story-visibility-fixtures.ts", import.meta.url)
 const deferredOverlaysUrl = new URL(
   "../../src/components/layout/DeferredGlobalOverlays.tsx",
@@ -27,6 +31,7 @@ test("live Stories acceptance proves heap plateau and hidden-tab pause after vie
     config,
     seed,
     dashboardStories,
+    storyPlayback,
     visibilityFixture,
     deferredOverlays,
     installPrompt,
@@ -36,6 +41,7 @@ test("live Stories acceptance proves heap plateau and hidden-tab pause after vie
     readFile(configUrl, "utf8"),
     readFile(seedUrl, "utf8"),
     readFile(dashboardStoriesUrl, "utf8"),
+    readFile(storyPlaybackUrl, "utf8"),
     readFile(visibilityFixtureUrl, "utf8"),
     readFile(deferredOverlaysUrl, "utf8"),
     readFile(installPromptUrl, "utf8"),
@@ -64,8 +70,10 @@ test("live Stories acceptance proves heap plateau and hidden-tab pause after vie
   assert.match(seed, /"title":\s*"🎓 Exam season: preparation tips"/u)
   assert.match(seed, /async def seed_stories[\s\S]*?is_active=True,[\s\S]*?expires_at=far_future/u)
 
-  assert.match(dashboardStories, /requestAnimationFrame\(step\)/u)
-  assert.match(dashboardStories, /cancelAnimationFrame\(rafRef\.current\)/u)
+  // One step timer plays the open story and every cleanup clears it.
+  assert.match(dashboardStories, /useStoryPlayback\(\{/u)
+  assert.match(storyPlayback, /timer = setTimeout\(handleStep, /u)
+  assert.match(storyPlayback, /return \(\) => \{\s*clearTimeout\(timer\)/u)
   assert.match(dashboardStories, /window\.addEventListener\(["']keydown["'],\s*handleKey\)/u)
   assert.match(dashboardStories, /window\.removeEventListener\(["']keydown["'],\s*handleKey\)/u)
   assert.match(
