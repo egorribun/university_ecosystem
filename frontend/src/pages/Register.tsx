@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/Button"
 import { suggestEmailDomain } from "@/utils/authUtils"
 import { cn } from "@/utils/cn"
 import { registerSchema, type RegisterValues } from "@/features/auth/schemas"
+import { isRateLimitedAuthError } from "@/features/auth/serverErrors"
 import { API_SUBMITTED_FORM } from "@/utils/apiSubmittedForm"
 import { analyzePasswordStrength } from "@/utils/passwordStrength"
 import {
@@ -126,16 +127,11 @@ const Register = () => {
       )
       navigate({ to: "/login" })
     } catch (error: unknown) {
-      let errorMessage = t("auth:register.error")
-      if (typeof error === "object" && error !== null && "response" in error) {
-        const axiosError = error as { response?: { data?: { detail?: unknown } } }
-        const detail = axiosError.response?.data?.detail
-        if (typeof detail === "string") errorMessage = detail
-        else if (Array.isArray(detail) && detail.every((item) => typeof item === "string")) {
-          errorMessage = detail.join("; ")
-        }
-      }
-      setError("root", { message: errorMessage })
+      setError("root", {
+        message: isRateLimitedAuthError(error)
+          ? t("auth:messages.rateLimited")
+          : t("auth:register.error"),
+      })
     }
   }
 

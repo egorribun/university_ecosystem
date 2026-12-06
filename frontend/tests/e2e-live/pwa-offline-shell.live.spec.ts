@@ -246,10 +246,10 @@ test.describe("PWA offline app shell on the live stack", () => {
     // Only public pages are opened; the test never submits a form or invokes a
     // mutating endpoint. Loading the login page installs and warms the worker.
     await page.goto("/login", { waitUntil: "domcontentloaded" })
-    await expect(page.getByRole("textbox", { name: "E-mail" })).toBeVisible()
+    await expect(page.getByRole("textbox", { name: "Email" })).toBeVisible()
     await page.waitForFunction(() => window.__APP_HYDRATED === true)
     await ensureServiceWorkerControlsPage(page)
-    await expect(page.getByRole("textbox", { name: "E-mail" })).toBeVisible()
+    await expect(page.getByRole("textbox", { name: "Email" })).toBeVisible()
     await page.waitForFunction(() => window.__APP_HYDRATED === true)
 
     const precacheEvidence = await page.evaluate(async () => {
@@ -305,7 +305,7 @@ test.describe("PWA offline app shell on the live stack", () => {
       const response = await page.goto("/register", { waitUntil: "domcontentloaded" })
       await assertStaticSpaDocumentResponse(response)
       await page.waitForFunction(() => window.__APP_HYDRATED === true)
-      await expect(page.getByLabel("E-mail")).toBeVisible()
+      await expect(page.getByLabel("Email", { exact: true })).toBeVisible()
       await expect(page).toHaveURL(/\/register$/)
       expect(failedAssets).toEqual([])
       expect(offlineAssetRequests.some((path) => path.endsWith(".js"))).toBe(true)
@@ -347,7 +347,7 @@ test.describe("PWA offline app shell on the live stack", () => {
       await page.goto(new URL("/login", updateProxy.origin).toString(), {
         waitUntil: "domcontentloaded",
       })
-      await expect(page.getByRole("textbox", { name: "E-mail" })).toBeVisible()
+      await expect(page.getByRole("textbox", { name: "Email" })).toBeVisible()
       await page.waitForFunction(() => window.__APP_HYDRATED === true)
       await ensureServiceWorkerControlsPage(page)
       await page.evaluate(
@@ -391,7 +391,7 @@ test.describe("PWA offline app shell on the live stack", () => {
       await peerPage.goto(new URL("/login", updateProxy.origin).toString(), {
         waitUntil: "domcontentloaded",
       })
-      await expect(peerPage.getByRole("textbox", { name: "E-mail" })).toBeVisible()
+      await expect(peerPage.getByRole("textbox", { name: "Email" })).toBeVisible()
       await peerPage.waitForFunction(() => window.__APP_HYDRATED === true)
       await ensureServiceWorkerControlsPage(peerPage)
       await peerPage.evaluate(
@@ -399,7 +399,7 @@ test.describe("PWA offline app shell on the live stack", () => {
         CONTROLLER_CHANGE_COUNT
       )
       const peerDraft = "pwa-update-tab-two-draft@invalid.test"
-      const peerEmailInput = peerPage.getByRole("textbox", { name: "E-mail" })
+      const peerEmailInput = peerPage.getByRole("textbox", { name: "Email" })
       await peerEmailInput.fill(peerDraft)
       const peerInitialUrl = peerPage.url()
       const peerInitialTimeOrigin = await peerPage.evaluate(() => performance.timeOrigin)

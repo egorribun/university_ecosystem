@@ -162,7 +162,7 @@ test("password reset binds cleanup to its owned account before response parsing"
   )
   assert.match(source, /const \{ email, fullName \} = account/u)
   assert.match(source, /\.getByLabel\("Имя", \{ exact: true \}\)\.fill\(fullName\)/u)
-  assert.match(source, /\.getByRole\("textbox", \{ name: "E-mail" \}\)\.fill\(email\)/u)
+  assert.match(source, /\.getByRole\("textbox", \{ name: "Email" \}\)\.fill\(email\)/u)
   assert.doesNotMatch(source, /registrationBody\.id/u)
   assert.match(
     source,
@@ -945,7 +945,7 @@ test("forgot observation preserves the existing four awaits and gate configurati
   )
   for (const statement of [
     'await page.goto("/forgot-password")',
-    'await page.getByRole("textbox", { name: "E-mail" }).fill(email)',
+    'await page.getByRole("textbox", { name: "Email" }).fill(email)',
     'await page.getByRole("button", { name: "Отправить ссылку" }).click()',
     'await expect(page.getByText("Проверьте почту")).toBeVisible()',
   ])

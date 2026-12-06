@@ -144,7 +144,7 @@ test("a student resets with the Mailpit link without retaining tokens or followi
   const registered = await withRegistrationTimeline(registrationTimeline, async () => {
     await registrationTimeline.setup()
     await page.getByLabel("Имя", { exact: true }).fill(fullName)
-    await page.getByRole("textbox", { name: "E-mail" }).fill(email)
+    await page.getByRole("textbox", { name: "Email" }).fill(email)
     await page.getByLabel("Пароль", { exact: true }).fill(firstPassword)
     await page.getByLabel("Повторите пароль", { exact: true }).fill(firstPassword)
     return withLiveRegistrationAdmission(page, 1, () =>
@@ -262,7 +262,7 @@ test("a student resets with the Mailpit link without retaining tokens or followi
       markPhase("navigate")
       await page.goto("/forgot-password")
       markPhase("fill")
-      await page.getByRole("textbox", { name: "E-mail" }).fill(email)
+      await page.getByRole("textbox", { name: "Email" }).fill(email)
       markPhase("click")
       await page.getByRole("button", { name: "Отправить ссылку" }).click()
       markPhase("success")

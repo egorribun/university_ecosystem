@@ -181,10 +181,10 @@ describe("ResetPassword page", () => {
     }
   })
 
-  it("propagates API errors to the user", async () => {
+  it("shows the translated reset error instead of the server detail", async () => {
     server.use(
       http.post("*/password/reset", () =>
-        HttpResponse.json({ detail: tAuth("reset.invalidLink") }, { status: 400 })
+        HttpResponse.json({ detail: "Invalid or expired link" }, { status: 400 })
       )
     )
 
@@ -198,7 +198,29 @@ describe("ResetPassword page", () => {
     )
     await user.click(screen.getByRole("button", { name: tAuth("reset.saveButton") }))
 
-    expect(await screen.findByText(tAuth("reset.invalidLink"))).toBeInTheDocument()
+    expect(await screen.findByText(tAuth("reset.errorGeneric"))).toBeInTheDocument()
+    expect(screen.queryByText("Invalid or expired link")).not.toBeInTheDocument()
+  })
+
+  it("shows the translated rate-limit message when the reset is throttled", async () => {
+    server.use(
+      http.post("*/password/reset", () =>
+        HttpResponse.json({ detail: "Rate limit exceeded" }, { status: 429 })
+      )
+    )
+
+    const user = userEvent.setup()
+    await renderWithToken()
+
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), "Password123!")
+    await user.type(
+      screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))),
+      "Password123!"
+    )
+    await user.click(screen.getByRole("button", { name: tAuth("reset.saveButton") }))
+
+    expect(await screen.findByText(tAuth("messages.rateLimited"))).toBeInTheDocument()
+    expect(screen.queryByText("Rate limit exceeded")).not.toBeInTheDocument()
   })
 
   it("uses the generic message for a non-object transport failure", async () => {

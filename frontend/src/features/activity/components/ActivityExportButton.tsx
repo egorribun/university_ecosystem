@@ -94,7 +94,9 @@ export function ActivityExportButton({ contentRef }: ActivityExportButtonProps) 
         if (result.success) {
           setFeedback({ type: "success", message: t("activity:export.success") })
         } else {
-          setFeedback({ type: "error", message: result.error ?? t("activity:export.error") })
+          // `result.error` is an untranslated diagnostic the export util has
+          // already logged; the user gets the localized failure message.
+          setFeedback({ type: "error", message: t("activity:export.error") })
         }
       } catch {
         setFeedback({ type: "error", message: t("activity:export.error") })

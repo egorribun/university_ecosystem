@@ -88,12 +88,13 @@ describe("ResetPassword token error lifecycle", () => {
 
   it("keeps a server error through field renders and a same-token history entry", async () => {
     const token = "api-" + randomUUID()
-    const errorMessage = "The reset service rejected this request."
+    const serverDetail = "The reset service rejected this request."
+    const errorMessage = tAuthMessage("reset.errorGeneric")
     const payloads: unknown[] = []
     server.use(
       http.post("*/password/reset", async ({ request }) => {
         payloads.push(await request.json())
-        return HttpResponse.json({ detail: errorMessage }, { status: 400 })
+        return HttpResponse.json({ detail: serverDetail }, { status: 400 })
       })
     )
     mockBreachRange()
@@ -110,6 +111,7 @@ describe("ResetPassword token error lifecycle", () => {
     await user.type(confirmPasswordInput(), "Password123!")
     await user.click(screen.getByRole("button", { name: tAuthMessage("reset.saveButton") }))
     expect(await screen.findByRole("alert")).toHaveTextContent(errorMessage)
+    expect(screen.queryByText(serverDetail)).not.toBeInTheDocument()
 
     await user.type(passwordInput(), "x")
     expect(screen.getByRole("alert")).toHaveTextContent(errorMessage)

@@ -172,7 +172,7 @@ test("Chromium push opt-in persists one native subscription and removes it on op
     await stubBreachedPasswordLookup(page)
     await page.goto("/register")
     await page.getByLabel("Имя", { exact: true }).fill(fullName)
-    await page.getByRole("textbox", { name: "E-mail" }).fill(email)
+    await page.getByRole("textbox", { name: "Email" }).fill(email)
     await page.getByLabel("Пароль", { exact: true }).fill(password)
     await page.getByLabel("Повторите пароль", { exact: true }).fill(password)
     await withLiveRegistrationAdmission(page, 1, async () => {
@@ -239,7 +239,7 @@ test("Chromium push opt-in persists one native subscription and removes it on op
     await stubBreachedPasswordLookup(secondPage)
     await secondPage.goto("/register")
     await secondPage.getByLabel("Имя", { exact: true }).fill(foreignFullName)
-    await secondPage.getByRole("textbox", { name: "E-mail" }).fill(foreignEmail)
+    await secondPage.getByRole("textbox", { name: "Email" }).fill(foreignEmail)
     await secondPage.getByLabel("Пароль", { exact: true }).fill(foreignPassword)
     await secondPage.getByLabel("Повторите пароль", { exact: true }).fill(foreignPassword)
     await withLiveRegistrationAdmission(secondPage, 1, async () => {

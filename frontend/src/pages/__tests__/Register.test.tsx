@@ -192,7 +192,7 @@ describe("Register page", () => {
     }
   })
 
-  it("surfaces API error messages", async () => {
+  it("shows the translated registration error instead of the server detail", async () => {
     server.use(
       http.post("*/auth/register", () =>
         HttpResponse.json({ detail: "Email already used" }, { status: 400 })
@@ -211,7 +211,33 @@ describe("Register page", () => {
     )
     await user.click(screen.getByRole("button", { name: tAuth("actions.signUp") }))
 
-    expect(await screen.findByText("Email already used")).toBeInTheDocument()
+    const alert = await screen.findByRole("alert")
+    expect(alert.textContent).toBe(tAuth("register.error"))
+    expect(screen.queryByText("Email already used")).not.toBeInTheDocument()
+  })
+
+  it("shows the translated rate-limit message when registration is throttled", async () => {
+    server.use(
+      http.post("*/auth/register", () =>
+        HttpResponse.json({ detail: "Rate limit exceeded" }, { status: 429 })
+      )
+    )
+
+    const user = userEvent.setup()
+    await renderRegister()
+
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.name"))), "Test User")
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.email"))), "user@example.com")
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), "password123")
+    await user.type(
+      screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))),
+      "password123"
+    )
+    await user.click(screen.getByRole("button", { name: tAuth("actions.signUp") }))
+
+    const alert = await screen.findByRole("alert")
+    expect(alert.textContent).toBe(tAuth("messages.rateLimited"))
+    expect(screen.queryByText("Rate limit exceeded")).not.toBeInTheDocument()
   })
 
   it("sends registration payload and navigates to login", async () => {
@@ -572,7 +598,7 @@ describe("Register page", () => {
     }
   })
 
-  it("surfaces structured API validation errors", async () => {
+  it("does not show structured API validation text", async () => {
     server.use(
       http.post("*/auth/register", () =>
         HttpResponse.json({ detail: ["Name is invalid", "Email is invalid"] }, { status: 422 })
@@ -590,7 +616,9 @@ describe("Register page", () => {
     )
     await user.click(screen.getByRole("button", { name: tAuth("actions.signUp") }))
 
-    expect(await screen.findByText("Name is invalid; Email is invalid")).toBeInTheDocument()
+    const alert = await screen.findByRole("alert")
+    expect(alert.textContent).toBe(tAuth("register.error"))
+    expect(screen.queryByText(/Name is invalid/)).not.toBeInTheDocument()
   })
 
   it("uses a translated fallback for Pydantic validation error objects", async () => {

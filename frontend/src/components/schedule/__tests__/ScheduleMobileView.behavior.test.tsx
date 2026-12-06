@@ -280,7 +280,7 @@ describe("ScheduleMobileView behavior", () => {
           expect(Boolean(selected.querySelector("sup"))).toBe(selectedHasCount)
           for (const tab of [selected, ...unselected]) {
             const selectedState = tab === selected
-            const label = tab.querySelector(".relative.z-surface")
+            const label = tab.querySelector(":scope > span")
             const count = label?.querySelector("sup")
             if (!label) throw new Error("Expected a day tab label")
             expect(tab).toHaveAttribute("aria-selected", String(selectedState))

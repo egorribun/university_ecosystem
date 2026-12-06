@@ -18,7 +18,7 @@ export const DashboardSkeleton = memo(function DashboardSkeleton() {
     <div className="flex min-h-screen w-full flex-col bg-page">
       {/* Hero Skeleton area — matches DashboardHero pt and px */}
       <div className="w-full px-4 pt-5 sm:px-6 md:px-10 lg:px-14">
-        <div className="mb-8 rounded-xl border border-border-subtle bg-surface p-8 md:p-10">
+        <div className="mb-8 rounded-xl border border-border-subtle bg-surface p-6 md:p-7">
           <div className="flex flex-col gap-4 min-[1220px]:flex-row min-[1220px]:items-center min-[1220px]:gap-6">
             <div className="shrink-0 space-y-4">
               <Skeleton
