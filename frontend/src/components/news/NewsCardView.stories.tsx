@@ -4,7 +4,7 @@ import { NewsCardView, type NewsCardViewProps } from "./NewsCardView"
 
 // Wave 197 SW4 — NewsCardView Storybook fixture (CONTEXT-tier, complex).
 //
-// Full presentation card: hero + content + quick-view popover + admin menu +
+// Full presentation card: hero + content + hover preview + admin menu +
 // edit/delete dialogs (lazy via Suspense). Pure presentation — every
 // interaction is a prop callback, wrapped in <LazyMotion features={domAnimation}>
 // for the m.* tree.

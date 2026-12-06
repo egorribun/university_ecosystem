@@ -142,9 +142,6 @@
       }
     }
   },
-  "quickView": {
-    "viewDetails": "View details"
-  },
   "detail": {
     "messages": {
       "loadFailed": "Couldn't load the event",
@@ -185,7 +182,8 @@
       "next": "Next"
     },
     "related": {
-      "title": "Related events"
+      "title": "Related events",
+      "viewDetails": "View details"
     },
     "sections": {
       "about": {

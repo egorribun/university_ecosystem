@@ -1,7 +1,8 @@
 /**
  * EventCardContent — text content section of the event card.
- * Contains: title (as Link), speaker, date range, location,
- * description preview, participant count, register CTA.
+ * Contains: title (as Link, the card's keyboard stop and hover-preview
+ * trigger), speaker, date range, location, description preview,
+ * participant count, register CTA.
  * Pattern source: components/news/NewsCardContent.tsx
  */
 
@@ -12,6 +13,7 @@ import { useTranslation } from "react-i18next"
 import { formatCampusDate } from "@/utils/campusTimezone"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { cn } from "@/utils/cn"
+import type { CardPreviewTrigger } from "@/hooks/useCardHoverPreview"
 
 interface EventCardContentProps {
   id: string
@@ -26,6 +28,8 @@ interface EventCardContentProps {
   isEnded: boolean
   /** Disable hover effects when edit dialog open */
   hoveringDisabled?: boolean
+  /** Hover-preview trigger: the title link covers the card and opens the preview. */
+  previewTrigger?: CardPreviewTrigger
 }
 
 const EventCardContent = ({
@@ -40,6 +44,7 @@ const EventCardContent = ({
   isRegistered,
   isEnded,
   hoveringDisabled,
+  previewTrigger,
 }: EventCardContentProps) => {
   const { t, i18n } = useTranslation(["events"])
   const timeZone = useCampusTimezone()
@@ -65,13 +70,14 @@ const EventCardContent = ({
         className="events-card-title font-semibold text-text-primary leading-snug line-clamp-2"
       >
         <Link
+          ref={previewTrigger?.ref}
+          {...previewTrigger?.props}
           to="/events/$id"
           params={{ id }}
           className={cn(
-            "before:absolute before:inset-0 outline-none",
+            "before:absolute before:inset-0 outline-none focus-visible:ring-2 focus-visible:ring-brand/[calc(var(--opacity-medium)*100%)] focus-visible:ring-offset-2",
             !hoveringDisabled && "group-hover:text-brand transition-colors duration-fast"
           )}
-          tabIndex={-1}
         >
           {title}
         </Link>
@@ -81,7 +87,9 @@ const EventCardContent = ({
       {speaker && (
         <div className="flex items-center gap-1.5 text-xs text-(--text-secondary)">
           <Mic2 size={12} className="shrink-0" />
-          <span className="truncate">{speaker}</span>
+          <span data-card-clip="speaker" className="truncate">
+            {speaker}
+          </span>
         </div>
       )}
 
@@ -103,13 +111,18 @@ const EventCardContent = ({
           className="flex items-center gap-1.5 text-xs text-(--text-secondary)"
         >
           <MapPin size={12} className="shrink-0" />
-          <span className="truncate">{location}</span>
+          <span data-card-clip="location" className="truncate">
+            {location}
+          </span>
         </div>
       )}
 
       {/* Description preview */}
       {description && (
-        <p className="events-card-preview text-xs leading-relaxed text-(--text-secondary) line-clamp-2 mt-0.5">
+        <p
+          data-card-clip="description"
+          className="events-card-preview text-xs leading-relaxed text-(--text-secondary) line-clamp-2 mt-0.5"
+        >
           {description}
         </p>
       )}

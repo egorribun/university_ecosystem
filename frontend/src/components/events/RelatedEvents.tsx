@@ -105,7 +105,7 @@ function RelatedEventCard({ event, language }: { event: Event; language: "en" | 
         </h3>
         {dateLabel && <span className="text-[11px] text-(--text-secondary)">{dateLabel}</span>}
         <span className="mt-auto flex items-center gap-1 text-[11px] font-medium text-brand opacity-0 group-hover:opacity-100 transition-opacity">
-          {t("events:quickView.viewDetails")}
+          {t("events:detail.related.viewDetails")}
           <ArrowRight size={11} />
         </span>
       </div>

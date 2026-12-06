@@ -1,8 +1,10 @@
 import Snackbar from "@/components/ui/Snackbar"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
+import { CardHoverPreview } from "@/components/ui/CardHoverPreview"
+import { useCardHoverPreview } from "@/hooks/useCardHoverPreview"
 import { cn } from "@/utils/cn"
 import { m } from "framer-motion"
-import { FC, Suspense, lazy, useState, useCallback, useRef } from "react"
+import { FC, Suspense, lazy, useState, useCallback } from "react"
 import NewsCardContent from "./NewsCardContent"
 import NewsCardHero from "./NewsCardHero"
 import { NewsQuickView } from "./NewsQuickView"
@@ -95,18 +97,10 @@ export const NewsCardView: FC<NewsCardViewProps> = ({
   t,
   priority,
 }) => {
-  /* ── Quick-view hover state ── */
-  const articleRef = useRef<HTMLElement>(null)
-  const [quickViewVisible, setQuickViewVisible] = useState(false)
-  const [quickViewPosition, setQuickViewPosition] = useState<"top" | "bottom">("top")
-  const showQuickView = useCallback(() => {
-    if (hoveringDisabled) return
-    // Show below card if it's near the top of viewport (prevent clipping)
-    const rect = articleRef.current?.getBoundingClientRect()
-    setQuickViewPosition(rect && rect.top < 280 ? "bottom" : "top")
-    setQuickViewVisible(true)
-  }, [hoveringDisabled])
-  const hideQuickView = useCallback(() => setQuickViewVisible(false), [])
+  /* ── Hover preview: extra article details, never while an editor or dialog is open ── */
+  const preview = useCardHoverPreview({
+    disabled: hoveringDisabled || editOpen || confirmDeleteOpen,
+  })
 
   /* ── View Transition: mark hero for morphing on navigation ── */
   const [transitioning, setTransitioning] = useState(false)
@@ -118,29 +112,12 @@ export const NewsCardView: FC<NewsCardViewProps> = ({
   }, [hoveringDisabled])
   // Reset if user cancels (e.g., right-click, drag, pointerleave without click)
   const handleTransitionReset = useCallback(() => setTransitioning(false), [])
-  const canShowQuickView = !hoveringDisabled && !editOpen && !confirmDeleteOpen
 
   return (
-    <div className="news-quick-view-host relative h-full">
-      {canShowQuickView && (
-        <NewsQuickView
-          visible={quickViewVisible}
-          title={title}
-          preview={previewText}
-          created_at={created_at}
-          likesCount={likesCount}
-          commentsCount={commentsCount}
-          category={category}
-          position={quickViewPosition}
-        />
-      )}
+    <>
       <m.article
-        ref={articleRef}
-        onMouseEnter={showQuickView}
-        onMouseLeave={() => {
-          hideQuickView()
-          handleTransitionReset()
-        }}
+        ref={preview.setCard}
+        onMouseLeave={handleTransitionReset}
         onPointerDown={handlePointerDown}
         className={cn(
           "news-card-container group relative h-full overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-xs outline-none transition-colors duration-fast",
@@ -194,6 +171,7 @@ export const NewsCardView: FC<NewsCardViewProps> = ({
             onToggleLike={onToggleLike}
             onToggleBookmark={onToggleBookmark}
             hoveringDisabled={hoveringDisabled}
+            previewTrigger={preview.trigger}
           />
         </div>
 
@@ -222,6 +200,13 @@ export const NewsCardView: FC<NewsCardViewProps> = ({
 
         <Snackbar open={!!error} message={error} onClose={onErrorClose} />
       </m.article>
-    </div>
+      <CardHoverPreview preview={preview}>
+        <NewsQuickView
+          createdAt={created_at}
+          lead={previewText}
+          showLead={preview.clipped.includes("excerpt")}
+        />
+      </CardHoverPreview>
+    </>
   )
 }

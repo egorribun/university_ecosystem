@@ -24,7 +24,7 @@ vi.mock("@/utils/newsTransition", () => ({
 }))
 
 // SmartImage routes through media proxy utils — stub to a plain <img>
-// that surfaces alt + LCP overrides + the parallax data attribute.
+// that surfaces alt, LCP overrides and the image classes.
 vi.mock("@/components/media/SmartImage", () => ({
   default: ({
     srcRaw,
@@ -60,7 +60,11 @@ describe("NewsCardHero", () => {
     )
     const img = screen.getByTestId("smart-image")
     expect(img).toHaveAttribute("alt", "news:alt.hero:Big Story")
-    expect(img).toHaveAttribute("data-parallax-img")
+    // A static photo: no parallax hook, transform or zoom.
+    expect(img).not.toHaveAttribute("data-parallax-img")
+    expect(img).toHaveClass("absolute", "inset-0", "h-full", "w-full", "object-cover")
+    expect(img.className).not.toMatch(/scale|transform|transition/u)
+    expect(img.getAttribute("style")).toBeNull()
 
     const time = screen.getByText("5 months ago")
     expect(time.tagName.toLowerCase()).toBe("time")
