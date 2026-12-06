@@ -12,6 +12,7 @@ import {
   acceptBrowserSessionGeneration,
   captureSessionEpoch,
   invalidateSessionEpoch,
+  isCurrentBrowserSession,
   rotateBrowserSession,
 } from "@/stores/sessionEpoch"
 import { API_UNAUTHORIZED_EVENT } from "@/api/client"
@@ -209,7 +210,7 @@ beforeEach(() => {
   mocks.releasePushServerBinding.mockResolvedValue(undefined)
   mocks.captureOfflineSession.mockReturnValue(null)
   mocks.discardOfflineSession.mockResolvedValue(false)
-  useLogoutNoticeStore.setState({ notice: null, offlineChangesDiscarded: false })
+  useLogoutNoticeStore.setState({ notice: null, offlineChangesDiscarded: false, signedOut: false })
 })
 
 afterEach(() => {
@@ -382,6 +383,48 @@ describe("login", () => {
       storageWrite.mockRestore()
       storageRead.mockRestore()
     }
+  })
+
+  it("signs in after a confirmed logout removed this signed-out tab's marker", async () => {
+    const key = "ecosystem.session.generation.v1"
+    localStorage.setItem(key, JSON.stringify({ nonce: "signed-out", hash: "profile-old" }))
+    acceptBrowserSessionGeneration()
+    localStorage.removeItem(key)
+    const w = makeWires({ user: null })
+    mocks.apiPost.mockResolvedValueOnce({
+      status: 200,
+      data: { user: fullUser({ id: "next-account" }), session: { signing_key: "next-key" } },
+    })
+    const { result } = renderApi(w)
+
+    await act(async () => {
+      await result.current.login("next@example.com", "password")
+    })
+
+    expect(mocks.apiPost).toHaveBeenCalledWith(
+      "/auth/login",
+      expect.any(URLSearchParams),
+      expect.anything()
+    )
+    expect(w.setUser).toHaveBeenCalledWith(expect.objectContaining({ id: "next-account" }))
+    expect(isCurrentBrowserSession()).toBe(true)
+  })
+
+  it("still refuses a login over a removed marker while this tab shows an account", async () => {
+    const key = "ecosystem.session.generation.v1"
+    localStorage.setItem(key, JSON.stringify({ nonce: "shown-account", hash: "profile-shown" }))
+    acceptBrowserSessionGeneration()
+    localStorage.removeItem(key)
+    const w = makeWires({ user: fullUser({ id: "shown-account" }) })
+    const { result } = renderApi(w)
+
+    await expect(
+      act(async () => {
+        await result.current.login("next@example.com", "password")
+      })
+    ).rejects.toThrow("login.sessionChanged")
+    expect(mocks.apiPost).not.toHaveBeenCalled()
+    expect(w.setAuthOperation).not.toHaveBeenCalled()
   })
 
   it("allows a stale tab login only after verified fresh-generation takeover", async () => {
@@ -928,7 +971,7 @@ describe("logout", () => {
     })
     const w = makeWires({ user: fullUser({ id: "account-a" }) })
     const { result, rerender } = renderApi(w)
-    let pending: Promise<void> | undefined
+    let pending: Promise<boolean> | undefined
 
     try {
       act(() => {
@@ -973,12 +1016,28 @@ describe("logout", () => {
     const { result } = renderApi(w)
 
     try {
+      let signedOut: boolean | undefined
       await act(async () => {
-        await result.current.logout()
+        signedOut = await result.current.logout()
       })
 
+      // B's cookies never carry A's logout; A still leaves locally, without
+      // clearing shared storage or signing B's tabs out.
       expect(mocks.apiPost).not.toHaveBeenCalled()
-      expect(w.handleUnauthorized).not.toHaveBeenCalled()
+      expect(mocks.releasePushServerBinding).not.toHaveBeenCalled()
+      expect(localStorage.getItem(generationStorageKey)).toContain("account-b-generation")
+      expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith({
+        broadcast: false,
+        persist: false,
+      })
+      expect(signedOut).toBe(true)
+      expect(useLogoutNoticeStore.getState()).toMatchObject({
+        notice: "server-unconfirmed",
+        signedOut: true,
+      })
+      expect(mocks.logWarning).toHaveBeenCalledExactlyOnceWith(
+        "Server logout could not be confirmed; local cleanup will continue"
+      )
     } finally {
       storageWrite.mockRestore()
       restoreGeneration(previousGeneration)
@@ -998,7 +1057,7 @@ describe("logout", () => {
     useLogoutNoticeStore.setState({ notice: "server-unconfirmed" })
     const w = makeWires({ user: fullUser({ id: "account-a" }) })
     const { result, rerender } = renderApi(w)
-    let pending: Promise<void> | undefined
+    let pending: Promise<boolean> | undefined
 
     try {
       act(() => {
@@ -1051,7 +1110,7 @@ describe("logout", () => {
       .mockRejectedValueOnce(new Error("account B logout unavailable"))
     const w = makeWires({ user: fullUser({ id: "account-a" }) })
     const { result, rerender } = renderApi(w)
-    let pendingAccountA: Promise<void> | undefined
+    let pendingAccountA: Promise<boolean> | undefined
 
     try {
       act(() => {
@@ -1127,7 +1186,7 @@ describe("logout", () => {
     )
     const w = makeWires({ user: fullUser({ id: "account-a" }) })
     const { result, rerender } = renderApi(w)
-    let pending!: Promise<void>
+    let pending!: Promise<boolean>
     act(() => {
       pending = result.current.logout()
     })
@@ -1144,6 +1203,146 @@ describe("logout", () => {
     expect(useLogoutNoticeStore.getState().notice).toBeNull()
     expect(w.handleUnauthorized).not.toHaveBeenCalled()
     expect(JSON.stringify(mocks.logWarning.mock.calls)).not.toContain("account A response detail")
+  })
+
+  it("finishes a confirmed logout whose Clear-Site-Data removed the session marker", async () => {
+    const w = makeWires({ user: fullUser() })
+    useLogoutNoticeStore.setState({ notice: "server-unconfirmed" })
+    mocks.apiPost.mockImplementationOnce(async () => {
+      // The browser applies the response's Clear-Site-Data before the request settles.
+      localStorage.clear()
+      return { status: 200, data: {} }
+    })
+    const { result } = renderApi(w)
+    let signedOut: boolean | undefined
+
+    await act(async () => {
+      signedOut = await result.current.logout()
+    })
+
+    expect(signedOut).toBe(true)
+    expect(mocks.apiPost).toHaveBeenCalledExactlyOnceWith("/auth/logout")
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith()
+    expect(useLogoutNoticeStore.getState()).toMatchObject({ notice: null, signedOut: true })
+    expect(mocks.logWarning).not.toHaveBeenCalled()
+    // The signed-out tab binds to the cleared marker, so its next sign-in is not refused.
+    expect(isCurrentBrowserSession()).toBe(true)
+  })
+
+  it("leaves a successor's marker alone when a cleared logout response arrives late", async () => {
+    const w = makeWires({ user: fullUser({ id: "account-a" }) })
+    mocks.apiPost.mockImplementationOnce(async () => {
+      localStorage.clear()
+      // Another tab signs in before this response is handled.
+      localStorage.setItem(
+        generationStorageKey,
+        JSON.stringify({ nonce: "successor-generation", hash: "successor-profile" })
+      )
+      return { status: 200, data: {} }
+    })
+    const { result } = renderApi(w)
+    let signedOut: boolean | undefined
+
+    await act(async () => {
+      signedOut = await result.current.logout()
+    })
+
+    expect(signedOut).toBe(false)
+    expect(w.handleUnauthorized).not.toHaveBeenCalled()
+    expect(useLogoutNoticeStore.getState()).toMatchObject({ notice: null, signedOut: false })
+    expect(localStorage.getItem(generationStorageKey)).toContain("successor-generation")
+  })
+
+  it("treats a 401 logout response as a session the server already ended", async () => {
+    const w = makeWires({ user: fullUser() })
+    useLogoutNoticeStore.setState({ notice: "server-unconfirmed" })
+    const unauthorized = new AxiosError("unauthorized")
+    unauthorized.response = {
+      status: 401,
+      headers: {},
+      data: {},
+      statusText: "",
+      config: {} as never,
+    }
+    mocks.apiPost.mockRejectedValueOnce(unauthorized)
+    const { result } = renderApi(w)
+    let signedOut: boolean | undefined
+
+    await act(async () => {
+      signedOut = await result.current.logout()
+    })
+
+    expect(signedOut).toBe(true)
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith()
+    expect(useLogoutNoticeStore.getState()).toMatchObject({ notice: null, signedOut: true })
+    expect(mocks.logWarning).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["a server error", 500],
+    ["no response", undefined],
+  ] as const)("keeps logout uncertainty for an Axios failure with %s", async (_label, status) => {
+    const w = makeWires({ user: fullUser() })
+    const failure = new AxiosError("logout failed")
+    if (status !== undefined) {
+      failure.response = { status, headers: {}, data: {}, statusText: "", config: {} as never }
+    }
+    mocks.apiPost.mockRejectedValueOnce(failure)
+    const { result } = renderApi(w)
+    let signedOut: boolean | undefined
+
+    await act(async () => {
+      signedOut = await result.current.logout()
+    })
+
+    expect(signedOut).toBe(true)
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith()
+    expect(useLogoutNoticeStore.getState()).toMatchObject({
+      notice: "server-unconfirmed",
+      signedOut: true,
+    })
+  })
+
+  it("signs a denied tab out locally without uncertainty after a confirmed revocation", async () => {
+    const previousGeneration = localStorage.getItem(generationStorageKey)
+    localStorage.setItem(generationStorageKey, "not-json")
+    const w = makeWires({ user: fullUser() })
+    const { result } = renderApi(w)
+
+    try {
+      let signedOut: boolean | undefined
+      await act(async () => {
+        signedOut = await result.current.logout({ serverRevocationConfirmed: true })
+      })
+
+      expect(signedOut).toBe(true)
+      expect(mocks.apiPost).not.toHaveBeenCalled()
+      expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith({
+        broadcast: false,
+        persist: false,
+      })
+      expect(useLogoutNoticeStore.getState()).toMatchObject({ notice: null, signedOut: true })
+      expect(mocks.logWarning).not.toHaveBeenCalled()
+    } finally {
+      restoreGeneration(previousGeneration)
+    }
+  })
+
+  it("ignores a retained denied logout after unmount", async () => {
+    const previousGeneration = localStorage.getItem(generationStorageKey)
+    localStorage.setItem(generationStorageKey, "not-json")
+    const w = makeWires({ user: fullUser() })
+    const { result, unmount } = renderApi(w)
+    const actions = result.current
+    unmount()
+
+    try {
+      await expect(actions.logout()).resolves.toBe(false)
+      expect(w.handleUnauthorized).not.toHaveBeenCalled()
+      expect(useLogoutNoticeStore.getState()).toMatchObject({ notice: null, signedOut: false })
+    } finally {
+      restoreGeneration(previousGeneration)
+    }
   })
 
   it("uses the latest signed-in profile when logout follows an auth-state rerender", async () => {

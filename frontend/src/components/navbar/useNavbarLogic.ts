@@ -3,6 +3,7 @@ import { useNavigate, useRouterState } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 
 import { useAuth } from "@/contexts/AuthContext"
+import { useAuthStore } from "@/stores/useAuthStore"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import useScrollRestoration from "@/hooks/useScrollRestoration"
@@ -19,6 +20,20 @@ type NavbarSearch = Readonly<Record<string, string>>
 
 /** Opens a navbar destination; a bare link to the current page scrolls it to the top. */
 export type NavbarGo = (to: string, search?: NavbarSearch) => void
+
+/** Settles once the auth store, which the public /login guard reads, holds no account. */
+const whenStoreSignedOut = () =>
+  new Promise<void>((resolve) => {
+    if (useAuthStore.getState().user === null) {
+      resolve()
+      return
+    }
+    const unsubscribe = useAuthStore.subscribe((state) => {
+      if (state.user !== null) return
+      unsubscribe()
+      resolve()
+    })
+  })
 
 export const useNavbarLogic = () => {
   const navigate = useNavigate()
@@ -109,11 +124,17 @@ export const useNavbarLogic = () => {
     return getNavigationConfig(t, user?.role)
   }, [t, user?.role])
 
-  // The account menu signs out through the shared auth flow; the protected
-  // layout then redirects to /login once the session is cleared.
+  // The account menu signs out through the shared auth flow, then leaves for
+  // the login page from any page, including ones outside the protected layout.
+  // The auth store publishes the cleared account after the provider commits,
+  // and the public /login guard would send a still-stored account back.
   const onLogout = useCallback(() => {
-    void logout()
-  }, [logout])
+    void (async () => {
+      if (!(await logout())) return
+      await whenStoreSignedOut()
+      await navigate({ to: "/login", replace: true })
+    })()
+  }, [logout, navigate])
 
   const isActive = useCallback(
     (to: string) => {

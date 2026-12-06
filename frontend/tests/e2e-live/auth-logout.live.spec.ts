@@ -1,0 +1,60 @@
+import { expect, loginAs, test } from "./fixtures"
+
+// The confirmed logout response carries Clear-Site-Data, which removes the
+// browser-session marker in every tab of the origin while the request is
+// still settling. The account must still leave this tab and its siblings.
+test("account-menu sign-out lands on the login page and clears sibling tabs", async ({ page }) => {
+  await loginAs(page, "student")
+  const origin = new URL(page.url()).origin
+  const identity = await page.request.get("/api/v1/users/me")
+  expect(identity.status(), "student /api/v1/users/me status").toBe(200)
+  const profile = (await identity.json()) as { full_name?: unknown }
+  if (typeof profile.full_name !== "string" || profile.full_name.length === 0) {
+    throw new Error("the signed-in student profile has no display name")
+  }
+  const fullName = profile.full_name
+
+  const sibling = await page.context().newPage()
+  try {
+    await sibling.goto("/settings")
+    await sibling.waitForFunction(() => window.__APP_HYDRATED === true)
+    const siblingName = sibling.getByRole("heading", { level: 2, name: fullName, exact: true })
+    await expect(siblingName).toBeVisible()
+
+    await page.goto("/settings")
+    await page.waitForFunction(() => window.__APP_HYDRATED === true)
+    const name = page.getByRole("heading", { level: 2, name: fullName, exact: true })
+    await expect(name).toBeVisible()
+
+    // Phone and desktop headers share one account menu trigger.
+    const account = page.getByRole("button", { name: "Меню аккаунта", exact: true })
+    await expect(account).toHaveCount(1)
+    await account.click()
+    const signOut = page.getByRole("menuitem", { name: "Выйти", exact: true })
+    await expect(signOut).toBeVisible()
+    const logoutResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/api/v1/auth/logout"
+    )
+    await signOut.click()
+    const logout = await logoutResponse
+    expect(logout.status(), "POST /api/v1/auth/logout status").toBe(200)
+    expect(logout.headers()["clear-site-data"]).toContain('"storage"')
+
+    // A sign-out chosen here starts the next sign-in afresh, without a return page.
+    await expect(page).toHaveURL(new URL("/login", origin).href)
+    await expect(page.getByRole("textbox", { name: "E-mail" })).toBeVisible()
+    await expect(name).toHaveCount(0)
+    await expect(account).toHaveCount(0)
+    const afterLogout = await page.request.get("/api/v1/users/me")
+    expect(afterLogout.status(), "signed-out /api/v1/users/me status").toBe(401)
+
+    // The sibling tab leaves its protected page through the shared sign-out.
+    await expect(sibling).toHaveURL(/\/login(?:\?|$)/u)
+    await expect(sibling.getByRole("textbox", { name: "E-mail" })).toBeVisible()
+    await expect(siblingName).toHaveCount(0)
+  } finally {
+    await sibling.close()
+  }
+})

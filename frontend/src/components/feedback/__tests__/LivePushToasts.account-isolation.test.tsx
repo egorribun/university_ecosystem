@@ -170,7 +170,7 @@ describe("LivePushToasts account isolation through auth and worker delivery", ()
     render(<LivePushToasts />)
     deliver(worker, "push-owner-a", "a-in-flight", "A in flight")
 
-    let logout!: Promise<void>
+    let logout!: Promise<boolean>
     await act(async () => {
       logout = auth.result.current.logout()
       await Promise.resolve()

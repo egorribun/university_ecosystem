@@ -92,8 +92,17 @@ and R78 move from PARTIAL to FULL, and R85 moves from NONE to FULL on its
 testable behaviour. R62 (profile at 720x450), R74 (news bodies) and R86
 (drawer and navbar animations) stay PARTIAL with narrower gaps. None of these
 tests has run on a stand or in hosted Core yet: each is source-verified, not
-run. The live collection now lists 274 tests in 71 files; a full run is
-expected to report 266 passed and the eight approved skips.
+run. The live collection then listed 274 tests in 71 files.
+
+Revision 2026-12-06: the owner reported that signing out left the page in
+place with its content gone. A confirmed logout's `Clear-Site-Data` removed
+the tab's own session marker, so the client discarded the server's answer.
+The new live spec `frontend/tests/e2e-live/auth-logout.live.spec.ts` signs
+out from the account menu and expects the plain login page, a 401 from
+`/api/v1/users/me`, and a sibling tab that leaves its protected page. It is
+source-verified, not run. The live collection now lists 276 tests in 72
+files; a full run is expected to report 268 passed and the eight approved
+skips.
 
 ## Matrix
 
@@ -337,7 +346,7 @@ Rows that share a fix are merged in the "Add to" column.
 | R39b | PARTIAL | `frontend/tests/e2e/i18n-switching.spec.ts` | Repeat the rendered raw-key check on the final hosted source; extend it beyond /messenger, /profile and /settings if more pages are in scope | default viewport; RU and EN; light |
 | R40 | PARTIAL | `frontend/tests/e2e/activity-negative-scope.spec.ts`, `tests/test_stats_api.py` and `tests/test_stats_summary_fence.py` | After MVP (owner decision 2026-11-29): repeat populated browser acceptance with synthetic records on the signed PostgreSQL/Caddy stand and normal auth. The heatmap is derived from summary recent arrays | 390/768/1440, RU/EN, light/dark |
 | R43 | PARTIAL | `frontend/tests/e2e-live/story-viewer-keyboard.live.spec.ts` | Run the extended live case on the final source in hosted Core and on the signed stand | 390 (touch) and 1440 (keys); RU; light |
-| R47 | PARTIAL | `frontend/tests/e2e/dashboard-hover.spec.ts` | Repeat the mocked hover case on the final hosted source; a live variant would add cases to the 274-test collection and needs an owner decision | 1440; RU; light |
+| R47 | PARTIAL | `frontend/tests/e2e/dashboard-hover.spec.ts` | Repeat the mocked hover case on the final hosted source; a live variant would add cases to the 276-test collection and needs an owner decision | 1440; RU; light |
 | R48 | PARTIAL | `frontend/tests/e2e/dashboard-hover.spec.ts` | Repeat the mocked hover case on the final hosted source | 1280x720 (chromium); RU; light |
 | R56 | PARTIAL | `frontend/tests/e2e-live/navbar-layout-stability.live.spec.ts` | Assert the drawer's transform animates (not a jump) and the open state ends at `translateX(0)` | 390 and 360; RU; light |
 | R58 | PARTIAL | `frontend/tests/e2e-live/footer-bottom-navigation.live.spec.ts` | Execute candidate held-press/current-route assertion in the live lane and the mocked route-transition/release checks on final source | 390 and 360; RU; light |

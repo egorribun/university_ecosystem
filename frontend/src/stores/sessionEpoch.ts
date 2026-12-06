@@ -19,7 +19,20 @@ export type BrowserSessionTransitionStatus = "verified" | "online-only" | "denie
 export type BrowserSessionTransition = {
   status: BrowserSessionTransitionStatus
   isCurrent: () => boolean
+  /**
+   * The transition is still the latest one in this tab and its generation
+   * marker is gone with nothing written since: site data was cleared, as a
+   * confirmed logout response's `Clear-Site-Data` does.
+   */
+  isCleared: () => boolean
 }
+
+const refuseTransition = () => false
+const DENIED_TRANSITION = Object.freeze<BrowserSessionTransition>({
+  status: "denied",
+  isCurrent: refuseTransition,
+  isCleared: refuseTransition,
+})
 
 let epoch = 0
 let latestTransitionAttempt = 0
@@ -190,6 +203,19 @@ export const acceptBrowserSessionGeneration = () => {
     scheduleSessionIdentityNotification()
   }
 }
+/**
+ * Bind a tab that holds no account to a removed generation marker. A confirmed
+ * logout's `Clear-Site-Data` removes the marker the tab was bound to, here or
+ * in another tab; without this, the next login would be refused as a session
+ * change until a reload. Only a confirmed absence is adopted: a present marker
+ * stays a stale binding, and a failed-rotation latch is kept.
+ */
+export const adoptSignedOutBrowserSession = () => {
+  if (failedRotationGeneration !== undefined) return
+  if (readGenerationSnapshot().status !== "absent") return
+  boundGeneration = null
+  scheduleSessionIdentityNotification()
+}
 export const matchesBrowserSession = (hash: string, nonce: string) => {
   const current = readGeneration()
   return current?.hash === hash && current.nonce === nonce
@@ -213,9 +239,7 @@ export const beginBrowserSessionTransition = (
   const attempt = ++latestTransitionAttempt
   const before = readGenerationSnapshot()
   const staleBefore = isStaleBrowserSessionBindingAt(before)
-  if (before.status === "invalid" || before.status === "unavailable") {
-    return { status: "denied", isCurrent: () => false }
-  }
+  if (before.status === "invalid" || before.status === "unavailable") return DENIED_TRANSITION
 
   const generationBefore = before.status === "present" ? before.value.nonce : null
   const previousBoundGeneration = boundGeneration
@@ -240,13 +264,13 @@ export const beginBrowserSessionTransition = (
   const mayBegin =
     before.status === "absent" ? absentWasOwned : presentWasOwned || mayTakeOverStaleLogin
 
-  if (!mayBegin) return { status: "denied", isCurrent: () => false }
+  if (!mayBegin) return DENIED_TRANSITION
 
   let requestedNonce: string
   try {
     requestedNonce = crypto.randomUUID()
   } catch {
-    return { status: "denied", isCurrent: () => false }
+    return DENIED_TRANSITION
   }
 
   invalidateSessionEpoch()
@@ -313,7 +337,15 @@ export const beginBrowserSessionTransition = (
     )
   }
 
-  return { status, isCurrent }
+  // Clearing site data removes the marker without writing a successor's, so an
+  // absent marker under an unchanged epoch is not a different account.
+  const isCleared = () =>
+    status !== "denied" &&
+    latestTransitionAttempt === attempt &&
+    epoch === transitionEpoch &&
+    readGenerationSnapshot().status === "absent"
+
+  return { status, isCurrent, isCleared }
 }
 
 export const rotateBrowserSession = () => {
