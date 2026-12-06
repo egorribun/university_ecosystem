@@ -9,7 +9,7 @@ import {
   isReleaseVersion,
   type ReleaseAnnouncementResult,
 } from "@/api/notifications"
-import { Alert, Button, SectionCard, TextField } from "@/components/settings"
+import { Alert, Button, SectionCard, StatusMessage, TextField } from "@/components/settings"
 
 type Translate = ReturnType<typeof useTranslation>["t"]
 
@@ -129,16 +129,16 @@ export function ReleaseAnnouncementCard() {
           </div>
         </div>
 
-        <div aria-live="polite" className="mt-4 empty:hidden">
-          {mutation.isSuccess && (
-            <Alert severity={mutation.data.already_announced ? "info" : "success"}>
-              {releaseOutcome(mutation.data, t)}
-            </Alert>
-          )}
-          {mutation.isError && (
-            <Alert severity="error">{releaseErrorMessage(mutation.error, t)}</Alert>
-          )}
-        </div>
+        <StatusMessage
+          message={mutation.isSuccess ? releaseOutcome(mutation.data, t) : null}
+          severity={mutation.data?.already_announced ? "info" : "success"}
+          className="mt-4"
+        />
+        {mutation.isError && (
+          <Alert severity="error" className="mt-4">
+            {releaseErrorMessage(mutation.error, t)}
+          </Alert>
+        )}
       </form>
     </SectionCard>
   )

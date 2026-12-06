@@ -38,7 +38,9 @@ describe("EmailSection", () => {
     expect(props.onEmailChange).toHaveBeenCalledWith("new@example.com")
     expect(props.onPasswordChange).toHaveBeenCalledWith("current-password")
     expect(props.onSubmit).toHaveBeenCalledOnce()
-    expect(screen.getByRole("alert")).toHaveTextContent("pending@example.com")
+    // The pending-change notice is a polite status, not an alert.
+    expect(screen.getByRole("status")).toHaveTextContent("pending@example.com")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
 
     rerender(
       <EmailSection
@@ -49,7 +51,8 @@ describe("EmailSection", () => {
       />
     )
 
-    expect(screen.getAllByRole("alert")).toHaveLength(3)
+    expect(screen.getAllByRole("alert")).toHaveLength(2)
+    expect(screen.getByRole("status")).toHaveTextContent("pending@example.com")
     expect(screen.getByDisplayValue("old@example.com")).toBeDisabled()
     expect(screen.getByDisplayValue("old-password")).toBeDisabled()
     expect(screen.getAllByRole("button").at(-1)).toBeDisabled()

@@ -193,8 +193,25 @@ vi.mock("@/components/settings", async (importOriginal) => ({
       {onClose ? <button aria-label="alert-close" onClick={onClose} /> : null}
     </div>
   ),
-  Snackbar: ({ children, onClose }: { children: ReactNode; onClose?: () => void }) => (
-    <div>
+  Snackbar: ({
+    children,
+    onClose,
+    open,
+    message,
+    severity,
+  }: {
+    children: ReactNode
+    onClose?: () => void
+    open: boolean
+    message: string
+    severity?: string
+  }) => (
+    <div
+      data-testid="news-snackbar"
+      data-open={String(open)}
+      data-message={message}
+      data-severity={severity}
+    >
       {children}
       {onClose ? <button aria-label="snackbar-close" onClick={onClose} /> : null}
     </div>
@@ -567,6 +584,26 @@ describe("NewsDetail", () => {
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     vi.useRealTimers()
+  })
+
+  it("mounts the toast before any notification so its live region is in place", () => {
+    render(<NewsDetail />)
+    // Some screen readers skip a live region inserted already holding its text,
+    // so the Snackbar, and the region it renders, is there before a message.
+    const snackbar = screen.getByTestId("news-snackbar")
+    expect(snackbar).toHaveAttribute("data-open", "false")
+    expect(snackbar).toHaveAttribute("data-message", "")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+
+    act(() => mocks.shareNotify("news:notifications.shareSuccess"))
+    expect(screen.getByTestId("news-snackbar")).toBe(snackbar)
+    expect(snackbar).toHaveAttribute("data-open", "true")
+    expect(snackbar).toHaveAttribute("data-message", "news:notifications.shareSuccess")
+    expect(snackbar).toHaveAttribute("data-severity", "success")
+
+    act(() => mocks.shareNotify("news:notifications.shareError"))
+    expect(snackbar).toHaveAttribute("data-message", "news:notifications.shareError")
+    expect(snackbar).toHaveAttribute("data-severity", "error")
   })
 
   it("classifies share errors as errors and share confirmations as successes", () => {

@@ -32,6 +32,7 @@ vi.mock("@/components/motion/PageFadeIn", () => ({
 vi.mock("@/components/media/SmartImage", () => ({ default: () => null }))
 vi.mock("@/components/settings", () => ({
   Alert: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  StatusMessage: () => null,
   Button: ({ children }: { children?: ReactNode }) => <button type="button">{children}</button>,
   CircularProgress: () => null,
   Divider: () => null,

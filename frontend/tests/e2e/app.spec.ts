@@ -196,7 +196,9 @@ test.describe("University ecosystem app", () => {
     expect(response.ok()).toBeTruthy()
 
     // 1. Wait for success toast
-    await expect(page.getByText(/Сессия завершена|Session ended/i).first()).toBeVisible({
+    await expect(
+      page.getByRole("status").filter({ hasText: /Сессия завершена|Session ended/i })
+    ).toBeVisible({
       timeout: TEST_TIMEOUTS.long,
     })
 

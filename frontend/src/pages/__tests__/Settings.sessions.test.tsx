@@ -121,7 +121,7 @@ describe("Settings sessions panel", () => {
 
     await user.click(actionable as HTMLButtonElement)
 
-    await screen.findByText(tSettings("sessions.snackbar.revoked"))
+    await screen.findByText(tSettings("sessions.snackbar.revoked"), { ignore: ".sr-only" })
     await screen.findByText(tSettings("sessions.status.revoked"))
 
     expect(testSessions[1]!.revoked_at).not.toBeNull()

@@ -123,6 +123,7 @@ export function ProfileSection({
   const feedbackMessage = form.snackbar?.key
     ? t(`profile:snackbar.${form.snackbar.key}`)
     : form.snackbar?.message || ""
+  const feedbackSeverity = form.snackbar?.severity || "info"
 
   return (
     <SectionCard component="section" aria-labelledby={headingId} className="gap-5">
@@ -252,8 +253,14 @@ export function ProfileSection({
       </Dialog>
 
       <div data-testid="profile-save-feedback">
-        <Snackbar open={!!form.snackbar} autoHideDuration={2600} onClose={form.closeSnackbar}>
-          <Alert onClose={form.closeSnackbar} severity={form.snackbar?.severity || "info"}>
+        <Snackbar
+          open={!!form.snackbar}
+          message={feedbackMessage}
+          severity={feedbackSeverity}
+          autoHideDuration={2600}
+          onClose={form.closeSnackbar}
+        >
+          <Alert onClose={form.closeSnackbar} severity={feedbackSeverity}>
             {feedbackMessage}
           </Alert>
         </Snackbar>

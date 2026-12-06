@@ -79,8 +79,8 @@ const {
     pageState: {
       activeDialog: null,
       selectedLesson: null as any,
-      snackbarMessage: null,
-      snackbarSeverity: "success",
+      snackbarMessage: null as string | null,
+      snackbarSeverity: "success" as "success" | "error",
       showSnackbar: vi.fn(),
       hideSnackbar: vi.fn(),
       openDialog: vi.fn(),
@@ -320,11 +320,10 @@ vi.mock("@/components/ui/ConfirmDialog", () => ({
     ) : null,
 }))
 
-vi.mock("@/components/settings", () => ({
-  Alert: ({ children }: { children: ReactNode }) => <div role="alert">{children}</div>,
-  Snackbar: ({ open, children }: { open: boolean; children: ReactNode }) =>
-    open ? <div data-testid="snackbar">{children}</div> : null,
-}))
+vi.mock("@/components/settings", async () => {
+  const { Alert, Snackbar } = await import("@/components/settings/ui/Feedback")
+  return { Alert, Snackbar }
+})
 
 vi.mock("@/components/error/FeatureErrorBoundary", () => ({
   FeatureErrorBoundary: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -802,6 +801,40 @@ describe("Schedule page behavior", () => {
     act(() => keyboardState.options.onDelete())
     await waitFor(() => expect(screen.getByTestId("confirm-delete")).toBeInTheDocument())
     fireEvent.click(screen.getByRole("button", { name: "Cancel delete" }))
+  })
+
+  it("announces a success toast politely and lets an error toast interrupt", async () => {
+    const { container } = await renderSchedule(undefined, ScheduleRerenderHarness)
+    const rerender = rerenderMountedSchedule
+    if (!rerender) throw new Error("Schedule rerender harness is not mounted")
+    // The toast's live region is mounted, empty, before any message: a live
+    // region inserted already holding its text can be skipped.
+    const regions = [
+      ...container.querySelectorAll('[aria-live="polite"][aria-atomic="true"].sr-only'),
+    ]
+    expect(regions.map((region) => region.textContent)).not.toContain("Lesson saved")
+
+    act(() => {
+      pageState.snackbarMessage = "Lesson saved"
+      pageState.snackbarSeverity = "success"
+      rerender()
+    })
+    const saved = screen.getByText("Lesson saved", { ignore: ".sr-only" }).closest("[role]")
+    // A success is a polite status, never an alert; the region speaks it, so
+    // the toast is not live itself and the message is heard once.
+    expect(saved).toHaveAttribute("role", "status")
+    expect(saved).toHaveAttribute("aria-live", "off")
+    const region = regions.find((candidate) => candidate.textContent === "Lesson saved")
+    expect(region).toBeDefined()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+
+    act(() => {
+      pageState.snackbarMessage = "Could not save the lesson"
+      pageState.snackbarSeverity = "error"
+      rerender()
+    })
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not save the lesson")
+    expect(region).toBeEmptyDOMElement()
   })
 
   it("announces positive and negative week offsets", async () => {

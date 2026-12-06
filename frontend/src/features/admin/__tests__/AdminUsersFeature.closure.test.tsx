@@ -38,8 +38,22 @@ vi.mock("@/utils/avatar", () => ({
 
 vi.mock("@/components/settings", () => ({
   Alert: ({ children }: { children: ReactNode }) => <div role="alert">{children}</div>,
-  Snackbar: ({ open, children }: { open: boolean; children: ReactNode }) =>
-    open ? <div>{children}</div> : null,
+  Snackbar: ({
+    open,
+    message,
+    severity,
+    children,
+  }: {
+    open: boolean
+    message: string
+    severity?: string
+    children: ReactNode
+  }) =>
+    open ? (
+      <div data-testid="users-snackbar" data-message={message} data-severity={severity}>
+        {children}
+      </div>
+    ) : null,
   Avatar: ({ src, alt }: { src: string; alt: string }) => <img src={src} alt={alt} />,
   SectionCard: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   TextField: ({
@@ -304,6 +318,11 @@ describe("AdminUsersFeature mutation failure feedback", () => {
     const alert = await screen.findByRole("alert")
     expect(alert).toHaveTextContent("common:errors.generic")
     expect(alert).not.toHaveTextContent("upstream detail")
+    // The toast is an error: its alert announces it, so the Snackbar's polite
+    // region stays empty and the failure is heard once.
+    const snackbar = screen.getByTestId("users-snackbar")
+    expect(snackbar).toHaveAttribute("data-severity", "error")
+    expect(snackbar).toHaveAttribute("data-message", "common:errors.generic")
     expect(invalidateMock).not.toHaveBeenCalled()
     const dismissButton = screen.getByRole("button", { name: "common:buttons.close" })
     expect(dismissButton).toHaveClass("min-h-[44px]", "min-w-[44px]")

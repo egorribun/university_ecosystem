@@ -210,6 +210,8 @@ export default function Settings() {
           {/* Global Snackbar for Settings Page */}
           <Snackbar
             open={Boolean(snackbar)}
+            message={snackbar?.text ?? ""}
+            severity={snackbar?.severity}
             onClose={() => setSnackbar(null)}
             autoHideDuration={6000}
             anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
@@ -217,6 +219,8 @@ export default function Settings() {
             {snackbar ? (
               <div
                 role={snackbar.severity === "error" ? "alert" : "status"}
+                // The Snackbar's region announces a status, so the toast is not live itself.
+                aria-live={snackbar.severity === "error" ? undefined : "off"}
                 className={`rounded-lg border px-4 py-3 text-sm font-medium ${
                   snackbar.severity === "error"
                     ? "bg-error-bg text-error-text border-error-text/[calc(var(--opacity-dim)*100%)]"

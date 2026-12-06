@@ -40,6 +40,7 @@ import {
   TextField,
   SectionCard,
   Divider,
+  StatusMessage,
 } from "@/components/settings"
 import { Badge } from "@/components/ui/Badge"
 import { Card } from "@/components/ui/Card"
@@ -745,7 +746,7 @@ function StoriesAdminSession({
                 </div>
 
                 {formError && <Alert severity="error">{formError}</Alert>}
-                {formSuccess && <Alert severity="success">{formSuccess}</Alert>}
+                <StatusMessage message={formSuccess} severity="success" />
               </div>
             </div>
           </SectionCard>

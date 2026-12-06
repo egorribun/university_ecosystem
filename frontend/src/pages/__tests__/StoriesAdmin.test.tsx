@@ -76,8 +76,10 @@ vi.mock("@/components/media/SmartImage", () => ({
 
 vi.mock("@/components/settings", async () => {
   const { Button } = await import("@/components/settings/ui/Form")
+  const { StatusMessage } = await import("@/components/settings/ui/Feedback")
   return {
     Alert: ({ children }: { children: React.ReactNode }) => <div role="alert">{children}</div>,
+    StatusMessage,
     Button,
     CircularProgress: () => <div aria-label="loading" />,
     Divider: () => <hr />,
@@ -555,8 +557,12 @@ describe("StoriesAdmin", () => {
   })
 
   it("submits a valid new story and refreshes the list", async () => {
-    render(<StoriesAdmin />)
+    const { container } = render(<StoriesAdmin />)
     await screen.findByText("stories:list.empty")
+    // The success is announced from a polite region mounted before it: a live
+    // region inserted already holding its text can be skipped.
+    const region = container.querySelector('[aria-live="polite"][aria-atomic="true"].sr-only')
+    expect(region).toBeEmptyDOMElement()
 
     fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
       target: { value: "New story" },
@@ -584,7 +590,12 @@ describe("StoriesAdmin", () => {
         })
       )
     })
-    expect(await screen.findByText("stories:form.success")).toBeInTheDocument()
+    // A success is a polite status, never an alert, and the region speaks it once.
+    const success = await screen.findByRole("status")
+    expect(success).toHaveTextContent("stories:form.success")
+    expect(success).toHaveAttribute("aria-live", "off")
+    expect(region).toHaveTextContent("stories:form.success")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(mocks.getStories).toHaveBeenCalledTimes(2)
   })
 

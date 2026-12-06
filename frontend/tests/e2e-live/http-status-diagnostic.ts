@@ -314,7 +314,7 @@ const LIVE_OPERATION_DECLARATIONS: Readonly<Record<string, readonly number[]>> =
   "aud178-reset-referer-csp.live.spec.ts": [124],
   "auth-login-lockout.live.spec.ts": [40],
   "auth-roles.live.spec.ts": [33, 210, 228],
-  "avatar-persistence.live.spec.ts": [169],
+  "avatar-persistence.live.spec.ts": [171],
   "chat-attachment-isolation.live.spec.ts": [229],
   "core-a11y-live.live.spec.ts": [37],
   "email-otp-mfa-login.live.spec.ts": [378],
