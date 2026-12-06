@@ -9,13 +9,14 @@ import Snackbar from "@/components/ui/Snackbar"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import { CardHoverPreview } from "@/components/ui/CardHoverPreview"
 import { useCardHoverPreview } from "@/hooks/useCardHoverPreview"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { cn } from "@/utils/cn"
 import { m } from "framer-motion"
 import { Suspense, lazy, useState, useCallback } from "react"
 import type { FC } from "react"
 import EventCardContent from "./EventCardContent"
 import EventCardHero from "./EventCardHero"
-import { EventQuickView } from "../EventQuickView"
+import { EventQuickView, hasEventQuickViewContent } from "../EventQuickView"
 import { EventCategoryBadge } from "../EventCategoryBadge"
 import type { EventCategory } from "@/features/events/categories"
 import { clearEventsHeroId } from "@/utils/eventsTransition"
@@ -116,8 +117,14 @@ export const EventCardView: FC<EventCardViewProps> = ({
   priority,
 }) => {
   /* ── Hover preview: extra event details, never while a menu, editor or dialog is open ── */
+  const timeZone = useCampusDisplayTimezone()
   const preview = useCardHoverPreview({
     disabled: hoveringDisabled || editOpen || confirmDeleteOpen || menuAnchor !== null,
+    hasContent: (clipped) =>
+      hasEventQuickViewContent(
+        { startsAt, endsAt, speaker, location, description, clipped },
+        timeZone
+      ),
   })
 
   /* ── View Transition: mark hero for morphing on navigation ── */
@@ -138,6 +145,9 @@ export const EventCardView: FC<EventCardViewProps> = ({
         onPointerDown={handlePointerDown}
         className={cn(
           "events-card-container relative h-full overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-xs group outline-none transition-colors duration-fast",
+          // The title link is the card's keyboard stop; its own ring would be
+          // clipped by the clamped heading, so the whole card shows the focus.
+          "has-[a:focus-visible]:shadow-focus",
           hoveringDisabled ? "cursor-default" : "cursor-pointer hover:border-border-strong"
         )}
         data-testid="event-card"

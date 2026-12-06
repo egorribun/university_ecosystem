@@ -2,12 +2,13 @@ import Snackbar from "@/components/ui/Snackbar"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import { CardHoverPreview } from "@/components/ui/CardHoverPreview"
 import { useCardHoverPreview } from "@/hooks/useCardHoverPreview"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { cn } from "@/utils/cn"
 import { m } from "framer-motion"
 import { FC, Suspense, lazy, useState, useCallback } from "react"
 import NewsCardContent from "./NewsCardContent"
 import NewsCardHero from "./NewsCardHero"
-import { NewsQuickView } from "./NewsQuickView"
+import { NewsQuickView, hasNewsQuickViewContent } from "./NewsQuickView"
 import { NewsCategoryBadge } from "./NewsCategoryBadge"
 import type { NewsCategory } from "@/features/news/categories"
 import { clearNewsHeroId } from "@/utils/newsTransition"
@@ -98,8 +99,14 @@ export const NewsCardView: FC<NewsCardViewProps> = ({
   priority,
 }) => {
   /* ── Hover preview: extra article details, never while an editor or dialog is open ── */
+  const timeZone = useCampusDisplayTimezone()
   const preview = useCardHoverPreview({
     disabled: hoveringDisabled || editOpen || confirmDeleteOpen,
+    hasContent: (clipped) =>
+      hasNewsQuickViewContent(
+        { createdAt: created_at, lead: previewText, showLead: clipped.includes("excerpt") },
+        timeZone
+      ),
   })
 
   /* ── View Transition: mark hero for morphing on navigation ── */
@@ -121,6 +128,9 @@ export const NewsCardView: FC<NewsCardViewProps> = ({
         onPointerDown={handlePointerDown}
         className={cn(
           "news-card-container group relative h-full overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-xs outline-none transition-colors duration-fast",
+          // The title link is the card's keyboard stop; its own ring would be
+          // clipped by the clamped heading, so the whole card shows the focus.
+          "has-[a:focus-visible]:shadow-focus",
           hoveringDisabled ? "cursor-default" : "cursor-pointer hover:border-border-strong"
         )}
         data-testid="news-card"

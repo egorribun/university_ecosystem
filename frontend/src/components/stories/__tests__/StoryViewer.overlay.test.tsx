@@ -37,6 +37,8 @@ const props = {
   onPrev: vi.fn(),
   onPause: vi.fn(),
   onResume: vi.fn(),
+  pausedByUser: false,
+  onTogglePause: vi.fn(),
   onCoveredChange: vi.fn(),
 }
 

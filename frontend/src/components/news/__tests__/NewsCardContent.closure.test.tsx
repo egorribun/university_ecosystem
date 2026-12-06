@@ -67,6 +67,10 @@ describe("NewsCardContent closure", () => {
       "href",
       "/news/$id"
     )
+    // The clamped heading would clip a ring on the link; the card draws it instead.
+    const titleLink = screen.getByRole("link", { name: "Research update" })
+    expect(titleLink).toHaveClass("before:absolute", "before:inset-0", "focus:outline-none")
+    expect(titleLink.className).not.toMatch(/focus-visible:ring/u)
     expect(linkState.params).toEqual({ id: "news-1" })
     expect(translationState.namespaces.at(-1)).toEqual(["common"])
     expect(screen.getByText("5 common:time.minuteShort")).toBeInTheDocument()

@@ -17,7 +17,7 @@ vi.mock("react-i18next", () => ({
   },
 }))
 
-import { NewsQuickView } from "@/components/news/NewsQuickView"
+import { NewsQuickView, hasNewsQuickViewContent } from "@/components/news/NewsQuickView"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 
 const CREATED_AT = "2026-01-15T10:00:00.000Z"
@@ -76,5 +76,30 @@ describe("NewsQuickView — content beyond the card", () => {
     expect(screen.queryByRole("link")).not.toBeInTheDocument()
     expect(container.querySelector("svg")).toBeNull()
     expect(screen.queryByText(/news:categories\./u)).not.toBeInTheDocument()
+  })
+})
+
+describe("hasNewsQuickViewContent", () => {
+  it("has content whenever the publication time can be shown", () => {
+    expect(
+      hasNewsQuickViewContent({ createdAt: CREATED_AT, lead: "", showLead: false }, "UTC")
+    ).toBe(true)
+  })
+
+  it("has content without a publication time only when the card clamps a lead", () => {
+    expect(hasNewsQuickViewContent({ createdAt: "", lead: LEAD, showLead: true }, "UTC")).toBe(true)
+    expect(
+      hasNewsQuickViewContent({ createdAt: CREATED_AT, lead: LEAD, showLead: true }, null)
+    ).toBe(true)
+  })
+
+  it("has no content without a publication time and without a clamped lead", () => {
+    expect(hasNewsQuickViewContent({ createdAt: "", lead: LEAD, showLead: false }, "UTC")).toBe(
+      false
+    )
+    expect(hasNewsQuickViewContent({ createdAt: "", lead: "", showLead: true }, "UTC")).toBe(false)
+    expect(
+      hasNewsQuickViewContent({ createdAt: CREATED_AT, lead: LEAD, showLead: false }, null)
+    ).toBe(false)
   })
 })

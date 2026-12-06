@@ -19,12 +19,24 @@ interface NewsQuickViewProps {
   showLead: boolean
 }
 
+const formatPublished = (createdAt: string, locale: string, timeZone: string | null) =>
+  createdAt ? formatCampusDateTime(createdAt, locale, timeZone) : ""
+
+/**
+ * Whether the preview has anything to show in this zone: the publication time,
+ * or a lead the card clamps. The card does not open an empty preview.
+ */
+export function hasNewsQuickViewContent(
+  { createdAt, lead, showLead }: NewsQuickViewProps,
+  timeZone: string | null
+): boolean {
+  return formatPublished(createdAt, "en-US", timeZone) !== "" || (showLead && lead !== "")
+}
+
 export function NewsQuickView({ createdAt, lead, showLead }: NewsQuickViewProps) {
   const { t, i18n } = useTranslation(["news"])
   const timeZone = useCampusDisplayTimezone()
-  const published = createdAt
-    ? formatCampusDateTime(createdAt, i18n.language === "ru" ? "ru-RU" : "en-US", timeZone)
-    : ""
+  const published = formatPublished(createdAt, i18n.language === "ru" ? "ru-RU" : "en-US", timeZone)
 
   return (
     <div className="flex flex-col gap-3">

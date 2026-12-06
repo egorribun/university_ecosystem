@@ -157,6 +157,8 @@ describe("StoryViewer", () => {
     onPrev: vi.fn(),
     onPause: vi.fn(),
     onResume: vi.fn(),
+    pausedByUser: false,
+    onTogglePause: vi.fn(),
     onCoveredChange: vi.fn(),
   }
 
@@ -387,6 +389,22 @@ describe("StoryViewer", () => {
     await renderViewer({ onClose: handleClose })
     await user.click(screen.getByLabelText("Close"))
     expect(handleClose).toHaveBeenCalled()
+  })
+
+  it("offers a labelled pause button that becomes a play button while paused by the user", async () => {
+    const user = userEvent.setup()
+    const onTogglePause = vi.fn()
+    const view = await renderViewer({ onTogglePause })
+    const pause = screen.getByRole("button", { name: "stories.viewer.aria.pause" })
+    expect(screen.getByRole("status")).toBeEmptyDOMElement()
+
+    await user.click(pause)
+    expect(onTogglePause).toHaveBeenCalledOnce()
+
+    view.rerender(<StoryViewer {...defaultProps} onTogglePause={onTogglePause} pausedByUser />)
+    expect(screen.queryByRole("button", { name: "stories.viewer.aria.pause" })).toBeNull()
+    expect(screen.getByRole("button", { name: "stories.viewer.aria.play" })).toBeInTheDocument()
+    expect(screen.getByRole("status")).toHaveTextContent("stories.viewer.status.paused")
   })
 
   it("calls onNext when next button clicked", async () => {

@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import postcss from "postcss"
+import compiledCss from "@/styles/tailwind.css?inline"
 import eventStyles from "@/styles/tokens/events.css?inline"
 import type { CardPreviewTrigger } from "@/hooks/useCardHoverPreview"
 
@@ -106,7 +108,10 @@ vi.mock("@/components/events/EventCard/EventCardHero", () => ({
   ),
 }))
 
-vi.mock("@/components/events/EventQuickView", () => ({
+type EventQuickViewModule = typeof import("@/components/events/EventQuickView")
+
+vi.mock("@/components/events/EventQuickView", async (importOriginal) => ({
+  ...(await importOriginal<EventQuickViewModule>()),
   EventQuickView: (props: {
     startsAt: string
     endsAt?: string
@@ -308,6 +313,23 @@ describe("EventCardView closure paths", () => {
     expect(eventStyles).not.toMatch(/quick-view|css-stagger-item:has/u)
   })
 
+  it("shows the title link's keyboard focus on the whole card, outside its clamped heading", async () => {
+    await act(async () => {
+      render(<EventCardView {...makeProps()} />)
+    })
+    const focusRing = "has-[a:focus-visible]:shadow-focus"
+    expect(screen.getByTestId("event-card")).toHaveClass(focusRing)
+
+    // The compiled rule draws the design-system focus ring when the link has visible focus.
+    const rules: string[] = []
+    postcss.parse(compiledCss).walkRules((rule) => {
+      if (rule.selector.startsWith(`.${CSS.escape(focusRing)}`)) rules.push(rule.toString())
+    })
+    expect(rules.join("\n")).toMatch(
+      /:has\(:is\(a:focus-visible\)\) \{\s*--tw-shadow: var\(--raw-shadow-focus\);/u
+    )
+  })
+
   it("keeps hover and transition behavior disabled when requested", () => {
     render(<EventCardView {...makeProps({ hoveringDisabled: true })} />)
     const card = screen.getByTestId("event-card")
@@ -358,6 +380,51 @@ describe("EventCardView closure paths", () => {
 
     fireEvent.keyDown(document, { key: "Escape" })
     expect(preview()).toBeNull()
+  })
+
+  it("opens with the schedule in the browser zone while the campus zone is unavailable", () => {
+    // No campus zone is provided, and the card truncates nothing the event has.
+    render(<EventCardView {...makeProps({ location: undefined })} />)
+    focusTitle()
+
+    const panel = preview()!
+    expect(panel).toBeInTheDocument()
+    expect(titleLink()).toHaveAttribute("aria-describedby", panel.id)
+  })
+
+  it("does not open an empty preview: no schedule and no truncated text", () => {
+    render(<EventCardView {...makeProps({ startsAt: "not-a-date", location: undefined })} />)
+    focusTitle()
+
+    expect(preview()).toBeNull()
+    expect(screen.queryByTestId("event-quick-view")).toBeNull()
+    expect(titleLink()).not.toHaveAttribute("aria-describedby")
+  })
+
+  it("opens without a schedule when the card truncates a text", () => {
+    render(<EventCardView {...makeProps({ startsAt: "not-a-date" })} />)
+    focusTitle()
+
+    expect(screen.getByTestId("event-quick-view")).toHaveAttribute("data-clipped", "location")
+  })
+
+  it("closes the preview when a modal dialog opens over the page", async () => {
+    render(<EventCardView {...makeProps()} />)
+    focusTitle()
+    expect(preview()).toBeInTheDocument()
+
+    const modal = document.createElement("div")
+    modal.setAttribute("role", "dialog")
+    modal.setAttribute("aria-modal", "true")
+    try {
+      act(() => {
+        document.body.append(modal)
+      })
+      await waitFor(() => expect(preview()).toBeNull())
+      expect(titleLink()).not.toHaveAttribute("aria-describedby")
+    } finally {
+      modal.remove()
+    }
   })
 
   it("refreshes hover and transition callbacks when the disabled state changes", () => {

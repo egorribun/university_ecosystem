@@ -64,7 +64,9 @@ const EventCardContent = ({
 
   return (
     <div className="flex flex-1 flex-col gap-2.5 p-4 pt-3">
-      {/* Title — Link covers entire card via before:absolute */}
+      {/* Title — Link covers entire card via before:absolute. The clamped
+          heading would clip its own focus ring, so the card draws it
+          (EventCardView: has-[a:focus-visible]). */}
       <h3
         id={`event-title-${id}`}
         className="events-card-title font-semibold text-text-primary leading-snug line-clamp-2"
@@ -74,7 +76,7 @@ const EventCardContent = ({
           to="/events/$id"
           params={{ id }}
           className={cn(
-            "before:absolute before:inset-0 outline-none focus-visible:ring-2 focus-visible:ring-brand/[calc(var(--opacity-medium)*100%)] focus-visible:ring-offset-2",
+            "before:absolute before:inset-0 outline-none",
             !hoveringDisabled && "group-hover:text-brand transition-colors duration-fast"
           )}
         >

@@ -72,10 +72,15 @@
       "aria": {
         "dialog": "Story {{index}} of {{total}}: {{title}}",
         "close": "Close stories viewer",
+        "pause": "Pause stories",
+        "play": "Play stories",
         "next": "Next story",
         "prev": "Previous story",
         "progress": "Progress for story {{index}} of {{total}}: {{title}}",
-        "instructions": "Stories viewer. Use the arrow keys, tap, or swipe to switch stories. Press Escape to close."
+        "instructions": "Stories viewer. Use the arrow keys, tap, or swipe to switch stories. Press K, or Space outside the buttons, to pause or resume. Press Escape to close."
+      },
+      "status": {
+        "paused": "Stories paused"
       }
     }
   },

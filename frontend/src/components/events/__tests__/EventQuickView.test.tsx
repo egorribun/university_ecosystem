@@ -17,7 +17,11 @@ vi.mock("react-i18next", () => ({
   },
 }))
 
-import { EventQuickView, formatEventSchedule } from "@/components/events/EventQuickView"
+import {
+  EventQuickView,
+  formatEventSchedule,
+  hasEventQuickViewContent,
+} from "@/components/events/EventQuickView"
 import type { CardClipField } from "@/hooks/useCardHoverPreview"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 
@@ -144,10 +148,24 @@ describe("EventQuickView — content beyond the card", () => {
     expect(document.querySelector("p")).toBeNull()
   })
 
-  it("renders no details list while the campus zone is unknown and nothing is clipped", () => {
-    const { container } = renderView([], null)
+  it("falls back to the browser zone while the campus zone is unavailable", () => {
+    const browserZone = new Intl.DateTimeFormat().resolvedOptions().timeZone
+    renderView([], null)
+
+    // A failed campus-zone request must not leave the preview without its schedule.
+    expect(screen.getByText("events:detail.fields.date").tagName).toBe("DT")
+    const schedule = plain(formatEventSchedule(STARTS, ENDS, "en-US", browserZone))
+    expect(schedule).not.toBe("")
+    expect(screen.getByText(schedule).tagName).toBe("DD")
+  })
+
+  it("renders no details list for an invalid start when nothing is clipped", () => {
+    const { container } = render(
+      inCampus(<EventQuickView {...event} startsAt="not-a-date" clipped={[]} />)
+    )
 
     expect(container.querySelector("dl")).toBeNull()
+    expect(container).toHaveTextContent("")
   })
 
   it("formats the range for the Russian interface", () => {
@@ -165,4 +183,31 @@ describe("EventQuickView — content beyond the card", () => {
     expect(container.querySelector("svg")).toBeNull()
     expect(screen.queryByText(/events:card\.statuses\./u)).not.toBeInTheDocument()
   })
+})
+
+describe("hasEventQuickViewContent", () => {
+  const empty = { ...event, startsAt: "not-a-date", endsAt: undefined }
+
+  it("has content whenever the schedule can be shown", () => {
+    expect(hasEventQuickViewContent({ ...event, clipped: [] }, ZONE)).toBe(true)
+  })
+
+  it("has no content without a schedule and without a truncated text", () => {
+    expect(hasEventQuickViewContent({ ...event, clipped: [] }, null)).toBe(false)
+    expect(hasEventQuickViewContent({ ...empty, clipped: [] }, ZONE)).toBe(false)
+    // A clipped field the event does not have adds nothing either.
+    expect(
+      hasEventQuickViewContent(
+        { startsAt: "", clipped: ["speaker", "location", "description", "excerpt"] },
+        ZONE
+      )
+    ).toBe(false)
+  })
+
+  it.each(["speaker", "location", "description"] as const)(
+    "has content without a schedule when the card truncates the %s",
+    (field) => {
+      expect(hasEventQuickViewContent({ ...empty, clipped: [field] }, ZONE)).toBe(true)
+    }
+  )
 })

@@ -2,7 +2,7 @@ import { useRef, useId, useCallback, useEffect, useSyncExternalStore } from "rea
 import { createPortal } from "react-dom"
 import { useTranslation } from "react-i18next"
 import { Link } from "@tanstack/react-router"
-import { ChevronLeft, ChevronRight, X } from "lucide-react"
+import { ChevronLeft, ChevronRight, Pause, Play, X } from "lucide-react"
 import { cn } from "@/utils/cn"
 import { Button, type ButtonProps } from "@/components/ui/Button"
 import SmartImage from "@/components/media/SmartImage"
@@ -14,6 +14,10 @@ import { useAppShell } from "@/contexts/AppShellContext"
 import { StoryProgressSegments, type StoryRun } from "./StoryProgressSegments"
 
 const STORY_VIEWER_OVERLAY_ID = "story-viewer"
+
+/** Round scrim buttons in the viewer header: pause or play, and close. */
+const STORY_HEADER_BUTTON_CLASS =
+  "inline-flex h-(--space-11) w-(--space-11) items-center justify-center rounded-full bg-cover-scrim text-white transition-colors duration-fast ease-out hover:bg-black focus-visible:outline focus-visible:ring-2 focus-visible:ring-white"
 
 interface StoryViewerProps {
   stories: DashboardStory[]
@@ -27,6 +31,10 @@ interface StoryViewerProps {
   onPrev: () => void
   onPause: () => void
   onResume: () => void
+  /** Whether the user has paused playback with the pause button or K / Space. */
+  pausedByUser: boolean
+  /** Pauses or resumes playback (the pause button). */
+  onTogglePause: () => void
   /** Reports whether another dialog has opened over the viewer and taken focus. */
   onCoveredChange: (covered: boolean) => void
 }
@@ -66,6 +74,8 @@ export const StoryViewer = ({
   onPrev,
   onPause,
   onResume,
+  pausedByUser,
+  onTogglePause,
   onCoveredChange,
 }: StoryViewerProps) => {
   const { t } = useTranslation("dashboard")
@@ -214,6 +224,9 @@ export const StoryViewer = ({
             {t("stories.viewer.aria.instructions")}
           </p>
           <p className="sr-only">{t("stories.viewer.hints.auto")}</p>
+          <p role="status" className="sr-only">
+            {pausedByUser ? t("stories.viewer.status.paused") : ""}
+          </p>
 
           {(viewerStory.title || viewerStory.short_text || viewerStory.cta_url) && (
             <div
@@ -272,15 +285,33 @@ export const StoryViewer = ({
             reducedMotion={prefersReducedMotion}
           />
 
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label={t("stories.viewer.aria.close")}
-            className="absolute right-(--space-4) top-(--space-9) inline-flex h-(--space-11) w-(--space-11) items-center justify-center rounded-full bg-cover-scrim text-white transition-colors duration-fast ease-out hover:bg-black focus-visible:outline focus-visible:ring-2 focus-visible:ring-white sm:right-(--space-6)"
-          >
-            <X size={20} aria-hidden="true" />
-          </button>
+          <div className="absolute right-(--space-4) top-(--space-9) flex gap-(--space-2) sm:right-(--space-6)">
+            <button
+              type="button"
+              onClick={onTogglePause}
+              // The label names the action and changes with it, so the state
+              // is announced without a separate pressed state.
+              aria-label={
+                pausedByUser ? t("stories.viewer.aria.play") : t("stories.viewer.aria.pause")
+              }
+              className={STORY_HEADER_BUTTON_CLASS}
+            >
+              {pausedByUser ? (
+                <Play size={20} aria-hidden="true" />
+              ) : (
+                <Pause size={20} aria-hidden="true" />
+              )}
+            </button>
+            <button
+              ref={closeButtonRef}
+              type="button"
+              onClick={onClose}
+              aria-label={t("stories.viewer.aria.close")}
+              className={STORY_HEADER_BUTTON_CLASS}
+            >
+              <X size={20} aria-hidden="true" />
+            </button>
+          </div>
 
           <div className="pointer-events-none absolute inset-0">
             <div className="pointer-events-auto absolute inset-y-0 left-(--space-2) my-auto h-12 sm:left-(--space-6)">

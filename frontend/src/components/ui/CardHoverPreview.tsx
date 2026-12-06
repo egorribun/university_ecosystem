@@ -14,8 +14,10 @@ interface CardHoverPreviewProps {
 /**
  * The floating panel of a card hover preview (see `useCardHoverPreview`). It is
  * portalled to <body>, outside the page's stacking contexts, and sits on the
- * tooltip layer, so neither neighbouring cards nor the sticky navigation and
- * filter bars can cover it. It stays hidden until Floating UI has placed it.
+ * popover layer, so neither neighbouring cards nor the sticky navigation and
+ * filter bars can cover it, while modals and toasts still stack above it (the
+ * hook also closes it when a modal opens). It stays hidden until Floating UI
+ * has placed it.
  */
 export function CardHoverPreview({ preview, children }: CardHoverPreviewProps) {
   if (!preview.open) return null
@@ -24,7 +26,7 @@ export function CardHoverPreview({ preview, children }: CardHoverPreviewProps) {
       <div
         {...preview.panelProps}
         data-testid="card-hover-preview"
-        className={`css-scale-in z-tooltip ${CARD_HOVER_PREVIEW_PANEL_CLASS}`}
+        className={`css-scale-in z-popover ${CARD_HOVER_PREVIEW_PANEL_CLASS}`}
       >
         {children}
       </div>
