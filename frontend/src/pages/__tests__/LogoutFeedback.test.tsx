@@ -19,7 +19,7 @@ import { useAuthApi } from "@/hooks/auth/useAuthApi"
 import { Route as AuthRoute } from "@/routes/_auth"
 import { evaluateAuthGuard } from "@/routes/guards"
 import { useAuthStore } from "@/stores/useAuthStore"
-import { useLogoutNoticeStore } from "@/stores/logoutNoticeStore"
+import { markSignedOut, useLogoutNoticeStore } from "@/stores/logoutNoticeStore"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { testUser } from "@/tests/mocks/handlers"
 import i18n from "@/i18n/config"
@@ -305,5 +305,37 @@ describe("logout feedback across the auth redirect", () => {
       )
     )
     expect(mocks.logWarning).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["a sign-out chosen in another tab", true, {}],
+    ["a session that expired or was refused", false, { redirect: "/settings" }],
+  ] as const)("leaves this tab's protected page after %s", async (_label, chosen, search) => {
+    const router = await createLogoutRouter()
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <LanguageProvider>
+          <LogoutAuthProvider>
+            <RouterProvider router={router as never} />
+          </LogoutAuthProvider>
+        </LanguageProvider>
+      </QueryClientProvider>
+    )
+    await screen.findByRole("button", { name: "Sign out" })
+
+    // What this tab does with the other tab's cross-tab message.
+    act(() => {
+      if (chosen) markSignedOut()
+      useAuthStore.setState({ user: null, loading: false })
+    })
+
+    await screen.findByRole("button", { name: "Attempt another account login" })
+    expect(router.state.location.pathname).toBe("/login")
+    expect(router.state.location.search).toEqual(search)
+    expect(mocks.apiPost).not.toHaveBeenCalled()
   })
 })

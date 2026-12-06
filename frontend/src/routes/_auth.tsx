@@ -20,8 +20,8 @@ function AuthLayout() {
     } else if (!redirectedRef.current) {
       // Pending navigation changes the URL before this layout unmounts.
       redirectedRef.current = true
-      // A sign-out chosen in this tab starts the next sign-in afresh; only a
-      // session lost elsewhere keeps the page to return to.
+      // A sign-out chosen in any tab starts the next sign-in afresh; only a
+      // session that expired or was refused keeps the page to return to.
       void navigate(
         signedOut
           ? { to: "/login", replace: true }

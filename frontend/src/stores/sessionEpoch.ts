@@ -25,6 +25,13 @@ export type BrowserSessionTransition = {
    * confirmed logout response's `Clear-Site-Data` does.
    */
   isCleared: () => boolean
+  /**
+   * The server answered this sign-in with a brand-new session. A tab latched by
+   * a failed rotation is released only here: for the latest login or
+   * unauthenticated MFA in this tab, under its epoch, while the fresh marker
+   * it wrote is still intact. True if it released the latch.
+   */
+  confirmSignIn: () => boolean
 }
 
 const refuseTransition = () => false
@@ -32,6 +39,7 @@ const DENIED_TRANSITION = Object.freeze<BrowserSessionTransition>({
   status: "denied",
   isCurrent: refuseTransition,
   isCleared: refuseTransition,
+  confirmSignIn: refuseTransition,
 })
 
 let epoch = 0
@@ -64,6 +72,9 @@ export const subscribeSessionIdentity = (listener: () => void) => {
 let failedRotationGeneration: string | null | undefined
 let failedRotationWasStale = false
 let failedRotationSnapshot: GenerationSnapshot | undefined
+// A latched tab's sign-in: the transition attempt and the fresh marker it
+// wrote. The latch stays until the server confirms that sign-in.
+let signInRecovery: { attempt: number; nonce: string } | null = null
 
 const readGenerationSnapshot = (): GenerationSnapshot => {
   try {
@@ -101,6 +112,7 @@ const clearFailedRotation = () => {
   failedRotationGeneration = undefined
   failedRotationWasStale = false
   failedRotationSnapshot = undefined
+  signInRecovery = null
 }
 
 const rememberFailedRotation = (
@@ -232,14 +244,22 @@ export const invalidateSessionEpoch = () => {
  * fresh nonce is written and read back exactly. Logout and unauthenticated MFA
  * require ownership before they may rotate. A failed write can continue online
  * only when the exact previously owned snapshot (or confirmed absence) remains.
+ *
+ * A failed-rotation latch survives every transition. A latched tab that shows
+ * no account (`signedOut`) may also sign in over a removed marker, and its MFA
+ * may continue on that sign-in's marker, but only `confirmSignIn` releases the
+ * latch. A latched logout writes nothing.
  */
 export const beginBrowserSessionTransition = (
-  operation: BrowserSessionTransitionOperation
+  operation: BrowserSessionTransitionOperation,
+  { signedOut = false }: { signedOut?: boolean } = {}
 ): BrowserSessionTransition => {
   const attempt = ++latestTransitionAttempt
   const before = readGenerationSnapshot()
   const staleBefore = isStaleBrowserSessionBindingAt(before)
   if (before.status === "invalid" || before.status === "unavailable") return DENIED_TRANSITION
+  const latched = failedRotationGeneration !== undefined
+  const recovery = signInRecovery
 
   const generationBefore = before.status === "present" ? before.value.nonce : null
   const previousBoundGeneration = boundGeneration
@@ -261,8 +281,21 @@ export const beginBrowserSessionTransition = (
         failedRotationSnapshot?.status === "present" &&
         sameSnapshot(before, failedRotationSnapshot)))
   const mayTakeOverStaleLogin = operation === "login" && before.status === "present" && staleBefore
+  // A sign-out's Clear-Site-Data leaves a latched tab no marker to own.
+  const mayRecoverSignedOutLogin =
+    operation === "login" && signedOut && latched && before.status === "absent"
+  // Only the transition right after the latched sign-in, on its untouched marker.
+  const continuesSignInRecovery =
+    operation === "unauthenticated-mfa" &&
+    recovery !== null &&
+    recovery.attempt === attempt - 1 &&
+    before.status === "present" &&
+    before.value.nonce === recovery.nonce &&
+    before.value.hash === null
   const mayBegin =
-    before.status === "absent" ? absentWasOwned : presentWasOwned || mayTakeOverStaleLogin
+    before.status === "absent"
+      ? absentWasOwned || mayRecoverSignedOutLogin
+      : presentWasOwned || mayTakeOverStaleLogin || continuesSignInRecovery
 
   if (!mayBegin) return DENIED_TRANSITION
 
@@ -275,20 +308,28 @@ export const beginBrowserSessionTransition = (
 
   invalidateSessionEpoch()
   const transitionEpoch = epoch
-  let writeFailed = false
-  try {
-    const storage = globalThis.localStorage
-    if (!storage) throw new Error("Session storage is unavailable")
-    storage.setItem(GENERATION_KEY, JSON.stringify({ nonce: requestedNonce, hash: null }))
-  } catch {
-    writeFailed = true
+  // A latched sign-out continues as if its write had failed: online only, on
+  // the exact snapshot it owns, so that it cannot release the latch.
+  const writesMarker = !(latched && operation === "logout")
+  let writeFailed = !writesMarker
+  if (writesMarker) {
+    try {
+      const storage = globalThis.localStorage
+      if (!storage) throw new Error("Session storage is unavailable")
+      storage.setItem(GENERATION_KEY, JSON.stringify({ nonce: requestedNonce, hash: null }))
+    } catch {
+      writeFailed = true
+    }
   }
 
   const after = readGenerationSnapshot()
   const verified =
     after.status === "present" && after.value.nonce === requestedNonce && after.value.hash === null
 
-  if (verified) {
+  if (verified && latched) {
+    // A sign-in may begin on its fresh marker, but its server's answer decides.
+    signInRecovery = { attempt, nonce: requestedNonce }
+  } else if (verified) {
     boundGeneration = requestedNonce
     clearFailedRotation()
   } else {
@@ -307,6 +348,14 @@ export const beginBrowserSessionTransition = (
     if (status === "denied" || latestTransitionAttempt !== attempt || epoch !== transitionEpoch)
       return false
     const current = readGenerationSnapshot()
+    if (signInRecovery?.attempt === attempt) {
+      // The latch still holds: only this sign-in's own marker, nothing since.
+      return (
+        current.status === "present" &&
+        current.value.nonce === requestedNonce &&
+        current.value.hash === null
+      )
+    }
     if (isStaleBrowserSessionBindingAt(current)) return false
     if (status === "verified") {
       return (
@@ -345,10 +394,23 @@ export const beginBrowserSessionTransition = (
     epoch === transitionEpoch &&
     readGenerationSnapshot().status === "absent"
 
-  return { status, isCurrent, isCleared }
+  const confirmSignIn = () => {
+    if (signInRecovery?.attempt !== attempt || !isCurrent()) return false
+    clearFailedRotation()
+    boundGeneration = requestedNonce
+    scheduleSessionIdentityNotification()
+    return true
+  }
+
+  return { status, isCurrent, isCleared, confirmSignIn }
 }
 
-export const rotateBrowserSession = () => {
+/**
+ * Write a fresh generation marker. With `keepFailedRotation`, a marker that
+ * lands leaves a failed-rotation latch in place: only a server-confirmed
+ * sign-in (`confirmSignIn`) may release it.
+ */
+export const rotateBrowserSession = ({ keepFailedRotation = false } = {}) => {
   const before = readGenerationSnapshot()
   const previousBoundGeneration = boundGeneration
   const wasStaleBeforeRotation = isStaleBrowserSessionBindingAt(before)
@@ -377,6 +439,7 @@ export const rotateBrowserSession = () => {
 
   const after = readGenerationSnapshot()
   if (after.status === "present" && after.value.nonce === nonce && after.value.hash === null) {
+    if (keepFailedRotation && failedRotationGeneration !== undefined) return
     boundGeneration = nonce
     clearFailedRotation()
     return

@@ -680,6 +680,9 @@ describe("api/client — production CSRF bootstrap", () => {
         skipRateLimitQueue: true,
       } as never)
       await client.post("/auth/mfa/verify", {}, { skipRateLimitQueue: true } as never)
+      // The login MFA screen sends a new email code through the generated client.
+      const { resendEmailMfaChallenge } = await import("@/api/mfa")
+      await resendEmailMfaChallenge("challenge")
       const csrfCallsAfterRecovery = fetchSpy.mock.calls.length
       const foreignBaseLogin = await client
         .post("/auth/login", {}, {
@@ -721,6 +724,10 @@ describe("api/client — production CSRF bootstrap", () => {
         } as never)
         .catch((error: unknown) => error)
 
+      const resendRead = await client.get("/auth/mfa/email/resend").catch((error: unknown) => error)
+      const otherMfaMutation = await client
+        .post("/auth/mfa/email/enable", {})
+        .catch((error: unknown) => error)
       const unrelatedGet = await client.get("/news").catch((error: unknown) => error)
       const unrelatedMutation = await client.post("/events", {}).catch((error: unknown) => error)
       const logout = await client.post("/auth/logout", {}).catch((error: unknown) => error)
@@ -737,11 +744,17 @@ describe("api/client — production CSRF bootstrap", () => {
           absoluteMfa,
         ].every(isCancel)
       ).toBe(true)
+      expect(isCancel(resendRead)).toBe(true)
+      expect(isCancel(otherMfaMutation)).toBe(true)
       expect(isCancel(unrelatedGet)).toBe(true)
       expect(isCancel(unrelatedMutation)).toBe(true)
       expect(isCancel(logout)).toBe(true)
       expect(fetchSpy).toHaveBeenCalledTimes(csrfCallsAfterRecovery)
-      expect(requests).toEqual(["post:/auth/login", "post:/auth/mfa/verify"])
+      expect(requests).toEqual([
+        "post:/auth/login",
+        "post:/auth/mfa/verify",
+        "post:/api/v1/auth/mfa/email/resend",
+      ])
     } finally {
       storageWrite.mockRestore()
       restoreStorageRead?.()

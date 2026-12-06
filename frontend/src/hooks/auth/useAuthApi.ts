@@ -125,7 +125,31 @@ const LOCAL_SIGN_OUT: HandleUnauthorizedOptions = {
   purgeWorkerCache: false,
 }
 
-const UNCONFIRMED_SIGN_OUT: HandleUnauthorizedOptions = { unconfirmed: true }
+/** A sign-out chosen here: every tab leaves for the plain login page. */
+const EXPLICIT_SIGN_OUT: HandleUnauthorizedOptions = { signedOut: true }
+
+const UNCONFIRMED_SIGN_OUT: HandleUnauthorizedOptions = { signedOut: true, unconfirmed: true }
+
+/** The gateway's problem type for a session that is expired or revoked. */
+const SESSION_REVOKED_PROBLEM_TYPE = "https://api.university.edu/probs/session-revoked"
+
+/**
+ * The logout request learned that the server holds no session for these
+ * credentials: any 401, or a 403 whose problem type says the session is
+ * revoked. Anything else, such as a CSRF rejection, a 5xx or a network error,
+ * leaves the sign-out unconfirmed.
+ */
+const isAlreadySignedOutResponse = (error: unknown): boolean => {
+  if (!isAxiosError(error) || !error.response) return false
+  const { status, data } = error.response
+  if (status === 401) return true
+  return (
+    status === 403 &&
+    typeof data === "object" &&
+    data !== null &&
+    (data as { type?: unknown }).type === SESSION_REVOKED_PROBLEM_TYPE
+  )
+}
 
 export const useAuthApi = (
   user: UserState,
@@ -156,17 +180,21 @@ export const useAuthApi = (
     shownAccountRef.current = user?.id ?? null
   }, [user])
 
-  const beginAuthTransition = useCallback((operation: BrowserSessionTransitionOperation) => {
-    const localAttempt = ++authTransitionAttemptRef.current
-    const transition = beginBrowserSessionTransition(operation)
-    const isLatestLocalAttempt = () =>
-      mounted.current && authTransitionAttemptRef.current === localAttempt
-    return {
-      status: transition.status,
-      isCurrent: () => isLatestLocalAttempt() && transition.isCurrent(),
-      isCleared: () => isLatestLocalAttempt() && transition.isCleared(),
-    }
-  }, [])
+  const beginAuthTransition = useCallback(
+    (operation: BrowserSessionTransitionOperation, options?: { signedOut?: boolean }) => {
+      const localAttempt = ++authTransitionAttemptRef.current
+      const transition = beginBrowserSessionTransition(operation, options)
+      const isLatestLocalAttempt = () =>
+        mounted.current && authTransitionAttemptRef.current === localAttempt
+      return {
+        status: transition.status,
+        isCurrent: () => isLatestLocalAttempt() && transition.isCurrent(),
+        isCleared: () => isLatestLocalAttempt() && transition.isCleared(),
+        confirmSignIn: () => isLatestLocalAttempt() && transition.confirmSignIn(),
+      }
+    },
+    []
+  )
 
   const prefetchDashboardData = useCallback(
     async (profileUser: User) => {
@@ -215,7 +243,7 @@ export const useAuthApi = (
       // confirmed logout removed, here or in another tab; reloading would bind
       // it to that absence too.
       if (user === null) adoptSignedOutBrowserSession()
-      const transition = beginAuthTransition("login")
+      const transition = beginAuthTransition("login", { signedOut: user === null })
       if (transition.status === "denied") throw new Error(t("login.sessionChanged"))
       const ownsSession = transition.isCurrent
       setAuthOperation(true)
@@ -252,7 +280,11 @@ export const useAuthApi = (
             throw new Error("Invalid response from server")
           }
 
-          updateSessionSigningKey(extractSigningKey(data))
+          const signingKey = extractSigningKey(data)
+          // A failed-rotation latch ends only with a brand-new server session,
+          // before the key install moves this transition's epoch.
+          if (signingKey !== null) transition.confirmSignIn()
+          updateSessionSigningKey(signingKey)
           // RED-02 (audit Wave 11): increment epoch AFTER replacing or clearing the session key.
           // Any HMAC computations that started under the previous session see the epoch
           // change and discard their results, preventing cross-session data leakage.
@@ -354,8 +386,7 @@ export const useAuthApi = (
             try {
               await api.post("/auth/logout")
             } catch (error) {
-              // A 401 means the server already treats this session as signed out.
-              if (!isAxiosError(error) || error.response?.status !== 401) throw error
+              if (!isAlreadySignedOutResponse(error)) throw error
             }
             serverSignedOut = true
           }
@@ -379,8 +410,7 @@ export const useAuthApi = (
         markSignedOut()
         // Sibling tabs share the cookies, so a sign-out the server did not
         // confirm leaves them the same doubt.
-        if (serverConfirmed) handleUnauthorized()
-        else handleUnauthorized(UNCONFIRMED_SIGN_OUT)
+        handleUnauthorized(serverConfirmed ? EXPLICIT_SIGN_OUT : UNCONFIRMED_SIGN_OUT)
         if (serverSignedOut) adoptSignedOutBrowserSession()
         return true
       }
@@ -458,8 +488,11 @@ export const useAuthApi = (
             throw new Error("MFA response does not match the current account")
           }
           accepted = true
-          if (!authenticatedStepUp) {
-            updateSessionSigningKey(extractSigningKey(data))
+          if (transition !== null) {
+            const signingKey = extractSigningKey(data)
+            // Only a brand-new server session ends a failed-rotation latch.
+            if (signingKey !== null) transition.confirmSignIn()
+            updateSessionSigningKey(signingKey)
             incrementSessionEpoch() // RED-02 Wave 11: bump after replacing or clearing the session key
             clearLogoutStateForSignIn()
           }

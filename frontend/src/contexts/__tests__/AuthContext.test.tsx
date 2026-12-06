@@ -231,8 +231,12 @@ describe("AuthProvider caching", () => {
       await waitFor(() => expect(result.current.user).toBeNull())
       expect(queryClient.getQueryData(personalKey)).toBeUndefined()
       expect(queryClient.getQueryData(currentUserQueryKey)).toBeNull()
-      // Other tabs leave their protected pages through the shared profile channel.
-      expect(broadcasts).toContainEqual(["ecosystem.profile.sync", { type: "unauthorized" }])
+      // Other tabs leave their protected pages through the shared profile channel,
+      // for the plain login page: the sign-out was chosen.
+      expect(broadcasts).toContainEqual([
+        "ecosystem.profile.sync",
+        { type: "unauthorized", signedOut: true },
+      ])
       unmount()
       queryClient.clear()
     } finally {

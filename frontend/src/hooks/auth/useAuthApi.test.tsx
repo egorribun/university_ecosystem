@@ -11,6 +11,7 @@ import type { PendingMfaResponse } from "@/types/Mfa"
 import {
   acceptBrowserSessionGeneration,
   captureSessionEpoch,
+  hasFailedBrowserSessionRotation,
   invalidateSessionEpoch,
   isCurrentBrowserSession,
   rotateBrowserSession,
@@ -827,6 +828,9 @@ describe("logout", () => {
   const generationStorageKey = "ecosystem.session.generation.v1"
   // A tab that leaves only itself keeps storage, worker caches and siblings as they are.
   const localSignOut = { broadcast: false, persist: false, purgeWorkerCache: false }
+  // A sign-out chosen here sends every tab to the plain login page.
+  const explicitSignOut = { signedOut: true }
+  const unconfirmedSignOut = { signedOut: true, unconfirmed: true }
   const seedCurrentGeneration = (nonce: string) => {
     localStorage.setItem(generationStorageKey, JSON.stringify({ nonce, hash: `profile-${nonce}` }))
     acceptBrowserSessionGeneration()
@@ -954,7 +958,7 @@ describe("logout", () => {
     // A local no-op has no server proof and must not claim that logout was confirmed,
     // here or to the sibling tabs its broadcast signs out.
     expect(useLogoutNoticeStore.getState().notice).toBe("server-unconfirmed")
-    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith({ unconfirmed: true })
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith(unconfirmedSignOut)
   })
 
   it("continues confirmed current-session cleanup when generation persistence fails", async () => {
@@ -1123,7 +1127,7 @@ describe("logout", () => {
     expect(mocks.apiPost).not.toHaveBeenCalled()
     expect(mocks.releasePushServerBinding).not.toHaveBeenCalled()
     expect(useLogoutNoticeStore.getState().notice).toBeNull()
-    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith()
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith(explicitSignOut)
   })
 
   it("keeps B's logout uncertainty when A's delayed successful logout arrives", async () => {
@@ -1258,7 +1262,7 @@ describe("logout", () => {
 
     expect(signedOut).toBe(true)
     expect(mocks.apiPost).toHaveBeenCalledExactlyOnceWith("/auth/logout")
-    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith()
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith(explicitSignOut)
     expect(useLogoutNoticeStore.getState()).toMatchObject({ notice: null, signedOut: true })
     expect(mocks.logWarning).not.toHaveBeenCalled()
     // The signed-out tab binds to the cleared marker, so its next sign-in is not refused.
@@ -1293,41 +1297,78 @@ describe("logout", () => {
     )
   })
 
-  it("treats a 401 logout response as a session the server already ended", async () => {
-    const w = makeWires({ user: fullUser() })
-    useLogoutNoticeStore.setState({ notice: "server-unconfirmed" })
-    const unauthorized = new AxiosError("unauthorized")
-    unauthorized.response = {
-      status: 401,
-      headers: {},
-      data: {},
-      statusText: "",
-      config: {} as never,
-    }
-    mocks.apiPost.mockRejectedValueOnce(unauthorized)
-    const { result } = renderApi(w)
-    let signedOut: boolean | undefined
-
-    await act(async () => {
-      signedOut = await result.current.logout()
-    })
-
-    expect(signedOut).toBe(true)
-    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith()
-    expect(useLogoutNoticeStore.getState()).toMatchObject({ notice: null, signedOut: true })
-    expect(mocks.logWarning).not.toHaveBeenCalled()
-  })
-
-  it.each([
-    ["a server error", 500],
-    ["no response", undefined],
-  ] as const)("keeps logout uncertainty for an Axios failure with %s", async (_label, status) => {
-    const w = makeWires({ user: fullUser() })
+  const logoutFailure = (status?: number, data?: unknown, headers: Record<string, string> = {}) => {
     const failure = new AxiosError("logout failed")
     if (status !== undefined) {
-      failure.response = { status, headers: {}, data: {}, statusText: "", config: {} as never }
+      failure.response = { status, headers, data, statusText: "", config: {} as never }
     }
-    mocks.apiPost.mockRejectedValueOnce(failure)
+    return failure
+  }
+  const sessionRevokedProblem = {
+    type: "https://api.university.edu/probs/session-revoked",
+    title: "Unauthorized",
+    status: 401,
+    detail: "session expired or revoked",
+  }
+
+  it.each([
+    ["a 401 without a body", () => logoutFailure(401, {})],
+    ["the tenant boundary's 401", () => logoutFailure(401, { detail: "credentials_invalid" })],
+    ["the gateway's revoked-session 401", () => logoutFailure(401, sessionRevokedProblem)],
+    [
+      "a 403 whose problem type says the session is revoked",
+      () => logoutFailure(403, { ...sessionRevokedProblem, status: 403, title: "Forbidden" }),
+    ],
+  ] as const)(
+    "treats %s on logout as a session the server already ended",
+    async (_label, failure) => {
+      const w = makeWires({ user: fullUser() })
+      useLogoutNoticeStore.setState({ notice: "server-unconfirmed" })
+      mocks.apiPost.mockRejectedValueOnce(failure())
+      const { result } = renderApi(w)
+      let signedOut: boolean | undefined
+
+      await act(async () => {
+        signedOut = await result.current.logout()
+      })
+
+      expect(signedOut).toBe(true)
+      expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith(explicitSignOut)
+      expect(useLogoutNoticeStore.getState()).toMatchObject({ notice: null, signedOut: true })
+      expect(mocks.logWarning).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    ["a server error", () => logoutFailure(500, {})],
+    ["no response", () => logoutFailure()],
+    [
+      "an unavailable session store",
+      () => logoutFailure(503, { error: "auth_service_unavailable" }),
+    ],
+    [
+      "a CSRF rejection",
+      () =>
+        logoutFailure(
+          403,
+          { type: "about:blank", title: "Forbidden", status: 403, detail: "CSRF token mismatch" },
+          { "x-csrf-rejected": "1" }
+        ),
+    ],
+    [
+      "another 403 problem",
+      () => logoutFailure(403, { type: "https://api.university.edu/probs/forbidden" }),
+    ],
+    ["a 403 with a text body", () => logoutFailure(403, "Forbidden")],
+    ["a 403 without a body", () => logoutFailure(403, null)],
+    [
+      "a revoked-session problem under another status",
+      () => logoutFailure(404, sessionRevokedProblem),
+    ],
+    ["a failure outside Axios", () => new TypeError("Failed to fetch")],
+  ] as const)("keeps logout uncertainty for %s", async (_label, failure) => {
+    const w = makeWires({ user: fullUser() })
+    mocks.apiPost.mockRejectedValueOnce(failure())
     const { result } = renderApi(w)
     let signedOut: boolean | undefined
 
@@ -1337,7 +1378,7 @@ describe("logout", () => {
 
     expect(signedOut).toBe(true)
     // Sibling tabs share the cookies, so the broadcast carries the doubt.
-    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith({ unconfirmed: true })
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith(unconfirmedSignOut)
     expect(useLogoutNoticeStore.getState()).toMatchObject({
       notice: "server-unconfirmed",
       signedOut: true,
@@ -1433,7 +1474,7 @@ describe("logout", () => {
     // One transition owns the confirmed answer, so the tab really leaves.
     expect(outcomes).toEqual([true, true])
     expect(mocks.apiPost).toHaveBeenCalledExactlyOnceWith("/auth/logout")
-    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith()
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith(explicitSignOut)
     expect(useLogoutNoticeStore.getState()).toMatchObject({ notice: null, signedOut: true })
     expect(mocks.logWarning).not.toHaveBeenCalled()
     expect(isCurrentBrowserSession()).toBe(true)
@@ -1474,7 +1515,7 @@ describe("logout", () => {
     await expect(joined).resolves.toBe(true)
     expect(mocks.apiPost).toHaveBeenCalledOnce()
     expect(useLogoutNoticeStore.getState().notice).toBeNull()
-    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith()
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith(explicitSignOut)
     expect(mocks.logWarning).toHaveBeenCalledExactlyOnceWith(
       "Logout request failed after the current session was revoked"
     )
@@ -2335,6 +2376,208 @@ describe("late authentication responses", () => {
     })
     expect(w.setUser).not.toHaveBeenCalled()
     expect(w.updateSessionSigningKey).not.toHaveBeenCalled()
+  })
+})
+
+describe("same-tab sign-in after a failed session-key rotation", () => {
+  const generationKey = "ecosystem.session.generation.v1"
+  // This tab's rotation failed while it owned the marker; a sign-out's
+  // Clear-Site-Data may then have removed it.
+  const latchFailedRotation = ({ clearSiteData = true } = {}) => {
+    localStorage.setItem(generationKey, JSON.stringify({ nonce: "owned", hash: "profile-owned" }))
+    acceptBrowserSessionGeneration()
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError")
+    })
+    try {
+      rotateBrowserSession()
+    } finally {
+      storageWrite.mockRestore()
+    }
+    if (clearSiteData) localStorage.removeItem(generationKey)
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
+  }
+  const signedIn = (id: string) => ({
+    status: 200,
+    data: { user: fullUser({ id }), session: { signing_key: `${id}-key` } },
+  })
+  // The latch must be gone before the new key is installed, and no earlier.
+  const watchKeyInstall = (w: Wires) => {
+    const latchedAtInstall: boolean[] = []
+    w.updateSessionSigningKey = vi.fn(() => {
+      latchedAtInstall.push(hasFailedBrowserSessionRotation())
+    })
+    return latchedAtInstall
+  }
+
+  it("signs in again with a password once the server confirms a new session", async () => {
+    latchFailedRotation()
+    const w = makeWires({ user: null })
+    const latchedAtInstall = watchKeyInstall(w)
+    let latchedDuringRequest: boolean | undefined
+    mocks.apiPost.mockImplementationOnce(async () => {
+      latchedDuringRequest = hasFailedBrowserSessionRotation()
+      return signedIn("next-account")
+    })
+    const { result } = renderApi(w)
+
+    await act(async () => {
+      await result.current.login("next@example.com", "password")
+    })
+
+    expect(latchedDuringRequest).toBe(true)
+    expect(latchedAtInstall).toEqual([false])
+    expect(w.updateSessionSigningKey).toHaveBeenCalledWith("next-account-key")
+    expect(w.setUser).toHaveBeenCalledWith(expect.objectContaining({ id: "next-account" }))
+    expect(hasFailedBrowserSessionRotation()).toBe(false)
+    expect(isCurrentBrowserSession()).toBe(true)
+  })
+
+  it("signs in again through MFA once the server confirms a new session", async () => {
+    latchFailedRotation()
+    const w = makeWires({ user: null })
+    const latchedAtInstall = watchKeyInstall(w)
+    mocks.apiPost.mockResolvedValueOnce({
+      status: 202,
+      data: { status: "mfa_required", user_id: "mfa-account", methods: [] },
+    })
+    const { result, rerender } = renderApi(w)
+    let challenge: PendingMfaState | null = null
+    await act(async () => {
+      challenge = await result.current.login("mfa@example.com", "password")
+    })
+    expect(challenge).toMatchObject({ reason: "login" })
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
+
+    w.pendingMfa = challenge
+    rerender()
+    mocks.apiPost.mockResolvedValueOnce(signedIn("mfa-account"))
+    let accepted: boolean | undefined
+    await act(async () => {
+      accepted = await result.current.submitMfaChallenge({ code: "123456", challengeToken: "ct" })
+    })
+
+    expect(accepted).toBe(true)
+    expect(latchedAtInstall).toEqual([false])
+    expect(w.setUser).toHaveBeenCalledWith(expect.objectContaining({ id: "mfa-account" }))
+    expect(hasFailedBrowserSessionRotation()).toBe(false)
+    expect(isCurrentBrowserSession()).toBe(true)
+  })
+
+  it("keeps the latch after a refused password, and a retry still recovers", async () => {
+    latchFailedRotation()
+    const w = makeWires({ user: null })
+    const refused = new AxiosError("unauthorized")
+    refused.response = { status: 401, headers: {}, data: {}, statusText: "", config: {} as never }
+    mocks.apiPost.mockRejectedValueOnce(refused)
+    const { result } = renderApi(w)
+
+    await expect(
+      act(async () => {
+        await result.current.login("next@example.com", "wrong-password")
+      })
+    ).rejects.toBe(refused)
+    expect(w.setUser).not.toHaveBeenCalled()
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
+    expect(isCurrentBrowserSession()).toBe(false)
+
+    mocks.apiPost.mockResolvedValueOnce(signedIn("next-account"))
+    await act(async () => {
+      await result.current.login("next@example.com", "password")
+    })
+    expect(hasFailedBrowserSessionRotation()).toBe(false)
+    expect(isCurrentBrowserSession()).toBe(true)
+  })
+
+  it("keeps the latch for a sign-in answer without a new session key", async () => {
+    latchFailedRotation()
+    const w = makeWires({ user: null })
+    mocks.apiPost.mockResolvedValueOnce({
+      status: 200,
+      data: { user: fullUser({ id: "keyless" }), session: null },
+    })
+    const { result } = renderApi(w)
+
+    await act(async () => {
+      await result.current.login("next@example.com", "password")
+    })
+
+    expect(w.updateSessionSigningKey).toHaveBeenCalledWith(null)
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
+    expect(isCurrentBrowserSession()).toBe(false)
+  })
+
+  it("keeps the latch when another tab signs in while the request is in flight", async () => {
+    latchFailedRotation()
+    const w = makeWires({ user: null })
+    mocks.apiPost.mockImplementationOnce(async () => {
+      localStorage.setItem(
+        generationKey,
+        JSON.stringify({ nonce: "sibling", hash: "profile-sibling" })
+      )
+      return signedIn("next-account")
+    })
+    const { result } = renderApi(w)
+    let outcome: PendingMfaState | null | undefined
+
+    await act(async () => {
+      outcome = await result.current.login("next@example.com", "password")
+    })
+
+    expect(outcome).toBeNull()
+    expect(w.setUser).not.toHaveBeenCalled()
+    expect(w.updateSessionSigningKey).not.toHaveBeenCalled()
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
+  })
+
+  it("still refuses a latched login over a removed marker while this tab shows an account", async () => {
+    latchFailedRotation()
+    const w = makeWires({ user: fullUser({ id: "shown-account" }) })
+    const { result } = renderApi(w)
+
+    await expect(
+      act(async () => {
+        await result.current.login("next@example.com", "password")
+      })
+    ).rejects.toThrow("login.sessionChanged")
+    expect(mocks.apiPost).not.toHaveBeenCalled()
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
+  })
+
+  it("keeps the latch through a confirmed sign-out, and the next sign-in recovers", async () => {
+    latchFailedRotation({ clearSiteData: false })
+    const w = makeWires({ user: fullUser({ id: "owned-account" }) })
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem")
+    mocks.apiPost.mockImplementationOnce(async () => {
+      // The response's Clear-Site-Data removes the marker as the request settles.
+      localStorage.clear()
+      return { status: 200, data: {} }
+    })
+    const signedOutView = renderApi(w)
+    let signedOut: boolean | undefined
+
+    try {
+      await act(async () => {
+        signedOut = await signedOutView.result.current.logout()
+      })
+      // A latched tab writes no successor marker on its way out.
+      expect(storageWrite).not.toHaveBeenCalledWith(generationKey, expect.anything())
+    } finally {
+      storageWrite.mockRestore()
+    }
+    expect(signedOut).toBe(true)
+    expect(mocks.apiPost).toHaveBeenCalledWith("/auth/logout")
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith({ signedOut: true })
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
+
+    const next = makeWires({ user: null })
+    mocks.apiPost.mockResolvedValueOnce(signedIn("next-account"))
+    const { result } = renderApi(next)
+    await act(async () => {
+      await result.current.login("next@example.com", "password")
+    })
+    expect(next.setUser).toHaveBeenCalledWith(expect.objectContaining({ id: "next-account" }))
+    expect(hasFailedBrowserSessionRotation()).toBe(false)
   })
 })
 

@@ -150,6 +150,21 @@ test("the live sign-out lands on the login form by its exact Email field name", 
   assert.doesNotMatch(logoutSpec, /E-mail/u)
 })
 
+test("a chosen live sign-out sends this tab and its sibling to the plain login page", () => {
+  // Only a session that expired or was refused keeps a return page; a sign-out
+  // chosen in one tab sends every tab to /login without ?redirect.
+  const landings = [
+    ...logoutSpec.matchAll(/await expect\((page|sibling)\)\.toHaveURL\(([^\n]*)\)\n/gu),
+  ].map(([, tab, url]) => [tab, url])
+  const plainLogin = 'new URL("/login", origin).href'
+  assert.deepEqual(landings, [
+    ["page", plainLogin],
+    ["sibling", plainLogin],
+  ])
+  assert.doesNotMatch(logoutSpec, /toHaveURL\(\s*\//u, "no tab may land on a looser login pattern")
+  assert.doesNotMatch(logoutSpec, /redirect=/u)
+})
+
 test("the live sign-out checks Clear-Site-Data where the browser keeps it, and its effect", () => {
   // Chromium acts on Clear-Site-Data in its network stack and strips it from the
   // response headers it gives the page, so Playwright's provisional headers()
