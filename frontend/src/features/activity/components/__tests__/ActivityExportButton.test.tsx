@@ -194,6 +194,17 @@ describe("ActivityExportButton", () => {
     await waitFor(() => expect(screen.getByText("activity:export.error")).toBeInTheDocument())
   })
 
+  it("shows the translated failure instead of the export diagnostic", async () => {
+    exportMock.png.mockResolvedValueOnce({ success: false, error: "Image load timed out" })
+    const user = userEvent.setup()
+    renderButton()
+    await user.click(screen.getByRole("button", { name: "activity:export.title" }))
+    await user.click(screen.getByText("activity:export.png"))
+
+    await waitFor(() => expect(screen.getByText("activity:export.error")).toBeInTheDocument())
+    expect(screen.queryByText("Image load timed out")).not.toBeInTheDocument()
+  })
+
   it("shows the exporting state while a slow export is pending", async () => {
     let resolveExport: (v: { success: boolean }) => void = () => {}
     exportMock.pdf.mockReturnValueOnce(

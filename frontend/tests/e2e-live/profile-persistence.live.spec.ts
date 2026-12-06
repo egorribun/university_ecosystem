@@ -138,7 +138,7 @@ test("profile editor cancellation and rejected oversized save preserve values be
 
     await page.goto("/register")
     await page.getByLabel("Имя", { exact: true }).fill(initialName)
-    await page.getByRole("textbox", { name: "E-mail" }).fill(email)
+    await page.getByRole("textbox", { name: "Email" }).fill(email)
     await page.getByLabel("Пароль", { exact: true }).fill(password)
     await page.getByLabel("Повторите пароль", { exact: true }).fill(password)
     await withLiveRegistrationAdmission(page, 1, async () => {
@@ -327,7 +327,7 @@ test("profile API rejects email changes outside the verified change flow", async
 
     await page.goto("/register")
     await page.getByLabel("Имя", { exact: true }).fill(fullName)
-    await page.getByRole("textbox", { name: "E-mail" }).fill(email)
+    await page.getByRole("textbox", { name: "Email" }).fill(email)
     await page.getByLabel("Пароль", { exact: true }).fill(password)
     await page.getByLabel("Повторите пароль", { exact: true }).fill(password)
     await withLiveRegistrationAdmission(page, 1, async () => {
@@ -436,7 +436,7 @@ test("profile save updates Settings in place without a page reload or profile re
 
     await page.goto("/register")
     await page.getByLabel("Имя", { exact: true }).fill(initialName)
-    await page.getByRole("textbox", { name: "E-mail" }).fill(email)
+    await page.getByRole("textbox", { name: "Email" }).fill(email)
     await page.getByLabel("Пароль", { exact: true }).fill(password)
     await page.getByLabel("Повторите пароль", { exact: true }).fill(password)
     await withLiveRegistrationAdmission(page, 1, async () => {

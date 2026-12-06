@@ -41,6 +41,7 @@ import {
   clearLegacyResetTokenForMigration,
   type CapturedLegacyResetToken,
 } from "@/features/auth/legacyResetTokenState"
+import { isRateLimitedAuthError } from "@/features/auth/serverErrors"
 import { API_SUBMITTED_FORM } from "@/utils/apiSubmittedForm"
 import { analyzePasswordStrength } from "@/utils/passwordStrength"
 import {
@@ -611,11 +612,11 @@ export default function ResetPassword() {
         })
       }
     } catch (error: unknown) {
-      const detail = (error as { response?: { data?: { detail?: unknown } } } | null | undefined)
-        ?.response?.data?.detail
       setError("root", {
         type: "server",
-        message: typeof detail === "string" && detail ? detail : t("auth:reset.errorGeneric"),
+        message: isRateLimitedAuthError(error)
+          ? t("auth:messages.rateLimited")
+          : t("auth:reset.errorGeneric"),
       })
     }
   }

@@ -25,8 +25,8 @@ for (const { label, target } of untrustedRedirectTargets) {
     expect(loginUrl.searchParams.get("redirect")).toBe(target)
 
     // Submit the actual form with the disposable live-stand student account.
-    await expect(page.getByRole("textbox", { name: "E-mail" })).toBeVisible()
-    await page.getByRole("textbox", { name: "E-mail" }).fill(ROLES.student.email)
+    await expect(page.getByRole("textbox", { name: "Email" })).toBeVisible()
+    await page.getByRole("textbox", { name: "Email" }).fill(ROLES.student.email)
     await page.getByLabel("Пароль", { exact: true }).fill(loginPasswordForRole("student"))
     await page.getByRole("button", { name: "Войти" }).click()
 

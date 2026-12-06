@@ -13,6 +13,7 @@ export const dynamicTranslationRegistry = {
     "settings:integrations.spotify.snackbar.disconnectFailed",
   ],
   'errors.email.message || "auth:messages.invalidFormat"': [
+    "auth:messages.emailRequired",
     "auth:messages.invalidEmail",
     "auth:messages.invalidFormat",
   ],

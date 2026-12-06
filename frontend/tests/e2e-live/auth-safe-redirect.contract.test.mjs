@@ -62,7 +62,7 @@ function scenario(
     url: () => currentUrl,
     getByRole(role, options) {
       if (role === "textbox") {
-        assert.deepEqual(options, { name: "E-mail" })
+        assert.deepEqual(options, { name: "Email" })
         return email
       }
       assert.equal(role, "button")

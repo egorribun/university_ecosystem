@@ -113,7 +113,7 @@ for (const language of ["en", "ru"] as const) {
       await expect(page.locator("html")).toHaveAttribute("lang", language)
       await expect(page.getByRole("heading", { name: copy.signUp })).toBeVisible()
       await expect(page.getByRole("textbox", { name: copy.name })).toBeVisible()
-      await expect(page.getByRole("textbox", { name: "E-mail" })).toBeVisible()
+      await expect(page.getByRole("textbox", { name: "Email" })).toBeVisible()
       expect(await page.title()).toBe(copy.title)
 
       const visibleText = await page.locator("body").innerText()

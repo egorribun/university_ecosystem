@@ -251,7 +251,7 @@ test("live PWA shell acceptance exercises the real worker without server mutatio
   )
   assert.match(
     spec,
-    /const peerEmailInput = peerPage\.getByRole\("textbox", \{\s*name: "E-mail"\s*\}\)[\s\S]*?await peerEmailInput\.fill\(peerDraft\)/u,
+    /const peerEmailInput = peerPage\.getByRole\("textbox", \{\s*name: "Email"\s*\}\)[\s\S]*?await peerEmailInput\.fill\(peerDraft\)/u,
     "the one filled field is the peer draft whose retention is checked"
   )
   assert.equal(

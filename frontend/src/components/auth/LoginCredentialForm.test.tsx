@@ -87,7 +87,7 @@ async function mountWithStub(buildOverrides: () => Partial<FormStub>): Promise<v
 describe("LoginCredentialForm — default render", () => {
   it("renders email + password inputs and the submit button", async () => {
     await mountWithStub(() => ({}))
-    const email = screen.getByLabelText(/email/i)
+    const email = screen.getByLabelText(/^email$/i, { selector: "input" })
     expect(email).toBeInTheDocument()
     expect(email).not.toHaveClass("Stryker was here!")
     expect(screen.getByLabelText(/password/i, { selector: "input" })).toBeInTheDocument()
@@ -232,7 +232,7 @@ describe("LoginCredentialForm — email suggestion", () => {
     })
 
     const user = userEvent.setup()
-    const email = screen.getByLabelText(/^e-mail$/i, { selector: "input" })
+    const email = screen.getByLabelText(/^email$/i, { selector: "input" })
     await user.click(email)
     await user.tab()
     expect(registerNames).toContain("email")
@@ -315,7 +315,8 @@ describe("LoginCredentialForm — show password", () => {
 describe("LoginCredentialForm — submitting state", () => {
   it("disables submit, email, and password while submitting", async () => {
     await mountWithStub(() => ({ submitting: true }))
-    expect(screen.getByLabelText(/email/i)).toBeDisabled()
+    expect(screen.getByLabelText(/^email$/i, { selector: "input" })).toBeDisabled()
+    expect(screen.getByRole("checkbox", { name: /^remember email$/i })).toBeDisabled()
     expect(screen.getByLabelText(/password/i, { selector: "input" })).toBeDisabled()
     const submit = screen.getByRole("button", { name: /^sign in$/i })
     expect(submit).toBeDisabled()
@@ -354,7 +355,7 @@ describe("LoginCredentialForm — errors", () => {
     expect(await screen.findByText("Invalid email format")).toBeInTheDocument()
     expect(screen.getByText("Password validation failed")).toBeInTheDocument()
 
-    const email = screen.getByLabelText(/^e-mail$/i, { selector: "input" })
+    const email = screen.getByLabelText(/^email$/i, { selector: "input" })
     const password = screen.getByLabelText(/password/i, { selector: "input" })
     const emailError = screen.getByText("Invalid email format")
     const passwordError = screen.getByText("Password validation failed")

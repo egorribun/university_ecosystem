@@ -19,8 +19,8 @@ import { cn } from "@/utils/cn"
 /**
  * ScheduleMobileView — Swipeable day carousel for mobile viewports.
  *
- * Renders horizontally-scrollable day chips (tab bar) with a Framer Motion
- * layoutId pill indicator. Supports left/right swipe gestures (via useSwipe)
+ * Renders horizontally-scrollable day chips (tab bar); the selected chip is
+ * the solid brand badge. Supports left/right swipe gestures (via useSwipe)
  * for week navigation with directional slide animation, arrow-key tab
  * switching for a11y, and delegates each day's content to DayColumn.
  * Only one day visible at a time.
@@ -192,8 +192,10 @@ export function ScheduleMobileView({
                   tone={isActive ? "primary" : "default"}
                   // Day tabs are controls that borrow the pill shape, so the
                   // label keeps the body size rather than the small chip size.
+                  // The solid variant paints the selected tab itself, and the
+                  // switch crossfades through transition-colors.
                   className={cn(
-                    "relative shrink-0 text-base font-medium transition-colors duration-fast",
+                    "shrink-0 text-base font-medium transition-colors duration-fast",
                     isActive
                       ? "text-inverse-text"
                       : "border-border-subtle bg-surface text-text-primary hover:bg-surface-hover",
@@ -201,18 +203,7 @@ export function ScheduleMobileView({
                   )}
                   onClick={() => scrollToDay(i)}
                 >
-                  {isActive && (
-                    <m.span
-                      layoutId="schedule-mobile-day"
-                      className="absolute inset-0 rounded-full bg-brand"
-                      transition={
-                        prefersReduced
-                          ? { duration: 0 }
-                          : { type: "spring", stiffness: 400, damping: 30 }
-                      }
-                    />
-                  )}
-                  <span className="relative z-surface flex items-center gap-0.5">
+                  <span className="flex items-center gap-0.5">
                     {weekdayShort[i] ?? getDayLabel(day)}
                     {count > 0 && (
                       <sup className={cn("text-[0.625rem] font-medium", !isActive && "opacity-70")}>
