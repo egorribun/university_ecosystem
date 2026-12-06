@@ -1,9 +1,10 @@
-import { render, screen } from "@testing-library/react"
+import { act, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { axe } from "jest-axe"
 
 import { DEFAULT_SETTINGS_TAB, SETTINGS_TAB } from "@/features/settings/schema"
+import { useLogoutNoticeStore } from "@/stores/logoutNoticeStore"
 import { testUser } from "@/tests/mocks/handlers"
 import type { User } from "@/types/User"
 
@@ -33,6 +34,10 @@ const renderAccountMenu = (user: User, avatarClassName?: string) => {
 }
 
 describe("AccountMenu", () => {
+  beforeEach(() => {
+    useLogoutNoticeStore.setState({ pending: false, failed: false })
+  })
+
   it("opens Account, Settings and Sign out from the avatar trigger", async () => {
     const actions = userEvent.setup()
     const { go, onLogout } = renderAccountMenu(testUser)
@@ -139,6 +144,39 @@ describe("AccountMenu", () => {
     expect(screen.getByRole("menu")).toBe(menu)
     await actions.keyboard("{ArrowDown}")
     expect(screen.getByRole("menuitem", { name: "navigation:menu.settings" })).toHaveFocus()
+  })
+
+  it("keeps Sign out disabled while a sign-out is in flight", async () => {
+    const actions = userEvent.setup()
+    useLogoutNoticeStore.setState({ pending: true })
+    const { onLogout } = renderAccountMenu(testUser)
+    await actions.click(screen.getByRole("button", { name: "navigation:aria.accountMenu" }))
+
+    const signOut = screen.getByRole("menuitem", { name: "navigation:menu.logout" })
+    expect(signOut).toBeDisabled()
+    await actions.click(signOut)
+    expect(onLogout).not.toHaveBeenCalled()
+
+    act(() => useLogoutNoticeStore.setState({ pending: false }))
+    expect(signOut).toBeEnabled()
+  })
+
+  it("reports a sign-out that did not finish for a while", () => {
+    vi.useFakeTimers()
+    try {
+      useLogoutNoticeStore.setState({ failed: true })
+      renderAccountMenu(testUser)
+
+      expect(screen.getByRole("status")).toHaveTextContent("navigation:menu.logoutFailed")
+      act(() => vi.advanceTimersByTime(5_999))
+      expect(screen.getByRole("status")).toBeInTheDocument()
+
+      act(() => vi.advanceTimersByTime(1))
+      expect(screen.queryByRole("status")).not.toBeInTheDocument()
+      expect(useLogoutNoticeStore.getState().failed).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("names the avatar after the signed-in user", () => {

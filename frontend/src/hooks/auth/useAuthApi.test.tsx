@@ -210,7 +210,13 @@ beforeEach(() => {
   mocks.releasePushServerBinding.mockResolvedValue(undefined)
   mocks.captureOfflineSession.mockReturnValue(null)
   mocks.discardOfflineSession.mockResolvedValue(false)
-  useLogoutNoticeStore.setState({ notice: null, offlineChangesDiscarded: false, signedOut: false })
+  useLogoutNoticeStore.setState({
+    notice: null,
+    offlineChangesDiscarded: false,
+    signedOut: false,
+    pending: false,
+    failed: false,
+  })
 })
 
 afterEach(() => {
@@ -323,6 +329,29 @@ describe("login", () => {
     expect(w.updatePendingMfa).toHaveBeenCalledWith(null)
     expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: SPOTIFY_REAUTH_EVENT }))
     dispatch.mockRestore()
+  })
+
+  it("starts a new sign-in without anything the previous sign-out left behind", async () => {
+    useLogoutNoticeStore.setState({
+      notice: "server-unconfirmed",
+      signedOut: true,
+      offlineChangesDiscarded: true,
+      failed: true,
+    })
+    mocks.apiPost.mockResolvedValueOnce({ status: 200, data: { user: fullUser() } })
+    const { result } = renderApi(makeWires())
+
+    await act(async () => {
+      await result.current.login("a@b.dev", "pw")
+    })
+
+    // The next sign-out in this session must not inherit the last one's latch or notices.
+    expect(useLogoutNoticeStore.getState()).toMatchObject({
+      notice: null,
+      signedOut: false,
+      offlineChangesDiscarded: false,
+      failed: false,
+    })
   })
 
   it("keeps login online when rotation storage fails for the exact current snapshot", async () => {
@@ -796,6 +825,8 @@ describe("login → prefetchDashboardData branches", () => {
 
 describe("logout", () => {
   const generationStorageKey = "ecosystem.session.generation.v1"
+  // A tab that leaves only itself keeps storage, worker caches and siblings as they are.
+  const localSignOut = { broadcast: false, persist: false, purgeWorkerCache: false }
   const seedCurrentGeneration = (nonce: string) => {
     localStorage.setItem(generationStorageKey, JSON.stringify({ nonce, hash: `profile-${nonce}` }))
     acceptBrowserSessionGeneration()
@@ -920,9 +951,10 @@ describe("logout", () => {
     })
     expect(mocks.apiPost).not.toHaveBeenCalled()
     expect(mocks.releasePushServerBinding).not.toHaveBeenCalled()
-    // A local no-op has no server proof and must not claim that logout was confirmed.
+    // A local no-op has no server proof and must not claim that logout was confirmed,
+    // here or to the sibling tabs its broadcast signs out.
     expect(useLogoutNoticeStore.getState().notice).toBe("server-unconfirmed")
-    expect(w.handleUnauthorized).toHaveBeenCalled()
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith({ unconfirmed: true })
   })
 
   it("continues confirmed current-session cleanup when generation persistence fails", async () => {
@@ -1026,10 +1058,8 @@ describe("logout", () => {
       expect(mocks.apiPost).not.toHaveBeenCalled()
       expect(mocks.releasePushServerBinding).not.toHaveBeenCalled()
       expect(localStorage.getItem(generationStorageKey)).toContain("account-b-generation")
-      expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith({
-        broadcast: false,
-        persist: false,
-      })
+      // B's tab owns the service worker's shared caches, so A leaves them alone.
+      expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith(localSignOut)
       expect(signedOut).toBe(true)
       expect(useLogoutNoticeStore.getState()).toMatchObject({
         notice: "server-unconfirmed",
@@ -1093,7 +1123,7 @@ describe("logout", () => {
     expect(mocks.apiPost).not.toHaveBeenCalled()
     expect(mocks.releasePushServerBinding).not.toHaveBeenCalled()
     expect(useLogoutNoticeStore.getState().notice).toBeNull()
-    expect(w.handleUnauthorized).toHaveBeenCalledOnce()
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith()
   })
 
   it("keeps B's logout uncertainty when A's delayed successful logout arrives", async () => {
@@ -1135,9 +1165,12 @@ describe("logout", () => {
 
       expect(useLogoutNoticeStore.getState().notice).toBe("server-unconfirmed")
       expect(w.handleUnauthorized).toHaveBeenCalledOnce()
-      expect(mocks.logWarning).toHaveBeenCalledExactlyOnceWith(
-        "Server logout could not be confirmed; local cleanup will continue"
-      )
+      // A's late answer finds B on screen: it reports the supersession and changes nothing.
+      await expect(pendingAccountA).resolves.toBe(false)
+      expect(mocks.logWarning.mock.calls).toEqual([
+        ["Server logout could not be confirmed; local cleanup will continue"],
+        ["Logout was superseded by another session change"],
+      ])
     } finally {
       if (!accountASettled) resolveAccountA({ status: 200, data: {} })
       if (pendingAccountA) await act(async () => pendingAccountA?.catch(() => undefined))
@@ -1203,6 +1236,9 @@ describe("logout", () => {
     expect(useLogoutNoticeStore.getState().notice).toBeNull()
     expect(w.handleUnauthorized).not.toHaveBeenCalled()
     expect(JSON.stringify(mocks.logWarning.mock.calls)).not.toContain("account A response detail")
+    expect(mocks.logWarning).toHaveBeenCalledExactlyOnceWith(
+      "Logout was superseded by another session change"
+    )
   })
 
   it("finishes a confirmed logout whose Clear-Site-Data removed the session marker", async () => {
@@ -1229,7 +1265,7 @@ describe("logout", () => {
     expect(isCurrentBrowserSession()).toBe(true)
   })
 
-  it("leaves a successor's marker alone when a cleared logout response arrives late", async () => {
+  it("signs the same account out locally when a cleared response meets a successor's marker", async () => {
     const w = makeWires({ user: fullUser({ id: "account-a" }) })
     mocks.apiPost.mockImplementationOnce(async () => {
       localStorage.clear()
@@ -1247,10 +1283,14 @@ describe("logout", () => {
       signedOut = await result.current.logout()
     })
 
-    expect(signedOut).toBe(false)
-    expect(w.handleUnauthorized).not.toHaveBeenCalled()
-    expect(useLogoutNoticeStore.getState()).toMatchObject({ notice: null, signedOut: false })
+    // Account A is still on screen here, so it leaves without touching the successor.
+    expect(signedOut).toBe(true)
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith(localSignOut)
+    expect(useLogoutNoticeStore.getState()).toMatchObject({ notice: null, signedOut: true })
     expect(localStorage.getItem(generationStorageKey)).toContain("successor-generation")
+    expect(mocks.logWarning).toHaveBeenCalledExactlyOnceWith(
+      "Logout lost its browser session; this tab signs its account out locally"
+    )
   })
 
   it("treats a 401 logout response as a session the server already ended", async () => {
@@ -1296,7 +1336,8 @@ describe("logout", () => {
     })
 
     expect(signedOut).toBe(true)
-    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith()
+    // Sibling tabs share the cookies, so the broadcast carries the doubt.
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith({ unconfirmed: true })
     expect(useLogoutNoticeStore.getState()).toMatchObject({
       notice: "server-unconfirmed",
       signedOut: true,
@@ -1317,10 +1358,7 @@ describe("logout", () => {
 
       expect(signedOut).toBe(true)
       expect(mocks.apiPost).not.toHaveBeenCalled()
-      expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith({
-        broadcast: false,
-        persist: false,
-      })
+      expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith(localSignOut)
       expect(useLogoutNoticeStore.getState()).toMatchObject({ notice: null, signedOut: true })
       expect(mocks.logWarning).not.toHaveBeenCalled()
     } finally {
@@ -1358,6 +1396,159 @@ describe("logout", () => {
     expect(mocks.apiPost).toHaveBeenCalledTimes(1)
     expect(mocks.apiPost).toHaveBeenCalledWith("/auth/logout")
     expect(w.handleUnauthorized).toHaveBeenCalledTimes(1)
+  })
+  it("joins a repeated sign-out to the one whose response cleared site data", async () => {
+    const w = makeWires({ user: fullUser() })
+    useLogoutNoticeStore.setState({ notice: "server-unconfirmed" })
+    let respond!: () => void
+    mocks.apiPost.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          respond = () => {
+            // The browser applies the response's Clear-Site-Data before the request settles.
+            localStorage.clear()
+            resolve({ status: 200, data: {} })
+          }
+        })
+    )
+    const { result } = renderApi(w)
+    let first!: Promise<boolean>
+    let second!: Promise<boolean>
+
+    act(() => {
+      first = result.current.logout()
+    })
+    await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledOnce())
+    act(() => {
+      second = result.current.logout()
+    })
+    expect(second).toBe(first)
+
+    let outcomes: boolean[] = []
+    await act(async () => {
+      respond()
+      outcomes = await Promise.all([first, second])
+    })
+
+    // One transition owns the confirmed answer, so the tab really leaves.
+    expect(outcomes).toEqual([true, true])
+    expect(mocks.apiPost).toHaveBeenCalledExactlyOnceWith("/auth/logout")
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith()
+    expect(useLogoutNoticeStore.getState()).toMatchObject({ notice: null, signedOut: true })
+    expect(mocks.logWarning).not.toHaveBeenCalled()
+    expect(isCurrentBrowserSession()).toBe(true)
+
+    // A later sign-out starts afresh.
+    mocks.apiPost.mockClear()
+    await act(async () => {
+      await result.current.logout()
+    })
+    expect(mocks.apiPost).toHaveBeenCalledExactlyOnceWith("/auth/logout")
+  })
+
+  it("lets a caller that joins a running sign-out report the revocation it confirmed", async () => {
+    const w = makeWires({ user: fullUser() })
+    let fail!: () => void
+    mocks.apiPost.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = () => reject(new Error("follow-up logout failed"))
+        })
+    )
+    const { result } = renderApi(w)
+    let first!: Promise<boolean>
+    let joined!: Promise<boolean>
+
+    act(() => {
+      first = result.current.logout()
+    })
+    await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledOnce())
+    act(() => {
+      joined = result.current.logout({ serverRevocationConfirmed: true })
+    })
+    await act(async () => {
+      fail()
+      await first
+    })
+
+    await expect(joined).resolves.toBe(true)
+    expect(mocks.apiPost).toHaveBeenCalledOnce()
+    expect(useLogoutNoticeStore.getState().notice).toBeNull()
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith()
+    expect(mocks.logWarning).toHaveBeenCalledExactlyOnceWith(
+      "Logout request failed after the current session was revoked"
+    )
+  })
+
+  it("signs the same account out locally when another tab's sign-in arrives before the request", async () => {
+    let resolveRelease!: () => void
+    mocks.releasePushServerBinding.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        resolveRelease = resolve
+      })
+    )
+    const w = makeWires({ user: fullUser({ id: "account-a" }) })
+    const { result } = renderApi(w)
+    let pending!: Promise<boolean>
+
+    act(() => {
+      pending = result.current.logout()
+    })
+    await waitFor(() => expect(mocks.releasePushServerBinding).toHaveBeenCalledOnce())
+    // Another tab signs in; this tab still shows account A.
+    rotateBrowserSession()
+    await act(async () => {
+      resolveRelease()
+      await pending
+    })
+
+    await expect(pending).resolves.toBe(true)
+    // The successor's cookies never carry A's logout.
+    expect(mocks.apiPost).not.toHaveBeenCalled()
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith(localSignOut)
+    expect(useLogoutNoticeStore.getState()).toMatchObject({
+      notice: "server-unconfirmed",
+      signedOut: true,
+    })
+    expect(mocks.logWarning.mock.calls).toEqual([
+      ["Logout lost its browser session; this tab signs its account out locally"],
+      ["Server logout could not be confirmed; local cleanup will continue"],
+    ])
+  })
+
+  it("signs the same account out locally when its failed request lost the session", async () => {
+    const failure = new AxiosError("unavailable", "ERR_BAD_RESPONSE")
+    failure.response = {
+      status: 503,
+      headers: {},
+      data: { detail: "private response detail" },
+      statusText: "",
+      config: {} as never,
+    }
+    mocks.apiPost.mockImplementationOnce(async () => {
+      // Another tab signs in while this request is in flight.
+      rotateBrowserSession()
+      throw failure
+    })
+    const w = makeWires({ user: fullUser({ id: "account-a" }) })
+    const { result } = renderApi(w)
+    let signedOut: boolean | undefined
+
+    await act(async () => {
+      signedOut = await result.current.logout()
+    })
+
+    expect(signedOut).toBe(true)
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith(localSignOut)
+    expect(useLogoutNoticeStore.getState()).toMatchObject({
+      notice: "server-unconfirmed",
+      signedOut: true,
+    })
+    expect(mocks.logWarning.mock.calls).toEqual([
+      ["Logout lost its browser session; this tab signs its account out locally"],
+      ["Server logout could not be confirmed; local cleanup will continue"],
+    ])
+    expect(JSON.stringify(mocks.logWarning.mock.calls)).not.toContain("private response detail")
   })
 })
 
@@ -1457,6 +1648,30 @@ describe("submitMfaChallenge", () => {
       expect(mocks.prefetchDashboardEvents).toHaveBeenCalledWith(expect.anything())
     })
     expect(mocks.prefetchEventsListQuery).not.toHaveBeenCalled()
+  })
+
+  it("starts an MFA sign-in without anything the previous sign-out left behind", async () => {
+    useLogoutNoticeStore.setState({
+      notice: "server-unconfirmed",
+      signedOut: true,
+      offlineChangesDiscarded: true,
+      failed: true,
+    })
+    const w = makeWires({ pendingMfa: { reason: "login" } as PendingMfaState })
+    mocks.apiPost.mockResolvedValueOnce({ status: 200, data: { user: fullUser() } })
+    const { result } = renderApi(w)
+
+    await act(async () => {
+      await result.current.submitMfaChallenge({ code: "123456", challengeToken: "ct" })
+    })
+
+    expect(w.setUser).toHaveBeenCalledOnce()
+    expect(useLogoutNoticeStore.getState()).toMatchObject({
+      notice: null,
+      signedOut: false,
+      offlineChangesDiscarded: false,
+      failed: false,
+    })
   })
 
   it("keeps unauthenticated MFA online while retaining the server key after a failed rotation", async () => {

@@ -16,6 +16,7 @@
     "account": "Аккаунт",
     "settings": "Настройки",
     "logout": "Выйти",
+    "logoutFailed": "Не удалось выйти. Попробуйте ещё раз.",
     "search": "Поиск",
     "notifications": "Уведомления",
     "featureFlags": "Флаги",
