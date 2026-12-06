@@ -474,6 +474,38 @@ describe("useNavbarLogic", () => {
     expect(useLogoutNoticeStore.getState()).toMatchObject({ pending: false, failed: false })
   })
 
+  it("starts but neither follows nor reports a sign-out requested after the navbar unmounted", async () => {
+    let settle!: (signedOut: boolean) => void
+    mocks.logout.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        settle = resolve
+      })
+    )
+    const { result, unmount } = renderHook(() => useNavbarLogic())
+    await waitFor(() => expect(result.current.isMobile).toBe(true))
+    const { onLogout } = result.current
+    unmount()
+    vi.useFakeTimers()
+    try {
+      onLogout()
+      expect(mocks.logout).toHaveBeenCalledExactlyOnceWith()
+
+      // The gone navbar neither holds the menu nor arms the sign-out timeout.
+      await vi.advanceTimersByTimeAsync(0)
+      expect(useLogoutNoticeStore.getState()).toMatchObject({ pending: false, failed: false })
+      expect(vi.getTimerCount()).toBe(0)
+
+      settle(true)
+      await vi.advanceTimersByTimeAsync(15_000)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(mocks.navigate).not.toHaveBeenCalled()
+    expect(mocks.logWarning).not.toHaveBeenCalled()
+    expect(mocks.logError).not.toHaveBeenCalled()
+    expect(useLogoutNoticeStore.getState()).toMatchObject({ pending: false, failed: false })
+  })
+
   it("reports a sign-out from the account menu that could not finish", async () => {
     const failure = new Error("navigation failed")
     mocks.logout.mockResolvedValueOnce(true)
