@@ -34,7 +34,13 @@ const FeedbackComposite = () => (
         <Skeleton variant="rounded" width="100%" height={40} />
       </div>
     </div>
-    <Snackbar open onClose={() => {}} anchorOrigin={{ vertical: "bottom", horizontal: "center" }}>
+    <Snackbar
+      open
+      message="Профиль обновлён"
+      severity="success"
+      onClose={() => {}}
+      anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+    >
       <Alert severity="success">Профиль обновлён</Alert>
     </Snackbar>
   </div>

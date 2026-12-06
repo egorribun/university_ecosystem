@@ -5,7 +5,14 @@ import { isAxiosError } from "axios"
 import { useTranslation } from "react-i18next"
 import { RotateCcw, Trash2, Loader2 } from "lucide-react"
 import { cn } from "@/utils/cn"
-import { Alert, Button, TextField, SectionCard, CircularProgress } from "@/components/settings"
+import {
+  Alert,
+  Button,
+  TextField,
+  SectionCard,
+  CircularProgress,
+  StatusMessage,
+} from "@/components/settings"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 
 import {
@@ -525,11 +532,7 @@ export function AdminNotificationsFeature() {
                 {topicsError}
               </Alert>
             )}
-            {topicsMessage && (
-              <Alert severity="info" className="mt-4">
-                {topicsMessage}
-              </Alert>
-            )}
+            <StatusMessage message={topicsMessage} className="mt-4" />
 
             {topicsData && (
               <div className="mt-8 space-y-6">

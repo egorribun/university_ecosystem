@@ -312,7 +312,8 @@ test("the lesson edit dialog shows the localized conflict for a real 409 in RU a
       "the dialog sends only fields the backend ScheduleUpdate schema accepts"
     ).toBe(true)
     expect(saved.status(), "the real backend accepts the non-conflicting edit").toBe(200)
-    await expect(page.getByRole("alert").filter({ hasText: UI_COPY.en.saved })).toBeVisible()
+    // A saved edit is a polite status toast; only errors are alerts.
+    await expect(page.getByRole("status").filter({ hasText: UI_COPY.en.saved })).toBeVisible()
     const edited = await liveLesson(page, group.id, lesson.id)
     expect(edited?.room, "the saved edit reached the backend").toBe(editedRoom)
     expect(utcClockTime(edited?.start_time)).toBe(utcClockTime(lesson.start_time))

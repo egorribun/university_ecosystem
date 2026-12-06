@@ -525,19 +525,22 @@ function NewsDetailArticle({ id }: { id: string }) {
       />
 
       {/* ═══ SNACKBAR ═══ */}
-      {snackbar && (
-        <Snackbar
-          open
-          autoHideDuration={2400}
-          onClose={() => setSnackbar(null)}
-          anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-          className="z-navbar"
-        >
+      {/* Mounted before any message, so its live region is in place when one shows. */}
+      <Snackbar
+        open={snackbar !== null}
+        message={snackbar?.message ?? ""}
+        severity={snackbar?.severity}
+        autoHideDuration={2400}
+        onClose={() => setSnackbar(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+        className="z-navbar"
+      >
+        {snackbar && (
           <Alert severity={snackbar.severity} onClose={() => setSnackbar(null)}>
             {snackbar.message}
           </Alert>
-        </Snackbar>
-      )}
+        )}
+      </Snackbar>
     </>
   )
 }

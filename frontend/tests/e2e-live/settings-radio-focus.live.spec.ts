@@ -349,7 +349,8 @@ test("Settings Snackbar content receives a real pointer click on Profile", async
     await email.click({ trial: true })
 
     const feedback = page.getByTestId("profile-save-feedback")
-    const alert = feedback.getByRole("alert")
+    // The copy confirmation is a success, so its toast is a polite status.
+    const alert = feedback.getByRole("status")
     await expect(alert).toHaveCount(0)
 
     // The real handler awaits the browser clipboard. Let that asynchronous

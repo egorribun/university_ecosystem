@@ -1,8 +1,26 @@
-import React, { useEffect } from "react"
+import React, { createContext, useContext, useEffect } from "react"
 import { useTranslation } from "react-i18next"
 import { Loader2 } from "lucide-react"
 import { cn } from "@/utils/cn"
 import SmartImage from "@/components/media/SmartImage"
+
+export type AlertSeverity = "info" | "error" | "warning" | "success"
+
+// True where a PoliteRegion already announces the status text an Alert shows.
+const AnnouncedStatus = createContext(false)
+
+// Screen readers hear a status message from this region, which is mounted before
+// any message: some skip a live region that is inserted already holding its text.
+// Pass an empty message to clear it, so the same message shown again is
+// announced again. It has no status role, so LiveRegionProvider's region stays
+// the page's only hidden polite status region.
+function PoliteRegion({ message }: { message: string }) {
+  return (
+    <div aria-live="polite" aria-atomic="true" className="sr-only">
+      {message}
+    </div>
+  )
+}
 
 export function Alert({
   severity = "info",
@@ -10,12 +28,14 @@ export function Alert({
   onClose,
   className = "",
 }: {
-  severity?: "info" | "error" | "warning" | "success"
+  severity?: AlertSeverity
   children: React.ReactNode
   onClose?: () => void
   className?: string
 }) {
   const { t } = useTranslation("common")
+  const announced = useContext(AnnouncedStatus)
+  const isError = severity === "error"
   const palette = {
     info: "bg-(--brand-main)/[calc(var(--opacity-dim)*100%)] text-(--brand-main) border-(--brand-main)/[calc(var(--opacity-dim)*100%)]",
     error:
@@ -28,7 +48,11 @@ export function Alert({
 
   return (
     <div
-      role="alert"
+      // An error interrupts, and screen readers announce an inserted alert. Any
+      // other severity is a polite status; where a PoliteRegion announces it,
+      // the alert is not live itself, so the message is heard once.
+      role={isError ? "alert" : "status"}
+      aria-live={!isError && announced ? "off" : undefined}
       className={cn(
         "flex items-center gap-3 rounded-lg border px-4 py-3",
         palette[severity],
@@ -47,6 +71,34 @@ export function Alert({
         </button>
       )}
     </div>
+  )
+}
+
+/**
+ * An inline success, info or warning message that screen readers hear: keep it
+ * mounted and pass the message while it should show. Render errors as an Alert,
+ * which announces itself.
+ */
+export function StatusMessage({
+  message,
+  severity = "info",
+  className,
+}: {
+  message: string | null | undefined
+  severity?: Exclude<AlertSeverity, "error">
+  className?: string
+}) {
+  return (
+    <>
+      <PoliteRegion message={message ?? ""} />
+      {message ? (
+        <AnnouncedStatus.Provider value>
+          <Alert severity={severity} className={className}>
+            {message}
+          </Alert>
+        </AnnouncedStatus.Provider>
+      ) : null}
+    </>
   )
 }
 
@@ -160,6 +212,8 @@ export function Snackbar({
   onClose,
   autoHideDuration,
   anchorOrigin,
+  message,
+  severity = "info",
   children,
   className = "",
 }: {
@@ -167,6 +221,9 @@ export function Snackbar({
   onClose: () => void
   autoHideDuration?: number
   anchorOrigin?: { vertical: string; horizontal: string }
+  /** The text the toast shows, which screen readers hear. */
+  message: string
+  severity?: AlertSeverity
   children: React.ReactNode
   className?: string
 }) {
@@ -176,8 +233,6 @@ export function Snackbar({
       return () => clearTimeout(timer)
     }
   }, [open, autoHideDuration, onClose])
-
-  if (!open) return null
 
   // Edge-anchored toasts clear the shell chrome instead of overlapping it: a page's
   // content renders inside MainLayout's <main>, a stacking context (its
@@ -196,17 +251,28 @@ export function Snackbar({
       : anchorOrigin?.horizontal === "right"
         ? "right-8"
         : "left-8"
+  const isError = severity === "error"
 
   return (
-    <div
-      className={cn(
-        "fixed pointer-events-none [&>*]:pointer-events-auto z-toast",
-        positionClasses,
-        horizontalClasses,
-        className
+    <>
+      {/* The region announces every severity but an error, whose toast is an
+          alert that announces itself. It empties when the snackbar closes. */}
+      <PoliteRegion message={open && !isError ? message : ""} />
+      {open && (
+        <div
+          // A new severity mounts a new toast: an alert inserted in place of a
+          // status is announced, where a role changed in place may not be.
+          key={severity}
+          className={cn(
+            "fixed pointer-events-none [&>*]:pointer-events-auto z-toast",
+            positionClasses,
+            horizontalClasses,
+            className
+          )}
+        >
+          <AnnouncedStatus.Provider value={!isError}>{children}</AnnouncedStatus.Provider>
+        </div>
       )}
-    >
-      {children}
-    </div>
+    </>
   )
 }

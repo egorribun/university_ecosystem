@@ -159,7 +159,9 @@ const expectSavedAvatarSourceReady = async (
   image: Locator,
   profileAvatarUrl: string | null
 ): Promise<void> => {
-  await expect(page.getByText(/Аватар обновлён|Avatar updated/u)).toBeVisible()
+  await expect(
+    page.getByRole("status").filter({ hasText: /Аватар обновлён|Avatar updated/u })
+  ).toBeVisible()
   const changeAvatarButton = page
     .getByRole("tabpanel")
     .getByRole("button", { name: /Сменить|Change/u })

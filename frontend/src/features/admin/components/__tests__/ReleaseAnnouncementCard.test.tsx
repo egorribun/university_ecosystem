@@ -88,14 +88,22 @@ describe("ReleaseAnnouncementCard", () => {
       HttpResponse.json({ version: "1.4.0", created: 12, already_announced: false })
     )
     const user = renderCard()
+    // The outcome is announced from a polite region mounted before it: a live
+    // region inserted already holding its text can be skipped.
+    const region = document.querySelector('[aria-live="polite"][aria-atomic="true"].sr-only')
+    expect(region).toBeEmptyDOMElement()
 
     await user.type(screen.getByLabelText("Version"), " 1.4.0 ")
     await user.type(screen.getByLabelText("Release notes (Russian, optional)"), "Новый мессенджер")
     await user.click(screen.getByRole("button", { name: "Announce release" }))
 
-    const outcome = await screen.findByRole("alert")
+    // A success is a polite status, never an alert, and the region speaks it once.
+    const outcome = await screen.findByRole("status")
     expect(outcome).toHaveTextContent("Version 1.4.0 announced to 12 users.")
     expect(outcome.className).toContain("text-(--success-bg)")
+    expect(outcome).toHaveAttribute("aria-live", "off")
+    expect(region).toHaveTextContent("Version 1.4.0 announced to 12 users.")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(bodies).toEqual([{ version: "1.4.0", notes_ru: "Новый мессенджер" }])
   })
 
@@ -109,9 +117,10 @@ describe("ReleaseAnnouncementCard", () => {
     await user.type(screen.getByLabelText("Version"), "1.4.0")
     await user.click(screen.getByRole("button", { name: "Announce release" }))
 
-    const outcome = await screen.findByRole("alert")
+    const outcome = await screen.findByRole("status")
     expect(outcome).toHaveTextContent(message)
     expect(outcome.className).toContain("text-(--brand-main)")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
   it("omits blank notes from the request", async () => {
@@ -125,7 +134,7 @@ describe("ReleaseAnnouncementCard", () => {
     await user.type(screen.getByLabelText("Release notes (English, optional)"), " Notes ")
     await user.click(screen.getByRole("button", { name: "Announce release" }))
 
-    await screen.findByRole("alert")
+    await screen.findByRole("status")
     expect(bodies).toEqual([{ version: "1.4.0", notes_en: "Notes" }])
   })
 
@@ -169,6 +178,8 @@ describe("ReleaseAnnouncementCard", () => {
     const outcome = await screen.findByRole("alert")
     expect(outcome).toHaveTextContent(message)
     expect(outcome.className).toContain("text-(--error-text)")
+    // The error interrupts on its own; the polite region stays empty.
+    expect(document.querySelector('[aria-live="polite"].sr-only')).toBeEmptyDOMElement()
   })
 
   it("reports a non-HTTP failure such as a rejected response contract", async () => {

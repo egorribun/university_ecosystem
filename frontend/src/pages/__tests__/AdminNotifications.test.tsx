@@ -406,7 +406,7 @@ describe("AdminNotifications page", () => {
     expect(loadTopicsSpy).toHaveBeenCalledTimes(1)
     await settleTopicRequest(loadTopicsSpy.mock.results[0]!.value)
 
-    expect(screen.getByText(/Topics loaded for student@example.com/i)).toBeInTheDocument()
+    expect(screen.getByRole("status")).toHaveTextContent(/Topics loaded for student@example.com/i)
 
     const newsTopic = screen.getByRole("checkbox", { name: /news/i })
     const eventsTopic = screen.getByRole("checkbox", { name: /events/i })
@@ -418,7 +418,7 @@ describe("AdminNotifications page", () => {
     expect(saveTopicsSpy).toHaveBeenCalledTimes(1)
     await settleTopicRequest(saveTopicsSpy.mock.results[0]!.value)
 
-    expect(screen.getByText(/Topics updated successfully/i)).toBeInTheDocument()
+    expect(screen.getByRole("status")).toHaveTextContent(/Topics updated successfully/i)
     expect(savedTopics).toEqual(["news", "events"])
 
     queryClient.clear()

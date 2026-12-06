@@ -381,6 +381,8 @@ export function AdminUsersFeature() {
       />
       <Snackbar
         open={mutationErrors.size > 0}
+        message={t("common:errors.generic")}
+        severity="error"
         onClose={clearMutationError}
         autoHideDuration={5000}
         anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
