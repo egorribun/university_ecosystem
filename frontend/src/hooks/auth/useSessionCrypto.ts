@@ -479,7 +479,8 @@ export const useSessionCrypto = () => {
           sessionCacheNonceRef.current &&
           matchesBrowserSession(sessionCacheHashRef.current, sessionCacheNonceRef.current)
         )
-          rotateBrowserSession()
+          // Only a sign-in the server confirmed may end a failed-rotation latch.
+          rotateBrowserSession({ keepFailedRotation: true })
         invalidateSessionEpoch()
         sessionCacheNonceRef.current = null
       }

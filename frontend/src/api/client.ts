@@ -703,7 +703,13 @@ const isSessionBootstrapRequest = (config: InternalAxiosRequestConfig): boolean 
   return SESSION_BOOTSTRAP_PATHS.has(resolved.path)
 }
 
-const FAILED_ROTATION_AUTH_RECOVERY_PATHS = new Set(["/auth/login", "/auth/mfa/verify"])
+// The latch holds until the server confirms a new sign-in, so the sign-in's
+// own challenge-bound steps, a new email code included, must still go out.
+const FAILED_ROTATION_AUTH_RECOVERY_PATHS = new Set([
+  "/auth/login",
+  "/auth/mfa/verify",
+  "/auth/mfa/email/resend",
+])
 
 const isFailedRotationAuthRecoveryRequest = (config: InternalAxiosRequestConfig): boolean => {
   if (!hasFailedBrowserSessionRotation() || config.method?.toLowerCase() !== "post") {

@@ -45,7 +45,7 @@ import {
   acceptBrowserSessionGeneration,
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
-import { markLogoutUnconfirmed } from "@/stores/logoutNoticeStore"
+import { markLogoutUnconfirmed, markSignedOut } from "@/stores/logoutNoticeStore"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import { getQueryCacheIdentity, setQueryCacheIdentity } from "@/app/queryClient"
 import type { SessionSigningKeyUpdateOptions } from "./useSessionCrypto"
@@ -169,8 +169,8 @@ type CachedProfileEnvelope = {
 export type CacheSignaturePayload = Pick<CachedProfileEnvelope, "version" | "expiresAt" | "data">
 
 type ProfileBroadcastMessage =
-  // `unconfirmed` is optional so receivers of either version accept the other's message.
-  | { type: "unauthorized"; unconfirmed?: true }
+  // The flags are optional so receivers of either version accept the other's message.
+  | { type: "unauthorized"; unconfirmed?: true; signedOut?: true }
   | { type: "mfa-pending"; payload: PendingMfaState }
   | { type: "mfa-cleared" }
 
@@ -186,6 +186,11 @@ export type HandleUnauthorizedOptions = {
   purgeWorkerCache?: boolean
   /** The server never confirmed this sign-out; sibling tabs say so as well. */
   unconfirmed?: boolean
+  /**
+   * The user chose to sign out, so sibling tabs leave for the plain login page
+   * as well. A session that expired or was refused keeps its return page.
+   */
+  signedOut?: boolean
 }
 
 const keepWorkerCacheOptions = { purgeWorkerCache: false } as const
@@ -1306,6 +1311,7 @@ export const useProfileSync = (
       persist = true,
       purgeWorkerCache = true,
       unconfirmed = false,
+      signedOut = false,
     }: HandleUnauthorizedOptions = {}) => {
       // RED-02 (audit Wave 11): clearCachesOnLogout atomically increments the
       // session epoch AND clears both response/etag caches.  The epoch increment
@@ -1327,9 +1333,11 @@ export const useProfileSync = (
       setAuthOperation(false)
       setInitializing(false)
       if (shouldBroadcastProfileUnauthorized(broadcast)) {
-        broadcastProfileEvent(
-          unconfirmed ? { type: "unauthorized", unconfirmed: true } : { type: "unauthorized" }
-        )
+        broadcastProfileEvent({
+          type: "unauthorized",
+          ...(unconfirmed ? { unconfirmed: true } : {}),
+          ...(signedOut ? { signedOut: true } : {}),
+        })
       }
     },
     [clearProfile, updatePendingMfa, updateSessionSigningKey, sessionSigningKeyPromiseRef]
@@ -1478,6 +1486,9 @@ export const useProfileSync = (
       }
 
       if (data.type === "unauthorized") {
+        // A sign-out chosen in another tab starts the next sign-in here afresh
+        // too; an older sender omits the flag.
+        if (data.signedOut === true) markSignedOut()
         handleUnauthorized(remoteUnauthorizedOptions)
         // The tabs share one cookie jar, so another tab's unconfirmed sign-out
         // leaves the same doubt here. An older sender omits the flag.

@@ -5,8 +5,11 @@ import { useSessionCrypto } from "./useSessionCrypto"
 import { SERVICE_WORKER_MESSAGE_TYPES } from "@/constants/serviceWorkerMessages"
 import {
   acceptBrowserSessionGeneration,
+  beginBrowserSessionTransition,
   captureSessionEpoch,
   getBrowserSessionGeneration,
+  hasFailedBrowserSessionRotation,
+  isCurrentBrowserSession,
   rotateBrowserSession,
 } from "@/stores/sessionEpoch"
 import { cryptoWorker } from "@/utils/cryptoWorker"
@@ -768,6 +771,35 @@ describe("signing key handoff ownership", () => {
       sessionHash: "mock_pbkdf2",
       sessionScope: `mock_pbkdf2:${foreignGeneration}`,
     })
+  })
+
+  it("keeps a failed-rotation latch when clearing the key rotates the marker", async () => {
+    const { result } = renderHook(() => useSessionCrypto())
+    await act(() => result.current.updateSessionSigningKey("latched-session-key"))
+    const owned = getBrowserSessionGeneration()
+    expect(result.current.isCurrentSigningSession()).toBe(true)
+    // A sign-out whose marker write failed latches the tab on the marker it owns.
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      throw new DOMException("blocked", "SecurityError")
+    })
+    try {
+      expect(beginBrowserSessionTransition("logout").status).toBe("online-only")
+    } finally {
+      storageWrite.mockRestore()
+    }
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
+
+    try {
+      await act(() => result.current.updateSessionSigningKey(null))
+
+      // Other tabs see a new marker, but only a confirmed sign-in ends the latch.
+      expect(getBrowserSessionGeneration()).not.toBe(owned)
+      expect(hasFailedBrowserSessionRotation()).toBe(true)
+      expect(isCurrentBrowserSession()).toBe(false)
+    } finally {
+      rotateBrowserSession()
+      acceptBrowserSessionGeneration()
+    }
   })
 
   it("leaves the shared worker caches alone when a key is cleared for this tab only", async () => {

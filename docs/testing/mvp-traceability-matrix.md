@@ -104,6 +104,12 @@ source-verified, not run. The live collection now lists 276 tests in 72
 files; a full run is expected to report 268 passed and the eight approved
 skips.
 
+Revision 2026-12-07: a sign-out chosen in one tab now sends every tab to the
+plain login page; only a session that expired or was refused keeps
+`?redirect`. The same live spec now requires the plain `/login` in the
+sibling tab as well. It is source-verified, not run, and the counts are
+unchanged.
+
 ## Matrix
 
 The full Core on `52bd1ee19193d11d8b60fb5007f07d8ff5888bcf` counted 236 passes and verified all
