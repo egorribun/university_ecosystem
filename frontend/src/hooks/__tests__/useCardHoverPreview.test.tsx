@@ -22,8 +22,8 @@ function PreviewCard({ disabled = false }: { disabled?: boolean }) {
   const preview = useCardHoverPreview({ disabled })
   return (
     <>
-      <article ref={preview.setCard} data-testid="card">
-        <a href="/news/1" ref={preview.trigger.ref} {...preview.trigger.props}>
+      <article {...preview.cardProps} data-testid="card">
+        <a href="/news/1" {...preview.triggerProps}>
           Card title
         </a>
         <p data-card-clip="excerpt">Excerpt</p>

@@ -133,7 +133,7 @@ export const EventCardView: FC<EventCardViewProps> = ({
   return (
     <>
       <m.article
-        ref={preview.setCard}
+        {...preview.cardProps}
         onMouseLeave={handleTransitionReset}
         onPointerDown={handlePointerDown}
         className={cn(
@@ -191,7 +191,7 @@ export const EventCardView: FC<EventCardViewProps> = ({
             isRegistered={isRegistered}
             isEnded={isEnded}
             hoveringDisabled={hoveringDisabled}
-            previewTrigger={preview.trigger}
+            previewTrigger={preview.triggerProps}
           />
         </div>
 

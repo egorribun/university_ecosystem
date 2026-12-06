@@ -90,7 +90,7 @@ vi.mock("@/components/news/NewsCardContent", () => ({
     previewTrigger?: CardPreviewTrigger
   }) => (
     <div>
-      <a href="/news/news-1" ref={previewTrigger?.ref} {...previewTrigger?.props}>
+      <a href="/news/news-1" {...previewTrigger}>
         {title}
       </a>
       <p data-card-clip="excerpt">A preview</p>

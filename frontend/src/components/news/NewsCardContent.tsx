@@ -78,8 +78,7 @@ const NewsCardContent = ({
       {/* Title — Wave 116 SW3: h2 keeps heading-order sequential under page h1 */}
       <h2 className="font-semibold leading-snug text-text-primary text-base line-clamp-2">
         <Link
-          ref={previewTrigger?.ref}
-          {...previewTrigger?.props}
+          {...previewTrigger}
           to="/news/$id"
           params={{ id }}
           className={cn(

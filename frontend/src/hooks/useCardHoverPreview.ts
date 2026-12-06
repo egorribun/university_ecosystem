@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { useCallback, useState, type CSSProperties } from "react"
 import {
   autoUpdate,
   flip,
@@ -44,6 +44,16 @@ export function readClippedCardFields(card: HTMLElement | null): CardClipField[]
 
 type PreviewState = { open: boolean; clipped: CardClipField[] }
 
+/** Props the card's title link spreads: Floating UI's interaction props and its callback ref. */
+export type CardPreviewTrigger = Record<string, unknown> & {
+  ref: (node: HTMLElement | null) => void
+}
+
+type CardPreviewPanelProps = Record<string, unknown> & {
+  ref: (node: HTMLElement | null) => void
+  style: CSSProperties
+}
+
 const CLOSED: PreviewState = { open: false, clipped: [] }
 
 /**
@@ -52,9 +62,14 @@ const CLOSED: PreviewState = { open: false, clipped: [] }
  * intent delay, and focusing the link from the keyboard opens it at once. Leaving
  * the card, Escape, a press on the card or a press elsewhere closes it; hovering
  * the card's own buttons does too. The preview is positioned against the whole
- * card (`setCard`) and rendered by `CardHoverPreview` in a body portal above the
- * sticky and floating page chrome. Touch devices and disabled cards (an open
- * editor or dialog) never show it.
+ * card and rendered by `CardHoverPreview` in a body portal above the sticky and
+ * floating page chrome. Touch devices and disabled cards (an open editor or
+ * dialog) never show it.
+ *
+ * Spread `cardProps` on the card, `triggerProps` on the title link and
+ * `panelProps` on the panel. Each bag carries its element's callback ref, so a
+ * render never passes a member of the controller as a `ref`, which the React
+ * Compiler would treat as a ref object and refuse to read during render.
  */
 export function useCardHoverPreview({ disabled }: { disabled: boolean }) {
   const canHover = useMediaQuery(CARD_PREVIEW_HOVER_QUERY)
@@ -101,19 +116,15 @@ export function useCardHoverPreview({ disabled }: { disabled: boolean }) {
     [setPositionReference]
   )
 
-  return {
-    open,
-    clipped: state.clipped,
-    setCard,
-    trigger: { ref: refs.setReference, props: getReferenceProps() },
-    panel: {
-      ref: refs.setFloating,
-      style: floatingStyles,
-      isPositioned,
-      props: getFloatingProps(),
-    },
+  const triggerProps: CardPreviewTrigger = { ...getReferenceProps(), ref: refs.setReference }
+  const panelProps: CardPreviewPanelProps = {
+    ...getFloatingProps(),
+    ref: refs.setFloating,
+    // Hidden until Floating UI has placed it, so it never flashes at the origin.
+    style: isPositioned ? floatingStyles : { ...floatingStyles, visibility: "hidden" },
   }
+
+  return { open, clipped: state.clipped, cardProps: { ref: setCard }, triggerProps, panelProps }
 }
 
 export type CardHoverPreviewController = ReturnType<typeof useCardHoverPreview>
-export type CardPreviewTrigger = CardHoverPreviewController["trigger"]

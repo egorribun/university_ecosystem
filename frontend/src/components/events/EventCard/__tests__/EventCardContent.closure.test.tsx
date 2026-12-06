@@ -182,7 +182,7 @@ describe("EventCardContent closure", () => {
         speaker="Dr. Ada Lovelace"
         location="Main hall"
         description="A practical lecture"
-        previewTrigger={{ ref, props: { onFocus, "aria-describedby": "preview-1" } }}
+        previewTrigger={{ ref, onFocus, "aria-describedby": "preview-1" }}
       />
     )
 

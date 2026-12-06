@@ -70,8 +70,7 @@ const EventCardContent = ({
         className="events-card-title font-semibold text-text-primary leading-snug line-clamp-2"
       >
         <Link
-          ref={previewTrigger?.ref}
-          {...previewTrigger?.props}
+          {...previewTrigger}
           to="/events/$id"
           params={{ id }}
           className={cn(

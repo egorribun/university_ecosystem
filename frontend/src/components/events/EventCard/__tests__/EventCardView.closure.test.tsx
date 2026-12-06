@@ -73,7 +73,7 @@ vi.mock("@/components/events/EventCard/EventCardContent", () => ({
       data-ended={String(props.isEnded)}
       data-hovering-disabled={String(props.hoveringDisabled)}
     >
-      <a href="/events/event-1" ref={props.previewTrigger?.ref} {...props.previewTrigger?.props}>
+      <a href="/events/event-1" {...props.previewTrigger}>
         {props.title}
       </a>
       <span data-card-clip="location">{props.location}</span>
