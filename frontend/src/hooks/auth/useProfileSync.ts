@@ -45,8 +45,10 @@ import {
   acceptBrowserSessionGeneration,
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
+import { markLogoutUnconfirmed } from "@/stores/logoutNoticeStore"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import { getQueryCacheIdentity, setQueryCacheIdentity } from "@/app/queryClient"
+import type { SessionSigningKeyUpdateOptions } from "./useSessionCrypto"
 import {
   ENCRYPTED_CACHE_PLACEHOLDER_USER_ID,
   LHCI_USER_ID_PREFIX,
@@ -167,16 +169,26 @@ type CachedProfileEnvelope = {
 export type CacheSignaturePayload = Pick<CachedProfileEnvelope, "version" | "expiresAt" | "data">
 
 type ProfileBroadcastMessage =
-  | { type: "unauthorized" }
+  // `unconfirmed` is optional so receivers of either version accept the other's message.
+  | { type: "unauthorized"; unconfirmed?: true }
   | { type: "mfa-pending"; payload: PendingMfaState }
   | { type: "mfa-cleared" }
 
 type UpdatePendingMfa = (value: PendingMfaState | null, options?: { broadcast?: boolean }) => void
 
-type HandleUnauthorizedOptions = {
+export type HandleUnauthorizedOptions = {
   broadcast?: boolean
   persist?: boolean
+  /**
+   * Purge the service worker's session caches. Every tab of the origin shares
+   * them, so a tab that leaves only itself keeps them for the session's owner.
+   */
+  purgeWorkerCache?: boolean
+  /** The server never confirmed this sign-out; sibling tabs say so as well. */
+  unconfirmed?: boolean
 }
+
+const keepWorkerCacheOptions = { purgeWorkerCache: false } as const
 
 type ProfileBroadcastOptions = {
   enabled?: boolean
@@ -1044,7 +1056,7 @@ export const resolveInitialInitializingState = (options: InitializingStateOption
 }
 
 export const useProfileSync = (
-  updateSessionSigningKey: (key: string | null) => void,
+  updateSessionSigningKey: (key: string | null, options?: SessionSigningKeyUpdateOptions) => void,
   sessionSigningKeyRef: React.MutableRefObject<string | null>,
   sessionSigningKeyPromiseRef: React.MutableRefObject<Promise<string | null> | null>,
   ensureSessionSigningKey: () => Promise<string | null>,
@@ -1289,7 +1301,12 @@ export const useProfileSync = (
   )
 
   const handleUnauthorized = useCallback(
-    ({ broadcast = true, persist = true }: HandleUnauthorizedOptions = {}) => {
+    ({
+      broadcast = true,
+      persist = true,
+      purgeWorkerCache = true,
+      unconfirmed = false,
+    }: HandleUnauthorizedOptions = {}) => {
       // RED-02 (audit Wave 11): clearCachesOnLogout atomically increments the
       // session epoch AND clears both response/etag caches.  The epoch increment
       // races any in-flight async HMAC computations from the outgoing session,
@@ -1303,13 +1320,16 @@ export const useProfileSync = (
       // We need to call updateSessionSigningKey(null)
       // But we also need to clear the promise ref.
       sessionSigningKeyPromiseRef.current = null
-      updateSessionSigningKey(null)
+      if (purgeWorkerCache) updateSessionSigningKey(null)
+      else updateSessionSigningKey(null, keepWorkerCacheOptions)
       clearProfile({ persist })
       updatePendingMfa(null, { broadcast })
       setAuthOperation(false)
       setInitializing(false)
       if (shouldBroadcastProfileUnauthorized(broadcast)) {
-        broadcastProfileEvent({ type: "unauthorized" })
+        broadcastProfileEvent(
+          unconfirmed ? { type: "unauthorized", unconfirmed: true } : { type: "unauthorized" }
+        )
       }
     },
     [clearProfile, updatePendingMfa, updateSessionSigningKey, sessionSigningKeyPromiseRef]
@@ -1459,6 +1479,9 @@ export const useProfileSync = (
 
       if (data.type === "unauthorized") {
         handleUnauthorized(remoteUnauthorizedOptions)
+        // The tabs share one cookie jar, so another tab's unconfirmed sign-out
+        // leaves the same doubt here. An older sender omits the flag.
+        if (data.unconfirmed === true) markLogoutUnconfirmed()
         return
       }
 

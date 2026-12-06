@@ -770,6 +770,28 @@ describe("signing key handoff ownership", () => {
     })
   })
 
+  it("leaves the shared worker caches alone when a key is cleared for this tab only", async () => {
+    const postMessage = vi.fn()
+    vi.stubGlobal("navigator", { serviceWorker: { controller: { postMessage } } })
+    const { result } = renderHook(() => useSessionCrypto())
+    await act(() => result.current.updateSessionSigningKey("tab-session-key"))
+    expect(result.current.isCurrentSigningSession()).toBe(true)
+    postMessage.mockClear()
+
+    await act(() => result.current.updateSessionSigningKey(null, { purgeWorkerCache: false }))
+    expect(result.current.sessionSigningKey).toBeNull()
+    expect(result.current.isCurrentSigningSession()).toBe(false)
+    expect(postMessage).not.toHaveBeenCalled()
+
+    await act(() => result.current.updateSessionSigningKey("next-session-key"))
+    expect(result.current.isCurrentSigningSession()).toBe(true)
+    expect(postMessage).toHaveBeenLastCalledWith({
+      type: SERVICE_WORKER_MESSAGE_TYPES.SET_API_SESSION_CACHE_KEY,
+      sessionHash: "mock_pbkdf2",
+      sessionScope: `mock_pbkdf2:${getBrowserSessionGeneration()}`,
+    })
+  })
+
   it("invalidates captured session work before the first signing key finishes hashing", async () => {
     const postMessage = vi.fn()
     vi.stubGlobal("navigator", { serviceWorker: { controller: { postMessage } } })

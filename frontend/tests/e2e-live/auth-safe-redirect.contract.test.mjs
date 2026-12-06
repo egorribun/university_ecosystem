@@ -7,8 +7,13 @@ import { runInThisContext } from "node:vm"
 import typescript from "typescript"
 
 const specUrl = new URL("./auth-safe-redirect.live.spec.ts", import.meta.url)
+const logoutSpecUrl = new URL("./auth-logout.live.spec.ts", import.meta.url)
 const configUrl = new URL("../../playwright.live.config.ts", import.meta.url)
-const [spec, config] = await Promise.all([readFile(specUrl, "utf8"), readFile(configUrl, "utf8")])
+const [spec, logoutSpec, config] = await Promise.all([
+  readFile(specUrl, "utf8"),
+  readFile(logoutSpecUrl, "utf8"),
+  readFile(configUrl, "utf8"),
+])
 const compiled = typescript.transpileModule(spec, {
   compilerOptions: {
     module: typescript.ModuleKind.CommonJS,
@@ -131,6 +136,18 @@ test("safe-redirect config and no-mock policy guards remain in place", () => {
     /page\.route|routeWebSocket|useMockApi|vi\.mock|page\.request/u,
     "the live safe-redirect check must use the real backend without network mocks"
   )
+})
+
+test("the live sign-out lands on the login form by its exact Email field name", () => {
+  // The login field's accessible name is the auth:fields.email label, "Email";
+  // an inexact or stale name would match nothing and fail only on the stand.
+  const emailFields = [...logoutSpec.matchAll(/\.getByRole\("textbox", (\{[^}]*\})\)/gu)]
+  assert.deepEqual(
+    emailFields.map(([, options]) => options),
+    ['{ name: "Email", exact: true }', '{ name: "Email", exact: true }'],
+    "the signed-out tab and its sibling must each show the login Email field"
+  )
+  assert.doesNotMatch(logoutSpec, /E-mail/u)
 })
 
 test("each live callback submits the seeded form and checks its hostile target and landing", async () => {

@@ -2,7 +2,13 @@ import { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 
+import { logError, logWarning } from "@/app/logger"
 import { useAuth } from "@/contexts/AuthContext"
+import {
+  markLogoutFailed,
+  setLogoutPending,
+  useLogoutNoticeStore,
+} from "@/stores/logoutNoticeStore"
 import { useAuthStore } from "@/stores/useAuthStore"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import useFocusTrap from "@/hooks/useFocusTrap"
@@ -21,19 +27,70 @@ type NavbarSearch = Readonly<Record<string, string>>
 /** Opens a navbar destination; a bare link to the current page scrolls it to the top. */
 export type NavbarGo = (to: string, search?: NavbarSearch) => void
 
-/** Settles once the auth store, which the public /login guard reads, holds no account. */
-const whenStoreSignedOut = () =>
-  new Promise<void>((resolve) => {
+/**
+ * How long the account menu waits for a sign-out before it reports it as not
+ * finished. The sign-out's offline discard, push release and request each have
+ * a shorter timeout of their own, so this only catches a stalled sign-out.
+ */
+const LOGOUT_TIMEOUT_MS = 15_000
+
+/** How long a confirmed sign-out waits for the auth store before leaving anyway. */
+const SIGNED_OUT_STORE_WAIT_MS = 2_000
+
+/** Before the navbar mounts, nothing it starts can outlive it. */
+const NOT_MOUNTED = new AbortController().signal
+
+/** Why a bounded wait ended without its work's result. */
+type Interrupted = "timed-out" | "stopped"
+
+/**
+ * Settles with `work`'s result, as "timed-out" after `ms`, or as "stopped" once
+ * the navbar unmounts (`lifetime`). A rejection of `work` passes through, and
+ * `release` runs once however the wait ends.
+ */
+const settleWithin = <T>(
+  work: Promise<T>,
+  ms: number,
+  lifetime: AbortSignal,
+  release: () => void = () => undefined
+) =>
+  new Promise<T | Interrupted>((resolve, reject) => {
+    let settled = false
+    const finish = (settle: () => void) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      lifetime.removeEventListener("abort", stop)
+      release()
+      settle()
+    }
+    const stop = () => finish(() => resolve("stopped"))
+    const timer = setTimeout(() => finish(() => resolve("timed-out")), ms)
+    lifetime.addEventListener("abort", stop)
+    if (lifetime.aborted) stop()
+    work.then(
+      (value) => finish(() => resolve(value)),
+      (error: unknown) => finish(() => reject(error))
+    )
+  })
+
+/**
+ * Settles once the auth store, which the public /login guard reads, holds no
+ * account; after a bounded wait; or when the navbar unmounts (`lifetime`).
+ */
+const whenStoreSignedOut = (lifetime: AbortSignal) => {
+  let unsubscribe: () => void = () => undefined
+  const signedOut = new Promise<"signed-out">((resolve) => {
     if (useAuthStore.getState().user === null) {
-      resolve()
+      resolve("signed-out")
       return
     }
-    const unsubscribe = useAuthStore.subscribe((state) => {
-      if (state.user !== null) return
-      unsubscribe()
-      resolve()
+    unsubscribe = useAuthStore.subscribe((state) => {
+      if (state.user === null) resolve("signed-out")
     })
   })
+  return settleWithin(signedOut, SIGNED_OUT_STORE_WAIT_MS, lifetime, () => unsubscribe())
+}
 
 export const useNavbarLogic = () => {
   const navigate = useNavigate()
@@ -86,6 +143,12 @@ export const useNavbarLogic = () => {
   useEffect(() => {
     setMounted(true)
   }, [])
+  const lifetimeRef = useRef(NOT_MOUNTED)
+  useEffect(() => {
+    const lifetime = new AbortController()
+    lifetimeRef.current = lifetime.signal
+    return () => lifetime.abort()
+  }, [])
   // Server + client initial render: pass defaults (mounted=false branch).
   // After hydration: useEffect → re-render with actual hook values.
   const viewport: NavbarViewport = mounted
@@ -127,13 +190,43 @@ export const useNavbarLogic = () => {
   // The account menu signs out through the shared auth flow, then leaves for
   // the login page from any page, including ones outside the protected layout.
   // The auth store publishes the cleared account after the provider commits,
-  // and the public /login guard would send a still-stored account back.
+  // and the public /login guard would send a still-stored account back. Every
+  // wait is bounded; a sign-out that does not finish is logged and reported.
   const onLogout = useCallback(() => {
+    // The menu item stays disabled while the sign-out runs; this also drops a
+    // repeat that arrives before it re-renders.
+    if (useLogoutNoticeStore.getState().pending) return
+    const lifetime = lifetimeRef.current
+    setLogoutPending(true)
     void (async () => {
-      if (!(await logout())) return
-      await whenStoreSignedOut()
+      let signedOut: boolean | Interrupted
+      try {
+        signedOut = await settleWithin(logout(), LOGOUT_TIMEOUT_MS, lifetime)
+      } finally {
+        setLogoutPending(false)
+      }
+      if (signedOut === "stopped") return
+      if (signedOut !== true) {
+        // A timed-out sign-out keeps running, and a repeat joins it; one that
+        // another sign-in superseded leaves the account here.
+        logWarning(
+          signedOut === "timed-out"
+            ? "Sign-out from the account menu timed out"
+            : "Sign-out from the account menu left the account signed in"
+        )
+        markLogoutFailed()
+        return
+      }
+      const outcome = await whenStoreSignedOut(lifetime)
+      if (outcome === "stopped") return
+      if (outcome === "timed-out") {
+        logWarning("The signed-out account is still in the auth store; leaving for the login page")
+      }
       await navigate({ to: "/login", replace: true })
-    })()
+    })().catch((error: unknown) => {
+      logError("Sign-out from the account menu failed", error)
+      markLogoutFailed()
+    })
   }, [logout, navigate])
 
   const isActive = useCallback(

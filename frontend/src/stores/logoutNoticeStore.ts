@@ -11,35 +11,63 @@ type LogoutNoticeState = {
    * plain login page: the next sign-in must not land on the last page here.
    */
   signedOut: boolean
+  /** A sign-out chosen from the account menu is still waiting for its outcome. */
+  pending: boolean
+  /** The last sign-out chosen from the account menu failed, timed out or kept the account. */
+  failed: boolean
   markUnconfirmed: () => void
   clear: () => void
   markOfflineChangesDiscarded: () => void
   clearOfflineChangesDiscarded: () => void
   markSignedOut: () => void
+  setPending: (pending: boolean) => void
+  markFailed: () => void
+  clearFailed: () => void
 }
 
 /**
  * Volatile, identity-free logout state: feedback for a logout whose server
- * outcome is unknown, and whether this tab signed itself out.
+ * outcome is unknown, whether this tab signed itself out, and the account
+ * menu's sign-out progress.
  * This store is intentionally not persisted and contains no response or account data.
  */
 export const useLogoutNoticeStore = create<LogoutNoticeState>((set) => ({
   notice: null,
   offlineChangesDiscarded: false,
   signedOut: false,
+  pending: false,
+  failed: false,
   markUnconfirmed: () => set({ notice: "server-unconfirmed" }),
-  // A confirmed sign-in or sign-out ends both the uncertainty and a previous sign-out.
-  clear: () => set({ notice: null, signedOut: false }),
+  // A confirmed sign-in or sign-out ends the uncertainty, a previous sign-out
+  // and the account menu's report of one that did not finish.
+  clear: () => set({ notice: null, signedOut: false, failed: false }),
   markOfflineChangesDiscarded: () => set({ offlineChangesDiscarded: true }),
   clearOfflineChangesDiscarded: () => set({ offlineChangesDiscarded: false }),
   markSignedOut: () => set({ signedOut: true }),
+  setPending: (pending) => set({ pending }),
+  markFailed: () => set({ failed: true }),
+  clearFailed: () => set({ failed: false }),
 }))
 
 export const markLogoutUnconfirmed = () => useLogoutNoticeStore.getState().markUnconfirmed()
 
 export const clearLogoutNotice = () => useLogoutNoticeStore.getState().clear()
 
+/** A new sign-in starts without anything the previous sign-out left behind. */
+export const clearLogoutStateForSignIn = () =>
+  useLogoutNoticeStore.setState({
+    notice: null,
+    signedOut: false,
+    failed: false,
+    offlineChangesDiscarded: false,
+  })
+
 export const markOfflineChangesDiscarded = () =>
   useLogoutNoticeStore.getState().markOfflineChangesDiscarded()
 
 export const markSignedOut = () => useLogoutNoticeStore.getState().markSignedOut()
+
+export const setLogoutPending = (pending: boolean) =>
+  useLogoutNoticeStore.getState().setPending(pending)
+
+export const markLogoutFailed = () => useLogoutNoticeStore.getState().markFailed()

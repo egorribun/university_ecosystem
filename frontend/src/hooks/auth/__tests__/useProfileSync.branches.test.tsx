@@ -13,6 +13,7 @@ import * as logger from "@/app/logger"
 import { createQueryClient, getQueryCacheIdentity, setQueryCacheIdentity } from "@/app/queryClient"
 import { ENCRYPTED_CACHE_PLACEHOLDER_USER_ID } from "@/stores/authIdentity"
 import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
+import { useLogoutNoticeStore } from "@/stores/logoutNoticeStore"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { testUser } from "@/tests/mocks/handlers"
 import {
@@ -529,6 +530,59 @@ describe("useProfileSync focused mutation survivor contracts", () => {
     })
 
     expect(channels.flatMap((channel) => channel.posts)).toEqual([{ type: "unauthorized" }])
+    view.unmount()
+  })
+
+  it("flags an unconfirmed sign-out in its broadcast and purges the worker caches", async () => {
+    const channels: Array<{ posts: unknown[] }> = []
+    class FakeBroadcastChannel {
+      readonly posts: unknown[] = []
+      constructor() {
+        channels.push(this)
+      }
+      addEventListener() {}
+      removeEventListener() {}
+      postMessage(data: unknown) {
+        this.posts.push(data)
+      }
+      close() {}
+    }
+    vi.stubGlobal("BroadcastChannel", FakeBroadcastChannel)
+    const queryClient = createQueryClient()
+    vi.spyOn(queryClient, "fetchQuery").mockReturnValue(new Promise(() => undefined) as never)
+    const view = renderProfileSync({ queryClient, signingKey: mockSigningKey })
+    await waitFor(() => expect(channels).toHaveLength(1))
+
+    await act(async () => {
+      view.result.current.handleUnauthorized({ unconfirmed: true })
+      await Promise.resolve()
+    })
+
+    expect(channels.flatMap((channel) => channel.posts)).toEqual([
+      { type: "unauthorized", unconfirmed: true },
+    ])
+    expect(view.updateSessionSigningKey).toHaveBeenCalledExactlyOnceWith(null)
+    view.unmount()
+  })
+
+  it("keeps the shared worker caches when this tab signs only itself out", async () => {
+    const queryClient = createQueryClient()
+    vi.spyOn(queryClient, "fetchQuery").mockReturnValue(new Promise(() => undefined) as never)
+    const view = renderProfileSync({ queryClient, signingKey: mockSigningKey })
+
+    await act(async () => {
+      view.result.current.handleUnauthorized({
+        broadcast: false,
+        persist: false,
+        purgeWorkerCache: false,
+      })
+      await Promise.resolve()
+    })
+
+    expect(view.updateSessionSigningKey).toHaveBeenCalledExactlyOnceWith(null, {
+      purgeWorkerCache: false,
+    })
+    expect(view.result.current.user).toBeNull()
     view.unmount()
   })
 
@@ -2006,6 +2060,46 @@ describe("useProfileSync — cross-tab sync effect", () => {
     })
 
     await waitFor(() => expect(result.current.user).toBeNull())
+    // A confirmed sibling sign-out (or an older sender) raises no doubt here.
+    expect(useLogoutNoticeStore.getState().notice).toBeNull()
+    expect(updateKey).toHaveBeenCalledExactlyOnceWith(null)
+  })
+
+  it("shows the unconfirmed notice for a sibling's unconfirmed sign-out", async () => {
+    let inbound: { emit: (data: unknown) => void } | undefined
+    class DeterministicBroadcastChannel {
+      private listener?: (event: MessageEvent) => void
+      constructor() {
+        inbound = { emit: (data) => this.listener?.({ data } as MessageEvent) }
+      }
+      addEventListener(_type: string, listener: EventListener) {
+        this.listener = listener as (event: MessageEvent) => void
+      }
+      removeEventListener() {}
+      postMessage() {}
+      close() {}
+    }
+    vi.stubGlobal("BroadcastChannel", DeterministicBroadcastChannel)
+    vi.spyOn(api, "get").mockResolvedValue({ data: testUser } as never)
+    useLogoutNoticeStore.getState().clear()
+
+    try {
+      const { result } = renderProfileSync({ signingKey: mockSigningKey })
+      await waitFor(() => expect(result.current.user?.id).toBe(testUser.id))
+
+      await act(async () => {
+        inbound?.emit({ type: "unauthorized", unconfirmed: true })
+        await Promise.resolve()
+      })
+
+      await waitFor(() => expect(result.current.user).toBeNull())
+      expect(useLogoutNoticeStore.getState()).toMatchObject({
+        notice: "server-unconfirmed",
+        signedOut: false,
+      })
+    } finally {
+      useLogoutNoticeStore.getState().clear()
+    }
   })
 
   it("a BroadcastChannel 'mfa-pending' message surfaces the pending challenge", async () => {

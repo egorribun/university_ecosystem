@@ -205,6 +205,21 @@ const MAX_SIGNING_KEY_RETRIES = 3
  */
 const SIGNING_KEY_BACKOFF_BASE_MS = 5_000
 
+/** How a session-key update treats the service worker's shared session caches. */
+export type SessionSigningKeyUpdateOptions = {
+  /**
+   * Purge them (the default). Only a cleared key may keep them: every tab of
+   * the origin shares the worker, so a tab that signs only itself out leaves
+   * them to the tab that owns the browser session.
+   */
+  purgeWorkerCache?: boolean
+}
+
+type SessionSigningKeyInstallOptions = SessionSigningKeyUpdateOptions & {
+  /** A fetched key's acquisition takes over this installation's revision. */
+  onInstall?: (revision: number, generation: string | null) => void
+}
+
 /**
  * Memory-only session-signing-key manager + ServiceWorker cache-key
  * synchronisation.
@@ -229,7 +244,8 @@ const SIGNING_KEY_BACKOFF_BASE_MS = 5_000
  * Side effects:
  *  - Posts ``SET_API_SESSION_CACHE_KEY`` to the active ServiceWorker
  *    (and ``CLEAR_API_CACHE`` when ``purge: true``) so the
- *    request-cache scope rotates with the signing key.
+ *    request-cache scope rotates with the signing key. A key cleared with
+ *    ``purgeWorkerCache: false`` posts neither: the worker is shared.
  *
  * @returns ``sessionSigningKey`` (state) + ``sessionSigningKeyRef`` /
  *   ``sessionSigningKeyPromiseRef`` / ``signingKeyRetryCountRef`` for
@@ -453,7 +469,7 @@ export const useSessionCrypto = () => {
   const updateSessionSigningKey = useCallback(
     async (
       value: string | null,
-      onInstall?: (revision: number, generation: string | null) => void
+      { onInstall, purgeWorkerCache = true }: SessionSigningKeyInstallOptions = {}
     ) => {
       // Only a page without any earlier key is bootstrapping; a key change clears.
       const firstKey = sessionSigningKeyRef.current === null
@@ -484,6 +500,13 @@ export const useSessionCrypto = () => {
       // Hand off this installation before cache delivery or hashing can yield.
       onInstall?.(sessionRevisionRef.current, getBrowserSessionGeneration())
       setSessionSigningKeyState(value)
+      if (value === null && !purgeWorkerCache) {
+        // Retire this page's undelivered worker messages and its cache scope
+        // here only; the worker's caches stay with the session that owns them.
+        cacheRevisionRef.current += 1
+        sessionCacheHashRef.current = null
+        return
+      }
       await sendSessionCacheUpdate(value, {
         purge: true,
         confirmReadiness: !!onInstall,
@@ -526,9 +549,11 @@ export const useSessionCrypto = () => {
         // Success — reset circuit breaker and store key
         signingKeyRetryCountRef.current = 0
         const key = response.data.signing_key
-        await updateSessionSigningKey(key, (installedRevision, installedGeneration) => {
-          failureRevision = installedRevision
-          failureGeneration = installedGeneration
+        await updateSessionSigningKey(key, {
+          onInstall: (installedRevision, installedGeneration) => {
+            failureRevision = installedRevision
+            failureGeneration = installedGeneration
+          },
         })
         const hash = sessionCacheHashRef.current
         const nonce = sessionCacheNonceRef.current

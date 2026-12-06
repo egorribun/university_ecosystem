@@ -44,7 +44,7 @@ test("account-menu sign-out lands on the login page and clears sibling tabs", as
 
     // A sign-out chosen here starts the next sign-in afresh, without a return page.
     await expect(page).toHaveURL(new URL("/login", origin).href)
-    await expect(page.getByRole("textbox", { name: "E-mail" })).toBeVisible()
+    await expect(page.getByRole("textbox", { name: "Email", exact: true })).toBeVisible()
     await expect(name).toHaveCount(0)
     await expect(account).toHaveCount(0)
     const afterLogout = await page.request.get("/api/v1/users/me")
@@ -52,7 +52,7 @@ test("account-menu sign-out lands on the login page and clears sibling tabs", as
 
     // The sibling tab leaves its protected page through the shared sign-out.
     await expect(sibling).toHaveURL(/\/login(?:\?|$)/u)
-    await expect(sibling.getByRole("textbox", { name: "E-mail" })).toBeVisible()
+    await expect(sibling.getByRole("textbox", { name: "Email", exact: true })).toBeVisible()
     await expect(siblingName).toHaveCount(0)
   } finally {
     await sibling.close()
