@@ -191,11 +191,13 @@ describe("public form feedback with production providers", () => {
     localStorage.setItem("ue:language", "en")
     const token = "consumed-reset-token"
     const password = freshPassword()
+    // The backend localizes this detail for the request language.
+    const serverReason = "The reset link is invalid or has expired"
     const submitted: unknown[] = []
     server.use(
       http.post("*/password/reset", async ({ request }) => {
         submitted.push(await request.json())
-        return HttpResponse.json({ detail: "Invalid or expired token" }, { status: 400 })
+        return HttpResponse.json({ detail: serverReason }, { status: 400 })
       })
     )
     const router = await renderPublicForm(
@@ -226,8 +228,7 @@ describe("public form feedback with production providers", () => {
     expect(screen.getAllByRole("alert")).toEqual([feedback, backgroundAlert])
     expect(backgroundAlert).toBeEmptyDOMElement()
     expect(feedback).toBeVisible()
-    expect(feedback.textContent).toBe(i18n.t("auth:reset.errorGeneric"))
-    expect(document.body).not.toHaveTextContent("Invalid or expired token")
+    expect(feedback.textContent).toBe(serverReason)
     expect(document.body).not.toHaveTextContent(token)
     expect(screen.queryByText(i18n.t("auth:reset.successTitle"))).not.toBeInTheDocument()
     expect(submitted).toEqual([{ token, password }])

@@ -71,11 +71,25 @@ POST /api/v1/auth/register
 Content-Type: application/json
 
 # pragma: allowlist nextline secret -- documentation-only placeholder; never use as a credential
-{"email":"new@example.test","password":"replace-me","full_name":"Jane Smith"}
+{"email":"new@example.com","password":"replace-me","full_name":"Jane Smith"}
 ```
 
 Registration does not establish an authenticated session; call the login
-endpoint separately.
+endpoint separately. An address that already has an account gets the same
+success response, so registration does not reveal which accounts exist.
+
+Registration and `POST /api/v1/password/reset` report rejections as follows:
+
+- `422`: request validation. Each `detail` item names the rejected input in
+  `loc`, for example `["body", "email"]`. Email addresses on special-use
+  domains (`.test`, `.local`, `.localhost`, `.invalid`, `.onion`, `.arpa`) are
+  rejected here.
+- `400`: a problem document whose `detail` is the localized reason. An invalid,
+  inactive or used invite code adds `"code": "invalid_invite"`. A registration
+  password that the password policy or breach check rejects adds
+  `"code": "password_rejected"`. A rejected reset password has a `detail` such
+  as `Bad request: <reason>`.
+- `429`: rate limited; see [Errors](#errors).
 
 ## Events and attendance
 

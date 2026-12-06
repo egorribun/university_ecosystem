@@ -139,11 +139,11 @@ it("hydrates without recovery and submits the first valid registration once", as
     })
     const submittedPassword = crypto.randomUUID()
     await user.type(fullName, "Hydration Student")
-    await user.type(email, "person@example.test")
+    await user.type(email, "person@example.com")
     await user.type(password, submittedPassword)
     await user.type(confirmation, submittedPassword)
     expect(fullName).toHaveValue("Hydration Student")
-    expect(email).toHaveValue("person@example.test")
+    expect(email).toHaveValue("person@example.com")
     expect(password).toHaveValue(submittedPassword)
     expect(confirmation).toHaveValue(submittedPassword)
 
@@ -151,20 +151,24 @@ it("hydrates without recovery and submits the first valid registration once", as
     // while the form is still pending and must not create another request.
     await user.dblClick(submit)
     await waitFor(() => expect(post).toHaveBeenCalledOnce())
-    expect(post).toHaveBeenCalledWith("/auth/register", {
-      full_name: "Hydration Student",
-      email: "person@example.test",
-      password: submittedPassword,
-      role: "student",
-      invite_code: "",
-    })
+    expect(post).toHaveBeenCalledWith(
+      "/auth/register",
+      {
+        full_name: "Hydration Student",
+        email: "person@example.com",
+        password: submittedPassword,
+        role: "student",
+        invite_code: "",
+      },
+      { skipRateLimitQueue: true }
+    )
     expect(navigate).not.toHaveBeenCalled()
     expect(submit).toHaveAttribute("aria-busy", "true")
     for (const control of registrationControls()) {
       expect(control).toBeDisabled()
     }
     expect(fullName).toHaveValue("Hydration Student")
-    expect(email).toHaveValue("person@example.test")
+    expect(email).toHaveValue("person@example.com")
     expect(password).toHaveValue(submittedPassword)
     expect(confirmation).toHaveValue(submittedPassword)
 

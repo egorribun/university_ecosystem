@@ -88,13 +88,13 @@ describe("ResetPassword token error lifecycle", () => {
 
   it("keeps a server error through field renders and a same-token history entry", async () => {
     const token = "api-" + randomUUID()
-    const serverDetail = "The reset service rejected this request."
-    const errorMessage = tAuthMessage("reset.errorGeneric")
+    // The server's localized reason is the form's error.
+    const errorMessage = "The reset link is invalid or has expired"
     const payloads: unknown[] = []
     server.use(
       http.post("*/password/reset", async ({ request }) => {
         payloads.push(await request.json())
-        return HttpResponse.json({ detail: serverDetail }, { status: 400 })
+        return HttpResponse.json({ detail: errorMessage }, { status: 400 })
       })
     )
     mockBreachRange()
@@ -111,7 +111,6 @@ describe("ResetPassword token error lifecycle", () => {
     await user.type(confirmPasswordInput(), "Password123!")
     await user.click(screen.getByRole("button", { name: tAuthMessage("reset.saveButton") }))
     expect(await screen.findByRole("alert")).toHaveTextContent(errorMessage)
-    expect(screen.queryByText(serverDetail)).not.toBeInTheDocument()
 
     await user.type(passwordInput(), "x")
     expect(screen.getByRole("alert")).toHaveTextContent(errorMessage)
@@ -129,7 +128,7 @@ describe("ResetPassword token error lifecycle", () => {
     expect(payloads).toHaveLength(1)
   })
 
-  it("uses a translated fallback for Pydantic validation error objects", async () => {
+  it("puts a Pydantic validation error object on its password field", async () => {
     const token = "pydantic-" + randomUUID()
     const detail = [
       {
@@ -155,7 +154,8 @@ describe("ResetPassword token error lifecycle", () => {
     await user.click(screen.getByRole("button", { name: tAuthMessage("reset.saveButton") }))
 
     const alert = await screen.findByRole("alert")
-    expect(alert.textContent).toBe(tAuthMessage("reset.errorGeneric"))
+    expect(alert).toHaveAttribute("id", "reset-password-error")
+    expect(alert.textContent).toBe(tAuthMessage("validation.passwordMinLength"))
   })
 
   it("keeps the submit-time expired-token error and never posts after the captured token deadline", async () => {

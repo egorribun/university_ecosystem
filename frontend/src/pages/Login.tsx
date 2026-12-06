@@ -1,13 +1,15 @@
 import { useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
-import { useNavigate, useRouterState } from "@tanstack/react-router"
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 import "@/styles/tokens/auth.css"
-import { AuthLayout } from "@/components/auth/AuthLayout"
+import { AuthLayout, authLinkClassName } from "@/components/auth/AuthLayout"
 import { LoginCredentialForm } from "@/components/auth/LoginCredentialForm"
 import { MfaChallengeView } from "@/components/auth/MfaChallengeView"
 import { useLoginForm, useMfaFlow } from "@/hooks/auth/useLoginFlow"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { useLogoutNoticeStore } from "@/stores/logoutNoticeStore"
+import { useRegistrationNoticeStore } from "@/stores/registrationNoticeStore"
+import { cn } from "@/utils/cn"
 import { resolveRedirectPath } from "@/utils/redirect"
 
 const Login = () => {
@@ -39,6 +41,8 @@ const Login = () => {
   const clearLogoutNotice = useLogoutNoticeStore((s) => s.clear)
   const offlineChangesDiscarded = useLogoutNoticeStore((s) => s.offlineChangesDiscarded)
   const clearOfflineChangesDiscarded = useLogoutNoticeStore((s) => s.clearOfflineChangesDiscarded)
+  const registeredEmail = useRegistrationNoticeStore((s) => s.email)
+  const clearRegistrationNotice = useRegistrationNoticeStore((s) => s.clear)
   const { t } = useTranslation("auth")
   const navigate = useNavigate()
   const search = useRouterState({ select: (s) => s.location.search })
@@ -47,13 +51,21 @@ const Login = () => {
     if (user) {
       clearLogoutNotice()
       clearOfflineChangesDiscarded()
+      clearRegistrationNotice()
     }
     if (user && !redirectedRef.current) {
       redirectedRef.current = true
       const target = resolveRedirectPath((search as { redirect?: unknown } | null)?.redirect)
       navigate({ to: target, replace: true })
     }
-  }, [clearLogoutNotice, clearOfflineChangesDiscarded, user, navigate, search])
+  }, [
+    clearLogoutNotice,
+    clearOfflineChangesDiscarded,
+    clearRegistrationNotice,
+    user,
+    navigate,
+    search,
+  ])
 
   // MFA challenge screen — shown when backend requires second factor
   if (mfa.loginChallenge) {
@@ -77,6 +89,20 @@ const Login = () => {
         >
           {t("login.logoutOfflineDiscarded")}
         </p>
+      ) : null}
+      {registeredEmail && !user ? (
+        <div
+          className="mb-6 rounded-xs border border-success-text/40 bg-success-bg p-3 text-sm"
+          role="status"
+        >
+          <p>{t("login.registered")}</p>
+          <p className="mt-1 text-text-secondary">
+            {t("login.registeredExisting")}{" "}
+            <Link to="/forgot-password" className={cn(authLinkClassName, "px-1")}>
+              {t("login.registeredReset")}
+            </Link>
+          </p>
+        </div>
       ) : null}
       <LoginCredentialForm form={form} />
     </AuthLayout>

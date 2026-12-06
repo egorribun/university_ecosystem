@@ -312,7 +312,14 @@ describe("api/client — production browser configuration", () => {
       (handler: { fulfilled?: unknown }) => typeof handler.fulfilled === "function"
     )?.fulfilled as (config: InternalAxiosRequestConfig) => Promise<InternalAxiosRequestConfig>
 
-    for (const url of ["/auth/session/signing-key", "/users/me", "/auth/refresh", "/auth/token"]) {
+    for (const url of [
+      "/auth/session/signing-key",
+      "/users/me",
+      "/auth/refresh",
+      "/auth/token",
+      "/auth/register",
+      "/password/reset",
+    ]) {
       const config = {
         method: "get",
         url,

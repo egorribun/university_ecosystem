@@ -7,7 +7,7 @@ import {
   useEffectEvent,
   type FormEvent,
 } from "react"
-import api from "@/api/client"
+import api, { type ApiRequestConfig } from "@/api/client"
 import { useLocation, useNavigate, useRouter, Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { m, AnimatePresence } from "framer-motion"
@@ -41,7 +41,7 @@ import {
   clearLegacyResetTokenForMigration,
   type CapturedLegacyResetToken,
 } from "@/features/auth/legacyResetTokenState"
-import { isRateLimitedAuthError } from "@/features/auth/serverErrors"
+import { describeAuthSubmitError } from "@/features/auth/serverErrors"
 import { API_SUBMITTED_FORM } from "@/utils/apiSubmittedForm"
 import { analyzePasswordStrength } from "@/utils/passwordStrength"
 import {
@@ -585,9 +585,11 @@ export default function ResetPassword() {
       return
     }
 
+    // A 429 is reported at once instead of retried behind Retry-After.
+    const requestOptions: ApiRequestConfig = { skipRateLimitQueue: true }
     try {
       await telemetryContext.run(() =>
-        api.post(RESET_URL, { token: submittedToken, password: data.password })
+        api.post(RESET_URL, { token: submittedToken, password: data.password }, requestOptions)
       )
       setIsSuccess(true)
       forgetLegacyResetToken(historyEntryKey)
@@ -612,12 +614,16 @@ export default function ResetPassword() {
         })
       }
     } catch (error: unknown) {
-      setError("root", {
-        type: "server",
-        message: isRateLimitedAuthError(error)
-          ? t("auth:messages.rateLimited")
-          : t("auth:reset.errorGeneric"),
-      })
+      const failure = describeAuthSubmitError(
+        error,
+        "password-reset",
+        t,
+        t("auth:reset.errorGeneric")
+      )
+      if (failure.fields.password) {
+        setError("password", { type: "server", message: failure.fields.password })
+      }
+      if (failure.form) setError("root", { type: "server", message: failure.form })
     }
   }
 
@@ -755,7 +761,9 @@ export default function ResetPassword() {
                     </div>
                     {errors.password?.message ? (
                       <p id="reset-password-error" role="alert" className="text-xs text-error-text">
-                        {t(errors.password.message)}
+                        {errors.password.type === "server"
+                          ? errors.password.message
+                          : t(errors.password.message)}
                       </p>
                     ) : null}
 

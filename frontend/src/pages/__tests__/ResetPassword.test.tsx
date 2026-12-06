@@ -181,12 +181,22 @@ describe("ResetPassword page", () => {
     }
   })
 
-  it("shows the translated reset error instead of the server detail", async () => {
-    server.use(
-      http.post("*/password/reset", () =>
-        HttpResponse.json({ detail: "Invalid or expired link" }, { status: 400 })
-      )
-    )
+  it.each([
+    ["an invalid or expired link", "The reset link is invalid or has expired"],
+    [
+      "a breached password",
+      "This password has appeared in data breaches. Choose a different password.",
+    ],
+    [
+      "a breach check outage",
+      "Unable to check the password against the breach database. Try again later.",
+    ],
+    [
+      "a password policy failure",
+      "Некорректный запрос: Пароль слишком простой. Используйте более сложный пароль.",
+    ],
+  ])("shows the server's localized reason for %s", async (_label, detail) => {
+    server.use(http.post("*/password/reset", () => HttpResponse.json({ detail }, { status: 400 })))
 
     const user = userEvent.setup()
     await renderWithToken()
@@ -198,15 +208,59 @@ describe("ResetPassword page", () => {
     )
     await user.click(screen.getByRole("button", { name: tAuth("reset.saveButton") }))
 
-    expect(await screen.findByText(tAuth("reset.errorGeneric"))).toBeInTheDocument()
-    expect(screen.queryByText("Invalid or expired link")).not.toBeInTheDocument()
+    expect(await screen.findByText(detail)).toBeInTheDocument()
+    expect(screen.queryByText(tAuth("reset.errorGeneric"))).not.toBeInTheDocument()
   })
 
-  it("shows the translated rate-limit message when the reset is throttled", async () => {
+  it.each([
+    [
+      "a password over the length limit",
+      [{ type: "string_too_long", loc: ["body", "password"], msg: "too long" }],
+      "reset-password-error",
+      "Password must be at most 200 characters",
+    ],
+    [
+      "a rejected token",
+      [{ type: "string_type", loc: ["body", "token"], msg: "not a string" }],
+      null,
+      "The reset link is invalid.",
+    ],
+    [
+      "an input the form does not have",
+      [{ type: "extra_forbidden", loc: ["body", "email"], msg: "extra" }],
+      null,
+      "Check the entered data.",
+    ],
+  ])("shows a 422 for %s in the form's own words", async (_label, detail, errorId, message) => {
+    server.use(http.post("*/password/reset", () => HttpResponse.json({ detail }, { status: 422 })))
+
+    const user = userEvent.setup()
+    await renderWithToken()
+
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), "Password123!")
+    await user.type(
+      screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))),
+      "Password123!"
+    )
+    await user.click(screen.getByRole("button", { name: tAuth("reset.saveButton") }))
+
+    const feedback = await screen.findByText(message)
+    expect(feedback).toHaveAttribute("role", "alert")
+    if (errorId) expect(feedback).toHaveAttribute("id", errorId)
+    else expect(feedback).not.toHaveAttribute("id")
+    expect(screen.queryByText(tAuth("reset.errorGeneric"))).not.toBeInTheDocument()
+  })
+
+  it("reports a throttled reset at once with its Retry-After wait", async () => {
+    let requests = 0
     server.use(
-      http.post("*/password/reset", () =>
-        HttpResponse.json({ detail: "Rate limit exceeded" }, { status: 429 })
-      )
+      http.post("*/password/reset", () => {
+        requests += 1
+        return HttpResponse.json(
+          { detail: "Rate limit exceeded" },
+          { status: 429, headers: { "Retry-After": "90" } }
+        )
+      })
     )
 
     const user = userEvent.setup()
@@ -219,12 +273,27 @@ describe("ResetPassword page", () => {
     )
     await user.click(screen.getByRole("button", { name: tAuth("reset.saveButton") }))
 
-    expect(await screen.findByText(tAuth("messages.rateLimited"))).toBeInTheDocument()
+    expect(
+      await screen.findByText("Too many attempts. Try again in 2 minutes.")
+    ).toBeInTheDocument()
     expect(screen.queryByText("Rate limit exceeded")).not.toBeInTheDocument()
+    // The client does not retry the 429 behind the Retry-After window.
+    expect(requests).toBe(1)
   })
 
-  it("uses the generic message for a non-object transport failure", async () => {
-    const post = vi.spyOn(api, "post").mockRejectedValueOnce("offline")
+  it.each([
+    [
+      "a network error",
+      () => server.use(http.post("*/password/reset", () => HttpResponse.error())),
+    ],
+    [
+      "a non-HTTP failure",
+      () => {
+        vi.spyOn(api, "post").mockRejectedValueOnce("offline")
+      },
+    ],
+  ])("asks to try again later after %s instead of blaming the link", async (_label, arrange) => {
+    arrange()
     const user = userEvent.setup()
     await renderWithToken()
     await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), "Password123!")
@@ -235,8 +304,8 @@ describe("ResetPassword page", () => {
 
     await user.click(screen.getByRole("button", { name: tAuth("reset.saveButton") }))
 
-    expect(await screen.findByText(tAuth("reset.errorGeneric"))).toBeInTheDocument()
-    post.mockRestore()
+    expect(await screen.findByText(tAuth("messages.serviceUnavailable"))).toBeInTheDocument()
+    expect(screen.queryByText(tAuth("reset.errorGeneric"))).not.toBeInTheDocument()
   })
 
   it("submits the new password and shows success state", async () => {
@@ -526,8 +595,8 @@ describe("ResetPassword page", () => {
     fetchMock.mockRestore()
   })
 
-  it("uses the generic error when reset API detail is absent", async () => {
-    server.use(http.post("*/password/reset", () => HttpResponse.json({}, { status: 500 })))
+  it("uses the generic error when a rejection has no detail", async () => {
+    server.use(http.post("*/password/reset", () => HttpResponse.json({}, { status: 400 })))
     const user = userEvent.setup()
     await renderWithToken()
 
@@ -756,7 +825,7 @@ describe("ResetPassword behaviour details", () => {
 
     await fillMatchingPasswords(user)
 
-    expect(await screen.findByText(tAuth("reset.errorGeneric"))).toBeInTheDocument()
+    expect(await screen.findByText(tAuth("messages.serviceUnavailable"))).toBeInTheDocument()
     expect(router.state.location.hash).toBe(`token=${encodeURIComponent(token)}`)
     const submitButton = screen.getByRole("button", { name: tAuth("reset.saveButton") })
     expect(submitButton).toBeEnabled()
@@ -1013,7 +1082,7 @@ describe("ResetPassword behaviour details", () => {
   it.each([
     ["null", null],
     ["a response without data", { response: {} }],
-  ])("uses the generic error when the reset request rejects with %s", async (_label, error) => {
+  ])("asks to try again later when the reset request rejects with %s", async (_label, error) => {
     vi.spyOn(api, "post").mockRejectedValueOnce(error)
     mockBreachRange()
     const user = userEvent.setup()
@@ -1021,7 +1090,7 @@ describe("ResetPassword behaviour details", () => {
 
     await fillMatchingPasswords(user)
 
-    expect(await screen.findByText(tAuth("reset.errorGeneric"))).toBeInTheDocument()
+    expect(await screen.findByText(tAuth("messages.serviceUnavailable"))).toBeInTheDocument()
   })
 
   it("does not send a reset request without a token", async () => {
@@ -1124,7 +1193,7 @@ describe("ResetPassword behaviour details", () => {
     expect(router.state.location.state).not.toHaveProperty("resetPasswordToken")
     await fillMatchingPasswords(user)
 
-    expect(await screen.findByText(tAuth("reset.errorGeneric"))).toBeInTheDocument()
+    expect(await screen.findByText(tAuth("messages.serviceUnavailable"))).toBeInTheDocument()
     expect(screen.getByRole("button", { name: tAuth("reset.saveButton") })).toBeEnabled()
     await user.click(screen.getByRole("button", { name: tAuth("reset.saveButton") }))
 
@@ -1217,7 +1286,7 @@ describe("ResetPassword behaviour details", () => {
 
     await fillMatchingPasswords(user)
 
-    expect(await screen.findByText(tAuth("reset.errorGeneric"))).toBeInTheDocument()
+    expect(await screen.findByText(tAuth("messages.serviceUnavailable"))).toBeInTheDocument()
     expect(router.state.location.search).not.toHaveProperty("token")
     const submitButton = screen.getByRole("button", { name: tAuth("reset.saveButton") })
     expect(submitButton).toBeEnabled()
@@ -1713,7 +1782,7 @@ describe("ResetPassword behaviour details", () => {
       expect(payloads).toEqual([])
 
       await fillMatchingPasswords(user)
-      expect(await screen.findByText(tAuth("reset.errorGeneric"))).toBeInTheDocument()
+      expect(await screen.findByText(tAuth("messages.serviceUnavailable"))).toBeInTheDocument()
       expect(router.state.location.hash).toBe("tab=security")
 
       await user.click(screen.getByRole("button", { name: tAuth("reset.saveButton") }))
@@ -1819,7 +1888,7 @@ describe("ResetPassword behaviour details", () => {
       expect(JSON.stringify(router.state.location.state)).not.toContain(transit)
 
       await fillMatchingPasswords(user)
-      expect(await screen.findByText(tAuth("reset.errorGeneric"))).toBeInTheDocument()
+      expect(await screen.findByText(tAuth("messages.serviceUnavailable"))).toBeInTheDocument()
       expect(router.state.location.hash).toBe(canonicalHash)
 
       const restoredPath = router.state.location.href

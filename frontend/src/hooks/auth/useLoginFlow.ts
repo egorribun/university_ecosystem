@@ -38,6 +38,7 @@ import { useLocalStorage } from "@/hooks/useLocalStorage"
 import { suggestEmailDomain } from "@/utils/authUtils"
 import { resolveRedirectPath } from "@/utils/redirect"
 import { loginSchema, type LoginValues } from "@/features/auth/schemas"
+import { useRegistrationNoticeStore } from "@/stores/registrationNoticeStore"
 import {
   captureActiveTelemetryContext,
   type CapturedTelemetryContext,
@@ -101,6 +102,8 @@ export function useLoginForm() {
 
   // Persistence for user convenience
   const [savedEmail, setSavedEmail] = useLocalStorage<string>("auth:lastEmail", "")
+  // An address registered a moment ago in this tab comes first.
+  const registeredEmail = useRegistrationNoticeStore((s) => s.email)
 
   // Local UI state
   const [caps, setCaps] = useState(false)
@@ -111,7 +114,7 @@ export function useLoginForm() {
   const form = useForm<LoginValues>({
     resolver: valibotResolver(loginSchema),
     defaultValues: {
-      email: savedEmail,
+      email: registeredEmail || savedEmail,
       password: "",
       rememberEmail: Boolean(savedEmail),
       trustDevice: false,

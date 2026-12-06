@@ -17,8 +17,14 @@ export const dynamicTranslationRegistry = {
     "auth:messages.invalidEmail",
     "auth:messages.invalidFormat",
   ],
-  'errors.full_name.message || "auth:validation.nameMinLength"': ["auth:validation.nameMinLength"],
-  "errors.password.message": ["auth:validation.passwordMinLength"],
+  'errors.full_name.message || "auth:validation.nameMinLength"': [
+    "auth:validation.nameMinLength",
+    "auth:fieldErrors.nameTooLong",
+  ],
+  "errors.password.message": [
+    "auth:validation.passwordMinLength",
+    "auth:fieldErrors.password.tooLong",
+  ],
   'errors.confirmPassword.message || "auth:validation.confirmPasswordRequired"': [
     "auth:validation.confirmPasswordRequired",
     "auth:validation.passwordsMismatch",
@@ -48,6 +54,7 @@ export const dynamicTranslationRegistry = {
   ],
   'errors.password.message || "auth:validation.passwordMinLength"': [
     "auth:validation.passwordMinLength",
+    "auth:fieldErrors.password.tooLong",
   ],
   "dashboard:scope.${scope}": ["dashboard:scope.today", "dashboard:scope.week"],
   "errors.title.message": [
@@ -349,6 +356,7 @@ export const dynamicTranslationRegistry = {
     "auth:messages.invalidEmail",
     "auth:messages.invalidFormat",
     "auth:validation.emailInvalid",
+    "auth:fieldErrors.emailReserved",
   ],
   fallbackKey: [
     "settings:security.snackbar.emailMfaStartFailed",

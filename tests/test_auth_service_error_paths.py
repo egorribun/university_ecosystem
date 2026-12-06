@@ -258,6 +258,8 @@ async def test_perform_password_reset_hibp_rejection(
         )
 
     assert exc.value.status_code == 400
+    # The template names the rejection reason instead of an unfilled slot.
+    assert exc.value.detail == "Bad request: breached password"
     auth_service.user_repo.update.assert_not_called()
 
 
@@ -844,6 +846,8 @@ async def test_change_password_hibp_rejection(auth_service, request_mock, monkey
         await auth_service.change_password(user, payload, request_mock)
 
     assert exc.value.status_code == 400
+    # The template names the rejection reason instead of an unfilled slot.
+    assert exc.value.detail == "Bad request: breached password"
     auth_service.user_repo.update.assert_not_called()
 
 

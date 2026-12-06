@@ -6,7 +6,7 @@ import { useForm, Controller } from "react-hook-form"
 import { valibotResolver } from "@hookform/resolvers/valibot"
 import "@/styles/tokens/auth.css"
 
-import api from "@/api/client"
+import api, { type ApiRequestConfig } from "@/api/client"
 import {
   AuthHeader,
   AuthLayout,
@@ -21,7 +21,8 @@ import { Button } from "@/components/ui/Button"
 import { suggestEmailDomain } from "@/utils/authUtils"
 import { cn } from "@/utils/cn"
 import { registerSchema, type RegisterValues } from "@/features/auth/schemas"
-import { isRateLimitedAuthError } from "@/features/auth/serverErrors"
+import { describeAuthSubmitError, type AuthField } from "@/features/auth/serverErrors"
+import { useRegistrationNoticeStore } from "@/stores/registrationNoticeStore"
 import { API_SUBMITTED_FORM } from "@/utils/apiSubmittedForm"
 import { analyzePasswordStrength } from "@/utils/passwordStrength"
 import {
@@ -32,11 +33,20 @@ import {
 export const resolveRegistrationEmailErrorKey = (message?: string): string =>
   message || "auth:messages.invalidFormat"
 
+const SERVER_ERROR_FIELDS: readonly AuthField[] = [
+  "full_name",
+  "role",
+  "email",
+  "invite_code",
+  "password",
+]
+
 const Register = () => {
   // Every key names its namespace explicitly ("auth:…").
   const { t, i18n } = useTranslation()
   const passwordStrengthLanguage = i18n.resolvedLanguage ?? i18n.language
   const navigate = useNavigate()
+  const rememberRegisteredEmail = useRegistrationNoticeStore((s) => s.remember)
   const [hydrated, setHydrated] = useState(false)
   useEffect(() => {
     setHydrated(true)
@@ -115,23 +125,32 @@ const Register = () => {
   }, [password, passwordStrengthLanguage])
 
   const onSubmit = async (data: RegisterValues, telemetryContext: CapturedTelemetryContext) => {
+    // A 429 is reported at once instead of retried behind Retry-After.
+    const requestOptions: ApiRequestConfig = { skipRateLimitQueue: true }
     try {
       await telemetryContext.run(() =>
-        api.post("/auth/register", {
-          full_name: data.full_name,
-          email: data.email,
-          password: data.password,
-          role: data.role,
-          invite_code: data.invite_code,
-        })
+        api.post(
+          "/auth/register",
+          {
+            full_name: data.full_name,
+            email: data.email,
+            password: data.password,
+            role: data.role,
+            invite_code: data.invite_code,
+          },
+          requestOptions
+        )
       )
+      // The login page confirms the registration and fills in the address.
+      rememberRegisteredEmail(data.email.trim())
       navigate({ to: "/login" })
     } catch (error: unknown) {
-      setError("root", {
-        message: isRateLimitedAuthError(error)
-          ? t("auth:messages.rateLimited")
-          : t("auth:register.error"),
-      })
+      const failure = describeAuthSubmitError(error, "register", t, t("auth:register.error"))
+      for (const field of SERVER_ERROR_FIELDS) {
+        const message = failure.fields[field]
+        if (message) setError(field, { type: "server", message })
+      }
+      if (failure.form) setError("root", { type: "server", message: failure.form })
     }
   }
 
@@ -202,7 +221,9 @@ const Register = () => {
             />
             {errors.full_name && (
               <p id="register-name-error" role="alert" className="text-xs text-error-text">
-                {t(errors.full_name.message || "auth:validation.nameMinLength")}
+                {errors.full_name.type === "server"
+                  ? errors.full_name.message
+                  : t(errors.full_name.message || "auth:validation.nameMinLength")}
               </p>
             )}
           </div>
@@ -222,7 +243,11 @@ const Register = () => {
                 <Select
                   id="register-role"
                   aria-labelledby="register-role-label"
-                  aria-describedby="register-role-description"
+                  aria-describedby={
+                    errors.role
+                      ? "register-role-description register-role-error"
+                      : "register-role-description"
+                  }
                   value={field.value}
                   onValueChange={field.onChange}
                   options={[
@@ -240,6 +265,11 @@ const Register = () => {
             <p id="register-role-description" className="text-xs text-text-secondary">
               {inviteHint}
             </p>
+            {errors.role?.message ? (
+              <p id="register-role-error" role="alert" className="text-xs text-error-text">
+                {errors.role.message}
+              </p>
+            ) : null}
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -267,7 +297,11 @@ const Register = () => {
               role={errors.email ? "alert" : undefined}
               className="text-xs text-error-text empty:hidden"
             >
-              {errors.email ? t(resolveRegistrationEmailErrorKey(errors.email.message)) : null}
+              {errors.email?.type === "server"
+                ? errors.email.message
+                : errors.email
+                  ? t(resolveRegistrationEmailErrorKey(errors.email.message))
+                  : null}
             </p>
             {emailSuggestion ? (
               <button
@@ -301,7 +335,9 @@ const Register = () => {
               />
               {errors.invite_code && (
                 <p id="register-invite-error" role="alert" className="text-xs text-error-text">
-                  {t(errors.invite_code.message || "auth:validation.inviteCodeRequired")}
+                  {errors.invite_code.type === "server"
+                    ? errors.invite_code.message
+                    : t(errors.invite_code.message || "auth:validation.inviteCodeRequired")}
                 </p>
               )}
             </div>
@@ -389,7 +425,9 @@ const Register = () => {
             )}
             {errors.password && (
               <p id="register-password-error" role="alert" className="text-xs text-error-text">
-                {t(errors.password.message || "auth:validation.passwordMinLength")}
+                {errors.password.type === "server"
+                  ? errors.password.message
+                  : t(errors.password.message || "auth:validation.passwordMinLength")}
               </p>
             )}
           </div>
