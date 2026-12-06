@@ -577,7 +577,7 @@ describe("ResetPassword page", () => {
 
     await user.type(password, "short")
     await user.tab()
-    expect(await screen.findByText("Password must be at least 8 characters")).toBeInTheDocument()
+    expect(await screen.findByText("Password must be at least 12 characters")).toBeInTheDocument()
 
     passwordAnalysis.score = 0
     await user.clear(password)
@@ -775,9 +775,12 @@ describe("ResetPassword behaviour details", () => {
     await user.type(passwordInput(), "short")
     await user.tab()
     await waitFor(() => expect(passwordInput()).toHaveAttribute("aria-invalid", "true"))
-    const passwordError = screen.getByText("Password must be at least 8 characters")
+    const passwordError = screen.getByText("Password must be at least 12 characters")
     expect(passwordError).toHaveAttribute("role", "alert")
-    expect(passwordInput()).toHaveAttribute("aria-describedby", passwordError.id)
+    expect(passwordInput()).toHaveAttribute(
+      "aria-describedby",
+      `reset-password-hint ${passwordError.id}`
+    )
 
     await user.clear(passwordInput())
     await user.type(passwordInput(), "Password123!")
@@ -787,6 +790,69 @@ describe("ResetPassword behaviour details", () => {
     const confirmError = screen.getByText("Passwords do not match")
     expect(confirmError).toHaveAttribute("role", "alert")
     expect(confirmInput()).toHaveAttribute("aria-describedby", confirmError.id)
+  })
+
+  it("states the policy and checks each of its rules under the new password", async () => {
+    mockBreachRange()
+    const user = userEvent.setup()
+    await renderWithToken()
+    const states = () =>
+      [...document.querySelectorAll("[data-requirement]")].map((item) => [
+        item.getAttribute("data-requirement"),
+        item.getAttribute("data-met"),
+      ])
+    const rules = ["length", "uppercase", "lowercase", "digit", "special", "match"]
+
+    expect(document.getElementById("reset-password-hint")?.textContent).toBe(
+      "At least 12 characters with upper- and lowercase letters, a digit and a special character. Common or leaked passwords are rejected."
+    )
+    expect(passwordInput()).toHaveAttribute("aria-describedby", "reset-password-hint")
+    expect(states()).toEqual(rules.map((rule) => [rule, "false"]))
+
+    await user.type(passwordInput(), "password1")
+    expect(states()).toEqual([
+      ["length", "false"],
+      ["uppercase", "false"],
+      ["lowercase", "true"],
+      ["digit", "true"],
+      ["special", "false"],
+      ["match", "false"],
+    ])
+
+    await user.clear(passwordInput())
+    await user.type(passwordInput(), "Password123!")
+    await user.type(confirmInput(), "Password123!")
+    expect(states()).toEqual(rules.map((rule) => [rule, "true"]))
+  })
+
+  it("shows the localized rule a server rejection of the new password names", async () => {
+    server.use(
+      http.post("*/password/reset", () =>
+        HttpResponse.json(
+          {
+            detail: "Bad request: Password is too weak",
+            code: "password_rejected",
+            reason: "password_too_weak",
+          },
+          { status: 400 }
+        )
+      )
+    )
+    mockBreachRange()
+    const user = userEvent.setup()
+    await renderWithToken()
+
+    await fillMatchingPasswords(user)
+
+    const passwordError = await screen.findByText(
+      "Too easy to guess. Avoid common words and patterns"
+    )
+    expect(passwordError).toHaveAttribute("id", "reset-password-error")
+    expect(passwordInput()).toHaveAttribute(
+      "aria-describedby",
+      "reset-password-hint reset-password-error"
+    )
+    expect(screen.queryByText(/Bad request/)).not.toBeInTheDocument()
   })
 
   it("shows the success copy with a way back to sign in", async () => {
@@ -2126,8 +2192,15 @@ describe("reset password validation locale regression", () => {
       await user.type(password, "short")
       await user.tab()
       await waitFor(() => expect(password).toHaveAttribute("aria-invalid", "true"))
-      const error = document.getElementById(password.getAttribute("aria-describedby")!)
-      expect(error?.textContent).toBe("Пароль должен содержать не менее 8 символов")
+      expect(password.getAttribute("aria-describedby")).toBe(
+        "reset-password-hint reset-password-error"
+      )
+      expect(document.getElementById("reset-password-hint")?.textContent).toBe(
+        "Не менее 12 символов: заглавные и строчные буквы, цифра и спецсимвол. Простые и утёкшие пароли не принимаются."
+      )
+      expect(document.getElementById("reset-password-error")?.textContent).toBe(
+        "Пароль должен содержать не менее 12 символов"
+      )
     } finally {
       cleanup()
       await i18n.changeLanguage("en")

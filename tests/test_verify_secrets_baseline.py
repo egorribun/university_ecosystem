@@ -922,7 +922,8 @@ def _nov4_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
         rebound = copy.deepcopy(records)
     else:
         rebound = _nov4_trivy_ignore_policy_digest_rebind(records)
-    return _nov13_trivy_current_view(rebound)
+    # The live verifier pins only the current minimum-length copy identity too.
+    return _min_length_copy_current_view(_nov13_trivy_current_view(rebound))
 
 
 # STEP5 owner-authored 1:1 rebind of the Trivy fixture ignore-policy digest after
@@ -979,9 +980,12 @@ def _nov13_verify_dispositions(
     """
     records = policy_or_document.get("records")
     if isinstance(records, list):
+        # The verifier also pins only the live password copy identity.
         policy_or_document = {
             **policy_or_document,
-            "records": _nov13_trivy_current_view(records),
+            "records": _min_length_copy_current_view(
+                _nov13_trivy_current_view(records)
+            ),
         }
     # A policy generation restored by the PDF font layer is judged with the
     # path/type scope its own verifier revision used.
@@ -11090,12 +11094,17 @@ def test_auth_validation_ui_copy_accepts_only_three_exact_identities() -> None:
         (_AUTH_VALIDATION_UI_COPY_PATH, "Secret Keyword", digest.hex())
         for digest in _AUTH_VALIDATION_UI_COPY_DIGEST_BYTES
     }
+    # The live verifier judges the minimum-length message by its rebound identity.
+    previous_copy, current_copy = _MIN_LENGTH_COPY_IDENTITIES
     assert _nov13_verify_dispositions(
         {**policy, "records": _nov4_current_view(policy["records"])},
         today=verifier.date(2026, 10, 23),
     ) >= {
         verifier.FindingIdentity(
-            _AUTH_VALIDATION_UI_COPY_PATH, "Secret Keyword", digest.hex(), 1
+            _AUTH_VALIDATION_UI_COPY_PATH,
+            "Secret Keyword",
+            (current_copy if digest == previous_copy else digest).hex(),
+            1,
         )
         for digest in _AUTH_VALIDATION_UI_COPY_DIGEST_BYTES
     }
@@ -44848,7 +44857,8 @@ def _page_header_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _page_header_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = copy.deepcopy(policy)
+    # The newer password copy layer restores its exact predecessor row first.
+    restored = _min_length_copy_policy_predecessor(policy)
     records = restored["records"]
     if len(records) <= _PAGE_HEADER_RECORD:
         return restored
@@ -44872,8 +44882,11 @@ def _page_header_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _page_header_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    # The newer password copy layer restores its own record 297 first.
+    return _min_length_copy_policy_predecessor(
+        json.loads(
+            (root / "quality/security-false-positive-dispositions.json").read_bytes()
+        )
     )
 
 
@@ -45140,3 +45153,260 @@ def test_page_header_rebind_adds_no_identity() -> None:
         if row["identity"]["hashed_secret_bytes"] in identities
     ]
     assert holders == [_PAGE_HEADER_RECORD]
+
+
+# Password policy copy, 2026-12-06: the server requires at least 12 characters
+# with upper- and lowercase letters, a digit and a special character, so the
+# English message validation.passwordMinLength in
+# frontend/src/i18n/locales/en/auth.json changes from "Password must be at least 8
+# characters" to "... 12 characters". Its Secret Keyword identity in policy record
+# 297 (auth_validation_ui_copy) and in the verifier's exact identity set are
+# rebound one-to-one (owner approved the rebind on 2026-12-06). Only the identity
+# bytes change: path, type, category, owner, review date, evidence and expiry are
+# kept. This newest layer heads the chain: the page header layer applies it first
+# to the policy, so it restores the exact predecessor row before any older layer
+# runs. No identity is added: the inventory stays 524/242/27/15.
+_MIN_LENGTH_COPY_RECORD = 297
+_MIN_LENGTH_COPY_PATH = "frontend/src/i18n/locales/en/auth.json"
+# SHA-1 of the message, which is its Secret Keyword identity (before, after).
+_MIN_LENGTH_COPY_IDENTITIES = (
+    bytes.fromhex("3e 7d 56 a9 58 04 ff 3c 32 2b 97 a7 e7 cd ba 25 dc 92 09 57"),
+    bytes.fromhex("40 6b 8d d9 6e c3 68 bd 2d d5 0f 40 02 1c 96 d0 d7 37 d1 08"),
+)
+# policy record 297 -> canonical SHA-256 of the record (before, after)
+_MIN_LENGTH_COPY_ROW_SHA256 = (
+    bytes.fromhex(
+        "cb 91 39 f9 da ba 6c e9 8c ad 29 e6 5d 2f 75 56"
+        " c2 d3 98 40 c4 66 64 75 67 8c f1 b5 9e 4d d1 5c"
+    ),
+    bytes.fromhex(
+        "16 6f d8 a3 40 40 0d 76 fe 92 63 3b 14 40 80 30"
+        " 90 dd 34 f9 f6 e1 84 7f e7 7f 78 84 0e 64 97 6b"
+    ),
+)
+
+
+def _min_length_copy_row_digest(row: dict[str, Any]) -> bytes:
+    return hashlib.sha256(
+        json.dumps(
+            row, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+    ).digest()
+
+
+def _min_length_copy_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    restored = copy.deepcopy(policy)
+    records = restored["records"]
+    if len(records) <= _MIN_LENGTH_COPY_RECORD:
+        return restored
+    row = records[_MIN_LENGTH_COPY_RECORD]
+    previous, current = _MIN_LENGTH_COPY_IDENTITIES
+    if bytes(row["identity"]["hashed_secret_bytes"]) != current:
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "password copy disposition count changed"
+    before, after = _MIN_LENGTH_COPY_ROW_SHA256
+    assert _min_length_copy_row_digest(row) == after, (
+        "password copy disposition approval metadata changed"
+    )
+    # Only the identity bytes were rebound; every other field is kept.
+    row["identity"]["hashed_secret_bytes"] = list(previous)
+    assert _min_length_copy_row_digest(row) == before, (
+        "password copy predecessor approval metadata changed"
+    )
+    return restored
+
+
+def _min_length_copy_current_view(
+    records: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Forward-project the predecessor password copy identity to the live one.
+
+    The verifier pins only the live identity, as it did for the NOV13 Trivy
+    rebind; a slice without the predecessor is returned unchanged.
+    """
+    rebound = copy.deepcopy(records)
+    previous, current = _MIN_LENGTH_COPY_IDENTITIES
+    holders = [
+        row
+        for row in rebound
+        if row["identity"]["path"] == _MIN_LENGTH_COPY_PATH
+        and row["identity"]["hashed_secret_bytes"] == list(previous)
+    ]
+    assert len(holders) <= 1, (
+        "predecessor password copy identity must appear at most once"
+    )
+    for row in holders:
+        row["identity"]["hashed_secret_bytes"] = list(current)
+    return rebound
+
+
+def _min_length_copy_live_policy() -> dict[str, Any]:
+    root = Path(__file__).resolve().parents[1]
+    return json.loads(
+        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    )
+
+
+def _min_length_copy_message() -> str:
+    root = Path(__file__).resolve().parents[1]
+    catalogue = json.loads((root / _MIN_LENGTH_COPY_PATH).read_bytes())
+    message = catalogue["validation"]["passwordMinLength"]
+    assert isinstance(message, str)
+    return message
+
+
+def test_min_length_copy_rebind_binds_the_live_message() -> None:
+    previous, current = _MIN_LENGTH_COPY_IDENTITIES
+    message = _min_length_copy_message()
+    assert message == "Password must be at least 12 characters"
+    assert hashlib.sha1(message.encode("utf-8"), usedforsecurity=False).digest() == (
+        current
+    )
+    assert (
+        hashlib.sha1(
+            b"Password must be at least 8 characters", usedforsecurity=False
+        ).digest()
+        == previous
+    )
+    row = _min_length_copy_live_policy()["records"][_MIN_LENGTH_COPY_RECORD]
+    assert row["identity"] == {
+        "hashed_secret_bytes": list(current),
+        "path": _MIN_LENGTH_COPY_PATH,
+        "type": "Secret Keyword",
+    }
+    assert row["category"] == "auth_validation_ui_copy"
+    assert row["approval_status"] == "approved"
+    assert row["owner"] == "egorribun"
+    assert row["reviewed_on"] == "2026-10-23"
+    assert row["expires_on"] == "2027-01-10"
+    # The verifier pins the rebound identity in place of its predecessor.
+    pins = verifier._AUTH_VALIDATION_UI_COPY_IDENTITIES
+    assert (_MIN_LENGTH_COPY_PATH, "Secret Keyword", tuple(current)) in pins
+    assert (_MIN_LENGTH_COPY_PATH, "Secret Keyword", tuple(previous)) not in pins
+    assert len(pins) == 3
+
+
+def test_min_length_copy_rebind_changes_only_one_existing_identity() -> None:
+    policy = _min_length_copy_live_policy()
+    unchanged = copy.deepcopy(policy)
+    restored = _min_length_copy_policy_predecessor(policy)
+    assert policy == unchanged
+    assert len(restored["records"]) == len(policy["records"]) == 524
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == [_MIN_LENGTH_COPY_RECORD]
+    live_row = policy["records"][_MIN_LENGTH_COPY_RECORD]
+    before = restored["records"][_MIN_LENGTH_COPY_RECORD]
+    assert {key for key in live_row if live_row[key] != before[key]} == {"identity"}
+    assert {
+        key
+        for key in live_row["identity"]
+        if live_row["identity"][key] != before["identity"][key]
+    } == {"hashed_secret_bytes"}
+    assert (
+        bytes(before["identity"]["hashed_secret_bytes"])
+        == (_MIN_LENGTH_COPY_IDENTITIES[0])
+    )
+    assert _min_length_copy_row_digest(before) == _MIN_LENGTH_COPY_ROW_SHA256[0]
+    assert _min_length_copy_row_digest(live_row) == _MIN_LENGTH_COPY_ROW_SHA256[1]
+    assert _min_length_copy_policy_predecessor(restored) == restored
+    # The live verifier sees the predecessor generation with the live identity.
+    assert _min_length_copy_current_view(restored["records"]) == policy["records"]
+    assert _min_length_copy_current_view(policy["records"]) == policy["records"]
+    duplicated = [*restored["records"], restored["records"][_MIN_LENGTH_COPY_RECORD]]
+    with pytest.raises(AssertionError, match="must appear at most once"):
+        _min_length_copy_current_view(duplicated)
+    # The older page header layer applies this layer first, so it reaches the
+    # same predecessor from either generation.
+    assert _page_header_policy_predecessor(policy) == (
+        _page_header_policy_predecessor(restored)
+    )
+    _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "path",
+        "type",
+        "category",
+        "evidence",
+        "owner",
+        "expires_on",
+        "reviewed_on",
+        "approval",
+    ],
+)
+def test_min_length_copy_policy_rejects_approval_drift(field: str) -> None:
+    policy = _min_length_copy_live_policy()
+    row = policy["records"][_MIN_LENGTH_COPY_RECORD]
+    if field in {"path", "type"}:
+        row["identity"][field] += " changed"
+    elif field == "approval":
+        row["approval_status"] = "pending"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _min_length_copy_policy_predecessor(policy)
+    # The older layers apply this layer first and reject the same drift.
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _page_header_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_min_length_copy_policy_rejects_inventory_drift(change: str) -> None:
+    policy = _min_length_copy_live_policy()
+    if change == "missing":
+        policy["records"].pop()
+    else:
+        policy["records"].append(copy.deepcopy(policy["records"][-1]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _min_length_copy_policy_predecessor(policy)
+
+
+def test_min_length_copy_full_chain_rejects_identity_drift() -> None:
+    policy = _min_length_copy_live_policy()
+    identity = policy["records"][_MIN_LENGTH_COPY_RECORD]["identity"]
+    identity["hashed_secret_bytes"][0] ^= 1
+    with pytest.raises(AssertionError):
+        _aud154_historical_policy(policy)
+
+
+def test_min_length_copy_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = _min_length_copy_live_policy()
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    fingerprints = [
+        line
+        for line in (root / ".gitleaksignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert len(fingerprints) == 27
+    # Record 297 keeps its index; no other record carries either generation of
+    # the message's identity, and the baseline holds neither.
+    identities = [list(identity) for identity in _MIN_LENGTH_COPY_IDENTITIES]
+    holders = [
+        index
+        for index, row in enumerate(policy["records"])
+        if row["identity"]["hashed_secret_bytes"] in identities
+    ]
+    assert holders == [_MIN_LENGTH_COPY_RECORD]
+    assert not {
+        finding["hashed_secret"]
+        for finding in baseline["results"].get(_MIN_LENGTH_COPY_PATH, [])
+    } & {identity.hex() for identity in _MIN_LENGTH_COPY_IDENTITIES}
+    assert [
+        index
+        for index, row in enumerate(policy["records"])
+        if row["category"] == "auth_validation_ui_copy"
+    ] == [297, 298, 299]

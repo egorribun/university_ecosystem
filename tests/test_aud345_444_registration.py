@@ -111,6 +111,9 @@ async def test_rejections_carry_a_reason_and_the_field_code(
 
     assert lowercase.status_code == invite.status_code == 400
     assert lowercase.json()["code"] == "password_rejected"
+    # The rule the client localizes, whatever language ``detail`` came in.
+    assert lowercase.json()["reason"] == "password_missing_classes"
+    assert "reason" not in invite.json()
     assert lowercase.json()["detail"] == translate(
         "errors.auth.password_policy_required_classes",
         classes=security._format_password_class_labels(["uppercase"], locale=None),

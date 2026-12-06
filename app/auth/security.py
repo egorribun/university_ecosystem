@@ -129,6 +129,19 @@ class SecurityError(Exception):
     pass
 
 
+class PasswordPolicyError(ValueError):
+    """A new password the policy or the breach check rejected.
+
+    It stays a ``ValueError`` whose text is the localized reason, so existing
+    callers keep working; ``code`` names the rule for API clients, which
+    localize it themselves.
+    """
+
+    def __init__(self, message: str, *, code: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 # Native argon2-cffi hasher — the only accepted password hashing scheme.
 argon2_hasher = PasswordHasher(
     time_cost=ARGON2_TIME_COST,
@@ -260,8 +273,9 @@ async def validate_password_hibp(password: str, *, locale: str | None = None) ->
         )
         if fail_open:
             return
-        raise ValueError(
-            translate("errors.auth.password_policy_hibp_unavailable", locale=locale)
+        raise PasswordPolicyError(
+            translate("errors.auth.password_policy_hibp_unavailable", locale=locale),
+            code="password_check_unavailable",
         ) from exc
 
     if response.status_code != httpx.codes.OK:
@@ -270,8 +284,9 @@ async def validate_password_hibp(password: str, *, locale: str | None = None) ->
         )
         if fail_open:
             return
-        raise ValueError(
-            translate("errors.auth.password_policy_hibp_unavailable", locale=locale)
+        raise PasswordPolicyError(
+            translate("errors.auth.password_policy_hibp_unavailable", locale=locale),
+            code="password_check_unavailable",
         )
 
     lines = response.text.splitlines()
@@ -285,15 +300,19 @@ async def validate_password_hibp(password: str, *, locale: str | None = None) ->
         # Zero-count records are padding; a later matching record may still
         # contain a positive count. Avoid integer conversion limits on counts.
         if hashed_suffix.upper() == suffix and count.strip("0"):
-            raise ValueError(
-                translate("errors.auth.password_policy_compromised", locale=locale)
+            raise PasswordPolicyError(
+                translate("errors.auth.password_policy_compromised", locale=locale),
+                code="password_breached",
             )
 
     if malformed:
         _logger.warning("External breach lookup returned a malformed response")
         if not fail_open:
-            raise ValueError(
-                translate("errors.auth.password_policy_hibp_unavailable", locale=locale)
+            raise PasswordPolicyError(
+                translate(
+                    "errors.auth.password_policy_hibp_unavailable", locale=locale
+                ),
+                code="password_check_unavailable",
             )
 
 
@@ -309,13 +328,14 @@ def _validate_password_policy(password: str, *, locale: str | None = None) -> No
     min_length = settings.password_min_length
     max_length = settings.password_max_length
     if length < min_length or length > max_length:
-        raise ValueError(
+        raise PasswordPolicyError(
             translate(
                 "errors.auth.password_policy_length",
                 locale=locale,
                 min_length=min_length,
                 max_length=max_length,
-            )
+            ),
+            code="password_too_short" if length < min_length else "password_too_long",
         )
 
     class_checks = {
@@ -336,19 +356,20 @@ def _validate_password_policy(password: str, *, locale: str | None = None) -> No
         if required and not class_checks[class_name]
     ]
     if missing_required:
-        raise ValueError(
+        raise PasswordPolicyError(
             translate(
                 "errors.auth.password_policy_required_classes",
                 locale=locale,
                 classes=_format_password_class_labels(missing_required, locale=locale),
-            )
+            ),
+            code="password_missing_classes",
         )
 
     min_classes = settings.password_min_character_classes
     if min_classes > 0:
         present_classes = sum(1 for present in class_checks.values() if present)
         if present_classes < min_classes:
-            raise ValueError(
+            raise PasswordPolicyError(
                 translate(
                     "errors.auth.password_policy_min_classes",
                     locale=locale,
@@ -356,7 +377,8 @@ def _validate_password_policy(password: str, *, locale: str | None = None) -> No
                     classes=_format_password_class_labels(
                         list(class_checks.keys()), locale=locale
                     ),
-                )
+                ),
+                code="password_missing_classes",
             )
 
     min_score = settings.password_zxcvbn_min_score
@@ -369,8 +391,9 @@ def _validate_password_policy(password: str, *, locale: str | None = None) -> No
         score = zxcvbn(password[:72]).get("score", 0)
 
         if score < min_score:
-            raise ValueError(
-                translate("errors.auth.password_policy_strength", locale=locale)
+            raise PasswordPolicyError(
+                translate("errors.auth.password_policy_strength", locale=locale),
+                code="password_too_weak",
             )
 
     # HIBP (Have I Been Pwned) check is intentionally excluded here.

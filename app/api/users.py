@@ -15,6 +15,7 @@ from fastapi import (
     BackgroundTasks,
     Depends,
     File,
+    HTTPException,
     Query,
     Request,
     UploadFile,
@@ -23,6 +24,7 @@ from fastapi.responses import Response
 
 import app.models as models
 from app.api import deps
+from app.api.auth.password_rejection import coded_password_rejection
 from app.api.deps import (
     get_current_admin_user_from_dishka,
     get_current_user_full,
@@ -183,7 +185,15 @@ async def reset_password(
     request: Request,
     auth_service: FromDishka[AuthService],
 ) -> dict[str, bool]:
-    await auth_service.perform_password_reset(payload.token, payload.password, request)
+    try:
+        await auth_service.perform_password_reset(
+            payload.token, payload.password, request
+        )
+    except HTTPException as exc:
+        # A rejected new password names its field and rule for the form.
+        if (coded := coded_password_rejection(exc)) is None:
+            raise
+        raise coded from exc
     return {"ok": True}
 
 
@@ -299,7 +309,13 @@ async def change_password(
     _: None = Depends(require_fresh_mfa),
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
 ) -> schemas.PasswordChangeOut:
-    ok, revoked = await auth_service.change_password(user, payload, request)
+    try:
+        ok, revoked = await auth_service.change_password(user, payload, request)
+    except HTTPException as exc:
+        # A rejected new password names its field and rule for the form.
+        if (coded := coded_password_rejection(exc)) is None:
+            raise
+        raise coded from exc
     return schemas.PasswordChangeOut(ok=ok, revoked_sessions=revoked)
 
 

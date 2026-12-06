@@ -19,11 +19,54 @@ const FORM_FIELDS: Record<AuthSubmitForm, readonly AuthField[]> = {
   "password-reset": ["password"],
 }
 
-/** RFC 7807 problem details; `code` names the rejected input when the server knows it. */
+/**
+ * RFC 7807 problem details; `code` names the rejected input when the server
+ * knows it, and `reason` the rule a rejected password broke.
+ */
 const ProblemSchema = v.object({
   detail: v.optional(v.string()),
   code: v.optional(v.string()),
+  reason: v.optional(v.string()),
 })
+
+/**
+ * The localized message for each rule a password rejection's `reason` names:
+ * the policy's own rules, the strength (zxcvbn) and breach (HIBP) checks only
+ * the server runs, and an unavailable breach check.
+ */
+const PASSWORD_REASON_KEYS = new Map([
+  ["password_too_short", "auth:validation.passwordMinLength"],
+  ["password_too_long", "auth:fieldErrors.password.tooLong"],
+  ["password_missing_classes", "auth:validation.charClasses"],
+  ["password_too_weak", "auth:fieldErrors.password.tooWeak"],
+  ["password_breached", "auth:reset.pwnedWarning"],
+  ["password_check_unavailable", "auth:messages.serviceUnavailable"],
+])
+
+type Problem = v.InferOutput<typeof ProblemSchema>
+
+const problemOf = (data: unknown): Problem => {
+  const problem = v.safeParse(ProblemSchema, data)
+  return problem.success ? problem.output : {}
+}
+
+const passwordRejection = (problem: Problem, t: TFunction): string => {
+  const reasonKey = PASSWORD_REASON_KEYS.get(problem.reason ?? "")
+  if (reasonKey) return t(reasonKey)
+  // An older server, or a reason this client does not know: its own text.
+  return problem.detail?.trim() || t("auth:fieldErrors.password.rejected")
+}
+
+/**
+ * The localized message for a new password the server rejected (a 400 whose
+ * `code` is `password_rejected`), or `null` for any other failure.
+ */
+export const describePasswordRejection = (error: unknown, t: TFunction): string | null => {
+  const response = isAxiosError(error) ? error.response : undefined
+  if (response?.status !== 400) return null
+  const problem = problemOf(response.data)
+  return problem.code === "password_rejected" ? passwordRejection(problem, t) : null
+}
 
 /** FastAPI request validation lists one issue per rejected input. */
 const ValidationErrorSchema = v.object({ detail: v.array(v.unknown()) })
@@ -111,7 +154,8 @@ const formatRetryWait = (seconds: number, t: TFunction): string => {
  * - 429: the rate-limit message, with the Retry-After wait when the server sent one;
  * - 422: each rejected input on its own field, in the form's own localized copy;
  *   anything else asks to check the entered data;
- * - 400 with an RFC 7807 `code`: the invitation or password field the code names;
+ * - 400 with an RFC 7807 `code`: the invitation or password field the code names,
+ *   a password with the localized rule its `reason` names (else the server's text);
  * - other 4xx: the server's localized `detail`, else the form's own `rejected` copy;
  * - 5xx, and network, timeout or other failures without a response: try again later.
  */
@@ -135,14 +179,12 @@ export const describeAuthSubmitError = (
   }
   if (response.status === 422) return validationFailure(response.data, form, t)
 
-  const problem = v.safeParse(ProblemSchema, response.data)
-  const detail = (problem.success && problem.output.detail?.trim()) || null
-  const code = problem.success ? problem.output.code : undefined
-  if (code === "invalid_invite" && isFormField(form, "invite_code")) {
+  const problem = problemOf(response.data)
+  if (problem.code === "invalid_invite" && isFormField(form, "invite_code")) {
     return { fields: { invite_code: t("auth:fieldErrors.inviteInvalid") }, form: null }
   }
-  if (code === "password_rejected") {
-    return { fields: { password: detail ?? t("auth:fieldErrors.password.rejected") }, form: null }
+  if (problem.code === "password_rejected") {
+    return { fields: { password: passwordRejection(problem, t) }, form: null }
   }
-  return formOnly(detail ?? rejected)
+  return formOnly(problem.detail?.trim() || rejected)
 }

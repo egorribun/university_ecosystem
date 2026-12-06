@@ -22,6 +22,11 @@ vi.mock("@/api/client", () => ({ default: { post: mocks.post } }))
 
 const sessionsQueryKey = ["sessions"] as const
 
+/** The account's present password; the policy does not apply to it. */
+const CURRENT = "old-password"
+/** A new password that meets every rule of the server's policy. */
+const ACCEPTED = "New-password-1"
+
 const renderPasswordChange = (openStepUpFor?: (action: () => Promise<void>) => void) => {
   const setSnackbar = vi.fn()
   const hook = renderHook(() => usePasswordChange({ setSnackbar, sessionsQueryKey, openStepUpFor }))
@@ -30,10 +35,17 @@ const renderPasswordChange = (openStepUpFor?: (action: () => Promise<void>) => v
 
 const setValidPasswords = (result: ReturnType<typeof renderPasswordChange>["result"]) => {
   act(() => {
-    result.current.setCurrentPasswordValue("old-password")
-    result.current.setNewPasswordValue("new-password")
-    result.current.setConfirmPasswordValue("new-password")
+    result.current.setCurrentPasswordValue(CURRENT)
+    result.current.setNewPasswordValue(ACCEPTED)
+    result.current.setConfirmPasswordValue(ACCEPTED)
   })
+}
+
+/** A 400 whose problem body `data` the server sent. */
+const rejected = (data: unknown) => {
+  const error = new AxiosError("rejected")
+  error.response = { status: 400, data } as AxiosError["response"]
+  return error
 }
 
 describe("usePasswordChange", () => {
@@ -61,8 +73,8 @@ describe("usePasswordChange", () => {
   it("rejects mismatched confirmation locally", async () => {
     const { result } = renderPasswordChange()
     act(() => {
-      result.current.setCurrentPasswordValue("old-password")
-      result.current.setNewPasswordValue("new-password")
+      result.current.setCurrentPasswordValue(CURRENT)
+      result.current.setNewPasswordValue(ACCEPTED)
       result.current.setConfirmPasswordValue("different-password")
     })
 
@@ -78,8 +90,8 @@ describe("usePasswordChange", () => {
   it("reports a missing confirmation and keeps the confirm message visible", async () => {
     const { result } = renderPasswordChange()
     act(() => {
-      result.current.setCurrentPasswordValue("old-password")
-      result.current.setNewPasswordValue("new-password")
+      result.current.setCurrentPasswordValue(CURRENT)
+      result.current.setNewPasswordValue(ACCEPTED)
     })
 
     await act(async () => {
@@ -105,6 +117,106 @@ describe("usePasswordChange", () => {
     expect(result.current.confirmPasswordMessage).toBeNull()
   })
 
+  it.each([
+    ["too short", "Short-1", "auth:validation.passwordMinLength"],
+    ["missing a character class", "new-password-1", "auth:validation.charClasses"],
+    ["over the length limit", `Aa1!${"x".repeat(197)}`, "auth:fieldErrors.password.tooLong"],
+  ])(
+    "puts a new password %s on the new-password field before it calls the API",
+    async (_label, candidate, message) => {
+      const { result } = renderPasswordChange()
+      act(() => {
+        result.current.setCurrentPasswordValue(CURRENT)
+        result.current.setNewPasswordValue(candidate)
+        result.current.setConfirmPasswordValue(candidate)
+      })
+
+      await act(async () => {
+        await result.current.handlePasswordSubmit()
+      })
+
+      expect(result.current.passwordError).toBe(message)
+      expect(result.current.isNewPasswordError).toBe(true)
+      expect(result.current.confirmPasswordMessage).toBeNull()
+      expect(mocks.post).not.toHaveBeenCalled()
+    }
+  )
+
+  it("reports a policy rule before a missing confirmation", async () => {
+    const { result } = renderPasswordChange()
+    act(() => {
+      result.current.setCurrentPasswordValue(CURRENT)
+      result.current.setNewPasswordValue("short")
+    })
+
+    await act(async () => {
+      await result.current.handlePasswordSubmit()
+    })
+
+    expect(result.current.passwordError).toBe("auth:validation.passwordMinLength")
+    expect(result.current.isNewPasswordError).toBe(true)
+  })
+
+  it.each([
+    ["password_too_weak", "auth:fieldErrors.password.tooWeak"],
+    ["password_breached", "auth:reset.pwnedWarning"],
+    ["password_missing_classes", "auth:validation.charClasses"],
+  ])("puts a server rejection of the new password for %s on its field", async (reason, message) => {
+    mocks.post.mockRejectedValue(
+      rejected({ detail: "Bad request: rejected", code: "password_rejected", reason })
+    )
+    const { result, setSnackbar } = renderPasswordChange()
+    setValidPasswords(result)
+
+    await act(async () => {
+      await result.current.handlePasswordSubmit()
+    })
+
+    expect(result.current.passwordError).toBe(message)
+    expect(result.current.isNewPasswordError).toBe(true)
+    expect(result.current.confirmPasswordMessage).toBeNull()
+    expect(result.current.currentPasswordError).toBeNull()
+    expect(setSnackbar).not.toHaveBeenCalled()
+    // The fields stay filled, so the person can change the new password.
+    expect(result.current.newPasswordValue).toBe(ACCEPTED)
+  })
+
+  it("keeps the server's text for a password rejection without a known rule", async () => {
+    mocks.post.mockRejectedValue(
+      rejected({ detail: "Bad request: too common", code: "password_rejected" })
+    )
+    const { result } = renderPasswordChange()
+    setValidPasswords(result)
+
+    await act(async () => {
+      await result.current.handlePasswordSubmit()
+    })
+
+    expect(result.current.passwordError).toBe("Bad request: too common")
+    expect(result.current.isNewPasswordError).toBe(true)
+  })
+
+  it("moves a later confirmation error back to the confirmation field", async () => {
+    mocks.post.mockRejectedValue(
+      rejected({ code: "password_rejected", reason: "password_too_weak" })
+    )
+    const { result } = renderPasswordChange()
+    setValidPasswords(result)
+    await act(async () => {
+      await result.current.handlePasswordSubmit()
+    })
+    expect(result.current.isNewPasswordError).toBe(true)
+
+    act(() => result.current.setConfirmPasswordValue("different-password"))
+    await act(async () => {
+      await result.current.handlePasswordSubmit()
+    })
+
+    expect(result.current.passwordError).toBe("settings:security.password.errors.mismatch")
+    expect(result.current.isNewPasswordError).toBe(false)
+    expect(result.current.confirmPasswordMessage).toBe("settings:security.password.errors.mismatch")
+  })
+
   it("updates the password, clears fields, and refreshes session data", async () => {
     mocks.post.mockResolvedValue({ data: { ok: true, revoked_sessions: 2 } })
     const { result, setSnackbar } = renderPasswordChange()
@@ -115,8 +227,8 @@ describe("usePasswordChange", () => {
     })
 
     expect(mocks.post).toHaveBeenCalledWith("/users/me/password", {
-      current_password: "old-password", // pragma: allowlist secret
-      new_password: "new-password", // pragma: allowlist secret
+      current_password: CURRENT,
+      new_password: ACCEPTED,
     })
     expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: sessionsQueryKey })
     expect(setSnackbar).toHaveBeenCalledWith({

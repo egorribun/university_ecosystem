@@ -41,8 +41,8 @@ const Login = () => {
   const clearLogoutNotice = useLogoutNoticeStore((s) => s.clear)
   const offlineChangesDiscarded = useLogoutNoticeStore((s) => s.offlineChangesDiscarded)
   const clearOfflineChangesDiscarded = useLogoutNoticeStore((s) => s.clearOfflineChangesDiscarded)
+  // Any account change clears the registration notice (registrationNoticeStore).
   const registeredEmail = useRegistrationNoticeStore((s) => s.email)
-  const clearRegistrationNotice = useRegistrationNoticeStore((s) => s.clear)
   const { t } = useTranslation("auth")
   const navigate = useNavigate()
   const search = useRouterState({ select: (s) => s.location.search })
@@ -51,21 +51,13 @@ const Login = () => {
     if (user) {
       clearLogoutNotice()
       clearOfflineChangesDiscarded()
-      clearRegistrationNotice()
     }
     if (user && !redirectedRef.current) {
       redirectedRef.current = true
       const target = resolveRedirectPath((search as { redirect?: unknown } | null)?.redirect)
       navigate({ to: target, replace: true })
     }
-  }, [
-    clearLogoutNotice,
-    clearOfflineChangesDiscarded,
-    clearRegistrationNotice,
-    user,
-    navigate,
-    search,
-  ])
+  }, [clearLogoutNotice, clearOfflineChangesDiscarded, user, navigate, search])
 
   // MFA challenge screen — shown when backend requires second factor
   if (mfa.loginChallenge) {

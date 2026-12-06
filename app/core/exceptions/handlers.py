@@ -4,9 +4,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Request, status
-from fastapi.exception_handlers import (
-    request_validation_exception_handler as fastapi_request_validation_exception_handler,
-)
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -196,17 +194,29 @@ async def http_exception_handler(request: Request, exc: Exception) -> JSONRespon
     )
 
 
-async def password_reset_request_validation_exception_handler(
+# A 422 never echoes the submitted ``input``: for sign-in, registration, a
+# password change or a reset it can be a password, a token or the whole body.
+# Clients map each issue to its field through ``loc``, ``type`` and ``msg``.
+_VALIDATION_ERROR_MEMBERS = ("type", "loc", "msg", "ctx")
+# The reset-link flow also drops ``ctx`` (its email reason can name the domain).
+_PASSWORD_RESET_VALIDATION_ERROR_MEMBERS = ("loc", "msg", "type")
+_PASSWORD_RESET_PATH_SUFFIXES = ("/password/forgot", "/password/reset")
+
+
+async def safe_request_validation_exception_handler(
     request: Request, exc: Exception
 ) -> JSONResponse:
-    """Avoid reflecting reset credentials from malformed password-flow bodies."""
+    """Report request validation errors without reflecting the submitted input."""
     assert isinstance(exc, RequestValidationError)
     path = request.url.path.rstrip("/")
-    if not path.endswith(("/password/forgot", "/password/reset")):
-        return await fastapi_request_validation_exception_handler(request, exc)
-
+    members = (
+        _PASSWORD_RESET_VALIDATION_ERROR_MEMBERS
+        if path.endswith(_PASSWORD_RESET_PATH_SUFFIXES)
+        else _VALIDATION_ERROR_MEMBERS
+    )
     safe_errors = [
-        {key: error[key] for key in ("loc", "msg", "type") if key in error}
-        for error in exc.errors()
+        {key: error[key] for key in members if key in error} for error in exc.errors()
     ]
-    return JSONResponse(status_code=422, content={"detail": safe_errors})
+    return JSONResponse(
+        status_code=422, content={"detail": jsonable_encoder(safe_errors)}
+    )

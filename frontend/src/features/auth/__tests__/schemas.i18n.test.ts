@@ -28,10 +28,12 @@ type FormCase = {
 }
 
 const TOO_SHORT = "short"
-const LONG_ENOUGH = "long-enough-1"
-const OTHER_LONG_ENOUGH = "long-enough-2"
+const LONG_ENOUGH = "Long-enough-1"
+const OTHER_LONG_ENOUGH = "Long-enough-2"
+// Long enough, but without an uppercase letter.
+const ONE_CLASS_SHORT = "long-enough-1"
 // One character over the backend's 200-character password bound.
-const TOO_LONG = "x".repeat(201)
+const TOO_LONG = `Aa1!${"x".repeat(197)}`
 
 const formCases: FormCase[] = [
   {
@@ -84,6 +86,13 @@ const formCases: FormCase[] = [
         password: TOO_LONG,
         confirmPassword: TOO_LONG,
       },
+      {
+        full_name: "Test User",
+        email: "user@example.com",
+        role: "student",
+        password: ONE_CLASS_SHORT,
+        confirmPassword: ONE_CLASS_SHORT,
+      },
     ],
   },
   {
@@ -105,6 +114,7 @@ const formCases: FormCase[] = [
       { password: TOO_SHORT, confirmPassword: "" },
       { password: LONG_ENOUGH, confirmPassword: OTHER_LONG_ENOUGH },
       { password: TOO_LONG, confirmPassword: TOO_LONG },
+      { password: ONE_CLASS_SHORT, confirmPassword: ONE_CLASS_SHORT },
     ],
   },
 ]

@@ -24,9 +24,77 @@ export const hasReservedEmailDomain = (email: string): boolean => {
   return RESERVED_EMAIL_DOMAINS.some((name) => domain === name || domain.endsWith(`.${name}`))
 }
 
-/** The backend's limits: the profile name column and the password field bounds. */
+/** The backend's limit for the profile name column. */
 const NAME_MAX_LENGTH = 256
+
+/**
+ * The backend's deterministic policy for a new password (`password_*` in
+ * app/core/config/mixins/mfa_settings.py, applied by app/auth/security.py).
+ * Lengths count code points, as Python's `len` does, and a special character
+ * is any character that is neither a letter nor a number (`not char.isalnum()`),
+ * so spaces and punctuation count. The server's strength (zxcvbn) and breach
+ * (HIBP) checks stay on the server; it names a failed one in its 400 `reason`.
+ */
+const PASSWORD_MIN_LENGTH = 12
 const PASSWORD_MAX_LENGTH = 200
+
+const codePointLength = (value: string): number => Array.from(value).length
+
+type PolicyRuleId = "length" | "uppercase" | "lowercase" | "digit" | "special"
+
+interface PasswordRule {
+  id: PolicyRuleId
+  /** The checklist label's translation key. */
+  label: string
+  test: (value: string) => boolean
+}
+
+const isLongEnough = (value: string): boolean => codePointLength(value) >= PASSWORD_MIN_LENGTH
+
+/** Every rule a new password must meet, in the order the checklist shows them. */
+export const PASSWORD_RULES: readonly PasswordRule[] = [
+  { id: "length", label: "auth:register.passwordChip.minLength", test: isLongEnough },
+  {
+    id: "uppercase",
+    label: "auth:register.passwordChip.uppercase",
+    test: (value) => /\p{Uppercase}/u.test(value),
+  },
+  {
+    id: "lowercase",
+    label: "auth:register.passwordChip.lowercase",
+    test: (value) => /\p{Lowercase}/u.test(value),
+  },
+  // Python's isdigit also accepts a few other digits such as "²"; asking for a
+  // decimal digit never accepts a password the server would reject.
+  {
+    id: "digit",
+    label: "auth:register.passwordChip.digit",
+    test: (value) => /\p{Nd}/u.test(value),
+  },
+  {
+    id: "special",
+    label: "auth:register.passwordChip.special",
+    test: (value) => /[^\p{L}\p{N}]/u.test(value),
+  },
+]
+
+const hasEveryCharacterClass = (value: string): boolean =>
+  PASSWORD_RULES.every((rule) => rule.test === isLongEnough || rule.test(value))
+
+/** A new password: the policy's rules first, then the backend's field bound. */
+const newPasswordField = v.pipe(
+  v.string(),
+  v.check(isLongEnough, "auth:validation.passwordMinLength"),
+  v.check(hasEveryCharacterClass, "auth:validation.charClasses"),
+  v.check(
+    (value) => codePointLength(value) <= PASSWORD_MAX_LENGTH,
+    "auth:fieldErrors.password.tooLong"
+  )
+)
+
+/** The first message key a new password earns, or `null` when it meets the policy. */
+export const newPasswordIssue = (value: string): string | null =>
+  v.safeParse(newPasswordField, value).issues?.[0].message ?? null
 
 export const registerSchema = v.pipe(
   v.object({
@@ -42,11 +110,7 @@ export const registerSchema = v.pipe(
     ),
     role: v.picklist(["student", "teacher", "admin"]),
     invite_code: v.optional(v.string()),
-    password: v.pipe(
-      v.string(),
-      v.minLength(8, "auth:validation.passwordMinLength"),
-      v.maxLength(PASSWORD_MAX_LENGTH, "auth:fieldErrors.password.tooLong")
-    ),
+    password: newPasswordField,
     confirmPassword: v.pipe(v.string(), v.minLength(1, "auth:validation.confirmPasswordRequired")),
   }),
   v.forward(
@@ -74,11 +138,7 @@ export type ResetPasswordValues = v.InferInput<typeof resetPasswordSchema>
 
 export const newPasswordSchema = v.pipe(
   v.object({
-    password: v.pipe(
-      v.string(),
-      v.minLength(8, "auth:validation.passwordMinLength"),
-      v.maxLength(PASSWORD_MAX_LENGTH, "auth:fieldErrors.password.tooLong")
-    ),
+    password: newPasswordField,
     confirmPassword: v.pipe(v.string(), v.minLength(1, "auth:validation.confirmPasswordRequired")),
   }),
   v.forward(

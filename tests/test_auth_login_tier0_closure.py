@@ -16,6 +16,7 @@ from app.auth.schemas import (
     MfaMethodChallengeOut,
     PendingMfaResponse,
 )
+from app.auth.security import PasswordPolicyError
 from app.core.exceptions.domain import BusinessRuleViolation
 from app.core.localization import translate
 
@@ -332,6 +333,33 @@ async def test_register_marks_a_rejected_password_for_the_password_field() -> No
     assert caught.value.status_code == status.HTTP_400_BAD_REQUEST
     assert caught.value.detail == {"error": "password_rejected", "message": reason}
     assert isinstance(caught.value.__cause__, ValueError)
+    db.rollback.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_register_names_the_rule_a_policy_rejection_broke() -> None:
+    reason = translate("errors.auth.password_policy_strength", locale="en")
+    compliance = MagicMock()
+    compliance.register_user = AsyncMock(
+        side_effect=PasswordPolicyError(reason, code="password_too_weak")
+    )
+    db = AsyncMock()
+
+    with pytest.raises(HTTPException) as caught:
+        await _original("register")(
+            SimpleNamespace(email="student@example.com"),
+            MagicMock(),
+            compliance,
+            MagicMock(),
+            db,
+        )
+
+    assert caught.value.status_code == status.HTTP_400_BAD_REQUEST
+    assert caught.value.detail == {
+        "error": "password_rejected",
+        "message": reason,
+        "reason": "password_too_weak",
+    }
     db.rollback.assert_awaited_once()
 
 

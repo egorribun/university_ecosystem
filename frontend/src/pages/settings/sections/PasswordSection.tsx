@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next"
 
+import { PasswordRequirements } from "@/components/auth/PasswordRequirements"
 import { Button, TextField, CircularProgress, AccordionSection } from "@/components/settings"
 
 import type { SettingsSectionProps } from "@/pages/settings/types"
@@ -75,6 +76,8 @@ export function PasswordSection({
             disabled={identityPending}
           />
         </div>
+        {/* The server's rules for the new password, met or not as it is typed. */}
+        <PasswordRequirements password={newPasswordValue} />
         <div className="flex flex-col sm:flex-row gap-2.5 items-start sm:items-center">
           <TextField
             fullWidth
