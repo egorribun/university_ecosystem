@@ -138,7 +138,7 @@ test("live MapLibre zoom has no main-thread long task at or above 50 ms", async 
   })
 
   await page.goto(MAP_URL, { waitUntil: "commit" })
-  await page.locator(".map-viewport").scrollIntoViewIfNeeded()
+  await mapFeatureViewport(page).scrollIntoViewIfNeeded()
   const [styleResponse, vectorTileResponse] = await Promise.all([
     styleResponsePromise,
     vectorTileResponsePromise,
@@ -289,7 +289,7 @@ test("live MapLibre wheel and pinch zoom have no long task at or above 50 ms", a
 
     await expect(page.locator("html")).toHaveAttribute("lang", "ru")
     await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light")
-    await page.locator(".map-viewport").scrollIntoViewIfNeeded()
+    await mapFeatureViewport(page).scrollIntoViewIfNeeded()
     await Promise.all([styleResponsePromise, vectorTileResponsePromise])
 
     const canvas = page.locator(".maplibregl-canvas")
@@ -378,6 +378,16 @@ async function routeDeterministicMapResources(page: Page): Promise<void> {
   await page.route(`https://${MAP_RESOURCE_HOST}/data/v3/**`, (route) =>
     route.fulfill({ status: 200, contentType: "application/x-protobuf", body: Buffer.alloc(0) })
   )
+}
+
+/**
+ * The map feature's own viewport. While the lazy map feature loads, the /map route shows a
+ * skeleton that reuses the `.map-viewport` sizing class. A scroll resolves its element once,
+ * so a scroll bound to that skeleton fails when React replaces it; the feature viewport, the
+ * only fullscreen root, stays attached.
+ */
+function mapFeatureViewport(page: Page): Locator {
+  return page.locator(".map-viewport[data-map-fullscreen-root]")
 }
 
 async function startMapZoomLongTaskMeasurement(page: Page): Promise<boolean> {

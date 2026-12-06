@@ -1,5 +1,5 @@
 import { expect, loginAs, test } from "./fixtures"
-import type { Page } from "@playwright/test"
+import type { Locator, Page } from "@playwright/test"
 
 const CAMPUS_CENTER = { longitude: 37.81478, latitude: 55.7144 }
 const CENTER_TOLERANCE_DEGREES = 0.0001
@@ -152,7 +152,7 @@ async function openLiveMap(page: Page, viewport: { width: number; height: number
     await loginAs(page, "student")
     await page.goto(MAP_URL, { waitUntil: "commit" })
     // The map loads with the page; its placeholder is only a loading state, not a control.
-    const mapViewport = page.locator(".map-viewport")
+    const mapViewport = mapFeatureViewport(page)
     await expect(mapViewport).toBeVisible({ timeout: 30_000 })
     await mapViewport.scrollIntoViewIfNeeded()
 
@@ -409,4 +409,14 @@ async function wheelAndReadEndFrame(page: Page): Promise<number> {
   await armGestureEndFrame(page, "wheel")
   await page.mouse.wheel(0, 500)
   return readGestureEndFrame(page)
+}
+
+/**
+ * The map feature's own viewport. While the lazy map feature loads, the /map route shows a
+ * skeleton that reuses the `.map-viewport` sizing class. A scroll resolves its element once,
+ * so a scroll bound to that skeleton fails when React replaces it; the feature viewport, the
+ * only fullscreen root, stays attached.
+ */
+function mapFeatureViewport(page: Page): Locator {
+  return page.locator(".map-viewport[data-map-fullscreen-root]")
 }

@@ -9,6 +9,7 @@ const specUrl = new URL("./map-zoom-longtask.live.spec.ts", import.meta.url)
 const configUrl = new URL("../../playwright.live.config.ts", import.meta.url)
 const mapFeatureUrl = new URL("../../src/features/map/MapFeature.tsx", import.meta.url)
 const mapLibreUrl = new URL("../../src/components/map/MapLibreMap.tsx", import.meta.url)
+const mapPageUrl = new URL("../../src/pages/Map.tsx", import.meta.url)
 const gestureSpecUrl = new URL("./map-gesture-isolation.live.spec.ts", import.meta.url)
 const planUrl = new URL("../../../docs/superpowers/plans/MVP_MASTER_PLAN.md", import.meta.url)
 const diagnosticUrl = new URL("./map-zoom-longtask-diagnostic.ts", import.meta.url)
@@ -37,10 +38,11 @@ test("map zoom long-task acceptance observes the real MapLibre browser path", as
     assert.fail("the live map zoom long-task scenario must exist")
   }
 
-  const [config, mapFeature, mapLibre, gestureSpec, plan] = await Promise.all([
+  const [config, mapFeature, mapLibre, mapPage, gestureSpec, plan] = await Promise.all([
     readFile(configUrl, "utf8"),
     readFile(mapFeatureUrl, "utf8"),
     readFile(mapLibreUrl, "utf8"),
+    readFile(mapPageUrl, "utf8"),
     readFile(gestureSpecUrl, "utf8"),
     readFile(planUrl, "utf8"),
   ])
@@ -66,6 +68,16 @@ test("map zoom long-task acceptance observes the real MapLibre browser path", as
         /waitForResponse\([\s\S]*?\/styles\/[\s\S]*?waitForResponse\([\s\S]*?\/data\/v3\/[\s\S]*?await page\.goto\(MAP_URL/gu
       ),
     ].length,
+    2
+  )
+  // The route's loading skeleton shares the .map-viewport sizing class and is replaced by
+  // the map feature, so both scenarios scroll only the feature's own fullscreen root.
+  assert.match(mapFeature, /className="map-viewport [^"]*"\s+data-map-fullscreen-root=""/u)
+  assert.doesNotMatch(mapPage, /data-map-fullscreen-root/u)
+  assert.match(spec, /page\.locator\("\.map-viewport\[data-map-fullscreen-root\]"\)/u)
+  assert.doesNotMatch(spec, /locator\("\.map-viewport"\)/u)
+  assert.equal(
+    [...spec.matchAll(/await mapFeatureViewport\(page\)\.scrollIntoViewIfNeeded\(\)/gu)].length,
     2
   )
   assert.match(spec, /waitForResponse\([\s\S]*?\/styles\//u)
