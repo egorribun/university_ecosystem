@@ -174,7 +174,9 @@ vi.mock("@/components/map/WeatherParticles", () => ({
 
 let MapLibreMapComponent: (typeof import("@/components/map/MapLibreMap"))["MapLibreMapComponent"]
 let getMapPixelRatio: (typeof import("@/components/map/MapLibreMap"))["getMapPixelRatio"]
+let shouldPlayCampusIntro: (typeof import("@/components/map/MapLibreMap"))["shouldPlayCampusIntro"]
 let MAX_MAP_PIXEL_RATIO: number
+let CAMPUS_INTRO_DURATION_MS: number
 
 type MockMap = {
   loaded: ReturnType<typeof vi.fn>
@@ -245,29 +247,46 @@ function currentMoveStartHandler() {
   return renderedMapProps.current.onMoveStart as (event: { originalEvent?: unknown }) => void
 }
 
-function captureIntroSchedule() {
+/** Hold readiness frames so a test decides when the map is seen as loaded. */
+function captureReadinessFrames() {
   let pendingFrame: FrameRequestCallback | undefined
-  let introCallback: (() => void) | undefined
-  const realSetTimeout = globalThis.setTimeout
   const spies = [
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
       pendingFrame = callback
       return 1
     }),
-    vi.spyOn(globalThis, "setTimeout").mockImplementation((handler, timeout) => {
-      if (timeout === 300) {
-        introCallback = handler as unknown as () => void
-        return 99 as unknown as ReturnType<typeof globalThis.setTimeout>
-      }
-      return realSetTimeout(handler, timeout)
-    }),
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => undefined),
   ]
   return {
     runFrame: () => act(() => pendingFrame?.(0)),
-    introCallback: () => introCallback,
     restore: () => spies.forEach((spy) => spy.mockRestore()),
   }
 }
+
+/** Scoped spy + mockRestore: restoreAllMocks would wipe the global setupTests
+ *  matchMedia vi.fn() implementation for later tests. */
+function preferReducedMotion() {
+  return vi.spyOn(window, "matchMedia").mockReturnValue({
+    matches: true,
+    media: "(prefers-reduced-motion: reduce)",
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  } as unknown as MediaQueryList)
+}
+
+const CAMPUS_INTRO_FLIGHT = {
+  center: [37.81478, 55.7144],
+  zoom: 17,
+  pitch: 45,
+  bearing: 0,
+  duration: 1200,
+}
+
+const CAMPUS_VIEW = { longitude: 37.81478, latitude: 55.7144, zoom: 17, pitch: 45, bearing: 0 }
 
 const baseProps = {
   selectedBuilding: null,
@@ -278,13 +297,13 @@ const baseProps = {
 }
 
 describe("MapLibreMap", () => {
-  it("starts at a campus-detail zoom that keeps interactive markers separated", () => {
+  it("starts the intro above the campus, two zoom levels out", () => {
     render(<MapLibreMapComponent {...baseProps} />)
 
     expect(renderedMapProps.current.initialViewState).toEqual({
       longitude: 37.81478,
       latitude: 55.7144,
-      zoom: 17,
+      zoom: 15,
       pitch: 0,
       bearing: -20,
     })
@@ -345,8 +364,13 @@ describe("MapLibreMap", () => {
     translationState.language = "en"
     translationState.namespaces = []
     vi.resetModules()
-    ;({ MapLibreMapComponent, getMapPixelRatio, MAX_MAP_PIXEL_RATIO } =
-      await import("@/components/map/MapLibreMap"))
+    ;({
+      MapLibreMapComponent,
+      getMapPixelRatio,
+      shouldPlayCampusIntro,
+      MAX_MAP_PIXEL_RATIO,
+      CAMPUS_INTRO_DURATION_MS,
+    } = await import("@/components/map/MapLibreMap"))
   })
 
   afterEach(() => {
@@ -426,7 +450,23 @@ describe("MapLibreMap", () => {
     expect(poiOffset("gorzdrav")).not.toEqual(poiOffset("fix-price"))
   })
 
-  it("on map-ready resizes, sets the sky, and runs the cinematic flyTo intro", async () => {
+  it.each([
+    [{ hasUrlViewport: false, prefersReducedMotion: false, lowPowerDevice: false }, true],
+    [{ hasUrlViewport: true, prefersReducedMotion: false, lowPowerDevice: false }, false],
+    [{ hasUrlViewport: false, prefersReducedMotion: true, lowPowerDevice: false }, false],
+    [{ hasUrlViewport: false, prefersReducedMotion: false, lowPowerDevice: true }, false],
+    [{ hasUrlViewport: true, prefersReducedMotion: true, lowPowerDevice: true }, false],
+  ])("decides whether a visit plays the intro for %o", (conditions, expected) => {
+    expect(shouldPlayCampusIntro(conditions)).toBe(expected)
+  })
+
+  it("flies in for one hero motion token", async () => {
+    const { motion } = await import("@/theme/tokens")
+    expect(CAMPUS_INTRO_DURATION_MS).toBe(motion.durationHero * 1000)
+    expect(CAMPUS_INTRO_DURATION_MS).toBe(1200)
+  })
+
+  it("on map-ready resizes, sets the sky, and runs the campus fly-in intro", async () => {
     window.matchMedia = vi.fn().mockImplementation((query) => ({
       matches: false,
       media: query,
@@ -450,18 +490,8 @@ describe("MapLibreMap", () => {
       "fog-ground-blend": 0.5,
     })
     expect(window.matchMedia).toHaveBeenCalledWith("(prefers-reduced-motion: reduce)")
-    await waitFor(
-      () =>
-        expect(map.flyTo).toHaveBeenCalledWith({
-          center: [37.81478, 55.7144],
-          zoom: 17,
-          pitch: 45,
-          bearing: 0,
-          duration: 2500,
-          essential: true,
-        }),
-      { timeout: 1500 }
-    )
+    expect(map.flyTo).toHaveBeenCalledExactlyOnceWith(CAMPUS_INTRO_FLIGHT)
+    expect(map.jumpTo).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -584,51 +614,49 @@ describe("MapLibreMap", () => {
     )
   })
 
-  it("jumps (no animation) when the user prefers reduced motion", async () => {
+  it("starts at the campus view without animation when the user prefers reduced motion", async () => {
     const map = makeMap()
-    // Scoped spy + mockRestore — restoreAllMocks would wipe the global
-    // setupTests matchMedia vi.fn() implementation for later tests.
-    const mm = vi.spyOn(window, "matchMedia").mockReturnValue({
-      matches: true,
-      media: "(prefers-reduced-motion: reduce)",
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    } as unknown as MediaQueryList)
+    const mm = preferReducedMotion()
     try {
       render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} />)
-      await waitFor(() =>
-        expect(map.jumpTo).toHaveBeenCalledWith({
-          center: [37.81478, 55.7144],
-          zoom: 17,
-          pitch: 45,
-          bearing: 0,
-        })
-      )
+      expect(renderedMapProps.current.initialViewState).toEqual(CAMPUS_VIEW)
+      await waitFor(() => expect(map.resize).toHaveBeenCalled())
       expect(map.flyTo).not.toHaveBeenCalled()
+      expect(map.jumpTo).not.toHaveBeenCalled()
     } finally {
       mm.mockRestore()
     }
   })
 
-  it("jumps (no animation) on an explicitly constrained device", async () => {
+  it("starts at the campus view without animation on an explicitly constrained device", async () => {
     deviceState.lowPower = true
     const map = makeMap()
 
     render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} />)
 
-    await waitFor(() =>
-      expect(map.jumpTo).toHaveBeenCalledWith({
-        center: [37.81478, 55.7144],
-        zoom: 17,
-        pitch: 45,
-        bearing: 0,
-      })
-    )
+    expect(renderedMapProps.current.initialViewState).toEqual(CAMPUS_VIEW)
+    await waitFor(() => expect(map.resize).toHaveBeenCalled())
     expect(map.flyTo).not.toHaveBeenCalled()
+    expect(map.jumpTo).not.toHaveBeenCalled()
+  })
+
+  it("decides the intro once at mount, not when the motion preference changes later", () => {
+    const frames = captureReadinessFrames()
+    const map = makeMap()
+    map.loaded.mockReturnValue(false)
+    try {
+      render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} />)
+      const mm = preferReducedMotion()
+      try {
+        map.loaded.mockReturnValue(true)
+        frames.runFrame()
+        expect(map.flyTo).toHaveBeenCalledExactlyOnceWith(CAMPUS_INTRO_FLIGHT)
+      } finally {
+        mm.mockRestore()
+      }
+    } finally {
+      frames.restore()
+    }
   })
 
   it("eases to the selected building when one is chosen", async () => {
@@ -681,7 +709,8 @@ describe("MapLibreMap", () => {
         })
       )
       expect(map.resize).toHaveBeenCalledTimes(1)
-      expect(map.jumpTo).toHaveBeenCalledTimes(1)
+      expect(map.jumpTo).not.toHaveBeenCalled()
+      expect(map.flyTo).not.toHaveBeenCalled()
     } finally {
       requestFrame.mockRestore()
     }
@@ -1087,34 +1116,146 @@ describe("MapLibreMap", () => {
     expect(onMapMoveEnd).toHaveBeenCalledWith(expect.objectContaining({ zoom: 16 }))
   })
 
-  it("does not fly the intro over a gesture that began while it was pending", () => {
+  it("waits for the loaded map before it starts the intro", () => {
+    const frames = captureReadinessFrames()
     const map = makeMap()
-    const schedule = captureIntroSchedule()
+    map.loaded.mockReturnValue(false)
     try {
       render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} />)
-      schedule.runFrame()
-      expect(schedule.introCallback()).toBeDefined()
-      act(() => currentMoveStartHandler()({ originalEvent: { type: "wheel" } }))
-      act(() => schedule.introCallback()?.())
+      frames.runFrame()
+      frames.runFrame()
       expect(map.flyTo).not.toHaveBeenCalled()
+
+      map.loaded.mockReturnValue(true)
+      frames.runFrame()
+      expect(map.flyTo).toHaveBeenCalledExactlyOnceWith(CAMPUS_INTRO_FLIGHT)
     } finally {
-      schedule.restore()
+      frames.restore()
+    }
+  })
+
+  it("keeps a pending intro when marker data, theme and time of day change before loading", () => {
+    const frames = captureReadinessFrames()
+    const map = makeMap()
+    const ref = makeRef(map)
+    const event = { id: "refresh-event", buildingId: "ГУК", geoCoords: [45.6, 12.3] } as never
+    map.loaded.mockReturnValue(false)
+    try {
+      const { rerender } = render(<MapLibreMapComponent {...baseProps} mapRef={ref} />)
+      frames.runFrame()
+      rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} mapEvents={[event]} />)
+      rerender(
+        <MapLibreMapComponent
+          {...baseProps}
+          mapRef={ref}
+          mapEvents={[event]}
+          isDark
+          timePeriod="dusk"
+        />
+      )
+      frames.runFrame()
+      expect(map.flyTo).not.toHaveBeenCalled()
+
+      map.loaded.mockReturnValue(true)
+      frames.runFrame()
+      expect(map.flyTo).toHaveBeenCalledExactlyOnceWith(CAMPUS_INTRO_FLIGHT)
+    } finally {
+      frames.restore()
+    }
+  })
+
+  it("neither cancels nor repeats a started intro when marker data refreshes", () => {
+    const frames = captureReadinessFrames()
+    const map = makeMap()
+    const ref = makeRef(map)
+    const event = { id: "refresh-event", buildingId: "ГУК", geoCoords: [45.6, 12.3] } as never
+    try {
+      const { rerender, unmount } = render(<MapLibreMapComponent {...baseProps} mapRef={ref} />)
+      frames.runFrame()
+      expect(map.flyTo).toHaveBeenCalledExactlyOnceWith(CAMPUS_INTRO_FLIGHT)
+
+      rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} mapEvents={[event]} />)
+      frames.runFrame()
+      rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} mapEvents={[event]} isDark />)
+      frames.runFrame()
+      unmount()
+
+      expect(map.project).toHaveBeenCalledWith([12.3, 45.6])
+      expect(map.flyTo).toHaveBeenCalledOnce()
+      expect(map.jumpTo).not.toHaveBeenCalled()
+    } finally {
+      frames.restore()
+    }
+  })
+
+  it("plays the intro once when StrictMode repeats its effects", () => {
+    const requestFrame = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        callback(0)
+        return 1
+      })
+    const map = makeMap()
+    try {
+      render(
+        <StrictMode>
+          <MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} />
+        </StrictMode>
+      )
+      expect(map.flyTo).toHaveBeenCalledExactlyOnceWith(CAMPUS_INTRO_FLIGHT)
+    } finally {
+      requestFrame.mockRestore()
     }
   })
 
   it("skips the intro when a gesture began before the map finished loading", () => {
+    const frames = captureReadinessFrames()
     const map = makeMap()
-    const schedule = captureIntroSchedule()
+    map.loaded.mockReturnValue(false)
     try {
       render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} />)
       act(() => currentMoveStartHandler()({ originalEvent: { type: "wheel" } }))
-      schedule.runFrame()
+      map.loaded.mockReturnValue(true)
+      frames.runFrame()
       expect(map.resize).toHaveBeenCalled()
-      expect(schedule.introCallback()).toBeUndefined()
       expect(map.flyTo).not.toHaveBeenCalled()
       expect(map.jumpTo).not.toHaveBeenCalled()
     } finally {
-      schedule.restore()
+      frames.restore()
+    }
+  })
+
+  it("keeps the intro for a programmatic camera move before the map loaded", () => {
+    const frames = captureReadinessFrames()
+    const map = makeMap()
+    map.loaded.mockReturnValue(false)
+    try {
+      render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} />)
+      act(() => currentMoveStartHandler()({}))
+      map.loaded.mockReturnValue(true)
+      frames.runFrame()
+      expect(map.flyTo).toHaveBeenCalledExactlyOnceWith(CAMPUS_INTRO_FLIGHT)
+    } finally {
+      frames.restore()
+    }
+  })
+
+  it("skips the intro when a building was selected before the map finished loading", () => {
+    const frames = captureReadinessFrames()
+    const map = makeMap()
+    const ref = makeRef(map)
+    const easeTo = (ref.current as unknown as { easeTo: ReturnType<typeof vi.fn> }).easeTo
+    map.loaded.mockReturnValue(false)
+    try {
+      const { rerender } = render(<MapLibreMapComponent {...baseProps} mapRef={ref} />)
+      rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ГУК" />)
+      expect(easeTo).toHaveBeenCalledOnce()
+      map.loaded.mockReturnValue(true)
+      frames.runFrame()
+      expect(map.resize).toHaveBeenCalled()
+      expect(map.flyTo).not.toHaveBeenCalled()
+    } finally {
+      frames.restore()
     }
   })
 
@@ -1286,63 +1427,19 @@ describe("MapLibreMap", () => {
     }
   })
 
-  it("does not start the intro after its timeout was cancelled by unmount", () => {
+  it("does not start the intro when the map loads after unmount", () => {
+    const frames = captureReadinessFrames()
     const map = makeMap()
-    let pendingFrame: FrameRequestCallback | undefined
-    let introCallback: (() => void) | undefined
-    const requestAnimationFrame = vi
-      .spyOn(window, "requestAnimationFrame")
-      .mockImplementation((callback) => {
-        pendingFrame = callback
-        return 1
-      })
-    const realSetTimeout = globalThis.setTimeout
-    const setTimeout = vi.spyOn(globalThis, "setTimeout").mockImplementation((handler, timeout) => {
-      if (timeout === 300) {
-        introCallback = handler as unknown as () => void
-        return 99 as unknown as ReturnType<typeof globalThis.setTimeout>
-      }
-      return realSetTimeout(handler, timeout)
-    })
-    const clearTimeout = vi.spyOn(globalThis, "clearTimeout")
-
+    map.loaded.mockReturnValue(false)
     try {
       const { unmount } = render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} />)
-      act(() => {
-        pendingFrame?.(0)
-      })
-      expect(map.resize).toHaveBeenCalled()
-      expect(introCallback).toBeDefined()
+      frames.runFrame()
       unmount()
-      expect(clearTimeout).toHaveBeenCalledWith(99)
-      introCallback?.()
+      map.loaded.mockReturnValue(true)
+      frames.runFrame()
       expect(map.flyTo).not.toHaveBeenCalled()
     } finally {
-      requestAnimationFrame.mockRestore()
-      setTimeout.mockRestore()
-      clearTimeout.mockRestore()
-    }
-  })
-
-  it("does not clear a nonexistent intro timeout after an immediate reduced-motion jump", () => {
-    const map = makeMap()
-    const requestAnimationFrame = vi
-      .spyOn(window, "requestAnimationFrame")
-      .mockImplementation((callback) => {
-        callback(0)
-        return 1
-      })
-    const clearTimeout = vi.spyOn(globalThis, "clearTimeout")
-    deviceState.lowPower = true
-
-    try {
-      const { unmount } = render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} />)
-      expect(map.jumpTo).toHaveBeenCalledTimes(1)
-      unmount()
-      expect(clearTimeout).not.toHaveBeenCalledWith(null)
-    } finally {
-      requestAnimationFrame.mockRestore()
-      clearTimeout.mockRestore()
+      frames.restore()
     }
   })
 

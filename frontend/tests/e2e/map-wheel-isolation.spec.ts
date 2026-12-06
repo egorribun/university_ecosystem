@@ -83,9 +83,10 @@ async function openMapPage(
     timeout: 30_000,
   })
 
-  const placeholder = page.getByTestId("map-activation-placeholder")
-  await expect(placeholder).toBeVisible({ timeout: 30_000 })
-  return { placeholder, touchSession }
+  // The map loads with the page; this viewport holds its loading state, then the map.
+  const mapViewport = page.locator(".map-viewport")
+  await expect(mapViewport).toBeVisible({ timeout: 30_000 })
+  return { mapViewport, touchSession }
 }
 
 test("MapLibre captures wheel zoom without scrolling the page or shifting its viewport", async ({
@@ -94,7 +95,18 @@ test("MapLibre captures wheel zoom without scrolling the page or shifting its vi
 }) => {
   test.skip(browserName !== "chromium", "the gesture test requires Chromium WebGL")
   await useMockApi(page)
-  const { placeholder } = await openMapPage(page, { width: 1280, height: 900 })
+  // Hold the MapLibre chunk so the loading state is measured before the map replaces it.
+  let releaseMapChunk: () => void = () => undefined
+  const mapChunkGate = new Promise<void>((resolve) => {
+    releaseMapChunk = resolve
+  })
+  await page.route(/\/assets\/vendor-map-[^/]+\.js$/u, async (route) => {
+    await mapChunkGate
+    await route.continue()
+  })
+  const { mapViewport } = await openMapPage(page, { width: 1280, height: 900 })
+  const loadingPlaceholder = page.getByTestId("map-loading-placeholder")
+  await expect(loadingPlaceholder).toBeVisible()
 
   const initialScrollY = await page.evaluate(() => Math.round(window.scrollY))
   await page.mouse.move(12, 12)
@@ -105,23 +117,22 @@ test("MapLibre captures wheel zoom without scrolling the page or shifting its vi
     })
     .toBeGreaterThan(initialScrollY)
 
-  await placeholder.scrollIntoViewIfNeeded()
-  const mapViewport = page.locator(".map-viewport")
-  const beforeActivation = await mapViewport.boundingBox()
-  expect(beforeActivation).not.toBeNull()
+  await mapViewport.scrollIntoViewIfNeeded()
+  const beforeMapLoad = await mapViewport.boundingBox()
+  expect(beforeMapLoad).not.toBeNull()
   const documentTopBefore =
-    beforeActivation!.y + (await page.evaluate(() => Math.round(window.scrollY)))
+    beforeMapLoad!.y + (await page.evaluate(() => Math.round(window.scrollY)))
 
-  await placeholder.click()
+  releaseMapChunk()
   const canvas = page.locator(".maplibregl-canvas")
   await expect(canvas).toBeVisible({ timeout: 30_000 })
+  await expect(loadingPlaceholder).toHaveCount(0)
 
-  const afterActivation = await mapViewport.boundingBox()
-  expect(afterActivation).not.toBeNull()
-  const documentTopAfter =
-    afterActivation!.y + (await page.evaluate(() => Math.round(window.scrollY)))
+  const afterMapLoad = await mapViewport.boundingBox()
+  expect(afterMapLoad).not.toBeNull()
+  const documentTopAfter = afterMapLoad!.y + (await page.evaluate(() => Math.round(window.scrollY)))
   expect(Math.abs(documentTopAfter - documentTopBefore)).toBeLessThanOrEqual(1)
-  expect(Math.abs(afterActivation!.height - beforeActivation!.height)).toBeLessThanOrEqual(1)
+  expect(Math.abs(afterMapLoad!.height - beforeMapLoad!.height)).toBeLessThanOrEqual(1)
 
   const canvasBounds = await canvas.boundingBox()
   expect(canvasBounds).not.toBeNull()
@@ -164,12 +175,11 @@ test("MapLibre captures a mobile two-finger pinch without page zoom or scroll", 
 }) => {
   test.skip(browserName !== "chromium", "the touch gesture test requires Chromium CDP")
   await useMockApi(page)
-  const { placeholder, touchSession } = await openMapPage(page, { width: 390, height: 844 }, true)
+  const { mapViewport, touchSession } = await openMapPage(page, { width: 390, height: 844 }, true)
   expect(touchSession).not.toBeNull()
 
   try {
-    await placeholder.scrollIntoViewIfNeeded()
-    await placeholder.click()
+    await mapViewport.scrollIntoViewIfNeeded()
     const canvas = page.locator(".maplibregl-canvas")
     await expect(canvas).toBeVisible({ timeout: 30_000 })
     const canvasBounds = await canvas.boundingBox()

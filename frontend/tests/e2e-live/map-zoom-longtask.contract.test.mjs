@@ -49,15 +49,25 @@ test("map zoom long-task acceptance observes the real MapLibre browser path", as
     plan,
     /В v1\.1: полный lab protocol navbar CLS <0\.1, отсутствие map long tasks ≥50 ms/u
   )
-  assert.match(mapFeature, /data-testid="map-activation-placeholder"/u)
-  assert.match(mapFeature, /setMapReady\(true\)/u)
+  // The map loads with the page; its placeholder is only a loading state.
+  assert.match(mapFeature, /data-testid="map-loading-placeholder"/u)
+  assert.doesNotMatch(mapFeature, /map-activation-placeholder|setMapReady/u)
   assert.match(mapLibre, /https:\/\/tiles\.openfreemap\.org\/styles\/bright/u)
   assert.match(mapLibre, /if \(!map \|\| !map\.loaded\(\)\)/u)
 
   assert.match(spec, /live MapLibre zoom has no main-thread long task at or above 50 ms/u)
   assert.match(spec, /await loginAs\(page, "student"\)/u)
   assert.match(spec, /await page\.goto\(MAP_URL/u)
-  assert.match(spec, /map-activation-placeholder/u)
+  assert.doesNotMatch(spec, /map-activation-placeholder|placeholder\.click/u)
+  // Both scenarios wait for the pinned resources from the navigation that loads the map on.
+  assert.equal(
+    [
+      ...spec.matchAll(
+        /waitForResponse\([\s\S]*?\/styles\/[\s\S]*?waitForResponse\([\s\S]*?\/data\/v3\/[\s\S]*?await page\.goto\(MAP_URL/gu
+      ),
+    ].length,
+    2
+  )
   assert.match(spec, /waitForResponse\([\s\S]*?\/styles\//u)
   assert.match(spec, /waitForResponse\([\s\S]*?\/data\/v3\//u)
   assert.match(spec, /\.maplibregl-canvas/u)

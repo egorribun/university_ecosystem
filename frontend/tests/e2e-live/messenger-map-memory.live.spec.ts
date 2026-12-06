@@ -15,9 +15,10 @@ import {
 } from "./heap-plateau"
 import {
   MAP_LIVE_URL,
-  activateLiveMap,
   routeDeterministicMapResources,
   trackMapResourceRequests,
+  waitForLiveMap,
+  waitForMapResources,
 } from "./map-live-resources"
 
 // R86 (§13 «протестирован на утечки памяти при анимациях», outside Stories): open and close
@@ -68,13 +69,14 @@ test("map open-close cycles reach a heap plateau without listener growth", async
   const pendingMapRequests = trackMapResourceRequests(page)
   await routeDeterministicMapResources(page)
   await prepareMemoryPage(page, testInfo.project.name)
+  const firstMapResources = waitForMapResources(page)
   await page.goto(MAP_LIVE_URL)
   await expectRussianLightDocument(page, "/map")
 
-  // The first activation loads the lazy MapLibre chunk; the logo then opens the dashboard
-  // through the router, so every later cycle stays in this document's heap.
+  // The first visit loads the lazy MapLibre chunk with the page; the logo then opens the
+  // dashboard through the router, so every later cycle stays in this document's heap.
   const canvas = page.locator(".maplibregl-canvas")
-  await activateLiveMap(page, pendingMapRequests)
+  await waitForLiveMap(page, pendingMapRequests, firstMapResources)
   await page.locator("#navbar-logo-link").click()
   await expect.poll(() => new URL(page.url()).pathname).toBe("/dashboard")
   await expect(canvas).toHaveCount(0)
@@ -82,13 +84,14 @@ test("map open-close cycles reach a heap plateau without listener growth", async
   const cdp = await page.context().newCDPSession(page)
   try {
     const measured = await measureOpenCloseCycles(page, cdp, async () => {
+      const mapResources = waitForMapResources(page)
       await page.goBack()
       await expect.poll(() => new URL(page.url()).pathname).toBe("/map")
-      await activateLiveMap(page, pendingMapRequests)
+      await waitForLiveMap(page, pendingMapRequests, mapResources)
       await page.goForward()
       await expect.poll(() => new URL(page.url()).pathname).toBe("/dashboard")
       await expect(canvas).toHaveCount(0)
-      await expect(page.getByTestId("map-activation-placeholder")).toHaveCount(0)
+      await expect(page.getByTestId("map-loading-placeholder")).toHaveCount(0)
     })
     expectMemoryPlateau(measured, "map")
   } finally {
