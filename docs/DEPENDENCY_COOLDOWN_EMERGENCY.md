@@ -566,6 +566,15 @@ audit commands and global maturity rule remain unchanged. No advisory
 suppression, scanner bypass, merge or deployment is authorized by this
 exception. All required hosted checks remain mandatory on the final source.
 
+Closure, 2026-12-06: this exception is closed. The exception expired as
+scheduled at `2026-12-06T03:57:00.653Z`, when cross-spawn 7.1.2 completed the
+ordinary seven-day maturity period. The 7.1.2 records in
+`frontend/package-lock.json` and `package-lock.json` remain unchanged. The
+frontend override `"cross-spawn": "7.1.2"` also remains, because
+`@hey-api/shared` 0.5.0 still pins 7.0.6 exactly; it is now an ordinary
+security override, not a cooldown exception. This entry is history, not an
+active permission.
+
 ## Exact Alpine OpenSSL and apk-tools exception, 2026-12-01
 
 On 2026-12-01 Alpine replaced the Caddy runtime pins in the `v3.23/main`
