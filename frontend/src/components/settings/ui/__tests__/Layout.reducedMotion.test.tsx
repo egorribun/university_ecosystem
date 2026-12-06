@@ -122,10 +122,10 @@ describe("settings layout reduced motion", () => {
     expect(preference.listeners.size).toBe(0)
   })
 
-  it("updates the selected tab indicator transition as the preference changes", () => {
+  it("marks the selected tab with a static underline that has no motion to reduce", () => {
     const preference = createMotionPreference(false)
-    vi.spyOn(window, "matchMedia").mockReturnValue(preference.query)
-    const view = render(
+    const matchMedia = vi.spyOn(window, "matchMedia").mockReturnValue(preference.query)
+    render(
       <Motion.LazyMotion features={Motion.domAnimation}>
         <Motion.MotionConfig reducedMotion="never">
           <SelectedTabs />
@@ -133,27 +133,32 @@ describe("settings layout reduced motion", () => {
       </Motion.LazyMotion>
     )
     const tabs = screen.getAllByRole("tab")
-    const indicatorTransition = (tab: HTMLElement) => {
-      const indicator = tab.querySelector("div")
-      if (!indicator) throw new Error("Selected tab indicator was not rendered")
-      const visualElement = Motion.visualElementStore.get(indicator)
-      if (!visualElement) throw new Error("Indicator has no Framer visual element")
-      return visualElement.getProps().transition
+    const underline = (tab: HTMLElement) => tab.querySelector('[aria-hidden="true"]')
+    const expectStaticUnderline = (tab: HTMLElement) => {
+      expect(tab).toHaveAttribute("aria-selected", "true")
+      const mark = underline(tab)
+      if (!mark) throw new Error("Selected tab underline was not rendered")
+      expect(mark.tagName).toBe("SPAN")
+      expect(mark).toHaveClass("absolute", "inset-x-0", "bottom-0", "h-0.5", "bg-brand")
+      // A layoutId element is a Framer visual element; under the app's
+      // domAnimation features it never slid between tabs.
+      expect(Motion.visualElementStore.get(mark)).toBeUndefined()
+      expect(mark).not.toHaveAttribute("style")
     }
 
-    expect(indicatorTransition(tabs[0]!)).toEqual({ type: "spring", bounce: 0.2, duration: 0.6 })
-    act(() => preference.set(true))
+    expectStaticUnderline(tabs[0]!)
+    expect(underline(tabs[1]!)).toBeNull()
+
     fireEvent.click(tabs[1]!)
-    expect(tabs[1]).toHaveAttribute("aria-selected", "true")
-    expect(indicatorTransition(tabs[1]!)).toEqual({ duration: 0 })
+    expectStaticUnderline(tabs[1]!)
+    expect(underline(tabs[0]!)).toBeNull()
 
-    act(() => preference.set(false))
+    act(() => preference.set(true))
     fireEvent.click(tabs[0]!)
-    expect(tabs[0]).toHaveAttribute("aria-selected", "true")
-    expect(indicatorTransition(tabs[0]!)).toEqual({ type: "spring", bounce: 0.2, duration: 0.6 })
-
-    view.unmount()
-    expect(preference.listeners.size).toBe(0)
+    expectStaticUnderline(tabs[0]!)
+    expect(underline(tabs[1]!)).toBeNull()
+    // Nothing moves, so the tabs no longer read the reduced-motion preference.
+    expect(matchMedia).not.toHaveBeenCalled()
   })
 
   it("resumes accordion animation after starting with reduced motion in the app provider", async () => {

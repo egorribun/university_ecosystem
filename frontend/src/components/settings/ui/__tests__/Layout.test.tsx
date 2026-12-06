@@ -202,7 +202,7 @@ describe("settings layout primitives", () => {
     expect(onChange).toHaveBeenCalledWith(null, 1)
     onChange.mockClear()
 
-    render(<Tab label="Standalone" selected={false} layoutId="custom-layout" onClick={onChange} />)
+    render(<Tab label="Standalone" selected={false} onClick={onChange} />)
     const standalone = screen.getByRole("tab", { name: "Standalone" })
     expect(standalone).toHaveAttribute("aria-selected", "false")
     expect(standalone).toHaveAttribute("tabindex", "-1")

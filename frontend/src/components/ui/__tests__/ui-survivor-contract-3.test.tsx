@@ -191,15 +191,18 @@ describe("small UI primitive mutation contracts", () => {
     const { rerender, container } = render(
       <Snackbar open message="Saved" onClose={onClose} duration={500} />
     )
-    expect(screen.getByRole("status")).toHaveTextContent("Saved")
+    expect(screen.getByText("Saved", { ignore: ".sr-only" })).toBeInTheDocument()
     vi.advanceTimersByTime(499)
     expect(onClose).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1)
     expect(onClose).toHaveBeenCalledOnce()
+    // Only the empty live region stays mounted.
     rerender(<Snackbar open message="" onClose={onClose} />)
-    expect(container.firstChild).toBeNull()
+    expect(container.querySelector(".z-toast")).toBeNull()
+    expect(container.textContent).toBe("")
     rerender(<Snackbar open={false} message="Hidden" onClose={onClose} />)
-    expect(container.firstChild).toBeNull()
+    expect(container.querySelector(".z-toast")).toBeNull()
+    expect(container.textContent).toBe("")
     vi.useRealTimers()
   })
 })

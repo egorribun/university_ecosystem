@@ -82,10 +82,11 @@ describe("ScheduleSettingsPanel closure paths", () => {
       "text-text-muted-subtle"
     )
     expect(
-      screen.getByRole("button", { name: "schedule:parity.even" }).querySelector("span.absolute")
-    ).toBeInTheDocument()
+      screen.getByRole("button", { name: "schedule:parity.even" }).querySelector("span")
+    ).toBeNull()
     expect(screen.getByRole("button", { name: "schedule:parity.even" })).toHaveClass(
-      "text-inverse-text"
+      "bg-brand-solid",
+      "text-on-brand"
     )
     expect(screen.getByRole("button", { name: "schedule:parity.odd" })).toHaveClass(
       "bg-surface",

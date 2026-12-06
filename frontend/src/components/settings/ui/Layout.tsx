@@ -357,21 +357,17 @@ export function Tab({
   label,
   selected,
   onClick,
-  layoutId = "settings-tab-indicator",
   tabId,
   panelId,
 }: {
   label: string
   selected?: boolean
   onClick?: () => void
-  layoutId?: string
   // Wave 175 SW6 — supplied by parent Tabs via cloneElement.
   index?: number
   tabId?: string
   panelId?: string
 }) {
-  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
-
   return (
     <button
       type="button"
@@ -394,14 +390,13 @@ export function Tab({
             "text-text-secondary hover:text-text-primary hover:bg-surface-hover"
       )}
     >
+      {/* The selected tab's static brand underline. A shared layoutId never
+          slid it: the app's LazyMotion loads domAnimation, without the layout
+          feature, so the selection changes at once, as on FilterChip. */}
       {selected && (
-        <m.div
-          key={String(prefersReducedMotion)}
-          layoutId={layoutId}
+        <span
+          aria-hidden="true"
           className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-brand"
-          transition={
-            prefersReducedMotion ? { duration: 0 } : { type: "spring", bounce: 0.2, duration: 0.6 }
-          }
         />
       )}
       <span>{label}</span>
