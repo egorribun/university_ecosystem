@@ -4,7 +4,7 @@ import { EventCardView, type EventCardViewProps } from "./EventCardView"
 
 // Wave 197 SW4 — EventCardView Storybook fixture (CONTEXT-tier, complex).
 //
-// Pattern mirror of NewsCardView: hero + content + quick-view + admin menu +
+// Pattern mirror of NewsCardView: hero + content + hover preview + admin menu +
 // edit/delete dialogs (lazy via Suspense). Pure presentation, wrapped in
 // <LazyMotion features={domAnimation}> for the m.* tree.
 //

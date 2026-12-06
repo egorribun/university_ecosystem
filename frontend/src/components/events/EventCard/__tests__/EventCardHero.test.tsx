@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, it, expect, vi } from "vitest"
 
 const transitions = vi.hoisted(() => ({
@@ -114,10 +114,8 @@ describe("EventCardHero", () => {
     expect(screen.queryByAltText("events:alt.image")).not.toBeInTheDocument()
     expect(container.querySelector("svg")).not.toBeNull()
     expect(container.querySelector("time")).not.toBeNull()
-    expect(container.querySelector(".animate-pulse")).toHaveClass(
-      "opacity-0",
-      "pointer-events-none"
-    )
+    expect(screen.getByTestId("card-hero-shimmer")).toHaveClass("opacity-0", "pointer-events-none")
+    expect(screen.getByTestId("card-hero-shimmer")).not.toHaveClass("animate-pulse")
   })
 
   it("omits the date badge when startsAt is empty", () => {
@@ -183,48 +181,20 @@ describe("EventCardHero", () => {
     vi.runOnlyPendingTimers()
   })
 
-  it("updates the parallax transform from intersection changes", () => {
-    let callback: IntersectionObserverCallback | undefined
-    const observe = vi.fn()
-    const disconnect = vi.fn()
-    class MockIntersectionObserver {
-      constructor(next: IntersectionObserverCallback) {
-        callback = next
-      }
-
-      observe = observe
-      disconnect = disconnect
-    }
-    vi.stubGlobal("IntersectionObserver", MockIntersectionObserver)
-
-    const { container, unmount } = render(<EventCardHero {...baseProps} />)
-    const img = container.querySelector("[data-parallax-img]") as HTMLElement
-    expect(observe).toHaveBeenCalled()
-
-    callback?.([] as IntersectionObserverEntry[], {} as IntersectionObserver)
-    callback?.(
-      [{ intersectionRatio: 0.25 } as IntersectionObserverEntry],
-      {} as IntersectionObserver
-    )
-    expect(img.style.transform).toBe("translateY(4%) scale(1.12)")
-
-    unmount()
-    expect(disconnect).toHaveBeenCalledOnce()
-  })
-
-  it("skips parallax work when reduced motion is requested", () => {
+  it("keeps the photo static: no scroll observer, transform or zoom", () => {
     const observer = vi.fn()
     vi.stubGlobal("IntersectionObserver", observer)
-    const matchMedia = vi
-      .spyOn(window, "matchMedia")
-      .mockImplementation(
-        (query) => ({ matches: query === "(prefers-reduced-motion: reduce)" }) as MediaQueryList
-      )
 
-    render(<EventCardHero {...baseProps} />)
+    const { rerender } = render(<EventCardHero {...baseProps} />)
+    rerender(<EventCardHero {...baseProps} imageUrl="https://example.test/next.jpg" />)
+    fireEvent.scroll(window)
 
+    const img = screen.getByAltText("events:alt.image")
     expect(observer).not.toHaveBeenCalled()
-    expect(matchMedia).toHaveBeenCalledWith("(prefers-reduced-motion: reduce)")
+    expect(img).not.toHaveAttribute("data-parallax-img")
+    expect(img.style.transform).toBe("")
+    expect(img).toHaveClass("absolute", "inset-0", "h-full", "w-full", "object-cover")
+    expect(img.className).not.toMatch(/scale|transform|transition/u)
   })
 
   it("uses an empty image alt when the event has no title", () => {
@@ -232,44 +202,23 @@ describe("EventCardHero", () => {
     expect(container.querySelector('img[alt=""]')).toBeInTheDocument()
   })
 
-  it("hides the shimmer after either a successful or failed image load", () => {
+  it("stops the shimmer pulse after either a successful or failed image load", () => {
     const { container } = render(<EventCardHero {...baseProps} />)
     const image = screen.getByAltText("events:alt.image")
-    const shimmer = container.querySelector(".animate-pulse") as HTMLElement
+    const shimmer = within(container).getByTestId("card-hero-shimmer")
 
-    expect(shimmer).toHaveClass("opacity-100")
+    expect(shimmer).toHaveClass("animate-pulse", "opacity-100")
     fireEvent.load(image)
+    // Tailwind's pulse sets only the 50% keyframe, so a pulse kept after load
+    // would animate the transparent shimmer back up to half opacity.
     expect(shimmer).toHaveClass("opacity-0", "pointer-events-none")
+    expect(shimmer).not.toHaveClass("animate-pulse")
 
     const { container: secondContainer } = render(<EventCardHero {...baseProps} />)
     fireEvent.error(screen.getAllByAltText("events:alt.image")[1]!)
-    expect(secondContainer.querySelector(".animate-pulse")).toHaveClass("opacity-0")
-  })
-
-  it("rebinds parallax observers when the image source changes", () => {
-    const observers: Array<{
-      observe: ReturnType<typeof vi.fn>
-      disconnect: ReturnType<typeof vi.fn>
-    }> = []
-    class MockIntersectionObserver {
-      observe = vi.fn()
-      disconnect = vi.fn()
-
-      constructor(_callback: IntersectionObserverCallback) {
-        observers.push(this)
-      }
-    }
-    vi.stubGlobal("IntersectionObserver", MockIntersectionObserver)
-    vi.spyOn(window, "matchMedia").mockReturnValue({ matches: false } as MediaQueryList)
-
-    const { rerender } = render(<EventCardHero {...baseProps} />)
-    expect(observers).toHaveLength(1)
-    expect(observers[0]?.observe).toHaveBeenCalledOnce()
-
-    rerender(<EventCardHero {...baseProps} imageUrl="https://example.test/next.jpg" />)
-    expect(observers).toHaveLength(2)
-    expect(observers[0]?.disconnect).toHaveBeenCalledOnce()
-    expect(observers[1]?.observe).toHaveBeenCalledOnce()
+    const secondShimmer = within(secondContainer).getByTestId("card-hero-shimmer")
+    expect(secondShimmer).toHaveClass("opacity-0")
+    expect(secondShimmer).not.toHaveClass("animate-pulse")
   })
 
   it("rebinds the back-navigation transition when the event id changes", () => {
@@ -286,24 +235,6 @@ describe("EventCardHero", () => {
     )
     expect(transitions.clearEventsHeroId).toHaveBeenCalledOnce()
     vi.runOnlyPendingTimers()
-  })
-
-  it("passes the complete parallax threshold configuration to the observer", () => {
-    let observerOptions: IntersectionObserverInit | undefined
-    class MockIntersectionObserver {
-      observe = vi.fn()
-      disconnect = vi.fn()
-
-      constructor(_callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
-        observerOptions = options
-      }
-    }
-    vi.stubGlobal("IntersectionObserver", MockIntersectionObserver)
-    vi.spyOn(window, "matchMedia").mockReturnValue({ matches: false } as MediaQueryList)
-
-    render(<EventCardHero {...baseProps} />)
-
-    expect(observerOptions).toEqual({ threshold: [0, 0.25, 0.5, 0.75, 1] })
   })
 
   it("passes the complete date formatting options to the formatter", () => {
@@ -323,24 +254,15 @@ describe("EventCardHero", () => {
     )
   })
 
-  it("does not create a parallax observer when no image source exists", () => {
-    const observer = vi.fn()
-    vi.stubGlobal("IntersectionObserver", observer)
-    vi.spyOn(window, "matchMedia").mockReturnValue({ matches: false } as MediaQueryList)
-
-    render(<EventCardHero {...baseProps} imageUrl="" />)
-
-    expect(observer).not.toHaveBeenCalled()
-  })
-
   it("recomputes readiness when the image source changes", () => {
     const { container, rerender } = render(<EventCardHero {...baseProps} />)
     const image = screen.getByAltText("events:alt.image")
     fireEvent.load(image)
-    expect(container.querySelector(".animate-pulse")).toHaveClass("opacity-0")
+    const shimmer = within(container).getByTestId("card-hero-shimmer")
+    expect(shimmer).toHaveClass("opacity-0")
 
     rerender(<EventCardHero {...baseProps} imageUrl="https://example.test/next.jpg" />)
-    expect(container.querySelector(".animate-pulse")).toHaveClass("opacity-100")
+    expect(shimmer).toHaveClass("animate-pulse", "opacity-100")
   })
 
   it("exposes the transition name on the transitioning hero container", () => {

@@ -77,52 +77,30 @@ const NewsCardHero = ({
     [created_at, dateLocale]
   )
 
-  /* ── Parallax on scroll — image shifts 15% vertically ── */
-  useEffect(() => {
-    const container = containerRef.current
-    if (!container || !src) return
-
-    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    if (prefersReduced) return
-
-    const img = container.querySelector<HTMLElement>("[data-parallax-img]")!
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry) return
-        // Map intersectionRatio [0,1] → translateY [8%, -8%]
-        const shift = (1 - entry.intersectionRatio * 2) * 8
-        img.style.transform = `translateY(${shift}%) scale(1.12)`
-      },
-      { threshold: [0, 0.25, 0.5, 0.75, 1] }
-    )
-
-    observer.observe(container)
-    return () => observer.disconnect()
-  }, [src])
-
   return (
     <div
       ref={containerRef}
       className="relative h-full w-full overflow-hidden bg-surface-hover"
       style={transitioning ? { viewTransitionName: "news-hero" } : undefined}
     >
-      {/* Loading shimmer */}
+      {/* Loading shimmer — pulses only while loading. Tailwind's pulse keyframe
+          sets just the 50% opacity, so a pulse left running after the image
+          loaded would keep washing the photo out at up to half strength. */}
       <div
         className={cn(
-          "absolute inset-0 animate-pulse bg-input-mix transition-opacity duration-base",
-          ready ? "opacity-0 pointer-events-none" : "opacity-100"
+          "absolute inset-0 bg-input-mix transition-opacity duration-base",
+          ready ? "opacity-0 pointer-events-none" : "animate-pulse opacity-100"
         )}
+        data-testid="card-hero-shimmer"
         aria-hidden="true"
       />
 
       {src ? (
         <SmartImage
-          data-parallax-img
           srcRaw={src}
           alt={title ? t("news:alt.hero", { title }) : t("news:alt.heroFallback")}
           sizes="(min-width: 75rem) 33vw, (min-width: 40rem) 50vw, 100vw"
-          className="absolute inset-0 h-full w-full object-cover will-change-transform transition-transform duration-slower ease-out scale-[1.12] group-hover:scale-[1.16]"
+          className="absolute inset-0 h-full w-full object-cover"
           onLoad={onLoad}
           onError={onLoad}
           // First-card LCP override (Wave 113 PERF-113-01).

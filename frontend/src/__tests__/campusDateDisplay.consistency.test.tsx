@@ -17,7 +17,7 @@ import type { AuditLog } from "@/types/Admin"
  * seeded at 23:46Z, the news detail page said "2 декабря 2026 г. в 02:46"
  * (a hard-coded Europe/Moscow) while the dashboard and the news list said
  * 1 December (campus zone). Every absolute date now follows the campus zone,
- * so the dashboard list, the news card, its quick view, the article, its
+ * so the dashboard list, the news card, its hover preview, the article, its
  * comments, the related articles and the admin audit log agree on one calendar
  * date, whichever side of midnight the browser is on.
  */
@@ -189,14 +189,7 @@ async function renderSurfaces(campusZone: string | null) {
         <NewsCardHero id="news-1" title={article.title} created_at={SEEDED_AT} />
       </section>
       <section aria-label="news quick view">
-        <NewsQuickView
-          visible
-          title={article.title}
-          preview="Превью"
-          created_at={SEEDED_AT}
-          likesCount={0}
-          commentsCount={1}
-        />
+        <NewsQuickView createdAt={SEEDED_AT} lead="Превью" showLead />
       </section>
       <section aria-label="news detail">
         <NewsDetail />

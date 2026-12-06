@@ -133,9 +133,6 @@
     "postComment": "Отправить",
     "loadMoreComments": "Показать ещё комментарии"
   },
-  "quickView": {
-    "readMore": "Читать полностью"
-  },
   "toc": {
     "label": "Оглавление",
     "title": "Содержание"

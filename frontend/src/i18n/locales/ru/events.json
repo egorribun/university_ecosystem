@@ -142,9 +142,6 @@
       }
     }
   },
-  "quickView": {
-    "viewDetails": "Подробнее"
-  },
   "detail": {
     "messages": {
       "loadFailed": "Не удалось загрузить мероприятие",
@@ -185,7 +182,8 @@
       "next": "Следующее"
     },
     "related": {
-      "title": "Похожие мероприятия"
+      "title": "Похожие мероприятия",
+      "viewDetails": "Подробнее"
     },
     "sections": {
       "about": {

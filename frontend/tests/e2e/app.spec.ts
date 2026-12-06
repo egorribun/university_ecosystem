@@ -105,7 +105,7 @@ test.describe("University ecosystem app", () => {
     await mock.login(page)
 
     await page.getByRole("link", { name: /Посмотреть все новости|See all news/i }).click()
-    // The card's title link: a hover quick view repeats the title as a heading.
+    // The news card's title link.
     await expect(page.getByRole("link", { name: /Новость дня|News of the day/i })).toBeVisible()
 
     // Wait for the authenticated account's cache effect to persist the feed.

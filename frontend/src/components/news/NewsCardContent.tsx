@@ -10,6 +10,7 @@ import {
 import { memo, useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "@tanstack/react-router"
+import type { CardPreviewTrigger } from "@/hooks/useCardHoverPreview"
 
 interface NewsCardContentProps {
   id: string
@@ -23,6 +24,8 @@ interface NewsCardContentProps {
   onToggleLike: () => void
   onToggleBookmark?: () => void
   hoveringDisabled: boolean
+  /** Hover-preview trigger: the title link covers the card and opens the preview. */
+  previewTrigger?: CardPreviewTrigger
 }
 
 const NewsCardContent = ({
@@ -37,6 +40,7 @@ const NewsCardContent = ({
   onToggleLike,
   onToggleBookmark,
   hoveringDisabled,
+  previewTrigger,
 }: NewsCardContentProps) => {
   const { t } = useTranslation(["common"])
   const [celebrating, setCelebrating] = useState(false)
@@ -74,6 +78,8 @@ const NewsCardContent = ({
       {/* Title — Wave 116 SW3: h2 keeps heading-order sequential under page h1 */}
       <h2 className="font-semibold leading-snug text-text-primary text-base line-clamp-2">
         <Link
+          ref={previewTrigger?.ref}
+          {...previewTrigger?.props}
           to="/news/$id"
           params={{ id }}
           className={cn(
@@ -86,7 +92,12 @@ const NewsCardContent = ({
       </h2>
 
       {/* Preview */}
-      <p className="text-sm leading-relaxed text-(--text-secondary) line-clamp-2">{preview}</p>
+      <p
+        data-card-clip="excerpt"
+        className="text-sm leading-relaxed text-(--text-secondary) line-clamp-2"
+      >
+        {preview}
+      </p>
 
       {/* Footer — likes, comments, CTA */}
       <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-3 border-t border-border-subtle">

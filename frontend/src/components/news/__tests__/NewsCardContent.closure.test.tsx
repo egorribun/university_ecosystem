@@ -257,6 +257,25 @@ describe("NewsCardContent closure", () => {
     expect(onToggleBookmark).toHaveBeenCalledTimes(1)
   })
 
+  it("wires the hover-preview trigger to the title link and marks the excerpt", () => {
+    const ref = vi.fn()
+    const onFocus = vi.fn()
+    render(
+      <NewsCardContent
+        {...baseProps}
+        previewTrigger={{ ref, props: { onFocus, "aria-describedby": "preview-1" } }}
+      />
+    )
+
+    const link = screen.getByRole("link", { name: "Research update" })
+    expect(ref).toHaveBeenCalledWith(link)
+    expect(link).toHaveAttribute("aria-describedby", "preview-1")
+    fireEvent.focus(link)
+    expect(onFocus).toHaveBeenCalledOnce()
+    expect(screen.getByText("A short preview")).toHaveAttribute("data-card-clip", "excerpt")
+    expect(screen.getByText("A short preview")).toHaveClass("line-clamp-2")
+  })
+
   it("omits the reading-time chip when the estimate is null", () => {
     render(<NewsCardContent {...baseProps} readingTime={null} />)
     expect(screen.queryByText(/common:time\.minuteShort/)).not.toBeInTheDocument()

@@ -258,9 +258,9 @@ test("Events geometry measures the populated grid and changes in preceding cards
 
   const card = (index) => `
     <div class="css-stagger-item">
-      <div class="event-quick-view-host"><article data-testid="event-card">
+      <article data-testid="event-card">
         <div><h3><a>synthetic event ${index}</a></h3></div>
-      </article></div>
+      </article>
     </div>`
   const dom = new JSDOM(`
     <section id="events-tabpanel">

@@ -42,29 +42,18 @@ vi.mock("@/hooks/useOnlineStatus", () => ({ useOnlineStatus: () => true }))
 
 import NewsCardHero from "@/components/news/NewsCardHero"
 
-const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)"
-const observers: Array<{ options?: IntersectionObserverInit; observe: ReturnType<typeof vi.fn> }> =
-  []
+const observedTargets: Element[] = []
 
 class RecordingIntersectionObserver {
   readonly root = null
   readonly rootMargin = ""
   readonly thresholds: number[] = []
-  observe = vi.fn()
+  observe = (target: Element) => {
+    observedTargets.push(target)
+  }
   disconnect = vi.fn()
   unobserve = vi.fn()
   takeRecords = () => []
-
-  constructor(_callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
-    observers.push({ options, observe: this.observe })
-  }
-}
-
-const stubReducedMotion = (reduced: boolean) => {
-  vi.stubGlobal(
-    "matchMedia",
-    vi.fn((query: string) => ({ matches: reduced && query === REDUCED_MOTION_QUERY }))
-  )
 }
 
 beforeEach(() => {
@@ -73,9 +62,8 @@ beforeEach(() => {
   mocks.heroId = null
   mocks.clearNewsHeroId.mockReset()
   mocks.formatRelativeTime.mockClear()
-  observers.length = 0
+  observedTargets.length = 0
   vi.stubGlobal("IntersectionObserver", RecordingIntersectionObserver)
-  stubReducedMotion(false)
 })
 
 afterEach(() => {
@@ -152,28 +140,12 @@ describe("NewsCardHero lifecycle", () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it("starts no parallax observer without an image", () => {
-    render(<NewsCardHero created_at={CREATED} />)
-    expect(observers).toHaveLength(0)
-  })
-
-  it("starts parallax once an image arrives, observing quarter visibility steps", () => {
-    const { container, rerender } = render(<NewsCardHero created_at={CREATED} />)
-    expect(observers).toHaveLength(0)
-
+  it("observes nothing for scroll effects before or after an image arrives", () => {
+    const { rerender } = render(<NewsCardHero created_at={CREATED} />)
     rerender(<NewsCardHero image_url="https://example.test/a.png" created_at={CREATED} />)
 
-    expect(observers).toHaveLength(1)
-    expect(observers[0]!.options).toEqual({ threshold: [0, 0.25, 0.5, 0.75, 1] })
-    expect(observers[0]!.observe).toHaveBeenCalledWith(container.firstElementChild)
-  })
-
-  it("skips parallax only for the reduced-motion media query", () => {
-    stubReducedMotion(true)
-    render(<NewsCardHero image_url="https://example.test/a.png" created_at={CREATED} />)
-
-    expect(window.matchMedia).toHaveBeenCalledWith(REDUCED_MOTION_QUERY)
-    expect(observers).toHaveLength(0)
+    expect(observedTargets).toHaveLength(0)
+    expect(screen.getByRole("img").style.transform).toBe("")
   })
 
   it("keeps the timer-driven name cleanup when the transition completes", () => {

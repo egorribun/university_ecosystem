@@ -1,9 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
-import postcss from "postcss"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import newsStyles from "@/styles/tokens/news.css?inline"
+import type { CardPreviewTrigger } from "@/hooks/useCardHoverPreview"
 
-const transitionStore = vi.hoisted(() => ({ clearNewsHeroId: vi.fn(), previewExiting: false }))
+const transitionStore = vi.hoisted(() => ({ clearNewsHeroId: vi.fn() }))
+
+// A desktop pointer: hover previews are enabled.
+vi.mock("@/hooks/useMediaQuery", () => ({ default: () => true }))
 
 vi.mock("@/utils/newsTransition", () => ({
   clearNewsHeroId: transitionStore.clearNewsHeroId,
@@ -46,12 +49,22 @@ vi.mock("@/components/ui/Snackbar", () => ({
 }))
 
 vi.mock("@/components/news/NewsQuickView", () => ({
-  NewsQuickView: ({ visible, position }: { visible: boolean; position: string }) =>
-    visible || transitionStore.previewExiting ? (
-      <div className="z-floating" data-testid="quick-view">
-        quick:{position}
-      </div>
-    ) : null,
+  NewsQuickView: ({
+    createdAt,
+    lead,
+    showLead,
+  }: {
+    createdAt: string
+    lead: string
+    showLead: boolean
+  }) => (
+    <div
+      data-testid="quick-view"
+      data-created-at={createdAt}
+      data-lead={lead}
+      data-show-lead={String(showLead)}
+    />
+  ),
 }))
 
 vi.mock("@/components/news/NewsCategoryBadge", () => ({
@@ -66,13 +79,21 @@ vi.mock("@/components/news/NewsCardHero", () => ({
 
 vi.mock("@/components/news/NewsCardContent", () => ({
   default: ({
+    title,
     onToggleLike,
     onToggleBookmark,
+    previewTrigger,
   }: {
+    title: string
     onToggleLike: () => void
     onToggleBookmark?: () => void
+    previewTrigger?: CardPreviewTrigger
   }) => (
     <div>
+      <a href="/news/news-1" ref={previewTrigger?.ref} {...previewTrigger?.props}>
+        {title}
+      </a>
+      <p data-card-clip="excerpt">A preview</p>
       <button type="button" onClick={onToggleLike}>
         like card
       </button>
@@ -121,6 +142,7 @@ vi.mock("@/components/news/NewsCardEditDialog", () => ({
 }))
 
 import { NewsCardView, type NewsCardViewProps } from "@/components/news/NewsCardView"
+import { CARD_PREVIEW_DELAY } from "@/hooks/useCardHoverPreview"
 
 const createProps = (): NewsCardViewProps & { editTargetId?: string } => ({
   id: "news-1",
@@ -161,9 +183,16 @@ const createProps = (): NewsCardViewProps & { editTargetId?: string } => ({
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.useRealTimers()
   transitionStore.clearNewsHeroId.mockReset()
-  transitionStore.previewExiting = false
 })
+
+const titleLink = () => screen.getByRole("link", { name: "Campus news" })
+const preview = () => screen.queryByTestId("card-hover-preview")
+const focusTitle = () =>
+  act(() => {
+    titleLink().focus()
+  })
 
 describe("NewsCardView — interactions and optional overlays", () => {
   it("keeps the editor target separate from the current card identity", async () => {
@@ -181,15 +210,21 @@ describe("NewsCardView — interactions and optional overlays", () => {
     )
   })
 
-  it("shows the bottom quick view near the viewport top and resets transitions", async () => {
+  it("opens the hover preview from the title link, outside the card, and resets transitions", async () => {
+    vi.useFakeTimers()
     const props = createProps()
     const view = render(<NewsCardView {...props} />)
-    const { container } = view
     const article = screen.getByTestId("news-card")
 
-    fireEvent.mouseMove(article)
-    fireEvent.mouseEnter(article)
-    expect(screen.getByTestId("quick-view")).toHaveTextContent("quick:bottom")
+    fireEvent.mouseEnter(titleLink())
+    act(() => {
+      vi.advanceTimersByTime(CARD_PREVIEW_DELAY.open)
+    })
+    const panel = preview()!
+    expect(panel).toHaveAttribute("role", "tooltip")
+    expect(titleLink()).toHaveAttribute("aria-describedby", panel.id)
+    expect(screen.getByTestId("quick-view")).toHaveAttribute("data-created-at", props.created_at)
+    expect(screen.getByTestId("quick-view")).toHaveAttribute("data-lead", props.previewText)
     expect(article).toHaveClass(
       "overflow-hidden",
       "rounded-xl",
@@ -200,8 +235,9 @@ describe("NewsCardView — interactions and optional overlays", () => {
       "hover:border-border-strong"
     )
     expect(article).not.toHaveClass("card-matte")
-    expect(screen.getByTestId("quick-view").parentElement).toBe(article.parentElement)
-    expect(article).not.toContainElement(screen.getByTestId("quick-view"))
+    // Portalled to <body>: no card, grid item or wrapper can stack above it.
+    expect(article).not.toContainElement(panel)
+    expect(panel.parentElement?.parentElement).toBe(document.body)
     expect(screen.getByTestId("hero")).toHaveAttribute("data-transitioning", "false")
 
     fireEvent.pointerDown(article)
@@ -210,50 +246,45 @@ describe("NewsCardView — interactions and optional overlays", () => {
     expect(article.querySelector("[style*='radial-gradient']")).toBeNull()
 
     fireEvent.mouseLeave(article)
-    expect(screen.queryByTestId("quick-view")).not.toBeInTheDocument()
-    expect(container.querySelector("article")).toBeInTheDocument()
-
-    vi.spyOn(article, "getBoundingClientRect").mockReturnValue({ top: 400 } as DOMRect)
-    fireEvent.mouseEnter(article)
-    expect(screen.getByTestId("quick-view")).toHaveTextContent("quick:top")
+    expect(screen.getByTestId("hero")).toHaveAttribute("data-transitioning", "false")
 
     await act(async () => {
       await Promise.resolve()
     })
     view.unmount()
+    expect(preview()).toBeNull()
   })
 
-  it("raises the grid item until its quick view finishes exiting", () => {
-    const view = () => (
+  it("renders the card without a stacking wrapper or a z-index hack", () => {
+    const { container } = render(
       <div className="news-theme">
         <div className="css-stagger-item" data-testid="grid-item">
           <NewsCardView {...createProps()} />
         </div>
       </div>
     )
-    const { rerender } = render(view())
-    const gridItem = screen.getByTestId("grid-item")
-    const card = screen.getByTestId("news-card")
-    const elevated = () => {
-      const values: string[] = []
-      postcss.parse(newsStyles).walkRules((rule) => {
-        if (!rule.selector.includes(":has(") || !gridItem.matches(rule.selector)) return
-        rule.walkDecls("z-index", (declaration) => {
-          values.push(declaration.value)
-        })
-      })
-      return values.includes("var(--z-surface)")
-    }
 
-    expect(elevated()).toBe(false)
-    fireEvent.mouseEnter(card)
-    expect(elevated()).toBe(true)
-    transitionStore.previewExiting = true
-    fireEvent.mouseLeave(card)
-    expect(elevated()).toBe(true)
-    transitionStore.previewExiting = false
-    rerender(view())
-    expect(elevated()).toBe(false)
+    expect(screen.getByTestId("news-card").parentElement).toBe(screen.getByTestId("grid-item"))
+    expect(container.querySelector(".news-quick-view-host")).toBeNull()
+    expect(newsStyles).not.toMatch(/quick-view|css-stagger-item:has/u)
+  })
+
+  it("passes the clipped-excerpt state the card measured on opening to the preview", () => {
+    render(<NewsCardView {...createProps()} />)
+    const excerpt = screen.getByText("A preview")
+    excerpt.getClientRects = () => [new DOMRect()] as unknown as DOMRectList
+
+    focusTitle()
+    expect(screen.getByTestId("quick-view")).toHaveAttribute("data-show-lead", "false")
+
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(preview()).toBeNull()
+    Object.defineProperty(excerpt, "scrollHeight", { configurable: true, value: 80 })
+    act(() => {
+      titleLink().blur()
+    })
+    focusTitle()
+    expect(screen.getByTestId("quick-view")).toHaveAttribute("data-show-lead", "true")
   })
 
   it("does not open hover or transition interactions when disabled", async () => {
@@ -262,9 +293,9 @@ describe("NewsCardView — interactions and optional overlays", () => {
     const view = render(<NewsCardView {...props} />)
     const article = screen.getByTestId("news-card")
 
-    fireEvent.mouseEnter(article)
+    focusTitle()
     fireEvent.pointerDown(article)
-    expect(screen.queryByTestId("quick-view")).not.toBeInTheDocument()
+    expect(preview()).not.toBeInTheDocument()
     expect(screen.getByTestId("hero")).toHaveAttribute("data-transitioning", "false")
 
     await act(async () => {
@@ -274,16 +305,17 @@ describe("NewsCardView — interactions and optional overlays", () => {
   })
 
   it.each(["hoveringDisabled", "editOpen", "confirmDeleteOpen"] as const)(
-    "hides an open preview when %s becomes active",
+    "hides an open preview when %s becomes active and keeps it closed",
     async (state) => {
       const props = createProps()
       const { rerender } = render(<NewsCardView {...props} />)
-      const card = screen.getByTestId("news-card")
-      fireEvent.mouseEnter(card)
-      expect(screen.getByTestId("quick-view")).toBeInTheDocument()
+      focusTitle()
+      expect(preview()).toBeInTheDocument()
 
       rerender(<NewsCardView {...props} {...{ [state]: true }} />)
-      expect(screen.queryByTestId("quick-view")).not.toBeInTheDocument()
+      expect(preview()).not.toBeInTheDocument()
+      rerender(<NewsCardView {...props} />)
+      expect(preview()).not.toBeInTheDocument()
       await act(async () => undefined)
     }
   )
@@ -324,20 +356,6 @@ describe("NewsCardView — interactions and optional overlays", () => {
     view.unmount()
   })
 
-  it("places the quick view above the card from exactly 280px below the viewport top", async () => {
-    const view = render(<NewsCardView {...createProps()} />)
-    const article = screen.getByTestId("news-card")
-    vi.spyOn(article, "getBoundingClientRect").mockReturnValue({ top: 280 } as DOMRect)
-
-    fireEvent.mouseEnter(article)
-    expect(screen.getByTestId("quick-view")).toHaveTextContent("quick:top")
-
-    await act(async () => {
-      await Promise.resolve()
-    })
-    view.unmount()
-  })
-
   it("claims the forward transition, clearing any stale back-navigation hero, until the pointer leaves", async () => {
     const view = render(<NewsCardView {...createProps()} />)
     const article = screen.getByTestId("news-card")
@@ -361,10 +379,10 @@ describe("NewsCardView — interactions and optional overlays", () => {
     view.rerender(<NewsCardView {...props} hoveringDisabled />)
     const article = screen.getByTestId("news-card")
 
-    fireEvent.mouseEnter(article)
+    focusTitle()
     fireEvent.pointerDown(article)
 
-    expect(screen.queryByTestId("quick-view")).not.toBeInTheDocument()
+    expect(preview()).not.toBeInTheDocument()
     expect(screen.getByTestId("hero")).toHaveAttribute("data-transitioning", "false")
     expect(transitionStore.clearNewsHeroId).not.toHaveBeenCalled()
 
