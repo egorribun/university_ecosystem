@@ -365,6 +365,49 @@ describe("LessonCard", () => {
     ])
   })
 
+  it("ends the type-badge entrance untransformed and skips it under reduced motion", () => {
+    render(<LessonCard {...baseProps} lesson={makeLesson()} />)
+    expect(screen.getByText("lecture-seminar")).toHaveClass("sched-type-badge")
+
+    // Only a backwards fill: the badge is hidden through its stagger delay, but
+    // the finished scale animation must not stay applied (a forwards fill drew
+    // the label slightly blurred in Chromium).
+    const animation = scheduleDeclarations(".sched-type-badge").get("animation")
+    expect(animation).toMatch(/^sched-badge-enter\s.*\sbackwards$/u)
+    expect(animation).not.toMatch(/\b(?:both|forwards)\b/u)
+
+    const keyframes: Record<string, Map<string, string>> = {}
+    scheduleCss.walkAtRules("keyframes", (rule) => {
+      if (rule.params !== "sched-badge-enter") return
+      rule.walkRules((step) => {
+        const declarations = new Map<string, string>()
+        step.walkDecls((declaration) => {
+          declarations.set(declaration.prop, declaration.value)
+        })
+        keyframes[step.selector] = declarations
+      })
+    })
+    expect(Object.keys(keyframes)).toEqual(["0%", "60%", "100%"])
+    expect(Object.fromEntries(keyframes["100%"]!)).toEqual({ opacity: "1", transform: "scale(1)" })
+    expect(Object.values(keyframes).some((step) => step.has("filter"))).toBe(false)
+
+    const reducedMotion = new Map<string, string>()
+    scheduleCss.walkAtRules("media", (media) => {
+      if (media.params !== "(prefers-reduced-motion: reduce)") return
+      media.walkRules((rule) => {
+        if (!rule.selectors.includes(".sched-type-badge")) return
+        rule.walkDecls((declaration) => {
+          reducedMotion.set(declaration.prop, declaration.value)
+        })
+      })
+    })
+    expect(Object.fromEntries(reducedMotion)).toEqual({
+      animation: "none",
+      opacity: "1",
+      transform: "none",
+    })
+  })
+
   it("keeps the inherited language for Latin subjects and omits an empty tooltip", () => {
     const { container, rerender } = render(<LessonCard {...baseProps} lesson={makeLesson()} />)
     const title = container.querySelector("h3")!

@@ -14,7 +14,16 @@ import useMediaQuery from "@/hooks/useMediaQuery"
 import { breakpoints } from "@/theme/tokens"
 import { AnimatePresence, m } from "framer-motion"
 import { WifiOff } from "lucide-react"
+import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
+
+/**
+ * How long the socket must stay down before the connection banner appears.
+ * The first connect and an ordinary reconnect (backoff under 1 s plus the
+ * ticket round trip) finish sooner, so they neither shift the in-flow layout
+ * nor announce the status again.
+ */
+const CONNECTION_BANNER_DELAY_MS = 2_000
 
 /**
  * MessengerFeature — Wave 145 SW2 orchestrator.
@@ -40,6 +49,65 @@ export default function MessengerFeature() {
         <MessengerFeatureContent />
       </MessengerProvider>
     </WebSocketProvider>
+  )
+}
+
+/** True once the socket has been disconnected for the whole banner delay. */
+function useSustainedDisconnect(isConnected: boolean) {
+  const [delayElapsed, setDelayElapsed] = useState(false)
+  useEffect(() => {
+    if (isConnected) return
+    const timer = setTimeout(() => setDelayElapsed(true), CONNECTION_BANNER_DELAY_MS)
+    return () => {
+      clearTimeout(timer)
+      setDelayElapsed(false)
+    }
+  }, [isConnected])
+  return !isConnected && delayElapsed
+}
+
+/**
+ * WebSocket connection banner. It is a strip in the normal flow above both
+ * panes, so it pushes the page header down instead of covering it at any
+ * width. The polite live region stays mounted and only its content changes:
+ * the status is announced once per sustained outage, not per reconnect attempt.
+ */
+function ConnectionStatusBanner({ isConnected }: { isConnected: boolean }) {
+  const { t } = useTranslation("messenger")
+  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
+  const showBanner = useSustainedDisconnect(isConnected)
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      aria-label={t("messenger:aria.connectionStatus")}
+      className="shrink-0"
+    >
+      <AnimatePresence>
+        {showBanner && (
+          <m.div
+            key="ws-disconnect-banner"
+            initial={prefersReducedMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={
+              prefersReducedMotion
+                ? { duration: 0 }
+                : { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const }
+            }
+            className="flex items-center justify-center gap-3 border-b border-border-subtle bg-surface px-4 py-2 text-warning-text"
+          >
+            <WifiOff className="size-4 shrink-0" strokeWidth={2.5} aria-hidden="true" />
+            <div className="flex flex-col leading-tight">
+              <span className="text-sm font-semibold">{t("messenger:connectionStatus.lost")}</span>
+              <span className="text-xs">{t("messenger:connectionStatus.reconnecting")}</span>
+            </div>
+          </m.div>
+        )}
+      </AnimatePresence>
+    </div>
   )
 }
 
@@ -157,7 +225,6 @@ function MessengerFeatureContent() {
   const { isConnected } = useMessenger()
 
   const isMobile = useMediaQuery(`(max-width: ${breakpoints.mobile})`)
-  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   const isBottomNavVisible = isMobile
 
@@ -236,45 +303,14 @@ function MessengerFeatureContent() {
 
   return (
     <div
-      className="messenger-theme relative flex h-full overflow-hidden bg-page font-sans text-text-primary"
+      className="messenger-theme relative flex h-full flex-col overflow-hidden bg-page font-sans text-text-primary"
       style={{
         paddingBottom: isBottomNavVisible
           ? "calc(var(--bn-h, 4rem) + env(safe-area-inset-bottom, 0px) + var(--space-2))"
           : 0,
       }}
     >
-      {/* Wave 183 SW6 — WS disconnection banner. Mounted absolute at top
-          of messenger viewport (above both sidebar + chat area) so it's
-          visible regardless of mobile/desktop layout. AnimatePresence +
-          slide-down entrance, useReducedMotion guard. role="status" +
-          aria-live="polite" + aria-label so SR users hear status change
-          on disconnect/reconnect without interrupting in-progress reading.
-          z-overlay so it's above messenger content but below modals. */}
-      <AnimatePresence>
-        {!isConnected && (
-          <m.div
-            key="ws-disconnect-banner"
-            role="status"
-            aria-live="polite"
-            aria-label={t("messenger:aria.connectionStatus")}
-            initial={prefersReducedMotion ? false : { y: -40, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { y: -40, opacity: 0 }}
-            transition={
-              prefersReducedMotion
-                ? { duration: 0 }
-                : { duration: 0.3, ease: [0.22, 1, 0.36, 1] as const }
-            }
-            className="pointer-events-none absolute inset-x-0 top-3 z-overlay mx-auto flex w-fit max-w-[28rem] items-center gap-3 rounded-lg border border-border-subtle bg-surface px-4 py-2 text-warning-text shadow-xs"
-          >
-            <WifiOff className="size-4 shrink-0" strokeWidth={2.5} aria-hidden="true" />
-            <div className="flex flex-col leading-tight">
-              <span className="text-sm font-semibold">{t("messenger:connectionStatus.lost")}</span>
-              <span className="text-xs">{t("messenger:connectionStatus.reconnecting")}</span>
-            </div>
-          </m.div>
-        )}
-      </AnimatePresence>
+      <ConnectionStatusBanner isConnected={isConnected} />
 
       {/* Wave 203 SW1 — mobile: one keyed pane at a time inside
           AnimatePresence mode="wait" (sidebar XOR chat-area, swap on
@@ -282,14 +318,16 @@ function MessengerFeatureContent() {
           fragment (no AnimatePresence). Fixes the W202 §Honesty "multiple
           children with the same key" console warning that fired when both
           unkeyed panes rendered together inside mode="wait" on desktop. */}
-      {isMobile ? (
-        <AnimatePresence mode="wait">{selectedChatId ? chatPane : sidebarPane}</AnimatePresence>
-      ) : (
-        <>
-          {sidebarPane}
-          {chatPane}
-        </>
-      )}
+      <div className="flex min-h-0 flex-1">
+        {isMobile ? (
+          <AnimatePresence mode="wait">{selectedChatId ? chatPane : sidebarPane}</AnimatePresence>
+        ) : (
+          <>
+            {sidebarPane}
+            {chatPane}
+          </>
+        )}
+      </div>
 
       <NewChatModal
         open={isNewChatModalOpen}
