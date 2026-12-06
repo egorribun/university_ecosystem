@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import postcss from "postcss"
+import compiledCss from "@/styles/tailwind.css?inline"
 import newsStyles from "@/styles/tokens/news.css?inline"
 import type { CardPreviewTrigger } from "@/hooks/useCardHoverPreview"
 
@@ -48,7 +50,10 @@ vi.mock("@/components/ui/Snackbar", () => ({
     ) : null,
 }))
 
-vi.mock("@/components/news/NewsQuickView", () => ({
+type NewsQuickViewModule = typeof import("@/components/news/NewsQuickView")
+
+vi.mock("@/components/news/NewsQuickView", async (importOriginal) => ({
+  ...(await importOriginal<NewsQuickViewModule>()),
   NewsQuickView: ({
     createdAt,
     lead,
@@ -269,6 +274,23 @@ describe("NewsCardView — interactions and optional overlays", () => {
     expect(newsStyles).not.toMatch(/quick-view|css-stagger-item:has/u)
   })
 
+  it("shows the title link's keyboard focus on the whole card, outside its clamped heading", async () => {
+    await act(async () => {
+      render(<NewsCardView {...createProps()} />)
+    })
+    const focusRing = "has-[a:focus-visible]:shadow-focus"
+    expect(screen.getByTestId("news-card")).toHaveClass(focusRing)
+
+    // The compiled rule draws the design-system focus ring when the link has visible focus.
+    const rules: string[] = []
+    postcss.parse(compiledCss).walkRules((rule) => {
+      if (rule.selector.startsWith(`.${CSS.escape(focusRing)}`)) rules.push(rule.toString())
+    })
+    expect(rules.join("\n")).toMatch(
+      /:has\(:is\(a:focus-visible\)\) \{\s*--tw-shadow: var\(--raw-shadow-focus\);/u
+    )
+  })
+
   it("passes the clipped-excerpt state the card measured on opening to the preview", () => {
     render(<NewsCardView {...createProps()} />)
     const excerpt = screen.getByText("A preview")
@@ -285,6 +307,18 @@ describe("NewsCardView — interactions and optional overlays", () => {
     })
     focusTitle()
     expect(screen.getByTestId("quick-view")).toHaveAttribute("data-show-lead", "true")
+  })
+
+  it("does not open an empty preview: no publication time and no clamped excerpt", () => {
+    const props = { ...createProps(), created_at: "" }
+    render(<NewsCardView {...props} />)
+    const excerpt = screen.getByText("A preview")
+    excerpt.getClientRects = () => [new DOMRect()] as unknown as DOMRectList
+
+    focusTitle()
+
+    expect(preview()).toBeNull()
+    expect(titleLink()).not.toHaveAttribute("aria-describedby")
   })
 
   it("does not open hover or transition interactions when disabled", async () => {

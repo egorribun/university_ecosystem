@@ -7,6 +7,23 @@ import { useStoryPlayback } from "./useStoryPlayback"
 
 const STORY_AUTO_ADVANCE_MS = 6500
 
+/** Controls that Space already activates; on them Space keeps its own meaning. */
+const SPACE_ACTIVATED_CONTROLS = "button, input, select, textarea, [role='button']"
+
+/**
+ * The playback toggle of the viewer, as in video players: K anywhere (by key
+ * position, so any keyboard layout), Space unless it activates the focused
+ * control. Held keys and modified chords (Ctrl+K opens search) do not toggle.
+ */
+function isPlaybackToggleKey(event: KeyboardEvent): boolean {
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return false
+  if (event.code === "KeyK") return true
+  return (
+    event.key === " " &&
+    !(event.target instanceof Element && event.target.closest(SPACE_ACTIVATED_CONTROLS))
+  )
+}
+
 type DashboardStoriesProps = {
   stories: DashboardStory[]
   loading?: boolean
@@ -39,17 +56,23 @@ export default function DashboardStories({
   const isActiveStoryMissing = activeStoryId !== null && activeStoryIndex === -1
   const openIndex = isActiveStoryMissing ? null : activeStoryIndex
   // Each pause owner is tracked separately, so releasing one (a pointer)
-  // cannot resume playback that another (a hidden tab, a dialog) still holds.
+  // cannot resume playback that another (a hidden tab, a dialog, the user's
+  // pause button or shortcut) still holds.
   const [isInteractionPaused, setIsInteractionPaused] = useState(false)
   const [isDocumentHidden, setIsDocumentHidden] = useState(false)
   const [isCovered, setIsCovered] = useState(false)
-  const isPaused = isInteractionPaused || isDocumentHidden || isCovered
+  // WCAG 2.2.2: the pause button, K and Space hold playback until the user
+  // resumes it; the hold survives story switches and ends with the viewer.
+  const [isPausedByUser, setIsPausedByUser] = useState(false)
+  const isPaused = isInteractionPaused || isDocumentHidden || isCovered || isPausedByUser
 
   const [closeViewer] = useState<() => void>(() => () => {
     setActiveStoryId(null)
     setIsInteractionPaused(false)
     setIsCovered(false)
+    setIsPausedByUser(false)
   })
+  const [togglePause] = useState<() => void>(() => () => setIsPausedByUser((paused) => !paused))
 
   const showStory = useCallback(
     (story: DashboardStory) => {
@@ -114,10 +137,14 @@ export default function DashboardStories({
         event.preventDefault()
         goPrev()
       }
+      if (isPlaybackToggleKey(event)) {
+        event.preventDefault()
+        togglePause()
+      }
     }
     window.addEventListener("keydown", handleKey)
     return () => window.removeEventListener("keydown", handleKey)
-  }, [openIndex, isCovered, closeViewer, goNext, goPrev])
+  }, [openIndex, isCovered, closeViewer, goNext, goPrev, togglePause])
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -157,6 +184,8 @@ export default function DashboardStories({
         onPrev={goPrev}
         onPause={handlePause}
         onResume={handleResume}
+        pausedByUser={isPausedByUser}
+        onTogglePause={togglePause}
         onCoveredChange={setIsCovered}
       />
     </>

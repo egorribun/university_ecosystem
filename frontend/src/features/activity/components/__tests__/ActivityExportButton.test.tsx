@@ -2,8 +2,9 @@ import { render, screen, waitFor, act, fireEvent } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
-const { exportMock } = vi.hoisted(() => ({
+const { exportMock, logErrorMock } = vi.hoisted(() => ({
   exportMock: { pdf: vi.fn(), png: vi.fn() },
+  logErrorMock: vi.fn(),
 }))
 
 vi.mock("react-i18next", () => ({
@@ -16,6 +17,7 @@ vi.mock("@/utils/activityExport", () => ({
   exportActivityAsPdf: (...args: unknown[]) => exportMock.pdf(...args),
   exportActivityAsPng: (...args: unknown[]) => exportMock.png(...args),
 }))
+vi.mock("@/app/logger", () => ({ logError: logErrorMock }))
 
 import { ActivityExportButton } from "@/features/activity/components/ActivityExportButton"
 
@@ -24,6 +26,23 @@ function renderButton() {
   return render(<ActivityExportButton contentRef={contentRef} />)
 }
 
+const status = () => screen.getByRole("status")
+
+/**
+ * The result is announced by the live region and named by the trigger, whose
+ * text stays visible on every width (it is not visually hidden below `sm`).
+ */
+function expectFeedback(message: string) {
+  expect(status()).toHaveTextContent(message)
+  const trigger = screen.getByRole("button", { name: message })
+  expect(trigger).not.toHaveAttribute("aria-label")
+  const text = Array.from(trigger.querySelectorAll("span")).find(
+    (span) => span.textContent === message
+  )
+  expect(text).toBeDefined()
+  expect(text).not.toHaveClass("sr-only")
+  return trigger
+}
 describe("ActivityExportButton", () => {
   beforeEach(() => {
     exportMock.pdf.mockResolvedValue({ success: true })
@@ -38,6 +57,11 @@ describe("ActivityExportButton", () => {
     const trigger = screen.getByRole("button", { name: "activity:export.title" })
     expect(trigger).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    // Named by its own text, which only the icon stands for below `sm`.
+    expect(trigger).not.toHaveAttribute("aria-label")
+    expect(screen.getByText("activity:export.title")).toHaveClass("sr-only", "sm:not-sr-only")
+    // The live region is mounted, empty, before any export result.
+    expect(status()).toBeEmptyDOMElement()
   })
 
   it("opens the menu with PDF + PNG items", async () => {
@@ -158,13 +182,15 @@ describe("ActivityExportButton", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "false")
   })
 
-  it("exports as PDF and shows success feedback", async () => {
+  it("exports as PDF and announces the success in a status region", async () => {
     const user = userEvent.setup()
     renderButton()
     await user.click(screen.getByRole("button", { name: "activity:export.title" }))
     await user.click(screen.getByText("activity:export.pdf"))
     expect(exportMock.pdf).toHaveBeenCalledWith(expect.any(HTMLDivElement), "activity:title")
-    await waitFor(() => expect(screen.getByText("activity:export.success")).toBeInTheDocument())
+    await waitFor(() => expect(status()).toHaveTextContent("activity:export.success"))
+    expectFeedback("activity:export.success")
+    expect(logErrorMock).not.toHaveBeenCalled()
   })
 
   it("exports as PNG", async () => {
@@ -175,13 +201,19 @@ describe("ActivityExportButton", () => {
     expect(exportMock.png).toHaveBeenCalledOnce()
   })
 
-  it("shows error feedback when the export rejects", async () => {
-    exportMock.pdf.mockRejectedValueOnce(new Error("boom"))
+  it("announces and logs the failure when the export rejects", async () => {
+    const failure = new Error("boom")
+    exportMock.pdf.mockRejectedValueOnce(failure)
     const user = userEvent.setup()
     renderButton()
     await user.click(screen.getByRole("button", { name: "activity:export.title" }))
     await user.click(screen.getByText("activity:export.pdf"))
-    await waitFor(() => expect(screen.getByText("activity:export.error")).toBeInTheDocument())
+    await waitFor(() => expect(status()).toHaveTextContent("activity:export.error"))
+    expectFeedback("activity:export.error")
+    expect(logErrorMock).toHaveBeenCalledExactlyOnceWith(
+      "[ActivityExportButton] Export failed:",
+      failure
+    )
   })
 
   it("uses translated error feedback when a failed export has no message", async () => {
@@ -191,7 +223,8 @@ describe("ActivityExportButton", () => {
     await user.click(screen.getByRole("button", { name: "activity:export.title" }))
     await user.click(screen.getByText("activity:export.pdf"))
 
-    await waitFor(() => expect(screen.getByText("activity:export.error")).toBeInTheDocument())
+    await waitFor(() => expect(status()).toHaveTextContent("activity:export.error"))
+    expectFeedback("activity:export.error")
   })
 
   it("shows the translated failure instead of the export diagnostic", async () => {
@@ -201,8 +234,10 @@ describe("ActivityExportButton", () => {
     await user.click(screen.getByRole("button", { name: "activity:export.title" }))
     await user.click(screen.getByText("activity:export.png"))
 
-    await waitFor(() => expect(screen.getByText("activity:export.error")).toBeInTheDocument())
+    await waitFor(() => expect(status()).toHaveTextContent("activity:export.error"))
     expect(screen.queryByText("Image load timed out")).not.toBeInTheDocument()
+    // The export util already logged its diagnostic.
+    expect(logErrorMock).not.toHaveBeenCalled()
   })
 
   it("shows the exporting state while a slow export is pending", async () => {
@@ -216,13 +251,15 @@ describe("ActivityExportButton", () => {
     renderButton()
     await user.click(screen.getByRole("button", { name: "activity:export.title" }))
     await user.click(screen.getByText("activity:export.pdf"))
-    expect(screen.getByText("activity:export.exporting")).toBeInTheDocument()
-    const trigger = screen.getByRole("button", { name: "activity:export.title" })
+    // The progress text names the button and stays visible below `sm` too.
+    const trigger = screen.getByRole("button", { name: "activity:export.exporting" })
+    expect(screen.getByText("activity:export.exporting")).not.toHaveClass("sr-only")
     expect(trigger).toBeDisabled()
     await act(async () => {
       resolveExport({ success: true })
     })
-    await waitFor(() => expect(screen.getByText("activity:export.success")).toBeInTheDocument())
+    await waitFor(() => expect(status()).toHaveTextContent("activity:export.success"))
+    expect(expectFeedback("activity:export.success")).toBe(trigger)
     expect(trigger).toHaveFocus()
   })
 
@@ -245,7 +282,7 @@ describe("ActivityExportButton", () => {
     const adjacent = screen.getByRole("button", { name: "Adjacent control" })
     await user.click(adjacent)
     await act(async () => rejectExport(new Error("failed export")))
-    expect(screen.getByText("activity:export.error")).toBeInTheDocument()
+    expectFeedback("activity:export.error")
     expect(adjacent).toHaveFocus()
   })
 
@@ -260,13 +297,15 @@ describe("ActivityExportButton", () => {
         fireEvent.click(screen.getByRole("menuitem", { name: "activity:export.pdf" }))
         await Promise.resolve()
       })
-      expect(screen.getByText("activity:export.success")).toBeInTheDocument()
+      expectFeedback("activity:export.success")
 
       act(() => {
         vi.advanceTimersByTime(3000)
       })
       expect(screen.queryByText("activity:export.success")).not.toBeInTheDocument()
-      expect(screen.getByText("activity:export.title")).toBeInTheDocument()
+      expect(status()).toBeEmptyDOMElement()
+      expect(screen.getByRole("button", { name: "activity:export.title" })).toBeInTheDocument()
+      expect(screen.getByText("activity:export.title")).toHaveClass("sr-only", "sm:not-sr-only")
     } finally {
       vi.useRealTimers()
     }
@@ -286,7 +325,7 @@ describe("ActivityExportButton", () => {
     fireEvent.click(pdfItem)
 
     expect(exportMock.pdf).toHaveBeenCalledOnce()
-    await waitFor(() => expect(screen.getByText("activity:export.success")).toBeInTheDocument())
+    await waitFor(() => expect(status()).toHaveTextContent("activity:export.success"))
   })
 
   it("closes the menu on Escape and on outside click", async () => {

@@ -4,12 +4,13 @@
  * The card shows a short start and end date, one truncated line each for the
  * speaker and the location, a two-line description, the participant count and
  * the registration state. The preview carries the full date and time range
- * (weekday and year included, campus zone) and, only where the card truncates
- * or hides them, the full speaker, location (room and building) and
- * description. The list API has no organizer or capacity fields.
+ * (weekday and year included, campus zone, or the browser zone while the
+ * campus zone is unavailable) and, only where the card truncates or hides
+ * them, the full speaker, location (room and building) and description. The
+ * list API has no organizer or capacity fields.
  */
 
-import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import type { CardClipField } from "@/hooks/useCardHoverPreview"
 import { useTranslation } from "react-i18next"
 
@@ -51,36 +52,47 @@ export function formatEventSchedule(
     : formatter.formatRange(start, end)
 }
 
-export function EventQuickView({
-  startsAt,
-  endsAt,
-  speaker,
-  location,
-  description,
-  clipped,
-}: EventQuickViewProps) {
+/** The full card texts the preview repeats: only those the card truncates or hides. */
+function clippedTexts({ speaker, location, description, clipped }: EventQuickViewProps) {
+  const fullText = (field: CardClipField, value: string | undefined) =>
+    clipped.includes(field) ? value : undefined
+  return {
+    speaker: fullText("speaker", speaker),
+    location: fullText("location", location),
+    description: fullText("description", description),
+  }
+}
+
+/**
+ * Whether the preview has anything to show in this zone: the schedule, or a
+ * text the card truncates. The card does not open an empty preview.
+ */
+export function hasEventQuickViewContent(
+  props: EventQuickViewProps,
+  timeZone: string | null
+): boolean {
+  return (
+    formatEventSchedule(props.startsAt, props.endsAt, "en-US", timeZone) !== "" ||
+    Object.values(clippedTexts(props)).some(Boolean)
+  )
+}
+
+export function EventQuickView(props: EventQuickViewProps) {
   const { t, i18n } = useTranslation(["events"])
-  const timeZone = useCampusTimezone()
+  const timeZone = useCampusDisplayTimezone()
   const schedule = formatEventSchedule(
-    startsAt,
-    endsAt,
+    props.startsAt,
+    props.endsAt,
     i18n.language === "ru" ? "ru-RU" : "en-US",
     timeZone
   )
+  const full = clippedTexts(props)
   const rows = [
     { key: "date", label: t("events:detail.fields.date"), value: schedule },
-    {
-      key: "speaker",
-      label: t("events:detail.fields.speaker"),
-      value: clipped.includes("speaker") ? speaker : undefined,
-    },
-    {
-      key: "location",
-      label: t("events:detail.fields.location"),
-      value: clipped.includes("location") ? location : undefined,
-    },
+    { key: "speaker", label: t("events:detail.fields.speaker"), value: full.speaker },
+    { key: "location", label: t("events:detail.fields.location"), value: full.location },
   ].filter((row) => Boolean(row.value))
-  const fullDescription = clipped.includes("description") ? description : undefined
+  const fullDescription = full.description
 
   return (
     <div className="flex flex-col gap-3">

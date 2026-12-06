@@ -47,6 +47,8 @@ export const Default: Story = {
     onPrev: () => {},
     onPause: () => {},
     onResume: () => {},
+    pausedByUser: false,
+    onTogglePause: () => {},
     onCoveredChange: () => {},
   },
 }

@@ -16,10 +16,19 @@ import {
   CARD_PREVIEW_HOVER_QUERY,
   readClippedCardFields,
   useCardHoverPreview,
+  type CardClipField,
 } from "@/hooks/useCardHoverPreview"
 
-function PreviewCard({ disabled = false }: { disabled?: boolean }) {
-  const preview = useCardHoverPreview({ disabled })
+const alwaysContent = () => true
+
+function PreviewCard({
+  disabled = false,
+  hasContent = alwaysContent,
+}: {
+  disabled?: boolean
+  hasContent?: (clipped: readonly CardClipField[]) => boolean
+}) {
+  const preview = useCardHoverPreview({ disabled, hasContent })
   return (
     <>
       <article {...preview.cardProps} data-testid="card">
@@ -47,7 +56,18 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
+  for (const dialog of document.querySelectorAll("[data-test-modal]")) dialog.remove()
 })
+
+// Any modal dialog of the page, as Dialog, ConfirmDialog or the story viewer mount it.
+function mountModal(ariaModal = "true") {
+  const dialog = document.createElement("div")
+  dialog.dataset.testModal = ""
+  dialog.setAttribute("role", "dialog")
+  dialog.setAttribute("aria-modal", ariaModal)
+  document.body.append(dialog)
+  return dialog
+}
 
 describe("useCardHoverPreview — open and close", () => {
   it("opens on hover only after the intent delay and closes after leaving", () => {
@@ -172,8 +192,117 @@ describe("useCardHoverPreview — open and close", () => {
   })
 })
 
+describe("useCardHoverPreview — nothing to show", () => {
+  it("does not open an empty preview on focus or hover and never describes the link", () => {
+    vi.useFakeTimers()
+    const hasContent = vi.fn(() => false)
+    render(<PreviewCard hasContent={hasContent} />)
+
+    act(() => {
+      link().focus()
+    })
+    fireEvent.mouseEnter(link())
+    act(() => {
+      vi.advanceTimersByTime(CARD_PREVIEW_DELAY.open * 2)
+    })
+
+    // Asked with what the card clips at that moment (JSDOM lays nothing out).
+    expect(hasContent).toHaveBeenCalledWith(["excerpt"])
+    expect(preview()).toBeNull()
+    expect(screen.queryByRole("tooltip", { hidden: true })).toBeNull()
+    expect(link()).not.toHaveAttribute("aria-describedby")
+  })
+
+  it("opens once the card has something to add", () => {
+    const { rerender } = render(<PreviewCard hasContent={() => false} />)
+    act(() => {
+      link().focus()
+    })
+    expect(preview()).toBeNull()
+
+    rerender(<PreviewCard hasContent={(clipped) => clipped.includes("excerpt")} />)
+    act(() => {
+      link().blur()
+    })
+    act(() => {
+      link().focus()
+    })
+    expect(preview()).toBeInTheDocument()
+    expect(link()).toHaveAttribute("aria-describedby", preview()!.id)
+  })
+})
+
+describe("useCardHoverPreview — modal dialogs", () => {
+  it("does not open while a modal dialog is open", () => {
+    mountModal()
+    render(<PreviewCard />)
+
+    act(() => {
+      link().focus()
+    })
+
+    expect(preview()).toBeNull()
+    expect(link()).not.toHaveAttribute("aria-describedby")
+  })
+
+  it("closes an open preview when a modal dialog is mounted", async () => {
+    render(<PreviewCard />)
+    act(() => {
+      link().focus()
+    })
+    expect(preview()).toBeInTheDocument()
+
+    act(() => {
+      mountModal()
+    })
+
+    await waitFor(() => expect(preview()).toBeNull())
+    expect(link()).not.toHaveAttribute("aria-describedby")
+  })
+
+  it("closes an open preview when a mounted dialog becomes modal", async () => {
+    const dialog = mountModal("false")
+    render(<PreviewCard />)
+    act(() => {
+      link().focus()
+    })
+    expect(preview()).toBeInTheDocument()
+
+    act(() => {
+      dialog.setAttribute("aria-modal", "true")
+    })
+
+    await waitFor(() => expect(preview()).toBeNull())
+  })
+
+  it("stays open through page updates that open no modal and stops watching once closed", async () => {
+    const disconnect = vi.spyOn(MutationObserver.prototype, "disconnect")
+    try {
+      render(<PreviewCard />)
+      act(() => {
+        link().focus()
+      })
+
+      act(() => {
+        mountModal("false")
+        document.body.append(document.createElement("p"))
+      })
+      // Let the observer deliver its records before checking.
+      await act(async () => undefined)
+      expect(preview()).toBeInTheDocument()
+
+      fireEvent.keyDown(document, { key: "Escape" })
+      expect(preview()).toBeNull()
+      expect(disconnect).toHaveBeenCalled()
+    } finally {
+      disconnect.mockRestore()
+      for (const extra of document.body.querySelectorAll(":scope > p")) extra.remove()
+    }
+  })
+})
+
 describe("CardHoverPreview — placement", () => {
-  it("renders in a body portal on the tooltip layer, visible once positioned", async () => {
+  it("renders in a body portal on the popover layer, visible once positioned", async () => {
     render(<PreviewCard />)
     act(() => {
       link().focus()
@@ -182,7 +311,9 @@ describe("CardHoverPreview — placement", () => {
     const tooltip = screen.getByRole("tooltip", { hidden: true })
     expect(screen.getByTestId("card")).not.toContainElement(tooltip)
     expect(document.body).toContainElement(tooltip)
-    expect(tooltip).toHaveClass("z-tooltip", "css-scale-in")
+    // Below modals (z-modal) and toasts (z-toast), above the sticky page chrome.
+    expect(tooltip).toHaveClass("z-popover", "css-scale-in")
+    expect(tooltip).not.toHaveClass("z-tooltip")
     expect(tooltip.style.position).toBe("fixed")
     // top/left positioning keeps the entrance transform free for the motion class.
     expect(tooltip.style.transform).toBe("")

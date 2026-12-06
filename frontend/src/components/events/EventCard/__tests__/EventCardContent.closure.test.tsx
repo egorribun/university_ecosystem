@@ -81,13 +81,9 @@ describe("EventCardContent closure", () => {
     expect(title).toHaveAttribute("data-params", '{"id":"event-1"}')
     // The title link is the card's keyboard stop (and hover-preview trigger).
     expect(title).not.toHaveAttribute("tabindex")
-    expect(title).toHaveClass(
-      "before:absolute",
-      "before:inset-0",
-      "outline-none",
-      "focus-visible:ring-2",
-      "focus-visible:ring-offset-2"
-    )
+    expect(title).toHaveClass("before:absolute", "before:inset-0", "outline-none")
+    // The clamped heading would clip a ring on the link; the card draws it instead.
+    expect(title.className).not.toMatch(/focus-visible:ring/u)
     expect(screen.getByRole("heading", { level: 3 })).toHaveAttribute("id", "event-title-event-1")
     expect(screen.getByText("Dr. Ada Lovelace")).toBeInTheDocument()
     expect(screen.getByText("Main hall")).toBeInTheDocument()

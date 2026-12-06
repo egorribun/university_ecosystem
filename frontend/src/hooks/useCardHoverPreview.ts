@@ -1,4 +1,4 @@
-import { useCallback, useState, type CSSProperties } from "react"
+import { useCallback, useEffect, useState, type CSSProperties } from "react"
 import {
   autoUpdate,
   flip,
@@ -56,6 +56,24 @@ type CardPreviewPanelProps = Record<string, unknown> & {
 
 const CLOSED: PreviewState = { open: false, clipped: [] }
 
+/** Matches the same open modal dialogs that hide the back-to-top control. */
+const MODAL_DIALOG_SELECTOR = '[aria-modal="true"]'
+
+function isModalDialogOpen(): boolean {
+  return document.querySelector(MODAL_DIALOG_SELECTOR) !== null
+}
+
+export interface CardHoverPreviewOptions {
+  /** An open editor or dialog of the card itself. */
+  disabled: boolean
+  /**
+   * Whether the preview would show anything for these clipped card texts. An
+   * empty preview never opens, so the title link never describes itself with
+   * a blank tooltip.
+   */
+  hasContent: (clipped: readonly CardClipField[]) => boolean
+}
+
 /**
  * Hover preview of a news or event card. The card's title link is the trigger:
  * it covers the whole card, so hovering the card opens the preview after a short
@@ -63,15 +81,16 @@ const CLOSED: PreviewState = { open: false, clipped: [] }
  * the card, Escape, a press on the card or a press elsewhere closes it; hovering
  * the card's own buttons does too. The preview is positioned against the whole
  * card and rendered by `CardHoverPreview` in a body portal above the sticky and
- * floating page chrome. Touch devices and disabled cards (an open editor or
- * dialog) never show it.
+ * floating page chrome. Touch devices, disabled cards (an open editor or
+ * dialog) and cards with nothing to add never show it, and a modal dialog
+ * opening anywhere on the page closes it.
  *
  * Spread `cardProps` on the card, `triggerProps` on the title link and
  * `panelProps` on the panel. Each bag carries its element's callback ref, so a
  * render never passes a member of the controller as a `ref`, which the React
  * Compiler would treat as a ref object and refuse to read during render.
  */
-export function useCardHoverPreview({ disabled }: { disabled: boolean }) {
+export function useCardHoverPreview({ disabled, hasContent }: CardHoverPreviewOptions) {
   const canHover = useMediaQuery(CARD_PREVIEW_HOVER_QUERY)
   const enabled = canHover && !disabled
   const [card, setCardElement] = useState<HTMLElement | null>(null)
@@ -82,8 +101,28 @@ export function useCardHoverPreview({ disabled }: { disabled: boolean }) {
 
   const open = enabled && state.open
   const handleOpenChange = (nextOpen: boolean) => {
-    setState(nextOpen ? { open: true, clipped: readClippedCardFields(card) } : CLOSED)
+    if (!nextOpen || isModalDialogOpen()) {
+      setState(CLOSED)
+      return
+    }
+    const clipped = readClippedCardFields(card)
+    setState(hasContent(clipped) ? { open: true, clipped } : CLOSED)
   }
+
+  // A modal dialog owns the screen. Some sit on the overlay layer, below this
+  // panel, so the first modal that appears closes an open preview.
+  useEffect(() => {
+    if (!open) return undefined
+    const observer = new MutationObserver(() => {
+      if (isModalDialogOpen()) setState(CLOSED)
+    })
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ["aria-modal"],
+    })
+    return () => observer.disconnect()
+  }, [open])
 
   const { refs, floatingStyles, context, isPositioned } = useFloating({
     open,
