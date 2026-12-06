@@ -482,8 +482,31 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
   // fails DNS resolution for the service host and starts a reconnect loop.
   // Playwright's WebSocket routing applies to every document, including the
   // initial about:blank page, so it also covers direct socket smoke tests.
+  // The routed socket opens without a server, so the messenger renders its
+  // connected state. Answering the client's application heartbeat keeps it
+  // connected past the 30 s ping + 10 s acknowledgement window as well.
   if (options.mockWebSocket ?? true) {
-    await page.routeWebSocket("**/ws/**", () => {})
+    await page.routeWebSocket("**/ws/**", (socket) => {
+      socket.onMessage((message) => {
+        if (typeof message !== "string") return
+        let frame: unknown
+        try {
+          frame = JSON.parse(message)
+        } catch {
+          return
+        }
+        if (
+          typeof frame === "object" &&
+          frame !== null &&
+          "type" in frame &&
+          frame.type === "heartbeat_ping" &&
+          "nonce" in frame &&
+          typeof frame.nonce === "string"
+        ) {
+          socket.send(JSON.stringify({ type: "heartbeat_pong", nonce: frame.nonce }))
+        }
+      })
+    })
   }
 
   page.on("console", (msg) => {
@@ -627,7 +650,11 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
     // Router uses fetch for client route data such as `/dashboard`, and
     // turning that navigation into `api/dashboard` returns `{}` from the
     // generic mock instead of allowing the real SSR/SPA response through.
-    const isBackendRequest = normPath.startsWith("api/") || normPath.startsWith("auth/")
+    // The chat upgrade ticket is the one backend call outside both prefixes
+    // (`POST /ws/ticket`). Passing it through let the preview answer 406, so
+    // the messenger never connected and kept retrying behind its banner.
+    const isBackendRequest =
+      normPath.startsWith("api/") || normPath.startsWith("auth/") || normPath === "ws/ticket"
 
     if (method === "OPTIONS" && isBackendRequest) {
       await route.fulfill({ status: 204 })
@@ -1028,9 +1055,10 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
       return
     }
 
-    // The chat hook requests its upgrade ticket outside the /api/v1 prefix.
-    // Keep the E2E session fully mocked so the preview's /ws proxy cannot
-    // answer with a 403 and trigger reconnect/auth-error side effects.
+    // The chat hook requests its upgrade ticket outside the /api/v1 prefix
+    // (classified as a backend request above). Keep the E2E session fully
+    // mocked so the preview cannot answer it and trigger reconnect/auth-error
+    // side effects; the routed `**/ws/**` socket then opens with this ticket.
     if (normPath === "ws/ticket") {
       await route.fulfill({
         status: 201,

@@ -234,8 +234,11 @@
   border-radius: 0.3125rem;
   color: var(--sched-on-accent, white);
   white-space: nowrap;
-  /* Badge entrance animation — staggered via parent's --sched-stagger-i (FIX-68-10) */
-  animation: sched-badge-enter 0.3s var(--ease-premium, ease) both;
+  /* Badge entrance animation — staggered via parent's --sched-stagger-i (FIX-68-10).
+     `backwards` holds the first keyframe through the stagger delay and keeps no
+     fill afterwards. A forwards fill left the finished scale animation applied,
+     and Chromium painted the label slightly blurred instead of untransformed. */
+  animation: sched-badge-enter 0.3s var(--ease-premium, ease) backwards;
   animation-delay: calc(var(--sched-stagger-i, 0) * 40ms);
 }
 

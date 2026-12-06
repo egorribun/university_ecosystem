@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react"
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { act, fireEvent, render, screen } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ReactNode } from "react"
 
 import MessengerFeature from "@/features/messenger/MessengerFeature"
@@ -187,9 +187,14 @@ describe("MessengerFeature", () => {
     expect(screen.getByTestId("mock-sidebar")).toBeTruthy()
     expect(screen.getByTestId("mock-chat-area")).toBeTruthy()
     const root = container.firstElementChild!
-    expect(root).toHaveClass("messenger-theme", "bg-page", "text-text-primary")
-    // No decorative backdrop layer precedes the panes.
-    expect(root.firstElementChild).toBe(screen.getByTestId("mock-sidebar"))
+    expect(root).toHaveClass("messenger-theme", "bg-page", "text-text-primary", "flex-col")
+    // Only the empty connection live region precedes the panes; no decorative
+    // backdrop layer sits between them.
+    const [statusRegion, panes] = Array.from(root.children)
+    expect(statusRegion).toBe(screen.getByRole("status"))
+    expect(statusRegion).toBeEmptyDOMElement()
+    expect(panes).toHaveClass("flex", "min-h-0", "flex-1")
+    expect(panes!.firstElementChild).toBe(screen.getByTestId("mock-sidebar"))
   })
 
   it("mounts persistent modals and omits the confirm dialog until it is needed", () => {
@@ -199,29 +204,94 @@ describe("MessengerFeature", () => {
     expect(screen.queryByTestId("mock-confirm-dialog")).toBeNull()
   })
 
-  it("shows the WS-disconnect banner (role=status) when the socket is disconnected", () => {
-    mockUseMessenger.mockReturnValue({ isConnected: false })
-    render(<MessengerFeature />)
-    expect(screen.getByText("messenger:connectionStatus.lost")).toBeTruthy()
-    const status = screen.getByRole("status")
-    expect(status.getAttribute("aria-live")).toBe("polite")
-    expect(status.classList.contains("pointer-events-none")).toBe(true)
-    // A flat bordered surface with the warning foreground.
-    expect(status).toHaveClass("border", "border-border-subtle", "bg-surface", "text-warning-text")
-    expect(status).not.toHaveClass("shadow-xl")
-  })
+  describe("WS connection banner", () => {
+    // Mirrors CONNECTION_BANNER_DELAY_MS in MessengerFeature.
+    const BANNER_DELAY_MS = 2_000
 
-  it("hides the WS-disconnect banner when connected", () => {
-    mockUseMessenger.mockReturnValue({ isConnected: true })
-    render(<MessengerFeature />)
-    expect(screen.queryByText("messenger:connectionStatus.lost")).toBeFalsy()
-  })
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
 
-  it("uses the reduced-motion disconnect transition", () => {
-    mockUseMessenger.mockReturnValue({ isConnected: false })
-    mockMediaQuery.mockImplementation((q: string) => q.includes("prefers-reduced-motion"))
-    render(<MessengerFeature />)
-    expect(screen.getByRole("status")).toBeTruthy()
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    const advance = (ms: number) =>
+      act(() => {
+        vi.advanceTimersByTime(ms)
+      })
+
+    it("shows an in-flow strip above the panes once the socket stays disconnected", () => {
+      mockUseMessenger.mockReturnValue({ isConnected: false })
+      const { container } = render(<MessengerFeature />)
+      const status = screen.getByRole("status", { name: "messenger:aria.connectionStatus" })
+      expect(status).toHaveAttribute("aria-live", "polite")
+      expect(status).toHaveAttribute("aria-atomic", "true")
+      expect(status).toBeEmptyDOMElement()
+
+      advance(BANNER_DELAY_MS - 1)
+      expect(status).toBeEmptyDOMElement()
+      advance(1)
+      expect(status).toHaveTextContent(
+        "messenger:connectionStatus.lostmessenger:connectionStatus.reconnecting"
+      )
+
+      // The strip is the first flow child, so the panes (and the page header
+      // inside the sidebar) start below it instead of underneath it.
+      const root = container.firstElementChild!
+      expect(root.firstElementChild).toBe(status)
+      expect(status.nextElementSibling).toContainElement(screen.getByTestId("mock-sidebar"))
+      expect(status).toHaveClass("shrink-0")
+      const strip = status.firstElementChild!
+      // A flat full-width strip with the warning foreground, not an overlay.
+      expect(strip).toHaveClass(
+        "border-b",
+        "border-border-subtle",
+        "bg-surface",
+        "text-warning-text"
+      )
+      expect(strip.className).not.toMatch(/\b(absolute|fixed|z-overlay|shadow-\w+)\b/u)
+    })
+
+    it("keeps the live region empty while connected", () => {
+      mockUseMessenger.mockReturnValue({ isConnected: true })
+      render(<MessengerFeature />)
+      advance(BANNER_DELAY_MS * 2)
+      expect(screen.getByRole("status")).toBeEmptyDOMElement()
+      expect(screen.queryByText("messenger:connectionStatus.lost")).toBeNull()
+    })
+
+    it("does not announce a reconnect that finishes within the delay", () => {
+      mockUseMessenger.mockReturnValue({ isConnected: false })
+      const { rerender } = render(<MessengerFeature />)
+      const status = screen.getByRole("status")
+
+      advance(BANNER_DELAY_MS - 500)
+      mockUseMessenger.mockReturnValue({ isConnected: true })
+      rerender(<MessengerFeature />)
+      advance(BANNER_DELAY_MS)
+      expect(status).toBeEmptyDOMElement()
+
+      // A later outage waits for the full delay again, in the same live region.
+      mockUseMessenger.mockReturnValue({ isConnected: false })
+      rerender(<MessengerFeature />)
+      advance(BANNER_DELAY_MS - 1)
+      expect(status).toBeEmptyDOMElement()
+      advance(1)
+      expect(screen.getByRole("status")).toBe(status)
+      expect(status).toHaveTextContent("messenger:connectionStatus.lost")
+    })
+
+    it("uses the reduced-motion disconnect transition", () => {
+      mockUseMessenger.mockReturnValue({ isConnected: false })
+      mockMediaQuery.mockImplementation((q: string) => q.includes("prefers-reduced-motion"))
+      render(<MessengerFeature />)
+      advance(BANNER_DELAY_MS)
+      const strip = screen.getByRole("status").firstElementChild as HTMLElement
+      // No entrance keyframe: the strip renders at its final opacity at once.
+      expect(strip.style.opacity).toBe("1")
+      expect(strip).toHaveTextContent("messenger:connectionStatus.lost")
+    })
   })
 
   it("mobile + no chat selected → sidebar only (chat area hidden)", () => {

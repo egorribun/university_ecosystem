@@ -317,18 +317,26 @@ test.describe("@a11y messenger route axe scan", () => {
     await expect(status).toBeVisible()
     await expect(status).toHaveAttribute("aria-live", "polite")
     await expect(status.locator(R32_INTERACTIVE)).toHaveCount(0)
+    const heading = page.getByRole("heading", { level: 1, name: "Сообщения", exact: true })
     const newChat = page.getByRole("button", { name: "Новый чат", exact: true })
+    await expect(heading).toBeVisible()
     await expect(newChat).toBeVisible()
     await assertR32NoOverflow(page, "pointer list")
     await assertR32Targets(newChat, "pointer button")
+    // The status is an in-flow strip above the panes: the page header and its
+    // new-chat button start below it instead of sitting underneath it.
     const statusBox = await status.boundingBox()
-    const buttonBox = await newChat.boundingBox()
-    if (!statusBox || !buttonBox) throw new Error("Expected visible status and button bounds")
-    const center = { x: buttonBox.x + buttonBox.width / 2, y: buttonBox.y + buttonBox.height / 2 }
-    expect(center.x).toBeGreaterThanOrEqual(statusBox.x)
-    expect(center.x).toBeLessThanOrEqual(statusBox.x + statusBox.width)
-    expect(center.y).toBeGreaterThanOrEqual(statusBox.y)
-    expect(center.y).toBeLessThanOrEqual(statusBox.y + statusBox.height)
+    if (!statusBox) throw new Error("Expected visible status bounds")
+    for (const [name, target] of [
+      ["heading", heading],
+      ["new-chat button", newChat],
+    ] as const) {
+      const box = await target.boundingBox()
+      if (!box) throw new Error(`Expected visible ${name} bounds`)
+      expect(box.y, `${name} starts below the status strip`).toBeGreaterThanOrEqual(
+        statusBox.y + statusBox.height
+      )
+    }
     await newChat.click()
     await expect(page.getByRole("dialog")).toBeVisible()
   })
