@@ -1013,6 +1013,32 @@ test(
 )
 
 test(
+  "Lucide icons follow the chunks that draw them, not the shell's vendor-ui chunk",
+  { timeout: 60_000 },
+  async () => {
+    const config = await defaultViteDevelopmentPolicy()
+    const { manualChunks } = config.build.rolldownOptions.output
+    const frontendPath = fileURLToPath(frontendRoot).replaceAll("\\", "/")
+    const chunkOf = (modulePath) =>
+      manualChunks(`${frontendPath}node_modules/${modulePath}`, { getModuleInfo: () => null })
+
+    // A manual group would put every icon of a lazy route or overlay in the
+    // initial preload graph; without one, each icon ships with its importers.
+    for (const icon of ["play", "pause", "chevron-left"]) {
+      assert.equal(chunkOf(`lucide-react/dist/esm/icons/${icon}.mjs`), undefined, icon)
+    }
+    // The runtime every icon renders through stays with the animation library.
+    for (const runtime of [
+      "lucide-react/dist/esm/createLucideIcon.mjs",
+      "lucide-react/dist/esm/Icon.mjs",
+      "framer-motion/dist/es/index.mjs",
+    ]) {
+      assert.equal(chunkOf(runtime), "vendor-ui", runtime)
+    }
+  }
+)
+
+test(
   "AUD-377 an explicit LAN host override remains available without opening a listener",
   { timeout: 60_000 },
   async () => {
