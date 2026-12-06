@@ -154,10 +154,11 @@ it("hydrates a fragment-token reset, validates, and completes one pending submis
 
     await user.dblClick(submit)
     await waitFor(() => expect(post).toHaveBeenCalledOnce())
-    expect(post).toHaveBeenCalledWith("/password/reset", {
-      token: "example-token",
-      password: examplePassword,
-    })
+    expect(post).toHaveBeenCalledWith(
+      "/password/reset",
+      { token: "example-token", password: examplePassword },
+      { skipRateLimitQueue: true }
+    )
     expect(submit).toHaveAttribute("aria-busy", "true")
     for (const control of controls()) expect(control).toBeDisabled()
     expect(password).toHaveValue(examplePassword)

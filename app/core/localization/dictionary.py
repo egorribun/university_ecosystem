@@ -619,9 +619,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Слишком много широковещательных уведомлений",
         "en": "Too many broadcast notifications",
     },
+    # Callers pass the rejection text as ``reason``.
     "errors.common.bad_request": {
-        "ru": "Некорректный запрос: {status_details}",
-        "en": "Bad request: {status_details}",
+        "ru": "Некорректный запрос: {reason}",
+        "en": "Bad request: {reason}",
     },
     "errors.schedule.not_found": {
         "ru": "Запись расписания не найдена",

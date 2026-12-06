@@ -381,7 +381,12 @@ async def test_reset_hibp_value_error_is_reported_with_locale_and_reason(
             {"locale": _LOCALE, "reason": "pwned-password"},
         )
     ]
-    assert exc.value.detail == translate("errors.common.bad_request", locale=_LOCALE)
+    # The localized template carries the reason, with no unfilled slot left.
+    assert exc.value.detail == translate(
+        "errors.common.bad_request", locale=_LOCALE, reason="pwned-password"
+    )
+    assert exc.value.detail.endswith(": pwned-password")
+    assert "{" not in exc.value.detail
     service.user_repo.update.assert_not_awaited()
     service.uow.rollback.assert_called_once_with()
 

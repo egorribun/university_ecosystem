@@ -13,7 +13,9 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 import app.models as models
+from app.auth import security
 from app.core.exceptions.domain import EntityAlreadyExists
+from app.core.localization import translate
 from app.repositories.user_repository import UserRepository
 from app.services.user import compliance_service
 
@@ -81,6 +83,42 @@ async def test_duplicate_does_not_bypass_invalid_invitation_validation(
     )
     assert occupied.status_code == available.status_code == 400
     assert occupied.json() == available.json()
+    # The reason and its machine-readable code, identical for both addresses.
+    assert available.json()["detail"] == translate(
+        "errors.users.invalid_invite", locale="en"
+    )
+    assert available.json()["code"] == "invalid_invite"
+
+
+async def test_rejections_carry_a_reason_and_the_field_code(
+    async_client, monkeypatch
+) -> None:
+    monkeypatch.setattr(security.settings, "password_require_uppercase", True)
+    headers = {"Accept-Language": "ru"}
+
+    lowercase = await async_client.post(
+        "/auth/register",
+        json=_payload("code-policy@example.com", password=f"aa1!{uuid4().hex}"),
+        headers=headers,
+    )
+    invite = await async_client.post(
+        "/auth/register",
+        json=_payload(
+            "code-invite@example.com", role="teacher", invite_code="AUD444-NONE"
+        ),
+        headers=headers,
+    )
+
+    assert lowercase.status_code == invite.status_code == 400
+    assert lowercase.json()["code"] == "password_rejected"
+    assert lowercase.json()["detail"] == translate(
+        "errors.auth.password_policy_required_classes",
+        classes=security._format_password_class_labels(["uppercase"], locale=None),
+    )
+    assert invite.json()["code"] == "invalid_invite"
+    assert invite.json()["detail"] == translate(
+        "errors.users.invalid_invite", locale="ru"
+    )
 
 
 @pytest.mark.parametrize("role", ["superuser", "anonymous"])
