@@ -24,10 +24,7 @@ const story: StoryItem = {
   is_active: true,
 }
 
-let now = 5_000
 let hidden = false
-let nextFrameId = 0
-const frames = new Map<number, FrameRequestCallback>()
 
 function openStory() {
   render(
@@ -53,31 +50,32 @@ function pointer(type: "down" | "up" | "leave" | "cancel") {
   expect(errors).toEqual([])
 }
 
-function visibility(value: boolean, timestamp: number) {
+function visibility(value: boolean) {
   hidden = value
-  now = timestamp
   act(() => document.dispatchEvent(new Event("visibilitychange")))
 }
 
-function tick(timestamp: number) {
-  now = timestamp
-  expect(frames.size).toBe(1)
-  const [id, callback] = [...frames.entries()][0]!
-  frames.delete(id)
-  act(() => callback(timestamp))
+function advance(ms: number) {
+  act(() => vi.advanceTimersByTime(ms))
+}
+
+// The focus trap defers its focus moves by a zero-delay timer; once those have
+// run, any timer left is the playback clock.
+function playbackTimers() {
+  advance(0)
+  return vi.getTimerCount()
 }
 
 function expectProgress(value: number) {
-  expect(Number(screen.getByRole("progressbar").getAttribute("aria-valuenow"))).toBeCloseTo(value)
+  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", String(value))
 }
 
 describe("DashboardStories real-viewer interaction release ownership", () => {
   beforeEach(() => {
-    now = 5_000
     hidden = false
-    nextFrameId = 0
-    frames.clear()
-    vi.spyOn(performance, "now").mockImplementation(() => now)
+    // jsdom keeps its own focus bookkeeping on setImmediate and setInterval;
+    // faking only the clock the stories use lets the timer count measure them.
+    vi.useFakeTimers({ now: 5_000, toFake: ["setTimeout", "clearTimeout", "performance"] })
     vi.spyOn(document, "visibilityState", "get").mockImplementation(() =>
       hidden ? "hidden" : "visible"
     )
@@ -94,16 +92,11 @@ describe("DashboardStories real-viewer interaction release ownership", () => {
           dispatchEvent: vi.fn(),
         }) as MediaQueryList
     )
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      const id = nextFrameId++
-      frames.set(id, callback)
-      return id
-    })
-    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => frames.delete(id))
   })
 
   afterEach(() => {
     cleanup()
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -111,11 +104,11 @@ describe("DashboardStories real-viewer interaction release ownership", () => {
     "keeps the visible playback epoch when pointer %s has no interaction pause owner",
     (release) => {
       openStory()
-      tick(6_300)
+      advance(1_300)
       expectProgress(20)
-      now = 7_000
+      advance(700)
       pointer(release)
-      tick(7_600)
+      advance(600)
       expectProgress(40)
       expect(screen.getByRole("dialog", { name: "Release story" })).toBeInTheDocument()
     }
@@ -123,50 +116,53 @@ describe("DashboardStories real-viewer interaction release ownership", () => {
 
   it("preserves newly earned elapsed time through two complete interaction pause cycles", () => {
     openStory()
-    tick(6_300)
+    advance(1_300)
     pointer("down")
-    expect(frames.size).toBe(0)
-    now = 9_000
+    expect(playbackTimers()).toBe(0)
+    advance(2_700)
     pointer("up")
-    tick(9_650)
-    expectProgress(30)
+    advance(650)
+    expectProgress(28)
     pointer("down")
-    expect(frames.size).toBe(0)
-    now = 12_000
+    expect(playbackTimers()).toBe(0)
+    advance(2_350)
     pointer("up")
-    tick(12_650)
+    advance(650)
     expectProgress(40)
   })
 
   it("keeps hidden elapsed frozen through repeated releases without an interaction owner", () => {
     openStory()
-    tick(6_300)
-    visibility(true, 6_300)
-    now = 8_000
+    advance(1_300)
+    visibility(true)
+    advance(1_700)
     pointer("up")
-    now = 9_000
+    advance(1_000)
     pointer("leave")
-    now = 10_000
+    advance(1_000)
     pointer("down")
-    visibility(false, 11_000)
-    expect(frames.size).toBe(0)
-    now = 12_000
+    advance(1_000)
+    visibility(false)
+    expect(playbackTimers()).toBe(0)
+    advance(1_000)
+    expectProgress(20)
     pointer("up")
-    tick(12_650)
-    expectProgress(30)
+    advance(650)
+    expectProgress(28)
   })
 
   it("does not count hidden time when an already-hidden viewer gains an interaction owner", () => {
     hidden = true
     openStory()
-    expect(frames.size).toBe(0)
-    now = 9_000
+    expect(playbackTimers()).toBe(0)
+    advance(4_000)
     pointer("down")
-    visibility(false, 10_000)
-    expect(frames.size).toBe(0)
-    now = 11_000
+    advance(1_000)
+    visibility(false)
+    expect(playbackTimers()).toBe(0)
+    advance(1_000)
     pointer("up")
-    tick(11_650)
-    expectProgress(10)
+    advance(1_300)
+    expectProgress(20)
   })
 })

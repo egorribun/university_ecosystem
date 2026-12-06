@@ -189,6 +189,8 @@
   /* Animations — Wave 51 */
   --animate-nav-bar-enter: nav-bar-enter 0.4s var(--ease-premium) both;
   --animate-nav-dot-enter: nav-dot-enter 0.3s var(--ease-premium) both;
+  /* The story viewer sets the duration, start offset and play state inline. */
+  --animate-story-progress: story-progress linear both;
 
   /* Gradients */
   --bg-linear-brand: var(--gradient-brand);
@@ -509,9 +511,21 @@
   }
 }
 
+/* Story viewer segment fill: transform only, so it runs on the compositor. */
+@keyframes story-progress {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-nav-bar-enter,
-  .animate-nav-dot-enter {
+  .animate-nav-dot-enter,
+  .animate-story-progress {
     animation: none !important;
   }
 }

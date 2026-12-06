@@ -37,8 +37,6 @@ type Listener = EventListenerOrEventListenerObject
 type ActiveListeners = Map<EventTarget, Map<string, Map<Listener, Set<boolean>>>>
 
 let activeListeners: ActiveListeners
-let frames: Map<number, FrameRequestCallback>
-let nextFrameId: number
 let mediaLists: Array<Set<(event: MediaQueryListEvent) => void>>
 
 function captureValue(options?: boolean | AddEventListenerOptions): boolean {
@@ -100,12 +98,9 @@ function activeMediaSubscriptionCount(): number {
 describe("DashboardStories repeated viewer lifecycle", () => {
   beforeEach(() => {
     activeListeners = new Map()
-    frames = new Map()
-    nextFrameId = 0
     mediaLists = []
 
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
-    vi.spyOn(performance, "now").mockReturnValue(5_000)
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] })
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
 
     vi.spyOn(window, "matchMedia").mockImplementation((query) => {
@@ -125,15 +120,6 @@ describe("DashboardStories repeated viewer lifecycle", () => {
         removeListener: vi.fn(),
         dispatchEvent: vi.fn(),
       } as MediaQueryList
-    })
-
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      const id = nextFrameId++
-      frames.set(id, callback)
-      return id
-    })
-    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
-      frames.delete(Number(id) >>> 0)
     })
 
     const originalWindowAdd = window.addEventListener.bind(window)
@@ -166,7 +152,7 @@ describe("DashboardStories repeated viewer lifecycle", () => {
     vi.restoreAllMocks()
   })
 
-  it("returns timers, animation frames and global listeners to baseline after twenty cycles", () => {
+  it("returns timers and global listeners to baseline after twenty cycles", () => {
     const beforeMount = listenerSnapshot()
     const { unmount } = render(
       <StrictMode>
@@ -179,23 +165,23 @@ describe("DashboardStories repeated viewer lifecycle", () => {
     const trigger = screen.getByRole("button", { name: "Story: Lifecycle one" })
 
     expect(mountedBaseline["document.visibilitychange"]).toBe(1)
-    expect(activeMediaSubscriptionCount()).toBe(2)
-    expect(frames.size).toBe(0)
+    // Only the viewer reads the reduced-motion preference; playback ignores it.
+    expect(activeMediaSubscriptionCount()).toBe(1)
     expect(vi.getTimerCount()).toBe(0)
 
     for (let cycle = 0; cycle < 20; cycle += 1) {
       fireEvent.click(trigger)
       expect(screen.getByRole("dialog", { name: "Lifecycle one" })).toBeInTheDocument()
       expect(listenerSnapshot()["window.keydown"]).toBe(mountedBaseline["window.keydown"]! + 1)
-      expect(activeMediaSubscriptionCount()).toBe(2)
-      expect(frames.size).toBe(1)
-      expect(vi.getTimerCount()).toBeGreaterThan(0)
+      expect(activeMediaSubscriptionCount()).toBe(1)
+      // After the focus trap's zero-delay initial focus, one step timer plays the story.
+      act(() => vi.advanceTimersByTime(0))
+      expect(vi.getTimerCount()).toBe(1)
 
       fireEvent.keyDown(window, { key: "Escape", cancelable: true })
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
       expect(listenerSnapshot()).toEqual(mountedBaseline)
-      expect(activeMediaSubscriptionCount()).toBe(2)
-      expect(frames.size).toBe(0)
+      expect(activeMediaSubscriptionCount()).toBe(1)
       act(() => vi.runOnlyPendingTimers())
       expect(vi.getTimerCount()).toBe(0)
     }
@@ -204,7 +190,6 @@ describe("DashboardStories repeated viewer lifecycle", () => {
     act(() => vi.runOnlyPendingTimers())
     expect(listenerSnapshot()).toEqual(beforeMount)
     expect(activeMediaSubscriptionCount()).toBe(0)
-    expect(frames.size).toBe(0)
     expect(vi.getTimerCount()).toBe(0)
   })
 })

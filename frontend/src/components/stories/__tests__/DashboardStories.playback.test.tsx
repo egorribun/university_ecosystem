@@ -2,8 +2,6 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { StoryItem } from "@/types/Story"
 
-const media = vi.hoisted(() => ({ reduced: false }))
-vi.mock("@/hooks/useMediaQuery", () => ({ default: () => media.reduced }))
 vi.mock("../StoryList", () => ({
   StoryList: ({
     stories,
@@ -26,6 +24,7 @@ vi.mock("../StoryViewer", () => ({
     stories,
     activeStoryIndex,
     progress,
+    run,
     onClose,
     onPause,
     onResume,
@@ -35,6 +34,7 @@ vi.mock("../StoryViewer", () => ({
     stories: StoryItem[]
     activeStoryIndex: number | null
     progress: number
+    run: { key: string; offsetMs: number; durationMs: number; paused: boolean }
     onClose: () => void
     onPause: () => void
     onResume: () => void
@@ -45,6 +45,9 @@ vi.mock("../StoryViewer", () => ({
       <section aria-label="Playback">
         <h2>{stories[activeStoryIndex]?.title ?? "Missing story"}</h2>
         <output aria-label="Playback progress">{progress}</output>
+        <output aria-label="Playback run">
+          {run.key}|{run.offsetMs}|{run.durationMs}|{String(run.paused)}
+        </output>
         <button onClick={onClose}>Close</button>
         <button onClick={onPause}>Pause</button>
         <button onClick={onResume}>Resume</button>
@@ -62,84 +65,76 @@ const stories = [
 ] as StoryItem[]
 
 describe("DashboardStories playback ownership", () => {
-  let now = 0
   let hidden = false
-  let nextFrame = 0
-  let frames: Map<number, FrameRequestCallback>
-  let cancelFrame: ReturnType<typeof vi.spyOn>
 
   beforeEach(() => {
-    now = 0
     hidden = false
-    nextFrame = 0
-    media.reduced = false
-    frames = new Map()
-    vi.spyOn(performance, "now").mockImplementation(() => now)
+    vi.useFakeTimers()
     vi.spyOn(document, "visibilityState", "get").mockImplementation(() =>
       hidden ? "hidden" : "visible"
     )
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      const id = nextFrame++
-      frames.set(id, callback)
-      return id
-    })
-    cancelFrame = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
-      frames.delete(id)
-    })
   })
 
   afterEach(() => {
     cleanup()
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
   const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }))
-  const tick = (timestamp: number) => {
-    now = timestamp
-    const [id, callback] = frames.entries().next().value!
-    frames.delete(id)
-    act(() => callback(timestamp))
-  }
-  const visibility = (isHidden: boolean, timestamp: number) => {
+  const advance = (ms: number) => act(() => vi.advanceTimersByTime(ms))
+  const progress = () => Number(screen.getByLabelText("Playback progress").textContent)
+  const run = () => screen.getByLabelText("Playback run").textContent
+  const visibility = (isHidden: boolean) => {
     hidden = isHidden
-    now = timestamp
     act(() => document.dispatchEvent(new Event("visibilitychange")))
   }
 
-  it("owns no automatic frames while closed or when reduced motion is requested", () => {
-    const { rerender } = render(<DashboardStories stories={stories} />)
-    expect(frames.size).toBe(0)
-    media.reduced = true
-    rerender(<DashboardStories stories={stories} />)
+  it("owns no timer while closed and one step timer while a story plays", () => {
+    render(<DashboardStories stories={stories} />)
+    expect(vi.getTimerCount()).toBe(0)
+    advance(10_000)
+    expect(screen.queryByRole("region", { name: "Playback" })).not.toBeInTheDocument()
+
     click("Open One")
-    expect(screen.getByRole("heading", { name: "One" })).toBeInTheDocument()
-    expect(frames.size).toBe(0)
-    click("Next")
-    expect(screen.getByRole("heading", { name: "Two" })).toBeInTheDocument()
-    expect(frames.size).toBe(0)
+    expect(vi.getTimerCount()).toBe(1)
+    expect(run()).toBe("one#1:0|0|6500|false")
+    advance(1300)
+    expect(progress()).toBe(20)
+    expect(vi.getTimerCount()).toBe(1)
   })
 
-  it.each(["close", "unmount"])("cancels a valid zero frame ID on %s", (end) => {
-    const { unmount } = render(<DashboardStories stories={stories} />)
+  it.each(["close", "unmount"])("clears its step timer on %s", (end) => {
+    const onStoryOpen = vi.fn()
+    const { unmount } = render(<DashboardStories stories={stories} onStoryOpen={onStoryOpen} />)
     click("Open One")
-    expect(frames.has(0)).toBe(true)
+    advance(1300)
     if (end === "close") click("Close")
     else unmount()
-    expect(cancelFrame).toHaveBeenCalledWith(0)
-    expect(frames.size).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+    advance(10_000)
+    expect(screen.queryByRole("region", { name: "Playback" })).not.toBeInTheDocument()
+    expect(onStoryOpen).toHaveBeenCalledOnce()
   })
 
-  it("ignores a stale completed frame after the viewer closes", () => {
+  it("advances when a story completes and closes after the last one", () => {
     const onStoryOpen = vi.fn()
     render(<DashboardStories stories={stories} onStoryOpen={onStoryOpen} />)
     click("Open One")
-    const staleFrame = frames.get(0)!
-    click("Close")
-    now = 7_000
-    act(() => staleFrame(now))
+    advance(6499)
+    expect(screen.getByRole("heading", { name: "One" })).toBeInTheDocument()
+    expect(progress()).toBe(96)
+
+    advance(1)
+    expect(screen.getByRole("heading", { name: "Two" })).toBeInTheDocument()
+    expect(progress()).toBe(0)
+    expect(run()).toBe("two#2:0|0|6500|false")
+    expect(onStoryOpen.mock.calls).toEqual([[stories[0]], [stories[1]]])
+
+    advance(6500)
     expect(screen.queryByRole("region", { name: "Playback" })).not.toBeInTheDocument()
-    expect(onStoryOpen).toHaveBeenCalledTimes(1)
-    expect(frames.size).toBe(0)
+    expect(onStoryOpen).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it("releases playback when the open story disappears from a shorter collection", () => {
@@ -147,39 +142,46 @@ describe("DashboardStories playback ownership", () => {
     click("Open Two")
     rerender(<DashboardStories stories={[stories[0]!]} />)
     expect(screen.queryByRole("region", { name: "Playback" })).not.toBeInTheDocument()
-    expect(frames.size).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it("restarts playback when a replacement story is opened after the active story disappears", () => {
     const { rerender } = render(<DashboardStories stories={stories} />)
     click("Open One")
-    tick(3_250)
-    expect(screen.getByLabelText("Playback progress")).toHaveTextContent("50")
+    advance(3900)
+    expect(progress()).toBe(60)
     rerender(
       <DashboardStories stories={[{ ...stories[0]!, id: "new", title: "New" }, stories[1]!]} />
     )
     expect(screen.queryByRole("region", { name: "Playback" })).not.toBeInTheDocument()
-    expect(frames.size).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
 
     click("Open New")
     expect(screen.getByRole("heading", { name: "New" })).toBeInTheDocument()
-    expect(Number(screen.getByLabelText("Playback progress").textContent)).toBe(0)
-    expect(frames.size).toBe(1)
-    tick(4_550)
-    expect(Number(screen.getByLabelText("Playback progress").textContent)).toBeCloseTo(20)
+    expect(progress()).toBe(0)
+    expect(vi.getTimerCount()).toBe(1)
+    advance(1300)
+    expect(progress()).toBe(20)
   })
 
   it("resumes only after both visibility and interaction pauses are released", () => {
     render(<DashboardStories stories={stories} />)
     click("Open One")
-    tick(1_300)
+    advance(1300)
     click("Pause")
-    visibility(true, 2_000)
-    visibility(false, 9_000)
-    expect(frames.size).toBe(0)
+    expect(run()).toBe("one#1:0|0|6500|true")
+    visibility(true)
+    advance(2000)
+    visibility(false)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(run()).toBe("one#1:0|0|6500|true")
+    advance(7000)
+    expect(progress()).toBe(20)
+
     click("Resume")
-    tick(10_300)
-    expect(Number(screen.getByLabelText("Playback progress").textContent)).toBeCloseTo(40)
+    expect(run()).toBe("one#1:1|1300|6500|false")
+    advance(1300)
+    expect(progress()).toBe(40)
   })
 
   it.each(["visible", "interaction paused", "hidden"])(
@@ -187,65 +189,41 @@ describe("DashboardStories playback ownership", () => {
     (state) => {
       render(<DashboardStories stories={stories} />)
       click("Open One")
-      tick(3_250)
-      expect(Number(screen.getByLabelText("Playback progress").textContent)).toBe(50)
+      advance(2600)
+      expect(progress()).toBe(40)
       if (state === "interaction paused") click("Pause")
-      if (state === "hidden") visibility(true, 3_250)
+      if (state === "hidden") visibility(true)
 
       click("Previous")
-      expect(Number(screen.getByLabelText("Playback progress").textContent)).toBe(0)
+      expect(progress()).toBe(0)
+      expect(run()).toMatch(/^one#2:0\|0\|/)
       expect(screen.getByRole("heading", { name: "One" })).toBeInTheDocument()
-      if (state === "visible") {
-        tick(3_900)
-      } else {
-        expect(frames.size).toBe(0)
-        now = 9_000
+      if (state !== "visible") {
+        expect(vi.getTimerCount()).toBe(0)
+        advance(5000)
         if (state === "interaction paused") click("Resume")
-        else visibility(false, now)
-        tick(9_650)
+        else visibility(false)
       }
-      expect(Number(screen.getByLabelText("Playback progress").textContent)).toBeCloseTo(10)
+      advance(1300)
+      expect(progress()).toBe(20)
     }
   )
 
-  it("keeps a reopened viewer's playback separate from a queued frame of its closed predecessor", () => {
+  it("starts a reopened viewer from zero after closing mid-story", () => {
     const onStoryOpen = vi.fn()
     render(<DashboardStories stories={stories} onStoryOpen={onStoryOpen} />)
     click("Open One")
-    const staleFrame = frames.get(0)!
+    advance(3900)
     click("Close")
-    now = 7_000
-    click("Open Two")
-    act(() => staleFrame(now))
-    expect(screen.getByRole("heading", { name: "Two" })).toBeInTheDocument()
-    expect(Number(screen.getByLabelText("Playback progress").textContent)).toBe(0)
-    expect(onStoryOpen).toHaveBeenCalledTimes(2)
-    expect(frames.size).toBe(1)
-    tick(7_650)
-    expect(Number(screen.getByLabelText("Playback progress").textContent)).toBeCloseTo(10)
-  })
-
-  it("ignores a queued frame from the closed story after a replacement is opened", () => {
-    const { rerender } = render(<DashboardStories stories={stories} />)
+    advance(7000)
     click("Open One")
-    tick(3_250)
-    const staleFrame = frames.values().next().value!
-    rerender(
-      <DashboardStories stories={[{ ...stories[0]!, id: "new", title: "New" }, stories[1]!]} />
-    )
-    expect(screen.queryByRole("region", { name: "Playback" })).not.toBeInTheDocument()
-    expect(frames.size).toBe(0)
-
-    click("Open New")
-    expect(screen.getByRole("heading", { name: "New" })).toBeInTheDocument()
-    expect(Number(screen.getByLabelText("Playback progress").textContent)).toBe(0)
-    expect(frames.size).toBe(1)
-    act(() => staleFrame(now))
-    expect(screen.getByRole("heading", { name: "New" })).toBeInTheDocument()
-    expect(Number(screen.getByLabelText("Playback progress").textContent)).toBe(0)
-    expect(frames.size).toBe(1)
-    tick(3_900)
-    expect(Number(screen.getByLabelText("Playback progress").textContent)).toBeCloseTo(10)
+    expect(screen.getByRole("heading", { name: "One" })).toBeInTheDocument()
+    expect(progress()).toBe(0)
+    expect(run()).toBe("one#2:0|0|6500|false")
+    expect(onStoryOpen).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(1)
+    advance(1300)
+    expect(progress()).toBe(20)
   })
 
   it("leaves the first story in place and closes after advancing past the last story", () => {
@@ -260,6 +238,6 @@ describe("DashboardStories playback ownership", () => {
     click("Next")
     expect(screen.queryByRole("region", { name: "Playback" })).not.toBeInTheDocument()
     expect(onStoryOpen).toHaveBeenCalledTimes(2)
-    expect(frames.size).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

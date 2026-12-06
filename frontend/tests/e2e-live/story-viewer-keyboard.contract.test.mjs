@@ -116,8 +116,12 @@ test("story viewer live acceptance checks seeded keyboard trap and focus cleanup
     dashboardStories,
     /document\.addEventListener\(["']visibilitychange["'],\s*handleVisibilityChange\)/u
   )
-  assert.match(dashboardStories, /pausePlayback\(\)/u)
-  assert.match(dashboardStories, /resumePlayback\(\)/u)
+  // Interaction, a hidden tab and a covering dialog each hold playback on their own.
+  assert.match(
+    dashboardStories,
+    /const isPaused = isInteractionPaused \|\| isDocumentHidden \|\| isCovered/u
+  )
+  assert.match(dashboardStories, /paused:\s*isPaused,/u)
   assert.match(focusTrap, /returnFocusOnDeactivate:\s*returnFocus/u)
   assert.match(appShell, /document\.body\.style\.overflow = ["']hidden["']/u)
   assert.match(appShell, /document\.body\.style\.overflow = previousOverflowRef\.current/u)
@@ -144,8 +148,9 @@ test("story viewer live acceptance checks seeded keyboard trap and focus cleanup
   assert.match(spec, /toBe\(["']hidden["']\)/u)
   assert.match(spec, /toBe\(initialBodyOverflow\)/u)
 
-  // The existing declaration owns both project-specific navigation paths;
-  // reduced motion makes the active-index changes independent of auto-advance.
+  // The existing declaration owns both project-specific navigation paths.
+  // Reduced motion still auto-advances; every key press or swipe starts the
+  // next story's clock from zero, so each check runs inside a fresh story.
   assert.match(viewer, /touch-pan-y touch-pinch-zoom/u)
   assert.match(
     spec,

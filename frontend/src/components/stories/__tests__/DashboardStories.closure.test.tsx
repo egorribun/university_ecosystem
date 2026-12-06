@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import type { StoryItem } from "@/types/Story"
 
@@ -22,7 +22,6 @@ const mocks = vi.hoisted(() => ({
   viewerProps: undefined as ViewerProps | undefined,
 }))
 
-vi.mock("@/hooks/useMediaQuery", () => ({ default: () => false }))
 vi.mock("../StoryList", () => ({
   StoryList: (props: ListProps) => {
     mocks.displayedStories = props.stories
@@ -40,6 +39,11 @@ vi.mock("../StoryViewer", () => ({
 import DashboardStories from "../DashboardStories"
 
 describe("DashboardStories defensive closure", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
   it("keeps closed-viewer navigation inert and rejects malformed story collections", () => {
     const { rerender } = render(<DashboardStories stories={[]} />)
 
@@ -72,7 +76,16 @@ describe("DashboardStories defensive closure", () => {
 
   it("makes repeated interaction pauses idempotent and resumes only while visible", () => {
     const stories = [{ id: "one", title: "One" }] as StoryItem[]
-    const now = vi.spyOn(performance, "now").mockReturnValue(1_000)
+    let hidden = false
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() =>
+      hidden ? "hidden" : "visible"
+    )
+    vi.useFakeTimers()
+    const advance = (ms: number) => act(() => vi.advanceTimersByTime(ms))
+    const visibility = (isHidden: boolean) => {
+      hidden = isHidden
+      act(() => document.dispatchEvent(new Event("visibilitychange")))
+    }
     render(<DashboardStories stories={stories} />)
     act(() => mocks.listProps?.onOpenStory(stories[0]!, 0))
 
@@ -81,17 +94,18 @@ describe("DashboardStories defensive closure", () => {
       mocks.viewerProps?.onPause()
       mocks.viewerProps?.onResume()
     })
+    // One release ends a repeated pause.
+    advance(1_300)
     expect(screen.getByTestId("story-viewer")).toBeInTheDocument()
-    const progressBeforeHide = mocks.viewerProps?.progress
+    expect(mocks.viewerProps?.progress).toBe(20)
 
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      value: "hidden",
-    })
-    act(() => document.dispatchEvent(new Event("visibilitychange")))
+    visibility(true)
     act(() => mocks.viewerProps?.onResume())
-    expect(mocks.viewerProps?.progress).toBe(progressBeforeHide)
-    expect(typeof mocks.viewerProps?.progress).toBe("number")
-    now.mockRestore()
+    advance(5_000)
+    expect(mocks.viewerProps?.progress).toBe(20)
+
+    visibility(false)
+    advance(1_300)
+    expect(mocks.viewerProps?.progress).toBe(40)
   })
 })

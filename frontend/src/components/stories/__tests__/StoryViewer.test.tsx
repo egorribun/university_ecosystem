@@ -22,6 +22,8 @@ const translationMocks = vi.hoisted(() => ({
 const focusTrapMocks = vi.hoisted(() => ({
   active: [] as boolean[],
   initialFocus: undefined as (() => unknown) | undefined,
+  onPause: undefined as (() => void) | undefined,
+  onUnpause: undefined as (() => void) | undefined,
   invokeInitialFocusDuringRender: false,
   initialFocusResults: [] as unknown[],
 }))
@@ -40,9 +42,21 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 }))
 
 vi.mock("@/hooks/useFocusTrap", () => ({
-  default: ({ active, initialFocus }: { active: boolean; initialFocus?: () => unknown }) => {
+  default: ({
+    active,
+    initialFocus,
+    onPause,
+    onUnpause,
+  }: {
+    active: boolean
+    initialFocus?: () => unknown
+    onPause?: () => void
+    onUnpause?: () => void
+  }) => {
     focusTrapMocks.active.push(active)
     focusTrapMocks.initialFocus = initialFocus
+    focusTrapMocks.onPause = onPause
+    focusTrapMocks.onUnpause = onUnpause
     if (focusTrapMocks.invokeInitialFocusDuringRender) {
       focusTrapMocks.initialFocusResults.push(initialFocus?.())
     }
@@ -89,6 +103,8 @@ beforeEach(() => {
   translationMocks.progressOptions.length = 0
   focusTrapMocks.active.length = 0
   focusTrapMocks.initialFocus = undefined
+  focusTrapMocks.onPause = undefined
+  focusTrapMocks.onUnpause = undefined
   focusTrapMocks.invokeInitialFocusDuringRender = false
   focusTrapMocks.initialFocusResults.length = 0
   document.body.style.overflow = ""
@@ -135,11 +151,13 @@ describe("StoryViewer", () => {
     stories: mockStories,
     activeStoryIndex: 0,
     progress: 0,
+    run: { key: "1#1:0", offsetMs: 0, durationMs: 6500, paused: false },
     onClose: vi.fn(),
     onNext: vi.fn(),
     onPrev: vi.fn(),
     onPause: vi.fn(),
     onResume: vi.fn(),
+    onCoveredChange: vi.fn(),
   }
 
   const renderViewer = (props = {}) => {
@@ -635,32 +653,38 @@ describe("StoryViewer", () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it("uses reduced-motion progress settings", async () => {
-    motionMocks.prefersReducedMotion = true
-    await renderViewer({ progress: 35 })
-    const bar = screen.getAllByRole("progressbar")[0]!
-    expect(bar.firstElementChild?.className).toContain("motion-reduce:transition-none")
-    expect(bar.firstElementChild).not.toHaveClass("transition-all")
-    expect(bar).toHaveAttribute("aria-live", "polite")
-  })
-
-  it("fills the current segment statically under reduced motion", async () => {
+  it("steps the active segment through real progress under reduced motion", async () => {
     motionMocks.prefersReducedMotion = true
     const stories = [
       mockStories[0]!,
       mockStories[1]!,
       { ...mockStories[1]!, id: "3", title: "Story 3" },
     ]
-    // Without auto-advance the parent's progress stays at 0.
-    await renderViewer({ stories, activeStoryIndex: 1, progress: 0 })
+    // Playback still runs: the active segment shows its stepped progress, not a full bar.
+    await renderViewer({ stories, activeStoryIndex: 1, progress: 36 })
     const bars = screen.getAllByRole("progressbar")
-    expect(bars.map((bar) => bar.getAttribute("aria-valuenow"))).toEqual(["100", "100", "0"])
-    expect(bars.map((bar) => (bar.firstElementChild as HTMLElement).style.width)).toEqual([
-      "100%",
-      "100%",
-      "0%",
+    expect(bars.map((bar) => bar.getAttribute("aria-valuenow"))).toEqual(["100", "36", "0"])
+    expect(bars.map((bar) => (bar.firstElementChild as HTMLElement).style.transform)).toEqual([
+      "scaleX(1)",
+      "scaleX(0.36)",
+      "scaleX(0)",
     ])
+    for (const bar of bars) {
+      expect(bar.firstElementChild).not.toHaveClass("animate-story-progress")
+      expect((bar.firstElementChild as HTMLElement).style.animationDuration).toBe("")
+    }
     expect(bars.map((bar) => bar.getAttribute("aria-live"))).toEqual([null, "polite", null])
+  })
+
+  it("reports when another dialog covers the viewer and when it returns", async () => {
+    const onCoveredChange = vi.fn()
+    await renderViewer({ onCoveredChange })
+    expect(onCoveredChange).not.toHaveBeenCalled()
+
+    focusTrapMocks.onPause?.()
+    expect(onCoveredChange).toHaveBeenLastCalledWith(true)
+    focusTrapMocks.onUnpause?.()
+    expect(onCoveredChange.mock.calls).toEqual([[true], [false]])
   })
 
   it("fits the cover inside the stage instead of cropping it", async () => {
@@ -685,12 +709,11 @@ describe("StoryViewer", () => {
     expect(imageOverlay).not.toHaveClass("pt-12", "sm:pt-16")
     // The copy sits on a solid scrim: no inline gradient or backdrop filter.
     expect(imageOverlay).not.toHaveAttribute("style")
-    expect(screen.getAllByRole("progressbar")[0]!.firstElementChild).toHaveClass(
-      "bg-white",
-      "transition-all",
-      "duration-rapid",
-      "ease-linear"
-    )
+    const activeFill = screen.getAllByRole("progressbar")[0]!.firstElementChild as HTMLElement
+    expect(activeFill).toHaveClass("bg-white", "origin-left", "animate-story-progress")
+    expect(activeFill).not.toHaveClass("transition-all")
+    expect(activeFill.style.animationDuration).toBe("6500ms")
+    expect(activeFill.style.animationPlayState).toBe("running")
 
     firstRender.unmount()
     await renderViewer({ stories: [{ ...mockStories[0]!, cta_url: "/events" }] })

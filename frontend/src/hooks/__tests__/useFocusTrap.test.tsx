@@ -95,4 +95,45 @@ describe("useFocusTrap", () => {
 
     expect(onDeactivate).toHaveBeenCalledTimes(1)
   })
+
+  it("reports when a nested trap takes over focus and when it hands focus back", async () => {
+    const user = userEvent.setup()
+    const onPause = vi.fn()
+    const onUnpause = vi.fn()
+
+    const Stack = () => {
+      const [nested, setNested] = useState(false)
+      const outerRef = useFocusTrap<HTMLDivElement>({ active: true, onPause, onUnpause })
+      const nestedRef = useFocusTrap<HTMLDivElement>({ active: nested })
+      return (
+        <div>
+          <div ref={outerRef}>
+            <button type="button" onClick={() => setNested(true)}>
+              Open nested
+            </button>
+          </div>
+          {nested && (
+            <div ref={nestedRef}>
+              <button type="button" onClick={() => setNested(false)}>
+                Close nested
+              </button>
+            </div>
+          )}
+        </div>
+      )
+    }
+
+    render(<Stack />)
+    await user.click(screen.getByRole("button", { name: "Open nested" }))
+    const nestedContainer = screen.getByRole("button", { name: "Close nested" }).parentElement
+    await waitFor(() =>
+      expect(nestedContainer).toContainElement(document.activeElement as HTMLElement)
+    )
+    expect(onPause).toHaveBeenCalledOnce()
+    expect(onUnpause).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole("button", { name: "Close nested" }))
+    await waitFor(() => expect(onUnpause).toHaveBeenCalledOnce())
+    expect(onPause).toHaveBeenCalledOnce()
+  })
 })

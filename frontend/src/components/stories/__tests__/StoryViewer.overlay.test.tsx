@@ -31,11 +31,13 @@ const story: StoryItem = {
 const props = {
   stories: [story],
   progress: 0,
+  run: { key: "overlay#1:0", offsetMs: 0, durationMs: 6500, paused: false },
   onClose: vi.fn(),
   onNext: vi.fn(),
   onPrev: vi.fn(),
   onPause: vi.fn(),
   onResume: vi.fn(),
+  onCoveredChange: vi.fn(),
 }
 
 describe("StoryViewer app-shell overlay registration", () => {

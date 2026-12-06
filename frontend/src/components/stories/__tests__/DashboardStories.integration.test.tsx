@@ -208,69 +208,57 @@ describe("DashboardStories", () => {
     expect(await screen.findByRole("heading", { name: "Clubs fair" })).toBeInTheDocument()
   })
 
-  it("pauses automatic progress while the document is hidden and resumes when visible", async () => {
-    const requestAnimationFrame = vi
-      .spyOn(window, "requestAnimationFrame")
-      .mockImplementation(() => 17)
-    const cancelAnimationFrame = vi
-      .spyOn(window, "cancelAnimationFrame")
-      .mockImplementation(() => undefined)
-    const { user } = await renderStories()
+  // The router renders asynchronously, so the story clock is faked only once the
+  // list is on screen. jsdom keeps its own focus bookkeeping on setImmediate and
+  // setInterval, which stay real.
+  const openWithStoryClock = async () => {
+    await renderStories()
+    const trigger = await screen.findByRole("button", { name: "Story: Orientation" })
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] })
+    fireEvent.click(trigger)
+    expect(screen.getByRole("dialog", { name: "Orientation" })).toBeInTheDocument()
+  }
+  const advance = (ms: number) => act(() => vi.advanceTimersByTime(ms))
+  const activeProgress = () =>
+    document
+      .querySelector('[role="dialog"] [role="progressbar"][aria-live="polite"]')
+      ?.getAttribute("aria-valuenow")
 
-    await user.click(await screen.findByRole("button", { name: "Story: Orientation" }))
-    await screen.findByRole("dialog")
-    const scheduledBeforeHide = requestAnimationFrame.mock.calls.length
+  it("pauses automatic progress while the document is hidden and resumes when visible", async () => {
+    await openWithStoryClock()
+    advance(1_300)
+    expect(activeProgress()).toBe("20")
 
     Object.defineProperty(document, "visibilityState", {
       configurable: true,
       value: "hidden",
     })
     act(() => document.dispatchEvent(new Event("visibilitychange")))
-    await waitFor(() => expect(cancelAnimationFrame).toHaveBeenCalledWith(17))
+    advance(10_000)
+    expect(activeProgress()).toBe("20")
+    expect(screen.getByRole("heading", { name: "Orientation" })).toBeInTheDocument()
 
     Object.defineProperty(document, "visibilityState", {
       configurable: true,
       value: "visible",
     })
     act(() => document.dispatchEvent(new Event("visibilitychange")))
-    await waitFor(() =>
-      expect(requestAnimationFrame.mock.calls.length).toBeGreaterThan(scheduledBeforeHide)
-    )
+    advance(1_300)
+    expect(activeProgress()).toBe("40")
   })
 
   it("auto-advances stories after the progress completes", async () => {
-    let now = 0
-    vi.spyOn(performance, "now").mockImplementation(() => now)
+    await openWithStoryClock()
+    advance(6_499)
+    expect(screen.getByRole("heading", { name: "Orientation" })).toBeInTheDocument()
+    expect(activeProgress()).toBe("96")
 
-    let frameCallback: FrameRequestCallback | null = null
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation(
-      (callback: FrameRequestCallback) => {
-        frameCallback = callback
-        return 1
-      }
-    )
-    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {
-      frameCallback = null
-    })
+    advance(1)
+    expect(screen.getByRole("heading", { name: "Clubs fair" })).toBeInTheDocument()
+    expect(activeProgress()).toBe("0")
 
-    const user = userEvent.setup()
-    await renderStories({}, { user })
-
-    const storyTrigger = await screen.findByRole("button", { name: "Story: Orientation" })
-    await user.click(storyTrigger)
-
-    await screen.findByRole("heading", { name: "Orientation" })
-
-    expect(frameCallback).toBeTruthy()
-
-    await act(async () => {
-      now = 7_000
-      frameCallback?.(now)
-    })
-
-    expect(await screen.findByRole("heading", { name: "Clubs fair" })).toBeInTheDocument()
-
-    await user.keyboard("{Escape}")
+    fireEvent.keyDown(window, { key: "Escape" })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
   it("responds to keyboard shortcuts", async () => {

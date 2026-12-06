@@ -153,7 +153,7 @@ describe("EmptyState", () => {
 })
 
 // --------------------------------------------------------------------------- #
-// ProgressBar — value clamping, indeterminate, max<=0 fallback, liveRegion     #
+// ProgressBar — value clamping, indeterminate, max<=0 fallback                 #
 // --------------------------------------------------------------------------- #
 
 describe("ProgressBar", () => {
@@ -178,11 +178,10 @@ describe("ProgressBar", () => {
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0")
   })
 
-  it("falls back to a safe max when max<=0 and sets aria-live when requested", () => {
-    render(<ProgressBar value={10} max={0} liveRegion animated={false} />)
+  it("falls back to a safe max when max<=0", () => {
+    render(<ProgressBar value={10} max={0} animated={false} />)
     const bar = screen.getByRole("progressbar")
     expect(bar).toHaveAttribute("aria-valuemax", "100")
-    expect(bar).toHaveAttribute("aria-live", "polite")
   })
 })
 

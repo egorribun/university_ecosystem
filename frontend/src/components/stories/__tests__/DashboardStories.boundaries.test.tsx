@@ -77,32 +77,18 @@ const key = (value: string) => {
 }
 
 describe("DashboardStories collection and input boundaries", () => {
-  let now = 0
   let hidden = false
   let reduced = false
-  let nextFrame = 0
-  let frames: Map<number, FrameRequestCallback>
   let mediaListeners: Set<(event: MediaQueryListEvent) => void>
 
   beforeEach(() => {
-    now = 0
     hidden = false
     reduced = false
-    nextFrame = 0
-    frames = new Map()
     mediaListeners = new Set()
-    vi.spyOn(performance, "now").mockImplementation(() => now)
+    vi.useFakeTimers()
     vi.spyOn(document, "visibilityState", "get").mockImplementation(() =>
       hidden ? "hidden" : "visible"
     )
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      const id = nextFrame++
-      frames.set(id, callback)
-      return id
-    })
-    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
-      frames.delete(id)
-    })
     vi.spyOn(window, "matchMedia").mockImplementation(
       (query) =>
         ({
@@ -126,20 +112,13 @@ describe("DashboardStories collection and input boundaries", () => {
 
   afterEach(() => {
     cleanup()
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
-  const tick = (timestamp: number) => {
-    const entry = frames.entries().next().value
-    expect(entry, "an owned animation frame must exist").toBeDefined()
-    const [id, callback] = entry!
-    now = timestamp
-    frames.delete(id)
-    act(() => callback(timestamp))
-  }
-  const visibility = (value: boolean, timestamp: number) => {
+  const advance = (ms: number) => act(() => vi.advanceTimersByTime(ms))
+  const visibility = (value: boolean) => {
     hidden = value
-    now = timestamp
     act(() => document.dispatchEvent(new Event("visibilitychange")))
   }
 
@@ -185,45 +164,36 @@ describe("DashboardStories collection and input boundaries", () => {
     expect(first).toHaveBeenCalledOnce()
   })
 
-  it("honors the real reduced-motion query at mount and its change subscription", () => {
+  it("keeps playing under reduced motion, which only changes how the viewer draws progress", () => {
     reduced = true
     const { unmount } = render(<DashboardStories stories={stories} />)
     click("Open One")
-    expect(frames.size).toBe(0)
-    expect(progress()).toBe(0)
-    reduced = false
-    act(() => {
-      for (const listener of mediaListeners) listener({ matches: false } as MediaQueryListEvent)
-    })
-    expect(frames.size).toBe(1)
-    tick(650)
-    expect(progress()).toBeCloseTo(10)
-    reduced = true
-    act(() => {
-      for (const listener of mediaListeners) listener({ matches: true } as MediaQueryListEvent)
-    })
-    expect(frames.size).toBe(0)
-    click("Next")
-    expect(screen.getByRole("heading", { name: "Two" })).toBeInTheDocument()
-    expect(frames.size).toBe(0)
-    unmount()
+    // Playback owns no motion preference; the viewer reads it to step its bar.
     expect(mediaListeners.size).toBe(0)
+    expect(vi.getTimerCount()).toBe(1)
+    advance(1300)
+    expect(progress()).toBe(20)
+    advance(6500 - 1300)
+    expect(screen.getByRole("heading", { name: "Two" })).toBeInTheDocument()
+    expect(progress()).toBe(0)
+    unmount()
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it("retains the visibility pause when interaction resumes while the document is still hidden", () => {
     render(<DashboardStories stories={stories} />)
     click("Open One")
-    tick(1300)
-    visibility(true, 1300)
-    now = 2600
+    advance(1300)
+    visibility(true)
+    advance(1300)
     click("Pause")
-    now = 9000
+    advance(6400)
     click("Resume")
-    expect(frames.size).toBe(0)
-    expect(progress()).toBeCloseTo(20)
-    visibility(false, 10000)
-    tick(10650)
-    expect(progress()).toBeCloseTo(30)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(progress()).toBe(20)
+    visibility(false)
+    advance(1300)
+    expect(progress()).toBe(40)
   })
 
   it("preserves elapsed playback for same-ID content updates and navigates using the latest collection and callback", () => {
@@ -231,12 +201,12 @@ describe("DashboardStories collection and input boundaries", () => {
     const latestOpen = vi.fn()
     const { rerender } = render(<DashboardStories stories={stories} onStoryOpen={initialOpen} />)
     click("Open One")
-    tick(1300)
+    advance(1300)
     const updated = [{ ...stories[0]!, title: "One updated" }, story("Two updated")]
     rerender(<DashboardStories stories={updated} onStoryOpen={latestOpen} />)
     expect(screen.getByRole("heading", { name: "One updated" })).toBeInTheDocument()
-    tick(1950)
-    expect(progress()).toBeCloseTo(30)
+    advance(1300)
+    expect(progress()).toBe(40)
     expect(key("ArrowRight").defaultPrevented).toBe(true)
     expect(screen.getByRole("heading", { name: "Two updated" })).toBeInTheDocument()
     expect(latestOpen).toHaveBeenCalledExactlyOnceWith(updated[1])
@@ -248,7 +218,7 @@ describe("DashboardStories collection and input boundaries", () => {
     click("Open Three")
     rerender(<DashboardStories stories={stories} maxVisibleStories={2} />)
     expect(screen.queryByRole("region", { name: "Playback" })).not.toBeInTheDocument()
-    expect(frames.size).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
     expect(key("ArrowRight").defaultPrevented).toBe(false)
   })
 

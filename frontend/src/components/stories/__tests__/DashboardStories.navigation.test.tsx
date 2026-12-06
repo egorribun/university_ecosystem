@@ -29,10 +29,6 @@ function storyAt(index: number): StoryItem {
   return story
 }
 
-let now = 0
-let nextFrameId = 0
-const frames = new Map<number, FrameRequestCallback>()
-
 function renderStories(onStoryOpen = vi.fn()) {
   const ui = (collection: StoryItem[], callback: (story: StoryItem) => void = onStoryOpen) => (
     <AppShellProvider>
@@ -59,12 +55,15 @@ function pressKey(key: string) {
   return event
 }
 
-function tick(timestamp: number) {
-  now = timestamp
-  expect(frames.size).toBe(1)
-  const [id, callback] = [...frames.entries()][0]!
-  frames.delete(id)
-  act(() => callback(timestamp))
+function advance(ms: number) {
+  act(() => vi.advanceTimersByTime(ms))
+}
+
+// The focus trap defers its focus moves by a zero-delay timer; once those have
+// run, any timer left is the playback clock.
+function playbackTimers() {
+  advance(0)
+  return vi.getTimerCount()
 }
 
 function expectActiveProgress(value: number) {
@@ -75,10 +74,9 @@ function expectActiveProgress(value: number) {
 
 describe("DashboardStories real-viewer navigation boundaries", () => {
   beforeEach(() => {
-    now = 0
-    nextFrameId = 0
-    frames.clear()
-    vi.spyOn(performance, "now").mockImplementation(() => now)
+    // jsdom keeps its own focus bookkeeping on setImmediate and setInterval;
+    // faking only the clock the stories use lets the timer count measure them.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] })
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
     vi.spyOn(window, "matchMedia").mockImplementation(
       (query) =>
@@ -93,18 +91,11 @@ describe("DashboardStories real-viewer navigation boundaries", () => {
           dispatchEvent: vi.fn(),
         }) as MediaQueryList
     )
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      const id = nextFrameId++
-      frames.set(id, callback)
-      return id
-    })
-    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
-      frames.delete(id)
-    })
   })
 
   afterEach(() => {
     cleanup()
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -132,7 +123,7 @@ describe("DashboardStories real-viewer navigation boundaries", () => {
     expect(screen.getByRole("dialog", { name: "Three" })).toBeInTheDocument()
     clickWithoutErrors("stories.viewer.aria.next")
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(frames.size).toBe(0)
+    expect(playbackTimers()).toBe(0)
   })
 
   it("publishes navigation and a later reopening to the latest real callback", () => {
@@ -161,7 +152,7 @@ describe("DashboardStories real-viewer navigation boundaries", () => {
     const { replaceStories, onStoryOpen, unmount } = renderStories()
     fireEvent.click(screen.getByRole("button", { name: "Story: Two" }))
     expect(screen.getByRole("dialog", { name: "Two" })).toBeInTheDocument()
-    tick(1_300)
+    advance(1_300)
     expectActiveProgress(20)
 
     const refreshed = [storyAt(1), storyAt(2), storyAt(0)]
@@ -171,8 +162,8 @@ describe("DashboardStories real-viewer navigation boundaries", () => {
       "data-active",
       "true"
     )
-    tick(1_950)
-    expectActiveProgress(30)
+    advance(1_300)
+    expectActiveProgress(40)
 
     fireEvent.click(screen.getByRole("button", { name: "stories.viewer.aria.next" }))
     expect(screen.getByRole("dialog", { name: "Three" })).toBeInTheDocument()
@@ -181,7 +172,7 @@ describe("DashboardStories real-viewer navigation boundaries", () => {
     expect(onStoryOpen.mock.calls).toEqual([[storyAt(1)], [storyAt(2)], [storyAt(1)]])
 
     unmount()
-    expect(frames.size).toBe(0)
+    expect(playbackTimers()).toBe(0)
     expect(pressKey("ArrowRight").defaultPrevented).toBe(false)
   })
 
@@ -189,7 +180,7 @@ describe("DashboardStories real-viewer navigation boundaries", () => {
     const { replaceStories, onStoryOpen } = renderStories()
     fireEvent.click(screen.getByRole("button", { name: "Story: Two" }))
     expect(screen.getByRole("dialog", { name: "Two" })).toBeInTheDocument()
-    expect(frames.size).toBe(1)
+    expect(playbackTimers()).toBe(1)
 
     replaceStories([storyAt(0), storyAt(2)])
 
@@ -197,7 +188,7 @@ describe("DashboardStories real-viewer navigation boundaries", () => {
     expect(screen.getByRole("button", { name: "Story: Three" })).not.toHaveAttribute("data-active")
     expect(pressKey("ArrowRight").defaultPrevented).toBe(false)
     expect(onStoryOpen.mock.calls).toEqual([[storyAt(1)]])
-    expect(frames.size).toBe(0)
+    expect(playbackTimers()).toBe(0)
   })
 
   it("closes after Next on the final real viewer without reopening another story", () => {
@@ -206,7 +197,7 @@ describe("DashboardStories real-viewer navigation boundaries", () => {
     fireEvent.click(screen.getByRole("button", { name: "stories.viewer.aria.next" }))
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(onStoryOpen).toHaveBeenCalledExactlyOnceWith(stories[2])
-    expect(frames.size).toBe(0)
+    expect(playbackTimers()).toBe(0)
   })
 
   it("closes at the final keyboard boundary and releases shortcut ownership", () => {
@@ -216,24 +207,23 @@ describe("DashboardStories real-viewer navigation boundaries", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(pressKey("ArrowLeft").defaultPrevented).toBe(false)
     expect(onStoryOpen).toHaveBeenCalledExactlyOnceWith(stories[2])
-    expect(frames.size).toBe(0)
+    expect(playbackTimers()).toBe(0)
   })
 
-  it("closes when the final story completes and ignores its captured stale frame", () => {
+  it("closes when the final story completes and leaves no clock running", () => {
     const { onStoryOpen } = renderStories()
     openLastStory()
-    expect(frames.size).toBe(1)
-    const [id, callback] = [...frames.entries()][0]!
-    frames.delete(id)
-    now = 6_500
-    act(() => callback(now))
+    expect(playbackTimers()).toBe(1)
+    advance(6_499)
+    expect(screen.getByRole("dialog", { name: "Three" })).toBeInTheDocument()
+    expectActiveProgress(96)
+
+    advance(1)
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(frames.size).toBe(0)
-    now = 13_000
-    act(() => callback(now))
+    expect(playbackTimers()).toBe(0)
+    advance(13_000)
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(onStoryOpen).toHaveBeenCalledExactlyOnceWith(stories[2])
-    expect(frames.size).toBe(0)
   })
 
   it.each([
@@ -246,15 +236,15 @@ describe("DashboardStories real-viewer navigation boundaries", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(pressKey("ArrowLeft").defaultPrevented).toBe(false)
     expect(onStoryOpen).toHaveBeenCalledExactlyOnceWith(stories[2])
-    expect(frames.size).toBe(0)
+    expect(playbackTimers()).toBe(0)
   })
 
-  it("releases keyboard and frame ownership when an open real viewer unmounts", () => {
+  it("releases keyboard and clock ownership when an open real viewer unmounts", () => {
     const { unmount, onStoryOpen } = renderStories()
     openLastStory()
     unmount()
     expect(pressKey("ArrowRight").defaultPrevented).toBe(false)
     expect(onStoryOpen).toHaveBeenCalledExactlyOnceWith(stories[2])
-    expect(frames.size).toBe(0)
+    expect(playbackTimers()).toBe(0)
   })
 })
