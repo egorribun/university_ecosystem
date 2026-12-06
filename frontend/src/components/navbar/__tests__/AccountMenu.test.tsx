@@ -166,17 +166,31 @@ describe("AccountMenu", () => {
     try {
       useLogoutNoticeStore.setState({ failed: true })
       renderAccountMenu(testUser)
+      const toast = () => screen.queryByText("navigation:menu.logoutFailed", { ignore: ".sr-only" })
 
-      expect(screen.getByRole("status")).toHaveTextContent("navigation:menu.logoutFailed")
+      expect(toast()).toBeInTheDocument()
       act(() => vi.advanceTimersByTime(5_999))
-      expect(screen.getByRole("status")).toBeInTheDocument()
+      expect(toast()).toBeInTheDocument()
 
       act(() => vi.advanceTimersByTime(1))
-      expect(screen.queryByRole("status")).not.toBeInTheDocument()
+      expect(toast()).not.toBeInTheDocument()
       expect(useLogoutNoticeStore.getState().failed).toBe(false)
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("announces a failed sign-out from a live region mounted before it", () => {
+    const { container } = renderAccountMenu(testUser)
+    const regions = container.querySelectorAll("[aria-live]")
+    expect(regions).toHaveLength(1)
+    const region = regions[0]!
+    expect(region).toHaveAttribute("aria-live", "polite")
+    expect(region.textContent).toBe("")
+
+    act(() => useLogoutNoticeStore.setState({ failed: true }))
+    expect(region.textContent).toBe("navigation:menu.logoutFailed")
+    expect(container.querySelectorAll("[aria-live]")).toHaveLength(1)
   })
 
   it("names the avatar after the signed-in user", () => {

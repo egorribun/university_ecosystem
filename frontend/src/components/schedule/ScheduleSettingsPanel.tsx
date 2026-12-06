@@ -184,6 +184,9 @@ export function ScheduleSettingsPanel({
                       {t("schedule:parity.all")}
                     </p>
                   )}
+                  {/* The selected parity takes the primary fill of the current-week
+                      button above and of FilterChip; the switch crossfades
+                      through transition-colors. */}
                   <div className="flex gap-2">
                     {(["odd", "even"] as const).map((p) => (
                       <button
@@ -192,24 +195,13 @@ export function ScheduleSettingsPanel({
                         onClick={() => setCurrentParity(p)}
                         aria-pressed={currentParity === p}
                         className={cn(
-                          "relative min-h-11 flex-1 overflow-hidden rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors duration-fast",
+                          "min-h-11 flex-1 rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors duration-fast",
                           currentParity === p
-                            ? "border-transparent text-inverse-text"
+                            ? "border-transparent bg-brand-solid text-on-brand"
                             : "border-border-subtle bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary"
                         )}
                       >
-                        {currentParity === p && (
-                          <m.span
-                            layoutId="settings-parity-pill"
-                            className="absolute inset-0 rounded-lg bg-brand"
-                            transition={
-                              prefersReduced
-                                ? { duration: 0 }
-                                : { type: "spring", stiffness: 400, damping: 30 }
-                            }
-                          />
-                        )}
-                        <span className="relative z-surface">{t(`schedule:parity.${p}`)}</span>
+                        {t(`schedule:parity.${p}`)}
                       </button>
                     ))}
                   </div>

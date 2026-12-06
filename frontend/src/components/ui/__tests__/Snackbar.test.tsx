@@ -5,25 +5,40 @@ import Snackbar from "@/components/ui/Snackbar"
 
 // Pure component (no providers); fake timers exercise the auto-close branch.
 
+const liveRegions = (container: HTMLElement) =>
+  container.querySelectorAll("[aria-live], [role='status'], [role='alert']")
+
+const politeRegion = (container: HTMLElement) => {
+  const regions = liveRegions(container)
+  expect(regions).toHaveLength(1)
+  const region = regions[0] as HTMLElement
+  expect(region).toHaveAttribute("aria-live", "polite")
+  expect(region).toHaveAttribute("aria-atomic", "true")
+  expect(region).toHaveClass("sr-only")
+  return region
+}
+
 describe("Snackbar", () => {
   afterEach(() => vi.useRealTimers())
 
-  it("renders the message when open", () => {
+  it("renders the message in a toast that is not itself a live region", () => {
     render(<Snackbar open message="Saved!" onClose={() => {}} />)
-    const status = screen.getByRole("status")
-    expect(status).toHaveTextContent("Saved!")
-    expect(status).toHaveAttribute("aria-live", "polite")
-    expect(status).toHaveAttribute("aria-atomic", "true")
+    const toast = screen.getByText("Saved!", { ignore: ".sr-only" })
+    expect(toast).toHaveClass("bg-surface", "shadow-md")
+    expect(toast.closest("[aria-live], [role]")).toBeNull()
   })
 
-  it("renders nothing when closed", () => {
+  it("renders only its empty live region when closed", () => {
     const { container } = render(<Snackbar open={false} message="Hidden" onClose={() => {}} />)
-    expect(container.firstChild).toBeNull()
+    expect(container.childElementCount).toBe(1)
+    expect(politeRegion(container).textContent).toBe("")
+    expect(screen.queryByText("Hidden")).not.toBeInTheDocument()
   })
 
-  it("renders nothing when the message is empty", () => {
+  it("renders only its empty live region when the message is empty", () => {
     const { container } = render(<Snackbar open message="" onClose={() => {}} />)
-    expect(container.firstChild).toBeNull()
+    expect(container.childElementCount).toBe(1)
+    expect(politeRegion(container).textContent).toBe("")
   })
 
   it("auto-closes after the duration elapses", () => {
@@ -67,5 +82,51 @@ describe("Snackbar", () => {
     vi.advanceTimersByTime(2000)
 
     expect(onClose).not.toHaveBeenCalled()
+  })
+})
+
+describe("Snackbar announcements", () => {
+  it("writes the message into the polite region that was mounted before it", () => {
+    const { container, rerender } = render(
+      <Snackbar open={false} message="Saved" onClose={() => {}} />
+    )
+    const region = politeRegion(container)
+    expect(region.textContent).toBe("")
+
+    rerender(<Snackbar open message="Saved" onClose={() => {}} />)
+
+    // The same element now holds the text, and it is the only live region:
+    // the message is announced once, politely, while the toast shows it.
+    expect(politeRegion(container)).toBe(region)
+    expect(region.textContent).toBe("Saved")
+    expect(screen.getByText("Saved", { ignore: ".sr-only" })).toBeVisible()
+  })
+
+  it("announces each new message and not a re-render of the shown one", () => {
+    const { container, rerender } = render(<Snackbar open message="First" onClose={() => {}} />)
+    const region = politeRegion(container)
+    expect(region.textContent).toBe("First")
+
+    // A caller's fresh onClose restarts the timer but is not a new message.
+    rerender(<Snackbar open message="First" onClose={() => {}} />)
+    expect(region.textContent).toBe("First")
+
+    rerender(<Snackbar open message="Second" onClose={() => {}} />)
+    expect(region.textContent).toBe("Second")
+  })
+
+  it("empties the region on close, so the same message shown again is announced again", () => {
+    const { container, rerender } = render(
+      <Snackbar open message="Retry failed" onClose={() => {}} />
+    )
+    const region = politeRegion(container)
+    expect(region.textContent).toBe("Retry failed")
+
+    rerender(<Snackbar open={false} message="Retry failed" onClose={() => {}} />)
+    expect(region.textContent).toBe("")
+
+    rerender(<Snackbar open message="Retry failed" onClose={() => {}} />)
+    expect(politeRegion(container)).toBe(region)
+    expect(region.textContent).toBe("Retry failed")
   })
 })
