@@ -21,7 +21,12 @@ import { createPortal } from "react-dom"
 import { Map, Layer, useMap } from "react-map-gl/maplibre"
 import type { MapRef, LayerProps } from "react-map-gl/maplibre"
 import { useTranslation } from "react-i18next"
-import { CAMPUS_COORDINATES, CAMPUS_DETAIL_ZOOM } from "@/constants/campus"
+import {
+  CAMPUS_AREA_BOUNDS,
+  CAMPUS_COORDINATES,
+  CAMPUS_DETAIL_ZOOM,
+  CAMPUS_MIN_ZOOM,
+} from "@/constants/campus"
 import { getCampusBuildings, type BuildingId, type MapCategory } from "@/data/campusBuildings"
 import { CAMPUS_POIS } from "@/data/campusPOI"
 import type { MapViewport } from "@/features/map/schema"
@@ -66,14 +71,24 @@ const CAMPUS_VIEW = {
   bearing: 0,
 } as const
 
-/** Where the intro starts: the same centre two zoom levels out, seen from above. */
+/** Where the intro starts: the same centre zoomed out as far as the map goes,
+ *  seen from above. */
 const CAMPUS_INTRO_START_VIEW = {
   longitude: CAMPUS_COORDINATES.lon,
   latitude: CAMPUS_COORDINATES.lat,
-  zoom: CAMPUS_DETAIL_ZOOM - 2,
+  zoom: CAMPUS_MIN_ZOOM,
   pitch: 0,
   bearing: -20,
 } as const
+
+/** The campus area as MapLibre bounds, [west, south, east, north]: the camera
+ *  cannot be panned out of it. */
+const CAMPUS_MAX_BOUNDS: [number, number, number, number] = [
+  CAMPUS_AREA_BOUNDS.west,
+  CAMPUS_AREA_BOUNDS.south,
+  CAMPUS_AREA_BOUNDS.east,
+  CAMPUS_AREA_BOUNDS.north,
+]
 
 /** The fly-in lasts one hero motion token (1.2 s). */
 export const CAMPUS_INTRO_DURATION_MS = motion.durationHero * 1000
@@ -492,6 +507,9 @@ export function MapLibreMapComponent({
         onMoveStart={handleMoveStart}
         onMoveEnd={handleMoveEnd}
         maxPitch={70}
+        // Campus scale: further out the markers pile up (constants/campus.ts).
+        minZoom={CAMPUS_MIN_ZOOM}
+        maxBounds={CAMPUS_MAX_BOUNDS}
       >
         {/* Generic 3D buildings (gray, surrounding area) */}
         <Layer {...GENERIC_BUILDINGS_LAYER} />
@@ -562,18 +580,16 @@ export function MapLibreMapComponent({
         )}
       </div>
 
-      {/* Minimal OSM attribution — replaces built-in widget */}
-      <div className="absolute bottom-1 left-1 text-[9px] leading-none opacity-40 pointer-events-auto z-[1]">
-        <a
-          href="https://www.openstreetmap.org/copyright"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="hover:opacity-80"
-          style={{ color: "var(--text-tertiary)" }}
-        >
-          © OpenStreetMap
-        </a>
-      </div>
+      {/* OSM attribution in place of the built-in control: map.css gives it an
+          opaque surface and a 24px target, clear of the phone control strip. */}
+      <a
+        href="https://www.openstreetmap.org/copyright"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="map-attribution"
+      >
+        © OpenStreetMap
+      </a>
     </div>
   )
 }

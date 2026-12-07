@@ -272,10 +272,12 @@ test("map markers stay on their coordinates through desktop mouse, wheel and cam
   page,
 }) => {
   await useMockApi(page)
+  // A level above the map's 16.5 zoom floor (CAMPUS_MIN_ZOOM), so wheeling out
+  // still moves the camera before the floor stops it.
   await openAnchoringMap(page, {
     width: 1280,
     height: 900,
-    zoom: 17,
+    zoom: 17.5,
     theme: "light",
     mobileTouch: false,
   })
@@ -383,11 +385,12 @@ test("map markers stay on their coordinates through mobile touch pan, pinch and 
   page,
 }) => {
   await useMockApi(page)
-  // The campus overview a phone opens on, where markers crowd together.
+  // A level above the map's 16.5 zoom floor (CAMPUS_MIN_ZOOM), so a pinch out
+  // still draws the markers together before the floor stops it.
   const touch = await openAnchoringMap(page, {
     width: 390,
     height: 844,
-    zoom: 16,
+    zoom: 17.5,
     theme: "dark",
     mobileTouch: true,
   })
@@ -436,10 +439,11 @@ test("map markers stay on their coordinates through mobile touch pan, pinch and 
     expectMarkersGlued(pinchIn, "pinch zoom in")
     expect(pinchIn.zoomRange[1] - pinchIn.zoomRange[0]).toBeGreaterThan(0.5)
 
+    // The pinch in ends about 1.8 levels above the floor; ease back by over one.
     const ease = await sampleGesture(page, () =>
       runCameraAnimation(page, "easeTo", {
         center: [37.8158, 55.7139],
-        zoom: 17.4,
+        zoom: 17,
         pitch: 0,
         bearing: 40,
         duration: 600,
@@ -459,10 +463,11 @@ test("map markers stay on their coordinates through mobile touch pan, pinch and 
  * How pins, popups and the weather overlay are drawn over each other.
  */
 
+/** At the map's zoom floor (CAMPUS_MIN_ZOOM), where markers sit closest. */
 const DESKTOP_MAP = {
   width: 1280,
   height: 900,
-  zoom: 16,
+  zoom: 16.5,
   theme: "light",
   mobileTouch: false,
 } as const

@@ -1,8 +1,15 @@
-import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, it, expect, vi } from "vitest"
 import { StrictMode, createElement, type ReactNode } from "react"
 import type { MapRef } from "react-map-gl/maplibre"
+import {
+  CAMPUS_AREA_BOUNDS,
+  CAMPUS_COORDINATES,
+  CAMPUS_DETAIL_ZOOM,
+  CAMPUS_MIN_ZOOM,
+} from "@/constants/campus"
+import { getCampusBuildings } from "@/data/campusBuildings"
+import { CAMPUS_POIS } from "@/data/campusPOI"
 
 const translationState = vi.hoisted(() => ({
   language: "en",
@@ -301,13 +308,13 @@ const baseProps = {
 }
 
 describe("MapLibreMap", () => {
-  it("starts the intro above the campus, two zoom levels out", () => {
+  it("starts the intro above the campus, zoomed out as far as the map goes", () => {
     render(<MapLibreMapComponent {...baseProps} />)
 
     expect(renderedMapProps.current.initialViewState).toEqual({
       longitude: 37.81478,
       latitude: 55.7144,
-      zoom: 15,
+      zoom: 16.5,
       pitch: 0,
       bearing: -20,
     })
@@ -352,6 +359,32 @@ describe("MapLibreMap", () => {
     expect(renderedMapProps.current.attributionControl).toBe(false)
     expect(renderedMapProps.current.maxPitch).toBe(70)
     expect(renderedOverlayProps.controls).toHaveLength(0)
+  })
+
+  it("keeps the camera at campus scale: a zoom floor and the campus area", () => {
+    render(<MapLibreMapComponent {...baseProps} />)
+
+    // Half a level out from the detail zoom, so the campus view can still zoom
+    // out, but not to where the markers pile up.
+    expect(CAMPUS_MIN_ZOOM).toBe(CAMPUS_DETAIL_ZOOM - 0.5)
+    expect(renderedMapProps.current.minZoom).toBe(CAMPUS_MIN_ZOOM)
+    expect(CAMPUS_VIEW.zoom).toBeGreaterThan(CAMPUS_MIN_ZOOM)
+
+    // The campus area, the range the map URL accepts: [west, south, east, north].
+    expect(renderedMapProps.current.maxBounds).toEqual([37.7, 55.6, 37.9, 55.8])
+    const { south, north, west, east } = CAMPUS_AREA_BOUNDS
+    const coordinates = [
+      [CAMPUS_COORDINATES.lat, CAMPUS_COORDINATES.lon],
+      ...getCampusBuildings("en").map((building) => building.geoCoords),
+      ...CAMPUS_POIS.map((poi) => poi.coords),
+    ]
+    expect(coordinates).toHaveLength(21)
+    for (const [lat, lon] of coordinates) {
+      expect(lat).toBeGreaterThan(south)
+      expect(lat).toBeLessThan(north)
+      expect(lon).toBeGreaterThan(west)
+      expect(lon).toBeLessThan(east)
+    }
   })
   let originalMatchMedia: any
 
@@ -420,7 +453,10 @@ describe("MapLibreMap", () => {
     expect(attribution).toHaveAttribute("href", "https://www.openstreetmap.org/copyright")
     expect(attribution).toHaveAttribute("target", "_blank")
     expect(attribution).toHaveAttribute("rel", "noopener noreferrer")
-    expectInlineStyle(attribution, { color: "var(--text-tertiary)" })
+    // Colours, surface and target size come from map.css, whose contrast
+    // tokenContrast.test.ts holds at 4.5:1; no faded inline colour.
+    expect(attribution).toHaveClass("map-attribution")
+    expect(attribution).not.toHaveAttribute("style")
   })
 
   it("uses the dark map style without changing the MapLibre interaction contract", () => {

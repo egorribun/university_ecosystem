@@ -9,7 +9,7 @@ import { useRef } from "react"
 import type { MarkerInstance } from "react-map-gl/maplibre"
 import { Marker, Popup } from "react-map-gl/maplibre"
 import { useTranslation } from "react-i18next"
-import type { CampusBuilding, BuildingId } from "@/data/campusBuildings"
+import { BUILDING_COLORS, type CampusBuilding, type BuildingId } from "@/data/campusBuildings"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { isOpenNow } from "@/utils/buildingHours"
 import { getPrimaryIcon } from "@/utils/buildingCategoryIcons"
@@ -197,7 +197,13 @@ export function BuildingMarker({
               className="map-popup-header"
               style={{ "--_popup-accent": building.colorHex } as React.CSSProperties}
             >
-              <div className="map-popup-badge" style={{ backgroundColor: building.colorHex }}>
+              {/* The darker badge shade keeps the white letter at 4.5:1 in both
+                  themes (tokenContrast.test.ts), as in the sidebar; the identity
+                  colour itself drops to 2.2:1 (amber). */}
+              <div
+                className="map-popup-badge"
+                style={{ backgroundColor: BUILDING_COLORS[building.letter].badgeVar }}
+              >
                 {building.letter}
               </div>
               <div className="map-popup-title-block">
