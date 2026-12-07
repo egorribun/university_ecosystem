@@ -15,8 +15,9 @@ import { gotoWithTransientRetry } from "./utils/navigation"
  * flow runs exactly as for a user. The sample image is a 1×1 px valid PNG
  * created inline as a Buffer so no fixture asset is required.
  *
- * The upload endpoint is mocked to return a 200 with an updated avatar URL,
- * keeping the test hermetic (no S3 / object storage dependency).
+ * The upload endpoint is mocked like the backend route: it stores the new
+ * avatar on the mocked profile and answers 200 with the caller's full
+ * `UserOut`, keeping the test hermetic (no S3 / object storage dependency).
  */
 
 // ── Minimal 1×1 transparent PNG as a Buffer ───────────────────────────────
@@ -30,21 +31,41 @@ const AVATAR_FILE = (name: string) => ({
   buffer: Buffer.from(TINY_PNG_BASE64, "base64"),
 })
 
-/** Registered after useMockApi so it takes precedence over the generic mock. */
-async function mockAvatarUpload(page: Page, delay?: Promise<void>) {
+type MockApi = Awaited<ReturnType<typeof useMockApi>>
+
+// Local storage serves uploads under /static; the UI loads them through the
+// /api/v1/img image proxy.
+const UPLOADED_AVATAR_URL = "/static/avatars/user_uuid-1_avatar.webp"
+
+/**
+ * Registered after useMockApi so it takes precedence over the generic mock.
+ *
+ * `POST /users/me/avatar` returns `UserOut` (the caller's own profile), and
+ * the stored avatar is what the follow-up `/users/me` refresh reads back.
+ */
+async function mockAvatarUpload(page: Page, mock: MockApi, delay?: Promise<void>) {
+  await page.route(`**/api/v1/img${UPLOADED_AVATAR_URL}**`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "image/png",
+      body: Buffer.from(TINY_PNG_BASE64, "base64"),
+    })
+  })
   await page.route("**/api/v1/users/me/avatar**", async (route) => {
     if (route.request().method() !== "POST") {
       await route.fallback()
       return
     }
     await delay
+    mock.state.profile = {
+      ...mock.state.profile,
+      avatar_url: UPLOADED_AVATAR_URL,
+      avatar_url_optimized: null,
+    }
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({
-        avatar_url: "https://cdn.example.com/avatars/uuid-1.webp",
-        avatar_url_optimized: "https://cdn.example.com/avatars/uuid-1-opt.webp",
-      }),
+      body: JSON.stringify(mock.state.profile),
     })
   })
 }
@@ -60,9 +81,9 @@ async function chooseAvatar(page: Page, name: string) {
 test.describe("Profile avatar upload", () => {
   // ── 1. Upload image file ───────────────────────────────────────────────
   test("file input accepts an image and upload API is called", async ({ page }) => {
-    const { login } = await useMockApi(page)
-    await mockAvatarUpload(page)
-    await login(page)
+    const mock = await useMockApi(page)
+    await mockAvatarUpload(page, mock)
+    await mock.login(page)
 
     await gotoWithTransientRetry(page, "/settings", { waitUntil: "networkidle" })
     await page.waitForURL(/\/settings$/)
@@ -82,9 +103,9 @@ test.describe("Profile avatar upload", () => {
     const uploadHeld = new Promise<void>((resolve) => {
       releaseUpload = resolve
     })
-    const { login } = await useMockApi(page)
-    await mockAvatarUpload(page, uploadHeld)
-    await login(page)
+    const mock = await useMockApi(page)
+    await mockAvatarUpload(page, mock, uploadHeld)
+    await mock.login(page)
 
     await gotoWithTransientRetry(page, "/settings", { waitUntil: "networkidle" })
     await page.waitForURL(/\/settings$/)
@@ -100,9 +121,9 @@ test.describe("Profile avatar upload", () => {
 
   // ── 3. Save succeeds ───────────────────────────────────────────────────
   test("saving avatar after upload shows success feedback", async ({ page }) => {
-    const { login } = await useMockApi(page)
-    await mockAvatarUpload(page)
-    await login(page)
+    const mock = await useMockApi(page)
+    await mockAvatarUpload(page, mock)
+    await mock.login(page)
 
     // The legacy edit deep link lands on the Account tab in edit mode.
     await gotoWithTransientRetry(page, "/profile?edit=1", { waitUntil: "networkidle" })

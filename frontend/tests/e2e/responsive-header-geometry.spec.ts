@@ -16,8 +16,17 @@ test.describe("News header at narrow widths", () => {
       await mock.login(page)
 
       await gotoWithTransientRetry(page, "/news")
-      const header = page.locator("main header").first()
-      await expect(header.getByRole("heading", { level: 1 })).toBeVisible()
+      // The mocked session lives in the browser, so the preview's SSR guard
+      // answers /news with /login?redirect=/news and the client navigates back
+      // once /users/me confirms the session. The login form has its own
+      // header h1, so wait for the news page itself before measuring.
+      await expect(page).toHaveURL((url) => url.pathname === "/news")
+      await expect(
+        page
+          .locator("main header")
+          .first()
+          .getByRole("heading", { level: 1, name: /^(?:Новости университета|University news)$/u })
+      ).toBeVisible()
 
       const overflow = await page.evaluate(() => {
         const viewport = document.documentElement.clientWidth

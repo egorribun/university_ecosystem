@@ -8,6 +8,59 @@ import { test, expect, type Page } from "./test"
 import { pageErrorsThroughReady } from "./aud151-readiness.mjs"
 import { collectNewsStartupErrors } from "./aud151-news-errors.mjs"
 
+/**
+ * Answer the anonymous startup requests the way the backend does.
+ *
+ * The mocked suite runs the preview without a backend proxy, where the SSR
+ * handler rejects JSON requests with 406. The auth bootstrap logs every
+ * `/users/me` failure except 401, so without these answers the checks below
+ * would depend on whether a backend happened to be running.
+ */
+async function routeAnonymousBackend(page: Page) {
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (request.method() !== "GET") {
+      await route.fallback()
+      return
+    }
+    if (path === "/api/v1/users/me") {
+      await route.fulfill({
+        status: 401,
+        contentType: "application/problem+json",
+        headers: { "WWW-Authenticate": "Bearer" },
+        body: JSON.stringify({
+          type: "about:blank",
+          title: "Unauthorized",
+          status: 401,
+          detail: "Could not validate credentials",
+          instance: path,
+          trace_id: null,
+        }),
+      })
+      return
+    }
+    if (path === "/api/v1/campus/config") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ campus_timezone: "UTC" }),
+      })
+      return
+    }
+    if (path === "/api/v1/auth/csrf-cookie") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: { "Cache-Control": "private, no-store" },
+        body: JSON.stringify({ detail: "CSRF cookie set" }),
+      })
+      return
+    }
+    await route.fallback()
+  })
+}
+
 async function expectLoginReady(page: Page) {
   await expect(page).toHaveURL((url) => url.pathname === "/login")
   const email = page.getByRole("textbox", { name: /^e-?mail$/i })
@@ -20,6 +73,10 @@ async function expectLoginReady(page: Page) {
 }
 
 test.describe("News & Admin — Wave 11", () => {
+  test.beforeEach(async ({ page }) => {
+    await routeAnonymousBackend(page)
+  })
+
   test("app root loads without uncaught JS errors", async ({ page }) => {
     const errors = await pageErrorsThroughReady(page, () => expectLoginReady(page))
     expect(errors).toHaveLength(0)
