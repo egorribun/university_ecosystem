@@ -361,6 +361,7 @@
   },
   "a11y": {
     "mapNavInstructions": "Use Tab to move between buildings. Press Enter to view floor plan. Press Escape to return.",
+    "building": "{{name}}. {{floors}} floors, {{rooms}} rooms.",
     "buildingSelected": "{{name}} selected. {{floors}} floors, {{rooms}} rooms.",
     "roomSelected": "Room {{room}} selected. {{type}}.",
     "scheduleHighlight": "Your next class is in {{room}}.",

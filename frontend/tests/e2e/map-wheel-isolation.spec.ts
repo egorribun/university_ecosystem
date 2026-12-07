@@ -2,6 +2,30 @@ import type { Locator } from "@playwright/test"
 import { expect, test, type Page } from "./test"
 import { useMockApi } from "./utils/mockApi"
 import { gotoWithTransientRetry } from "./utils/navigation"
+import {
+  computedScale,
+  emptyCanvasPoint,
+  expectCoordinateLayout,
+  expectMarkersGlued,
+  markerDrift,
+  MAX_MARKER_DRIFT_PX,
+  nextFrame,
+  openAnchoringMap,
+  paintOrderAt,
+  reachableMarker,
+  readMarkerLayout,
+  runCameraAnimation,
+  sampleGesture,
+  settleMap,
+  touchPinch,
+  towardCanvasCentre,
+} from "./utils/mapMarkerAnchoring"
+
+// Every map gesture here drives the real WebGL map; touch input uses Chromium CDP.
+test.skip(
+  ({ browserName }) => browserName !== "chromium",
+  "the map gesture tests require Chromium WebGL and CDP touch input"
+)
 
 const CAMPUS_CENTER = [37.81478, 55.7144] as const
 
@@ -102,9 +126,7 @@ async function openMapPage(
 
 test("MapLibre captures wheel zoom without scrolling the page or shifting its viewport", async ({
   page,
-  browserName,
 }) => {
-  test.skip(browserName !== "chromium", "the gesture test requires Chromium WebGL")
   await useMockApi(page)
   // Hold the MapLibre chunk so the loading state is measured before the map replaces it.
   let releaseMapChunk: () => void = () => undefined
@@ -182,9 +204,7 @@ test("MapLibre captures wheel zoom without scrolling the page or shifting its vi
 
 test("MapLibre captures a mobile two-finger pinch without page zoom or scroll", async ({
   page,
-  browserName,
 }) => {
-  test.skip(browserName !== "chromium", "the touch gesture test requires Chromium CDP")
   await useMockApi(page)
   const { mapViewport, touchSession } = await openMapPage(page, { width: 390, height: 844 }, true)
   expect(touchSession).not.toBeNull()
@@ -241,4 +261,412 @@ test("MapLibre captures a mobile two-finger pinch without page zoom or scroll", 
     await touchSession!.send("Emulation.setTouchEmulationEnabled", { enabled: false })
     await touchSession!.detach()
   }
+})
+
+/*
+ * Markers stay glued to their coordinates in every frame of every camera move
+ * (see utils/mapMarkerAnchoring.ts for how a frame is measured).
+ */
+
+test("map markers stay on their coordinates through desktop mouse, wheel and camera moves", async ({
+  page,
+}) => {
+  await useMockApi(page)
+  await openAnchoringMap(page, {
+    width: 1280,
+    height: 900,
+    zoom: 17,
+    theme: "light",
+    mobileTouch: false,
+  })
+  const layout = await readMarkerLayout(page)
+  expectCoordinateLayout(layout)
+
+  const dragStart = await emptyCanvasPoint(page, 48)
+  const dragDirection = await towardCanvasCentre(page, dragStart)
+  const drag = await sampleGesture(page, async () => {
+    await page.mouse.move(dragStart.x, dragStart.y)
+    await page.mouse.down()
+    for (let step = 1; step <= 12; step += 1) {
+      await page.mouse.move(
+        dragStart.x + dragDirection.x * step * 14,
+        dragStart.y + dragDirection.y * step * 8
+      )
+      await nextFrame(page)
+    }
+    await page.mouse.up()
+  })
+  expectMarkersGlued(drag, "mouse drag")
+  expect(drag.maxTravel).toBeGreaterThan(100)
+
+  const wheelPoint = await emptyCanvasPoint(page, 48)
+  await page.mouse.move(wheelPoint.x, wheelPoint.y)
+  const wheelOut = await sampleGesture(page, async () => {
+    for (let notch = 0; notch < 4; notch += 1) {
+      await page.mouse.wheel(0, 120)
+      await nextFrame(page)
+    }
+  })
+  expectMarkersGlued(wheelOut, "wheel zoom out")
+  expect(wheelOut.zoomRange[1] - wheelOut.zoomRange[0]).toBeGreaterThan(0.5)
+
+  const wheelIn = await sampleGesture(page, async () => {
+    for (let notch = 0; notch < 4; notch += 1) {
+      await page.mouse.wheel(0, -120)
+      await nextFrame(page)
+    }
+  })
+  expectMarkersGlued(wheelIn, "wheel zoom in")
+  expect(wheelIn.zoomRange[1] - wheelIn.zoomRange[0]).toBeGreaterThan(0.5)
+
+  const doubleClickPoint = await emptyCanvasPoint(page, 48)
+  const doubleClick = await sampleGesture(page, () =>
+    page.mouse.dblclick(doubleClickPoint.x, doubleClickPoint.y)
+  )
+  expectMarkersGlued(doubleClick, "double-click zoom")
+  expect(doubleClick.zoomRange[1] - doubleClick.zoomRange[0]).toBeGreaterThan(0.5)
+
+  const fly = await sampleGesture(page, () =>
+    runCameraAnimation(page, "flyTo", {
+      center: [37.8153, 55.7141],
+      zoom: 15.4,
+      pitch: 20,
+      bearing: -30,
+      duration: 700,
+    })
+  )
+  expectMarkersGlued(fly, "flyTo")
+  expect(fly.zoomRange[1] - fly.zoomRange[0]).toBeGreaterThan(1)
+
+  // Selecting a building eases to it and opens its popup and the sidebar.
+  const reachableBuilding = await page.evaluate(() =>
+    [...document.querySelectorAll(".map-building-pin")].findIndex((pin) => {
+      const rect = pin.getBoundingClientRect()
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+      return hit !== null && pin.contains(hit)
+    })
+  )
+  expect(reachableBuilding, "a building pin must be clickable").toBeGreaterThanOrEqual(0)
+  await page.locator(".map-building-pin").nth(reachableBuilding).click()
+  await expect(page.locator(".map-building-pin--active")).toHaveCount(1)
+  await expect(page.locator(".maplibregl-popup")).toHaveCount(1)
+  await settleMap(page)
+
+  const ease = await sampleGesture(page, () =>
+    runCameraAnimation(page, "easeTo", {
+      center: [37.8141, 55.7146],
+      zoom: 17.6,
+      pitch: 50,
+      bearing: 25,
+      duration: 600,
+    })
+  )
+  expectMarkersGlued(ease, "easeTo with a selected building")
+  expect(ease.popups).toBe(1)
+
+  const popupWheelPoint = await emptyCanvasPoint(page, 48)
+  await page.mouse.move(popupWheelPoint.x, popupWheelPoint.y)
+  const wheelWithPopup = await sampleGesture(page, async () => {
+    for (let notch = 0; notch < 3; notch += 1) {
+      await page.mouse.wheel(0, 120)
+      await nextFrame(page)
+    }
+  })
+  expectMarkersGlued(wheelWithPopup, "wheel zoom with an open popup")
+  expect(wheelWithPopup.popups).toBe(1)
+
+  // No camera move changed where a marker sits relative to its coordinate.
+  expect(await readMarkerLayout(page)).toEqual(layout)
+})
+
+test("map markers stay on their coordinates through mobile touch pan, pinch and camera moves", async ({
+  page,
+}) => {
+  await useMockApi(page)
+  // The campus overview a phone opens on, where markers crowd together.
+  const touch = await openAnchoringMap(page, {
+    width: 390,
+    height: 844,
+    zoom: 16,
+    theme: "dark",
+    mobileTouch: true,
+  })
+  expect(touch).not.toBeNull()
+  try {
+    const layout = await readMarkerLayout(page)
+    expectCoordinateLayout(layout)
+
+    const panStart = await emptyCanvasPoint(page, 40)
+    const panDirection = await towardCanvasCentre(page, panStart)
+    const pan = await sampleGesture(page, async () => {
+      await touch!.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ id: 0, x: panStart.x, y: panStart.y, force: 1 }],
+      })
+      for (let step = 1; step <= 12; step += 1) {
+        await nextFrame(page)
+        await touch!.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [
+            {
+              id: 0,
+              x: panStart.x + panDirection.x * step * 16,
+              y: panStart.y + panDirection.y * step * 10,
+              force: 1,
+            },
+          ],
+        })
+      }
+      await nextFrame(page)
+      await touch!.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    })
+    expectMarkersGlued(pan, "touch pan")
+    expect(pan.maxTravel).toBeGreaterThan(80)
+
+    // Pinching out draws the markers together, pinching in spreads them.
+    const pinchOutCentre = await emptyCanvasPoint(page, 72)
+    const pinchOut = await sampleGesture(page, () =>
+      touchPinch(page, touch!, pinchOutCentre, 70, 20)
+    )
+    expectMarkersGlued(pinchOut, "pinch zoom out")
+    expect(pinchOut.zoomRange[1] - pinchOut.zoomRange[0]).toBeGreaterThan(0.5)
+
+    const pinchInCentre = await emptyCanvasPoint(page, 24)
+    const pinchIn = await sampleGesture(page, () => touchPinch(page, touch!, pinchInCentre, 20, 70))
+    expectMarkersGlued(pinchIn, "pinch zoom in")
+    expect(pinchIn.zoomRange[1] - pinchIn.zoomRange[0]).toBeGreaterThan(0.5)
+
+    const ease = await sampleGesture(page, () =>
+      runCameraAnimation(page, "easeTo", {
+        center: [37.8158, 55.7139],
+        zoom: 17.4,
+        pitch: 0,
+        bearing: 40,
+        duration: 600,
+      })
+    )
+    expectMarkersGlued(ease, "easeTo")
+    expect(ease.zoomRange[1] - ease.zoomRange[0]).toBeGreaterThan(1)
+
+    expect(await readMarkerLayout(page)).toEqual(layout)
+  } finally {
+    await touch!.send("Emulation.setTouchEmulationEnabled", { enabled: false })
+    await touch!.detach()
+  }
+})
+
+/*
+ * How pins, popups and the weather overlay are drawn over each other.
+ */
+
+const DESKTOP_MAP = {
+  width: 1280,
+  height: 900,
+  zoom: 16,
+  theme: "light",
+  mobileTouch: false,
+} as const
+/** The weather particle canvas, the only canvas on the map besides MapLibre's own. */
+const WEATHER_CANVAS = ".maplibre-map-wrapper canvas:not(.maplibregl-canvas)"
+
+async function centreOf(element: Locator): Promise<{ x: number; y: number }> {
+  const box = await element.boundingBox()
+  expect(box, "the element must be laid out").not.toBeNull()
+  return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 }
+}
+
+/** Pixels between the bottom of a popup, its tip included, and the top of a marker. */
+async function clearanceAbove(popup: Locator, marker: Locator): Promise<number> {
+  const [popupBox, markerBox] = await Promise.all([popup.boundingBox(), marker.boundingBox()])
+  expect(popupBox && markerBox, "the popup and its marker must be laid out").toBeTruthy()
+  return markerBox!.y - (popupBox!.y + popupBox!.height)
+}
+
+test("building pins grow on hover and selection about the point on their coordinate", async ({
+  page,
+}) => {
+  await useMockApi(page)
+  await openAnchoringMap(page, DESKTOP_MAP)
+  const pin = await reachableMarker(page, ".map-building-pin")
+
+  await pin.hover()
+  await settleMap(page)
+  expect(await computedScale(pin), "a hovered pin grows").toBeCloseTo(1.1, 3)
+  expect(await markerDrift(pin)).toBeLessThanOrEqual(MAX_MARKER_DRIFT_PX)
+
+  await pin.click()
+  await expect(pin).toHaveClass(/\bmap-building-pin--active\b/u)
+  await settleMap(page)
+  expect(await computedScale(pin), "a selected pin grows further").toBeCloseTo(1.15, 3)
+  expect(await markerDrift(pin)).toBeLessThanOrEqual(MAX_MARKER_DRIFT_PX)
+
+  // With reduced motion a pin keeps its drawn size.
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await settleMap(page)
+  expect(await computedScale(pin)).toBe(1)
+  expect(await markerDrift(pin)).toBeLessThanOrEqual(MAX_MARKER_DRIFT_PX)
+})
+
+test("the selected building pin is drawn above neighbouring pins and under popups", async ({
+  page,
+}) => {
+  await useMockApi(page)
+  await openAnchoringMap(page, DESKTOP_MAP)
+  // Tag a building pin and a POI dot that overlap it. POI markers follow the
+  // building markers in the document, so the dot is drawn on top by default.
+  const tagged = await page.evaluate(() => {
+    const pinOf = (wrapper: Element) => wrapper.firstElementChild!.getBoundingClientRect()
+    const wrappers = [...document.querySelectorAll(".maplibregl-marker")]
+    for (const building of wrappers.filter((wrapper) =>
+      wrapper.querySelector(":scope > .map-building-pin")
+    )) {
+      const neighbour = wrappers.find((wrapper) => {
+        if (!wrapper.querySelector(":scope > .map-poi-pin")) return false
+        const [a, b] = [pinOf(building), pinOf(wrapper)]
+        const width = Math.min(a.right, b.right) - Math.max(a.left, b.left)
+        const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
+        return width >= 12 && height >= 12
+      })
+      if (neighbour) {
+        building.setAttribute("data-probe", "building")
+        neighbour.setAttribute("data-probe", "neighbour")
+        return true
+      }
+    }
+    return false
+  })
+  expect(tagged, "a POI dot must overlap a building pin at this zoom").toBe(true)
+  const building = page.locator('[data-probe="building"] > .map-building-pin')
+  const neighbour = page.locator('[data-probe="neighbour"] > .map-poi-pin')
+  const layers = { building: '[data-probe="building"]', neighbour: '[data-probe="neighbour"]' }
+  const overlapCentre = () =>
+    page.evaluate(() => {
+      const [a, b] = ["building", "neighbour"].map((name) =>
+        document.querySelector(`[data-probe="${name}"] > *`)!.getBoundingClientRect()
+      )
+      return {
+        x: (Math.max(a!.left, b!.left) + Math.min(a!.right, b!.right)) / 2,
+        y: (Math.max(a!.top, b!.top) + Math.min(a!.bottom, b!.bottom)) / 2,
+      }
+    })
+
+  const before = await paintOrderAt(page, await overlapCentre(), layers)
+  expect(before.neighbour, "the later dot is drawn over an unselected pin").toBe(0)
+
+  await building.focus()
+  await page.keyboard.press("Enter")
+  await expect(building).toHaveClass(/\bmap-building-pin--active\b/u)
+  await settleMap(page)
+  const selected = await paintOrderAt(page, await overlapCentre(), layers)
+  expect(selected.building, "the selected pin is drawn over its neighbour").toBe(0)
+  expect(selected.neighbour).toBeGreaterThan(0)
+
+  // Hover the part of the dot the selected pin leaves uncovered: the dot's
+  // tooltip opens above it and is drawn over the selected pin.
+  const hoverPoint = await neighbour.evaluate((dot) => {
+    const rect = dot.getBoundingClientRect()
+    for (let dy = -16; dy <= 16; dy += 4) {
+      for (let dx = -16; dx <= 16; dx += 4) {
+        const x = rect.left + rect.width / 2 + dx
+        const y = rect.top + rect.height / 2 + dy
+        if (dot.contains(document.elementFromPoint(x, y))) return { x, y }
+      }
+    }
+    return null
+  })
+  expect(hoverPoint, "part of the dot must stay uncovered").not.toBeNull()
+  await page.mouse.move(hoverPoint!.x, hoverPoint!.y)
+  const tooltip = page.locator(".maplibregl-popup.map-poi-tooltip")
+  await expect(tooltip).toHaveCount(1)
+  await settleMap(page)
+  const tooltipOverPin = await page.evaluate(() => {
+    const tip = document.querySelector(".map-poi-tooltip .maplibregl-popup-content")!
+    const [a, b] = [tip, document.querySelector('[data-probe="building"] > *')!].map((element) =>
+      element.getBoundingClientRect()
+    )
+    const left = Math.max(a!.left, b!.left)
+    const right = Math.min(a!.right, b!.right)
+    const top = Math.max(a!.top, b!.top)
+    const bottom = Math.min(a!.bottom, b!.bottom)
+    return right - left >= 2 && bottom - top >= 2
+      ? { x: (left + right) / 2, y: (top + bottom) / 2 }
+      : null
+  })
+  expect(tooltipOverPin, "the dot's tooltip must overlap the selected pin").not.toBeNull()
+  const hovered = await paintOrderAt(page, tooltipOverPin!, {
+    tooltip: ".map-poi-tooltip",
+    building: layers.building,
+  })
+  expect(hovered.tooltip, "a popup is drawn over the selected pin").toBe(0)
+  expect(hovered.building).toBeGreaterThan(0)
+})
+
+test("weather draws over the map imagery and under the markers and popups", async ({ page }) => {
+  await useMockApi(page)
+  await page.addInitScript(() => {
+    // Weather particles stay off on devices that report few cores or little memory.
+    Object.defineProperty(Navigator.prototype, "hardwareConcurrency", { get: () => 8 })
+    Object.defineProperty(Navigator.prototype, "deviceMemory", { get: () => 8 })
+  })
+  await page.route(/^https:\/\/api\.open-meteo\.com\//u, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ current: { temperature_2m: 3, weather_code: 63 } }),
+    })
+  )
+  await openAnchoringMap(page, DESKTOP_MAP)
+  await expect(page.locator(WEATHER_CANVAS)).toHaveCount(1)
+  const layers = { pin: ".maplibregl-marker", weather: WEATHER_CANVAS, map: ".maplibregl-canvas" }
+
+  const pin = await reachableMarker(page, ".map-building-pin")
+  const overPin = await paintOrderAt(page, await centreOf(pin), layers, WEATHER_CANVAS)
+  expect(overPin.pin, "the pin is drawn on top").toBe(0)
+  expect(overPin.weather, "weather is drawn under the pin").toBeGreaterThan(overPin.pin)
+  expect(overPin.map, "weather is drawn over the map").toBeGreaterThan(overPin.weather)
+
+  await pin.click()
+  const popup = page.locator(".maplibregl-popup-content")
+  await expect(popup).toHaveCount(1)
+  await settleMap(page)
+  const overPopup = await paintOrderAt(
+    page,
+    await centreOf(popup),
+    { popup: ".maplibregl-popup", weather: WEATHER_CANVAS },
+    WEATHER_CANVAS
+  )
+  expect(overPopup.popup, "the popup is drawn on top").toBe(0)
+  expect(overPopup.weather, "weather is drawn under the popup").toBeGreaterThan(0)
+})
+
+test("popups and tooltips open clear of their marker as drawn", async ({ page }) => {
+  await useMockApi(page)
+  await openAnchoringMap(page, DESKTOP_MAP)
+
+  // A POI dot grows while hovered, and stays hovered while its popup opens.
+  const poi = await reachableMarker(page, ".map-poi-pin")
+  await poi.hover()
+  const tooltip = page.locator(".maplibregl-popup.map-poi-tooltip")
+  await expect(tooltip).toHaveCount(1)
+  await settleMap(page)
+  expect(await clearanceAbove(tooltip, poi), "POI tooltip").toBeGreaterThanOrEqual(0)
+
+  await poi.click()
+  const popup = page.locator(".maplibregl-popup.map-popup-premium")
+  await expect(popup).toHaveCount(1)
+  await settleMap(page)
+  expect(await clearanceAbove(popup, poi), "POI popup").toBeGreaterThanOrEqual(0)
+
+  const event = await reachableMarker(page, ".map-event-pin")
+  await event.click()
+  await expect(popup).toHaveCount(1)
+  await settleMap(page)
+  expect(await clearanceAbove(popup, event), "event popup").toBeGreaterThanOrEqual(0)
+
+  const building = await reachableMarker(page, ".map-building-pin")
+  await building.click()
+  await expect(building).toHaveClass(/\bmap-building-pin--active\b/u)
+  await expect(popup).toHaveCount(1)
+  await settleMap(page)
+  expect(await clearanceAbove(popup, building), "building popup").toBeGreaterThanOrEqual(0)
 })

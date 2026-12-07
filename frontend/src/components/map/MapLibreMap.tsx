@@ -8,8 +8,17 @@
  * Wave 107 — reduced-motion, sky dedup, extrusion fix, timeout cleanup, POI perf.
  */
 
-import { startTransition, useState, useEffect, useMemo, useRef, useCallback } from "react"
-import { Map, Layer } from "react-map-gl/maplibre"
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useCallback,
+  type ReactNode,
+} from "react"
+import { createPortal } from "react-dom"
+import { Map, Layer, useMap } from "react-map-gl/maplibre"
 import type { MapRef, LayerProps } from "react-map-gl/maplibre"
 import { useTranslation } from "react-i18next"
 import { CAMPUS_COORDINATES, CAMPUS_DETAIL_ZOOM } from "@/constants/campus"
@@ -26,12 +35,9 @@ import type { MapEvent } from "@/hooks/useMapEvents"
 import { isLowPowerDevice } from "@/utils/deviceCapabilities"
 import { motion } from "@/theme/tokens"
 import {
-  layoutMapMarkerOffsets,
-  layoutProjectedMapMarkerOffsets,
-  type MapMarkerCollisionItem,
-  type MapMarkerOffset,
-  type ScreenPoint,
-} from "@/features/map/markerCollisionLayout"
+  layoutCollocatedMarkerOffsets,
+  type MapMarkerLayoutItem,
+} from "@/features/map/markerCollocationLayout"
 import "maplibre-gl/dist/maplibre-gl.css"
 
 /* ── Canvas density ── */
@@ -168,6 +174,30 @@ function getSkyConfig(isDark: boolean, period?: TimePeriod) {
   }
 }
 
+/**
+ * Renders its children over the map imagery and under every marker and popup.
+ * MapLibre appends each marker after its canvas in one container, so a host
+ * right after the canvas is painted between them in document order. Render it
+ * inside `<Map>`, which provides the map.
+ */
+function MapImageryOverlay({ children }: { children: ReactNode }) {
+  const { current: map } = useMap()
+  const [host] = useState(() => {
+    const element = document.createElement("div")
+    element.className = "map-imagery-overlay"
+    return element
+  })
+
+  useLayoutEffect(() => {
+    const canvas = map?.getCanvas()
+    if (!canvas) return
+    canvas.after(host)
+    return () => host.remove()
+  }, [map, host])
+
+  return createPortal(children, host)
+}
+
 interface MapLibreMapProps {
   selectedBuilding: BuildingId | null
   activeCategory: MapCategory
@@ -192,23 +222,6 @@ interface MapLibreMapProps {
     pitch: number
     bearing: number
   }) => void
-}
-
-type ProjectedMarkerLayout = {
-  markers: readonly MapMarkerCollisionItem[]
-  offsets: ReadonlyMap<string, MapMarkerOffset>
-}
-
-function haveSameMarkerOffsets(
-  offsets: ReadonlyMap<string, MapMarkerOffset>,
-  previousOffsets: ReadonlyMap<string, MapMarkerOffset>
-): boolean {
-  // Both layouts are produced from the same marker array, so their ids match.
-  for (const [id, offset] of offsets) {
-    const previous = previousOffsets.get(id)!
-    if (previous[0] !== offset[0] || previous[1] !== offset[1]) return false
-  }
-  return true
 }
 
 export function MapLibreMapComponent({
@@ -248,10 +261,6 @@ export function MapLibreMapComponent({
    *  programmatic easeTo for building selection) sync to URL since they
    *  represent user intent. */
   const enableUrlSyncRef = useRef(!!urlInitialViewport)
-  const projectedMarkerLayoutRef = useRef<ProjectedMarkerLayout | null>(null)
-  const [projectedMarkerLayout, setProjectedMarkerLayout] = useState<ProjectedMarkerLayout | null>(
-    null
-  )
 
   const buildings = useMemo(
     () => getCampusBuildings(i18n.resolvedLanguage ?? i18n.language),
@@ -291,7 +300,12 @@ export function MapLibreMapComponent({
     return counts
   }, [mapEvents])
 
-  const collisionMarkers = useMemo<readonly MapMarkerCollisionItem[]>(
+  /* ── Marker placement ──
+     Every marker is glued to its coordinate: MapLibre moves it with the map in
+     the same frame as the camera. Offsets come from the marker data only, so a
+     pan, zoom or camera animation never repositions a marker relative to the
+     map; only markers that share one coordinate sit beside each other. */
+  const layoutMarkers = useMemo<readonly MapMarkerLayoutItem[]>(
     () => [
       ...buildings.map((building) => ({
         id: `building-${building.letter}`,
@@ -321,37 +335,7 @@ export function MapLibreMapComponent({
     [buildings, mapEvents]
   )
 
-  const markerOffsets = useMemo(
-    () =>
-      projectedMarkerLayout?.markers === collisionMarkers
-        ? projectedMarkerLayout.offsets
-        : layoutMapMarkerOffsets(collisionMarkers),
-    [collisionMarkers, projectedMarkerLayout]
-  )
-
-  const updateCollisionProjection = useCallback(
-    (map: ReturnType<MapRef["getMap"]>) => {
-      const nextPoints = new globalThis.Map<string, ScreenPoint>()
-      for (const marker of collisionMarkers) {
-        const point = map.project([marker.longitude, marker.latitude])
-        nextPoints.set(marker.id, { x: point.x, y: point.y })
-      }
-      const offsets = layoutProjectedMapMarkerOffsets(collisionMarkers, nextPoints)
-      const previous = projectedMarkerLayoutRef.current
-      if (
-        previous?.markers === collisionMarkers &&
-        haveSameMarkerOffsets(offsets, previous.offsets)
-      ) {
-        return
-      }
-      const nextLayout = { markers: collisionMarkers, offsets }
-      projectedMarkerLayoutRef.current = nextLayout
-      // Marker repositioning is not urgent: let React yield while it renders,
-      // so the camera update after a zoom never shares one long task with it.
-      startTransition(() => setProjectedMarkerLayout(nextLayout))
-    },
-    [collisionMarkers]
-  )
+  const markerOffsets = useMemo(() => layoutCollocatedMarkerOffsets(layoutMarkers), [layoutMarkers])
 
   const mapStyle = isDark ? STYLE_DARK : STYLE_LIGHT
 
@@ -388,21 +372,20 @@ export function MapLibreMapComponent({
 
       // ── Map is ready ──
 
-      // Keep the initial canvas resize, but do not interrupt gestures when
-      // marker data or theme changes rerun this readiness effect.
+      // Keep the initial canvas resize, but do not interrupt gestures when a
+      // theme or time-of-day change reruns this readiness effect.
       if (!resizedMapInstancesRef.current.has(map)) {
         map.resize()
         resizedMapInstancesRef.current.add(map)
       }
-      updateCollisionProjection(map)
 
       // Sky/fog atmosphere
       map.setSky(getSkyConfig(isDark, timePeriod))
 
       // Campus intro — at most once per visit, started the first time the
       // loaded map is seen. flyTo then runs inside MapLibre, so a later rerun of
-      // this effect (new marker data, theme or time of day) can neither cancel
-      // nor repeat it; a user gesture interrupts it as usual.
+      // this effect (theme or time of day) can neither cancel nor repeat it; a
+      // user gesture interrupts it as usual.
       if (!introPendingRef.current) return
       introPendingRef.current = false
       // Never take the camera back from a gesture that started before loading.
@@ -422,12 +405,7 @@ export function MapLibreMapComponent({
       cancelled = true
       cancelAnimationFrame(raf)
     }
-  }, [mapRef, isDark, timePeriod, updateCollisionProjection])
-
-  useEffect(() => {
-    const map = mapRef?.current?.getMap()
-    if (map?.loaded()) updateCollisionProjection(map)
-  }, [mapRef, updateCollisionProjection])
+  }, [mapRef, isDark, timePeriod])
 
   /* ── URL-sync latch ──
      A user gesture carries its DOM event from movestart on, while the intro
@@ -442,12 +420,6 @@ export function MapLibreMapComponent({
     (evt: { originalEvent?: unknown }) => {
       const map = mapRef?.current?.getMap()
       if (!map) return
-      const nextCamera = {
-        zoom: map.getZoom(),
-        pitch: map.getPitch(),
-        bearing: map.getBearing(),
-      }
-      updateCollisionProjection(map)
 
       // Skip programmatic moves until first user interaction (intro / sky setup).
       // After first user-initiated move, originalEvent is set on subsequent
@@ -462,14 +434,14 @@ export function MapLibreMapComponent({
       }
       const center = map.getCenter()
       onMapMoveEnd?.({
-        zoom: nextCamera.zoom,
+        zoom: map.getZoom(),
         latitude: center.lat,
         longitude: center.lng,
-        pitch: nextCamera.pitch,
-        bearing: nextCamera.bearing,
+        pitch: map.getPitch(),
+        bearing: map.getBearing(),
       })
     },
-    [mapRef, onMapMoveEnd, updateCollisionProjection]
+    [mapRef, onMapMoveEnd]
   )
 
   /* ── Update sky on theme/time-of-day change ── */
@@ -570,10 +542,14 @@ export function MapLibreMapComponent({
             offset={markerOffsets.get(`event-${event.id}`)}
           />
         ))}
-      </Map>
 
-      {/* Weather particle overlay — above map, below markers */}
-      {weatherCondition && <WeatherParticles condition={weatherCondition} isDark={isDark} />}
+        {/* Weather particles — over the map imagery, under the markers */}
+        {weatherCondition && (
+          <MapImageryOverlay>
+            <WeatherParticles condition={weatherCondition} isDark={isDark} />
+          </MapImageryOverlay>
+        )}
+      </Map>
 
       {/* Premium map controls — mobile: centered bottom strip, desktop: right column.
           Controls stay at bottom:12px — mobile bottom sheet (fixed z-50) overlays them naturally. */}

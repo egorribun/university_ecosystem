@@ -361,6 +361,7 @@
   },
   "a11y": {
     "mapNavInstructions": "Tab — перемещение между зданиями. Enter — просмотр плана этажа. Escape — возврат.",
+    "building": "{{name}}. {{floors}} этажей, {{rooms}} аудиторий.",
     "buildingSelected": "Выбран {{name}}. {{floors}} этажей, {{rooms}} аудиторий.",
     "roomSelected": "Выбрана аудитория {{room}}. {{type}}.",
     "scheduleHighlight": "Ваша следующая пара в ауд. {{room}}.",
