@@ -4,6 +4,9 @@ import { describe, expect, it } from "vitest"
 import { NavbarPill } from "@/components/navbar/NavbarPill"
 
 const child = <span>navigation content</span>
+// Tailwind's `shadow-none` computes to transparent shadow layers, not `none`, so the
+// flat pill carries no shadow utility at all.
+const NO_SHADOW_UTILITY = /(?:^|\s)shadow-/u
 
 describe("NavbarPill mutation contracts", () => {
   it("preserves the expanded pill geometry and transition contract", () => {
@@ -30,9 +33,9 @@ describe("NavbarPill mutation contracts", () => {
       "bg-transparent",
       "border",
       "border-transparent",
-      "shadow-none",
       "px-fluid-x"
     )
+    expect(outer.className).not.toMatch(NO_SHADOW_UTILITY)
     expect(content).toHaveClass("relative", "z-[1]", "flex", "w-full", "items-center")
     expect(content).not.toHaveClass("gap-0")
     expect(outer.querySelector('[aria-hidden="true"]')).toBeNull()
@@ -56,10 +59,10 @@ describe("NavbarPill mutation contracts", () => {
       "bg-surface",
       "border",
       "border-border-subtle",
-      "shadow-none",
       "px-(--navbar-pill-px)",
       "duration-500"
     )
+    expect(outer.className).not.toMatch(NO_SHADOW_UTILITY)
     expect(outer.children).toHaveLength(1)
     expect(content).toHaveClass("relative", "z-[1]", "flex", "w-full", "items-center", "gap-0")
     expect(outer.querySelector('[aria-hidden="true"]')).toBeNull()

@@ -88,6 +88,9 @@ describe("MapFeature MapLibre loading", () => {
     expect(status).toHaveTextContent("campusMap.loading")
     // The loading state fills the map viewport, so the map replaces it in place.
     expect(status).toHaveClass("absolute", "inset-0", "min-h-[inherit]")
+    // The bordered viewport's min-height sizes its content box, so the absolute loading
+    // state and the in-flow map that inherits the min-height share one outer height.
+    expect(region).toHaveClass("box-content", "border")
     expect(status.firstElementChild).toHaveClass("animate-pulse", "motion-reduce:animate-none")
     expect(screen.queryByRole("button")).not.toBeInTheDocument()
 
