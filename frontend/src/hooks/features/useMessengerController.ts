@@ -468,7 +468,8 @@ export const useMessengerController = () => {
   // factory + preserves pre-W180 `enabled` gate (chatId present AND not already
   // in list) + `retry: false` override (chat-not-found should surface quickly
   // without exponential backoff, matching pre-W180 line 78 behaviour).
-  const { data: singleChatData } = useQuery({
+  const selectedChatListed = (canonicalChats?.items ?? []).some((c) => c.id === chatId)
+  const { data: singleChatData, isFetching: singleChatFetching } = useQuery({
     ...chatQueryOptions(chatId, (deniedChatId) => {
       // The server denied the chat: its restored history must not stay readable either.
       queryClient.setQueryData<MessagesListResponse>(["messages", deniedChatId], {
@@ -477,7 +478,7 @@ export const useMessengerController = () => {
         next_cursor: null,
       })
     }),
-    enabled: !!chatId && !(canonicalChats?.items ?? []).some((c) => c.id === chatId),
+    enabled: !!chatId && !selectedChatListed,
     retry: false,
     // This runs only when the server's list lacks the chat, so a cached copy, even a
     // fresh one restored on reload, may belong to a chat this user has just lost.
@@ -734,13 +735,17 @@ export const useMessengerController = () => {
   ])
 
   // Opening a chat marks it read and refetches the list, so the divider uses
-  // the count the list held as the chat opened. A list cached before this
-  // screen mounted may predate messages that arrived meanwhile: it is trusted
-  // only once a fetch since mount has landed.
-  const firstUnreadMessageId = useUnreadDivider({
+  // the count the chat held as it opened. A list cached before this screen
+  // mounted may predate messages that arrived meanwhile: it is trusted only
+  // once a fetch since mount has landed. A chat the list lacks (direct URL, a
+  // later page) takes its count from its own fresh detail response. Until
+  // that source has settled the chat is not marked read (see markAsRead
+  // below), or the server could zero the count before it was captured.
+  const unreadSourceSettled =
+    (chatsFetchedAfterMount || !chatsFetching) && (selectedChatListed || !singleChatFetching)
+  const unreadDivider = useUnreadDivider({
     scope: accountId && selectedChatId ? JSON.stringify([accountId, selectedChatId]) : null,
-    unreadCount:
-      activeChat && (chatsFetchedAfterMount || !chatsFetching) ? activeChat.unread_count : null,
+    unreadCount: activeChat && unreadSourceSettled ? activeChat.unread_count : null,
     messages,
     historySettled: !messagesLoading && !messagesFetching,
     currentUserId: user?.id,
@@ -1044,8 +1049,8 @@ export const useMessengerController = () => {
   // Wave 203 SW8 — depend on the STABLE `.mutate`, not the whole mutation
   // object. React Query v5 returns a new result object on every status
   // transition (idle→pending→success), so `[markReadMutation]` makes this
-  // callback unstable. The open-effect below fires markAsRead unconditionally
-  // and lists it as a dependency → an unstable markAsRead is an infinite
+  // callback unstable. The read effects below list it as a dependency; when
+  // the open-effect fired on every run, an unstable markAsRead was an infinite
   // re-fire loop (mutate → status change → new object → new callback → effect
   // re-fires → mutate…), which only the rate-limiter (429) capped. `.mutate`
   // is referentially stable for the mutation's lifetime; React Compiler
@@ -1059,11 +1064,19 @@ export const useMessengerController = () => {
     [markReadMutate]
   )
 
+  // Once per opened chat, and only after its unread source has settled: the
+  // divider captures the count in that same render, before this request can
+  // zero it. Every read path below waits for the same moment.
+  const openedReadChatRef = useRef<string | null>(null)
   useEffect(() => {
-    if (selectedChatId) {
-      markAsRead(selectedChatId)
+    if (!selectedChatId) {
+      openedReadChatRef.current = null
+      return
     }
-  }, [selectedChatId, markAsRead])
+    if (!unreadSourceSettled || openedReadChatRef.current === selectedChatId) return
+    openedReadChatRef.current = selectedChatId
+    markAsRead(selectedChatId)
+  }, [selectedChatId, unreadSourceSettled, markAsRead])
 
   // Wave 203 SW7 — mark-read while the chat is open AND focused. Pre-W203,
   // markAsRead fired only on selectedChatId change (the effect above). If a
@@ -1083,6 +1096,7 @@ export const useMessengerController = () => {
     messageSnapshotRef.current = { chatId: selectedChatId, length: messages.length }
     if (
       !selectedChatId ||
+      !unreadSourceSettled ||
       previous === null ||
       previous.chatId !== selectedChatId ||
       messages.length <= previous.length
@@ -1091,7 +1105,7 @@ export const useMessengerController = () => {
     const newest = messages.at(-1)
     if (!newest || newest.sender_id === user?.id || document.visibilityState !== "visible") return
     markAsRead(selectedChatId)
-  }, [messages, selectedChatId, markAsRead, user?.id])
+  }, [messages, selectedChatId, unreadSourceSettled, markAsRead, user?.id])
 
   // Wave 203 SW7 — refocusing the tab with a chat open marks it read too. The
   // growth effect above can't fire on a pure refocus (messages.length is
@@ -1100,13 +1114,13 @@ export const useMessengerController = () => {
   // when affected > 0), so an unconditional fire on refocus is a cheap no-op
   // when nothing is unread.
   useEffect(() => {
-    if (!selectedChatId) return
+    if (!selectedChatId || !unreadSourceSettled) return
     const onVisible = () => {
       if (document.visibilityState === "visible") markAsRead(selectedChatId)
     }
     document.addEventListener("visibilitychange", onVisible)
     return () => document.removeEventListener("visibilitychange", onVisible)
-  }, [selectedChatId, markAsRead])
+  }, [selectedChatId, unreadSourceSettled, markAsRead])
 
   // Room membership follows the logical account/room, not transport liveness.
   // sendJoin records the desired room while offline; the socket hook rejoins
@@ -1566,7 +1580,9 @@ export const useMessengerController = () => {
     // Data
     contacts,
     messages: optimisticMessages,
-    firstUnreadMessageId,
+    firstUnreadMessageId: unreadDivider.firstUnreadMessageId,
+    // An open chat whose divider may still appear: the list opens at it once known.
+    unreadDividerPending: selectedChatId !== null && !unreadDivider.resolved,
     hasMoreMessages: messagesData?.has_more ?? false,
     isLoadingOlderMessages,
     olderMessagesError,

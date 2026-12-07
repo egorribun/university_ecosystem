@@ -615,4 +615,126 @@ test.describe("Messenger basic mocked smoke", () => {
       .analyze()
     expect(a11yChat.violations).toEqual([])
   })
+
+  test("opens a linked chat at its unread messages and reads it only after counting them", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      ;(window as Window & { __E2E_NETWORK_API_MOCKS__?: boolean }).__E2E_NETWORK_API_MOCKS__ = true
+    })
+    const mock = await useMockApi(page, { authenticated: true, language: "ru" })
+    const current = {
+      id: mock.state.profile.id,
+      email: CURRENT_USER.email,
+      full_name: CURRENT_USER.full_name,
+      avatar_url: null,
+      is_active: true,
+    }
+    const other = {
+      id: OTHER_USER.id,
+      email: OTHER_USER.email,
+      full_name: OTHER_USER.full_name,
+      avatar_url: null,
+      is_active: true,
+    }
+    // Forty messages, the last twenty unread: more than one screen follows the divider.
+    const TOTAL = 40
+    const UNREAD = 20
+    const text = (index: number) => `Сообщение номер ${index}`
+    const history = Array.from({ length: TOTAL }, (_, offset) => {
+      const index = offset + 1
+      return {
+        id: `00000000-0000-4000-b000-${String(index).padStart(12, "0")}`,
+        chat_id: CHAT_ID,
+        sender_id: other.id,
+        content: text(index),
+        created_at: new Date(Date.now() - (TOTAL - offset) * 60_000).toISOString(),
+        read_status: index <= TOTAL - UNREAD,
+        sender: other,
+        reactions: [],
+      }
+    })
+    // The server's count drops to zero once the chat is read, as the real one does.
+    let serverUnread = UNREAD
+    const chat = () => ({
+      ...DM_CHAT,
+      participants: [current, other],
+      last_message: history.at(-1),
+      unread_count: serverUnread,
+    })
+    const exchanges: string[] = []
+    let historyServed: () => void = () => undefined
+    const historyWasServed = new Promise<void>((resolve) => {
+      historyServed = resolve
+    })
+
+    await page.route(CHAT_COLLECTION_MATCH, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback()
+      // A slow list: on a direct link the history arrives first.
+      await Promise.all([historyWasServed, new Promise((resolve) => setTimeout(resolve, 400))])
+      exchanges.push(`list:${serverUnread}`)
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ items: [chat()], has_more: false, next_cursor: null }),
+      })
+    })
+    await page.route(chatDetailMatch, (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(chat()) })
+    )
+    await page.route(chatMessagesMatch, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback()
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ items: history, has_more: false, next_cursor: null }),
+      })
+      historyServed()
+    })
+    await page.route(chatReadMatch, (route) => {
+      exchanges.push("read")
+      serverUnread = 0
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: '{"success":"ok"}',
+      })
+    })
+
+    await page.goto(`/messenger/${CHAT_ID}`, { waitUntil: "domcontentloaded", timeout: 30_000 })
+    const chatLog = page.getByRole("log", { name: /Сообщения чата/i })
+    const divider = chatLog.getByRole("separator", { name: "Непрочитанные сообщения" })
+    const firstUnread = chatLog.getByText(text(TOTAL - UNREAD + 1), { exact: true })
+    const latest = chatLog.getByText(text(TOTAL), { exact: true })
+
+    // The chat is read only after its unread count was received, so the divider survives.
+    await expect(divider).toBeVisible({ timeout: 10_000 })
+    await expect.poll(() => exchanges.includes("read")).toBe(true)
+    const beforeRead = exchanges.slice(0, exchanges.indexOf("read"))
+    expect(beforeRead.length).toBeGreaterThan(0)
+    expect(new Set(beforeRead)).toEqual(new Set([`list:${UNREAD}`]))
+    await expect(divider).toHaveCount(1)
+
+    // The history opens at the divider, near the top, with the first unread
+    // message in view; the latest message is still below the fold.
+    await expect(divider).toBeInViewport()
+    await expect(firstUnread).toBeInViewport()
+    await expect(latest).not.toBeInViewport()
+    await expect
+      .poll(async () => {
+        const [logBox, dividerBox] = await Promise.all([
+          chatLog.boundingBox(),
+          divider.boundingBox(),
+        ])
+        return logBox && dividerBox ? (dividerBox.y - logBox.y) / logBox.height : 1
+      })
+      .toBeLessThan(1 / 3)
+
+    // Reopened once read, the chat has no divider and opens at its latest message.
+    await page.goto("/messenger", { waitUntil: "domcontentloaded", timeout: 30_000 })
+    await page.getByText("Other User").first().click()
+    await expect(page).toHaveURL(new RegExp(`messenger/${CHAT_ID}`), { timeout: 10_000 })
+    await expect(latest).toBeInViewport({ timeout: 10_000 })
+    await expect(chatLog.getByRole("separator")).toHaveCount(0)
+  })
 })

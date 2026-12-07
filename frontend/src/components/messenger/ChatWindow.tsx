@@ -38,8 +38,15 @@ interface ChatWindowProps {
   /**
    * The message the "unread messages" divider precedes (null = none). The
    * controller resolves it once per chat visit, so arrivals never move it.
+   * The history opens at the divider when there is one, else at its end.
    */
   firstUnreadMessageId?: string | null
+  /**
+   * True while the divider is still being resolved (the chat's unread count
+   * or history is loading). The history then opens at its end and moves to
+   * the divider once it is known, unless the reader has scrolled meanwhile.
+   */
+  unreadDividerPending?: boolean
   /**
    * Wave 184 SW1 (Path A) — search query threaded from ChatArea.
    * When non-empty, ChatWindow filters messages (case-insensitive substring
@@ -176,10 +183,22 @@ const SCROLL_FAB_THRESHOLD = 240
 // same distance the virtualizer uses to decide whether to follow an append.
 const SCROLL_END_THRESHOLD = 48
 
+// Keys that scroll a focused list, so pressing one is the reader scrolling.
+const SCROLL_KEYS: ReadonlySet<string> = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+  " ",
+])
+
 export const ChatWindow = memo(function ChatWindow({
   messages,
   isGroupChat = false,
   firstUnreadMessageId = null,
+  unreadDividerPending = false,
   searchQuery = "",
   onClearSearch,
   isLoading = false,
@@ -258,6 +277,16 @@ export const ChatWindow = memo(function ChatWindow({
   })
 
   const didInitialScrollRef = useRef(false)
+  // Whether the history opened before its unread divider was known, so it may
+  // still move there; and whether the reader has scrolled it since it opened.
+  const awaitingUnreadDividerRef = useRef(false)
+  const readerScrolledRef = useRef(false)
+  // Search results replace the history, so only the full history opens at the
+  // divider (the row index the virtualizer scrolls to).
+  const unreadDividerIndex =
+    isSearchActive || firstUnreadMessageId === null
+      ? -1
+      : messages.findIndex((message) => message.id === firstUnreadMessageId)
 
   // Wave 202 SW6 — animate ONLY newly-appended messages, not every virtualized
   // row that scrolls back into view (pre-W202 each remount re-fired the entrance
@@ -279,18 +308,28 @@ export const ChatWindow = memo(function ChatWindow({
   // they return to (or auto-scroll back to) the latest message.
   const [showJumpButton, setShowJumpButton] = useState(false)
 
-  // Scroll once when history first arrives. Subsequent append/prepend behavior
-  // belongs to Virtual Core: followOnAppend keeps a reader at the end only when
-  // they were already there, while anchorTo + stable keys preserve the visible
-  // item when older history is prepended.
+  // Scroll once when history first arrives: to the unread divider when the
+  // visit has one (it tops the view, the first unread message right below),
+  // otherwise to the latest message. Both jumps are instant, never smooth, so
+  // opening a chat adds no motion. Subsequent append/prepend behavior belongs
+  // to Virtual Core: followOnAppend keeps a reader at the end only when they
+  // were already there, while anchorTo + stable keys preserve the visible item
+  // when older history is prepended.
   useEffect(() => {
     const nextLength = messages.length
     if (nextLength === 0) {
       didInitialScrollRef.current = false
+      awaitingUnreadDividerRef.current = false
     } else {
       if (!isSearchActive && !didInitialScrollRef.current) {
-        virtualizer.scrollToIndex(nextLength - 1, { align: "end", behavior: "auto" })
+        if (unreadDividerIndex >= 0) {
+          virtualizer.scrollToIndex(unreadDividerIndex, { align: "start", behavior: "auto" })
+        } else {
+          virtualizer.scrollToIndex(nextLength - 1, { align: "end", behavior: "auto" })
+        }
         didInitialScrollRef.current = true
+        awaitingUnreadDividerRef.current = unreadDividerPending
+        readerScrolledRef.current = false
       }
       // The preceding render sees the prior boundary, so only an appended tail
       // animates. Always re-base after any non-empty length change: this prevents
@@ -298,7 +337,17 @@ export const ChatWindow = memo(function ChatWindow({
       // and lets a later append animate correctly after history contracts.
       setAnimateFromIndex(nextLength)
     }
-  }, [messages.length, isSearchActive, virtualizer])
+  }, [messages.length, isSearchActive, unreadDividerIndex, unreadDividerPending, virtualizer])
+
+  // The divider can settle after the history arrived (the chat's unread count
+  // was still loading), which opened the history at its end. Move to it then,
+  // once, unless the reader has already scrolled: their position wins.
+  useEffect(() => {
+    if (!awaitingUnreadDividerRef.current || unreadDividerPending) return
+    awaitingUnreadDividerRef.current = false
+    if (readerScrolledRef.current || unreadDividerIndex < 0) return
+    virtualizer.scrollToIndex(unreadDividerIndex, { align: "start", behavior: "auto" })
+  }, [unreadDividerIndex, unreadDividerPending, virtualizer])
 
   // Wave 208 SW4 — toggle the scroll-to-bottom FAB based on scroll position.
   // The scroll metrics are read inside the handler (ref access in a handler is
@@ -347,6 +396,35 @@ export const ChatWindow = memo(function ChatWindow({
     return () => {
       observer.disconnect()
       el.removeEventListener("scroll", onScroll)
+    }
+  }, [hasScrollableList])
+
+  // The reader's own scrolling (wheel, touch, scrollbar drag, keyboard), which
+  // a later move to the unread divider must not override. Scroll events alone
+  // cannot tell it apart from the virtualizer's positioning and measuring.
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el || !hasScrollableList) return undefined
+    const markReaderScroll = () => {
+      readerScrolledRef.current = true
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target === el) markReaderScroll()
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      const typing =
+        event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
+      if (!typing && SCROLL_KEYS.has(event.key)) markReaderScroll()
+    }
+    el.addEventListener("wheel", markReaderScroll, { passive: true })
+    el.addEventListener("touchmove", markReaderScroll, { passive: true })
+    el.addEventListener("pointerdown", onPointerDown)
+    el.addEventListener("keydown", onKeyDown)
+    return () => {
+      el.removeEventListener("wheel", markReaderScroll)
+      el.removeEventListener("touchmove", markReaderScroll)
+      el.removeEventListener("pointerdown", onPointerDown)
+      el.removeEventListener("keydown", onKeyDown)
     }
   }, [hasScrollableList])
 
