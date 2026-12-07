@@ -449,8 +449,7 @@ artifacts/
 .agents/*
 !.agents/hooks.json
 !.agents/hooks/
-!.agents/subagents.json
-!.agents/subagents/
+!.agents/plugins/
 !.agents/skills/
 !verify_harness.py
 

@@ -14,6 +14,31 @@
             "source.fixAll": "explicit"
         }
     },
+    // Go settings (services/)
+    "go.useLanguageServer": true,
+    "go.lintTool": "golangci-lint",
+    "go.lintFlags": [
+        "--fast"
+    ],
+    "[go]": {
+        "editor.formatOnSave": true,
+        "editor.insertSpaces": false,
+        "editor.tabSize": 4,
+        "editor.codeActionsOnSave": {
+            "source.organizeImports": "explicit"
+        }
+    },
+    // Rust settings (native/rust_ext, frontend/wasm-sanitizer, frontend/rust-crypto)
+    "rust-analyzer.check.command": "clippy",
+    "rust-analyzer.linkedProjects": [
+        "native/rust_ext/Cargo.toml",
+        "frontend/wasm-sanitizer/Cargo.toml",
+        "frontend/rust-crypto/Cargo.toml"
+    ],
+    "[rust]": {
+        "editor.formatOnSave": true,
+        "editor.defaultFormatter": "rust-lang.rust-analyzer"
+    },
     // TypeScript/JavaScript settings
     "[typescript]": {
         "editor.formatOnSave": true,
@@ -40,7 +65,8 @@
     "[markdown]": {
         "editor.wordWrap": "on"
     },
-    // Editor settings
+    // Editor settings (enforce LF to match repository hooks)
+    "files.eol": "\n",
     "editor.rulers": [
         88,
         120
@@ -62,14 +88,17 @@
         "**/__pycache__": true,
         "**/dist": true,
         "**/build": true,
+        "**/target": true,
         "**/.mypy_cache": true,
         "**/.pytest_cache": true,
         "**/.ruff_cache": true,
         "**/coverage": true,
-        "**/htmlcov": true
+        "**/htmlcov": true,
+        "artifacts/**": true
     },
     // File associations
     "files.associations": {
-        ".env*": "dotenv"
+        ".env*": "dotenv",
+        "Caddyfile*": "caddyfile"
     }
 }

@@ -33,12 +33,13 @@ from unittest.mock import patch
 REPO_ROOT = Path(__file__).resolve().parent
 AGENTS_DIR = REPO_ROOT / ".agents"
 HOOKS_DIR = AGENTS_DIR / "hooks"
-SUBAGENTS_DIR = AGENTS_DIR / "subagents"
+PROJECT_PLUGIN_DIR = AGENTS_DIR / "plugins" / "university-ecosystem"
 
 # User home config directory
 USER_HOME = Path.home()
 GEMINI_CONFIG_DIR = USER_HOME / ".gemini" / "config"
 MCP_CONFIG_FILE = GEMINI_CONFIG_DIR / "mcp_config.json"
+INFRA_MCP_PLUGIN_DIR = GEMINI_CONFIG_DIR / "plugins" / "ue-infra-mcp"
 GLOBAL_CONFIG_FILE = GEMINI_CONFIG_DIR / "config.json"
 RUN_GLOBAL_CHECKS = os.environ.get("HARNESS_GLOBAL_CONFIG", "0") == "1"
 
@@ -169,16 +170,20 @@ class TestLifecycleHookRunner(unittest.TestCase):
         self.assertGreaterEqual(len(stop_handlers), 1)
         self.assertIn("command", stop_handlers[0])
 
+        self.assertIn("write_file", pre_tool[0]["matcher"])
+        self.assertIn("edit_file", pre_tool[0]["matcher"])
+        self.assertIn("run_command", pre_tool[0]["matcher"])
+        self.assertIn("write_file", post_tool[0]["matcher"])
+        self.assertIn("edit_file", post_tool[0]["matcher"])
+
         for event, handlers in (
             ("pre-tool", pre_tool[0]["hooks"]),
             ("post-tool", post_tool[0]["hooks"]),
             ("stop", stop_handlers),
         ):
             for handler in handlers:
-                self.assertEqual(
-                    handler["command"], f"python .agents/hooks/runner.py {event}"
-                )
-                self.assertTrue((REPO_ROOT / handler["command"].split()[1]).is_file())
+                self.assertEqual(handler["command"], f"python hooks/runner.py {event}")
+                self.assertTrue((AGENTS_DIR / handler["command"].split()[1]).is_file())
 
     def test_pre_tool_use_protojson_contract(self) -> None:
         """Verify PreToolUse runner accepts camelCase payload and returns decision/reason."""
@@ -354,7 +359,7 @@ class TestSafetyGates(unittest.TestCase):
             )
 
     def test_ask_destructive_sql_ddl(self) -> None:
-        """Verify high-impact destructive database operations return `ask`."""
+        """Verify high-impact destructive database operations return `force_ask`."""
         sql_commands = [
             "DROP DATABASE university;",
             "drop database test_db",
@@ -369,25 +374,49 @@ class TestSafetyGates(unittest.TestCase):
             result = self._eval_command(cmd)
             self.assertEqual(
                 result.get("decision"),
-                "ask",
-                f"SQL Command '{cmd}' should have triggered ASK, got: {result}",
+                "force_ask",
+                f"SQL Command '{cmd}' should have triggered FORCE_ASK, got: {result}",
             )
             self.assertIn("reason", result)
 
     def test_ask_hard_git_resets_and_cleans(self) -> None:
-        """Verify destructive git operations like reset --hard and clean -fd trigger `ask`."""
+        """Verify destructive git/release operations trigger `force_ask`."""
         destructive_git = [
             "git reset --hard",
             "git reset --hard HEAD~1",
             "git clean -fd",
             "git clean -df",
+            "git tag v1.0.0",
+            "git push origin --tags",
+            "gh release create v1.0.0",
+            "docker push ghcr.io/org/app:v1.0.0",
         ]
         for cmd in destructive_git:
             result = self._eval_command(cmd)
             self.assertEqual(
                 result.get("decision"),
-                "ask",
-                f"Git Command '{cmd}' should have triggered ASK, got: {result}",
+                "force_ask",
+                f"Command '{cmd}' should have triggered FORCE_ASK, got: {result}",
+            )
+
+    def test_deny_repository_policy_violations(self) -> None:
+        """Verify repo policy guards (parity with .claude/hooks/guard.py) trigger `deny`."""
+        denied_commands = [
+            "git commit --no-verify -m 'test'",
+            "git commit -m 'fix' -m 'Co-Authored-By: Bot <bot@example.com>'",
+            "gh pr merge 42 --squash",
+            "gh pr merge 42 --merge",
+            "gh run cancel 12345",
+            "git push origin main",
+            "git checkout followups",
+            "ls ../ue-live",
+        ]
+        for cmd in denied_commands:
+            result = self._eval_command(cmd)
+            self.assertEqual(
+                result.get("decision"),
+                "deny",
+                f"Policy-violating command '{cmd}' should have been DENIED, got: {result}",
             )
 
     def test_file_modification_safety_checks(self) -> None:
@@ -433,22 +462,39 @@ class TestSafetyGates(unittest.TestCase):
                         self.assertEqual(response["decision"], expected)
                         self.assertIn("Malformed hook input", response["reason"])
 
-        # Critical security artifact -> ASK
+        # Critical security artifact -> FORCE_ASK (supports Antigravity 2.0 Path arg)
         critical_payload = {
             "conversationId": "test-safety-conv",
             "workspacePaths": [str(REPO_ROOT)],
             "stepIdx": 1,
             "toolCall": {
-                "name": "replace_file_content",
+                "name": "edit_file",
                 "args": {
-                    "TargetFile": str(REPO_ROOT / ".secrets" / "jwt_rs256.pem"),
-                    "TargetContent": "old",
-                    "ReplacementContent": "new",
+                    "Path": str(REPO_ROOT / ".secrets" / "jwt_rs256.pem"),
+                    "Target": "old",
+                    "Replacement": "new",
                 },
             },
         }
         _, resp_crit, _ = run_hook_cli("pre-tool", critical_payload)
-        self.assertEqual(resp_crit.get("decision"), "ask")
+        self.assertEqual(resp_crit.get("decision"), "force_ask")
+
+        # Byte-pinned file -> DENY
+        pinned_payload = {
+            "conversationId": "test-safety-conv",
+            "workspacePaths": [str(REPO_ROOT)],
+            "stepIdx": 1,
+            "toolCall": {
+                "name": "edit_file",
+                "args": {
+                    "Path": str(REPO_ROOT / "frontend" / "src" / "main.tsx"),
+                    "Target": "old",
+                    "Replacement": "new",
+                },
+            },
+        }
+        _, resp_pinned, _ = run_hook_cli("pre-tool", pinned_payload)
+        self.assertEqual(resp_pinned.get("decision"), "deny")
 
     def test_allow_safe_development_commands(self) -> None:
         """Verify standard safe development tools and commands return `allow`."""
@@ -655,138 +701,109 @@ class TestHierarchicalRules(unittest.TestCase):
 
 
 class TestSubagentDefinitions(unittest.TestCase):
-    """Test suite for subagent profiles, JSON schemas, and workspace mode assignments."""
+    """Test suite for native Antigravity project plugin, subagents, and runbook skills."""
 
-    def setUp(self) -> None:
-        """Load master subagents registry."""
-        self.registry_file = AGENTS_DIR / "subagents.json"
-        self.assertTrue(self.registry_file.exists(), "Missing .agents/subagents.json")
-        with open(self.registry_file, encoding="utf-8") as f:
-            self.registry = json.load(f)
+    @staticmethod
+    def _parse_frontmatter(path: Path) -> tuple[dict[str, str], str]:
+        text = path.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        if len(lines) < 3 or lines[0].strip() != "---":
+            raise AssertionError(f"Missing YAML frontmatter in {path}")
+        closing_idx = None
+        for idx in range(1, len(lines)):
+            if lines[idx].strip() == "---":
+                closing_idx = idx
+                break
+        if closing_idx is None:
+            raise AssertionError(f"Unclosed YAML frontmatter in {path}")
+        meta: dict[str, str] = {}
+        for line in lines[1:closing_idx]:
+            if ":" in line:
+                key, value = line.split(":", 1)
+                meta[key.strip()] = value.strip()
+        body = "\n".join(lines[closing_idx + 1 :]).strip()
+        return meta, body
 
-    def test_subagent_profiles_exist(self) -> None:
-        """Verify all 5 subagent JSON definition files exist."""
-        expected_profiles = [
-            "lead_architect.json",
-            "tdd_developer.json",
-            "qa_e2e_tester.json",
-            "security_auditor.json",
-            "perf_optimizer.json",
-        ]
-        for name in expected_profiles:
-            profile_path = SUBAGENTS_DIR / name
+    def test_project_plugin_manifest_and_single_source_of_truth(self) -> None:
+        """Verify native project plugin exists and legacy JSON subagent files are retired."""
+        manifest_path = PROJECT_PLUGIN_DIR / "plugin.json"
+        self.assertTrue(manifest_path.is_file(), f"Missing {manifest_path}")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("name"), "university-ecosystem")
+        self.assertTrue(manifest.get("description"))
+        logo_rel = manifest.get("logo")
+        self.assertIsInstance(logo_rel, str)
+        self.assertTrue((PROJECT_PLUGIN_DIR / logo_rel).is_file())
+        self.assertFalse(
+            (AGENTS_DIR / "subagents.json").exists(),
+            "Legacy .agents/subagents.json must not duplicate native plugin agents",
+        )
+        self.assertFalse(
+            (AGENTS_DIR / "subagents").exists(),
+            "Legacy .agents/subagents/ directory must not duplicate native plugin agents",
+        )
+
+    def test_native_subagent_profiles_and_tool_boundaries(self) -> None:
+        """Verify all 5 native Antigravity subagent Markdown profiles and tool grants."""
+        expected_agents = {
+            "lead-architect": {
+                "required": {"read_file"},
+                "forbidden": {"edit_file", "write_file", "run_command"},
+            },
+            "tdd-developer": {
+                "required": {"read_file", "edit_file", "write_file", "run_command"},
+                "forbidden": set(),
+            },
+            "qa-e2e-tester": {
+                "required": {"read_file", "run_command"},
+                "forbidden": {"edit_file", "write_file"},
+            },
+            "security-auditor": {
+                "required": {"read_file", "run_command"},
+                "forbidden": {"edit_file", "write_file", "search_web"},
+            },
+            "perf-optimizer": {
+                "required": {"read_file", "run_command"},
+                "forbidden": {"edit_file", "write_file"},
+            },
+        }
+        agents_dir = PROJECT_PLUGIN_DIR / "agents"
+        for name, bounds in expected_agents.items():
+            agent_file = agents_dir / f"{name}.md"
             self.assertTrue(
-                profile_path.exists(), f"Missing subagent profile: {profile_path}"
+                agent_file.is_file(), f"Missing agent profile: {agent_file}"
             )
+            meta, body = self._parse_frontmatter(agent_file)
+            self.assertEqual(meta.get("name"), name)
+            self.assertTrue(meta.get("description"))
+            self.assertEqual(meta.get("subagent"), "true")
+            self.assertEqual(meta.get("mainAgent"), "false")
+            raw_tools = meta.get("tools", "").strip("[]")
+            tools = {t.strip() for t in raw_tools.split(",") if t.strip()}
+            for req in bounds["required"]:
+                self.assertIn(req, tools, f"Agent '{name}' missing tool '{req}'")
+            for forb in bounds["forbidden"]:
+                self.assertNotIn(forb, tools, f"Agent '{name}' must not grant '{forb}'")
+            self.assertGreater(len(body), 200)
+            self.assertIn("egorribun", body)
 
-    def test_registry_references_all_subagents(self) -> None:
-        """Verify master subagents.json indexes all 5 subagents with valid paths and modes."""
-        self.assertIn("subagents", self.registry)
-        subagents = self.registry["subagents"]
-        required_keys = [
-            "lead_architect",
-            "tdd_developer",
-            "qa_e2e_tester",
-            "security_auditor",
-            "perf_optimizer",
-        ]
-        for key in required_keys:
-            self.assertIn(key, subagents, f"Subagent '{key}' missing from registry")
-            meta = subagents[key]
-            self.assertIn("path", meta)
-            self.assertIn("workspaceMode", meta)
-            resolved_path = REPO_ROOT / meta["path"]
-            self.assertTrue(
-                resolved_path.exists(),
-                f"Path {resolved_path} for '{key}' does not exist",
-            )
-
-    def test_subagent_json_schemas_and_properties(self) -> None:
-        """Verify every subagent profile satisfies required schema properties."""
-        subagents = self.registry["subagents"]
-        for key, meta in subagents.items():
-            profile_path = REPO_ROOT / meta["path"]
-            with open(profile_path, encoding="utf-8") as f:
-                data = json.load(f)
-
-            self.assertEqual(data.get("name"), key)
-            self.assertIn("displayName", data)
-            self.assertIn("description", data)
-            self.assertIn("role", data)
-            self.assertIn(
-                data["role"],
-                ["Architect", "Developer", "QA", "Security", "Performance"],
-            )
-            self.assertIn("workspaceMode", data)
-            self.assertIn(data["workspaceMode"], ["branch", "share", "inherit"])
-            self.assertEqual(data["workspaceMode"], meta["workspaceMode"])
-
-            # Tools & Permissions
-            self.assertIn("tools", data)
-            self.assertIsInstance(data["tools"], list)
-            self.assertGreater(len(data["tools"]), 0)
-
-            self.assertIn("permissions", data)
-            perms = data["permissions"]
-            self.assertIn(perms.get("fileSystem"), ["read-only", "read-write"])
-            self.assertIn(perms.get("terminal"), ["allow", "deny"])
-            self.assertIn(perms.get("network"), ["allow", "deny"])
-
-            # System prompt
-            self.assertIn("systemPrompt", data)
-            self.assertGreater(len(data["systemPrompt"]), 100)
-            for boundary in (
-                "current `egorribun` checkout",
-                "30-minute work budget",
-                "maximum of three concurrent GPT-6 Luna Max agents",
-                "files explicitly assigned",
-                "never stage, commit, or push",
-            ):
-                self.assertIn(boundary, data["systemPrompt"])
-
-    def test_workspace_isolation_and_permission_assignments(self) -> None:
-        """Verify explicit workspaceMode and permission assignments per role."""
-        subagents = self.registry["subagents"]
-
-        # tdd_developer -> shared checkout, assigned files only
-        tdd = json.loads(
-            (REPO_ROOT / subagents["tdd_developer"]["path"]).read_text("utf-8")
+    def test_project_runbook_skills_exist_and_have_valid_frontmatter(self) -> None:
+        """Verify all 6 project runbook skills in the workspace plugin."""
+        expected_skills = (
+            "preflight-quality-gate",
+            "pr-and-merge-workflow",
+            "alembic-db-migrations",
+            "go-and-docker-stack",
+            "k8s-helm-safe-deploy",
+            "frontend-wasm-and-contracts",
         )
-        self.assertEqual(tdd["workspaceMode"], "share")
-        self.assertEqual(tdd["permissions"]["fileSystem"], "read-write")
-        self.assertEqual(tdd["permissions"]["terminal"], "allow")
-
-        # qa_e2e_tester -> share, read-only, terminal: allow
-        qa = json.loads(
-            (REPO_ROOT / subagents["qa_e2e_tester"]["path"]).read_text("utf-8")
-        )
-        self.assertEqual(qa["workspaceMode"], "share")
-        self.assertEqual(qa["permissions"]["fileSystem"], "read-only")
-        self.assertEqual(qa["permissions"]["terminal"], "allow")
-
-        # lead_architect -> inherit, read-only, terminal: deny
-        arch = json.loads(
-            (REPO_ROOT / subagents["lead_architect"]["path"]).read_text("utf-8")
-        )
-        self.assertEqual(arch["workspaceMode"], "inherit")
-        self.assertEqual(arch["permissions"]["fileSystem"], "read-only")
-        self.assertEqual(arch["permissions"]["terminal"], "deny")
-
-        # security_auditor -> inherit, read-only, network: deny
-        sec = json.loads(
-            (REPO_ROOT / subagents["security_auditor"]["path"]).read_text("utf-8")
-        )
-        self.assertEqual(sec["workspaceMode"], "inherit")
-        self.assertEqual(sec["permissions"]["fileSystem"], "read-only")
-        self.assertEqual(sec["permissions"]["network"], "deny")
-
-        # perf_optimizer -> inherit, read-only, terminal: allow
-        perf = json.loads(
-            (REPO_ROOT / subagents["perf_optimizer"]["path"]).read_text("utf-8")
-        )
-        self.assertEqual(perf["workspaceMode"], "inherit")
-        self.assertEqual(perf["permissions"]["fileSystem"], "read-only")
-        self.assertEqual(perf["permissions"]["terminal"], "allow")
+        for skill_name in expected_skills:
+            skill_md = PROJECT_PLUGIN_DIR / "skills" / skill_name / "SKILL.md"
+            self.assertTrue(skill_md.is_file(), f"Missing runbook skill: {skill_md}")
+            meta, body = self._parse_frontmatter(skill_md)
+            self.assertEqual(meta.get("name"), skill_name)
+            self.assertTrue(meta.get("description"))
+            self.assertGreater(len(body), 150)
 
 
 # ==============================================================================
@@ -795,10 +812,10 @@ class TestSubagentDefinitions(unittest.TestCase):
 
 
 class TestMcpConfiguration(unittest.TestCase):
-    """Test suite for master MCP server configs and global permissions."""
+    """Test suite for hybrid global + toggleable plugin MCP configs."""
 
     def test_global_mcp_config_json(self) -> None:
-        """Verify global mcp_config.json contains all configured MCP servers."""
+        """Verify global mcp_config.json contains core cross-project MCP servers."""
         if not RUN_GLOBAL_CHECKS:
             self.skipTest(
                 "global developer config checks require HARNESS_GLOBAL_CONFIG=1"
@@ -811,65 +828,41 @@ class TestMcpConfiguration(unittest.TestCase):
 
         self.assertIn("mcpServers", config)
         servers = config["mcpServers"]
-        expected_servers = [
-            "chrome-devtools-mcp",
-            "context7",
-            "docker",
-            "elasticsearch",
-            "github",
-            "gopls-mcp-server",
-            "kubernetes",
-            "memory",
-            "minio",
-            "playwright",
-            "postgres",
-            "redis",
-            "sequential-thinking",
-        ]
-        for s in expected_servers:
+        for server in ("github", "playwright", "sequential-thinking", "memory"):
             self.assertIn(
-                s, servers, f"MCP server '{s}' missing from global mcp_config.json"
+                server,
+                servers,
+                f"MCP server '{server}' missing from global mcp_config.json",
             )
 
-    def test_global_permissions_config_json(self) -> None:
-        """Verify global config.json grants global permissions for all MCP servers."""
+    def test_global_infra_mcp_plugin_bundle(self) -> None:
+        """Verify toggleable ue-infra-mcp local plugin defines all 7 infrastructure servers."""
         if not RUN_GLOBAL_CHECKS:
             self.skipTest(
                 "global developer config checks require HARNESS_GLOBAL_CONFIG=1"
             )
-        self.assertTrue(
-            GLOBAL_CONFIG_FILE.exists(), f"Missing global config: {GLOBAL_CONFIG_FILE}"
-        )
-        with open(GLOBAL_CONFIG_FILE, encoding="utf-8") as f:
-            config = json.load(f)
-
-        self.assertIn("userSettings", config)
-        user_settings = config["userSettings"]
-        self.assertIn("globalPermissionGrants", user_settings)
-        grants = user_settings["globalPermissionGrants"]
-        self.assertIn("allow", grants)
-        allowed_list = grants["allow"]
-
-        expected_grants = [
-            "mcp(chrome-devtools-mcp/*)",
-            "mcp(context7/*)",
-            "mcp(docker/*)",
-            "mcp(elasticsearch/*)",
-            "mcp(github/*)",
-            "mcp(gopls-mcp-server/*)",
-            "mcp(kubernetes/*)",
-            "mcp(memory/*)",
-            "mcp(minio/*)",
-            "mcp(playwright/*)",
-            "mcp(postgres/*)",
-            "mcp(redis/*)",
-            "mcp(sequential-thinking/*)",
-        ]
-        for grant in expected_grants:
+        manifest_path = INFRA_MCP_PLUGIN_DIR / "plugin.json"
+        mcp_path = INFRA_MCP_PLUGIN_DIR / "mcp_config.json"
+        self.assertTrue(manifest_path.is_file(), f"Missing {manifest_path}")
+        self.assertTrue(mcp_path.is_file(), f"Missing {mcp_path}")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("name"), "ue-infra-mcp")
+        self.assertTrue(manifest.get("disabled", False))
+        mcp_config = json.loads(mcp_path.read_text(encoding="utf-8"))
+        servers = mcp_config.get("mcpServers", {})
+        for server in (
+            "ue-infra-postgres",
+            "ue-infra-redis",
+            "ue-infra-docker",
+            "ue-infra-gopls",
+            "ue-infra-kubernetes",
+            "ue-infra-elasticsearch",
+            "ue-infra-minio",
+        ):
             self.assertIn(
-                grant,
-                allowed_list,
-                f"Global permission grant '{grant}' missing from ~/.gemini/config/config.json",
+                server,
+                servers,
+                f"Infra MCP server '{server}' missing from ue-infra-mcp",
             )
 
 

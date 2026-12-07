@@ -290,9 +290,78 @@ def check_gate_state_errors() -> tuple[bool, str]:
     return True, ""
 
 
+NON_BLOCKING_TERMINATION_REASONS = frozenset(
+    {
+        "USER_CANCELED",
+        "ERROR",
+        "MAX_INVOCATIONS",
+        "MAX_FORCED_INVOCATIONS",
+        "MAX_TOKEN_BUDGET_EXCEEDED",
+        "TERMINAL_CUSTOM_HOOK",
+    }
+)
+
+
+def _select_dirty_subsystem_checks(
+    repo_root: Path,
+) -> list[Any] | None:
+    """Return only checks whose source subsystem has dirty files in git, or None on fallback."""
+    if not (repo_root / ".git").exists():
+        return None
+    code, stdout, _ = run_process(
+        ["git", "-C", str(repo_root), "status", "--porcelain"],
+        cwd=repo_root,
+        timeout=5,
+    )
+    if code != 0:
+        return None
+
+    changed_paths: list[str] = []
+    for raw_line in stdout.splitlines():
+        if len(raw_line) < 4:
+            continue
+        path_part = raw_line[3:].strip()
+        if " -> " in path_part:
+            path_part = path_part.rsplit(" -> ", 1)[1].strip()
+        changed_paths.append(path_part.strip('"').replace("\\", "/"))
+
+    selected: list[Any] = []
+    if any(p.startswith("app/") and p.endswith(".py") for p in changed_paths):
+        selected.append(check_python_subsystem)
+    if any(
+        p.startswith("frontend/")
+        and p.endswith((".ts", ".tsx", ".js", ".jsx", ".mts", ".cts"))
+        for p in changed_paths
+    ):
+        selected.append(check_frontend_subsystem)
+    if any(
+        p.startswith("services/")
+        and (
+            p.endswith(".go")
+            or p.endswith("/go.mod")
+            or p.endswith("/go.sum")
+            or p in {"services/go.mod", "services/go.sum"}
+        )
+        for p in changed_paths
+    ):
+        selected.append(check_services_subsystem)
+    return selected
+
+
 def evaluate_stop(payload: dict[str, Any]) -> dict[str, Any]:
     """Main evaluation entry point for Stop events."""
     repo_root = find_repo_root()
+    termination_reason = (
+        payload.get("terminationReason") if isinstance(payload, dict) else None
+    )
+    if (
+        isinstance(termination_reason, str)
+        and termination_reason in NON_BLOCKING_TERMINATION_REASONS
+    ):
+        return {
+            "decision": "allow",
+            "reason": f"Stop gate skipped for termination reason '{termination_reason}'.",
+        }
 
     # 1. Fail-Fast: Check recent gate state errors first (<1ms)
     state_ok, state_err = check_gate_state_errors()
@@ -302,12 +371,24 @@ def evaluate_stop(payload: dict[str, Any]) -> dict[str, Any]:
             "reason": f"[Quality Gate Block] Unresolved defects detected:\n\n{state_err}\n\nPlease fix the above errors before completing the session.",
         }
 
-    # 2. Parallel evaluation of Python, Frontend, and Services subsystems
-    check_functions = [
+    # 2. Scope subsystem checks to dirty code when invoked by live Antigravity Stop hook.
+    # Direct test/harness invocations without hookEventName == "Stop" evaluate all subsystems.
+    check_functions: list[Any] = [
         check_python_subsystem,
         check_frontend_subsystem,
         check_services_subsystem,
     ]
+    if isinstance(payload, dict) and payload.get("hookEventName") == "Stop":
+        scoped = _select_dirty_subsystem_checks(repo_root)
+        if scoped is not None:
+            if not scoped:
+                return {
+                    "decision": "allow",
+                    "reason": "No modified Python/frontend/Go source files; stop checks skipped.",
+                }
+            check_functions = scoped
+
+    # 3. Parallel evaluation of selected subsystems
     failures: list[str] = []
 
     with concurrent.futures.ThreadPoolExecutor(

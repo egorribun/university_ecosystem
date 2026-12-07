@@ -289,7 +289,7 @@ def evaluate_post_tool(payload: dict[str, Any]) -> dict[str, Any]:
         args = {}
 
     target_file = get_field(
-        args, "TargetFile", "target_file", "path", "file", default=""
+        args, "Path", "TargetFile", "target_file", "path", "file", default=""
     )
     if not target_file:
         return {}
@@ -303,6 +303,12 @@ def evaluate_post_tool(payload: dict[str, Any]) -> dict[str, Any]:
         target_path = target_path.resolve()
         target_path.relative_to(repo_root)
     except (ValueError, OSError):
+        try:
+            gemini_root = (Path.home() / ".gemini").resolve()
+            target_path.relative_to(gemini_root)
+            return {}
+        except (ValueError, OSError):
+            pass
         return {
             "decision": "deny",
             "reason": "Post-tool formatting is restricted to files inside the repository.",
