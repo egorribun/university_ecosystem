@@ -130,6 +130,7 @@ function MessengerFeatureContent() {
     // Data
     contacts,
     messages,
+    firstUnreadMessageId,
     // Wave 184 SW2 (Path B) — lifted query loading flags from useMessengerController
     // return value (chatsLoading + messagesLoading already exposed at lines 451-452
     // pre-W184 but never consumed by orchestrator). Now threaded through
@@ -266,6 +267,7 @@ function MessengerFeatureContent() {
       activeChatDisplay={activeChatDisplay}
       onOpenGroupInfo={() => setShowGroupInfo(true)}
       messages={messages}
+      firstUnreadMessageId={firstUnreadMessageId}
       messagesLoading={messagesLoading}
       messagesError={messagesError}
       onRetryMessages={() => {

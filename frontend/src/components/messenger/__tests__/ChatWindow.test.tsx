@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from "@testing-library/react"
+import { render, screen, fireEvent, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react"
@@ -1188,5 +1188,145 @@ describe("ChatWindow — W208 SW5 date dividers + sender grouping render", () =>
       wrapper,
     })
     expect(screen.queryByAltText("Solo")).toBeTruthy()
+  })
+})
+
+describe("ChatWindow — group chats name the author of every message", () => {
+  const rowOf = (text: string) => screen.getByText(text).closest(".group") as HTMLElement
+  const groupHistory = [
+    makeMessage({ id: "a1", text: "first from Anna", senderName: "Анна", isGroupStart: true }),
+    makeMessage({ id: "a2", text: "second from Anna", senderName: "Анна", isGroupStart: false }),
+    makeMessage({ id: "b1", text: "from Boris", senderName: "Борис" }),
+    makeMessage({
+      id: "me1",
+      text: "my reply",
+      senderName: "Test User",
+      senderId: "me",
+      isMe: true,
+      isGroupStart: true,
+    }),
+  ]
+
+  it("labels the first bubble of each member's run and keeps the name for screen readers on the rest", () => {
+    render(<ChatWindow messages={groupHistory} isGroupChat />, { wrapper })
+
+    const firstLabel = within(rowOf("first from Anna")).getByText("Анна")
+    expect(firstLabel).not.toHaveClass("sr-only")
+    expect(firstLabel).toHaveClass("truncate", "text-micro", "font-semibold")
+    // A run's later bubbles drop the visible label, not the attribution.
+    expect(within(rowOf("second from Anna")).getByText("Анна")).toHaveClass("sr-only")
+    // Messages without grouping data start a run of their own.
+    expect(within(rowOf("from Boris")).getByText("Борис")).not.toHaveClass("sr-only")
+  })
+
+  it("attributes the reader's own messages without a visible label", () => {
+    render(<ChatWindow messages={groupHistory} isGroupChat />, { wrapper })
+
+    const ownRow = rowOf("my reply")
+    expect(within(ownRow).getByText("messenger:senderYou")).toHaveClass("sr-only")
+    expect(within(ownRow).queryByText("Test User")).toBeNull()
+  })
+
+  it("leaves avatars unnamed so the author is announced once", () => {
+    render(<ChatWindow messages={groupHistory} isGroupChat />, { wrapper })
+
+    for (const avatar of screen.getAllByRole("presentation")) {
+      expect(avatar).toHaveAttribute("alt", "")
+    }
+    expect(screen.queryByAltText("Анна")).toBeNull()
+    expect(screen.queryByAltText("Test User")).toBeNull()
+  })
+
+  it("names a member whose profile is unavailable as an unknown user", () => {
+    render(
+      <ChatWindow
+        messages={[
+          makeMessage({ id: "x1", text: "visible", senderName: "", isGroupStart: true }),
+          makeMessage({ id: "x2", text: "grouped", senderName: "", isGroupStart: false }),
+        ]}
+        isGroupChat
+      />,
+      { wrapper }
+    )
+
+    expect(within(rowOf("visible")).getByText("messenger:unknownUser")).not.toHaveClass("sr-only")
+    expect(within(rowOf("grouped")).getByText("messenger:unknownUser")).toHaveClass("sr-only")
+  })
+
+  it("keeps direct messages unlabelled, with the avatar naming the peer", () => {
+    render(<ChatWindow messages={groupHistory} />, { wrapper })
+
+    expect(within(rowOf("first from Anna")).queryByText("Анна")).toBeNull()
+    expect(screen.queryByText("messenger:senderYou")).toBeNull()
+    expect(screen.getByAltText("Анна")).toBeInTheDocument()
+  })
+})
+
+describe("ChatWindow — unread messages divider", () => {
+  const history = [
+    makeMessage({ id: "read", text: "already read" }),
+    makeMessage({ id: "unread-1", text: "first unread" }),
+    makeMessage({ id: "unread-2", text: "second unread" }),
+  ]
+
+  it("separates the history before the first unread message", () => {
+    render(<ChatWindow messages={history} firstUnreadMessageId="unread-1" />, { wrapper })
+
+    const divider = screen.getByRole("separator", { name: "messenger:unreadDivider" })
+    const firstUnread = screen.getByText("first unread")
+    expect(screen.getAllByRole("separator")).toHaveLength(1)
+    expect(
+      divider.compareDocumentPosition(firstUnread) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      divider.compareDocumentPosition(screen.getByText("already read")) &
+        Node.DOCUMENT_POSITION_PRECEDING
+    ).toBeTruthy()
+    // The visible pill repeats the label; assistive tech reads it once, from the separator.
+    expect(within(divider).getByText("messenger:unreadDivider")).toHaveAttribute(
+      "aria-hidden",
+      "true"
+    )
+  })
+
+  it("sits below the date divider of the same message", () => {
+    render(
+      <ChatWindow
+        messages={[
+          makeMessage({
+            id: "today-1",
+            text: "today unread",
+            showDateDivider: true,
+            dateLabel: "messenger:dateDivider.today",
+          }),
+        ]}
+        firstUnreadMessageId="today-1"
+      />,
+      { wrapper }
+    )
+
+    const divider = screen.getByRole("separator", { name: "messenger:unreadDivider" })
+    expect(
+      divider.compareDocumentPosition(screen.getByText("messenger:dateDivider.today")) &
+        Node.DOCUMENT_POSITION_PRECEDING
+    ).toBeTruthy()
+  })
+
+  it("is absent without unread messages", () => {
+    render(<ChatWindow messages={history} />, { wrapper })
+
+    expect(screen.queryByRole("separator")).toBeNull()
+  })
+
+  it("is hidden while search results replace the history", () => {
+    const { rerender } = render(
+      <ChatWindow messages={history} firstUnreadMessageId="unread-1" searchQuery="unread" />,
+      { wrapper }
+    )
+    expect(screen.getByText("first unread")).toBeInTheDocument()
+    expect(screen.queryByRole("separator")).toBeNull()
+
+    rerender(<ChatWindow messages={history} firstUnreadMessageId="unread-1" searchQuery="" />)
+    expect(screen.getByRole("separator", { name: "messenger:unreadDivider" })).toBeInTheDocument()
   })
 })

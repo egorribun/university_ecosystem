@@ -31,6 +31,7 @@
     "error": "We couldn't load notifications. Try again in a moment.",
     "markRead": "Mark as read",
     "markReadItem": "Mark “{{title}}” as read",
+    "justNow": "just now",
     "loadMore": "Load more",
     "loadingMore": "Loading more…",
     "loadMoreError": "We couldn't load additional notifications. Try again."

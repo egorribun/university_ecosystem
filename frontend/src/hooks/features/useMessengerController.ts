@@ -42,6 +42,7 @@ import { chatDisplayInfo } from "@/components/messenger/chatDisplay"
 import type { User } from "@/types/User"
 import type { Message as UiMessage, Contact } from "@/components/messenger"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
+import { useUnreadDivider } from "@/hooks/features/useUnreadDivider"
 import { captureSessionEpoch, isCurrentBrowserSession } from "@/stores/sessionEpoch"
 import {
   beginMessengerOperation,
@@ -355,6 +356,7 @@ export const useMessengerController = () => {
     data: canonicalChats,
     isLoading: chatsLoading,
     isFetching: chatsFetching,
+    isFetchedAfterMount: chatsFetchedAfterMount,
     isError: chatsError,
     refetch: refetchChats,
   } = useQuery({
@@ -495,6 +497,7 @@ export const useMessengerController = () => {
   const {
     data: canonicalMessages,
     isLoading: messagesLoading,
+    isFetching: messagesFetching,
     isError: messagesError,
     refetch: refetchMessages,
   } = useQuery({
@@ -604,6 +607,11 @@ export const useMessengerController = () => {
     const now = new Date()
     return messages.map((m, i) => {
       const isMe = m.sender_id === user?.id
+      // A message can arrive without its author's display name (a live frame
+      // whose sender profile was not loaded); the chat's member list names them.
+      const participant = isMe
+        ? undefined
+        : activeChat?.participants.find((p) => p.id === m.sender_id)
       // Wave 208 SW5 — date dividers + sender grouping. `prev` is the previous
       // message in chronological (ascending) order. A new calendar day shows a
       // divider AND always starts a new group (the avatar reappears); a different
@@ -657,8 +665,12 @@ export const useMessengerController = () => {
       return {
         id: m.id,
         senderId: String(m.sender_id),
-        senderName: isMe ? (user?.full_name ?? "Me") : (m.sender?.full_name ?? "User"),
-        senderAvatar: isMe ? user?.avatar_url || "" : m.sender?.avatar_url || "",
+        senderName: isMe
+          ? (user?.full_name ?? "Me")
+          : m.sender?.full_name || participant?.full_name || t("messenger:unknownUser"),
+        senderAvatar: isMe
+          ? user?.avatar_url || ""
+          : m.sender?.avatar_url || participant?.avatar_url || "",
         text: m.content,
         timestamp: formatMessageTime(m.created_at, displayTimeZone),
         isMe,
@@ -720,6 +732,19 @@ export const useMessengerController = () => {
     activeChat,
     displayTimeZone,
   ])
+
+  // Opening a chat marks it read and refetches the list, so the divider uses
+  // the count the list held as the chat opened. A list cached before this
+  // screen mounted may predate messages that arrived meanwhile: it is trusted
+  // only once a fetch since mount has landed.
+  const firstUnreadMessageId = useUnreadDivider({
+    scope: accountId && selectedChatId ? JSON.stringify([accountId, selectedChatId]) : null,
+    unreadCount:
+      activeChat && (chatsFetchedAfterMount || !chatsFetching) ? activeChat.unread_count : null,
+    messages,
+    historySettled: !messagesLoading && !messagesFetching,
+    currentUserId: user?.id,
+  })
 
   // --- Optimistic UI ---
 
@@ -1541,6 +1566,7 @@ export const useMessengerController = () => {
     // Data
     contacts,
     messages: optimisticMessages,
+    firstUnreadMessageId,
     hasMoreMessages: messagesData?.has_more ?? false,
     isLoadingOlderMessages,
     olderMessagesError,

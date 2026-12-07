@@ -463,9 +463,156 @@ test.describe("Messenger basic mocked smoke", () => {
     await expect(page).toHaveURL(new RegExp(`messenger/${CHAT_ID}`), { timeout: 10_000 })
     const chatLog = page.getByRole("log", { name: /Сообщения чата/i })
     await expect(chatLog.getByText("Привет! Как дела?")).toBeVisible({ timeout: 10_000 })
+    // The chat opened with one unread message: the divider precedes it.
+    const unreadDivider = chatLog.getByRole("separator", { name: "Непрочитанные сообщения" })
+    await expect(unreadDivider).toBeVisible()
     await page.fill("#chat-message-input", sentText)
     await page.click("#chat-send-btn")
     await expect.poll(() => sentBodyMatched).toBe(true)
     await expect(chatLog.getByText(sentText).first()).toBeVisible({ timeout: 10_000 })
+    // Sending does not move or drop the divider of this visit.
+    await expect(chatLog.getByRole("separator")).toHaveCount(1)
+    await expect(unreadDivider).toBeVisible()
+  })
+
+  test("names group authors and marks where unread messages begin", async ({ page }) => {
+    await page.addInitScript(() => {
+      ;(window as Window & { __E2E_NETWORK_API_MOCKS__?: boolean }).__E2E_NETWORK_API_MOCKS__ = true
+    })
+    const mock = await useMockApi(page, { authenticated: true, language: "ru" })
+    const member = (id: string, fullName: string) => ({
+      id,
+      email: `${id}@example.test`,
+      full_name: fullName,
+      avatar_url: null,
+      is_active: true,
+    })
+    const me = member(mock.state.profile.id, CURRENT_USER.full_name)
+    const anna = member("00000000-0000-4000-8000-000000000201", "Анна Петрова")
+    const boris = member("00000000-0000-4000-8000-000000000202", "Борис Смирнов")
+    const groupId = "00000000-0000-4000-8000-000000000301"
+    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+    const message = (
+      index: number,
+      sender: ReturnType<typeof member>,
+      content: string,
+      minutes: number
+    ) => ({
+      id: `00000000-0000-4000-a000-${String(index).padStart(12, "0")}`,
+      chat_id: groupId,
+      sender_id: sender.id,
+      content,
+      created_at: minutesAgo(minutes),
+      read_status: false,
+      sender,
+      reactions: [],
+    })
+    const history = [
+      message(1, anna, "Добрый день всем", 30),
+      message(2, me, "Привет!", 29),
+      message(3, anna, "Напоминаю про дедлайн", 10),
+      message(4, anna, "Он в пятницу", 9),
+      message(5, boris, "Спасибо, понял", 8),
+    ]
+    const group = {
+      id: groupId,
+      chat_type: "group",
+      name: "Курсовой проект",
+      created_by: anna.id,
+      participants: [me, anna, boris],
+      last_message: history.at(-1),
+      unread_count: 3,
+      created_at: minutesAgo(600),
+      updated_at: minutesAgo(8),
+    }
+    const groupPath = (url: URL, suffix = "") =>
+      apiPathMatches(url, `/api/chats/${groupId}${suffix}`)
+
+    await page.route(CHAT_COLLECTION_MATCH, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback()
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ items: [group], has_more: false, next_cursor: null }),
+      })
+    })
+    await page.route(
+      (url) => groupPath(url),
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ ...group, unread_count: 0, read_receipts: [] }),
+        })
+    )
+    await page.route(
+      (url) => groupPath(url, "/messages"),
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ items: history, has_more: false, next_cursor: null }),
+        })
+    )
+    await page.route(
+      (url) => groupPath(url, "/read") || groupPath(url, "/typing"),
+      (route) =>
+        route.fulfill({ status: 200, contentType: "application/json", body: '{"status":"ok"}' })
+    )
+
+    await page.goto("/messenger", { waitUntil: "domcontentloaded", timeout: 30_000 })
+    await page.getByText("Курсовой проект").first().click()
+    await expect(page).toHaveURL(new RegExp(`messenger/${groupId}`), { timeout: 10_000 })
+    const chatLog = page.getByRole("log", { name: /Сообщения чата/i })
+    await expect(chatLog.getByText("Спасибо, понял")).toBeVisible({ timeout: 10_000 })
+
+    // Three peer messages were unread: the divider sits between the reader's
+    // reply and the first of them.
+    const divider = chatLog.getByRole("separator", { name: "Непрочитанные сообщения" })
+    await expect(divider).toBeVisible()
+    const follows = (earlier: string, later: string) =>
+      page.evaluate(
+        ({ first, second }) => {
+          const log = document.querySelector('[role="log"]')!
+          const find = (text: string) =>
+            [...log.querySelectorAll("*")].find(
+              (node) => node.textContent === text || node.getAttribute("aria-label") === text
+            )!
+          return Boolean(
+            find(first).compareDocumentPosition(find(second)) & Node.DOCUMENT_POSITION_FOLLOWING
+          )
+        },
+        { first: earlier, second: later }
+      )
+    expect(await follows("Привет!", "Непрочитанные сообщения")).toBe(true)
+    expect(await follows("Непрочитанные сообщения", "Напоминаю про дедлайн")).toBe(true)
+
+    // Each member's run opens with their visible name; a run's later message
+    // and the reader's own reply are attributed for screen readers only.
+    const row = (text: string) =>
+      chatLog
+        .getByText(text, { exact: true })
+        .locator(
+          "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' group ')][1]"
+        )
+    for (const [text, name] of [
+      ["Добрый день всем", "Анна Петрова"],
+      ["Напоминаю про дедлайн", "Анна Петрова"],
+      ["Спасибо, понял", "Борис Смирнов"],
+    ] as const) {
+      const label = row(text).getByText(name, { exact: true })
+      await expect(label).toBeVisible()
+      await expect(label).not.toHaveClass(/\bsr-only\b/u)
+    }
+    await expect(row("Он в пятницу").getByText("Анна Петрова", { exact: true })).toHaveClass(
+      /\bsr-only\b/u
+    )
+    await expect(row("Привет!").getByText("Вы", { exact: true })).toHaveClass(/\bsr-only\b/u)
+
+    const a11yChat = await new AxeBuilder({ page })
+      .include('[role="log"]')
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze()
+    expect(a11yChat.violations).toEqual([])
   })
 })

@@ -117,6 +117,8 @@
   "forwardNoChats": "No chats to forward to",
   "forwardCurrentChat": "Current",
   "unknownUser": "Unknown user",
+  "senderYou": "You",
+  "unreadDivider": "Unread messages",
   "group": {
     "untitled": "Group chat",
     "members_one": "{{count}} member",
