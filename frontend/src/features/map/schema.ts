@@ -1,4 +1,5 @@
 import * as v from "valibot"
+import { CAMPUS_AREA_BOUNDS } from "@/constants/campus"
 
 /**
  * Map route search-param schema — Wave 120 SW5 URL-sync.
@@ -13,9 +14,10 @@ import * as v from "valibot"
  * instead of throwing — important so a bad URL like `?z=abc` doesn't crash
  * the route, it just falls back to the default cinematic-intro behavior.
  *
- *   z   — zoom level (8 ≤ z ≤ 20, ~1 decimal precision)
- *   lat — latitude (Moscow campus area: 55.6 ≤ lat ≤ 55.8, ~5 decimals)
- *   lng — longitude (37.7 ≤ lng ≤ 37.9, ~5 decimals)
+ *   z   — zoom level (8 ≤ z ≤ 20, ~1 decimal precision; MapLibreMap raises
+ *         a zoom below CAMPUS_MIN_ZOOM to that floor)
+ *   lat — latitude (CAMPUS_AREA_BOUNDS: 55.6 ≤ lat ≤ 55.8, ~5 decimals)
+ *   lng — longitude (CAMPUS_AREA_BOUNDS: 37.7 ≤ lng ≤ 37.9, ~5 decimals)
  *   p   — pitch (0 ≤ p ≤ 70, integer — matches MapLibreMap maxPitch={70})
  *   b   — bearing (0 ≤ b < 360, integer)
  *
@@ -54,8 +56,8 @@ const numericField = (min: number, max: number) =>
 
 export const mapSearchSchema = v.object({
   z: numericField(8, 20),
-  lat: numericField(55.6, 55.8),
-  lng: numericField(37.7, 37.9),
+  lat: numericField(CAMPUS_AREA_BOUNDS.south, CAMPUS_AREA_BOUNDS.north),
+  lng: numericField(CAMPUS_AREA_BOUNDS.west, CAMPUS_AREA_BOUNDS.east),
   p: numericField(0, 70),
   b: numericField(0, 360),
 })

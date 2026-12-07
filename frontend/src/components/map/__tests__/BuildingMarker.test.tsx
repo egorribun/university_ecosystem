@@ -76,7 +76,7 @@ vi.mock("@/contexts/CampusTimezoneContext", () => ({
 }))
 
 import { BuildingMarker } from "@/components/map/BuildingMarker"
-import type { CampusBuilding } from "@/data/campusBuildings"
+import { BUILDING_COLORS, type CampusBuilding } from "@/data/campusBuildings"
 
 const BUILDING: CampusBuilding = {
   letter: "ГУК",
@@ -305,9 +305,11 @@ describe("BuildingMarker", () => {
     expectInlineBackground(placeholder, BUILDING.colorHex, "background-color")
     expect((placeholder as HTMLElement).style.backgroundImage).toBe("")
     expect(screen.getByText("Open building")).toHaveClass("map-popup-desc")
-    expect(document.querySelector(".map-popup-badge")).toHaveStyle({
-      backgroundColor: BUILDING.colorHex,
-    })
+    expectInlineBackground(
+      document.querySelector(".map-popup-badge"),
+      BUILDING_COLORS.ГУК.badgeVar,
+      "background-color"
+    )
     expect(screen.getByText("tooltip.floors")).toBeInTheDocument()
     expect(screen.getByText("sidebar.roomCount")).toBeInTheDocument()
 
@@ -346,6 +348,31 @@ describe("BuildingMarker", () => {
     expect(status).not.toHaveAttribute("style")
     screen.getByRole("button", { name: "close-popup" }).click()
   })
+
+  // The identity colour still draws the pin, the accent bar and the photo
+  // placeholder. The letter sits on the building's badge shade, whose white
+  // text (map.css) tokenContrast.test.ts holds at 4.5:1 in both themes, so the
+  // identity colour can neither lower nor break the letter's contrast.
+  it.each([
+    // White on amber is 2.15:1: the lightest identity colour.
+    ["a light", "ПА", "#f59e0b"],
+    // Stone is the darkest identity colour.
+    ["a dark", "А", "#78716c"],
+    ["a missing", "ГУК", ""],
+    ["an invalid", "ГУК", "not-a-colour"],
+  ] as const)(
+    "letters the popup badge on the badge shade for %s identity colour",
+    (_case, letter, colorHex) => {
+      render(
+        <BuildingMarker {...baseProps} isPopupOpen building={{ ...BUILDING, letter, colorHex }} />
+      )
+
+      const badge = document.querySelector<HTMLElement>(".map-popup-badge")
+      expect(badge).toHaveTextContent(letter)
+      expectInlineBackground(badge, BUILDING_COLORS[letter].badgeVar, "background-color")
+      expect(badge!.style.color).toBe("")
+    }
+  )
 })
 
 describe("BuildingMarker maplibre integration", () => {

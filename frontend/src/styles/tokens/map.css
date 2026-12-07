@@ -22,6 +22,9 @@
     --map-on-accent: var(--text-inverse);
     --map-accent: var(--color-teal-500);
     --map-event-color: var(--color-amber-500);
+    /* Text on the event amber, which stays bright in both themes: dark copy
+       keeps 4.5:1 on it where white drops to 2.2:1 (tokenContrast.test.ts). */
+    --map-on-event: var(--color-stone-900);
 
     /* Building colors defined inline via building.colorVar/colorHex (campusBuildings.ts) */
     /* 9 buildings: ГУК (blue), ПА (amber), ЛК (emerald), А (stone), Б (rose), СК (indigo), О2 (sky), О6 (violet), ЦИТ (orange) */
@@ -192,19 +195,21 @@
   pointer-events: none;
 }
 
-/* Event indicator badge — small amber dot on building pin (FIX-109-11) */
+/* Event indicator badge — small amber dot on building pin (FIX-109-11). The
+   count uses the shared badge type size; the dot grows 2px about the same
+   centre, outside the pin's layout, so the marker's anchoring is unchanged. */
 .map-event-badge {
   position: absolute;
-  top: -2px;
-  right: -4px;
-  min-width: 16px;
-  height: 16px;
+  top: -3px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
   border-radius: 9999px;
   background: var(--map-event-color);
-  color: white;
-  font-size: 9px;
+  color: var(--map-on-event);
+  font-size: var(--fs-badge);
   font-weight: 600;
-  line-height: 16px;
+  line-height: 18px;
   text-align: center;
   padding: 0 3px;
   pointer-events: none;
@@ -435,6 +440,9 @@
   border-radius: 3px 3px 0 0;
 }
 
+/* BuildingMarker fills the badge with the building's badge shade, which keeps
+   white text at 4.5:1 in both themes (tokenContrast.test.ts), as in the
+   sidebar. --map-on-accent would turn graphite in dark mode. */
 .map-popup-badge {
   width: 32px;
   height: 32px;
@@ -442,7 +450,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--map-on-accent, white);
+  color: var(--color-white);
   font-weight: 600;
   font-size: 16px;
   flex-shrink: 0;
@@ -455,9 +463,11 @@
   color: var(--text-primary);
 }
 
+/* Muted by its colour, not by opacity: tertiary text keeps 4.5:1 on the card
+   in both themes (tokenContrast.test.ts); half opacity left 3.4:1. */
 .map-popup-structure {
   font-size: 11px;
-  opacity: 0.5;
+  color: var(--text-tertiary);
   margin-top: 1px;
 }
 
@@ -932,4 +942,43 @@
    Hide default navigation/compass controls (we use MapControls). */
 .map-theme .maplibregl-ctrl-group {
   display: none;
+}
+
+/* ── OpenStreetMap attribution ───────────── */
+/* It floats over the tiles, so it brings its own opaque surface: tertiary text
+   keeps 4.5:1 on it in both themes whatever the imagery shows
+   (tokenContrast.test.ts). 12px type on 6px padding makes the link a 24px
+   target (WCAG 2.5.8). Inset 4px, its corner follows the map card's. */
+.map-attribution {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  z-index: 1;
+  min-height: 24px;
+  padding: 6px 8px;
+  font-size: var(--fs-xs);
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--text-tertiary);
+  text-decoration: none;
+  background: var(--bg-surface);
+  border-radius: var(--radius-xs);
+  box-shadow: 0 0 0 1px var(--border-subtle);
+  transition: color 0.15s ease;
+}
+.map-attribution:hover {
+  color: var(--text-secondary);
+  text-decoration: underline;
+}
+.map-attribution:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+/* Phones: the centred control strip (.map-controls-positioner, same
+   breakpoint) covers the bottom edge, so the link moves to the top corner. */
+@media (max-width: 640px) {
+  .map-attribution {
+    top: 4px;
+    bottom: auto;
+  }
 }

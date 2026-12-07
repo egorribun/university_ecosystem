@@ -213,6 +213,74 @@ describe.each(THEMES)("on-accent badge text in %s mode", (theme) => {
   })
 })
 
+describe.each(THEMES)("map popup building badge in %s mode", (theme) => {
+  // BuildingMarker fills the badge with the building's badge shade; the letter
+  // takes the .map-popup-badge colour, which must not turn dark with the theme.
+  const tokens = themeTokens(theme, [[map, ".map-theme"]])
+  const letter = opaque(declarations(map, ".map-popup-badge").get("color") ?? "", tokens)
+
+  it.each(Object.entries(BUILDING_COLORS))(
+    "keeps the %s letter at least 4.5:1 on its badge shade",
+    (_id, colors) => {
+      expect(contrast(letter, opaque(colors.badgeVar, tokens))).toBeGreaterThanOrEqual(4.5)
+    }
+  )
+})
+
+describe.each(THEMES)("map popup structure id in %s mode", (theme) => {
+  // Muted by its colour on the popup card, never faded with opacity.
+  const tokens = themeTokens(theme, [[map, ".map-theme"]])
+  const card = declarations(map, ".map-popup-premium .maplibregl-popup-content")
+  const structure = declarations(map, ".map-popup-structure")
+
+  it("keeps the structure id at least 4.5:1 on the popup card", () => {
+    expect(structure.get("opacity") ?? "1").toBe("1")
+    const text = opaque(structure.get("color") ?? "", tokens)
+    const surface = opaque(card.get("background") ?? "", tokens)
+    expect(contrast(text, surface)).toBeGreaterThanOrEqual(4.5)
+  })
+})
+
+describe("map event count badge", () => {
+  const badge = declarations(map, ".map-event-badge")
+
+  it.each(THEMES)("keeps the count at least 4.5:1 on the event amber in %s mode", (theme) => {
+    const tokens = themeTokens(theme, [[map, ".map-theme"]])
+    const text = opaque(badge.get("color") ?? "", tokens)
+    const fill = opaque(badge.get("background") ?? "", tokens)
+    expect(contrast(text, fill)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it("sets the count in the shared badge type size", () => {
+    expect(badge.get("font-size")).toBe("var(--fs-badge)")
+  })
+})
+
+describe("map attribution link", () => {
+  // The OpenStreetMap link floats over the tiles, so it carries an opaque
+  // surface instead of fading into whatever the imagery shows.
+  const link = declarations(map, ".map-attribution")
+  const hovered = new Map([...link, ...declarations(map, ".map-attribution:hover")])
+
+  describe.each(THEMES)("in %s mode", (theme) => {
+    const tokens = themeTokens(theme, [[map, ".map-theme"]])
+    const surface = opaque(link.get("background") ?? "", tokens)
+
+    it.each([
+      ["resting", link],
+      ["hovered", hovered],
+    ] as const)("keeps the %s link at least 4.5:1 on its surface", (_state, style) => {
+      expect(style.get("opacity") ?? "1").toBe("1")
+      const text = opaque(style.get("color") ?? "", tokens)
+      expect(contrast(text, surface)).toBeGreaterThanOrEqual(4.5)
+    })
+  })
+
+  it("keeps a 24px minimum target height (WCAG 2.5.8)", () => {
+    expect(link.get("min-height")).toBe("24px")
+  })
+})
+
 const LESSON_CARD_FILLS = [
   "--sched-card-bg",
   "--lt-lecture-bg",
