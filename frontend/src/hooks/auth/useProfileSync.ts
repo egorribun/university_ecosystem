@@ -328,16 +328,36 @@ export const createOptimisticUser = (snapshot: CachedUserSnapshot): User => {
   }
 }
 
-const clearProfileCacheStorage = (
-  reason:
-    | "parse_error"
-    | "invalid_signature"
-    | "expired"
-    | "version_mismatch"
-    | "invalid_data" = "parse_error"
-) => {
+/** Why a stored profile envelope was removed; reported with `profile_cache.cleared`. */
+type ProfileCacheClearReason =
+  | "parse_error"
+  | "invalid_signature"
+  | "expired"
+  | "version_mismatch"
+  | "invalid_data"
+  | "invalid_header"
+  | "header_rejected"
+  | "missing_signing_key"
+  | "user_cleared"
+  | "unauthorized"
+
+/**
+ * Report whether a profile envelope is stored. A store that cannot be read
+ * cannot prove that it is empty, so removal is still attempted.
+ */
+const hasStoredProfileCache = (storage: Storage): boolean => {
+  try {
+    return storage.getItem(PROFILE_CACHE_STORAGE_KEY) !== null
+  } catch {
+    return true
+  }
+}
+
+const clearProfileCacheStorage = (reason: ProfileCacheClearReason) => {
   const storage = getLocalStorage()
-  if (!storage) return
+  // Nothing to invalidate: skip the removal and its diagnostic, which would
+  // otherwise be reported on every signed-out or key-less bootstrap.
+  if (!storage || !hasStoredProfileCache(storage)) return
 
   // Clear the cache before emitting the diagnostic.  The test strict-console
   // guard (and a misconfigured telemetry sink in production) may throw from
@@ -616,7 +636,7 @@ export const readCachedUserAsync = async (
   isCurrent: () => boolean = () => true
 ): Promise<User | undefined> => {
   if (!signingKey) {
-    clearProfileCacheStorage()
+    clearProfileCacheStorage("missing_signing_key")
     return undefined
   }
   const generation = getBrowserSessionGeneration()
@@ -728,7 +748,7 @@ export const persistUserToCacheAsync = async (
       storage.setItem(PROFILE_CACHE_STORAGE_KEY, JSON.stringify(envelope))
       storage.setItem(PROFILE_CACHE_VERSION_KEY, String(PROFILE_CACHE_SCHEMA_VERSION))
     } else {
-      clearProfileCacheStorage()
+      clearProfileCacheStorage(value == null ? "user_cleared" : "missing_signing_key")
     }
   } catch {
     /* ignore */
@@ -779,7 +799,7 @@ export const fetchCurrentUser = async ({ signal }: FetchCurrentUserOptions = {})
     if (isAscii(cachedEnvelope)) {
       headers = { [PROFILE_CACHE_HEADER]: cachedEnvelope }
     } else {
-      clearProfileCacheStorage()
+      clearProfileCacheStorage("invalid_header")
     }
   }
   try {
@@ -793,7 +813,7 @@ export const fetchCurrentUser = async ({ signal }: FetchCurrentUserOptions = {})
     if (cachedEnvelope && isAxiosError(error) && !signal?.aborted && error.response) {
       // If the cached envelope causes the request to fail (even with a 500),
       // drop it and retry once without the header to recover gracefully.
-      clearProfileCacheStorage()
+      clearProfileCacheStorage("header_rejected")
       const retry = await api.get<User>("/users/me", {
         signal,
         skipRateLimitQueue: true,
@@ -1280,7 +1300,7 @@ export const useProfileSync = (
     ({ persist }: { persist: boolean }) => {
       // An authoritative local 401 invalidates the shared browser cache before
       // cross-tab listeners can enqueue their non-persisting logout updates.
-      if (persist) clearProfileCacheStorage()
+      if (persist) clearProfileCacheStorage("unauthorized")
       profileRequestRevisionRef.current += 1
       // Wave 135 SW1 — replace AbortController.abort() with
       // queryClient.cancelQueries. Was: `controller?.abort()` cancelling

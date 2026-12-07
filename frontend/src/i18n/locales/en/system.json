@@ -120,6 +120,9 @@
     "updateAvailable": "Update available",
     "reload": "Reload"
   },
+  "routePending": {
+    "label": "Loading the page…"
+  },
   "offlineIndicator": {
     "offline": "You're offline",
     "online": "Back online"

@@ -34,9 +34,14 @@ export const Route = createFileRoute("/_auth/news/$id")({
     // Best-effort browser warmup for client navigation; backend-down doesn't
     // crash the loader. NewsDetail's own useQuery refetches on mount with
     // normal error handling (no-data throws are swallowed here since this is
-    // best-effort, not authoritative).
+    // best-effort, not authoritative). The warmup does not retry: a 404 or
+    // 5xx would otherwise hold the router's pending screen through the retry
+    // back-off, and Back pressed on that screen loses the list position.
     await Promise.allSettled([
-      context.queryClient.ensureQueryData(newsDetailQueryOptions(params.id, resolveLoaderLang())),
+      context.queryClient.ensureQueryData({
+        ...newsDetailQueryOptions(params.id, resolveLoaderLang()),
+        retry: false,
+      }),
     ])
   },
   component: NewsDetailRoute,

@@ -120,6 +120,9 @@
     "updateAvailable": "Доступно обновление",
     "reload": "Перезагрузить"
   },
+  "routePending": {
+    "label": "Загружаем страницу…"
+  },
   "offlineIndicator": {
     "offline": "Нет подключения к сети",
     "online": "Подключение восстановлено"

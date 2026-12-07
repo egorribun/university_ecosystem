@@ -10,7 +10,6 @@ import { onlineManager } from "@tanstack/react-query"
 import ForgotPassword from "@/pages/ForgotPassword"
 import client from "@/api/client"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
-import { expectConsoleWarning } from "@/tests/strictConsole"
 import { useAuthBootstrapPending } from "@/contexts/AuthBootstrapContext"
 import {
   acceptBrowserSessionGeneration,
@@ -135,16 +134,11 @@ describe("forgot password waits for the owning bootstrap", () => {
       onlineManager.setOnline(true)
     })
     await waitFor(() => expect(fixture.calls.profile).toBe(1))
-    await expectConsoleWarning(
-      (args) =>
-        args[0] === "profile_cache.cleared" &&
-        (args[1] as { reason?: string } | undefined)?.reason === "parse_error",
-      async () => {
-        await act(async () => {
-          fixture.releaseProfile()
-        })
-      }
-    )
+    // No profile envelope is stored, so the 401 has no cache to clear and the
+    // strict console guard sees no `profile_cache.cleared` diagnostic.
+    await act(async () => {
+      fixture.releaseProfile()
+    })
     await waitFor(() => expect(fixture.button.disabled).toBe(false))
     expect(fixture.input.value).toBe("fixture@example.com")
     expect(fixture.calls.forgot).toBe(0)
@@ -167,17 +161,10 @@ describe("forgot password waits for the owning bootstrap", () => {
     expect(globalThis.fetch).not.toHaveBeenCalled()
     expect(fixture.calls.forgot).toBe(0)
     const epoch = getSessionEpoch()
-    await expectConsoleWarning(
-      (args) =>
-        args[0] === "profile_cache.cleared" &&
-        (args[1] as { reason?: string } | undefined)?.reason === "parse_error",
-      async () => {
-        await act(async () => {
-          fixture.releaseProfile()
-        })
-        await waitFor(() => expect(getSessionEpoch()).toBeGreaterThan(epoch))
-      }
-    )
+    await act(async () => {
+      fixture.releaseProfile()
+    })
+    await waitFor(() => expect(getSessionEpoch()).toBeGreaterThan(epoch))
     await waitFor(() => expect(screen.getByTestId("bootstrap-state").textContent).toBe("settled"))
     await waitFor(() => expect(fixture.button.disabled).toBe(false))
     expect(fixture.input.value).toBe("fixture@example.com")
@@ -194,17 +181,10 @@ describe("forgot password waits for the owning bootstrap", () => {
   it("still cancels a submit if the session changes after bootstrap", async () => {
     const fixture = await arrange()
     const epoch = getSessionEpoch()
-    await expectConsoleWarning(
-      (args) =>
-        args[0] === "profile_cache.cleared" &&
-        (args[1] as { reason?: string } | undefined)?.reason === "parse_error",
-      async () => {
-        await act(async () => {
-          fixture.releaseProfile()
-        })
-        await waitFor(() => expect(getSessionEpoch()).toBeGreaterThan(epoch))
-      }
-    )
+    await act(async () => {
+      fixture.releaseProfile()
+    })
+    await waitFor(() => expect(getSessionEpoch()).toBeGreaterThan(epoch))
     await waitFor(() => expect(fixture.button.disabled).toBe(false))
     fireEvent.click(fixture.button)
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledOnce())
