@@ -3512,11 +3512,13 @@ for `native/rust_ext`, `frontend/rust-crypto` and `frontend/wasm-sanitizer`
 fail for the locked `serde_json` 1.0.151; 1.0.157 fixes both. The owner
 approved early adoption of exactly 1.0.157 on 2026-12-07; the cooldown
 exception is recorded in `docs/DEPENDENCY_COOLDOWN_EMERGENCY.md`. Only the
-version and checksum of the `serde_json` record change in the three lockfiles.
-Both WASM crates reach `serde_json` only through the dev-dependency
-`wasm-bindgen-test`, so no WASM binary, JavaScript glue, type declaration or
-package manifest is rebuilt or changed, and every `packages` size and digest in
-`frontend/WASM_SOURCE_PROVENANCE.json` is unchanged. The repository generator
+version and checksum of the `serde_json` record change in the two WASM
+lockfiles; `native/rust_ext` keeps 1.0.151 under the exact advisory exception
+recorded below. Both WASM crates reach `serde_json` only through the
+dev-dependency `wasm-bindgen-test`, so no WASM binary, JavaScript glue, type
+declaration or package manifest is rebuilt or changed, and every `packages`
+size and digest in `frontend/WASM_SOURCE_PROVENANCE.json` is unchanged. The
+repository generator
 `writeSourceProvenance` in `frontend/scripts/wasm-source-provenance.mjs`
 re-records only the two lockfile digests, `rust-crypto/Cargo.lock` from
 `6c5916c2…` to `599e4bf3…` and `wasm-sanitizer/Cargo.lock` from `d0fc3bc8…`
@@ -3548,3 +3550,67 @@ applies it first to the ledger. The inventory remains 242 baseline identities,
 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. The owner
 approved the one-to-one rebind on 2026-12-07. This record is not scanner,
 hosted-check or release evidence.
+
+### Native rust_ext keeps serde_json 1.0.151 under an exact cargo audit allowlist (owner approved 2026-12-07)
+
+- **Context.** RUSTSEC-2026-0649 and RUSTSEC-2026-0650 are fixed in
+  `serde_json` 1.0.157, which the two WASM crates adopted under the cooldown
+  exception above. In `native/rust_ext`, `serde_json` arrives only through the
+  dev-dependency bench harness (`criterion` and its `tinytemplate`), so the
+  compiled extension module does not link it, and
+  `native/rust_ext/fuzz/Cargo.lock` does not contain it. As with rustix 1.1.5,
+  the Cargo.lock-only bump moved the paired native benchmark.
+- **Evidence.** The required Rust Native Optimizer Regression Gate
+  (`.github/workflows/benchmark.yml`, job `rust-native-regression`, comparator
+  `scripts/quality/compare_paired_benchmarks.py`, threshold 1.10) rejected the
+  bump twice. In run 47822411977 (base `c5fe46e80`, candidate `ced4ca18b`, the
+  merge commit of head `06c6eff9d`) `batch_detect_conflicts/500` had a median
+  paired ratio of 1.145 (one-sided 95% lower bound 1.133), while `/10`, `/50`
+  and `/100` passed with 1.005, 1.052 and 1.024. In run 47827798309 on head
+  `a9db4b947`, `/500` had 1.141 (lower bound 1.123), while `/10`, `/50` and
+  `/100` passed with 1.036, 1.071 and 1.094. The serde_json version and
+  checksum were the only native change against `main`, and both runs
+  reproduced the delta, so the gate signal is not treated as noise. With
+  1.0.151 the vulnerability gate reports both advisories for this lockfile
+  (run 47815299635), and its Rust path had no exception mechanism: the
+  validator refused `--allowlist` in cargo mode and any cargo-audit ignore
+  list, and the single `native/rust_ext/.cargo/audit.toml` applies to every
+  audited lockfile.
+- **Decision.** Restore the exact 1.0.151 `serde_json` record in
+  `native/rust_ext/Cargo.lock`, byte-identical to the file before the
+  adoption; the WASM lockfiles keep 1.0.157.
+  `scripts/check_dependency_audit_report.py` gains cargo-mode `--allowlist` and
+  `--lockfile` options. A finding passes only when an unexpired entry in the
+  `cargo.advisories` section of `security/audit-allowlist.yaml` names its
+  advisory ID, crate, crate version and the audited lockfile exactly. Each entry
+  carries exactly the fields `id`, `package`, `version`, `lockfile`, `owner`,
+  `reason` and `expires`. Unmatched findings still block, an entry for the
+  audited lockfile that matches no finding blocks as dormant, and a malformed,
+  duplicate or expired entry blocks every lockfile. The empty cargo-audit
+  ignore list, the `high` severity setting and the exit-status consistency
+  checks stay, and report-only validation accepts no allowlist. Both enforcing
+  Rust steps in `.github/workflows/sbom.yml` (`vuln-gate` and `vuln-gate-pr`)
+  pass `--allowlist ../../security/audit-allowlist.yaml` and
+  `--lockfile "$lockfile"`; the `sbom-rust` report path is unchanged.
+- **Exception entries.** The allowlist holds exactly two entries,
+  RUSTSEC-2026-0649 and RUSTSEC-2026-0650, each for package `serde_json`,
+  version `1.0.151` and lockfile `native/rust_ext/Cargo.lock`, with owner
+  egorribun, expiry 2027-01-10 and a reason naming the bench chain and both
+  runs. `native/rust_ext/deny.toml` ignores the same two IDs, each with a
+  reason. The three Cargo Deny matrix crates share that configuration, and
+  cargo-deny cannot scope an advisory ignore to one crate or version; the WASM
+  crates lock 1.0.157, so there the entries match nothing and only produce
+  `advisory-not-detected` warnings, which the owner accepted.
+  `tests/test_check_dependency_audit_report.py` pins the allowlist entries,
+  their matching rules and both gate invocations, and
+  `tests/test_rust_time_dependency_contract.py` pins the Cargo Deny entries and
+  the `serde_json` lock records. The invocation pin lives in the validator test
+  rather than in `tests/test_quality_workflow_contract.py`, because that file is
+  a byte-bound companion of Semgrep ledger row 13 and editing it would force a
+  companion rebind that this decision does not cover.
+- **Removal.** Remove both exceptions by 2027-01-10, or earlier once a
+  `criterion`/`serde_json` combination in `native/rust_ext` passes the
+  regression gate. The expiry then makes the vulnerability gate fail closed.
+  No other gate, threshold, comparator, crate or advisory changes. The owner
+  approved this route on 2026-12-07. This record is not scanner, hosted-check
+  or release evidence.

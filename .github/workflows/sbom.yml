@@ -468,7 +468,9 @@ jobs:
             cargo_audit_fetch_args=(--no-fetch)
             if python3 ../../scripts/check_dependency_audit_report.py cargo \
               --report "/tmp/rust-audit-reports/$report_name" \
-              --scanner-status "$cargo_audit_status"; then
+              --scanner-status "$cargo_audit_status" \
+              --allowlist ../../security/audit-allowlist.yaml \
+              --lockfile "$lockfile"; then
               echo "Passed RustSec gate for $lockfile"
             else
               audit_failed=1
@@ -738,7 +740,9 @@ jobs:
             cargo_audit_fetch_args=(--no-fetch)
             if python3 ../../scripts/check_dependency_audit_report.py cargo \
               --report "/tmp/rust-audit-reports/$report_name" \
-              --scanner-status "$cargo_audit_status"; then
+              --scanner-status "$cargo_audit_status" \
+              --allowlist ../../security/audit-allowlist.yaml \
+              --lockfile "$lockfile"; then
               echo "Passed RustSec gate for $lockfile"
             else
               audit_failed=1

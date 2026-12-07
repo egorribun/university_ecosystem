@@ -730,30 +730,42 @@ paragraph to this entry and updates the early-exception tracking in
 [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649) and
 [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650), both
 dated 2026-12-06, affect `serde_json` before 1.0.157; 1.0.157 fixes both. From
-their publication the required Cargo Deny checks for `native/rust_ext`,
-`frontend/rust-crypto` and `frontend/wasm-sanitizer` failed for the locked
-1.0.151. On 2026-12-07 owner egorribun explicitly approved early adoption
-of exactly `serde_json 1.0.157` as an emergency exception to the cooldown. The
-owner is the approving security reviewer. The
+their publication the required Cargo Deny checks and the vulnerability gate for
+`native/rust_ext`, `frontend/rust-crypto` and `frontend/wasm-sanitizer` failed
+for the locked 1.0.151. On 2026-12-07 owner egorribun explicitly approved early
+adoption of exactly `serde_json 1.0.157` as an emergency exception to the
+cooldown. The owner is the approving security reviewer. The
 [official release metadata](https://crates.io/api/v1/crates/serde_json/1.0.157)
 gives the publication time `2026-12-07T03:08:15.108030Z`, so the exception
 expires at `2026-12-14T03:08:15.108030Z`.
 
 The exception covers only the version/checksum records of `serde_json` in
-`native/rust_ext/Cargo.lock`, `frontend/rust-crypto/Cargo.lock` and
-`frontend/wasm-sanitizer/Cargo.lock`; the approved checksum is the exact value
-in those records, verified against the release metadata. The fuzz lockfiles do
-not contain `serde_json`. The registry metadata of 1.0.157 keeps the license,
-`rust-version` and non-optional dependency list of 1.0.151; it adds only the
-optional `foldhash` dependency, which no crate here enables, so the
-`dependencies` lists of the lock records are unchanged.
+`frontend/rust-crypto/Cargo.lock` and `frontend/wasm-sanitizer/Cargo.lock`; the
+approved checksum is the exact value in those records, verified against the
+release metadata. The fuzz lockfiles do not contain `serde_json`. The registry
+metadata of 1.0.157 keeps the license, `rust-version` and non-optional
+dependency list of 1.0.151; it adds only the optional `foldhash` dependency,
+which no crate here enables, so the `dependencies` lists of the lock records
+are unchanged.
 
-No other crate receives a cooldown exception, and the Cargo Deny configuration
-and global maturity rule remain unchanged. The yanked `pin-project-lite` 0.2.17
-stays locked: Cargo Deny reports it as a warning, and its successor 0.2.19 is
-taken only after it matures. No advisory suppression, scanner bypass, merge or
-deployment is authorized by this exception. All required hosted checks remain
-mandatory on the final source.
+`native/rust_ext/Cargo.lock` stays on `serde_json` 1.0.151. In that crate
+`serde_json` arrives only through the dev-dependency bench harness (`criterion`
+→ `serde_json`) and is not linked into the extension module, and with 1.0.157
+the required Rust Native Optimizer Regression Gate rejected
+`batch_detect_conflicts/500` in runs 47822411977 and 47827798309. On 2026-12-07
+the owner approved restoring the exact 1.0.151 lock record and an exact advisory
+exception for both IDs, scoped to that lockfile in the vulnerability gate and
+recorded in the shared Cargo Deny configuration, to be removed by 2027-01-10;
+see the
+[ADR-047 record](adr/ADR-047-risk-based-quality-policy.md#native-rust_ext-keeps-serde_json-10151-under-an-exact-cargo-audit-allowlist-owner-approved-2026-12-07).
+
+No other crate receives a cooldown exception, and the global maturity rule
+remains unchanged. The yanked `pin-project-lite` 0.2.17 stays locked: Cargo
+Deny reports it as a warning, and its successor 0.2.19 is taken only after it
+matures. Apart from the native `rust_ext` advisory exception recorded in
+ADR-047, no advisory suppression, scanner bypass, merge or deployment is
+authorized by this exception. All required hosted checks remain mandatory on
+the final source.
 
 Closure procedure: after `2026-12-14T03:08:15.108030Z` the release is mature
 and the exact lock records remain as ordinary reproducibility pins; no source

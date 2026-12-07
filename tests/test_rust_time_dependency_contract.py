@@ -59,3 +59,68 @@ def test_unmaintained_advisories_fail_for_every_crate() -> None:
     # the explicit value keeps transitive unmaintained crates blocking.
     advisory = _read_toml(NATIVE / "deny.toml")["advisories"]
     assert advisory["unmaintained"] == "all"
+
+
+_SERDE_JSON_DENY_REASON = (
+    "dev-only criterion->serde_json bench chain, not linked; "
+    "owner-approved 2026-12-07 (remove by 2027-01-10)"
+)
+
+
+def _serde_json_records(path: Path) -> list[dict]:
+    return [
+        package
+        for package in _read_toml(path)["package"]
+        if package["name"] == "serde_json"
+    ]
+
+
+def test_serde_json_advisory_exception_is_exact_and_native_only() -> None:
+    # Owner decision 2026-12-07 (ADR-047): native/rust_ext keeps serde_json
+    # 1.0.151, reached only through the criterion bench harness, because 1.0.157
+    # failed the Rust Native Optimizer Regression Gate. The cargo-deny config is
+    # shared by the WASM crates, which stay on 1.0.157, so there it is inert.
+    advisory = _read_toml(NATIVE / "deny.toml")["advisories"]
+    assert advisory["ignore"] == [
+        {"id": "RUSTSEC-2026-0649", "reason": _SERDE_JSON_DENY_REASON},
+        {"id": "RUSTSEC-2026-0650", "reason": _SERDE_JSON_DENY_REASON},
+    ]
+
+    native_records = _serde_json_records(NATIVE / "Cargo.lock")
+    assert len(native_records) == 1
+    native_record = native_records[0]
+    assert set(native_record) == {
+        "name",
+        "version",
+        "source",
+        "checksum",
+        "dependencies",
+    }
+    assert native_record["version"] == "1.0.151"
+    assert native_record["source"] == (
+        "registry+https://github.com/rust-lang/crates.io-index"
+    )
+    assert native_record["dependencies"] == [
+        "itoa",
+        "memchr",
+        "serde",
+        "serde_core",
+        "zmij",
+    ]
+    assert len(native_record["checksum"]) == 64
+    assert set(native_record["checksum"]) <= set("0123456789abcdef")
+    assert _serde_json_records(NATIVE / "fuzz" / "Cargo.lock") == []
+    manifest = _read_toml(NATIVE / "Cargo.toml")
+    assert "serde_json" not in manifest["dependencies"]
+    assert "serde_json" not in manifest["dev-dependencies"]
+    assert "criterion" in manifest["dev-dependencies"]
+    native_dependents = sorted(
+        package["name"]
+        for package in _read_toml(NATIVE / "Cargo.lock")["package"]
+        if "serde_json" in package.get("dependencies", [])
+    )
+    assert native_dependents == ["criterion", "tinytemplate"]
+
+    for crate in ("rust-crypto", "wasm-sanitizer"):
+        records = _serde_json_records(ROOT / "frontend" / crate / "Cargo.lock")
+        assert [record["version"] for record in records] == ["1.0.157"], crate
