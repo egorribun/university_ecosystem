@@ -117,6 +117,8 @@
   "forwardNoChats": "Нет чатов для пересылки",
   "forwardCurrentChat": "Текущий",
   "unknownUser": "Неизвестный пользователь",
+  "senderYou": "Вы",
+  "unreadDivider": "Непрочитанные сообщения",
   "group": {
     "untitled": "Групповой чат",
     "members_one": "{{count}} участник",

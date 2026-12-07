@@ -30,6 +30,17 @@ import { ReactionPill } from "./ReactionPill"
 interface ChatWindowProps {
   messages: Message[]
   /**
+   * Whether the open chat is a group. Group bubbles name their author: a
+   * visible label above the first bubble of another member's run, and
+   * screen-reader text on every other bubble, so each message is attributed.
+   */
+  isGroupChat?: boolean
+  /**
+   * The message the "unread messages" divider precedes (null = none). The
+   * controller resolves it once per chat visit, so arrivals never move it.
+   */
+  firstUnreadMessageId?: string | null
+  /**
    * Wave 184 SW1 (Path A) — search query threaded from ChatArea.
    * When non-empty, ChatWindow filters messages (case-insensitive substring
    * match on `message.text`) and renders a "no search match" empty state if
@@ -167,6 +178,8 @@ const SCROLL_END_THRESHOLD = 48
 
 export const ChatWindow = memo(function ChatWindow({
   messages,
+  isGroupChat = false,
+  firstUnreadMessageId = null,
   searchQuery = "",
   onClearSearch,
   isLoading = false,
@@ -630,6 +643,24 @@ export const ChatWindow = memo(function ChatWindow({
                     </span>
                   </div>
                 ) : null}
+                {/* Unread boundary of this visit. Search results are not a
+                    contiguous history, so the boundary is hidden while searching. */}
+                {!isSearchActive && message.id === firstUnreadMessageId ? (
+                  <div
+                    role="separator"
+                    aria-label={t("messenger:unreadDivider")}
+                    className="flex items-center gap-3 py-2"
+                  >
+                    <span aria-hidden="true" className="h-px flex-1 bg-border-subtle" />
+                    <span
+                      aria-hidden="true"
+                      className="rounded-full bg-brand-subtle px-3 py-1 text-micro font-semibold text-brand-subtle-text"
+                    >
+                      {t("messenger:unreadDivider")}
+                    </span>
+                    <span aria-hidden="true" className="h-px flex-1 bg-border-subtle" />
+                  </div>
+                ) : null}
                 <m.div
                   {...entranceMotion}
                   className={cn(
@@ -652,7 +683,9 @@ export const ChatWindow = memo(function ChatWindow({
                       <SmartImage
                         srcRaw={message.senderAvatar || AVATAR_PLACEHOLDER_URL}
                         fallback={AVATAR_PLACEHOLDER_URL}
-                        alt={message.senderName || ""}
+                        // A group bubble names its author in text, so the
+                        // avatar would only repeat the name.
+                        alt={isGroupChat ? "" : message.senderName || ""}
                         className="w-8 h-8 md:w-9 md:h-9 rounded-full border border-border-subtle object-cover"
                       />
                     )}
@@ -668,6 +701,19 @@ export const ChatWindow = memo(function ChatWindow({
                       message.isMe ? "items-end" : "items-start"
                     )}
                   >
+                    {isGroupChat ? (
+                      !message.isMe && message.isGroupStart !== false ? (
+                        <span className="block max-w-full truncate px-1 text-micro font-semibold text-text-secondary">
+                          {message.senderName || t("messenger:unknownUser")}
+                        </span>
+                      ) : (
+                        <span className="sr-only">
+                          {message.isMe
+                            ? t("messenger:senderYou")
+                            : message.senderName || t("messenger:unknownUser")}
+                        </span>
+                      )
+                    ) : null}
                     {message.deletedAt ? (
                       // Wave 205 SW6 — deleted tombstone (D1: persistent, WhatsApp-style).
                       // The row stays; content was cleared server-side. Drops

@@ -6,6 +6,8 @@ import { resolve } from "node:path"
 import { renderToString } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { useNotifications } from "@/hooks/useNotifications"
+import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
+import { formatCampusDateTime } from "@/utils/campusTimezone"
 import NotificationsBell, {
   canUpdateNotificationPosition,
   focusNotificationTrigger,
@@ -15,7 +17,7 @@ import NotificationsBell, {
 
 const useNotificationsMock = vi.fn()
 const motionState = vi.hoisted(() => ({ reducedMotion: false }))
-const translationState = vi.hoisted(() => ({ namespaces: [] as unknown[] }))
+const translationState = vi.hoisted(() => ({ namespaces: [] as unknown[], language: "en" }))
 const mediaQueryState = vi.hoisted(() => ({ queries: [] as string[] }))
 
 vi.mock("@/hooks/useNotifications", () => ({
@@ -41,6 +43,7 @@ const translations: Record<string, string> = {
   "system:notificationsBell.error": "Error loading notifications",
   "system:notificationsBell.markRead": "Mark as read",
   "system:notificationsBell.markReadItem": "Mark “{{title}}” as read",
+  "system:notificationsBell.justNow": "just now",
   "system:notificationsBell.loadMore": "Load more",
   "system:notificationsBell.loadingMore": "Loading more…",
   "system:notificationsBell.loadMoreError": "Couldn't load more notifications",
@@ -56,6 +59,7 @@ vi.mock("react-i18next", () => ({
         (translations[key] ?? key).replace(/\{\{(\w+)\}\}/g, (_match, name: string) =>
           String(options?.[name])
         ),
+      i18n: { language: translationState.language },
     }
   },
 }))
@@ -165,6 +169,7 @@ describe("NotificationsBell", () => {
     useNotificationsMock.mockReset()
     motionState.reducedMotion = false
     translationState.namespaces.length = 0
+    translationState.language = "en"
     mediaQueryState.queries.length = 0
   })
 
@@ -1596,6 +1601,103 @@ describe("NotificationsBell", () => {
       expect(clearAll).toHaveBeenCalledTimes(1)
       // onSuccess callback flips isOpen → false, unmounting the dropdown
       expect(screen.queryByRole("heading", { name: "Notifications" })).not.toBeInTheDocument()
+    })
+  })
+
+  describe("arrival time", () => {
+    // 15:00 on 7 December 2026 in Moscow.
+    const NOW = new Date("2026-12-07T12:00:00.000Z")
+    const MSK = "Europe/Moscow"
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] })
+      vi.setSystemTime(NOW)
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    const renderAt = (data: NotificationsState["data"]) => {
+      const state = baseState()
+      state.data = data
+      useNotificationsMock.mockReturnValue(state)
+      render(
+        <CampusTimezoneProvider timeZone={MSK}>
+          <NotificationsBell />
+        </CampusTimezoneProvider>
+      )
+    }
+    const openPanel = (user: ReturnType<typeof userEvent.setup>) =>
+      user.click(screen.getByRole("button", { name: "Open notifications" }))
+    const notification = (id: string, createdAt: string) => ({
+      id,
+      title: `Title ${id}`,
+      body: `Body ${id}`,
+      created_at: createdAt,
+      read: true,
+      link: `/news/${id}`,
+    })
+
+    it("tells how long ago each notification arrived and keeps the full time as a tooltip", async () => {
+      renderAt([
+        notification("recent", "2026-12-07T11:55:00Z"),
+        notification("evening", "2026-12-06T18:00:00Z"),
+        notification("unreadable", "not a date"),
+      ])
+      await openPanel(userEvent.setup())
+
+      const recent = screen.getByText("5 minutes ago")
+      expect(recent.tagName).toBe("TIME")
+      expect(recent).toHaveAttribute("dateTime", "2026-12-07T11:55:00.000Z")
+      expect(recent).toHaveAttribute(
+        "title",
+        formatCampusDateTime("2026-12-07T11:55:00Z", "en-US", MSK)
+      )
+      expect(screen.getByRole("link", { name: /Title recent/ })).toContainElement(recent)
+      expect(screen.getByText("yesterday").tagName).toBe("TIME")
+      // An instant the client cannot read gets no time at all.
+      expect(screen.getByRole("link", { name: /Title unreadable/ })).toHaveAccessibleName(
+        "Title unreadable Body unreadable"
+      )
+      expect(document.querySelectorAll("time")).toHaveLength(2)
+    })
+
+    it("phrases the time in the interface language", async () => {
+      translationState.language = "ru"
+      renderAt([
+        notification("now", "2026-12-07T11:59:30Z"),
+        notification("recent", "2026-12-07T11:55:00Z"),
+        notification("evening", "2026-12-06T18:00:00Z"),
+      ])
+      await openPanel(userEvent.setup())
+
+      expect(screen.getByText("just now").tagName).toBe("TIME")
+      expect(screen.getByText("5 минут назад").tagName).toBe("TIME")
+      expect(screen.getByText("вчера").tagName).toBe("TIME")
+    })
+
+    it("measures from the moment the panel opens, not from page load", async () => {
+      renderAt([notification("recent", "2026-12-07T11:55:00Z")])
+      vi.setSystemTime(new Date(NOW.getTime() + 2 * 60 * 60_000))
+
+      await openPanel(userEvent.setup())
+
+      expect(screen.getByText("2 hours ago").tagName).toBe("TIME")
+      expect(screen.queryByText("5 minutes ago")).toBeNull()
+    })
+
+    it("keeps the relative time current while the panel stays open", async () => {
+      renderAt([notification("recent", "2026-12-07T11:55:00Z")])
+      await openPanel(userEvent.setup())
+      expect(screen.getByText("5 minutes ago")).toBeInTheDocument()
+
+      vi.setSystemTime(new Date(NOW.getTime() + 10 * 60_000))
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"))
+      })
+
+      expect(screen.getByText("15 minutes ago").tagName).toBe("TIME")
     })
   })
 })

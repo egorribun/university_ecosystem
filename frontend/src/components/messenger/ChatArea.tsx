@@ -50,6 +50,8 @@ interface ChatAreaProps {
    */
   onOpenGroupInfo?: () => void
   messages: ReturnType<typeof useMessengerController>["messages"]
+  /** The message the "unread messages" divider precedes; see ChatWindowProps. */
+  firstUnreadMessageId?: string | null
   /**
    * Wave 184 SW2 (Path B) — messages query loading flag lifted from
    * useMessengerController (`messagesLoading` at hook line 452). Passed
@@ -133,6 +135,7 @@ export const ChatArea = memo(function ChatArea({
   activeChatDisplay,
   onOpenGroupInfo,
   messages,
+  firstUnreadMessageId = null,
   messagesLoading = false,
   messagesError = false,
   onRetryMessages,
@@ -482,6 +485,8 @@ export const ChatArea = memo(function ChatArea({
             key={selectedChatId}
             chatId={selectedChatId}
             messages={messages}
+            isGroupChat={activeChatDisplay?.isGroup ?? false}
+            firstUnreadMessageId={firstUnreadMessageId}
             isLoading={messagesLoading}
             isError={messagesError}
             onRetry={onRetryMessages}

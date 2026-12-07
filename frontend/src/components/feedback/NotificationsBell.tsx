@@ -15,6 +15,9 @@ import {
 import { useNotifications, type NotificationMutationFailure } from "@/hooks/useNotifications"
 import { cn } from "@/utils/cn"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import { useScheduleClock } from "@/hooks/useScheduleClock"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
+import { getNotificationTime } from "./notificationTime"
 
 /** @internal Positioning starts only for an open panel with a live trigger. */
 export function canUpdateNotificationPosition(
@@ -51,8 +54,35 @@ export const navigateAfterNotificationRead = async (
   navigate(link)
 }
 
+/** Relative arrival time; the full date and time stay available as a tooltip. */
+function NotificationTimestamp({
+  createdAt,
+  now,
+  locale,
+  timeZone,
+  justNow,
+}: {
+  createdAt: string
+  now: Date
+  locale: string
+  timeZone: string | null
+  justNow: string
+}) {
+  const time = getNotificationTime(createdAt, now, locale, timeZone, justNow)
+  if (time === null) return null
+  return (
+    <time
+      dateTime={time.iso}
+      title={time.absolute}
+      className="block text-micro font-medium tabular-nums text-(--text-secondary)"
+    >
+      {time.relative}
+    </time>
+  )
+}
+
 export default function NotificationsBell() {
-  const { t } = useTranslation(["system"])
+  const { t, i18n } = useTranslation(["system"])
   const {
     data,
     unreadCount,
@@ -86,6 +116,10 @@ export default function NotificationsBell() {
   // comparison is false there; the panel is closed and not rendered anyway.
   const [isMobile, setIsMobile] = useState(() => globalThis.innerWidth < 640)
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
+  // Relative times ("5 minutes ago") advance only while the panel is open.
+  const now = useScheduleClock(isOpen)
+  const displayTimeZone = useCampusDisplayTimezone()
+  const dateLocale = i18n.language === "ru" ? "ru-RU" : "en-US"
 
   // Update position when opening
   useEffect(() => {
@@ -471,7 +505,13 @@ export default function NotificationsBell() {
                                 <p className="text-xs text-(--text-secondary) leading-relaxed text-pretty">
                                   {n.body}
                                 </p>
-                                {/* Timestamp if available could go here */}
+                                <NotificationTimestamp
+                                  createdAt={n.created_at}
+                                  now={now}
+                                  locale={dateLocale}
+                                  timeZone={displayTimeZone}
+                                  justNow={t("system:notificationsBell.justNow")}
+                                />
                               </div>
                             </a>
 

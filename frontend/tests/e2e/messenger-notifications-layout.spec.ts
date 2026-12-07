@@ -193,6 +193,26 @@ test.describe("messenger and notification layout", () => {
     await expect(bell).toBeFocused()
   })
 
+  test("each notification tells when it arrived", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await useMockApi(page, { authenticated: true, language: "ru" })
+    await routeMessengerData(page)
+    await page.goto("/dashboard")
+
+    await page.getByRole("button", { name: "Открыть уведомления: 3 непрочитанных" }).click()
+    const panel = page.getByRole("dialog", { name: "Уведомления" })
+    const times = panel.locator("time")
+    await expect(times).toHaveCount(notifications.length)
+
+    const newest = times.first()
+    await expect(newest).toHaveAttribute("datetime", notifications[0]!.created_at)
+    await expect(newest).toHaveText(/^(только что|\d+ минут[уы]? назад)$/u)
+    // The full date and time stay available on hover.
+    await expect(newest).toHaveAttribute("title", /\d{4}.*\d{2}:\d{2}/u)
+    await expect(newest).toBeVisible()
+    await expect(times.nth(3)).toHaveAttribute("datetime", notifications[3]!.created_at)
+  })
+
   test("a long push toast wraps inside a 360 px viewport", async ({ page }) => {
     await page.addInitScript(() => {
       const listeners = new Set<EventListener>()
