@@ -110,7 +110,13 @@ export const EventsHeader = ({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder={t("events:filters.search")}
-              className="min-h-11 w-full rounded-xl matte-input py-2 pl-9 pr-24 text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-shadow"
+              // Reserve room only for the buttons shown: the filter button
+              // always, the clear button once there is a query. A fixed
+              // two-button inset clipped the placeholder in the 16rem field.
+              className={cn(
+                "min-h-11 w-full rounded-xl matte-input py-2 pl-9 text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-shadow",
+                searchQuery ? "pr-24" : "pr-12"
+              )}
               aria-label={t("events:filters.search")}
             />
             <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center">

@@ -943,3 +943,46 @@ describe("MapSearchBar", () => {
     }
   })
 })
+
+describe("MapSearchBar feedback and fit", () => {
+  it("says when a query matches nothing and lets Escape dismiss it", () => {
+    render(<MapSearchBar {...baseProps} />)
+    const input = screen.getByRole("combobox")
+
+    fireEvent.change(input, { target: { value: "no such place" } })
+    expect(screen.getByRole("status")).toHaveTextContent("search.noResults")
+    expect(input).toHaveAttribute("aria-expanded", "false")
+
+    expect(fireEvent.keyDown(input, { key: "Escape" })).toBe(false)
+    expect(input).toHaveValue("")
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+  })
+
+  it("stays silent for an empty query and while matches are listed", () => {
+    render(<MapSearchBar {...baseProps} />)
+    const input = screen.getByRole("combobox")
+
+    fireEvent.change(input, { target: { value: "   " } })
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    fireEvent.change(input, { target: { value: "ГУК" } })
+    expect(screen.getByRole("listbox")).toBeInTheDocument()
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+  })
+
+  it("keeps one 44px field height and the clear button inside it while typing", () => {
+    render(<MapSearchBar {...baseProps} />)
+    const input = screen.getByRole("combobox")
+    const field = input.parentElement!
+    // The input can shrink and fills the row, so the whole field takes clicks.
+    expect(input).toHaveClass("min-w-0", "flex-1", "self-stretch")
+    expect(field).toHaveClass("min-h-11", "relative")
+    expect(field.className).not.toMatch(/(^|\s)py-/)
+
+    fireEvent.change(input, { target: { value: "no such place" } })
+    const clear = screen.getByRole("button", { name: "search.clear" })
+    // Positioned in the field's end padding: it no longer adds to the row height.
+    expect(clear).toHaveClass("absolute", "size-11")
+    expect(field).toContainElement(clear)
+    expect(input).toHaveClass("pr-8")
+  })
+})

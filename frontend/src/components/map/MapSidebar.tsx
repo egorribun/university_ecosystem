@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react"
 import { useTranslation } from "react-i18next"
 import { X, Clock, MapPin, Users, ChevronRight } from "lucide-react"
-import type { CampusBuilding, CampusRoom, BuildingFloor } from "@/data/campusBuildings"
+import {
+  BUILDING_COLORS,
+  type CampusBuilding,
+  type CampusRoom,
+  type BuildingFloor,
+} from "@/data/campusBuildings"
 import { isOpenNow } from "@/utils/buildingHours"
 import { getPrimaryIcon } from "@/utils/buildingCategoryIcons"
 import { getRoomStatus } from "@/utils/roomStatus"
@@ -338,16 +343,23 @@ export function MapSidebar({
           key={room.id}
           type="button"
           onClick={() => onRoomClick(room.id)}
-          className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors text-xs${isActive ? " map-accent-tint-light" : ""}`}
+          className={`flex min-h-[44px] items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors text-xs${isActive ? " map-accent-tint-light" : ""}`}
         >
           <div className="flex items-center gap-1.5 min-w-0">
             <span
               className="font-medium"
-              style={isActive ? { color: "var(--_bldg-color)" } : undefined}
+              style={isActive ? { color: "var(--_bldg-text)" } : undefined}
             >
               {room.id}
             </span>
-            {room.name && <span className="text-[var(--text-tertiary)] truncate">{room.name}</span>}
+            {room.name && (
+              // The tertiary grey falls under 4.5:1 on the selected row's tint.
+              <span
+                className={`truncate ${isActive ? "text-text-secondary" : "text-[var(--text-tertiary)]"}`}
+              >
+                {room.name}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             {status && (
@@ -378,7 +390,15 @@ export function MapSidebar({
   const content = (
     <div
       className="flex flex-col gap-4 p-4 sm:p-5"
-      style={{ "--_bldg-color": building.colorHex } as CSSProperties}
+      style={
+        {
+          "--_bldg-color": building.colorHex,
+          // Text in the building colour: half-mixed with the theme's primary
+          // text so it keeps 4.5:1 on the surface and on the accent tints in
+          // both themes; the raw identity colours drop to 2:1 (amber, light).
+          "--_bldg-text": "color-mix(in srgb, var(--_bldg-color) 50%, var(--text-primary))",
+        } as CSSProperties
+      }
     >
       {/* Building photo / placeholder */}
       {building.photo ? (
@@ -400,9 +420,11 @@ export function MapSidebar({
       {/* Building header */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
+          {/* The darker badge shade keeps white text at 4.5:1 in both themes
+              (tokenContrast.test.ts); the identity colour itself is too light. */}
           <div
-            className="flex items-center justify-center h-10 w-10 rounded-lg font-semibold text-lg"
-            style={{ backgroundColor: building.colorHex, color: "var(--map-on-accent)" }}
+            className="flex items-center justify-center h-10 w-10 rounded-lg font-semibold text-lg text-white"
+            style={{ backgroundColor: BUILDING_COLORS[building.letter].badgeVar }}
           >
             {building.letter}
           </div>
@@ -421,16 +443,16 @@ export function MapSidebar({
             </p>
           </div>
         </div>
-        {!isMobile && (
-          <button
-            type="button"
-            onClick={onClose}
-            className="map-control-btn min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg"
-            aria-label={t("sidebar.close")}
-          >
-            <X className="h-4 w-4" />
-          </button>
-        )}
+        {/* Also on the phone sheet: it is a modal dialog, and touch and
+            screen-reader users have no Escape key to leave it. */}
+        <button
+          type="button"
+          onClick={onClose}
+          className="map-control-btn min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center rounded-lg"
+          aria-label={t("sidebar.close")}
+        >
+          <X className="h-4 w-4" />
+        </button>
       </div>
 
       {/* Description */}
@@ -505,7 +527,7 @@ export function MapSidebar({
                   className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-xs font-medium transition-colors${isActive ? " map-accent-tint-medium" : ""}`}
                   style={{
                     backgroundColor: isActive ? undefined : "var(--bg-surface-hover)",
-                    color: isActive ? "var(--_bldg-color)" : "var(--text-secondary)",
+                    color: isActive ? "var(--_bldg-text)" : "var(--text-secondary)",
                   }}
                 >
                   {flNum}
@@ -521,7 +543,7 @@ export function MapSidebar({
         <div className="rounded-lg border border-border-subtle bg-surface p-3">
           <div className="flex items-center justify-between">
             <div>
-              <p className="font-semibold text-sm" style={{ color: building.colorHex }}>
+              <p className="font-semibold text-sm" style={{ color: "var(--_bldg-text)" }}>
                 {selectedRoomData.id}
               </p>
               {selectedRoomData.name && (

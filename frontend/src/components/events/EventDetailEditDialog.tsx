@@ -65,6 +65,15 @@ export function EventDetailEditDialog({
   )
 
   const [draft, setDraft] = useState<EventEditDraft>(initialDraft)
+  // Every opening starts from the event as it is now: the detail page keeps
+  // this dialog mounted, so an inline About edit or a refetch while it is
+  // closed must not leave a stale draft that a later save would write back.
+  // Adjusted during render (not in an effect) so the first open frame is fresh.
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) setDraft(initialDraft)
+  }
   const [loading, setLoading] = useState(false)
   const [imageLoading, setImageLoading] = useState(false)
   const [newImage, setNewImage] = useState<File | null>(null)

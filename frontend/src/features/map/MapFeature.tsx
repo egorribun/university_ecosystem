@@ -242,8 +242,10 @@ export function MapFeature() {
         <MapHeader />
         <MapWeatherBadge />
 
+        {/* The search keeps the PageHeader search widths (16rem, 18rem from lg) so
+            its placeholder and clear button fit; the chips take the rest. */}
         <FadeSection delay="100ms" className="flex flex-col sm:flex-row gap-3 mb-4">
-          <div className="flex-1 min-w-0 sm:min-w-[240px] sm:max-w-md">
+          <div className="w-full sm:w-64 sm:shrink-0 lg:w-72">
             <MapSearchBar
               buildings={buildings}
               onSelectBuilding={handleBuildingClick}
@@ -251,7 +253,7 @@ export function MapFeature() {
               searchInputRef={searchInputRef}
             />
           </div>
-          <div className="flex-1 min-w-0 overflow-x-auto">
+          <div className="flex-1 min-w-0">
             <MapCategoryFilter active={activeCategory} onChange={setActiveCategory} />
           </div>
         </FadeSection>
@@ -261,10 +263,12 @@ export function MapFeature() {
           <div className={`flex gap-4 ${!isNarrow && currentBuilding ? "flex-row" : "flex-col"}`}>
             {/* Content-box sizing: the .map-viewport min-height sizes the map area and
                 the 1px border sits outside it. The in-flow map inherits that min-height
-                and the loading state is absolute, so both give the same outer height. */}
+                and the loading state is absolute, so both give the same outer height.
+                Fullscreen drops the card's corners and border: they would frame
+                the screen edge with the backdrop showing through. */}
             <div
               ref={mapViewportRef}
-              className="map-viewport relative box-content min-w-0 flex-1 overflow-hidden rounded-xl border border-border-subtle bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="map-viewport relative box-content min-w-0 flex-1 overflow-hidden rounded-xl border border-border-subtle bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand [&:fullscreen]:rounded-none [&:fullscreen]:border-0"
               data-map-fullscreen-root=""
               role="region"
               aria-label={t("campusMap.ariaLabel")}

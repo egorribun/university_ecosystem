@@ -128,25 +128,27 @@ const EventCardHero = ({
         </div>
       )}
 
-      {/* Status badges — top-right */}
-      {timeStatus === "live" && (
-        <div className="absolute top-3 right-3 z-surface flex items-center gap-1.5 rounded-full bg-error-bg px-2.5 py-1 text-xs font-medium text-error-text">
-          <span className="relative flex h-2 w-2">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-error-text opacity-75" />
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-error-text" />
-          </span>
-          {t("events:card.statuses.live")}
-        </div>
-      )}
-      {timeStatus === "soon" && (
-        <div className="absolute top-3 right-3 z-surface flex items-center gap-1 rounded-full bg-warning-bg px-2.5 py-1 text-xs font-medium text-warning-text">
-          <Calendar size={10} />
-          {t("events:card.statuses.soon")}
-        </div>
-      )}
-
-      {/* Date badge — bottom-left */}
-      <div className="absolute bottom-3 left-3 z-decor flex flex-wrap items-center gap-2">
+      {/* Badge row — bottom-left: live/soon status, relative start, offline.
+          The status shares this row instead of the top-right corner, where the
+          admin actions button sits on the card. The row spans the hero so its
+          badges can wrap; only the badges themselves take the pointer, so the
+          card's stretched title link stays clickable across the empty band. */}
+      <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-decor flex flex-wrap items-center gap-2 *:pointer-events-auto">
+        {timeStatus === "live" && (
+          <div className="flex items-center gap-1.5 rounded-full bg-error-bg px-2.5 py-1 text-xs font-medium text-error-text">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-error-text opacity-75" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-error-text" />
+            </span>
+            {t("events:card.statuses.live")}
+          </div>
+        )}
+        {timeStatus === "soon" && (
+          <div className="flex items-center gap-1 rounded-full bg-warning-bg px-2.5 py-1 text-xs font-medium text-warning-text">
+            <Calendar size={10} />
+            {t("events:card.statuses.soon")}
+          </div>
+        )}
         {isoDate && (
           <time
             dateTime={isoDate}

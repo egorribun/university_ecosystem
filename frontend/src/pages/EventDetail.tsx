@@ -21,6 +21,7 @@ import { useEventDetailQuery, useEventNavigation } from "@/api/hooks/events"
 import { useSwipe } from "@/hooks/useSwipe"
 import { useRelatedEvents } from "@/hooks/useRelatedEvents"
 import { useEventRegistration } from "@/hooks/useEventRegistration"
+import { useMinuteClock } from "@/hooks/useMinuteClock"
 import { inferEventCategory } from "@/features/events/categories"
 import { setEventsHeroId } from "@/utils/eventsTransition"
 import type { ResolvedLang } from "@/ssrTheme"
@@ -73,6 +74,15 @@ export default function EventDetail() {
     initialParticipantCount: event?.participant_count ?? 0,
     initialQrToken: event?.my_qr_token ?? undefined,
   })
+
+  /* ── Registration window ──
+     The backend closes registration once the event is inactive or its end has
+     passed (`registration_closed`), and the event card already shows such an
+     event as ended. Match both rules here instead of offering a Register
+     button that can only fail; the minute clock moves the page past the end. */
+  const clock = useMinuteClock()
+  const endsAtMs = event?.ends_at ? new Date(event.ends_at).getTime() : Number.NaN
+  const registrationClosed = !event?.is_active || (!Number.isNaN(endsAtMs) && endsAtMs <= clock)
 
   /* ── View transition: set hero ID for back-nav morph ── */
   useEffect(() => {
@@ -235,7 +245,7 @@ export default function EventDetail() {
               location={event.location ?? undefined}
               speaker={event.speaker ?? undefined}
               isRegistered={registration.isRegistered}
-              isEnded={!event.is_active}
+              isEnded={registrationClosed}
               isAdmin={isAdmin}
               registering={registration.isLoading}
               onShare={() => void handleShare()}

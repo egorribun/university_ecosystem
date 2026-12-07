@@ -140,6 +140,24 @@ describe("EventFileManager quality contract", () => {
     expect(link).toHaveAttribute("title", "readme.pdf")
   })
 
+  it("names every delete button after the file it removes", () => {
+    const files: EventFile[] = [
+      { id: "a", event_id: baseEvent.id, file_url: "/media/a.pdf", description: "Syllabus" },
+      { id: "b", event_id: baseEvent.id, file_url: "/media/b.pdf", description: null },
+    ]
+    render(<EventFileManager {...makeProps({ event: { ...baseEvent, files } })} />)
+
+    expect(mocks.translationMock).toHaveBeenCalledWith("events:detail.sections.files.deleteAria", {
+      label: "Syllabus",
+    })
+    expect(
+      screen.getByRole("button", { name: "events:detail.sections.files.deleteAria [Syllabus]" })
+    ).toBeEnabled()
+    expect(
+      screen.getByRole("button", { name: "events:detail.sections.files.deleteAria [b.pdf]" })
+    ).toBeEnabled()
+  })
+
   it("uses the explicit description instead of the URL basename", () => {
     const describedFile: EventFile = {
       id: "described",
@@ -172,7 +190,9 @@ describe("EventFileManager quality contract", () => {
     expect(screen.queryByRole("link")).not.toBeInTheDocument()
     expect(screen.getByText("events:detail.sections.files.pending")).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "events:detail.sections.files.deleteAria" })
+      screen.getByRole("button", {
+        name: "events:detail.sections.files.deleteAria [still-uploading.pdf]",
+      })
     ).toBeDisabled()
   })
 
@@ -222,7 +242,7 @@ describe("EventFileManager quality contract", () => {
     const props = makeProps({ canEdit: false })
     render(<EventFileManager {...props} canEdit />)
     const deleteButton = screen.getByRole("button", {
-      name: "events:detail.sections.files.deleteAria",
+      name: "events:detail.sections.files.deleteAria [readme.pdf]",
     })
 
     fireEvent.click(deleteButton)

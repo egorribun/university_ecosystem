@@ -113,6 +113,31 @@ describe("EventDetailEditDialog", () => {
     expect(screen.getByLabelText("events:form.end")).toHaveValue("2026-06-15T12:00")
   })
 
+  it("opens with the latest event instead of a draft captured before a refetch", async () => {
+    language.current = "ru"
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const renderWith = (props: typeof baseProps) => (
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog {...props} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(
+      renderWith({ ...baseProps, open: false, event: { ...baseEvent, about: "Old about" } })
+    )
+    // The About section was edited inline and the detail query refetched.
+    const refreshed = { ...baseEvent, about: "New about", speaker: "Dr. Petrova" }
+    rerender(renderWith({ ...baseProps, open: false, event: refreshed }))
+    rerender(renderWith({ ...baseProps, open: true, event: refreshed }))
+
+    expect(screen.getByLabelText("events:form.speaker")).toHaveValue("Dr. Petrova")
+    await userEvent.setup().click(screen.getByRole("button", { name: "common:buttons.save" }))
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalled())
+    expect(mocks.patch).toHaveBeenCalledWith(
+      "/events/evt-1",
+      expect.objectContaining({ about: "New about", speaker: "Dr. Petrova" })
+    )
+  })
+
   it("does not render the dialog when closed", () => {
     renderDialog({ ...baseProps, open: false })
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()

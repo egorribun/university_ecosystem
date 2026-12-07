@@ -49,7 +49,9 @@ export function MapCategoryFilter({ active, onChange }: MapCategoryFilterProps) 
     <div
       role="radiogroup"
       aria-label={t("categories.filterLabel")}
-      className="flex flex-wrap gap-2"
+      // Same row behaviour as FilterChipBar (ADR-057): one scrolling row on
+      // phones, wrapping from `sm`; the 4px inset keeps focus rings unclipped.
+      className="-m-1 flex min-w-0 gap-2 p-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:scrollbar-none sm:flex-wrap"
     >
       {allCategories.map((cat) => {
         const isActive = active === cat

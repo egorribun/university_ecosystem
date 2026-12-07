@@ -55,6 +55,15 @@ describe("EventAdminActions", () => {
     translateMock.mockClear()
   })
 
+  it("leaves the trigger unpositioned so the card wrapper alone places it", () => {
+    render(<EventAdminActions {...baseProps} />)
+    const trigger = screen.getByRole("button", { name: "events:card.aria.actions" })
+
+    expect(trigger).not.toHaveClass("absolute")
+    expect(trigger).not.toHaveClass("top-3")
+    expect(trigger).not.toHaveClass("right-3")
+  })
+
   it("renders a collapsed actions trigger when no anchor is set", () => {
     render(<EventAdminActions {...baseProps} />)
     const trigger = screen.getByRole("button", { name: "events:card.aria.actions" })

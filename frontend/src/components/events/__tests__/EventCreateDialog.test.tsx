@@ -172,6 +172,29 @@ describe("EventCreateDialog", () => {
     expect(screen.queryByText("events:dialogs.create.title")).not.toBeInTheDocument()
   })
 
+  it("lays the image upload out like the fields around it, with an image icon inline", () => {
+    render(<EventCreateDialog {...baseProps} />)
+    const imageLabel = screen.getByText("events:form.image")
+    const titleLabel = screen.getByText("events:form.title")
+    expect(imageLabel.className).toBe(titleLabel.className)
+
+    const upload = screen.getByRole("button", { name: "events:form.uploadImage" })
+    const icon = upload.querySelector("svg")
+    expect(icon).toHaveClass("lucide-image-plus")
+    // The icon sits beside the text (Button's leading slot), not inside the
+    // text span where the block-level SVG would push the text onto a new line.
+    expect(screen.getByText("events:form.uploadImage")).not.toContainElement(icon)
+  })
+
+  it("stacks the start and end date-time fields so neither value is clipped", () => {
+    render(<EventCreateDialog {...baseProps} />)
+    const dates = fieldByLabel("events:form.start").closest(".grid")
+    expect(dates).toContainElement(fieldByLabel("events:form.end"))
+    expect(dates).toHaveClass("grid-cols-1")
+    const columnClasses = dates?.className.split(" ").filter((name) => name.includes("grid-cols-"))
+    expect(columnClasses).toEqual(["grid-cols-1"])
+  })
+
   it("renders the create dialog with localized RU labels and a disabled submit", () => {
     render(<EventCreateDialog {...baseProps} />)
     expect(screen.getByText("events:dialogs.create.title")).toBeInTheDocument()

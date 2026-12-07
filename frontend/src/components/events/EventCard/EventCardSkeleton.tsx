@@ -1,59 +1,40 @@
 import { type FC } from "react"
-import { ContentCard } from "@/components/ui/ContentCard"
 import { Skeleton } from "@/components/ui/Skeleton"
 
+/**
+ * Loading placeholder with the event card's own box model: the same bordered
+ * container (and its `events-card` container queries), the edge-to-edge
+ * `h-48 sm:h-52` hero and the content column's padding, gaps and line boxes.
+ * Each bar is one line box tall (`1lh`) inside a row that carries the card
+ * row's typography, so the grid keeps its height when the cards replace it.
+ */
 export const EventCardSkeleton: FC = () => {
   return (
-    <ContentCard className="w-full">
-      <ContentCard.Body className="p-fluid-card-p flex flex-col h-full">
-        {/* Media Skeleton */}
-        <div className="mb-4">
-          <Skeleton
-            // Keep the fallback geometry identical to EventCardView's
-            // responsive hero (h-48 / sm:h-52). The previous fluid height
-            // was substantially taller than the rendered card and made the
-            // loading grid reserve avoidable space on narrow and desktop
-            // viewports.
-            className="w-full h-48 sm:h-52 rounded-lg"
-          />
+    <div className="events-card-container flex h-full w-full flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-xs">
+      <Skeleton rounded={false} className="h-48 w-full shrink-0 sm:h-52" />
+
+      <div className="flex flex-1 flex-col gap-2.5 p-4 pt-3">
+        {/* Title */}
+        <div className="events-card-title font-semibold leading-snug">
+          <Skeleton className="h-[1lh] w-3/4" />
         </div>
-
-        {/* Info Skeleton */}
-        <div className="space-y-4">
-          {/* Title */}
-          <Skeleton height="2rem" width="75%" className="mb-2" />
-
-          {/* Speaker */}
-          <Skeleton height="1.25rem" width="50%" className="mb-4" />
-
-          {/* Date & Location */}
-          <div className="space-y-3 py-2">
-            <div className="flex items-center gap-2">
-              <Skeleton height="1.25rem" width="1.25rem" rounded="full" />
-              <Skeleton height="1.25rem" width="60%" />
-            </div>
-            <div className="flex items-center gap-2">
-              <Skeleton height="1.25rem" width="1.25rem" rounded="full" />
-              <Skeleton height="1.25rem" width="40%" />
-            </div>
-          </div>
-
-          <div className="my-3 h-px bg-border-subtle" />
-
-          {/* Description */}
-          <div className="space-y-2 mb-4">
-            <Skeleton height="1rem" className="w-full" />
-            <Skeleton height="1rem" className="w-full" />
-            <Skeleton height="1rem" className="w-2/3" />
-          </div>
+        {/* Date range and location rows */}
+        <div className="text-xs">
+          <Skeleton className="h-[1lh] w-3/5" />
         </div>
-
-        {/* Action Skeleton */}
-        <div className="mt-auto pt-6 flex gap-3">
-          <Skeleton height="3rem" className="flex-1 rounded-xl" />
-          <Skeleton height="3rem" width="3rem" className="rounded-xl" />
+        <div className="text-xs">
+          <Skeleton className="h-[1lh] w-2/5" />
         </div>
-      </ContentCard.Body>
-    </ContentCard>
+        {/* Description preview; hidden with the card's own on narrow cards */}
+        <div className="events-card-preview mt-0.5 text-xs leading-relaxed">
+          <Skeleton className="h-[1lh] w-full" />
+        </div>
+        {/* Footer: participants and status */}
+        <div className="events-card-footer mt-auto flex items-center justify-between border-t border-border-subtle pt-2 text-xs">
+          <Skeleton className="h-[1lh] w-8" />
+          <Skeleton className="h-[1lh] w-1/3" />
+        </div>
+      </div>
+    </div>
   )
 }

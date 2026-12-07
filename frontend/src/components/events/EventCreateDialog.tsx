@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
-import { Search as SearchIcon } from "lucide-react"
+import { ImagePlus } from "lucide-react"
 
 import SmartImage from "@/components/media/SmartImage"
 import { Button } from "@/components/ui/Button"
@@ -372,26 +372,23 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
                   fullWidth
                 />
                 <div className="space-y-3">
-                  <label className="mb-0.5 block px-1 text-xs font-medium text-(--text-secondary)">
+                  {/* Styled like the TextField labels around it; the button names itself. */}
+                  <span className="mb-0.5 block px-1 text-sm font-medium text-text-primary">
                     {t("events:form.image")}
-                  </label>
+                  </span>
                   <Button
                     type="button"
                     onClick={() => imageInputRef.current?.click()}
                     variant="outline"
                     disabled={imageUploading || isCreating}
+                    leadingIcon={imageUploading ? undefined : <ImagePlus size={16} aria-hidden />}
                     className="w-full justify-start gap-2"
                   >
-                    {imageUploading ? (
-                      t("common:statuses.uploading")
-                    ) : (
-                      <>
-                        <SearchIcon className="h-4 w-4" />
-                        {draft.image_url
-                          ? t("events:form.imageSelected")
-                          : t("events:form.uploadImage")}
-                      </>
-                    )}
+                    {imageUploading
+                      ? t("common:statuses.uploading")
+                      : draft.image_url
+                        ? t("events:form.imageSelected")
+                        : t("events:form.uploadImage")}
                   </Button>
                   <input
                     type="file"
@@ -419,7 +416,8 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
                     </div>
                   )}
                 </div>
-                <div className="grid grid-cols-2 gap-4">
+                {/* Stacked: a side-by-side pair clips the date-time value in this column. */}
+                <div className="grid grid-cols-1 gap-4">
                   <TextField
                     label={t("events:form.start")}
                     type="datetime-local"
