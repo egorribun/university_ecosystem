@@ -233,9 +233,10 @@ describe("NewsComments", () => {
     const editBox = screen.getByLabelText("news:form.editCommentAriaLabel")
     expect(editBox).toHaveClass("min-h-20", "text-sm")
     expect(editBox).toHaveAttribute("maxLength", "500")
-    expect(screen.getByText("42/500")).toHaveClass(
-      "text-(--text-secondary)/[calc(var(--opacity-medium)*100%)]"
-    )
+    // An idle counter uses the opaque tertiary text token: the secondary
+    // token at medium opacity fell below 4.5:1 on the surface.
+    expect(screen.getByText("42/500")).toHaveClass("text-text-tertiary")
+    expect(screen.getByText("42/500").className).not.toMatch(/opacity|\/\[/u)
 
     // The edit path caps input at the public maximum and does not allow whitespace-only saves.
     fireEvent.change(editBox, { target: { value: "x".repeat(501) } })
@@ -255,9 +256,8 @@ describe("NewsComments", () => {
     expect(newComment).toHaveAttribute("placeholder", "news:form.commentPlaceholder")
     expect(newComment).toHaveClass("min-h-24")
     fireEvent.change(newComment, { target: { value: "x".repeat(10) } })
-    expect(screen.getByText("10/500")).toHaveClass(
-      "text-(--text-secondary)/[calc(var(--opacity-medium)*100%)]"
-    )
+    expect(screen.getByText("10/500")).toHaveClass("text-text-tertiary")
+    expect(screen.getByText("10/500").className).not.toMatch(/opacity|\/\[/u)
     fireEvent.change(newComment, { target: { value: "x".repeat(400) } })
     expect(screen.getByText("400/500")).toHaveClass("text-warning-text", "font-medium")
     fireEvent.change(newComment, { target: { value: "x".repeat(475) } })

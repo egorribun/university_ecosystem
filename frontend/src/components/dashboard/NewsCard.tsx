@@ -61,6 +61,9 @@ const NewsCardContent = memo(function NewsCardContent({
 
   const news: NewsItem[] = dashboardNewsQuery.data ?? []
   const loadingNews = dashboardNewsQuery.isLoading && news.length === 0
+  // A failed fetch must not read as "no news" (same contract as ScheduleCard/EventsCard);
+  // news already on screen stays when only a background refetch fails.
+  const newsQueryFailed = dashboardNewsQuery.isError && news.length === 0
 
   const prefetchNewsList = () => {
     void prefetchDashboardNews(queryClient, language)
@@ -99,7 +102,13 @@ const NewsCardContent = memo(function NewsCardContent({
           </Button>
         </div>
 
-        <NewsCardList news={news} loading={loadingNews} locale={locale} />
+        {newsQueryFailed ? (
+          <p role="alert" className="text-sm text-(--error-text)">
+            {t("common:statuses.error")}
+          </p>
+        ) : (
+          <NewsCardList news={news} loading={loadingNews} locale={locale} />
+        )}
       </div>
     </Card>
   )

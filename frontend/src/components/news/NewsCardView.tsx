@@ -127,7 +127,7 @@ export const NewsCardView: FC<NewsCardViewProps> = ({
         onMouseLeave={handleTransitionReset}
         onPointerDown={handlePointerDown}
         className={cn(
-          "news-card-container group relative h-full overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-xs outline-none transition-colors duration-fast",
+          "news-card-container group relative flex h-full flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-xs outline-none transition-colors duration-fast",
           // The title link is the card's keyboard stop; its own ring would be
           // clipped by the clamped heading, so the whole card shows the focus.
           "has-[a:focus-visible]:shadow-focus",

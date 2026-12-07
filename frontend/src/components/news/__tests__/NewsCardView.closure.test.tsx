@@ -148,6 +148,7 @@ vi.mock("@/components/news/NewsCardEditDialog", () => ({
 
 import { NewsCardView, type NewsCardViewProps } from "@/components/news/NewsCardView"
 import { CARD_PREVIEW_DELAY } from "@/hooks/useCardHoverPreview"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 const createProps = (): NewsCardViewProps & { editTargetId?: string } => ({
   id: "news-1",
@@ -272,6 +273,17 @@ describe("NewsCardView — interactions and optional overlays", () => {
     expect(screen.getByTestId("news-card").parentElement).toBe(screen.getByTestId("grid-item"))
     expect(container.querySelector(".news-quick-view-host")).toBeNull()
     expect(newsStyles).not.toMatch(/quick-view|css-stagger-item:has/u)
+  })
+
+  it("lays the card out as a column so the content footer reaches the bottom of a stretched card", () => {
+    render(<NewsCardView {...createProps()} />)
+    const article = screen.getByTestId("news-card")
+
+    expectBaseUtility(article, "display", "flex")
+    expectBaseUtility(article, "flex-direction", "column")
+    expectBaseUtility(article, "height", "100%")
+    // The content wrapper takes the space the image leaves; NewsCardContent pins its footer with mt-auto.
+    expectBaseUtility(article.lastElementChild as HTMLElement, "flex", "1")
   })
 
   it("shows the title link's keyboard focus on the whole card, outside its clamped heading", async () => {

@@ -161,7 +161,7 @@ export function ScheduleMobileView({
   const slideX = 16
 
   return (
-    <div className="mt-2 flex w-full flex-col gap-4" {...swipeHandlers}>
+    <div className="mt-2 flex w-full touch-pan-y flex-col gap-4" {...swipeHandlers}>
       {/* ── Day navigation chips ── */}
       {/* FEAT-71-06: scroll fade masks on edges */}
       {visibleDayIndices.length > 0 && (

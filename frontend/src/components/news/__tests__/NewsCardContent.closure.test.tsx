@@ -280,6 +280,14 @@ describe("NewsCardContent closure", () => {
     expect(screen.getByText("A short preview")).toHaveClass("line-clamp-2")
   })
 
+  it("wraps an unbroken title and excerpt inside the card instead of clipping them", () => {
+    const word = "Unbreakablelongwordwithoutanyspacesthatmustwrapcorrectlyinthecard"
+    render(<NewsCardContent {...baseProps} title={word} preview={word.toLowerCase()} />)
+
+    expectBaseUtility(screen.getByRole("heading", { level: 2 }), "overflow-wrap", "break-word")
+    expectBaseUtility(screen.getByText(word.toLowerCase()), "overflow-wrap", "break-word")
+  })
+
   it("omits the reading-time chip when the estimate is null", () => {
     render(<NewsCardContent {...baseProps} readingTime={null} />)
     expect(screen.queryByText(/common:time\.minuteShort/)).not.toBeInTheDocument()

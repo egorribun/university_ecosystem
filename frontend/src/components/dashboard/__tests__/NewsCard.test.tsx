@@ -130,6 +130,34 @@ describe("dashboard NewsCard closure paths", () => {
     )
   })
 
+  it("reports a failed fetch instead of the empty-news message", () => {
+    dashboardNewsMock.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: false,
+      isError: true,
+    })
+
+    render(<NewsCard locale="en-US" />)
+
+    expect(screen.getByRole("alert")).toHaveTextContent("common:statuses.error")
+    expect(screen.queryByTestId("dashboard-news-list")).not.toBeInTheDocument()
+  })
+
+  it("keeps news already on screen when only a background refetch fails", () => {
+    dashboardNewsMock.mockReturnValue({
+      data: [{ id: "cached-news" }],
+      isLoading: false,
+      isFetching: false,
+      isError: true,
+    })
+
+    render(<NewsCard locale="en-US" />)
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(screen.getByTestId("dashboard-news-list")).toHaveAttribute("data-count", "1")
+  })
+
   it("keeps cached news visible while loading and does not mark it refetching", () => {
     dashboardNewsMock.mockReturnValue({
       data: [{ id: "cached-news" }],

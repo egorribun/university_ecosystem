@@ -693,6 +693,31 @@ describe("Schedule page behavior", () => {
     expect(scheduleState.refresh).toHaveBeenCalledOnce()
   })
 
+  it("does not present a failed load without lessons as an empty week", async () => {
+    scheduleState.error = new Error("network")
+    scheduleState.schedule = []
+    scheduleState.rawSchedule = []
+    await renderSchedule()
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Failed to load schedule")
+    expect(screen.queryByTestId("desktop-view")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("mobile-view")).not.toBeInTheDocument()
+  })
+
+  it("keeps cached lessons and the offline fallback views when a load fails", async () => {
+    scheduleState.error = new Error("network")
+    await renderSchedule()
+    expect(screen.getByRole("alert")).toBeInTheDocument()
+    expect(screen.getByTestId("desktop-view")).toBeInTheDocument()
+    cleanup()
+
+    scheduleState.schedule = []
+    scheduleState.rawSchedule = []
+    mediaState.online = false
+    await renderSchedule()
+    expect(screen.getByTestId("desktop-view")).toBeInTheDocument()
+  })
+
   it("renders the skeleton while schedule data is loading", async () => {
     scheduleState.isLoading = true
     await renderSchedule()

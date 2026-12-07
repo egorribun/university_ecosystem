@@ -232,7 +232,7 @@ export function NewsComments({
                             ? "text-(--error-text) font-medium"
                             : editingCommentText.length >= COMMENT_MAX_LENGTH * 0.8
                               ? "text-warning-text font-medium"
-                              : "text-(--text-secondary)/[calc(var(--opacity-medium)*100%)]"
+                              : "text-text-tertiary"
                         )}
                       >
                         {editingCommentText.length}/{COMMENT_MAX_LENGTH}
@@ -287,7 +287,7 @@ export function NewsComments({
                   ? "text-(--error-text) font-medium"
                   : commentText.length >= COMMENT_MAX_LENGTH * 0.8
                     ? "text-warning-text font-medium"
-                    : "text-(--text-secondary)/[calc(var(--opacity-medium)*100%)]"
+                    : "text-text-tertiary"
               )}
             >
               {commentText.length}/{COMMENT_MAX_LENGTH}

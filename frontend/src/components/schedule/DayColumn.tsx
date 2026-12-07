@@ -303,7 +303,7 @@ export function DayColumn({
             <EmptyState
               icon={<EmptyDayIcon size={24} />}
               title={t("schedule:mobile.noLessons")}
-              className="max-w-[16rem] border-none bg-transparent py-6"
+              className="max-w-[20rem] border-none bg-transparent px-4 py-6"
             />
           )}
         </div>

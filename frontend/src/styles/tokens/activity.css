@@ -43,10 +43,6 @@
     --activity-chart-grid: color-mix(in srgb, var(--color-stone-300) 30%, transparent);
     --activity-chart-label: var(--color-stone-500);
     --activity-chart-min-h: 120px;
-
-    /* ── Comparative trend colors ────────────────── */
-    --activity-positive-accent: var(--color-emerald-500);
-    --activity-negative-accent: var(--color-rose-500);
   }
 
   /* ── Dark Theme Overrides ──────────────────────── */

@@ -22,6 +22,9 @@ import { ActivityExportButton } from "./components/ActivityExportButton"
 import { ActivityTimeline } from "./components/ActivityTimeline"
 import { ActivityUnavailableCard } from "./components/ActivityUnavailableCard"
 
+// The attendance trend is a daily share in percent.
+const PERCENT_DOMAIN = [0, 100] as const
+
 const RETRY_BUTTON_CLASS =
   "min-h-[44px] rounded-lg border border-border-subtle bg-surface px-5 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
 
@@ -116,7 +119,7 @@ export function ActivityFeature() {
             {periodRect && (
               <span
                 aria-hidden="true"
-                className="absolute left-0 top-0 rounded-full bg-[var(--activity-present-accent)] z-negative"
+                className="absolute left-0 top-0 rounded-full bg-brand-solid z-negative"
                 style={{
                   transform: `translate3d(${periodRect.left}px, ${periodRect.top}px, 0)`,
                   width: periodRect.width,
@@ -139,8 +142,8 @@ export function ActivityFeature() {
                   "relative min-h-[44px] rounded-full border-0 px-4 py-1.5 text-sm font-medium transition-colors duration-rapid",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
                   period === option.value
-                    ? "text-[var(--text-inverse)]"
-                    : "bg-transparent text-text-primary hover:text-[var(--activity-present-accent)]"
+                    ? "text-on-brand"
+                    : "bg-transparent text-text-primary hover:text-brand"
                 )}
               >
                 <span className="relative z-base">{option.label}</span>
@@ -256,6 +259,7 @@ export function ActivityFeature() {
                       colorVar="var(--activity-present-accent)"
                       ariaLabel={t("activity:a11y.attendanceTrend")}
                       formatDate={formatDate}
+                      valueDomain={PERCENT_DOMAIN}
                     />
                   ) : (
                     <ActivityUnavailableCard title={t("activity:charts.attendanceTrend")} />

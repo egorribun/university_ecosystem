@@ -132,7 +132,9 @@ vi.mock("@/features/activity/components/ActivityUnavailableCard", () => ({
   ),
 }))
 vi.mock("@/features/activity/components/ActivityTrendChart", () => ({
-  ActivityTrendChart: () => <div data-testid="activity-trend-chart" />,
+  ActivityTrendChart: ({ valueDomain }: { valueDomain?: readonly number[] }) => (
+    <div data-testid="activity-trend-chart" data-value-domain={valueDomain?.join("-")} />
+  ),
 }))
 vi.mock("@/features/activity/components/ActivityBarChart", () => ({
   ActivityBarChart: () => <div data-testid="activity-bar-chart" />,
@@ -179,6 +181,18 @@ describe("ActivityFeature closure", () => {
     expect(screen.getAllByTestId("activity-comparative-card")).toHaveLength(3)
     expect(screen.getByTestId("activity-timeline")).toBeInTheDocument()
     expect(screen.getByRole("radio", { name: "30 days" })).toHaveAttribute("aria-checked", "false")
+
+    // The registration share is plotted on a fixed 0-100 % axis.
+    expect(screen.getByTestId("activity-trend-chart")).toHaveAttribute("data-value-domain", "0-100")
+    // The segmented control uses the shared primary fill, like every other one.
+    expect(document.querySelector('[role="radiogroup"] > span[aria-hidden="true"]')).toHaveClass(
+      "bg-brand-solid"
+    )
+    expect(screen.getByRole("radio", { name: "90 days" })).toHaveClass("text-on-brand")
+    expect(screen.getByRole("radio", { name: "30 days" })).toHaveClass(
+      "text-text-primary",
+      "hover:text-brand"
+    )
 
     fireEvent.click(screen.getByRole("radio", { name: "30 days" }))
     expect(state.setPeriod).toHaveBeenCalledWith("30d")

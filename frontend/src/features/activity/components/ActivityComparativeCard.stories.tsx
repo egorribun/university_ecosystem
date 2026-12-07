@@ -5,8 +5,8 @@ import { ActivityComparativeCard } from "./ActivityComparativeCard"
 //
 // Period-over-period comparison card (current vs previous + signed delta with
 // up/down/neutral icon). Renders from props alone (label/current/previous/delta/
-// format/colorVar). `.activity-theme` supplies `--activity-positive/negative-accent`.
-// No framer-motion. `colorVar` is a CSS-var string for the headline value.
+// format/colorVar). Trends use the shared success/error text tokens.
+// No framer-motion. `colorVar` is a CSS-var string for the metric mark.
 //
 // Variants: Positive / Negative / Neutral / DarkMode.
 

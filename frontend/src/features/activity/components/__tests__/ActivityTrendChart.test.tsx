@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, screen } from "@testing-library/react"
+import { act, cleanup, screen } from "@testing-library/react"
 
 import { ActivityTrendChart } from "@/features/activity/components/ActivityTrendChart"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
@@ -82,6 +82,110 @@ describe("ActivityTrendChart", () => {
     expect(screen.getByRole("img", { name: "Repeated trend" })).toBeInTheDocument()
     expect(screen.getAllByText("same")).toHaveLength(4)
     expect(screen.getAllByRole("row")).toHaveLength(3)
+  })
+
+  it("keeps the edge date labels inside the chart by anchoring them inwards", async () => {
+    await renderWithRouter({
+      ui: () => (
+        <ActivityTrendChart
+          ariaLabel="Anchored trend"
+          formatDate={(d) => `day ${d.slice(-2)}`}
+          data={[
+            { date: "2026-06-01", value: 80 },
+            { date: "2026-06-02", value: 90 },
+            { date: "2026-06-03", value: 85 },
+            { date: "2026-06-04", value: 70 },
+          ]}
+        />
+      ),
+      authProvider: false,
+    })
+
+    const chart = screen.getByRole("img", { name: "Anchored trend" })
+    const anchorOf = (label: string) =>
+      Array.from(chart.querySelectorAll("text"))
+        .find((node) => node.textContent === label)
+        ?.getAttribute("text-anchor")
+    expect(anchorOf("day 01")).toBe("start")
+    expect(anchorOf("day 03")).toBe("middle")
+    expect(anchorOf("day 04")).toBe("end")
+  })
+
+  it("draws a fixed value domain instead of fitting the axis to the data", async () => {
+    await renderWithRouter({
+      ui: () => (
+        <ActivityTrendChart
+          ariaLabel="Share trend"
+          valueDomain={[0, 100]}
+          data={[
+            { date: "2026-06-01", value: 33 },
+            { date: "2026-06-02", value: 100 },
+            { date: "2026-06-03", value: 67 },
+          ]}
+        />
+      ),
+      authProvider: false,
+    })
+
+    const axis = Array.from(
+      screen.getByRole("img", { name: "Share trend" }).querySelectorAll("text[text-anchor='end']")
+    )
+      .map((node) => node.textContent)
+      .filter((label) => /^\d+$/u.test(label ?? ""))
+    expect(axis).toEqual(["0", "25", "50", "75", "100"])
+  })
+
+  it("lays the chart out in CSS pixels of its measured width so the labels keep their size", async () => {
+    let report: ((width: number) => void) | undefined
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          report = (width) =>
+            callback(
+              [{ contentRect: { width } } as ResizeObserverEntry],
+              this as unknown as ResizeObserver
+            )
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+
+    await renderWithRouter({
+      ui: () => (
+        <ActivityTrendChart
+          ariaLabel="Measured trend"
+          formatDate={(d) => `day ${d.slice(-2)}`}
+          data={[
+            { date: "2026-06-01", value: 80 },
+            { date: "2026-06-02", value: 90 },
+            { date: "2026-06-03", value: 85 },
+            { date: "2026-06-04", value: 70 },
+          ]}
+        />
+      ),
+      authProvider: false,
+    })
+    const chart = screen.getByRole("img", { name: "Measured trend" })
+    const labels = () =>
+      Array.from(chart.querySelectorAll("text"))
+        .map((node) => node.textContent ?? "")
+        .filter((text) => text.startsWith("day "))
+
+    act(() => report?.(296))
+    expect(chart).toHaveAttribute("viewBox", "0 0 296 133")
+    // A phone-wide chart has room for the edge dates only.
+    expect(labels()).toEqual(["day 01", "day 04"])
+    for (const node of chart.querySelectorAll("text")) {
+      expect(node).toHaveAttribute("font-size", "11")
+    }
+
+    act(() => report?.(560))
+    expect(chart).toHaveAttribute("viewBox", "0 0 560 252")
+    expect(labels()).toEqual(["day 01", "day 03", "day 04"])
+    vi.unstubAllGlobals()
   })
 
   it("renders the empty state (no svg) with fewer than 2 points", async () => {

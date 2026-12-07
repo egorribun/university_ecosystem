@@ -34,12 +34,19 @@ export function ActivityComparativeCard({
 
   return (
     <div className="activity-comparative-card min-w-0 border border-border-subtle">
-      <p className="mb-1 truncate text-sm font-medium text-text-secondary">{label}</p>
-      <div className="flex flex-wrap items-end gap-x-2">
+      {/* The metric colour marks the label; text stays on the neutral and
+          status tokens, which keep WCAG AA contrast in both themes. */}
+      <p className="mb-1 flex min-w-0 items-center gap-2 text-sm font-medium text-text-secondary">
         <span
-          className="text-2xl font-semibold tracking-tight tabular-nums lining-nums"
-          style={{ color: colorVar }}
-        >
+          aria-hidden="true"
+          data-testid="comparative-metric-mark"
+          className="size-2 shrink-0 rounded-full"
+          style={{ backgroundColor: colorVar }}
+        />
+        <span className="truncate">{label}</span>
+      </p>
+      <div className="flex flex-wrap items-end gap-x-2">
+        <span className="text-2xl font-semibold tracking-tight text-text-primary tabular-nums lining-nums">
           {formatValue(current, format)}
         </span>
         <span className="mb-0.5 text-xs text-text-tertiary">
@@ -47,26 +54,14 @@ export function ActivityComparativeCard({
         </span>
       </div>
       <div className="mt-1.5 flex items-center gap-1">
-        {isPositive && (
-          <TrendingUp
-            size={14}
-            className="text-[var(--activity-positive-accent)]"
-            aria-hidden="true"
-          />
-        )}
-        {isNegative && (
-          <TrendingDown
-            size={14}
-            className="text-[var(--activity-negative-accent)]"
-            aria-hidden="true"
-          />
-        )}
+        {isPositive && <TrendingUp size={14} className="text-success-text" aria-hidden="true" />}
+        {isNegative && <TrendingDown size={14} className="text-error-text" aria-hidden="true" />}
         {isNeutral && <Minus size={14} className="text-text-tertiary" aria-hidden="true" />}
         <span
           className={cn(
             "text-xs font-medium",
-            isPositive && "text-[var(--activity-positive-accent)]",
-            isNegative && "text-[var(--activity-negative-accent)]",
+            isPositive && "text-success-text",
+            isNegative && "text-error-text",
             isNeutral && "text-text-tertiary"
           )}
         >

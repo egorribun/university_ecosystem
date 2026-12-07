@@ -38,6 +38,7 @@ export default function TrendChip({
       size="xs"
       variant="outline"
       tone={rounded >= 0 ? "success" : "danger"}
+      className="whitespace-nowrap"
       leadingIcon={
         rounded >= 0 ? (
           <TrendingUpIcon className="activity-trend-icon" />

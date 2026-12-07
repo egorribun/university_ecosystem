@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi, beforeEach, type Mock } from "vitest"
 import { NewsList } from "../NewsList"
+import i18n from "@/i18n/config"
 
 // Mock NewsCard to avoid deep rendering issues and MSW dependencies for this specific component test
 vi.mock("@/components/news/NewsCard", () => ({
@@ -90,6 +91,13 @@ describe("NewsList", () => {
     expect(screen.queryByText(/no news yet/i)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: /try again/i }))
     expect(refreshNews).toHaveBeenCalledOnce()
+  })
+
+  it("names the whole feed, not a single article, in the Russian load error", async () => {
+    await i18n.changeLanguage("ru")
+    render(<NewsList {...defaultProps} newsList={[]} isError />)
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Не удалось загрузить новости.")
   })
 
   it("keeps cached news visible while reporting a failed refresh", () => {

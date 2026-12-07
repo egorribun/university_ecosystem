@@ -103,6 +103,7 @@
   },
   "table": {
     "rowNumber": "№",
+    "heading": "Weekly schedule",
     "noLessons": "No lessons scheduled",
     "emptyCell": "No lesson",
     "emptyDay": "No lessons"
