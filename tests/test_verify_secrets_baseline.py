@@ -45416,8 +45416,8 @@ def test_min_length_copy_rebind_adds_no_identity() -> None:
 
 # serde_json 1.0.157, 2026-12-07: RUSTSEC-2026-0649 and RUSTSEC-2026-0650 affect
 # serde_json before 1.0.157, so only the version and checksum of its lock record
-# advance from 1.0.151 in native/rust_ext, frontend/rust-crypto and
-# frontend/wasm-sanitizer. Both WASM crates reach serde_json only through the
+# advance from 1.0.151 in frontend/rust-crypto and frontend/wasm-sanitizer;
+# native/rust_ext stays on 1.0.151. Both WASM crates reach serde_json only via the
 # dev-dependency wasm-bindgen-test, so the WASM packages are unchanged and
 # frontend/WASM_SOURCE_PROVENANCE.json changes only in the two lockfile digests
 # and the source tree digest. The sanitizer lockfile and the provenance are

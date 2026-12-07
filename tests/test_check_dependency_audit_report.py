@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import subprocess
@@ -59,14 +60,43 @@ def _allowlist(*entries: dict[str, str]) -> dict[str, Any]:
     return {"pip": {"advisories": list(entries)}}
 
 
-def _cargo_finding(*, cvss: object = _CVSS_MISSING) -> dict[str, Any]:
-    advisory: dict[str, Any] = {"id": "RUSTSEC-2099-0001"}
+def _cargo_finding(
+    *,
+    cvss: object = _CVSS_MISSING,
+    identifier: str = "RUSTSEC-2099-0001",
+    package: str = "demo-crate",
+    version: str = "1.0.0",
+) -> dict[str, Any]:
+    advisory: dict[str, Any] = {"id": identifier}
     if cvss is not _CVSS_MISSING:
         advisory["cvss"] = cvss
     return {
         "advisory": advisory,
-        "package": {"name": "demo-crate", "version": "1.0.0"},
+        "package": {"name": package, "version": version},
     }
+
+
+_CARGO_LOCKFILE = "native/demo/Cargo.lock"
+
+
+def _cargo_allowance(
+    *,
+    identifier: str = "RUSTSEC-2099-0001",
+    lockfile: str = _CARGO_LOCKFILE,
+) -> dict[str, str]:
+    return {
+        "id": identifier,
+        "package": "demo-crate",
+        "version": "1.0.0",
+        "lockfile": lockfile,
+        "owner": "security@example.test",
+        "reason": "Accepted temporarily while the dependency update is reviewed.",
+        "expires": "2099-12-31",
+    }
+
+
+def _cargo_allowlist(*entries: dict[str, Any]) -> dict[str, Any]:
+    return {"pip": {"advisories": []}, "cargo": {"advisories": list(entries)}}
 
 
 def _cargo_report(
@@ -97,6 +127,8 @@ def _run_validator(
     allowlist: dict[str, Any] | None = None,
     report_only: bool = False,
     block_yaml_import: bool = False,
+    lockfile: str | None = None,
+    allowlist_path: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     report_path = tmp_path / f"{mode}-audit.json"
     if payload is not _MISSING:
@@ -112,13 +144,16 @@ def _run_validator(
         "--scanner-status",
         str(scanner_status),
     ]
-    if mode == "pip":
+    if allowlist_path is None and (mode == "pip" or allowlist is not None):
         allowlist_path = tmp_path / "audit-allowlist.yaml"
         allowlist_path.write_text(
             yaml.safe_dump(allowlist if allowlist is not None else _allowlist()),
             encoding="utf-8",
         )
+    if allowlist_path is not None:
         command.extend(["--allowlist", str(allowlist_path)])
+    if lockfile is not None:
+        command.extend(["--lockfile", lockfile])
     if report_only:
         command.append("--report-only")
 
@@ -516,3 +551,513 @@ def test_cargo_rejects_exit_report_status_mismatches(
         report_only=True,
     )
     assert result.returncode != 0
+
+
+def test_cargo_allowlist_accepts_only_exact_lockfile_scoped_findings(
+    tmp_path: Path,
+) -> None:
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report(
+            [
+                _cargo_finding(cvss=CVSS_V3),
+                _cargo_finding(identifier="RUSTSEC-2099-0002"),
+            ]
+        ),
+        scanner_status=1,
+        allowlist=_cargo_allowlist(
+            _cargo_allowance(),
+            _cargo_allowance(identifier="RUSTSEC-2099-0002"),
+        ),
+        lockfile=_CARGO_LOCKFILE,
+    )
+    assert result.returncode == 0, result.stderr
+    assert (
+        "Accepted exact cargo advisory allowance RUSTSEC-2099-0001 for demo-crate "
+        f"1.0.0 in {_CARGO_LOCKFILE}."
+    ) in result.stdout
+    assert "cargo-audit report contains no blocking findings." in result.stdout
+
+
+@pytest.mark.parametrize(
+    "finding",
+    [
+        _cargo_finding(identifier="RUSTSEC-2099-0009"),
+        _cargo_finding(package="other-crate"),
+        _cargo_finding(version="1.0.1"),
+    ],
+    ids=["wrong-id", "wrong-package", "wrong-version"],
+)
+def test_cargo_allowlist_blocks_findings_without_an_exact_match(
+    tmp_path: Path, finding: dict[str, Any]
+) -> None:
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report([finding]),
+        scanner_status=1,
+        allowlist=_cargo_allowlist(_cargo_allowance()),
+        lockfile=_CARGO_LOCKFILE,
+    )
+    assert result.returncode != 0
+    assert "Rust high/critical/unknown vulnerability findings" in result.stderr
+
+
+def test_cargo_allowlist_blocks_a_finding_in_another_lockfile(tmp_path: Path) -> None:
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report([_cargo_finding()]),
+        scanner_status=1,
+        allowlist=_cargo_allowlist(_cargo_allowance()),
+        lockfile="native/other/Cargo.lock",
+    )
+    assert result.returncode != 0
+    assert (
+        "Rust high/critical/unknown vulnerability findings: RUSTSEC-2099-0001"
+    ) in result.stderr
+
+
+def test_cargo_allowlist_blocks_partially_approved_reports(tmp_path: Path) -> None:
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report(
+            [_cargo_finding(), _cargo_finding(identifier="RUSTSEC-2099-0002")]
+        ),
+        scanner_status=1,
+        allowlist=_cargo_allowlist(_cargo_allowance()),
+        lockfile=_CARGO_LOCKFILE,
+    )
+    assert result.returncode != 0
+    assert (
+        "Rust high/critical/unknown vulnerability findings: RUSTSEC-2099-0002"
+    ) in result.stderr
+
+
+def test_cargo_allowlist_rejects_dormant_entries_for_the_audited_lockfile(
+    tmp_path: Path,
+) -> None:
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report([]),
+        scanner_status=0,
+        allowlist=_cargo_allowlist(_cargo_allowance()),
+        lockfile=_CARGO_LOCKFILE,
+    )
+    assert result.returncode != 0
+    assert (
+        f"dormant Rust advisory allowances for {_CARGO_LOCKFILE}: "
+        "RUSTSEC-2099-0001:demo-crate@1.0.0"
+    ) in result.stderr
+
+
+def test_cargo_allowlist_entries_for_other_lockfiles_are_not_dormant(
+    tmp_path: Path,
+) -> None:
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report([]),
+        scanner_status=0,
+        allowlist=_cargo_allowlist(_cargo_allowance()),
+        lockfile="native/other/Cargo.lock",
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("expires", ["2000-01-01", dt.date(2000, 1, 1)])
+@pytest.mark.parametrize("lockfile", [_CARGO_LOCKFILE, "native/other/Cargo.lock"])
+def test_cargo_allowlist_rejects_expired_entries_for_every_lockfile(
+    tmp_path: Path, expires: object, lockfile: str
+) -> None:
+    entry: dict[str, Any] = _cargo_allowance()
+    entry["expires"] = expires
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report([_cargo_finding()]),
+        scanner_status=1,
+        allowlist=_cargo_allowlist(entry),
+        lockfile=lockfile,
+    )
+    assert result.returncode != 0
+    assert "expired on 2000-01-01 and is invalid" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "expires", ["2099/12/31", "", dt.datetime(2099, 12, 31, tzinfo=dt.UTC)]
+)
+def test_cargo_allowlist_requires_an_iso_expiry_date(
+    tmp_path: Path, expires: object
+) -> None:
+    entry: dict[str, Any] = _cargo_allowance()
+    entry["expires"] = expires
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report([_cargo_finding()]),
+        scanner_status=1,
+        allowlist=_cargo_allowlist(entry),
+        lockfile=_CARGO_LOCKFILE,
+    )
+    assert result.returncode != 0
+
+
+@pytest.mark.parametrize(
+    "field", ["id", "package", "version", "lockfile", "owner", "reason", "expires"]
+)
+@pytest.mark.parametrize("missing", [True, False])
+def test_cargo_allowlist_fields_are_mandatory_and_nonempty(
+    tmp_path: Path, field: str, missing: bool
+) -> None:
+    entry = _cargo_allowance()
+    if missing:
+        entry.pop(field)
+    else:
+        entry[field] = "   "
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report([_cargo_finding()]),
+        scanner_status=1,
+        allowlist=_cargo_allowlist(entry),
+        lockfile=_CARGO_LOCKFILE,
+    )
+    assert result.returncode != 0
+
+
+@pytest.mark.parametrize("field", ["id", "package", "version", "lockfile"])
+def test_cargo_allowlist_match_fields_must_be_exact_strings(
+    tmp_path: Path, field: str
+) -> None:
+    entry = _cargo_allowance()
+    entry[field] = f" {entry[field]} "
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report([_cargo_finding()]),
+        scanner_status=1,
+        allowlist=_cargo_allowlist(entry),
+        lockfile=_CARGO_LOCKFILE,
+    )
+    assert result.returncode != 0
+    assert "must not contain surrounding whitespace" in result.stderr
+
+
+def test_cargo_allowlist_rejects_unexpected_fields(tmp_path: Path) -> None:
+    entry = _cargo_allowance()
+    entry["scope"] = "all"
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report([_cargo_finding()]),
+        scanner_status=1,
+        allowlist=_cargo_allowlist(entry),
+        lockfile=_CARGO_LOCKFILE,
+    )
+    assert result.returncode != 0
+    assert "fields do not match schema" in result.stderr
+
+
+def test_cargo_allowlist_rejects_duplicate_entries(tmp_path: Path) -> None:
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report([_cargo_finding()]),
+        scanner_status=1,
+        allowlist=_cargo_allowlist(_cargo_allowance(), _cargo_allowance()),
+        lockfile=_CARGO_LOCKFILE,
+    )
+    assert result.returncode != 0
+    assert "duplicates an earlier cargo allowance" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "allowlist",
+    [
+        {"pip": {"advisories": []}},
+        {"cargo": None},
+        {"cargo": {"advisories": None}},
+        {"cargo": {"advisories": ["RUSTSEC-2099-0001"]}},
+    ],
+)
+def test_cargo_allowlist_requires_a_cargo_advisory_list(
+    tmp_path: Path, allowlist: dict[str, Any]
+) -> None:
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report([]),
+        scanner_status=0,
+        allowlist=allowlist,
+        lockfile=_CARGO_LOCKFILE,
+    )
+    assert result.returncode != 0
+
+
+def test_cargo_allowlist_is_missing_fails_closed(tmp_path: Path) -> None:
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report([]),
+        scanner_status=0,
+        allowlist_path=tmp_path / "missing-allowlist.yaml",
+        lockfile=_CARGO_LOCKFILE,
+    )
+    assert result.returncode != 0
+    assert "audit allowlist is missing" in result.stderr
+
+
+def test_cargo_allowlist_requires_pyyaml(tmp_path: Path) -> None:
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report([]),
+        scanner_status=0,
+        allowlist=_cargo_allowlist(),
+        lockfile=_CARGO_LOCKFILE,
+        block_yaml_import=True,
+    )
+    assert result.returncode != 0
+    assert "cargo allowlist validation requires the PyYAML package" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("with_allowlist", "lockfile"),
+    [(True, None), (False, _CARGO_LOCKFILE), (True, "")],
+)
+def test_cargo_allowlist_and_lockfile_are_required_together(
+    tmp_path: Path, with_allowlist: bool, lockfile: str | None
+) -> None:
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report([]),
+        scanner_status=0,
+        allowlist=_cargo_allowlist() if with_allowlist else None,
+        lockfile=lockfile,
+    )
+    assert result.returncode != 0
+
+
+@pytest.mark.parametrize("lockfile", [None, _CARGO_LOCKFILE])
+def test_cargo_report_only_rejects_allowlist_policy(
+    tmp_path: Path, lockfile: str | None
+) -> None:
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report([_cargo_finding()]),
+        scanner_status=1,
+        allowlist=_cargo_allowlist(_cargo_allowance()),
+        lockfile=lockfile,
+        report_only=True,
+    )
+    assert result.returncode != 0
+
+
+def test_pip_mode_rejects_lockfile(tmp_path: Path) -> None:
+    result = _run_validator(
+        tmp_path,
+        "pip",
+        payload=_pip_report([_pip_dependency()]),
+        scanner_status=0,
+        lockfile=_CARGO_LOCKFILE,
+    )
+    assert result.returncode != 0
+    assert "--lockfile is supported only in cargo mode" in result.stderr
+
+
+def test_cargo_allowlist_keeps_empty_ignore_and_exit_status_policy(
+    tmp_path: Path,
+) -> None:
+    allowlist = _cargo_allowlist(_cargo_allowance())
+    payload = _cargo_report([_cargo_finding()])
+    payload["settings"] = {"severity": "high", "ignore": ["RUSTSEC-2099-0001"]}
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=payload,
+        scanner_status=1,
+        allowlist=allowlist,
+        lockfile=_CARGO_LOCKFILE,
+    )
+    assert result.returncode != 0
+    assert "settings.ignore must be empty" in result.stderr
+
+    result = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report([_cargo_finding()]),
+        scanner_status=0,
+        allowlist=allowlist,
+        lockfile=_CARGO_LOCKFILE,
+    )
+    assert result.returncode != 0
+    assert "exited 0 but its report contains findings" in result.stderr
+
+
+def test_pip_allowlist_rejects_timestamp_expiry(tmp_path: Path) -> None:
+    entry: dict[str, Any] = _allowlist_entry()
+    entry["expires"] = dt.datetime(2099, 12, 31, tzinfo=dt.UTC)
+    result = _run_validator(
+        tmp_path,
+        "pip",
+        payload=_pip_report([_pip_dependency()]),
+        allowlist=_allowlist(entry),
+    )
+    assert result.returncode != 0
+    assert "expires must use YYYY-MM-DD" in result.stderr
+
+
+# Owner decision 2026-12-07 (ADR-047): native/rust_ext keeps serde_json 1.0.151
+# behind the criterion bench harness; only these two exact entries exist.
+_REPOSITORY_ALLOWLIST = REPOSITORY_ROOT / "security" / "audit-allowlist.yaml"
+_NATIVE_LOCKFILE = "native/rust_ext/Cargo.lock"
+_SERDE_JSON_ADVISORIES = ("RUSTSEC-2026-0649", "RUSTSEC-2026-0650")
+
+
+def _serde_json_report() -> dict[str, Any]:
+    return _cargo_report(
+        [
+            _cargo_finding(
+                identifier=identifier, package="serde_json", version="1.0.151"
+            )
+            for identifier in _SERDE_JSON_ADVISORIES
+        ]
+    )
+
+
+def test_repository_cargo_allowlist_is_exactly_the_native_serde_json_exception() -> (
+    None
+):
+    policy = yaml.safe_load(_REPOSITORY_ALLOWLIST.read_text(encoding="utf-8"))
+    entries = policy["cargo"]["advisories"]
+    assert set(policy["cargo"]) == {"advisories"}
+    assert [
+        {key: value for key, value in entry.items() if key != "reason"}
+        for entry in entries
+    ] == [
+        {
+            "id": identifier,
+            "package": "serde_json",
+            "version": "1.0.151",
+            "lockfile": _NATIVE_LOCKFILE,
+            "owner": "egorribun",
+            "expires": dt.date(2027, 1, 10),
+        }
+        for identifier in _SERDE_JSON_ADVISORIES
+    ]
+    for entry in entries:
+        reason = entry["reason"]
+        assert "Owner decision 2026-12-07" in reason
+        assert "criterion -> serde_json" in reason
+        assert "not linked into the extension module" in reason
+        assert "47822411977" in reason
+        assert "47827798309" in reason
+        assert "Remove by 2027-01-10" in reason
+    assert policy["pip"] == {"advisories": []}
+
+    workflow = yaml.safe_load(
+        (REPOSITORY_ROOT / ".github" / "workflows" / "sbom.yml").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert _NATIVE_LOCKFILE in workflow["env"]["RUST_AUDIT_LOCKFILES"].splitlines()
+
+
+def test_repository_cargo_allowlist_approves_only_the_native_lockfile(
+    tmp_path: Path,
+) -> None:
+    accepted = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_serde_json_report(),
+        scanner_status=1,
+        allowlist_path=_REPOSITORY_ALLOWLIST,
+        lockfile=_NATIVE_LOCKFILE,
+    )
+    assert accepted.returncode == 0, accepted.stderr
+
+    for lockfile in (
+        "frontend/rust-crypto/Cargo.lock",
+        "frontend/wasm-sanitizer/Cargo.lock",
+        "native/rust_ext/fuzz/Cargo.lock",
+    ):
+        blocked = _run_validator(
+            tmp_path,
+            "cargo",
+            payload=_serde_json_report(),
+            scanner_status=1,
+            allowlist_path=_REPOSITORY_ALLOWLIST,
+            lockfile=lockfile,
+        )
+        assert blocked.returncode != 0, lockfile
+        clean = _run_validator(
+            tmp_path,
+            "cargo",
+            payload=_cargo_report([]),
+            scanner_status=0,
+            allowlist_path=_REPOSITORY_ALLOWLIST,
+            lockfile=lockfile,
+        )
+        assert clean.returncode == 0, (lockfile, clean.stderr)
+
+    upgraded = _run_validator(
+        tmp_path,
+        "cargo",
+        payload=_cargo_report([]),
+        scanner_status=0,
+        allowlist_path=_REPOSITORY_ALLOWLIST,
+        lockfile=_NATIVE_LOCKFILE,
+    )
+    assert upgraded.returncode != 0
+    assert "dormant Rust advisory allowances" in upgraded.stderr
+
+
+def test_enforcing_rust_gates_pass_the_exact_lockfile_scoped_allowlist() -> None:
+    # Both enforcing Rust gates validate every lockfile against the exact,
+    # lockfile-scoped cargo allowlist; the report-only SBOM path takes no policy
+    # and the validator still rejects any cargo-audit ignore list.
+    workflow = yaml.safe_load(
+        (REPOSITORY_ROOT / ".github" / "workflows" / "sbom.yml").read_text(
+            encoding="utf-8"
+        )
+    )
+    invocation = [
+        "if python3 ../../scripts/check_dependency_audit_report.py cargo \\",
+        '--report "/tmp/rust-audit-reports/$report_name" \\',
+        '--scanner-status "$cargo_audit_status" \\',
+        "--allowlist ../../security/audit-allowlist.yaml \\",
+        '--lockfile "$lockfile"; then',
+        'echo "Passed RustSec gate for $lockfile"',
+    ]
+    step_name = "Rust — high/critical/unknown vulnerability gate"
+    for job in ("vuln-gate", "vuln-gate-pr"):
+        steps = workflow["jobs"][job]["steps"]
+        [step] = [step for step in steps if step.get("name") == step_name]
+        assert step["working-directory"] == "native/rust_ext"
+        lines = [line.strip() for line in step["run"].splitlines()]
+        starts = [
+            index
+            for index, line in enumerate(lines)
+            if "check_dependency_audit_report.py" in line
+        ]
+        assert len(starts) == 1, job
+        start = starts[0]
+        assert lines[start : start + len(invocation)] == invocation, job
+        assert step["run"].count("--allowlist") == 1, job
+        assert step["run"].count("--lockfile") == 1, job
+        assert "--report-only" not in step["run"], job
+
+    [report_step] = [
+        step
+        for step in workflow["jobs"]["sbom-rust"]["steps"]
+        if step.get("name") == "Run cargo-audit report and validate output"
+    ]
+    assert "--report-only" in report_step["run"]
+    assert "--allowlist" not in report_step["run"]
+    assert "--lockfile" not in report_step["run"]
