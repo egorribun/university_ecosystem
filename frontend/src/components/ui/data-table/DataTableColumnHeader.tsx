@@ -49,15 +49,18 @@ export function DataTableColumnHeader<TData extends RowData, TValue>({
         className="-ml-3 h-8 data-[state=open]:bg-surface-hover"
         onClick={() => column.toggleSorting(sortDirection === "asc")}
         aria-label={`${title}, ${sortLabel}`}
+        // The icon slot keeps the sort icon on the title's line.
+        trailingIcon={
+          sortDirection === "desc" ? (
+            <ArrowDown className="h-4 w-4" aria-hidden="true" />
+          ) : sortDirection === "asc" ? (
+            <ArrowUp className="h-4 w-4" aria-hidden="true" />
+          ) : (
+            <ChevronsUpDown className="h-4 w-4" aria-hidden="true" />
+          )
+        }
       >
-        <span>{title}</span>
-        {sortDirection === "desc" ? (
-          <ArrowDown className="ml-2 h-4 w-4" aria-hidden="true" />
-        ) : sortDirection === "asc" ? (
-          <ArrowUp className="ml-2 h-4 w-4" aria-hidden="true" />
-        ) : (
-          <ChevronsUpDown className="ml-2 h-4 w-4" aria-hidden="true" />
-        )}
+        {title}
       </Button>
     </div>
   )

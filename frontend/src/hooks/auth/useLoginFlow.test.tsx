@@ -114,17 +114,38 @@ function deferred<T>() {
 }
 
 describe("resolveAuthErrorMessage", () => {
-  it("falls back to the Error message when an Axios response carries no body", () => {
-    const error = new AxiosError("transport failure")
-    error.response = {
-      status: 502,
+  it("never shows the transport message of an Axios failure without a detail", () => {
+    const response = (status: number, data: unknown) => ({
+      status,
       headers: {},
-      data: undefined,
+      data,
+      statusText: "",
+      config: {} as never,
+    })
+    const error = new AxiosError("Request failed with status code 502")
+    error.response = response(502, "<html>Bad Gateway</html>")
+    // An unreachable or failing service reads as unavailable.
+    expect(resolveAuthErrorMessage(error, "fallback", "unavailable")).toBe("unavailable")
+    expect(resolveAuthErrorMessage(error, "fallback")).toBe("fallback")
+    expect(
+      resolveAuthErrorMessage(new AxiosError("Network Error", "ERR_NETWORK"), "fallback", "down")
+    ).toBe("down")
+    // A rejection without a detail reads as the caller's own rejection copy.
+    error.response = response(403, { detail: undefined })
+    expect(resolveAuthErrorMessage(error, "fallback", "unavailable")).toBe("fallback")
+  })
+
+  it("shows the server's detail for an Axios rejection", () => {
+    const error = new AxiosError("Request failed with status code 400")
+    error.response = {
+      status: 400,
+      headers: {},
+      data: { detail: "Invalid code" },
       statusText: "",
       config: {} as never,
     }
 
-    expect(resolveAuthErrorMessage(error, "fallback")).toBe("transport failure")
+    expect(resolveAuthErrorMessage(error, "fallback")).toBe("Invalid code")
   })
 
   it("uses the fallback for an Error without a message", () => {
@@ -336,7 +357,7 @@ describe("useLoginForm.onSubmit", () => {
       await result.current.onSubmit()
     })
 
-    await waitFor(() => expect(result.current.submitError).toBe("transport failure"))
+    await waitFor(() => expect(result.current.submitError).toBe("auth:messages.serviceUnavailable"))
   })
 
   it("uses the persisted email when the current form value is empty", () => {

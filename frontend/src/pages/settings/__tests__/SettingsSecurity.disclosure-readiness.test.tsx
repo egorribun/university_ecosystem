@@ -68,7 +68,9 @@ describe("MFA disclosure identity readiness", () => {
         expect(button).toBeVisible()
         expect(button).toHaveAttribute("aria-disabled", "true")
         expect(button).toHaveAttribute("aria-expanded", "false")
-        expect(button.nextElementSibling).toHaveAttribute("hidden")
+        expect(document.getElementById(button.getAttribute("aria-controls") ?? "")).toHaveAttribute(
+          "hidden"
+        )
         await user.click(button)
         fireEvent.click(button)
         expect(button).toHaveAttribute("aria-expanded", "false")

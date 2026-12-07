@@ -73,15 +73,25 @@ type ChallengeWithAttempts = ChallengeMethod &
  * A present but non-string detail uses the translated fallback; without a
  * detail, a non-empty `Error.message` is preferred over that fallback.
  */
-export function resolveAuthErrorMessage(error: unknown, fallback: string): string {
+/**
+ * The server's `detail` when it sent one; otherwise `unavailable` for a failure
+ * without a response or with a 5xx status, and `fallback` for a rejection.
+ * A transport message ("Network Error", "Request failed with status code 502")
+ * is untranslated and names no cause the user can act on, so it is never shown.
+ */
+export function resolveAuthErrorMessage(
+  error: unknown,
+  fallback: string,
+  unavailable: string = fallback
+): string {
   if (isAxiosError(error)) {
     const responseData: unknown = error.response?.data
     if (responseData !== null && typeof responseData === "object" && "detail" in responseData) {
       const detail = (responseData as { detail?: unknown }).detail
-      if (detail !== undefined) {
-        return typeof detail === "string" && detail.length > 0 ? detail : fallback
-      }
+      if (typeof detail === "string" && detail.length > 0) return detail
     }
+    const status = error.response?.status
+    return status === undefined || status >= 500 ? unavailable : fallback
   }
   return error instanceof Error && error.message ? error.message : fallback
 }
@@ -159,7 +169,11 @@ export function useLoginForm() {
         message:
           isAxiosError(error) && error.response?.status === 401
             ? t("auth:login.error")
-            : resolveAuthErrorMessage(error, t("auth:login.error")),
+            : resolveAuthErrorMessage(
+                error,
+                t("auth:login.error"),
+                t("auth:messages.serviceUnavailable")
+              ),
       })
     }
   }

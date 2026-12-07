@@ -59,7 +59,9 @@ export function useTotpEnrollment({
   setSnackbar,
   openStepUpFor,
 }: UseTotpEnrollmentOptions): UseTotpEnrollmentReturn {
-  const { t } = useTranslation(["settings", "common"])
+  const { t, i18n } = useTranslation(["settings", "common"])
+  // Enrollment times read in the interface language, like the rest of the page.
+  const locale = i18n.language
   const { user, setUser } = useAuth()
   const displayTimeZone = useCampusDisplayTimezone()
   const identityReady = !useConfirmedIdentityPending()
@@ -101,11 +103,11 @@ export function useTotpEnrollment({
           minute: "2-digit",
           hour12: false,
         },
-        "en-US",
+        locale,
         displayTimeZone
       )
     },
-    [displayTimeZone]
+    [locale, displayTimeZone]
   )
 
   // Computed values

@@ -3,6 +3,7 @@
     "title": "Users",
     "confirmDelete": "Delete this user?",
     "confirmDeleteDescription": "Are you sure you want to delete this user? This action cannot be undone.",
+    "loadError": "Couldn't load users. Refresh the page.",
     "filters": {
       "fullName": "Full name",
       "group": "Group",
@@ -21,7 +22,8 @@
       "role": "Role",
       "group": "Group",
       "actions": "Actions",
-      "deleteUser": "Delete user"
+      "deleteUser": "Delete user",
+      "groupFor": "Group for {{name}}"
     }
   },
   "notifications": {

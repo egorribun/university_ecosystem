@@ -72,6 +72,18 @@ describe("MfaChallengeView — render shapes", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("titles a lone authenticator entry one level below the page title", () => {
+    const otpChallenge = {
+      method: "totp" as const,
+      challenge_token: "abc",
+      challenge_expires_at: "2099-01-01T00:00:00Z",
+    }
+    render(<MfaChallengeView {...props} mfa={{ ...baseMfa, otpChallenge }} />)
+
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Authenticator code")
+    expect(screen.queryByRole("heading", { level: 3 })).not.toBeInTheDocument()
+  })
+
   it("uses the account fallback when the active email is empty", () => {
     render(<MfaChallengeView {...props} activeEmail="" />)
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Verify it's you")
@@ -318,6 +330,22 @@ describe("MfaChallengeView — recovery toggle", () => {
 
     fireEvent.click(document.getElementById("use-recovery-code-toggle") as HTMLElement)
     expect(setShowRecoveryInput).toHaveBeenCalledWith(true)
+  })
+
+  it("moves focus to the recovery-code field that replaces the toggle", () => {
+    const otpChallenge = {
+      method: "totp" as const,
+      challenge_token: "abc",
+      challenge_expires_at: "2099-01-01T00:00:00Z",
+    }
+    const { rerender } = render(<MfaChallengeView {...props} mfa={{ ...baseMfa, otpChallenge }} />)
+    document.getElementById("use-recovery-code-toggle")?.focus()
+
+    rerender(
+      <MfaChallengeView {...props} mfa={{ ...baseMfa, otpChallenge, showRecoveryInput: true }} />
+    )
+
+    expect(screen.getByRole("textbox", { name: "Recovery code" })).toHaveFocus()
   })
 })
 

@@ -115,7 +115,7 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
   })
 
   return (
-    <div className="flex w-full flex-col gap-5 sm:gap-6 xl:max-w-(--layout-max-page) 2xl:max-w-(--layout-max-wide) animate-fade-in delay-200">
+    <div className="flex w-full flex-col gap-5 sm:gap-6 xl:max-w-(--layout-max-page) animate-fade-in delay-200">
       <EmailSection
         setSnackbar={setSnackbar}
         emailValue={emailValue}
@@ -128,24 +128,25 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
         onEmailChange={setEmailValue}
         onPasswordChange={setEmailPassword}
         onSubmit={handleEmailSubmit}
-      />
-
-      <PasswordSection
-        setSnackbar={setSnackbar}
-        currentPasswordValue={currentPasswordValue}
-        newPasswordValue={newPasswordValue}
-        confirmPasswordValue={confirmPasswordValue}
-        currentPasswordError={currentPasswordError}
-        passwordError={passwordError}
-        isNewPasswordError={isNewPasswordError}
-        confirmPasswordMessage={confirmPasswordMessage}
-        passwordBusy={passwordBusy}
-        identityPending={identityPending}
-        onCurrentPasswordChange={setCurrentPasswordValue}
-        onNewPasswordChange={setNewPasswordValue}
-        onConfirmPasswordChange={setConfirmPasswordValue}
-        onSubmit={handlePasswordSubmit}
-      />
+      >
+        {/* The card's title and subtitle cover the address and the password. */}
+        <PasswordSection
+          setSnackbar={setSnackbar}
+          currentPasswordValue={currentPasswordValue}
+          newPasswordValue={newPasswordValue}
+          confirmPasswordValue={confirmPasswordValue}
+          currentPasswordError={currentPasswordError}
+          passwordError={passwordError}
+          isNewPasswordError={isNewPasswordError}
+          confirmPasswordMessage={confirmPasswordMessage}
+          passwordBusy={passwordBusy}
+          identityPending={identityPending}
+          onCurrentPasswordChange={setCurrentPasswordValue}
+          onNewPasswordChange={setNewPasswordValue}
+          onConfirmPasswordChange={setConfirmPasswordValue}
+          onSubmit={handlePasswordSubmit}
+        />
+      </EmailSection>
 
       {/* MFA Section */}
       <SectionCard component="section">

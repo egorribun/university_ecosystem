@@ -509,6 +509,8 @@ export function AdminNotificationsFeature() {
                   resetTopicFeedback()
                 }}
                 disabled={topicsBusy}
+                // Full width in the stacked mobile column, like the button below it.
+                fullWidth
                 className="sm:min-w-(--min-w-filter)"
               />
               <Button
@@ -622,8 +624,9 @@ export function AdminNotificationsFeature() {
                   disabled={disableActions}
                   variant="outline"
                   className="flex-1 sm:flex-initial"
+                  // The icon slot keeps the icon on the label's line.
+                  leadingIcon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}
                 >
-                  <RotateCcw className="mr-2 h-4 w-4" aria-hidden="true" />
                   {t("admin:notifications.actions.retrySelected")}
                 </Button>
                 <Button
@@ -631,8 +634,8 @@ export function AdminNotificationsFeature() {
                   disabled={disableActions}
                   variant="outline"
                   className="flex-1 text-error-text hover:bg-error-bg sm:flex-initial"
+                  leadingIcon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
                 >
-                  <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
                   {t("admin:notifications.actions.purgeSelected")}
                 </Button>
               </div>

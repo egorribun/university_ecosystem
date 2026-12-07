@@ -171,12 +171,13 @@ test.describe("University ecosystem app", () => {
     // pre-split settings navigation.
     await page.getByRole("tab", { name: /Сессии|Sessions/i }).click()
 
-    // Verify sessions list
-    const sessionsAccordion = page.getByRole("button", {
-      name: /Устройства и сессии|Devices (?:&|and) sessions/i,
-    })
-    await expect(sessionsAccordion).toBeVisible()
-    await sessionsAccordion.click()
+    // Verify sessions list: the tab shows it at once under its heading.
+    await expect(
+      page.getByRole("heading", {
+        level: 2,
+        name: /Устройства и сессии|Devices (?:&|and) sessions/i,
+      })
+    ).toBeVisible()
     await expect(page.getByText("Safari/17.0")).toBeVisible()
 
     const revokeButton = page.getByRole("button", { name: /^Завершить$|^Revoke$/i })
@@ -205,9 +206,6 @@ test.describe("University ecosystem app", () => {
     // 2. Reload to ensure persistence
     await page.reload()
     await page.getByRole("tab", { name: /Сессии|Sessions/i }).click()
-    await page
-      .getByRole("button", { name: /Устройства и сессии|Devices (?:&|and) sessions/i })
-      .click()
 
     // 3. Verify the revoked state persists and the action is no longer offered.
     await expect(page.getByText(/^Завершена$|^Revoked$/i).first()).toBeVisible({

@@ -43,7 +43,8 @@ export function DataTablePagination<TData extends RowData>({
             aria-labelledby="data-table-pagination-pagesize-label"
           />
         </div>
-        <div className="flex w-24 items-center justify-center text-sm font-medium">
+        {/* One line: "Страница 1 из 1" is wider than the column it used to get. */}
+        <div className="flex min-w-24 items-center justify-center whitespace-nowrap text-sm font-medium">
           {t("common:pagination.pageOf", {
             current: table.state.pagination.pageIndex + 1,
             total: table.getPageCount(),

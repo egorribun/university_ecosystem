@@ -276,6 +276,43 @@ describe("AdminUsersFeature closure", () => {
     })
   })
 
+  it("names each group select after its user and aligns the name filter with the selects", () => {
+    renderFeature()
+
+    // One select per student in the table and one in the mobile card.
+    const named = screen.getAllByRole("combobox", { name: "users.table.groupFor" })
+    expect(named).toHaveLength(4)
+    expect(screen.getByLabelText("users.filters.fullName")).toHaveClass("w-full", "min-h-11")
+    expect(screen.getByText("users.filters.fullName")).toHaveClass("text-text-secondary")
+  })
+
+  it("shows loading, failed and empty user lists as such", () => {
+    usersQueryMock.mockReturnValue({ data: undefined, isPending: true } as never)
+    const { unmount } = renderFeature()
+    expect(screen.getByRole("status")).toHaveTextContent("common:loading")
+    expect(screen.queryByTestId("admin-users-table")).not.toBeInTheDocument()
+    unmount()
+
+    usersQueryMock.mockReturnValue({ data: undefined, isPending: false, isError: true } as never)
+    const failed = renderFeature()
+    expect(screen.getByRole("alert")).toHaveTextContent("users.loadError")
+    expect(screen.queryByTestId("admin-users-table")).not.toBeInTheDocument()
+    failed.unmount()
+
+    // Rows already loaded stay on screen when a later refresh fails.
+    usersQueryMock.mockReturnValue({ data: users, isPending: false, isError: true } as never)
+    const stale = renderFeature()
+    expect(screen.getByTestId("admin-users-table")).toBeInTheDocument()
+    expect(screen.queryByText("users.loadError")).not.toBeInTheDocument()
+    stale.unmount()
+
+    usersQueryMock.mockReturnValue({ data: [], isPending: false } as never)
+    renderFeature()
+    expect(screen.getByTestId("admin-users-table")).toBeInTheDocument()
+    // The mobile list has no table to say so.
+    expect(screen.getByText("common:noResults")).toBeInTheDocument()
+  })
+
   it("opens, confirms, and closes the delete dialog with invalidation", async () => {
     renderFeature()
 

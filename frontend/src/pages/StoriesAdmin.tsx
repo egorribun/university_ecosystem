@@ -382,12 +382,14 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                 label={t("stories:form.publishedAt")}
                 type="datetime-local"
                 value={formatEventDateInput(publishedAt, timeZone)}
+                fullWidth
                 onChange={(event) => setPublishedAt(event.target.value)}
               />
               <TextField
                 label={t("stories:form.expiresAt")}
                 type="datetime-local"
                 value={formatEventDateInput(expiresAt, timeZone)}
+                fullWidth
                 onChange={(event) => setExpiresAt(event.target.value)}
               />
             </div>
@@ -625,16 +627,19 @@ function StoriesAdminSession({
               <p className="mt-0.5 text-sm text-text-secondary">{t("stories:form.subtitle")}</p>
             </div>
             <div>
+              {/* Every field fills its grid column, as the text areas do. */}
               <div className="flex flex-col gap-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <TextField
                     label={t("stories:form.titleRu")}
                     value={formState.titleRu}
+                    fullWidth
                     onChange={(event) => handleFormChange("titleRu")(event.target.value)}
                   />
                   <TextField
                     label={t("stories:form.titleEn")}
                     value={formState.titleEn}
+                    fullWidth
                     onChange={(event) => handleFormChange("titleEn")(event.target.value)}
                   />
                 </div>
@@ -657,6 +662,7 @@ function StoriesAdminSession({
                 <TextField
                   label={t("stories:form.ctaUrl")}
                   value={formState.ctaUrl}
+                  fullWidth
                   onChange={(event) => handleFormChange("ctaUrl")(event.target.value)}
                 />
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -664,12 +670,14 @@ function StoriesAdminSession({
                     label={t("stories:form.publishedAt")}
                     type="datetime-local"
                     value={formatEventDateInput(formState.publishedAt, timeZone)}
+                    fullWidth
                     onChange={(event) => handleFormChange("publishedAt")(event.target.value)}
                   />
                   <TextField
                     label={t("stories:form.expiresAt")}
                     type="datetime-local"
                     value={formatEventDateInput(formState.expiresAt, timeZone)}
+                    fullWidth
                     onChange={(event) => handleFormChange("expiresAt")(event.target.value)}
                   />
                 </div>

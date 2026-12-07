@@ -63,6 +63,8 @@ describe("ReleaseAnnouncementCard", () => {
       screen.getByText("Semantic version, for example 1.4.0 or 2.0.0-rc.1.")
     ).toBeInTheDocument()
 
+    // The field fills its capped column, so the hint below keeps its width.
+    expect(screen.getByLabelText("Version")).toHaveClass("w-full")
     await user.type(screen.getByLabelText("Version"), "v1")
     expect(screen.queryByText("Enter a semantic version such as 1.4.0.")).toBeNull()
     await user.tab()

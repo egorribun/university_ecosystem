@@ -229,6 +229,8 @@ describe("Admin notification topic changes", () => {
     const { user } = renderFeature()
     const input = screen.getByRole("textbox", { name: "User ID" })
     const load = screen.getByRole("button", { name: "Load topics" })
+    // The field fills its column, as the button does when they stack.
+    expect(input).toHaveClass("w-full")
     await user.click(input)
     await user.paste(`  ${topics.user_id}  `)
     await user.click(load)
@@ -540,6 +542,10 @@ describe("Admin dead-letter queue actions", () => {
     const second = screen.getByRole("checkbox", { name: `Select job ${queue.items[1]!.id}` })
     const retry = screen.getByRole("button", { name: "Retry selected" })
     const purge = screen.getByRole("button", { name: "Delete selected" })
+    // Each icon sits in the button's inline icon slot, on the label's line.
+    for (const button of [retry, purge]) {
+      expect(button.querySelector("svg")?.parentElement).toHaveClass("inline-flex")
+    }
     expect(retry).toBeDisabled()
     expect(purge).toBeDisabled()
     expect(all).not.toBeChecked()
