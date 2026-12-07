@@ -91,14 +91,21 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({
     to,
     onClick,
+    viewTransition,
     children,
     ...props
   }: {
     to: string
     onClick?: () => void
+    viewTransition?: boolean
     children?: ReactNode
   }) => (
-    <a href={to} onClick={onClick} {...props}>
+    <a
+      href={to}
+      onClick={onClick}
+      data-view-transition={serializeMotionValue(viewTransition)}
+      {...props}
+    >
       {children}
     </a>
   ),
@@ -237,6 +244,10 @@ describe("MobileMenu closure paths", () => {
     expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute("data-active", "true")
     expect(document.getElementById("mobile-nav-link-home")).toBeInTheDocument()
     expect(document.getElementById("mobile-nav-link-schedule")).toBeInTheDocument()
+    // A route view-transition overlay would take the next tap on the drawer.
+    for (const link of screen.getAllByRole("link")) {
+      expect(link).toHaveAttribute("data-view-transition", "false")
+    }
     expect(
       screen.getByText(
         (content) => content === `© ${new Date().getFullYear()} navigation:brandName`

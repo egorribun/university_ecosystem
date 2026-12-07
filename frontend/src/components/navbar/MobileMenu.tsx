@@ -203,6 +203,7 @@ export function MobileMenu({
             {menuLinks.map((item, index) => {
               const Icon = item.icon
               const active = isActive(item.to)
+              // Native view-transition snapshots can intercept subsequent taps.
               return (
                 <m.li
                   key={item.to}
@@ -217,6 +218,7 @@ export function MobileMenu({
                   <Link
                     id={`mobile-nav-link-${item.to.replace(/\//g, "") || "home"}`}
                     to={item.to}
+                    viewTransition={false}
                     onClick={onClose}
                     className="mobile-nav-link"
                     data-active={active || undefined}
