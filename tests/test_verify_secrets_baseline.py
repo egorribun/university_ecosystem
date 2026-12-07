@@ -32525,10 +32525,9 @@ def test_nov11_go_and_zap_images_append_exact_approvals() -> None:
     ["missing", "extra", "old_identity", "old_expiry", "header", "new_metadata"],
 )
 def test_nov11_go_image_projection_refuses_scope_drift(mutation: str) -> None:
-    root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    # The newer serde_json layer restores its own records 444 and 447 first, so
+    # the inventory drift reaches the live disposition guards.
+    policy = _serde_json_restored_policy()
     if mutation == "missing":
         policy["records"].pop()
     elif mutation == "extra":
@@ -35634,12 +35633,9 @@ def test_aud189_backup_identities_append_after_exact_predecessor() -> None:
 
 
 def test_aud189_backup_identities_projection_rejects_drift() -> None:
-    policy = json.loads(
-        (
-            Path(__file__).resolve().parents[1]
-            / "quality/security-false-positive-dispositions.json"
-        ).read_text(encoding="utf-8")
-    )
+    # The newer serde_json layer restores its own records 444 and 447 first, so
+    # the inventory drift reaches the live disposition guards.
+    policy = _serde_json_restored_policy()
     drifted = copy.deepcopy(policy)
     drifted["records"][-1]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(
@@ -41285,6 +41281,9 @@ _RUSTSEC_2026_WASM_PREVIOUS_SIZE = 794106
 
 
 def _rustsec_2026_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer serde_json layer restores its exact predecessor provenance,
+    # lockfile and ledger first.
+    actual = _serde_json_source_if_current(path, actual)
     actual = _micromatch_source_predecessor(path, actual)
     message = f"conditional disposition source file SHA-256 changed: {path}"
     if path == _RUSTSEC_2026_LEDGER:
@@ -41340,7 +41339,8 @@ def _rustsec_2026_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _rustsec_2026_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = copy.deepcopy(policy)
+    # The newer serde_json layer restores its exact predecessor rows first.
+    restored = _serde_json_policy_predecessor(policy)
     records = restored["records"]
     assert len(records) == 524, "live disposition count changed"
     generations = []
@@ -41426,10 +41426,8 @@ def test_rustsec_2026_projection_rejects_changed_source(path: str) -> None:
     ],
 )
 def test_rustsec_2026_policy_rejects_drift(index: int, mutation: str) -> None:
-    root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    # The newer serde_json layer yields this layer's current records 444 and 447.
+    policy = _serde_json_restored_policy()
     row = policy["records"][index]
     if mutation == "identity":
         row["identity"]["hashed_secret_bytes"][0] ^= 1
@@ -41469,10 +41467,8 @@ def test_rustsec_2026_rejects_forged_wasm_seal(mutation: str) -> None:
 
 @pytest.mark.parametrize("index", [444, 447, 450])
 def test_rustsec_2026_rejects_partial_policy_rebind(index: int) -> None:
-    root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    # The newer serde_json layer yields this layer's current records 444 and 447.
+    policy = _serde_json_restored_policy()
     prior = _rustsec_2026_policy_predecessor(policy)
     policy["records"][index]["identity"]["hashed_secret_bytes"] = prior["records"][
         index
@@ -41482,20 +41478,16 @@ def test_rustsec_2026_rejects_partial_policy_rebind(index: int) -> None:
 
 
 def test_rustsec_2026_full_chain_rejects_identity_drift() -> None:
-    root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    # The newer serde_json layer yields this layer's current records 444 and 447.
+    policy = _serde_json_restored_policy()
     policy["records"][447]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError, match="rustsec companion identity"):
         _ammonia_historical_policy(policy)
 
 
 def test_rustsec_2026_policy_rejects_added_record() -> None:
-    root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    # The newer serde_json layer yields this layer's current records 444 and 447.
+    policy = _serde_json_restored_policy()
     policy["records"].append(copy.deepcopy(policy["records"][0]))
     with pytest.raises(AssertionError, match="live disposition count changed"):
         _rustsec_2026_policy_predecessor(policy)
@@ -41505,8 +41497,8 @@ def test_rustsec_2026_policy_rejects_added_record() -> None:
 def test_rustsec_2026_ledger_rejects_spoofed_digest(
     mutation: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    root = Path(__file__).resolve().parents[1]
-    actual = (root / _RUSTSEC_2026_LEDGER).read_bytes()
+    # The newer serde_json layer yields the ledger that carries this layer's digests.
+    actual = _serde_json_restored(_RUSTSEC_2026_LEDGER)
     fragment = _RUSTSEC_2026_REBINDS[0][3].hex().encode("ascii")
     assert actual.count(fragment) == 1
     changed = actual.replace(
@@ -44822,6 +44814,8 @@ def _page_header_row_digest(row: dict[str, Any]) -> bytes:
 
 
 def _page_header_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer serde_json layer restores its exact predecessor ledger first.
+    actual = _serde_json_source_if_current(path, actual)
     pins = _PAGE_HEADER_PINS.get(path)
     if pins is None:
         return actual
@@ -44850,6 +44844,7 @@ def _page_header_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _page_header_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _serde_json_source_if_current(path, actual)
     pins = _PAGE_HEADER_PINS.get(path)
     if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
         return _page_header_source_predecessor(path, actual)
@@ -44900,7 +44895,8 @@ def _page_header_restored(path: str) -> bytes:
 def test_page_header_rebind_restores_exact_source_predecessors() -> None:
     root = Path(__file__).resolve().parents[1]
     for path, (previous, current) in _PAGE_HEADER_PINS.items():
-        live = (root / path).read_bytes()
+        # The newer serde_json layer yields this layer's current ledger.
+        live = _serde_json_restored(path)
         assert hashlib.sha256(live).digest() == current
         restored = _page_header_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
@@ -44939,7 +44935,8 @@ def test_page_header_rebind_restores_exact_source_predecessors() -> None:
 
 def test_page_header_companion_binds_the_rebound_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    ledger_bytes = (root / _PAGE_HEADER_LEDGER).read_bytes()
+    # The newer serde_json layer yields this layer's current ledger.
+    ledger_bytes = _serde_json_restored(_PAGE_HEADER_LEDGER)
     ledger = json.loads(ledger_bytes)
     policy = _page_header_live_policy()
     assert len(ledger["dispositions"]) == 15
@@ -45093,7 +45090,8 @@ def test_page_header_rejects_spoofed_source_drift(
     else:
         path = _PAGE_HEADER_LEDGER
         fragment = _PAGE_HEADER_PINS[_PAGE_HEADER_CONTRACT][1].hex().encode("ascii")
-    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    # The newer serde_json layer yields this layer's current ledger.
+    actual = _serde_json_restored(path)
     assert actual.count(fragment) == 1
     replacement = b"" if mutation == "missing" else fragment + fragment
     if mutation == "changed":
@@ -45195,7 +45193,8 @@ def _min_length_copy_row_digest(row: dict[str, Any]) -> bytes:
 
 
 def _min_length_copy_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = copy.deepcopy(policy)
+    # The newer serde_json layer restores its exact predecessor rows first.
+    restored = _serde_json_policy_predecessor(policy)
     records = restored["records"]
     if len(records) <= _MIN_LENGTH_COPY_RECORD:
         return restored
@@ -45243,8 +45242,11 @@ def _min_length_copy_current_view(
 
 def _min_length_copy_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    # The newer serde_json layer restores its own records 444 and 447 first.
+    return _serde_json_policy_predecessor(
+        json.loads(
+            (root / "quality/security-false-positive-dispositions.json").read_bytes()
+        )
     )
 
 
@@ -45410,3 +45412,558 @@ def test_min_length_copy_rebind_adds_no_identity() -> None:
         for index, row in enumerate(policy["records"])
         if row["category"] == "auth_validation_ui_copy"
     ] == [297, 298, 299]
+
+
+# serde_json 1.0.157, 2026-12-07: RUSTSEC-2026-0649 and RUSTSEC-2026-0650 affect
+# serde_json before 1.0.157, so only the version and checksum of its lock record
+# advance from 1.0.151 in native/rust_ext, frontend/rust-crypto and
+# frontend/wasm-sanitizer. Both WASM crates reach serde_json only through the
+# dev-dependency wasm-bindgen-test, so the WASM packages are unchanged and
+# frontend/WASM_SOURCE_PROVENANCE.json changes only in the two lockfile digests
+# and the source tree digest. The sanitizer lockfile and the provenance are
+# companions of the SafeHtml Semgrep row (ledger row 15, index 14), so their
+# companion digests and the public-integrity identities in policy records 444 and
+# 447 are rebound one-to-one (owner approved the rebind on 2026-12-07). As in the
+# 2026-11-22 Rust url rebind of the same records, only the identity bytes change:
+# path, type, category, owner, review date, evidence and expiry are kept, and the
+# ledger row keeps its finding, reason, context, line digest, approval date and
+# expiry. This newest layer heads the chain: the password copy layer applies it
+# first to the policy, the page header layer applies it first to the ledger, and
+# the RUSTSEC-2026 layer applies it first to the ledger, the provenance, the
+# lockfile and records 444 and 447, so it restores the exact predecessor bytes and
+# rows before any older layer runs. No identity is added: the inventory stays
+# 524/242/27/15.
+_SERDE_JSON_LEDGER = "quality/semgrep-dispositions.json"
+_SERDE_JSON_PROVENANCE = "frontend/WASM_SOURCE_PROVENANCE.json"
+_SERDE_JSON_LOCK = "frontend/wasm-sanitizer/Cargo.lock"
+_SERDE_JSON_CRYPTO_LOCK = "frontend/rust-crypto/Cargo.lock"
+_SERDE_JSON_SAFE_HTML = "frontend/src/components/ui/SafeHtml.tsx"
+_SERDE_JSON_LEDGER_ROW = 14
+# policy record -> rebound companion path
+_SERDE_JSON_RECORDS = {444: _SERDE_JSON_PROVENANCE, 447: _SERDE_JSON_LOCK}
+# path -> (exact predecessor digest, exact current digest)
+_SERDE_JSON_PINS = {
+    _SERDE_JSON_LEDGER: (
+        _PAGE_HEADER_PINS[_PAGE_HEADER_LEDGER][1],
+        bytes.fromhex(
+            "49 d9 5f 77 a6 a6 27 d6 36 c6 3d 6a 8d 42 db 16"
+            " b9 a4 58 94 22 14 bd 55 7e 56 c1 09 88 59 78 60"
+        ),
+    ),
+    _SERDE_JSON_PROVENANCE: (
+        _RUSTSEC_2026_REBINDS[0][3],
+        bytes.fromhex(
+            "bc a3 70 ca 76 8b ce ee 8d 66 70 c3 62 57 33 ec"
+            " ca 7a 1d 9d 9c 44 82 d5 f3 16 36 22 7f ae 35 9e"
+        ),
+    ),
+    _SERDE_JSON_LOCK: (
+        _RUSTSEC_2026_REBINDS[1][3],
+        bytes.fromhex(
+            "ec 24 24 6b c6 6b f8 e8 40 ec fb 9b 04 66 d5 90"
+            " a4 c0 1b f6 46 b0 f0 00 b3 34 77 c9 0e 83 3a bf"
+        ),
+    ),
+}
+# The other provenance digests that change (predecessor, current): the
+# rust-crypto lockfile and the source tree. Neither is a Semgrep companion.
+_SERDE_JSON_CRYPTO_LOCK_SHA256 = (
+    bytes.fromhex(
+        "6c 59 16 c2 9f ec 05 a1 c9 d0 a2 53 e2 3e 02 df"
+        " 57 c5 bb ad 2f 7f 35 47 21 1b 9e 27 b9 57 8c cf"
+    ),
+    bytes.fromhex(
+        "59 9e 4b f3 cb da 05 d4 d2 19 02 40 0d f8 16 ac"
+        " 4a 01 58 2b a7 ec ab 47 b4 7b 50 a6 df 9e 74 d5"
+    ),
+)
+_SERDE_JSON_SOURCE_TREE_SHA256 = (
+    bytes.fromhex(
+        "b9 9d 58 af a0 1c 74 b9 61 57 55 43 f6 36 26 55"
+        " ba 2d 9e f6 b8 ae 03 f0 95 a8 71 01 d7 87 a0 82"
+    ),
+    bytes.fromhex(
+        "cb de 41 1d 9b 5e d0 e8 a1 af cf 9a 87 c1 d2 48"
+        " 53 71 10 b1 1b f6 c6 66 8d 01 a4 5c 4c 37 58 ab"
+    ),
+)
+# Registry version and checksum of the locked serde_json crate (1.0.151, 1.0.157).
+_SERDE_JSON_VERSIONS = (b"1.0.151", b"1.0.157")
+_SERDE_JSON_CHECKSUMS = (
+    bytes.fromhex(
+        "c8 41 b5 5e cd ae 09 8c 80 dc ae 9c f7 67 f6 f8"
+        " a0 c2 cd b3 41 6b be f7 21 81 df 4d 0f e7 3f 14"
+    ),
+    bytes.fromhex(
+        "de bc 07 d7 85 4b 58 df c9 e9 b7 5c 1e d8 33 db"
+        " c8 fa 7e 5a 14 58 fc 0c 7e 33 d2 17 56 7e b9 cc"
+    ),
+)
+# policy record -> canonical SHA-256 of the record (before, after)
+_SERDE_JSON_ROWS = {
+    444: (
+        bytes.fromhex(
+            "f1 8a a6 9d 58 ce 01 0e f3 ee da 30 da 98 09 e1"
+            " b0 b2 36 dc a9 5f 3f 97 07 6d a8 a3 ba 8c ba e7"
+        ),
+        bytes.fromhex(
+            "e9 27 a2 b9 84 0b 6b 5f 76 6b 55 ed f9 75 d3 90"
+            " 90 59 4e 10 f8 3f cc 4b 73 cf cc 5d b8 8f 5e c6"
+        ),
+    ),
+    447: (
+        bytes.fromhex(
+            "38 c6 74 bc 2b 88 7b d8 8a 2e e6 e0 3e ec 25 de"
+            " f0 dd eb ff d8 12 40 f2 49 e8 f4 ac 70 b4 2b b9"
+        ),
+        bytes.fromhex(
+            "8e 92 07 ce 31 de 02 cd 18 c0 fa 3c 08 4a 1e d2"
+            " 57 18 73 4f f3 ef 5a b1 e7 1c ad 17 b5 9b 2c c0"
+        ),
+    ),
+}
+
+
+def _serde_json_lock_record(version: bytes, checksum: bytes) -> bytes:
+    """Return the exact serde_json record body of a Cargo lockfile."""
+
+    return (
+        b'name = "serde_json"\nversion = "'
+        + version
+        + b'"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n'
+        + b'checksum = "'
+        + checksum.hex().encode("ascii")
+        + b'"\n'
+    )
+
+
+# The exact lockfile edit (current record, predecessor record).
+_SERDE_JSON_LOCK_REVERSAL = (
+    _serde_json_lock_record(_SERDE_JSON_VERSIONS[1], _SERDE_JSON_CHECKSUMS[1]),
+    _serde_json_lock_record(_SERDE_JSON_VERSIONS[0], _SERDE_JSON_CHECKSUMS[0]),
+)
+
+
+def _serde_json_row_digest(row: dict[str, Any]) -> bytes:
+    return hashlib.sha256(
+        json.dumps(
+            row, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+    ).digest()
+
+
+def _serde_json_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
+    """Return the exact (current, predecessor) fragments of a pinned file."""
+
+    if path == _SERDE_JSON_LOCK:
+        return (_SERDE_JSON_LOCK_REVERSAL,)
+    if path == _SERDE_JSON_LEDGER:
+        generations = (
+            _SERDE_JSON_PINS[_SERDE_JSON_PROVENANCE],
+            _SERDE_JSON_PINS[_SERDE_JSON_LOCK],
+        )
+    else:
+        generations = (
+            _SERDE_JSON_CRYPTO_LOCK_SHA256,
+            _SERDE_JSON_PINS[_SERDE_JSON_LOCK],
+            _SERDE_JSON_SOURCE_TREE_SHA256,
+        )
+    return tuple(
+        (current.hex().encode("ascii"), previous.hex().encode("ascii"))
+        for previous, current in generations
+    )
+
+
+def _serde_json_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _SERDE_JSON_PINS.get(path)
+    if pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    historical = actual
+    for current_fragment, previous_fragment in _serde_json_reversals(path):
+        assert historical.count(current_fragment) == 1, message
+        historical = historical.replace(current_fragment, previous_fragment, 1)
+    assert hashlib.sha256(historical).digest() == previous, message
+    return historical
+
+
+def _serde_json_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _SERDE_JSON_PINS.get(path)
+    if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
+        return _serde_json_source_predecessor(path, actual)
+    return actual
+
+
+def _serde_json_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    restored = copy.deepcopy(policy)
+    records = restored["records"]
+    rebound = [
+        record
+        for record, path in _SERDE_JSON_RECORDS.items()
+        if len(records) > record
+        and records[record]["identity"]["hashed_secret_bytes"]
+        == _nov15_identity(_SERDE_JSON_PINS[path][1].hex())
+    ]
+    if not rebound:
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "serde_json disposition count changed"
+    assert rebound == sorted(_SERDE_JSON_RECORDS), "serde_json partial identity rebind"
+    for record, path in _SERDE_JSON_RECORDS.items():
+        row = records[record]
+        before, after = _SERDE_JSON_ROWS[record]
+        assert _serde_json_row_digest(row) == after, (
+            "serde_json disposition approval metadata changed"
+        )
+        # Only the identity bytes were rebound; every other field is kept.
+        row["identity"]["hashed_secret_bytes"] = _nov15_identity(
+            _SERDE_JSON_PINS[path][0].hex()
+        )
+        assert _serde_json_row_digest(row) == before, (
+            "serde_json predecessor approval metadata changed"
+        )
+    return restored
+
+
+def _serde_json_live_policy() -> dict[str, Any]:
+    root = Path(__file__).resolve().parents[1]
+    return json.loads(
+        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    )
+
+
+def _serde_json_restored_policy() -> dict[str, Any]:
+    """Return the live policy mapped back to its generation before serde_json."""
+
+    return _serde_json_policy_predecessor(_serde_json_live_policy())
+
+
+def _serde_json_restored(path: str) -> bytes:
+    """Return a live file mapped back to its generation before serde_json."""
+
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    return _serde_json_source_predecessor(path, actual)
+
+
+def test_serde_json_rebind_restores_exact_source_predecessors() -> None:
+    root = Path(__file__).resolve().parents[1]
+    for path, (previous, current) in _SERDE_JSON_PINS.items():
+        live = (root / path).read_bytes()
+        assert hashlib.sha256(live).digest() == current
+        restored = _serde_json_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert restored == _serde_json_restored(path)
+        assert _serde_json_source_predecessor(path, restored) == restored
+        assert _serde_json_source_if_current(path, live) == restored
+        assert _serde_json_source_if_current(path, restored) == restored
+        # The full historical chain continues from the restored bytes, whichever
+        # generation it receives.
+        assert _aud154_historical_source_bytes(path, live) == (
+            _aud154_historical_source_bytes(path, restored)
+        )
+    # The older RUSTSEC-2026 layer maps the provenance and the lockfile one
+    # generation further back, whichever generation it receives.
+    for _record, path, before, _after, _row in _RUSTSEC_2026_REBINDS[:2]:
+        live = (root / path).read_bytes()
+        older = _rustsec_2026_source_predecessor(path, live)
+        assert older == _rustsec_2026_source_predecessor(
+            path, _serde_json_restored(path)
+        )
+        assert hashlib.sha256(older).digest() == before
+    # The older page header layer continues from the restored ledger.
+    ledger = (root / _SERDE_JSON_LEDGER).read_bytes()
+    prior_ledger = _serde_json_restored(_SERDE_JSON_LEDGER)
+    header = _page_header_source_predecessor(_SERDE_JSON_LEDGER, ledger)
+    assert header == _page_header_source_predecessor(_SERDE_JSON_LEDGER, prior_ledger)
+    assert hashlib.sha256(header).digest() == _PAGE_HEADER_PINS[_PAGE_HEADER_LEDGER][0]
+    assert _page_header_source_if_current(_SERDE_JSON_LEDGER, ledger) == header
+    assert _page_header_restored(_SERDE_JSON_LEDGER) == header
+    assert _serde_json_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _serde_json_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+@pytest.mark.parametrize("path", [_SERDE_JSON_LOCK, _SERDE_JSON_CRYPTO_LOCK])
+def test_serde_json_lockfiles_change_only_the_serde_json_record(path: str) -> None:
+    root = Path(__file__).resolve().parents[1]
+    live = (root / path).read_bytes()
+    current, previous = _SERDE_JSON_LOCK_REVERSAL
+    assert live.count(b'name = "serde_json"\n') == 1
+    assert live.count(current) == 1
+    assert previous not in live
+    restored = live.replace(current, previous, 1)
+    if path == _SERDE_JSON_LOCK:
+        expected = _SERDE_JSON_PINS[path]
+    else:
+        expected = _SERDE_JSON_CRYPTO_LOCK_SHA256
+    assert hashlib.sha256(live).digest() == expected[1]
+    assert hashlib.sha256(restored).digest() == expected[0]
+    # The version and checksum have the same length, so the recorded size is kept.
+    assert len(restored) == len(live)
+
+
+def test_serde_json_provenance_keeps_every_package_digest() -> None:
+    root = Path(__file__).resolve().parents[1]
+    live = json.loads((root / _SERDE_JSON_PROVENANCE).read_bytes())
+    before = json.loads(_serde_json_restored(_SERDE_JSON_PROVENANCE))
+    # serde_json reaches both WASM crates only through the dev-dependency
+    # wasm-bindgen-test, so every generated package file is byte-identical.
+    assert live["packages"] == before["packages"]
+    assert live["schema_version"] == before["schema_version"] == 1
+    changed = {}
+    for now, then in zip(live["source_files"], before["source_files"], strict=True):
+        assert (now["path"], now["size"]) == (then["path"], then["size"])
+        if now != then:
+            changed[now["path"]] = (
+                bytes.fromhex(then["sha256"]),
+                bytes.fromhex(now["sha256"]),
+            )
+    assert changed == {
+        "rust-crypto/Cargo.lock": _SERDE_JSON_CRYPTO_LOCK_SHA256,
+        "wasm-sanitizer/Cargo.lock": _SERDE_JSON_PINS[_SERDE_JSON_LOCK],
+    }
+    # Each generation's source tree digest is the generator's digest of its own
+    # canonical source inventory.
+    for document, tree in zip(
+        (before, live), _SERDE_JSON_SOURCE_TREE_SHA256, strict=True
+    ):
+        canonical = json.dumps(
+            document["source_files"], ensure_ascii=False, separators=(",", ":")
+        ).encode("utf-8")
+        assert hashlib.sha256(canonical).digest() == tree
+        assert document["source_tree_sha256"] == tree.hex()
+
+
+def test_serde_json_companions_bind_the_rebound_identities() -> None:
+    root = Path(__file__).resolve().parents[1]
+    ledger_bytes = (root / _SERDE_JSON_LEDGER).read_bytes()
+    ledger = json.loads(ledger_bytes)
+    policy = _serde_json_live_policy()
+    assert len(ledger["dispositions"]) == 15
+    assert len(policy["records"]) == 524
+    entry = ledger["dispositions"][_SERDE_JSON_LEDGER_ROW]
+    assert entry["path"] == _SERDE_JSON_SAFE_HTML
+    assert entry["check_id"] == (
+        "typescript.react.security.audit.react-dangerouslysetinnerhtml."
+        "react-dangerouslysetinnerhtml"
+    )
+    companions = {item["path"]: item["sha256"] for item in entry["companions"]}
+    before = json.loads(_serde_json_restored(_SERDE_JSON_LEDGER))
+    prior = {
+        item["path"]: item["sha256"]
+        for item in before["dispositions"][_SERDE_JSON_LEDGER_ROW]["companions"]
+    }
+    for record, path in _SERDE_JSON_RECORDS.items():
+        previous, current = _SERDE_JSON_PINS[path]
+        pin = hashlib.sha256((root / path).read_bytes()).hexdigest()
+        assert pin == current.hex() == companions[path]
+        assert ledger_bytes.count(pin.encode("ascii")) == 1
+        assert previous.hex().encode("ascii") not in ledger_bytes
+        assert prior[path] == previous.hex()
+        row = policy["records"][record]
+        identity = row["identity"]
+        assert identity["hashed_secret_bytes"] == _nov15_identity(pin)
+        assert identity["path"] == _SERDE_JSON_LEDGER
+        assert identity["type"] == "Hex High Entropy String"
+        assert row["category"] == "public_integrity_digest"
+        assert row["approval_status"] == "approved"
+        assert row["owner"] == "egorribun"
+        assert row["reviewed_on"] == "2026-11-05"
+        assert row["expires_on"] == "2027-01-10"
+        # The evidence keeps its pre-rebind text, as in the RUSTSEC-2026 rebind.
+        assert row["evidence"].startswith(
+            f"Public SHA-256 source-binding metadata in {_SERDE_JSON_LEDGER} at line"
+        )
+        assert "2026-12-07" not in row["evidence"]
+    # The Semgrep disposition itself is unchanged: the predecessor ledger differs
+    # only in these two companion digests.
+    before["dispositions"][_SERDE_JSON_LEDGER_ROW]["companions"] = entry["companions"]
+    assert before == ledger
+
+
+def test_serde_json_rebind_changes_only_two_existing_identities() -> None:
+    policy = _serde_json_live_policy()
+    unchanged = copy.deepcopy(policy)
+    restored = _serde_json_policy_predecessor(policy)
+    assert policy == unchanged
+    assert len(restored["records"]) == len(policy["records"]) == 524
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == sorted(_SERDE_JSON_RECORDS)
+    for record, path in _SERDE_JSON_RECORDS.items():
+        live_row = policy["records"][record]
+        before = restored["records"][record]
+        assert {key for key in live_row if live_row[key] != before[key]} == {"identity"}
+        assert {
+            key
+            for key in live_row["identity"]
+            if live_row["identity"][key] != before["identity"][key]
+        } == {"hashed_secret_bytes"}
+        assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(
+            _SERDE_JSON_PINS[path][0].hex()
+        )
+        assert _serde_json_row_digest(before) == _SERDE_JSON_ROWS[record][0]
+        assert _serde_json_row_digest(live_row) == _SERDE_JSON_ROWS[record][1]
+    assert _serde_json_policy_predecessor(restored) == restored
+    assert _serde_json_restored_policy() == restored
+    # The older RUSTSEC-2026 layer applies this layer first and then maps its own
+    # three records one generation further back.
+    older = _rustsec_2026_policy_predecessor(restored)
+    assert [
+        index
+        for index, (current, previous_row) in enumerate(
+            zip(restored["records"], older["records"], strict=True)
+        )
+        if current != previous_row
+    ] == [row[0] for row in _RUSTSEC_2026_REBINDS]
+    assert _rustsec_2026_policy_predecessor(policy) == older
+    # The password copy layer applies this layer first, so it reaches the same
+    # predecessor from either generation.
+    assert _min_length_copy_policy_predecessor(policy) == (
+        _min_length_copy_policy_predecessor(restored)
+    )
+    _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_SERDE_JSON_RECORDS))
+@pytest.mark.parametrize(
+    "field",
+    [
+        "path",
+        "type",
+        "category",
+        "evidence",
+        "owner",
+        "expires_on",
+        "reviewed_on",
+        "approval",
+    ],
+)
+def test_serde_json_policy_rejects_approval_drift(record: int, field: str) -> None:
+    policy = _serde_json_live_policy()
+    row = policy["records"][record]
+    if field in {"path", "type"}:
+        row["identity"][field] += " changed"
+    elif field == "approval":
+        row["approval_status"] = "pending"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _serde_json_policy_predecessor(policy)
+    # The older layers apply this layer first and reject the same drift.
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _rustsec_2026_policy_predecessor(policy)
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _min_length_copy_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_serde_json_policy_rejects_inventory_drift(change: str) -> None:
+    policy = _serde_json_live_policy()
+    if change == "missing":
+        policy["records"].pop()
+    else:
+        policy["records"].append(copy.deepcopy(policy["records"][-1]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _serde_json_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_SERDE_JSON_RECORDS))
+def test_serde_json_policy_rejects_partial_rebind(record: int) -> None:
+    policy = _serde_json_live_policy()
+    prior = _serde_json_restored_policy()
+    identity = policy["records"][record]["identity"]
+    identity["hashed_secret_bytes"] = prior["records"][record]["identity"][
+        "hashed_secret_bytes"
+    ]
+    with pytest.raises(AssertionError, match="serde_json partial identity rebind"):
+        _serde_json_policy_predecessor(policy)
+    with pytest.raises(AssertionError, match="serde_json partial identity rebind"):
+        _rustsec_2026_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_SERDE_JSON_RECORDS))
+def test_serde_json_full_chain_rejects_identity_drift(record: int) -> None:
+    policy = _serde_json_live_policy()
+    policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
+    with pytest.raises(AssertionError):
+        _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize(
+    ("path", "fragment_index"),
+    [
+        (path, index)
+        for path in sorted(_SERDE_JSON_PINS)
+        for index in range(len(_serde_json_reversals(path)))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["missing", "duplicate", "changed"])
+def test_serde_json_rejects_spoofed_source_drift(
+    path: str, fragment_index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    fragment = _serde_json_reversals(path)[fragment_index][0]
+    assert actual.count(fragment) == 1
+    replacement = b"" if mutation == "missing" else fragment + fragment
+    if mutation == "changed":
+        replacement = fragment[:-2] + b"!" + fragment[-1:]
+    changed = actual.replace(fragment, replacement, 1)
+    previous, _current = _SERDE_JSON_PINS[path]
+    # Pass the digest guard so that the exact fragment guards are the ones that fire.
+    monkeypatch.setitem(
+        _SERDE_JSON_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _serde_json_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_SERDE_JSON_PINS))
+def test_serde_json_rejects_unrecognized_source(path: str) -> None:
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes() + b"\n"
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _serde_json_source_predecessor(path, actual)
+    # The chained older layers reject the same drift after the newest layer.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _rustsec_2026_source_predecessor(path, actual)
+    if path == _SERDE_JSON_LEDGER:
+        with pytest.raises(AssertionError, match="conditional disposition source"):
+            _page_header_source_predecessor(path, actual)
+        with pytest.raises(AssertionError, match="conditional disposition source"):
+            _aud154_combined_source_predecessor(path, actual)
+
+
+def test_serde_json_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = _serde_json_live_policy()
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / _SERDE_JSON_LEDGER).read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    fingerprints = [
+        line
+        for line in (root / ".gitleaksignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert len(fingerprints) == 27
+    # Records 444 and 447 keep their indexes; no other record carries any
+    # generation's identity of their companions.
+    for record, _path, before, after, _row in _RUSTSEC_2026_REBINDS[:2]:
+        generations = (before, after, _SERDE_JSON_PINS[_SERDE_JSON_RECORDS[record]][1])
+        identities = [_nov15_identity(pin.hex()) for pin in generations]
+        holders = [
+            index
+            for index, row in enumerate(policy["records"])
+            if row["identity"]["hashed_secret_bytes"] in identities
+        ]
+        assert holders == [record]

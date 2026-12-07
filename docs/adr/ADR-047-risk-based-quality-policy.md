@@ -3502,3 +3502,49 @@ policy layer applies this layer first. The inventory remains 242 baseline
 identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows.
 The owner approved the one-to-one rebind on 2026-12-06. This record is not
 scanner, hosted-check or release evidence.
+
+## Decisions recorded on 2026-12-07
+
+### serde_json 1.0.157 Semgrep companion and WASM provenance rebind (owner approved 2026-12-07)
+
+RUSTSEC-2026-0649 and RUSTSEC-2026-0650 make the required Cargo Deny checks
+for `native/rust_ext`, `frontend/rust-crypto` and `frontend/wasm-sanitizer`
+fail for the locked `serde_json` 1.0.151; 1.0.157 fixes both. The owner
+approved early adoption of exactly 1.0.157 on 2026-12-07; the cooldown
+exception is recorded in `docs/DEPENDENCY_COOLDOWN_EMERGENCY.md`. Only the
+version and checksum of the `serde_json` record change in the three lockfiles.
+Both WASM crates reach `serde_json` only through the dev-dependency
+`wasm-bindgen-test`, so no WASM binary, JavaScript glue, type declaration or
+package manifest is rebuilt or changed, and every `packages` size and digest in
+`frontend/WASM_SOURCE_PROVENANCE.json` is unchanged. The repository generator
+`writeSourceProvenance` in `frontend/scripts/wasm-source-provenance.mjs`
+re-records only the two lockfile digests, `rust-crypto/Cargo.lock` from
+`6c5916c2…` to `599e4bf3…` and `wasm-sanitizer/Cargo.lock` from `d0fc3bc8…`
+to `ec24246b…` with unchanged sizes, and the source tree digest from
+`b99d58af…` to `cbde411d…`.
+
+The sanitizer lockfile and the provenance are companions of the SafeHtml row
+(row 15, index 14). Their companion digests in
+`quality/semgrep-dispositions.json` move from `d0fc3bc8…` to `ec24246b…` and
+from `2ff284c3…` to `bca370ca…`, and the public-integrity identities in
+disposition records 447 and 444 are rebound one-to-one to the SHA-1 of the new
+digest hex. As in the 2026-11-22 Rust `url` dependency rebind of the same
+records, only the identity bytes change: path, detector type, category, owner,
+review date, evidence and the 2027-01-10 expiry are unchanged. The ledger row
+keeps its finding, reason, context, line digest, other companions, approval
+date and expiry.
+
+A newest `_serde_json` projection layer in
+`tests/test_verify_secrets_baseline.py` heads the chain. In the ledger it
+reverses the two companion digests, and the result must match the
+`_page_header` layer's pinned digest. In the provenance it reverses the two
+lockfile digests and the source tree digest, and in the sanitizer lockfile the
+exact `serde_json` record; both results must match the digests the RUSTSEC-2026
+`url` layer pinned as current. Records 444 and 447 must match their canonical
+digests before and after restoration, only their identity bytes may differ, and
+a partial rebind fails. The password copy policy layer and the RUSTSEC-2026
+source and policy layers apply this layer first, and the page header layer
+applies it first to the ledger. The inventory remains 242 baseline identities,
+524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. The owner
+approved the one-to-one rebind on 2026-12-07. This record is not scanner,
+hosted-check or release evidence.
