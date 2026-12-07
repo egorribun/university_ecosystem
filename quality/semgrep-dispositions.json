@@ -450,7 +450,7 @@
         },
         {
           "path": "frontend/WASM_SOURCE_PROVENANCE.json",
-          "sha256": "2ff284c35deb60069bed12cc51e99fa1803b4bde8583ddae784ca559a163a8a7"
+          "sha256": "bca370ca768bceee8d6670c3625733ecca7a1d9d9c4482d5f31636227fae359e"
         },
         {
           "path": "frontend/wasm-sanitizer/src/lib.rs",
@@ -462,7 +462,7 @@
         },
         {
           "path": "frontend/wasm-sanitizer/Cargo.lock",
-          "sha256": "d0fc3bc866689802ea09949b8e7ba88cba2bb76f7d48986e025c7d29e9a39a6f"
+          "sha256": "ec24246bc66bf8e840ecfb9b0466d590a4c01bf646b0f000b33477c90e833abf"
         },
         {
           "path": "frontend/wasm-sanitizer/pkg/package.json",

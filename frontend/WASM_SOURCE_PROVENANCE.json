@@ -4,7 +4,7 @@
     {
       "path": "rust-crypto/Cargo.lock",
       "size": 21964,
-      "sha256": "6c5916c29fec05a1c9d0a253e23e02df57c5bbad2f7f3547211b9e27b9578ccf"
+      "sha256": "599e4bf3cbda05d4d21902400df816ac4a01582ba7ecab47b47b50a6df9e74d5"
     },
     {
       "path": "rust-crypto/Cargo.toml",
@@ -19,7 +19,7 @@
     {
       "path": "wasm-sanitizer/Cargo.lock",
       "size": 30174,
-      "sha256": "d0fc3bc866689802ea09949b8e7ba88cba2bb76f7d48986e025c7d29e9a39a6f"
+      "sha256": "ec24246bc66bf8e840ecfb9b0466d590a4c01bf646b0f000b33477c90e833abf"
     },
     {
       "path": "wasm-sanitizer/Cargo.toml",
@@ -32,7 +32,7 @@
       "sha256": "91eb2a042d5495b52b6537ee0cad8ef258afe421316f9309f650f0b63d6c4293"
     }
   ],
-  "source_tree_sha256": "b99d58afa01c74b961575543f6362655ba2d9ef6b8ae03f095a87101d787a082",
+  "source_tree_sha256": "cbde411d9b5ed0e8a1afcf9a87c1d248537110b11bf6c6668d01a45c4c3758ab",
   "packages": {
     "rust-crypto/pkg/package.json": {
       "size": 306,

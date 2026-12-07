@@ -724,3 +724,39 @@ the exact pins remain as ordinary reproducibility pins; no source change is
 required. Close the exception with a docs-only change that appends a closing
 paragraph to this entry and updates the early-exception tracking in
 `docs/superpowers/plans/STATUS.md`.
+
+## Exact serde_json security exception, 2026-12-07
+
+[RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649) and
+[RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650), both
+dated 2026-12-06, affect `serde_json` before 1.0.157; 1.0.157 fixes both. From
+their publication the required Cargo Deny checks for `native/rust_ext`,
+`frontend/rust-crypto` and `frontend/wasm-sanitizer` failed for the locked
+1.0.151. On 2026-12-07 owner egorribun explicitly approved early adoption
+of exactly `serde_json 1.0.157` as an emergency exception to the cooldown. The
+owner is the approving security reviewer. The
+[official release metadata](https://crates.io/api/v1/crates/serde_json/1.0.157)
+gives the publication time `2026-12-07T03:08:15.108030Z`, so the exception
+expires at `2026-12-14T03:08:15.108030Z`.
+
+The exception covers only the version/checksum records of `serde_json` in
+`native/rust_ext/Cargo.lock`, `frontend/rust-crypto/Cargo.lock` and
+`frontend/wasm-sanitizer/Cargo.lock`; the approved checksum is the exact value
+in those records, verified against the release metadata. The fuzz lockfiles do
+not contain `serde_json`. The registry metadata of 1.0.157 keeps the license,
+`rust-version` and non-optional dependency list of 1.0.151; it adds only the
+optional `foldhash` dependency, which no crate here enables, so the
+`dependencies` lists of the lock records are unchanged.
+
+No other crate receives a cooldown exception, and the Cargo Deny configuration
+and global maturity rule remain unchanged. The yanked `pin-project-lite` 0.2.17
+stays locked: Cargo Deny reports it as a warning, and its successor 0.2.19 is
+taken only after it matures. No advisory suppression, scanner bypass, merge or
+deployment is authorized by this exception. All required hosted checks remain
+mandatory on the final source.
+
+Closure procedure: after `2026-12-14T03:08:15.108030Z` the release is mature
+and the exact lock records remain as ordinary reproducibility pins; no source
+change is required. Close the exception with a docs-only change that appends a
+closing paragraph to this entry and updates the early-exception tracking in
+`docs/superpowers/plans/STATUS.md`.
