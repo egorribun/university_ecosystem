@@ -315,6 +315,39 @@ const createMfaChallenge = ({
   }
 }
 
+/**
+ * Users returned by `GET /users`: the signed-in profile plus a teacher and a
+ * classmate. Admins receive the full `UserOut` shape; everyone else receives
+ * `UserPublicOut`, which never carries an email address.
+ */
+const listDirectoryUsers = (profile: User, { asAdmin }: { asAdmin: boolean }) =>
+  [
+    {
+      id: profile.id,
+      email: profile.email,
+      full_name: profile.full_name,
+      role: profile.role,
+      group_id: profile.group_id,
+      avatar_url: profile.avatar_url,
+    },
+    {
+      id: "uuid-2",
+      email: "teacher@example.com",
+      full_name: "Мария Петрова",
+      role: "teacher",
+      group_id: null,
+      avatar_url: null,
+    },
+    {
+      id: "uuid-3",
+      email: "classmate@example.com",
+      full_name: "Пётр Сидоров",
+      role: "student",
+      group_id: profile.group_id,
+      avatar_url: null,
+    },
+  ].map(({ email, ...user }) => ({ ...user, ...(asAdmin ? { email } : {}), is_active: true }))
+
 const decodeCursor = (value: string | null): number => {
   if (!value) return 0
   const index = Number.parseInt(value, 10)
@@ -705,6 +738,68 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
       return
     }
 
+    // Report-only CSP violations from the preview server's policy.
+    if (normPath === "api/csp-report" && method === "POST") {
+      await route.fulfill({ status: 204 })
+      return
+    }
+
+    // Sensitive settings actions first request a step-up challenge.
+    if (normPath === "api/auth/mfa/step-up" && method === "POST") {
+      const challenge = state.mfa.stepUpChallenge
+      await route.fulfill(
+        challenge
+          ? { status: 202, contentType: "application/json", body: JSON.stringify(challenge) }
+          : {
+              status: 401,
+              contentType: "application/json",
+              body: JSON.stringify({ detail: "Step-up is unavailable" }),
+            }
+      )
+      return
+    }
+
+    // The admin users table and the messenger member search list users.
+    if (normPath === "api/users" && method === "GET") {
+      const nameFilter = (
+        url.searchParams.get("full_name") ??
+        url.searchParams.get("search") ??
+        ""
+      ).toLocaleLowerCase("ru")
+      const roleFilter = url.searchParams.get("role")
+      const groupFilter = url.searchParams.get("group_id")
+      const limit = Number(url.searchParams.get("limit") ?? "50")
+      const offset = Number(url.searchParams.get("offset") ?? "0")
+      if (
+        !Number.isSafeInteger(limit) ||
+        limit < 1 ||
+        limit > 100 ||
+        !Number.isSafeInteger(offset) ||
+        offset < 0
+      ) {
+        await route.fulfill({
+          status: 422,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "Validation error" }),
+        })
+        return
+      }
+      const users = listDirectoryUsers(state.profile, {
+        asAdmin: state.profile.role === "admin",
+      }).filter(
+        (user) =>
+          (user.full_name ?? "").toLocaleLowerCase("ru").includes(nameFilter) &&
+          (!roleFilter || user.role === roleFilter) &&
+          (!groupFilter || user.group_id === groupFilter)
+      )
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(users.slice(offset, offset + limit)),
+      })
+      return
+    }
+
     // --- Authentication ---
     if (normPath.includes("auth/login")) {
       const postData = route.request().postData() ?? ""
@@ -908,6 +1003,39 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
           })
           return
         }
+      }
+
+      // The "My events" tab reads one cursor page of registrations at a time.
+      if (normPath === "api/events/my/page" && method === "GET") {
+        const limit = Number.parseInt(url.searchParams.get("limit") ?? "12", 10)
+        const cursor = url.searchParams.get("cursor")
+        const locale = (request.headers()["accept-language"] || "").startsWith("en") ? "en" : "ru"
+        const registered = mockEvents.slice(0, 3)
+        const startIndex = decodeCursor(cursor)
+        const slice = registered.slice(startIndex, startIndex + limit)
+        const nextCursor =
+          startIndex + slice.length < registered.length
+            ? encodeCursor(startIndex + slice.length)
+            : null
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            items: slice.map((e) => ({
+              ...e,
+              title: locale === "en" ? e.title_en : e.title,
+              description: locale === "en" ? e.description_en : e.description,
+              is_registered: true,
+              my_qr_token: null,
+            })),
+            total: null,
+            limit,
+            cursor,
+            next_cursor: nextCursor,
+            has_more: nextCursor !== null,
+          }),
+        })
+        return
       }
 
       if (normPath.includes("api/events/my")) {

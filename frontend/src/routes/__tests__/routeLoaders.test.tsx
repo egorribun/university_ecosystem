@@ -115,7 +115,8 @@ describe("Route Loaders & validateSearch validation", () => {
 
       expect(newsDetailQueryOptions).toHaveBeenCalledWith("news-uuid", "en")
       expect(mockQueryClient.ensureQueryData).toHaveBeenCalledWith(
-        expect.objectContaining({ queryKey: ["news", "news-uuid", "en"] })
+        // A warmup that retried would hold the pending screen on a 404/5xx.
+        expect.objectContaining({ queryKey: ["news", "news-uuid", "en"], retry: false })
       )
     })
   })
@@ -148,6 +149,7 @@ describe("Route Loaders & validateSearch validation", () => {
         expect(mockQueryClient.ensureQueryData).toHaveBeenCalledWith(
           expect.objectContaining({
             queryKey: ["event", "test-event-uuid", ssrLanguage],
+            retry: false,
           })
         )
       }
@@ -183,15 +185,17 @@ describe("Route Loaders & validateSearch validation", () => {
       const context = { queryClient: mockQueryClient }
       await (loader as any)({ context })
 
-      // Should prefetch current user, groups and page schedule lessons
+      // Should prefetch current user, groups and page schedule lessons. None
+      // of the prefetches retries: a 5xx must reach the page at once instead
+      // of holding the router pending screen through the retry back-off.
       expect(mockQueryClient.ensureQueryData).toHaveBeenCalledWith(
-        expect.objectContaining({ queryKey: ["user", "me"] })
+        expect.objectContaining({ queryKey: ["user", "me"], retry: false })
       )
       expect(mockQueryClient.ensureQueryData).toHaveBeenCalledWith(
-        expect.objectContaining({ queryKey: ["schedule", "groups"] })
+        expect.objectContaining({ queryKey: ["schedule", "groups"], retry: false })
       )
       expect(mockQueryClient.ensureQueryData).toHaveBeenCalledWith(
-        expect.objectContaining({ queryKey: ["schedule", "lessons", "group-999"] })
+        expect.objectContaining({ queryKey: ["schedule", "lessons", "group-999"], retry: false })
       )
     })
 

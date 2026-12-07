@@ -1,8 +1,11 @@
-import { useSyncExternalStore, type ReactNode } from "react"
+import { useState, useSyncExternalStore, type ReactNode } from "react"
 import { m, AnimatePresence } from "framer-motion"
 import { useTranslation } from "react-i18next"
 import { WifiOff } from "lucide-react"
+import { useRouter } from "@tanstack/react-router"
+import type { AnyRouter } from "@tanstack/router-core"
 import { APP_HYDRATED_EVENT } from "@/app/hydration"
+import useMediaQuery from "@/hooks/useMediaQuery"
 import { useOnlineStatus } from "@/hooks/useOnlineStatus"
 import { cn } from "@/utils/cn"
 import { fadeVariants } from "@/utils/animations"
@@ -29,9 +32,27 @@ const Layout = ({ children, className }: LayoutProps) => {
     getAppHydrationSnapshot,
     getServerAppHydrationSnapshot
   )
+  // Absent only outside a RouterProvider (isolated component renders).
+  const router: AnyRouter | undefined = useRouter({ warn: false })
+  // A route change renders its page while the router still reports the page
+  // it is leaving as resolved. The first page of a document has no other page
+  // behind it, whether it was server-rendered, rendered on the client after
+  // hydration (`ssr: false` and `data-only` routes), or mounted only once its
+  // suspended content resumed. Framer Motion reads `initial` once, so capture
+  // the answer at mount.
+  const [mountedByNavigation] = useState(() => {
+    if (!router) return false
+    const { location, resolvedLocation } = router.state
+    return resolvedLocation !== undefined && resolvedLocation.pathname !== location.pathname
+  })
+  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const isOnline = useOnlineStatus()
   const { t } = useTranslation("system")
   const isLhci = import.meta.env.VITE_LHCI === "true"
+  // A fading page stays clickable while it is still translucent, and
+  // `MotionConfig reducedMotion="user"` keeps opacity animations, so reduced
+  // motion skips the entrance entirely.
+  const animateEntrance = appHydrated && mountedByNavigation && !prefersReducedMotion && !isLhci
 
   // Wave 120 SW3 (a11y/ARIA): switched `<m.main id="main">` to
   // `<m.div>` to fix duplicate main landmark — MainLayout already
@@ -47,7 +68,7 @@ const Layout = ({ children, className }: LayoutProps) => {
       tabIndex={-1}
       // The server and hydration snapshots stay visible for the first document.
       // Later client route mounts retain the composed entrance animation.
-      initial={isLhci || !appHydrated ? false : "hidden"}
+      initial={animateEntrance ? "hidden" : false}
       animate="visible"
       exit="exit"
       variants={fadeVariants}

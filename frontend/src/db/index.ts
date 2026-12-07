@@ -1,6 +1,6 @@
 import { createRxDatabase, type RxDatabase, addRxPlugin } from "rxdb"
 import { getRxStorageDexie } from "rxdb/plugins/storage-dexie"
-import { RxDBDevModePlugin } from "rxdb/plugins/dev-mode"
+import { disableWarnings, RxDBDevModePlugin } from "rxdb/plugins/dev-mode"
 import { wrappedValidateZSchemaStorage } from "rxdb/plugins/validate-z-schema"
 
 import { scheduleSchema, type ScheduleDoc } from "./schemas/schedule"
@@ -8,6 +8,9 @@ import { notesSchema, type NoteDoc } from "./schemas/notes"
 import { messagesSchema, type MessageDoc } from "./schemas/messages"
 
 if (import.meta.env.DEV && import.meta.env.MODE !== "test") {
+  // Keep the dev-mode checks but drop their console banner, which otherwise
+  // repeats on every development load. Production builds never reach here.
+  disableWarnings()
   addRxPlugin(RxDBDevModePlugin)
 }
 

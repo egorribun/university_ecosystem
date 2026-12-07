@@ -132,11 +132,11 @@ describe("AuthProvider caching", () => {
       vi.spyOn(logger, "logError").mockImplementation(() => undefined)
       const warningSpy = vi.spyOn(logger, "logWarning").mockImplementation(() => undefined)
       await act(() => result.current.logout())
-      // Logout cleanup separately records its profile-cache clear. This is not
-      // a malformed fixture; keep the complete list exact so extra warnings fail.
+      // No profile envelope is stored in this fixture, so logout cleanup has
+      // nothing to clear and reports no cache diagnostic. Keep the complete
+      // list exact so extra warnings fail.
       expect(warningSpy.mock.calls).toEqual([
         ["Server logout could not be confirmed; local cleanup will continue"],
-        ["profile_cache.cleared", { reason: "parse_error" }],
       ])
     } else {
       const hasCachedProfile = transition === "session expiry with cached profile"

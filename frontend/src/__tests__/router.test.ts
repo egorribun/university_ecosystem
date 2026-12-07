@@ -21,6 +21,7 @@ import {
 import { queryClient as browserQueryClient, setQueryCacheIdentity } from "@/app/queryClient"
 import { dashboardEventsQueryKey } from "@/hooks/useDashboardEvents"
 import { dashboardStoriesQueryKey } from "@/hooks/useDashboardStories"
+import { RoutePendingState } from "@/components/feedback/RoutePendingState"
 import { getRouter, type RouterContext } from "../router"
 
 type SsrAuthGetter = (() => RouterContext["auth"] | undefined) | undefined
@@ -348,19 +349,11 @@ describe("router.getRouter() — Wave 126 SSR auth context", { timeout: 60000 },
 
   it("provides an accessible visible pending component for suspended routes", () => {
     globalThis.__ssrAuthGetter__ = undefined
-    const pending = getRouter().options.defaultPendingComponent?.({})
+    const options = getRouter().options
 
-    expect(pending).toMatchObject({
-      type: "div",
-      props: {
-        role: "status",
-        "aria-live": "polite",
-        children: expect.objectContaining({
-          type: "span",
-          props: { children: "Loading…" },
-        }),
-      },
-    })
+    // The localized status itself is covered by RoutePendingState.test.tsx.
+    expect(options.defaultPendingComponent).toBe(RoutePendingState)
+    expect(options.defaultPendingMs).toBe(0)
   })
 
   it("uses history-entry scroll restoration while filter replacements opt out separately", () => {

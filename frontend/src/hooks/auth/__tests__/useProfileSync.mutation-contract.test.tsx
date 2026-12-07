@@ -1212,11 +1212,11 @@ describe("useProfileSync mutation contracts", () => {
   })
 
   it.each([
-    ["null value", null, signingKey],
-    ["missing signing key", testUser, null],
+    ["null value", null, signingKey, "user_cleared"],
+    ["missing signing key", testUser, null, "missing_signing_key"],
   ] as const)(
     "clears the cache when persistence inputs are incomplete (%s)",
-    async (_label, value, key) => {
+    async (_label, value, key, reason) => {
       localStorage.setItem(PROFILE_CACHE_STORAGE_KEY, "stale")
       localStorage.setItem(PROFILE_CACHE_VERSION_KEY, String(PROFILE_CACHE_SCHEMA_VERSION))
       const warningSpy = vi.spyOn(logger, "logWarning").mockImplementation(() => undefined)
@@ -1225,11 +1225,44 @@ describe("useProfileSync mutation contracts", () => {
 
       expect(localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)).toBeNull()
       expect(localStorage.getItem(PROFILE_CACHE_VERSION_KEY)).toBeNull()
-      expect(warningSpy).toHaveBeenCalledWith("profile_cache.cleared", {
-        reason: "parse_error",
-      })
+      expect(warningSpy.mock.calls).toEqual([["profile_cache.cleared", { reason }]])
     }
   )
+
+  it.each([
+    ["null value", null, signingKey],
+    ["missing signing key", testUser, null],
+  ] as const)(
+    "neither clears nor reports an empty cache when persistence inputs are incomplete (%s)",
+    async (_label, value, key) => {
+      localStorage.removeItem(PROFILE_CACHE_STORAGE_KEY)
+      localStorage.setItem(PROFILE_CACHE_VERSION_KEY, String(PROFILE_CACHE_SCHEMA_VERSION))
+      const removeItem = vi.spyOn(Storage.prototype, "removeItem")
+      const warningSpy = vi.spyOn(logger, "logWarning").mockImplementation(() => undefined)
+
+      await persistUserToCacheAsync(value, key)
+
+      expect(removeItem).not.toHaveBeenCalled()
+      expect(localStorage.getItem(PROFILE_CACHE_VERSION_KEY)).toBe(
+        String(PROFILE_CACHE_SCHEMA_VERSION)
+      )
+      expect(warningSpy).not.toHaveBeenCalled()
+    }
+  )
+
+  it("still removes the cache when storage cannot report whether an envelope is stored", async () => {
+    const removeItem = vi.spyOn(Storage.prototype, "removeItem")
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("storage read blocked")
+    })
+    const warningSpy = vi.spyOn(logger, "logWarning").mockImplementation(() => undefined)
+
+    await persistUserToCacheAsync(null, signingKey)
+
+    expect(removeItem).toHaveBeenCalledWith(PROFILE_CACHE_STORAGE_KEY)
+    expect(removeItem).toHaveBeenCalledWith(PROFILE_CACHE_VERSION_KEY)
+    expect(warningSpy).toHaveBeenCalledWith("profile_cache.cleared", { reason: "user_cleared" })
+  })
 
   it("does not write an encrypted snapshot after the component unmounts", async () => {
     const setItemSpy = vi.spyOn(Storage.prototype, "setItem")
@@ -2224,6 +2257,28 @@ describe("useProfileSync mutation contracts", () => {
     expect(getSpy).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ["a non-ASCII envelope that cannot be sent", "\u0080cache", "invalid_header"],
+    ["an envelope the server rejects", "cache-envelope", "header_rejected"],
+  ] as const)("reports %s with its own clear reason", async (_label, envelope, reason) => {
+    localStorage.setItem(PROFILE_CACHE_STORAGE_KEY, envelope)
+    const warningSpy = vi.spyOn(logger, "logWarning").mockImplementation(() => undefined)
+    const getSpy = vi.spyOn(api, "get")
+    if (reason === "header_rejected") {
+      getSpy.mockRejectedValueOnce(
+        new AxiosError("bad envelope", "ERR_BAD_REQUEST", undefined, null, {
+          status: 400,
+        } as never)
+      )
+    }
+    getSpy.mockResolvedValue({ data: testUser } as never)
+
+    await expect(fetchCurrentUser()).resolves.toEqual(testUser)
+
+    expect(localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)).toBeNull()
+    expect(warningSpy.mock.calls).toEqual([["profile_cache.cleared", { reason }]])
+  })
+
   it("restores a valid encrypted snapshot while the authoritative request is pending", async () => {
     await writeEncryptedEnvelope(snapshot("encrypted-cache-user"))
 
@@ -2648,9 +2703,12 @@ describe("useProfileSync mutation contracts", () => {
 
     await waitFor(() =>
       expect(warningSpy).toHaveBeenCalledWith("profile_cache.cleared", {
-        reason: "parse_error",
+        reason: "missing_signing_key",
       })
     )
+    expect(warningSpy).not.toHaveBeenCalledWith("profile_cache.cleared", {
+      reason: "parse_error",
+    })
     expect(importKeySpy).not.toHaveBeenCalled()
     unmount()
   })

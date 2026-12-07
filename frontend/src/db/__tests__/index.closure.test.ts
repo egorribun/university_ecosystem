@@ -1,20 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-const { addRxPlugin, createRxDatabase, getRxStorageDexie, wrappedValidateZSchemaStorage } =
-  vi.hoisted(() => ({
-    addRxPlugin: vi.fn(),
-    createRxDatabase: vi.fn(),
-    getRxStorageDexie: vi.fn(() => "dexie-storage"),
-    wrappedValidateZSchemaStorage: vi.fn(({ storage }: { storage: unknown }) => ({
-      storage,
-    })),
-  }))
+const {
+  addRxPlugin,
+  createRxDatabase,
+  disableWarnings,
+  getRxStorageDexie,
+  wrappedValidateZSchemaStorage,
+} = vi.hoisted(() => ({
+  addRxPlugin: vi.fn(),
+  disableWarnings: vi.fn(),
+  createRxDatabase: vi.fn(),
+  getRxStorageDexie: vi.fn(() => "dexie-storage"),
+  wrappedValidateZSchemaStorage: vi.fn(({ storage }: { storage: unknown }) => ({
+    storage,
+  })),
+}))
 
 vi.mock("rxdb", () => ({
   addRxPlugin,
   createRxDatabase,
 }))
-vi.mock("rxdb/plugins/dev-mode", () => ({ RxDBDevModePlugin: "dev-mode-plugin" }))
+vi.mock("rxdb/plugins/dev-mode", () => ({
+  disableWarnings,
+  RxDBDevModePlugin: "dev-mode-plugin",
+}))
 vi.mock("rxdb/plugins/storage-dexie", () => ({ getRxStorageDexie }))
 vi.mock("rxdb/plugins/validate-z-schema", () => ({ wrappedValidateZSchemaStorage }))
 
@@ -54,6 +63,7 @@ describe("RxDB database lifecycle", () => {
     try {
       await import("../index")
       expect(addRxPlugin).not.toHaveBeenCalled()
+      expect(disableWarnings).not.toHaveBeenCalled()
     } finally {
       vi.unstubAllEnvs()
     }
@@ -68,6 +78,11 @@ describe("RxDB database lifecycle", () => {
     try {
       await import("../index")
       expect(addRxPlugin).toHaveBeenCalledWith("dev-mode-plugin")
+      // The checks stay on; only the repeated console banner is silenced.
+      expect(disableWarnings).toHaveBeenCalledOnce()
+      const [silenced] = disableWarnings.mock.invocationCallOrder
+      const [registered] = addRxPlugin.mock.invocationCallOrder
+      expect(silenced).toBeLessThan(registered ?? Number.NEGATIVE_INFINITY)
     } finally {
       vi.unstubAllEnvs()
     }
@@ -81,6 +96,7 @@ describe("RxDB database lifecycle", () => {
     try {
       await import("../index")
       expect(addRxPlugin).not.toHaveBeenCalled()
+      expect(disableWarnings).not.toHaveBeenCalled()
     } finally {
       vi.unstubAllEnvs()
     }

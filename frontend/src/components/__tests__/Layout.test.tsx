@@ -25,6 +25,22 @@ vi.mock("react", async (importOriginal) => {
 })
 
 const state = vi.hoisted(() => ({ online: true }))
+// `resolvedLocation` is undefined until the router has resolved the first
+// location of the document, and names the page being left while a route change
+// renders the next one. `null` models a render outside any RouterProvider.
+type RouterLocation = { pathname: string }
+const routerState = vi.hoisted(() => ({
+  router: null as {
+    state: { location: RouterLocation; resolvedLocation: RouterLocation | undefined }
+  } | null,
+}))
+const routerAt = (pathname: string, resolvedPathname?: string) => ({
+  state: {
+    location: { pathname },
+    resolvedLocation: resolvedPathname === undefined ? undefined : { pathname: resolvedPathname },
+  },
+})
+const media = vi.hoisted(() => ({ reducedMotion: false }))
 const translation = vi.hoisted(() => ({
   useTranslation: vi.fn(() => ({ t: (key: string) => key })),
 }))
@@ -67,6 +83,11 @@ vi.mock("framer-motion", () => {
   }
 })
 vi.mock("@/hooks/useOnlineStatus", () => ({ useOnlineStatus: () => state.online }))
+vi.mock("@tanstack/react-router", () => ({ useRouter: () => routerState.router }))
+vi.mock("@/hooks/useMediaQuery", () => ({
+  default: (query: string) =>
+    query === "(prefers-reduced-motion: reduce)" ? media.reducedMotion : false,
+}))
 vi.mock("react-i18next", () => ({ useTranslation: translation.useTranslation }))
 
 import Layout from "@/components/Layout"
@@ -74,6 +95,8 @@ import Layout from "@/components/Layout"
 describe("Layout", () => {
   beforeEach(() => {
     state.online = true
+    routerState.router = routerAt("/dashboard")
+    media.reducedMotion = false
     reactSubscriptions.callbacks.length = 0
     delete window.__APP_HYDRATED
     translation.useTranslation.mockClear()
@@ -148,6 +171,7 @@ describe("Layout", () => {
 
   it("uses the composed entrance for client route mounts after hydration", () => {
     window.__APP_HYDRATED = true
+    routerState.router = routerAt("/news", "/dashboard")
     const route = (name: string) => <Layout key={name}>{name} content</Layout>
     const { container, rerender } = render(route("News"))
 
@@ -172,6 +196,8 @@ describe("Layout", () => {
 
   it("keeps SSR and first hydration visible when the sentinel is already published", async () => {
     window.__APP_HYDRATED = true
+    // A server-rendered route is resolved before React hydrates it.
+    routerState.router = routerAt("/news", "/news")
     const serverMarkup = renderToString(<Layout>Hydrated route</Layout>)
 
     expect(serverMarkup).toContain('data-motion-initial="false"')
@@ -193,9 +219,11 @@ describe("Layout", () => {
 
       expect(recoverableErrors).toEqual([])
       expect(consoleError).not.toHaveBeenCalled()
+      // Publishing hydration re-renders the shell, but the first page of the
+      // document still has no entrance to run.
       expect(container.querySelector("[data-scroll-root]")).toHaveAttribute(
         "data-motion-initial",
-        "hidden"
+        "false"
       )
       expect(container.querySelector("[data-scroll-root]")).toHaveAttribute(
         "data-motion-animate",
@@ -212,8 +240,56 @@ describe("Layout", () => {
     }
   })
 
+  it("keeps the first route visible when it mounts on the client after hydration", () => {
+    // `ssr: false` and `data-only` routes render their page after hydration,
+    // before the router has resolved the first location.
+    window.__APP_HYDRATED = true
+    routerState.router = routerAt("/activity")
+    const { container, rerender } = render(<Layout>Activity</Layout>)
+    expect(container.firstElementChild).toHaveAttribute("data-motion-initial", "false")
+
+    // The decision belongs to the mount: a later navigation does not turn the
+    // already visible page into an entrance.
+    routerState.router = routerAt("/events", "/activity")
+    rerender(<Layout>Activity</Layout>)
+    expect(container.firstElementChild).toHaveAttribute("data-motion-initial", "false")
+    expect(container.firstElementChild).toHaveAttribute("data-motion-animate", "visible")
+  })
+
+  it("keeps the first route visible when its page mounts after the location resolved", () => {
+    // A page that suspends mounts only after the router has resolved the
+    // document's first location; nothing was left behind for it to replace.
+    window.__APP_HYDRATED = true
+    routerState.router = routerAt("/activity", "/activity")
+
+    const { container } = render(<Layout>Activity</Layout>)
+
+    expect(container.firstElementChild).toHaveAttribute("data-motion-initial", "false")
+  })
+
+  it("skips the route entrance when the user prefers reduced motion", () => {
+    window.__APP_HYDRATED = true
+    routerState.router = routerAt("/events", "/dashboard")
+    media.reducedMotion = true
+
+    const { container } = render(<Layout>Events</Layout>)
+
+    expect(container.firstElementChild).toHaveAttribute("data-motion-initial", "false")
+  })
+
+  it("treats a shell rendered outside a router as a first mount", () => {
+    window.__APP_HYDRATED = true
+    routerState.router = null
+
+    const { container } = render(<Layout>Story</Layout>)
+
+    expect(container.firstElementChild).toHaveAttribute("data-motion-initial", "false")
+  })
+
   it("disables the entrance animation for Lighthouse audits", () => {
     vi.stubEnv("VITE_LHCI", "true")
+    window.__APP_HYDRATED = true
+    routerState.router = routerAt("/events", "/dashboard")
     const { container } = render(<Layout>Audit shell</Layout>)
 
     expect(container.firstElementChild).toHaveAttribute("data-motion-initial", "false")

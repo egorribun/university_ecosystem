@@ -329,7 +329,7 @@ describe("useProfileSync focused mutation survivor contracts", () => {
       )
       expect(profileKeyRemovals).toHaveLength(1)
       expect(warning.mock.calls.filter(([event]) => event === "profile_cache.cleared")).toEqual([
-        ["profile_cache.cleared", { reason: "parse_error" }],
+        ["profile_cache.cleared", { reason: "unauthorized" }],
       ])
       expect(view.result.current.user).toBeNull()
       expect(queryClient.getQueryData(privateQueryKey)).toBeUndefined()

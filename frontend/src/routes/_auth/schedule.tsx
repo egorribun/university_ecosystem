@@ -29,11 +29,16 @@ export const Route = createFileRoute("/_auth/schedule")({
   // undefined) so a backend hiccup on the lessons endpoint doesn't fail
   // the loader (which would render a blank page); useScheduleData
   // re-fetches client-side on hydration.
+  //
+  // The prefetches do not retry: the router shows its pending screen until
+  // the loader settles, so a 5xx must fail at once into the page, whose own
+  // queries keep their retry back-off behind the page's loading and error
+  // states.
   validateSearch: (search: Record<string, unknown>) => v.parse(scheduleSearchSchema, search),
   loader: async ({ context }) => {
     const [userResult] = await Promise.allSettled([
-      context.queryClient.ensureQueryData(currentUserQueryOptions()),
-      context.queryClient.ensureQueryData(scheduleGroupsQueryOptions()),
+      context.queryClient.ensureQueryData({ ...currentUserQueryOptions(), retry: false }),
+      context.queryClient.ensureQueryData({ ...scheduleGroupsQueryOptions(), retry: false }),
     ])
     if (
       userResult.status === "fulfilled" &&
@@ -41,7 +46,10 @@ export const Route = createFileRoute("/_auth/schedule")({
       typeof userResult.value.group_id === "string"
     ) {
       await context.queryClient
-        .ensureQueryData(pageScheduleQueryOptions(userResult.value.group_id))
+        .ensureQueryData({
+          ...pageScheduleQueryOptions(userResult.value.group_id),
+          retry: false,
+        })
         .catch(() => undefined)
     }
   },
