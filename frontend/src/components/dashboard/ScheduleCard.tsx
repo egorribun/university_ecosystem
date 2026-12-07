@@ -281,7 +281,10 @@ export const ScheduleCard = memo(function ScheduleCard({
                     style={{ "--stagger-i": idx } as React.CSSProperties}
                   >
                     <div className="flex w-full items-center justify-between gap-3">
-                      <span className="text-base font-semibold leading-tight text-text-primary line-clamp-2">
+                      <span
+                        className="text-base font-semibold leading-tight text-text-primary line-clamp-2"
+                        title={l.subject}
+                      >
                         {l.subject}
                       </span>
                       <span className="shrink-0 text-sm font-medium tabular-nums text-brand">

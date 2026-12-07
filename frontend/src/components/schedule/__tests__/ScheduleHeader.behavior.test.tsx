@@ -187,7 +187,7 @@ describe("ScheduleHeader user-visible behavior", () => {
       timeLeftText: "Current lesson ends in 45 minutes",
       timeLeftShort: "45min",
     })
-    expect(screen.getByRole("heading", { level: 3, name: "Linear Algebra" })).toBeVisible()
+    expect(screen.getByRole("heading", { level: 2, name: "Linear Algebra" })).toBeVisible()
     expect(screen.getByText("Dr. Ivanova")).toBeVisible()
     expect(screen.getByText("ГУК-305")).toBeVisible()
     expect(screen.getByText("10:00–11:15")).toBeVisible()
@@ -204,7 +204,7 @@ describe("ScheduleHeader user-visible behavior", () => {
       timeLeftText: "Next lesson starts in 15 minutes",
       timeLeftShort: "15min",
     })
-    expect(screen.getByRole("heading", { level: 3, name: "Linear Algebra" })).toBeVisible()
+    expect(screen.getByRole("heading", { level: 2, name: "Linear Algebra" })).toBeVisible()
     expect(screen.getByText("Dr. Ivanova")).toBeVisible()
     expect(screen.getByText("ГУК-305")).toBeVisible()
     expect(screen.getByText("11:00–12:30")).toBeVisible()
@@ -276,9 +276,9 @@ describe("ScheduleHeader user-visible behavior", () => {
       timeLeftText: "Current lesson ends in 5 minutes",
       timeLeftShort: "5min",
     })
-    expect(screen.getByRole("heading", { level: 3, name: "Current Seminar" })).toBeVisible()
+    expect(screen.getByRole("heading", { level: 2, name: "Current Seminar" })).toBeVisible()
     expect(
-      screen.queryByRole("heading", { level: 3, name: "Linear Algebra" })
+      screen.queryByRole("heading", { level: 2, name: "Linear Algebra" })
     ).not.toBeInTheDocument()
     expect(screen.queryByRole("timer")).not.toBeInTheDocument()
   })
@@ -332,5 +332,18 @@ describe("ScheduleHeader user-visible behavior", () => {
     rerenderHeader({ selectedGroup: "g2", todayLessons: [] })
     expect(screen.getByText("No more lessons today")).toBeVisible()
     expect(screen.queryByText("Great day! All lessons complete")).not.toBeInTheDocument()
+  })
+
+  it("tells no day status when the schedule could not be loaded", async () => {
+    const { rerenderHeader } = await renderHeader({
+      todayLessons: [],
+      nowTick: new Date("2026-06-15T08:00:00"),
+      scheduleUnavailable: true,
+    })
+    expect(screen.queryByText("No more lessons today")).not.toBeInTheDocument()
+    expect(screen.queryByText("Great day! All lessons complete")).not.toBeInTheDocument()
+
+    rerenderHeader({ scheduleUnavailable: false })
+    expect(screen.getByText("No more lessons today")).toBeVisible()
   })
 })

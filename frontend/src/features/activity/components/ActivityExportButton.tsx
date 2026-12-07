@@ -142,13 +142,9 @@ export function ActivityExportButton({ contentRef }: ActivityExportButtonProps) 
         {exporting ? (
           <Loader2 size={16} className="animate-spin" aria-hidden="true" />
         ) : feedback?.type === "success" ? (
-          <Check size={16} className="text-[var(--activity-positive-accent)]" aria-hidden="true" />
+          <Check size={16} className="text-success-text" aria-hidden="true" />
         ) : feedback?.type === "error" ? (
-          <AlertCircle
-            size={16}
-            className="text-[var(--activity-negative-accent)]"
-            aria-hidden="true"
-          />
+          <AlertCircle size={16} className="text-error-text" aria-hidden="true" />
         ) : (
           <Download size={16} aria-hidden="true" />
         )}

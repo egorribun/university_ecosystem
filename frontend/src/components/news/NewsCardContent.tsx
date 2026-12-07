@@ -78,7 +78,7 @@ const NewsCardContent = ({
       {/* Title — Wave 116 SW3: h2 keeps heading-order sequential under page h1.
           The clamped heading would clip the link's focus ring, so the card
           draws it (NewsCardView: has-[a:focus-visible]). */}
-      <h2 className="font-semibold leading-snug text-text-primary text-base line-clamp-2">
+      <h2 className="font-semibold leading-snug text-text-primary text-base line-clamp-2 wrap-break-word">
         <Link
           {...previewTrigger}
           to="/news/$id"
@@ -95,7 +95,7 @@ const NewsCardContent = ({
       {/* Preview */}
       <p
         data-card-clip="excerpt"
-        className="text-sm leading-relaxed text-(--text-secondary) line-clamp-2"
+        className="text-sm leading-relaxed text-(--text-secondary) line-clamp-2 wrap-break-word"
       >
         {preview}
       </p>

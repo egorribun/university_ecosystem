@@ -4,6 +4,7 @@ import useMediaQuery from "@/hooks/useMediaQuery"
 import { useTranslation } from "react-i18next"
 import { motion as motionTokens } from "@/theme/tokens"
 import { Card } from "@/components/ui/Card"
+import { useChartWidth } from "./useChartWidth"
 
 type BarData = { label: string; value: number; max?: number }
 
@@ -19,6 +20,8 @@ const GAP = 8
 const LABEL_WIDTH = 80
 const VALUE_WIDTH = 40
 const PADDING = { top: 8, right: 8, bottom: 8, left: 8 }
+// Width the chart is laid out for before it is measured (SSR, first render).
+const BASE_WIDTH = 400
 
 export function ActivityBarChart({
   data,
@@ -28,6 +31,9 @@ export function ActivityBarChart({
 }: ActivityBarChartProps) {
   const { t } = useTranslation(["activity"])
   const reduce = useMediaQuery("(prefers-reduced-motion: reduce)")
+  // The viewBox follows the rendered width, so one user unit is one CSS pixel
+  // and the labels and bars keep their size on every screen.
+  const [svgRef, svgWidth] = useChartWidth(BASE_WIDTH)
 
   const { bars, svgHeight, barAreaWidth } = useMemo(() => {
     if (data.length === 0) return { bars: [], svgHeight: 0, barAreaWidth: 0 }
@@ -39,7 +45,6 @@ export function ActivityBarChart({
       }),
       1
     )
-    const svgWidth = 400 // viewBox width
     const barAreaWidth = svgWidth - PADDING.left - LABEL_WIDTH - VALUE_WIDTH - PADDING.right
     const svgHeight = PADDING.top + data.length * (BAR_HEIGHT + GAP) - GAP + PADDING.bottom
 
@@ -57,7 +62,7 @@ export function ActivityBarChart({
     })
 
     return { bars, svgHeight, barAreaWidth }
-  }, [data])
+  }, [data, svgWidth])
 
   if (data.length === 0) {
     return (
@@ -77,7 +82,8 @@ export function ActivityBarChart({
         {title ?? t("activity:charts.gradesBySubject")}
       </h3>
       <svg
-        viewBox={`0 0 400 ${svgHeight}`}
+        ref={svgRef}
+        viewBox={`0 0 ${svgWidth} ${svgHeight}`}
         className="block w-full"
         role="img"
         aria-label={ariaLabel}
@@ -93,7 +99,14 @@ export function ActivityBarChart({
               fontSize={11}
               fontWeight={600}
             >
-              {bar.label.length > 10 ? `${bar.label.slice(0, 10)}…` : bar.label}
+              {bar.label.length > 10 ? (
+                <>
+                  <title>{bar.label}</title>
+                  {`${bar.label.slice(0, 10)}…`}
+                </>
+              ) : (
+                bar.label
+              )}
             </text>
 
             {/* Background track */}
@@ -129,7 +142,7 @@ export function ActivityBarChart({
               textAnchor="start"
               fill="var(--text-primary)"
               fontSize={12}
-              fontWeight={700}
+              fontWeight={600}
             >
               {bar.max ? `${bar.value.toFixed(1)}/${bar.max}` : bar.value.toFixed(1)}
             </text>

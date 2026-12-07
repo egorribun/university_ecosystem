@@ -207,13 +207,47 @@ async function expectPopulatedValues(
 
   const trend = page.getByRole("img", { name: copy.trend, exact: true })
   await expect(trend).toBeVisible()
-  for (const date of copy.dates) await expect(trend.getByText(date, { exact: true })).toBeVisible()
+  // The viewBox follows the rendered width, so one unit is one CSS pixel and
+  // the axis text keeps its size on every screen.
+  const box = await trend.boundingBox()
+  const [, , width = 0, height = 0] = ((await trend.getAttribute("viewBox")) ?? "")
+    .split(" ")
+    .map(Number)
+  expect(Math.abs(width - (box?.width ?? 0))).toBeLessThanOrEqual(1)
+  // The edge dates always show; the middle one only where it cannot collide.
+  const [firstDate = "", middleDate = "", lastDate = ""] = copy.dates
+  await expect(trend.getByText(firstDate, { exact: true })).toBeVisible()
+  await expect(trend.getByText(lastDate, { exact: true })).toBeVisible()
+  await expect(trend.getByText(middleDate, { exact: true })).toHaveCount(width >= 360 ? 1 : 0)
+  // Every axis label stays inside the chart.
+  for (const label of await trend.locator("text").all()) {
+    const labelBox = await label.boundingBox()
+    expect(labelBox?.x ?? -1).toBeGreaterThanOrEqual((box?.x ?? 0) - 1)
+    expect((labelBox?.x ?? 0) + (labelBox?.width ?? 0)).toBeLessThanOrEqual(
+      (box?.x ?? 0) + (box?.width ?? 0) + 1
+    )
+  }
+  // The value axis of a percentage series is 0-100 %.
+  await expect(trend.locator("text[text-anchor='end']").filter({ hasText: /^\d+$/u })).toHaveText([
+    "0",
+    "25",
+    "50",
+    "75",
+    "100",
+  ])
   // The visible polyline must plot sorted daily ratios (73%, 80%, 60%), not recent-feed counts.
+  // Plot padding: top 12, right 12, bottom 28, left 36.
+  const plotWidth = width - 48
+  const plotHeight = height - 40
   const points = await trend.locator("polyline").getAttribute("points")
   const coordinates = points?.split(/[ ,]/u).map(Number)
   expect(coordinates).toHaveLength(6)
-  for (const [index, expected] of [36, 64.5, 212, 23.6666666667, 388, 140.3333333333].entries()) {
-    expect(coordinates?.[index]).toBeCloseTo(expected, 5)
+  for (const [index, ratio] of [73, 80, 60].entries()) {
+    expect(coordinates?.[index * 2]).toBeCloseTo(36 + (index / 2) * plotWidth, 5)
+    expect(coordinates?.[index * 2 + 1]).toBeCloseTo(
+      12 + plotHeight - (ratio / 100) * plotHeight,
+      5
+    )
   }
   const trendTable = page.getByRole("table", { name: copy.trend, exact: true })
   await expect(trendTable.locator("tbody th")).toHaveText([...copy.dates])

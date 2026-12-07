@@ -64,10 +64,16 @@ describe("Activity comparison presentation", () => {
     expect(indicators[0]).toHaveAttribute("aria-hidden", "true")
   })
 
-  it("uses the configured metric color for its current value", async () => {
+  it("marks the label with the metric color and keeps the value on the neutral text token", async () => {
     await renderComparison("en", 12, 20)
 
-    expect(screen.getByText("12")).toHaveStyle({ color: "rgb(12, 34, 56)" })
+    expect(screen.getByTestId("comparative-metric-mark")).toHaveStyle({
+      backgroundColor: "rgb(12, 34, 56)",
+    })
+    expect(screen.getByTestId("comparative-metric-mark")).toHaveAttribute("aria-hidden", "true")
+    // A raw metric hue (emerald-500, amber-500) fails 3:1 as text on a light card.
+    expect(screen.getByText("12")).toHaveClass("text-text-primary")
+    expect(screen.getByText("12")).not.toHaveAttribute("style")
   })
 
   it.each([
@@ -76,14 +82,14 @@ describe("Activity comparison presentation", () => {
       current: 12,
       delta: 20,
       label: "+20.0%",
-      token: "text-[var(--activity-positive-accent)]",
+      token: "text-success-text",
     },
     {
       direction: "negative",
       current: 8,
       delta: -20,
       label: "-20.0%",
-      token: "text-[var(--activity-negative-accent)]",
+      token: "text-error-text",
     },
     {
       direction: "neutral",
@@ -98,11 +104,7 @@ describe("Activity comparison presentation", () => {
 
     expect(trend).toBeVisible()
     expect(trend).toHaveClass(token)
-    for (const competingToken of [
-      "text-[var(--activity-positive-accent)]",
-      "text-[var(--activity-negative-accent)]",
-      "text-text-tertiary",
-    ]) {
+    for (const competingToken of ["text-success-text", "text-error-text", "text-text-tertiary"]) {
       if (competingToken !== token) expect(trend).not.toHaveClass(competingToken)
     }
   })

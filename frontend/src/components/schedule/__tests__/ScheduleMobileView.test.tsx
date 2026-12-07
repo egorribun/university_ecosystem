@@ -230,6 +230,20 @@ describe("ScheduleMobileView", () => {
     expect(useScheduleUIStore.getState().weekOffset).toBe(0)
   })
 
+  it("keeps vertical scrolling native but leaves horizontal touch drags to the week swipe", () => {
+    const { container } = renderView()
+    const root = container.firstElementChild as HTMLElement
+
+    // Without a pan-y touch-action the browser claims a horizontal touch drag
+    // for panning and cancels the pointer stream, so the swipe never ends.
+    expectBaseUtility(root, "--tw-pan-y", "pan-y")
+    expectBaseUtility(
+      root,
+      "touch-action",
+      "var(--tw-pan-x, ) var(--tw-pan-y, ) var(--tw-pinch-zoom, )"
+    )
+  })
+
   it("tracks a store week change and renders normal-motion transitions", () => {
     prefersReducedMock.mockReturnValue(false)
     renderView()

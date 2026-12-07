@@ -89,6 +89,9 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
 
   return (
     <div ref={containerRef} className="schedule-grid-container mx-auto w-full">
+      {/* The lesson cards are h3; this level-2 title keeps the outline
+          sequential when no current or next lesson heading precedes the grid. */}
+      <h2 className="sr-only">{t("schedule:table.heading")}</h2>
       {/* ── Scrollable wrapper ──────────────────────────── */}
       <div ref={scrollRef} className="sched-scroll-wrapper">
         <div

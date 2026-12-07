@@ -41,6 +41,8 @@ type ScheduleHeaderProps = Omit<
   "todayLessons"
 > & {
   todayLessons?: Lesson[]
+  /** The schedule failed to load and nothing is cached: there is no day status to tell. */
+  scheduleUnavailable?: boolean
   onOpenSettings?: () => void
 }
 
@@ -91,6 +93,7 @@ export function ScheduleHeader({
   currentProgress,
   todayLessons,
   nowTick,
+  scheduleUnavailable = false,
   onOpenSettings,
 }: ScheduleHeaderProps) {
   const { t } = useTranslation(["schedule", "common"])
@@ -172,9 +175,9 @@ export function ScheduleHeader({
                       </span>
                     )}
                   </div>
-                  <h3 className="mb-1.5 text-xl font-semibold tracking-tight text-text-primary">
+                  <h2 className="mb-1.5 text-xl font-semibold tracking-tight text-text-primary">
                     {currentLesson.subject}
-                  </h3>
+                  </h2>
                   <div className="flex flex-wrap items-center gap-3 text-sm text-text-secondary">
                     {currentLesson.teacher && (
                       <span className="flex items-center gap-1">
@@ -203,9 +206,9 @@ export function ScheduleHeader({
                 <Badge size="xs" tone="primary" variant="outline">
                   {t("schedule:chips.next")}
                 </Badge>
-                <h3 className="text-base font-semibold tracking-tight text-text-primary">
+                <h2 className="text-base font-semibold tracking-tight text-text-primary">
                   {nextLesson.subject}
-                </h3>
+                </h2>
                 {/* Inline metadata — same row */}
                 {nextLesson.teacher && (
                   <span className="flex items-center gap-1 text-xs text-text-secondary">
@@ -238,7 +241,7 @@ export function ScheduleHeader({
                 )}
               </div>
             </Card>
-          ) : (
+          ) : scheduleUnavailable ? null : (
             /* ── DAY COMPLETE — warm motivational message ── */
             <Card padding="none" className="p-5">
               <p className="text-center text-sm font-medium text-text-secondary">

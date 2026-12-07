@@ -90,7 +90,9 @@ export const NewsList = ({
     return (
       <div className="w-full flex justify-center py-20">
         <div role="alert" className="flex max-w-md flex-col items-center gap-4 px-4 text-center">
-          <p className="text-lg font-semibold text-(--error-text)">{t("news:states.loadError")}</p>
+          <p className="text-lg font-semibold text-(--error-text)">
+            {t("news:states.listLoadError")}
+          </p>
           <Button variant="outline" onClick={handleRetry}>
             {t("common:statuses.tryAgain")}
           </Button>
@@ -139,7 +141,7 @@ export const NewsList = ({
           role="alert"
           className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-(--error-border) bg-error-bg/[calc(var(--opacity-subtle)*100%)] px-4 py-3"
         >
-          <p className="text-sm text-(--error-text)">{t("news:states.loadError")}</p>
+          <p className="text-sm text-(--error-text)">{t("news:states.listLoadError")}</p>
           <Button variant="outline" size="sm" onClick={handleRetry}>
             {t("common:statuses.tryAgain")}
           </Button>

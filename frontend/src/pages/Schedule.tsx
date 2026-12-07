@@ -300,6 +300,12 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     }
   }, [pendingDeleteId, rawSchedule, applyScheduleUpdate, isOnline, showSnackbar, t, refresh])
 
+  // A failed request with nothing to show must not read as a week without
+  // classes: the error banner replaces the lesson views and the "no more
+  // lessons today" status. Offline, the views keep their own offline fallback.
+  const scheduleUnavailable =
+    Boolean(scheduleError) && !isLoading && isOnline && rawSchedule.length === 0
+
   /* ── "All lessons filtered" detection (FIX-65-05) ──── */
   const allFilteredOut = displaySchedule.length === 0 && schedule.length > 0
 
@@ -335,6 +341,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
         <ScheduleHeader
           {...scheduleData}
           nowTick={nowTick}
+          scheduleUnavailable={scheduleUnavailable}
           onOpenSettings={settingsReady ? () => setSettingsOpen(true) : undefined}
         />
 
@@ -368,7 +375,10 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                 )}
                 {/* Error banner (FIX-67-06) */}
                 {scheduleError && !isLoading && (
-                  <div className="mb-4 flex items-center gap-3 rounded-lg border border-border-subtle bg-error-bg px-4 py-3 text-sm text-error-text">
+                  <div
+                    role="alert"
+                    className="mb-4 flex items-center gap-3 rounded-lg border border-border-subtle bg-error-bg px-4 py-3 text-sm text-error-text"
+                  >
                     <span>{t("schedule:error.loadFailed")}</span>
                     <button
                       type="button"
@@ -384,31 +394,33 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                    PERF-70-02: removed filter:blur — GPU-expensive, imperceptible at 200ms. */}
                 {/* FEAT-71-02: animated view transition between desktop ↔ mobile */}
                 <AnimatePresence mode="wait" initial={false}>
-                  <m.div
-                    key={isMobile ? "mobile" : "desktop"}
-                    initial={prefersReduced ? false : { opacity: 0, scale: 0.98 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.98 }}
-                    transition={
-                      prefersReduced
-                        ? { duration: 0 }
-                        : { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }
-                    }
-                  >
-                    {isMobile ? (
-                      <ScheduleMobileView
-                        {...sharedViewProps}
-                        weekdayShort={weekdayShort}
-                        getDayLabel={getDayLabel}
-                        getLessonTypeLabel={getLessonTypeLabel}
-                      />
-                    ) : (
-                      <ScheduleDesktopTable
-                        {...sharedViewProps}
-                        getLessonTypeLabel={getLessonTypeLabel}
-                      />
-                    )}
-                  </m.div>
+                  {scheduleUnavailable ? null : (
+                    <m.div
+                      key={isMobile ? "mobile" : "desktop"}
+                      initial={prefersReduced ? false : { opacity: 0, scale: 0.98 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.98 }}
+                      transition={
+                        prefersReduced
+                          ? { duration: 0 }
+                          : { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }
+                      }
+                    >
+                      {isMobile ? (
+                        <ScheduleMobileView
+                          {...sharedViewProps}
+                          weekdayShort={weekdayShort}
+                          getDayLabel={getDayLabel}
+                          getLessonTypeLabel={getLessonTypeLabel}
+                        />
+                      ) : (
+                        <ScheduleDesktopTable
+                          {...sharedViewProps}
+                          getLessonTypeLabel={getLessonTypeLabel}
+                        />
+                      )}
+                    </m.div>
+                  )}
                 </AnimatePresence>
               </FadeSection>
             </SkeletonMorph>
