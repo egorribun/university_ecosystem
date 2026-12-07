@@ -76,7 +76,12 @@ export const TotpQrDisplay = ({ otpauthUrl, secret, label }: TotpQrDisplayProps)
         aria-label={t("mfa.totp.qrAriaLabel")}
       >
         <Suspense
-          fallback={<div className="w-48 h-48 animate-pulse bg-(--border-subtle) rounded" />}
+          fallback={
+            <div
+              aria-busy="true"
+              className="w-48 h-48 animate-pulse motion-reduce:animate-none bg-(--border-subtle) rounded"
+            />
+          }
         >
           {/*
             QR codes require high-contrast colors for reliable scanning.
@@ -109,16 +114,23 @@ export const TotpQrDisplay = ({ otpauthUrl, secret, label }: TotpQrDisplayProps)
         </div>
         <div className="relative">
           <button
+            type="button"
             onClick={() => void handleCopy()}
             onMouseEnter={() => setShowTooltip(true)}
             onMouseLeave={() => setShowTooltip(false)}
+            onFocus={() => setShowTooltip(true)}
+            onBlur={() => setShowTooltip(false)}
             aria-label={t("mfa.totp.copySecret") ?? ""}
             className={`
               inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg transition-colors
               ${copied ? "text-success-text hover:bg-success-bg" : "text-brand hover:bg-surface-hover"}
             `}
           >
-            {copied ? <Check className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
+            {copied ? (
+              <Check className="w-5 h-5" aria-hidden="true" />
+            ) : (
+              <Copy className="w-5 h-5" aria-hidden="true" />
+            )}
           </button>
           {showTooltip && (
             <div className="absolute bottom-full right-0 mb-2 px-2 py-1 text-xs text-inverse-text bg-text-primary rounded-md whitespace-nowrap pointer-events-none">

@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -91,7 +92,7 @@ export function LiveRegionProvider({ children }: LiveRegionProviderProps) {
     }
   }, [])
 
-  const contextValue: AnnouncerContextValue = { announce }
+  const contextValue = useMemo<AnnouncerContextValue>(() => ({ announce }), [announce])
 
   const liveRegions =
     mounted && typeof document !== "undefined"

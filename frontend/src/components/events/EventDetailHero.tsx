@@ -56,7 +56,7 @@ export function EventDetailHero({ imageUrl }: EventDetailHeroProps) {
   useEffect(() => {
     if (!lightboxOpen) return
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setLightboxOpen(false)
+      if (e.key === "Escape" && !e.defaultPrevented) setLightboxOpen(false)
     }
     document.addEventListener("keydown", handleEsc)
     return () => document.removeEventListener("keydown", handleEsc)

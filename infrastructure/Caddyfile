@@ -124,7 +124,12 @@
 
 	# API Gateway (Go)
 	handle /api/* {
-		reverse_proxy gateway:8080
+		reverse_proxy gateway:8080 {
+			header_up X-Real-IP {http.request.remote.host}
+			health_uri /health
+			health_interval 10s
+			health_timeout 5s
+		}
 	}
 
 	# Wave 173 SW1 — /ws/ticket is an HTTP POST endpoint on backend (via gateway)
@@ -136,7 +141,9 @@
 	# 404, breaking ALL chat/messenger functionality. Closes W131 SW4 routing
 	# omission that lay dormant ≥17 waves because /messenger was Phase 5 punted.
 	handle /ws/ticket {
-		reverse_proxy gateway:8080
+		reverse_proxy gateway:8080 {
+			header_up X-Real-IP {http.request.remote.host}
+		}
 	}
 
 	# Wave 173 polish-v1 — frontend `useChatWebSocket.ts:202` constructs WS URL
@@ -153,14 +160,18 @@
 	# omission (same root cause class as /ws/ticket fix).
 	handle /ws/chat* {
 		rewrite * /ws
-		reverse_proxy ws-hub:8081
+		reverse_proxy ws-hub:8081 {
+			header_up X-Real-IP {http.request.remote.host}
+		}
 	}
 
 	# WebSocket Hub (Go) — WS upgrade endpoint itself (catch-all for any
 	# future /ws/<other-path> routes; ws-hub will return 404 unless it
 	# explicitly handles those paths, but we route there for visibility).
 	handle /ws/* {
-		reverse_proxy ws-hub:8081
+		reverse_proxy ws-hub:8081 {
+			header_up X-Real-IP {http.request.remote.host}
+		}
 	}
 
 	# Static files from backend
@@ -219,6 +230,9 @@
 			# single healthy upstream is transiently evicted and the next route gets
 			# a synthetic 503 even though Node completes the render successfully.
 			health_timeout 20s
+			fail_duration 30s
+			unhealthy_status 5xx
+			header_up X-Real-IP {http.request.remote.host}
 		}
 	}
 
@@ -264,24 +278,4 @@ caddy:8443 {
 	}
 }
 
-# Production configuration (uncomment and customize)
-# your-domain.com {
-#     encode zstd gzip
-#
-#     header {
-#         Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
-#         X-Content-Type-Options nosniff
-#         X-Frame-Options DENY
-#         X-XSS-Protection "0"
-#         Referrer-Policy no-referrer
-#         -Server
-#     }
-#
-#     handle /api/* {
-#         reverse_proxy backend:8000
-#     }
-#
-#     handle {
-#         reverse_proxy frontend:8080
-#     }
-# }
+# Production TLS/HTTP3 configuration lives in services/caddy/Caddyfile.

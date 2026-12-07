@@ -15,7 +15,7 @@ export const DashboardSkeleton = memo(function DashboardSkeleton() {
   const isStoriesInHero = useMediaQuery(`(min-width: ${breakpoints.storiesInHero})`)
 
   return (
-    <div className="flex min-h-screen w-full flex-col bg-page">
+    <div aria-busy="true" className="flex min-h-screen w-full flex-col bg-page">
       {/* Hero Skeleton area — matches DashboardHero pt and px */}
       <div className="w-full px-4 pt-5 sm:px-6 md:px-10 lg:px-14">
         <div className="mb-8 rounded-xl border border-border-subtle bg-surface p-6 md:p-7">

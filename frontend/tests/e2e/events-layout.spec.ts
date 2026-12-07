@@ -35,7 +35,7 @@ function makeEvent(id: string, overrides: Record<string, unknown> = {}) {
     files: [],
     participant_count: 12,
     is_registered: false,
-    my_qr_code: null,
+    my_qr_token: null,
     ...overrides,
   }
 }

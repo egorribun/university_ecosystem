@@ -141,7 +141,7 @@ class TestStatsCache:
         assert resolve_period_key(None, 30) == "30d"
         assert resolve_period_key(None, None) == "default"
 
-    def testmake_stats_cache_key(self):
+    def test_make_stats_cache_key(self):
         from app.services.stats_cache import make_stats_cache_key
 
         key = make_stats_cache_key("attendance", uuid.uuid4(), "30d")

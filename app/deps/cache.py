@@ -32,7 +32,7 @@ except ImportError:
             return json.loads(s)
 
         @staticmethod
-        def dumps(v: Any, default: Any = None, _option: int | None = None) -> bytes:
+        def dumps(v: Any, default: Any = None, option: int | None = None) -> bytes:
             return json.dumps(v, default=default, sort_keys=True).encode("utf-8")
 
     orjson = OrJsonCompat()  # type: ignore[assignment]

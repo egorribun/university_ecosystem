@@ -68,7 +68,7 @@ describe("SearchDialog focus containment", () => {
     expect(focusTrap.activate).toHaveBeenCalledOnce()
     expect(focusTrap.containers.at(-1)).toBe(dialog)
     expect(focusTrap.options.at(-1)).toMatchObject({
-      escapeDeactivates: true,
+      escapeDeactivates: false,
       returnFocusOnDeactivate: true,
     })
   })

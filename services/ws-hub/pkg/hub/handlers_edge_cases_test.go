@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/quic-go/webtransport-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -200,4 +201,84 @@ func TestTryForceRefreshJWKS_RespectsCooldown(t *testing.T) {
 	h := setupTestHub()
 	h.jwksURL = "http://127.0.0.1:1/jwks"
 	assert.NotPanics(t, func() { h.tryForceRefreshJWKS(context.Background()) })
+}
+
+func TestHandleUpgrade_NilConfigAndLoggerSafetyAndAuthMetrics(t *testing.T) {
+	beforeToken := testutil.ToFloat64(AuthFailuresTotal.WithLabelValues("invalid_token"))
+	beforeOrigin := testutil.ToFloat64(AuthFailuresTotal.WithLabelValues("origin_rejected"))
+	beforeMax := testutil.ToFloat64(AuthFailuresTotal.WithLabelValues("max_clients"))
+
+	h := &Hub{
+		Clients: make(map[string]*Client),
+		Rooms:   make(map[string]map[*Client]bool),
+	}
+
+	// Nil cfg, nil Logger, nil UpgradeLimiter: missing ticket returns 401 without panicking.
+	rec := httptest.NewRecorder()
+	h.HandleWebSocket(rec, httptest.NewRequest(http.MethodGet, "/ws", nil), nil)
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+
+	wtRec := httptest.NewRecorder()
+	h.HandleWebTransport(wtRec, httptest.NewRequest(http.MethodGet, "/wt", nil), nil)
+	assert.Equal(t, http.StatusUnauthorized, wtRec.Code)
+
+	// Nil webTransportServer returns 503 after ticket presence check without panicking.
+	wtNilSrvRec := httptest.NewRecorder()
+	h.HandleWebTransport(wtNilSrvRec, httptest.NewRequest(http.MethodGet, "/wt?ticket="+validWTTicket, nil), nil)
+	assert.Equal(t, http.StatusServiceUnavailable, wtNilSrvRec.Code)
+
+	// Origin rejection increments origin_rejected metric even with nil Logger.
+	SetAllowedOrigins([]string{"https://allowed.example"})
+	t.Cleanup(func() { SetAllowedOrigins(nil) })
+	h.webTransportServer = &webtransport.Server{CheckOrigin: isUpgradeOriginAllowed}
+
+	originReq := httptest.NewRequest(http.MethodGet, "/ws?ticket="+validWTTicket, nil)
+	originReq.Header.Set("Origin", "https://blocked.example")
+	originRec := httptest.NewRecorder()
+	h.HandleWebSocket(originRec, originReq, nil)
+	assert.Equal(t, http.StatusForbidden, originRec.Code)
+
+	wtOriginReq := httptest.NewRequest(http.MethodGet, "/wt?ticket="+validWTTicket, nil)
+	wtOriginReq.Header.Set("Origin", "https://blocked.example")
+	wtOriginRec := httptest.NewRecorder()
+	h.HandleWebTransport(wtOriginRec, wtOriginReq, nil)
+	assert.Equal(t, http.StatusForbidden, wtOriginRec.Code)
+
+	// Capacity rejection increments max_clients metric even with nil Logger.
+	h.maxClients = 1
+	h.Clients["existing"] = &Client{ID: "existing"}
+
+	capReq := httptest.NewRequest(http.MethodGet, "/ws?ticket="+validWTTicket, nil)
+	capReq.Header.Set("Origin", "https://allowed.example")
+	capRec := httptest.NewRecorder()
+	h.HandleWebSocket(capRec, capReq, nil)
+	assert.Equal(t, http.StatusServiceUnavailable, capRec.Code)
+
+	wtCapReq := httptest.NewRequest(http.MethodGet, "/wt?ticket="+validWTTicket, nil)
+	wtCapReq.Header.Set("Origin", "https://allowed.example")
+	wtCapRec := httptest.NewRecorder()
+	h.HandleWebTransport(wtCapRec, wtCapReq, nil)
+	assert.Equal(t, http.StatusServiceUnavailable, wtCapRec.Code)
+
+	assert.GreaterOrEqual(t, testutil.ToFloat64(AuthFailuresTotal.WithLabelValues("invalid_token")), beforeToken+2)
+	assert.GreaterOrEqual(t, testutil.ToFloat64(AuthFailuresTotal.WithLabelValues("origin_rejected")), beforeOrigin+2)
+	assert.GreaterOrEqual(t, testutil.ToFloat64(AuthFailuresTotal.WithLabelValues("max_clients")), beforeMax+2)
+}
+
+func TestHandleUpgrade_NilHubReturnsServiceUnavailable(t *testing.T) {
+	var nilHub *Hub
+
+	wsRec := httptest.NewRecorder()
+	wsReq := httptest.NewRequest(http.MethodGet, "/ws", nil)
+	require.NotPanics(t, func() {
+		nilHub.HandleWebSocket(wsRec, wsReq, nil)
+	})
+	assert.Equal(t, http.StatusServiceUnavailable, wsRec.Code)
+
+	wtRec := httptest.NewRecorder()
+	wtReq := httptest.NewRequest(http.MethodGet, "/wt", nil)
+	require.NotPanics(t, func() {
+		nilHub.HandleWebTransport(wtRec, wtReq, nil)
+	})
+	assert.Equal(t, http.StatusServiceUnavailable, wtRec.Code)
 }

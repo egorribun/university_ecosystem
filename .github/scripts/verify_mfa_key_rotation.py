@@ -11,14 +11,14 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 _GROUPS = ("otp", "delivery", "trusted")
 _KEY_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _MAX_SECRET_JSON_BYTES = 1_048_576
 
 
-def _fail(message: str) -> None:
+def _fail(message: str) -> NoReturn:
     print(f"::error::{message}", file=sys.stderr)
     raise SystemExit(1)
 

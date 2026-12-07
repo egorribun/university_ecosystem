@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, within } from "@testing-library/react"
+import { renderToString } from "react-dom/server"
 import userEvent from "@testing-library/user-event"
 import { describe, it, expect, vi } from "vitest"
 import { ForwardModal } from "../ForwardModal"
@@ -357,5 +358,40 @@ describe("ForwardModal", () => {
     )
     expect(screen.queryByText("Hey there!")).not.toBeInTheDocument()
     mediaQueryState.reduced = false
+  })
+
+  it("ignores Escape when defaultPrevented is already true", () => {
+    const onClose = vi.fn()
+    render(
+      <ForwardModal open={true} onClose={onClose} contacts={mockContacts} onSelect={() => {}} />
+    )
+
+    const escEvent = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    escEvent.preventDefault()
+    document.dispatchEvent(escEvent)
+
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("returns null during SSR when document is undefined", () => {
+    vi.stubGlobal("document", undefined)
+    try {
+      expect(
+        renderToString(
+          <ForwardModal
+            open={true}
+            onClose={() => {}}
+            contacts={mockContacts}
+            onSelect={() => {}}
+          />
+        )
+      ).toBe("")
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

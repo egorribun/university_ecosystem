@@ -30,6 +30,7 @@ import { useQuery } from "@tanstack/react-query"
 import * as v from "valibot"
 import api from "@/api/client"
 import { cn } from "@/utils/cn"
+import { resolveRedirectPath } from "@/utils/redirect"
 import { useDebounced } from "@/hooks/useDebounced"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -106,10 +107,22 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [activeIndex, setActiveIndex] = useState(-1)
+  const [recentSearches, setRecentSearches] = useState<string[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   const resultsRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (open) {
+      setRecentSearches(getRecentSearches())
+    }
+  }, [open])
   // Keeps Tab inside the modal while it is open and returns focus to the opener on close.
-  const dialogRef = useFocusTrap<HTMLDivElement>({ active: open, returnFocus: true })
+  // Escape is handled in bubble phase below so nested handlers calling preventDefault() win.
+  const dialogRef = useFocusTrap<HTMLDivElement>({
+    active: open,
+    returnFocus: true,
+    escapeDeactivates: false,
+  })
   const isMac = useMemo(
     () => typeof navigator !== "undefined" && /Mac/i.test(navigator.platform),
     []
@@ -124,7 +137,8 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
         e.preventDefault()
         setOpen((prev) => !prev)
       }
-      if (e.key === "Escape" && open) {
+      if (e.key === "Escape" && open && !e.defaultPrevented) {
+        e.preventDefault()
         setOpen(false)
       }
     }
@@ -178,7 +192,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
     (result: SearchResult) => {
       saveRecentSearch(query)
       setOpen(false)
-      navigate({ to: result.url })
+      navigate({ to: resolveRedirectPath(result.url, "/") })
     },
     [navigate, query]
   )
@@ -208,7 +222,6 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
     }
   }, [activeIndex])
 
-  const recentSearches = getRecentSearches()
   const showRecent = !query && recentSearches.length > 0
   const TypeIcon = { news: FileText, events: Calendar } as const
 
@@ -295,7 +308,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
                     key={recent}
                     type="button"
                     onClick={() => setQuery(recent)}
-                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-text-secondary hover:bg-(--bg-surface-hover) transition-colors"
+                    className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-text-secondary hover:bg-(--bg-surface-hover) transition-colors"
                   >
                     <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
                     {recent}
@@ -306,7 +319,11 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
 
             {/* Loading */}
             {isLoading && showResults && (
-              <div className="flex items-center justify-center py-8">
+              <div
+                aria-busy="true"
+                aria-label={t("common:search.searching")}
+                className="flex items-center justify-center py-8"
+              >
                 <div className="h-5 w-5 animate-spin motion-reduce:animate-none rounded-full border-2 border-(--text-tertiary) border-t-brand" />
               </div>
             )}

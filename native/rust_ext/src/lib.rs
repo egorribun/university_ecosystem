@@ -79,8 +79,28 @@ fn build_rayon_pool(threads: usize) -> PyResult<rayon::ThreadPool> {
         .map_err(rayon_pool_build_error)
 }
 
+const MAX_RAYON_THREADS: usize = 64;
+
 fn parse_rayon_threads(value: Option<String>) -> usize {
-    value.and_then(|raw| raw.parse().ok()).unwrap_or(4usize)
+    value
+        .and_then(|raw| raw.parse::<usize>().ok())
+        .map(|threads| threads.clamp(1, MAX_RAYON_THREADS))
+        .unwrap_or(4usize)
+}
+
+fn ensure_max_sequence_len(
+    obj: &Bound<'_, PyAny>,
+    max_len: usize,
+    error_message: &str,
+) -> PyResult<()> {
+    if let Ok(seq) = obj.cast::<pyo3::types::PySequence>() {
+        if seq.len()? > max_len {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                error_message.to_string(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn rayon_pool_build_error<E: Display>(error: E) -> PyErr {
@@ -164,8 +184,9 @@ fn periodic_windows_overlap(a: (i128, i128), b: (i128, i128), period: i128) -> b
         return true;
     }
     // Every caller normalizes starts into [0, period). For valid windows,
-    // b.end + period therefore always exceeds a.start.
-    (a.0 < b.1 && b.0 < a.1) || (b.0 + period < a.1) || (a.0 + period < b.1 && b.0 < a.1 + period)
+    // b.end + period therefore always exceeds a.start, and a.end + period
+    // always exceeds b.start.
+    (a.0 < b.1 && b.0 < a.1) || (b.0 + period < a.1) || (a.0 + period < b.1)
 }
 
 #[inline]
@@ -259,6 +280,11 @@ fn detect_conflicts_py(
     existing: Bound<'_, PyAny>,
 ) -> PyResult<Vec<ScheduleItem>> {
     let target: ScheduleItem = target.extract()?;
+    ensure_max_sequence_len(
+        &existing,
+        MAX_CONFLICT_ITEMS,
+        &format!("existing exceeds maximum allowed items ({MAX_CONFLICT_ITEMS})"),
+    )?;
     let existing: Vec<ScheduleItem> = existing.extract()?;
 
     if existing.len() > MAX_CONFLICT_ITEMS {
@@ -563,6 +589,11 @@ fn batch_detect_conflicts_py(
     py: Python<'_>,
     items: Bound<'_, PyAny>,
 ) -> PyResult<Vec<(ScheduleItem, ScheduleItem)>> {
+    ensure_max_sequence_len(
+        &items,
+        MAX_CONFLICT_ITEMS,
+        &format!("Input exceeds maximum allowed items ({MAX_CONFLICT_ITEMS}) for batch detection"),
+    )?;
     let items: Vec<ScheduleItem> = items.extract()?;
 
     // Rayon performs CPU-intensive pairwise work on owned Rust values.  Detach
@@ -585,6 +616,34 @@ fn find_optimal_slot_py(
     existing_schedule: Bound<'_, PyAny>,
     available_blocks: Bound<'_, PyAny>,
 ) -> PyResult<Option<ScheduleItem>> {
+    ensure_max_sequence_len(
+        &existing_schedule,
+        MAX_OPTIMAL_SLOT_ITEMS,
+        &format!("existing_schedule exceeds maximum allowed items ({MAX_OPTIMAL_SLOT_ITEMS})"),
+    )?;
+    if let Ok(seq) = available_blocks.cast::<pyo3::types::PySequence>() {
+        let seq_len = seq.len()?;
+        if seq_len > MAX_AVAILABLE_BLOCKS {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "available_blocks exceeds maximum allowed blocks ({MAX_AVAILABLE_BLOCKS})"
+            )));
+        }
+        for idx in 0..seq_len {
+            let block = seq.get_item(idx)?;
+            if let Ok(block_seq) = block.cast::<pyo3::types::PySequence>() {
+                if block_seq.len()? >= 2 {
+                    let hours_obj = block_seq.get_item(1)?;
+                    ensure_max_sequence_len(
+                        &hours_obj,
+                        MAX_SLOT_HOURS_PER_BLOCK,
+                        &format!(
+                            "available block exceeds maximum hours ({MAX_SLOT_HOURS_PER_BLOCK})"
+                        ),
+                    )?;
+                }
+            }
+        }
+    }
     let existing_schedule: Vec<ScheduleItem> = existing_schedule.extract()?;
     let available_blocks: Vec<(String, Vec<u32>)> = available_blocks.extract()?;
 
@@ -651,6 +710,8 @@ fn find_optimal_slot_at(
     if duration_minutes == 0 {
         return None;
     }
+    let existing_metadata: Vec<ConflictMetadata> =
+        existing_schedule.iter().map(conflict_metadata).collect();
     for (day, hours) in available_blocks {
         // TD-W17-03: Resolve the actual next date matching this weekday.
         let target_wd = match parse_weekday(&day) {
@@ -683,9 +744,10 @@ fn find_optimal_slot_at(
                 parity: "both".to_string(),
             };
 
-            let has_conflict = existing_schedule
+            let candidate_metadata = conflict_metadata(&candidate);
+            let has_conflict = existing_metadata
                 .iter()
-                .any(|item| check_conflict_proto(&candidate, item));
+                .any(|item| check_conflict_with_metadata(&candidate_metadata, item));
 
             if !has_conflict {
                 return Some(candidate);
@@ -776,7 +838,15 @@ fn format_utc_month_start(date: OffsetDateTime) -> String {
     format!("{year}-{:02}-01T00:00:00+00:00", u8::from(date.month()))
 }
 
-#[pyfunction]
+#[pyfunction(name = "get_partition_info")]
+fn get_partition_info_py(
+    py: Python<'_>,
+    table_name: String,
+    month_offset: i32,
+) -> PyResult<PartitionInfo> {
+    py.detach(|| get_partition_info(table_name, month_offset))
+}
+
 pub fn get_partition_info(table_name: String, month_offset: i32) -> PyResult<PartitionInfo> {
     catch_unwind_result(
         "get_partition_info",
@@ -829,14 +899,15 @@ pub fn get_partition_info(table_name: String, month_offset: i32) -> PyResult<Par
 
 #[pyfunction(name = "is_partition_expired")]
 fn is_partition_expired_py(
+    py: Python<'_>,
     partition_name: String,
     table_name: String,
     retention_days: Bound<'_, PyAny>,
 ) -> PyResult<bool> {
     match retention_days.extract::<i64>() {
-        Ok(days) => is_partition_expired(partition_name, table_name, days),
+        Ok(days) => py.detach(|| is_partition_expired(partition_name, table_name, days)),
         Err(error)
-            if error.is_instance_of::<pyo3::exceptions::PyOverflowError>(retention_days.py())
+            if error.is_instance_of::<pyo3::exceptions::PyOverflowError>(py)
                 && retention_days.is_instance_of::<pyo3::types::PyInt>() =>
         {
             // An out-of-range integer cannot safely expire any partition.
@@ -856,7 +927,7 @@ pub fn is_partition_expired(
         std::panic::AssertUnwindSafe(|| {
             // LOW-W19: a negative retention_days would put the cutoff in the future
             // and could expire partitions prematurely. Reject it defensively.
-            if retention_days < 0 {
+            if retention_days < 0 || table_name.is_empty() {
                 return false;
             }
             let prefix = format!("{}_y", table_name);
@@ -881,19 +952,21 @@ pub fn is_partition_expired(
                     (remainder, '_')
                 };
 
-            let parts: Vec<&str> = remainder.split(separator).collect();
-            if parts.len() != 2 {
+            let Some((year_str, month_str)) = remainder.split_once(separator) else {
+                return false;
+            };
+            if year_str.starts_with('+') || month_str.starts_with('+') {
                 return false;
             }
 
             // TD-W17-04 (Wave 17): Explicit error handling instead of unwrap_or(0).
             // The previous pattern hid parse errors; a future refactor removing the
             // guard below would silently treat malformed partitions as valid.
-            let p_year: i32 = match parts[0].parse() {
+            let p_year: i32 = match year_str.parse() {
                 Ok(v) => v,
                 Err(_) => return false,
             };
-            let p_month: u32 = match parts[1].parse() {
+            let p_month: u32 = match month_str.parse() {
                 Ok(v) => v,
                 Err(_) => return false,
             };
@@ -930,7 +1003,6 @@ pub fn is_partition_expired(
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 
-#[pyfunction]
 pub fn verify_audit_signature(
     signing_keys: Vec<String>,
     log_data: String,
@@ -943,6 +1015,18 @@ pub fn verify_audit_signature(
                 return Ok(false);
             }
 
+            // Move every key into a zeroizing buffer upfront so an empty-key
+            // error never drops remaining keys without wiping them.
+            let signing_keys: Vec<Zeroizing<Vec<u8>>> = signing_keys
+                .into_iter()
+                .map(|key| Zeroizing::new(key.into_bytes()))
+                .collect();
+            for key_bytes in &signing_keys {
+                if key_bytes.is_empty() {
+                    return Err(hmac_key_error("HMAC key cannot be empty"));
+                }
+            }
+
             let sig_bytes = match hex::decode(&signature) {
                 Ok(b) => b,
                 Err(_) => return Ok(false),
@@ -950,24 +1034,24 @@ pub fn verify_audit_signature(
 
             let mut matched = Choice::from(0u8);
 
-            for key_str in signing_keys {
-                let key_bytes = Zeroizing::new(key_str.into_bytes());
-                if key_bytes.is_empty() {
-                    return Err(hmac_key_error("HMAC key cannot be empty"));
-                }
-                let mut mac = Hmac::<Sha256>::new_from_slice(&key_bytes).map_err(hmac_key_error)?;
+            for key_bytes in &signing_keys {
+                let mut mac =
+                    Hmac::<Sha256>::new_from_slice(key_bytes.as_slice()).map_err(hmac_key_error)?;
                 mac.update(log_data.as_bytes());
                 let computed = mac.finalize().into_bytes();
 
                 let key_match = computed.as_slice().ct_eq(&sig_bytes);
                 matched |= key_match;
             }
+            // Match Python's hmac.hexdigest() lowercase representation.
+            matched &= Choice::from(u8::from(
+                !signature.bytes().any(|byte| byte.is_ascii_uppercase()),
+            ));
             Ok(bool::from(matched))
         }),
     )
 }
 
-#[pyfunction]
 pub fn verify_event_chain(
     signing_keys: Vec<String>,
     initial_prev_hash: String,
@@ -1063,6 +1147,30 @@ pub fn verify_event_chain(
     )
 }
 
+mod py_bindings {
+    use super::*;
+
+    #[pyfunction]
+    pub(super) fn verify_audit_signature(
+        py: Python<'_>,
+        signing_keys: Vec<String>,
+        log_data: String,
+        signature: String,
+    ) -> PyResult<bool> {
+        py.detach(|| super::verify_audit_signature(signing_keys, log_data, signature))
+    }
+
+    #[pyfunction]
+    pub(super) fn verify_event_chain(
+        py: Python<'_>,
+        signing_keys: Vec<String>,
+        initial_prev_hash: String,
+        chain_events: Vec<(String, String, String, String, String)>,
+    ) -> PyResult<(bool, usize, String)> {
+        py.detach(|| super::verify_event_chain(signing_keys, initial_prev_hash, chain_events))
+    }
+}
+
 /// A Python module implemented in Rust.
 #[pymodule]
 fn rust_ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -1071,10 +1179,10 @@ fn rust_ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(detect_conflicts_py, m)?)?;
     m.add_function(wrap_pyfunction!(batch_detect_conflicts_py, m)?)?;
     m.add_function(wrap_pyfunction!(find_optimal_slot_py, m)?)?;
-    m.add_function(wrap_pyfunction!(get_partition_info, m)?)?;
+    m.add_function(wrap_pyfunction!(get_partition_info_py, m)?)?;
     m.add_function(wrap_pyfunction!(is_partition_expired_py, m)?)?;
-    m.add_function(wrap_pyfunction!(verify_audit_signature, m)?)?;
-    m.add_function(wrap_pyfunction!(verify_event_chain, m)?)?;
+    m.add_function(wrap_pyfunction!(py_bindings::verify_audit_signature, m)?)?;
+    m.add_function(wrap_pyfunction!(py_bindings::verify_event_chain, m)?)?;
     // PERF-05: expose limit so Python callers can validate before calling into Rust.
     m.add("MAX_CONFLICT_ITEMS", MAX_CONFLICT_ITEMS)?;
     m.add("MAX_CONFLICT_PAIRS", MAX_CONFLICT_PAIRS)?;
@@ -1141,6 +1249,28 @@ mod tests {
                 .unwrap();
             assert_eq!(conflicts.len(), 1);
 
+            let existing_tuple = pyo3::types::PyTuple::new(
+                py,
+                vec![item_cls.call1(("monday", 0i64, 3600i64, "both")).unwrap()],
+            )
+            .unwrap();
+            let tuple_conflicts: Vec<ScheduleItem> = detect_conflicts
+                .call1((&target, &existing_tuple))
+                .unwrap()
+                .extract()
+                .unwrap();
+            assert_eq!(tuple_conflicts.len(), 1);
+            let oversized_existing_tuple = pyo3::types::PyTuple::new(
+                py,
+                (0..=MAX_CONFLICT_ITEMS)
+                    .map(|_| item_cls.call1(("monday", 0i64, 3600i64, "both")).unwrap())
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap();
+            assert!(detect_conflicts
+                .call1((&target, &oversized_existing_tuple))
+                .is_err());
+
             // 3. batch_detect_conflicts
             let batch_detect_conflicts = m.getattr("batch_detect_conflicts").unwrap();
             let batch: Vec<(ScheduleItem, ScheduleItem)> = batch_detect_conflicts
@@ -1149,6 +1279,12 @@ mod tests {
                 .extract()
                 .unwrap();
             assert!(batch.is_empty());
+            let batch_tuple: Vec<(ScheduleItem, ScheduleItem)> = batch_detect_conflicts
+                .call1((&existing_tuple,))
+                .unwrap()
+                .extract()
+                .unwrap();
+            assert!(batch_tuple.is_empty());
 
             // Invalid Python values must be converted to PyErr at the FFI
             // boundary instead of panicking while extracting ScheduleItem.
@@ -1168,6 +1304,9 @@ mod tests {
             assert!(detect_conflicts
                 .call1((&target, &oversized_existing))
                 .is_err());
+            assert!(batch_detect_conflicts
+                .call1((&oversized_existing,))
+                .is_err());
 
             // 4. find_optimal_slot
             let find_optimal_slot = m.getattr("find_optimal_slot").unwrap();
@@ -1180,7 +1319,7 @@ mod tests {
                 ],
             )
             .unwrap();
-            let avail = pyo3::types::PyList::new(py, vec![tuple]).unwrap();
+            let avail = pyo3::types::PyList::new(py, vec![&tuple]).unwrap();
             let opt_res = find_optimal_slot
                 .call1((60u32, &existing_list, &avail))
                 .unwrap();
@@ -1188,6 +1327,50 @@ mod tests {
             let opt_item = opt_item.expect("an available Monday slot at 10:00 must be returned");
             assert_eq!(opt_item.weekday, "monday");
             assert_eq!(opt_item.end_time - opt_item.start_time, 60 * 60);
+            let avail_tuple = pyo3::types::PyTuple::new(py, vec![tuple]).unwrap();
+            let opt_tuple_res: Option<ScheduleItem> = find_optimal_slot
+                .call1((60u32, &existing_tuple, &avail_tuple))
+                .unwrap()
+                .extract()
+                .unwrap();
+            assert!(opt_tuple_res.is_some());
+            assert!(find_optimal_slot
+                .call1((60u32, &oversized_existing, &avail))
+                .is_err());
+            let oversized_blocks = pyo3::types::PyList::new(
+                py,
+                (0..=MAX_AVAILABLE_BLOCKS)
+                    .map(|_| ("monday", vec![10u32]))
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap();
+            assert!(find_optimal_slot
+                .call1((60u32, &existing_list, &oversized_blocks))
+                .is_err());
+            let oversized_blocks_tuple = pyo3::types::PyTuple::new(
+                py,
+                (0..=MAX_AVAILABLE_BLOCKS)
+                    .map(|_| ("monday", vec![10u32]))
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap();
+            assert!(find_optimal_slot
+                .call1((60u32, &existing_list, &oversized_blocks_tuple))
+                .is_err());
+            let oversized_hours = pyo3::types::PyList::new(
+                py,
+                vec![(
+                    "monday",
+                    (0..=MAX_SLOT_HOURS_PER_BLOCK as u32).collect::<Vec<_>>(),
+                )],
+            )
+            .unwrap();
+            assert!(find_optimal_slot
+                .call1((60u32, &existing_list, &oversized_hours))
+                .is_err());
+            assert!(batch_detect_conflicts
+                .call1((&oversized_existing_tuple,))
+                .is_err());
 
             // 5. get_partition_info
             let get_partition_info_py = m.getattr("get_partition_info").unwrap();
@@ -1240,7 +1423,7 @@ mod tests {
                 .unwrap();
             assert!(!malformed_expired);
 
-            // 7. verify_audit_signature
+            // 7. verify_audit_signature & verify_event_chain
             let verify_sig = m.getattr("verify_audit_signature").unwrap();
             let keys = pyo3::types::PyList::new(py, vec!["key1"]).unwrap();
             let sig_ok: bool = verify_sig
@@ -1249,6 +1432,15 @@ mod tests {
                 .extract()
                 .unwrap();
             assert!(!sig_ok);
+
+            let verify_chain = m.getattr("verify_event_chain").unwrap();
+            let empty_chain = pyo3::types::PyList::empty(py);
+            let chain_res: (bool, usize, String) = verify_chain
+                .call1((&keys, "prev", &empty_chain))
+                .unwrap()
+                .extract()
+                .unwrap();
+            assert!(chain_res.0);
         });
     }
 
@@ -1673,6 +1865,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn expired_rejects_empty_table_name_and_plus_prefixed_parts() {
+        assert!(!is_partition_expired("_y2020m01".to_string(), "".to_string(), 30).unwrap());
+        assert!(
+            !is_partition_expired("events_y+2020m01".to_string(), "events".to_string(), 30)
+                .unwrap()
+        );
+        assert!(
+            !is_partition_expired("events_y2020m+01".to_string(), "events".to_string(), 30)
+                .unwrap()
+        );
+    }
+
     // -- verify_audit_signature edge cases --
 
     #[test]
@@ -1681,6 +1886,36 @@ mod tests {
         let result = verify_audit_signature(vec![], "data".to_string(), "aabb".to_string());
         assert!(result.is_ok());
         assert!(!result.ok().unwrap());
+    }
+
+    #[test]
+    fn signature_rejects_uppercase_hex_to_match_hexdigest() {
+        let key = "case_parity_key_1234567890";
+        let data = "audit_payload";
+        let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes()).unwrap();
+        mac.update(data.as_bytes());
+        let lowercase = hex::encode(mac.finalize().into_bytes());
+        let uppercase = lowercase.to_ascii_uppercase();
+        assert!(
+            verify_audit_signature(vec![key.to_string()], data.to_string(), lowercase).unwrap()
+        );
+        assert!(
+            !verify_audit_signature(vec![key.to_string()], data.to_string(), uppercase).unwrap()
+        );
+    }
+
+    #[test]
+    fn signature_empty_key_in_multi_key_ring_errors() {
+        let result = verify_audit_signature(
+            vec![
+                "secret_a".to_string(),
+                "".to_string(),
+                "secret_b".to_string(),
+            ],
+            "data".to_string(),
+            "00".to_string(),
+        );
+        assert!(result.is_err());
     }
 
     #[test]
@@ -2257,6 +2492,11 @@ mod tests {
     fn parse_rayon_threads_uses_safe_defaults_for_missing_or_invalid_values() {
         assert_eq!(parse_rayon_threads(None), 4);
         assert_eq!(parse_rayon_threads(Some("2".to_string())), 2);
+        assert_eq!(parse_rayon_threads(Some("0".to_string())), 1);
+        assert_eq!(
+            parse_rayon_threads(Some("9999".to_string())),
+            MAX_RAYON_THREADS
+        );
         assert_eq!(parse_rayon_threads(Some("not-a-number".to_string())), 4);
     }
 
@@ -2520,7 +2760,6 @@ mod tests {
 
     #[test]
     fn test_batch_detect_conflicts() {
-        std::env::set_var("RUST_EXT_THREADS", "2");
         let item1 = ScheduleItem {
             id: Some(1),
             weekday: "monday".to_string(),

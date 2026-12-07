@@ -6,7 +6,7 @@ import asyncio
 import uuid
 from datetime import UTC, datetime
 from hashlib import sha256
-from typing import Annotated
+from typing import Annotated, Any
 
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -752,7 +752,7 @@ async def send_test(
         if payload and payload.title
         else translate("notifications.push.test.title_default", locale=locale)
     )
-    message = {
+    message: dict[str, Any] = {
         "title": title,
         "body": body
         or translate("notifications.push.test.body_default", locale=locale),
@@ -765,7 +765,12 @@ async def send_test(
         for field in optional_fields:
             value = getattr(payload, field, None)
             if value is not None:
-                message[field] = value
+                if field == "actions":
+                    message[field] = [
+                        action.model_dump(exclude_none=True) for action in value
+                    ]
+                else:
+                    message[field] = value
 
     results = await deliver_and_process_push_results(
         subscriptions,

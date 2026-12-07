@@ -782,9 +782,13 @@ mod windows_host {
         if unsafe { InitializeProcThreadAttributeList(ptr, 1, 0, &mut bytes) } == 0 {
             return Err(last_error("InitializeProcThreadAttributeList"));
         }
+        let guard = AttributeListGuard {
+            ptr,
+            _storage: storage,
+        };
         let ok = unsafe {
             UpdateProcThreadAttribute(
-                ptr,
+                guard.ptr,
                 0,
                 PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                 handles.as_ptr().cast(),
@@ -797,10 +801,7 @@ mod windows_host {
         if ok == 0 {
             return Err(last_error("UpdateProcThreadAttribute handle list"));
         }
-        Ok(AttributeListGuard {
-            ptr,
-            _storage: storage,
-        })
+        Ok(guard)
     }
 
     fn create_suspended_process(config: &Config) -> io::Result<OwnedProcess> {

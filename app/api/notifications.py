@@ -633,6 +633,7 @@ async def check_schedule_and_generate(
     lessons = (await db.execute(q)).scalars().all()
 
     url = "/schedule"
+    created_any = False
     for les in lessons:
         msg = build_schedule_reminder_message(les, locale=locale)
         (
@@ -697,6 +698,10 @@ async def check_schedule_and_generate(
             user_ids=[user.id],
             topic="schedule",
         )
+        created_any = True
+
+    if created_any:
+        await db.commit()
 
     return await _collect_notifications(
         request=request,

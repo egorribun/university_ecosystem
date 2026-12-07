@@ -102,7 +102,9 @@ async def test_load_user_value_error(validator):
 
 
 def test_check_expiry_normalizes_naive_datetime(validator):
-    session = SimpleNamespace(expires_at=datetime.now() + timedelta(minutes=5))
+    session = SimpleNamespace(
+        expires_at=datetime.now(UTC).replace(tzinfo=None) + timedelta(minutes=5)
+    )
 
     assert validator._check_expiry(session) is True
 

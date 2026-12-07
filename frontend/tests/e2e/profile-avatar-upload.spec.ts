@@ -85,8 +85,9 @@ test.describe("Profile avatar upload", () => {
     await mockAvatarUpload(page, mock)
     await mock.login(page)
 
-    await gotoWithTransientRetry(page, "/settings", { waitUntil: "networkidle" })
+    await gotoWithTransientRetry(page, "/settings", { waitUntil: "domcontentloaded" })
     await page.waitForURL(/\/settings$/)
+    await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
     await expect(page.locator('input[type="file"][accept*="image"]')).toHaveCount(1)
 
     const uploadRequest = page.waitForRequest(
@@ -107,8 +108,9 @@ test.describe("Profile avatar upload", () => {
     await mockAvatarUpload(page, mock, uploadHeld)
     await mock.login(page)
 
-    await gotoWithTransientRetry(page, "/settings", { waitUntil: "networkidle" })
+    await gotoWithTransientRetry(page, "/settings", { waitUntil: "domcontentloaded" })
     await page.waitForURL(/\/settings$/)
+    await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
 
     try {
       await chooseAvatar(page, "preview-test.png")
@@ -126,8 +128,9 @@ test.describe("Profile avatar upload", () => {
     await mock.login(page)
 
     // The legacy edit deep link lands on the Account tab in edit mode.
-    await gotoWithTransientRetry(page, "/profile?edit=1", { waitUntil: "networkidle" })
+    await gotoWithTransientRetry(page, "/profile?edit=1", { waitUntil: "domcontentloaded" })
     await page.waitForURL(/\/settings\?edit=1$/)
+    await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
     await expect(page.getByRole("button", { name: /СОХРАНИТЬ|SAVE/i })).toBeVisible()
 
     await chooseAvatar(page, "save-test.png")

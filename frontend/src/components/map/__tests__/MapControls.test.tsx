@@ -95,4 +95,28 @@ describe("MapControls", () => {
     expect(map.easeTo).toHaveBeenNthCalledWith(2, { pitch: 0, duration: 400 })
     expect(pitchButton.querySelector("svg")).toHaveClass("lucide-box")
   })
+
+  it("uses zero-duration camera transitions when prefers-reduced-motion is enabled", async () => {
+    const user = userEvent.setup()
+    const map = { easeTo: vi.fn(), flyTo: vi.fn() }
+    const ref = {
+      current: { getMap: vi.fn(() => map) },
+    } as unknown as MutableRefObject<MapRef | null>
+    mockUseMediaQuery.mockImplementation(
+      (query?: string) => query === "(prefers-reduced-motion: reduce)"
+    )
+
+    try {
+      render(<MapControls mapRef={ref} />)
+      await user.click(screen.getByRole("button", { name: "controls.compass" }))
+      await user.click(screen.getByRole("button", { name: "controls.pitchToggle" }))
+      await user.click(screen.getByRole("button", { name: "zoom.reset" }))
+
+      expect(map.easeTo).toHaveBeenNthCalledWith(1, { bearing: 0, duration: 0 })
+      expect(map.easeTo).toHaveBeenNthCalledWith(2, { pitch: 0, duration: 0 })
+      expect(map.flyTo).toHaveBeenCalledWith(expect.objectContaining({ duration: 0 }))
+    } finally {
+      mockUseMediaQuery.mockImplementation(() => false)
+    }
+  })
 })

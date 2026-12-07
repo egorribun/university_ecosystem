@@ -7,7 +7,7 @@ test.describe("Admin notification queue", () => {
     mock.state.profile.role = "admin"
 
     await mock.login(page)
-    await page.waitForLoadState("networkidle")
+    await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
 
     // The explicit E2E SSR marker intentionally models a student. Enter the
     // admin route through the hydrated router so this scenario exercises the
@@ -61,10 +61,9 @@ test.describe("Admin notification queue", () => {
   test("redirects non-admin users away from the queue", async ({ page }) => {
     const mock = await useMockApi(page)
     await mock.login(page)
-    await page.waitForLoadState("networkidle")
+    await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
 
-    await page.goto("/admin/notifications")
-    await page.waitForLoadState("networkidle")
+    await page.goto("/admin/notifications", { waitUntil: "domcontentloaded" })
     await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15000 })
   })
 })

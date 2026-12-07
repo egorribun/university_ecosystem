@@ -403,17 +403,38 @@ describe("Route Loaders & validateSearch validation", () => {
     })
 
     it("prefetches news list in loader", async () => {
-      const loader = NewsIndexRoute.options.loader
-      expect(loader).toBeTypeOf("function")
+      vi.stubEnv("SSR", false)
+      try {
+        const loader = NewsIndexRoute.options.loader
+        expect(loader).toBeTypeOf("function")
 
-      const context = { queryClient: mockQueryClient }
-      await (loader as any)({ context })
+        const context = { queryClient: mockQueryClient }
+        await (loader as any)({ context })
 
-      const { prefetchNewsListQuery } = await import("@/api/hooks/news")
-      expect(prefetchNewsListQuery).toHaveBeenCalledWith(
-        mockQueryClient,
-        expect.objectContaining({ limit: 10 })
-      )
+        const { prefetchNewsListQuery } = await import("@/api/hooks/news")
+        expect(prefetchNewsListQuery).toHaveBeenCalledWith(
+          mockQueryClient,
+          expect.objectContaining({ limit: 10 })
+        )
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
+
+    it("skips SSR prefetching so non-hydrated news lists stay pending", async () => {
+      vi.stubEnv("SSR", true)
+      try {
+        const loader = NewsIndexRoute.options.loader
+        expect(loader).toBeTypeOf("function")
+
+        const context = { queryClient: mockQueryClient }
+        await (loader as any)({ context })
+
+        const { prefetchNewsListQuery } = await import("@/api/hooks/news")
+        expect(prefetchNewsListQuery).not.toHaveBeenCalled()
+      } finally {
+        vi.unstubAllEnvs()
+      }
     })
   })
 

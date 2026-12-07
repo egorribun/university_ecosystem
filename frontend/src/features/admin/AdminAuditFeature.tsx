@@ -387,7 +387,11 @@ export function AdminAuditFeature() {
 
         <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface">
           {loading && logs.length === 0 ? (
-            <div className="flex justify-center p-20">
+            <div
+              role="status"
+              aria-label={t("common:loading")}
+              className="flex justify-center p-20"
+            >
               <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
             </div>
           ) : isError && data === undefined ? (

@@ -82,12 +82,12 @@ export function OfflineIndicator() {
         >
           {isOffline ? (
             <>
-              <WifiOff className="h-4 w-4" />
+              <WifiOff className="h-4 w-4" aria-hidden="true" />
               <span>{t("offlineIndicator.offline")}</span>
             </>
           ) : (
             <>
-              <Wifi className="h-4 w-4" />
+              <Wifi className="h-4 w-4" aria-hidden="true" />
               <span>{t("offlineIndicator.online")}</span>
             </>
           )}

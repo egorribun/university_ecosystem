@@ -331,3 +331,22 @@ async def test_register_user_releases_the_tenant_lookup_before_password_work(
     await svc.register_user(_user_create())
 
     assert events[:4] == ["tenant", "commit", "hibp", "hash"]
+
+
+@pytest.mark.asyncio
+async def test_register_user_persists_resolved_mvp_tenant_id(
+    svc, repo, fast_hash, monkeypatch: pytest.MonkeyPatch
+):
+    tenant_id = uuid.uuid4()
+    monkeypatch.setattr(
+        "app.core.tenant.require_mvp_tenant", AsyncMock(return_value=tenant_id)
+    )
+    repo.check_email_exists.return_value = False
+    created = MagicMock()
+    repo.create_with_invite.return_value = created
+
+    result = await svc.register_user(_user_create())
+
+    assert result is created
+    user_data = repo.create_with_invite.await_args.args[0]
+    assert user_data["tenant_id"] == tenant_id

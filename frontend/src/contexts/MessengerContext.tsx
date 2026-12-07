@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, type ReactNode } from "react"
+import { useMemo, useState, useEffect, useRef, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useChatWebSocket } from "@/hooks/useChatWebSocket"
 import { useProjectedMessengerChats } from "@/hooks/messengerProjection"
@@ -12,10 +12,31 @@ import { getUnreadChatCount, MessengerContext, useMessenger } from "./MessengerC
 // Storybook while the shell imports only the dependency-free core module.
 export { MessengerContext, useMessenger }
 
+const createEmptyPresenceMap = (): Record<string, PresenceStatus> =>
+  Object.create(null) as Record<string, PresenceStatus>
+
+const isSafeId = (value: unknown, maxLength: number): value is string =>
+  typeof value === "string" &&
+  value.length > 0 &&
+  value.length < maxLength &&
+  value !== "__proto__" &&
+  value !== "prototype" &&
+  !Object.hasOwn(Object.prototype, value)
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
+const isValidPresenceStatus = (value: unknown): value is PresenceStatus =>
+  isPlainObject(value) &&
+  typeof value.active === "boolean" &&
+  (value.last_seen_at === null ||
+    (typeof value.last_seen_at === "string" && value.last_seen_at.length < 50))
+
 export function MessengerProvider({ children }: { children: ReactNode }) {
   const { isAuth, user } = useAuth()
   const queryClient = useQueryClient()
-  const [presenceMap, setPresenceMap] = useState<Record<string, PresenceStatus>>({})
+  const [presenceMap, setPresenceMap] =
+    useState<Record<string, PresenceStatus>>(createEmptyPresenceMap)
   // Lighthouse measures the authenticated dashboard with a synthetic user,
   // but no realtime surface is visible there. Avoid opening a failed ticket /
   // WebSocket connection and hydrating the global chats list during that
@@ -25,6 +46,26 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
     isAuth &&
     (import.meta.env.VITE_LHCI !== "true" || import.meta.env.VITE_LHCI_ENABLE_MESSENGER === "true")
 
+  const sessionKey = isAuth ? (user?.id ?? "__authenticated__") : null
+  const realtimeEnabledRef = useRef(realtimeEnabled)
+  const prevSessionKeyRef = useRef(sessionKey)
+  const presenceSeqRef = useRef(0)
+  const wsPresenceSeqRef = useRef(new Map<string, number>())
+  const latestFetchStartSeqRef = useRef(0)
+
+  useEffect(() => {
+    realtimeEnabledRef.current = realtimeEnabled
+    if (!isAuth || prevSessionKeyRef.current !== sessionKey) {
+      if (prevSessionKeyRef.current !== null) {
+        queryClient.removeQueries({ queryKey: ["chats"] })
+      }
+      prevSessionKeyRef.current = sessionKey
+      wsPresenceSeqRef.current.clear()
+      latestFetchStartSeqRef.current = 0
+      setPresenceMap(createEmptyPresenceMap())
+    }
+  }, [isAuth, queryClient, realtimeEnabled, sessionKey])
+
   const socketState = useChatWebSocket({
     enabled: realtimeEnabled,
     roomAdmission: true,
@@ -32,29 +73,36 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
     // new_message/read echo that the room fan-out sends back).
     currentUserId: user?.id,
     onPresenceUpdate: (userId, active, lastSeen) => {
+      if (!realtimeEnabledRef.current) return
       // Validate WebSocket payload before mutating React Query cache.
       // Guards against malformed or tampered presence messages from the WS server.
       const isValid =
-        typeof userId === "string" &&
-        userId.length > 0 &&
-        userId.length < 40 &&
+        isSafeId(userId, 40) &&
         typeof active === "boolean" &&
         (lastSeen === null || (typeof lastSeen === "string" && lastSeen.length < 50))
       if (!isValid) return
 
-      setPresenceMap((prev) => ({
-        ...prev,
-        [userId]: { active, last_seen_at: lastSeen },
-      }))
+      wsPresenceSeqRef.current.set(userId, ++presenceSeqRef.current)
+
+      setPresenceMap((prev) => {
+        const next = Object.assign(createEmptyPresenceMap(), prev)
+        next[userId] = { active, last_seen_at: lastSeen }
+        return next
+      })
 
       // Also update the chats list cache to keep presence in sync
       queryClient.setQueryData<ChatsListResponse | undefined>(["chats"], (old) => {
-        if (!old) return old
+        if (!old || !Array.isArray(old.items)) return old
         const items = old.items.map((chat) => {
-          const participates = chat.participants.some((p) => p.id === userId)
+          if (!chat || typeof chat !== "object" || !Array.isArray(chat.participants)) {
+            return chat
+          }
+          const participates = chat.participants.some((p) => p?.id === userId)
           if (!participates) return chat
 
-          const nextPresence = { ...(chat.presence || {}) }
+          const nextPresence = isPlainObject(chat.presence)
+            ? Object.assign(createEmptyPresenceMap(), chat.presence)
+            : createEmptyPresenceMap()
           nextPresence[userId] = { active, last_seen_at: lastSeen }
           return { ...chat, presence: nextPresence }
         })
@@ -63,37 +111,31 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
       })
     },
     onRead: (chatId, userId, readAt) => {
-      if (!readAt) return
+      if (!realtimeEnabledRef.current) return
+      if (!isSafeId(chatId, 64) || !isSafeId(userId, 64)) return
+      if (typeof readAt !== "string" || readAt.length === 0 || readAt.length >= 64) return
 
       // Update single chat detail cache
       queryClient.setQueryData<Chat | undefined>(["chats", chatId], (old) => {
-        if (!old) return old
-        const exists = old.read_receipts
-          ? old.read_receipts.some((r) => r.user_id === userId)
-          : false
-        const newReceipts =
-          exists && old.read_receipts
-            ? old.read_receipts.map((r) =>
-                r.user_id === userId ? { ...r, last_read_at: readAt } : r
-              )
-            : [...(old.read_receipts || []), { user_id: userId, last_read_at: readAt }]
+        if (!old || typeof old !== "object") return old
+        const receipts = Array.isArray(old.read_receipts) ? old.read_receipts : []
+        const exists = receipts.some((r) => r?.user_id === userId)
+        const newReceipts = exists
+          ? receipts.map((r) => (r?.user_id === userId ? { ...r, last_read_at: readAt } : r))
+          : [...receipts, { user_id: userId, last_read_at: readAt }]
         return { ...old, read_receipts: newReceipts }
       })
 
       // Update chats list cache
       queryClient.setQueryData<ChatsListResponse | undefined>(["chats"], (old) => {
-        if (!old) return old
+        if (!old || !Array.isArray(old.items)) return old
         const items = old.items.map((chat) => {
-          if (chat.id !== chatId) return chat
-          const exists = chat.read_receipts
-            ? chat.read_receipts.some((r) => r.user_id === userId)
-            : false
-          const newReceipts =
-            exists && chat.read_receipts
-              ? chat.read_receipts.map((r) =>
-                  r.user_id === userId ? { ...r, last_read_at: readAt } : r
-                )
-              : [...(chat.read_receipts || []), { user_id: userId, last_read_at: readAt }]
+          if (!chat || typeof chat !== "object" || chat.id !== chatId) return chat
+          const receipts = Array.isArray(chat.read_receipts) ? chat.read_receipts : []
+          const exists = receipts.some((r) => r?.user_id === userId)
+          const newReceipts = exists
+            ? receipts.map((r) => (r?.user_id === userId ? { ...r, last_read_at: readAt } : r))
+            : [...receipts, { user_id: userId, last_read_at: readAt }]
           return { ...chat, read_receipts: newReceipts }
         })
         return { ...old, items }
@@ -105,7 +147,12 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
 
   const { data: canonicalChats } = useQuery({
     queryKey: ["chats"],
-    queryFn: ({ signal }) => fetchLoadedChats(queryClient, signal),
+    queryFn: async ({ signal }) => {
+      const fetchStartSeq = ++presenceSeqRef.current
+      const result = await fetchLoadedChats(queryClient, signal)
+      latestFetchStartSeqRef.current = fetchStartSeq
+      return result
+    },
     enabled: realtimeEnabled,
   })
   const chatsData = useProjectedMessengerChats(canonicalChats, user?.id ?? null)
@@ -115,19 +162,26 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
 
   // Initial presence map from fetched chats
   useEffect(() => {
-    if (!chatItems) return
+    if (!isAuth || !chatItems) return
 
     setPresenceMap((prev) => {
-      const next = { ...prev }
-      chatItems.forEach((chat) => {
-        Object.entries(chat.presence || {}).forEach(([id, status]) => {
-          const userId = id
-          next[userId] = status
-        })
-      })
-      return next
+      const next = Object.assign(createEmptyPresenceMap(), prev)
+      let changed = false
+      for (const chat of chatItems) {
+        if (!chat || typeof chat !== "object" || !isPlainObject(chat.presence)) continue
+        for (const id of Object.keys(chat.presence)) {
+          if (!isSafeId(id, 40)) continue
+          const status = chat.presence[id]
+          if (!isValidPresenceStatus(status)) continue
+          const wsSeq = wsPresenceSeqRef.current.get(id) ?? 0
+          if (wsSeq > latestFetchStartSeqRef.current) continue
+          next[id] = status
+          changed = true
+        }
+      }
+      return changed ? next : prev
     })
-  }, [chatItems])
+  }, [chatItems, isAuth])
 
   const value = useMemo(
     () => ({

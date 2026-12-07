@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next"
 import { useNavigate } from "@tanstack/react-router"
 import { WifiOff, Home as HomeIcon, RotateCw as RefreshIcon } from "lucide-react"
 import { Button } from "@/components/ui/Button"
+import useMediaQuery from "@/hooks/useMediaQuery"
 
 interface OfflineFallbackProps {
   onRetry?: () => void
@@ -11,40 +12,43 @@ interface OfflineFallbackProps {
 export function OfflineFallback({ onRetry }: OfflineFallbackProps) {
   const { t } = useTranslation("system")
   const navigate = useNavigate()
+  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   return (
     <div className="flex flex-col items-center justify-center px-4 py-20 text-center">
       <m.div
-        initial={{ scale: 0.8, opacity: 0 }}
+        initial={prefersReducedMotion ? false : { scale: 0.8, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        transition={{ type: "spring", stiffness: 200, damping: 20 }}
+        transition={
+          prefersReducedMotion ? { duration: 0 } : { type: "spring", stiffness: 200, damping: 20 }
+        }
         className="mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-warning-bg text-warning-text"
       >
-        <WifiOff size={32} />
+        <WifiOff size={32} aria-hidden="true" />
       </m.div>
 
       <m.h1
-        initial={{ y: 20, opacity: 0 }}
+        initial={prefersReducedMotion ? false : { y: 20, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
-        transition={{ delay: 0.1 }}
+        transition={prefersReducedMotion ? { duration: 0 } : { delay: 0.1 }}
         className="mb-3 text-2xl font-semibold tracking-tight text-text-primary"
       >
         {t("offlineFallback.title")}
       </m.h1>
 
       <m.p
-        initial={{ y: 20, opacity: 0 }}
+        initial={prefersReducedMotion ? false : { y: 20, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
-        transition={{ delay: 0.2 }}
+        transition={prefersReducedMotion ? { duration: 0 } : { delay: 0.2 }}
         className="mb-8 max-w-[28rem] leading-relaxed text-(--text-secondary)"
       >
         {t("offlineFallback.description")}
       </m.p>
 
       <m.div
-        initial={{ y: 20, opacity: 0 }}
+        initial={prefersReducedMotion ? false : { y: 20, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
-        transition={{ delay: 0.3 }}
+        transition={prefersReducedMotion ? { duration: 0 } : { delay: 0.3 }}
         className="flex flex-col gap-3 sm:flex-row"
       >
         <Button

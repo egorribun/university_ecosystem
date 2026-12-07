@@ -45,12 +45,16 @@ export function ActivityBarChart({
       }),
       1
     )
-    const barAreaWidth = svgWidth - PADDING.left - LABEL_WIDTH - VALUE_WIDTH - PADDING.right
+    const barAreaWidth = Math.max(
+      1,
+      svgWidth - PADDING.left - LABEL_WIDTH - VALUE_WIDTH - PADDING.right
+    )
     const svgHeight = PADDING.top + data.length * (BAR_HEIGHT + GAP) - GAP + PADDING.bottom
 
     const bars = data.map((d, i) => {
       const y = PADDING.top + i * (BAR_HEIGHT + GAP)
-      const width = (d.value / maxVal) * barAreaWidth
+      const safeValue = Number.isFinite(d.value) ? Math.max(0, d.value) : 0
+      const width = (safeValue / maxVal) * barAreaWidth
       return {
         label: d.label,
         value: d.value,
@@ -89,7 +93,7 @@ export function ActivityBarChart({
         aria-label={ariaLabel}
       >
         {bars.map((bar, i) => (
-          <g key={bar.label}>
+          <g key={`${bar.label}-${i}`}>
             {/* Subject label */}
             <text
               x={PADDING.left + LABEL_WIDTH - 8}
@@ -163,8 +167,8 @@ export function ActivityBarChart({
           </tr>
         </thead>
         <tbody>
-          {data.map((bar) => (
-            <tr key={bar.label}>
+          {data.map((bar, i) => (
+            <tr key={`${bar.label}-${i}`}>
               <th scope="row">{bar.label}</th>
               <td>{bar.max ? `${bar.value.toFixed(1)} / ${bar.max}` : bar.value.toFixed(1)}</td>
             </tr>

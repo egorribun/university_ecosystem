@@ -121,7 +121,7 @@ test.describe("University ecosystem app", () => {
       })
       document.dispatchEvent(new Event("visibilitychange"))
     })
-    await page.reload({ waitUntil: "networkidle" })
+    await page.reload({ waitUntil: "domcontentloaded" })
     await expect(page.getByRole("link", { name: /Новость дня|News of the day/i })).toBeVisible()
 
     // Response bodies live only in memory (RZ-NEW-04), so a new document has no
@@ -260,7 +260,7 @@ test.describe("University ecosystem app", () => {
     const mock = await useMockApi(page)
     await mock.login(page)
 
-    await gotoWithTransientRetry(page, "/settings", { waitUntil: "networkidle" })
+    await gotoWithTransientRetry(page, "/settings", { waitUntil: "domcontentloaded" })
     await expect(page.getByRole("heading", { name: /Settings|Настройки/i })).toBeVisible()
 
     await page.evaluate(() => {
@@ -275,7 +275,7 @@ test.describe("University ecosystem app", () => {
     const mock = await useMockApi(page)
     await mock.login(page)
 
-    await gotoWithTransientRetry(page, "/settings?edit=1", { waitUntil: "networkidle" })
+    await gotoWithTransientRetry(page, "/settings?edit=1", { waitUntil: "domcontentloaded" })
 
     const saveBtn = page.getByRole("button", { name: /Сохранить|Save/i })
     await expect(saveBtn).toBeVisible()

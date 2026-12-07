@@ -140,7 +140,7 @@ def _demo_media_key(file_name: str) -> str:
 
 def demo_media_url(file_name: str) -> str:
     """Return the storage URL that the seed records for a bundled demo image."""
-    base_url = _get_storage_backend().base_url
+    base_url = getattr(_get_storage_backend(), "base_url", "")
     key = _demo_media_key(file_name)
     return f"{base_url}/{key}" if base_url else f"/{key}"
 

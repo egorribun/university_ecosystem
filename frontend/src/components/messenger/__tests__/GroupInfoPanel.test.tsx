@@ -491,4 +491,21 @@ describe("GroupInfoPanel (W211 G4)", () => {
     })
     expect(fireEvent.keyDown(document, { key: "Escape" })).toBe(false)
   })
+
+  it("ignores Object.prototype keys when checking member online presence", () => {
+    const protoChat = {
+      ...groupChat(OWNER),
+      participants: [{ id: "toString", full_name: "Proto Member", avatar_url: null }],
+    }
+    const { container } = render(
+      <GroupInfoPanel
+        {...baseProps}
+        chat={protoChat as never}
+        currentUserId={OWNER}
+        presenceMap={{}}
+      />,
+      { wrapper }
+    )
+    expect(container.querySelector(".bg-msg-online")).toBeNull()
+  })
 })

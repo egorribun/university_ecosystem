@@ -8,6 +8,7 @@ import { AnimatePresence, m } from "framer-motion"
 import { Download, ChevronDown, FileText, Image, FileDown } from "lucide-react"
 import { logError } from "@/app/logger"
 import { cn } from "@/utils/cn"
+import useMediaQuery from "@/hooks/useMediaQuery"
 
 const ENABLED_MENU_ITEM = '[role="menuitem"]:not([disabled])'
 
@@ -53,15 +54,19 @@ export function shouldShowExportSpinner(
 }
 
 export function getExportChevronClass(open: boolean): string {
-  return `shrink-0 opacity-50 transition-transform duration-200 ${open ? "rotate-180" : ""}`
+  return `shrink-0 opacity-50 transition-transform duration-200 motion-reduce:transition-none ${open ? "rotate-180" : ""}`
 }
 
-export function getExportMenuMotion() {
+export function getExportMenuMotion(prefersReducedMotion = false) {
   return {
-    initial: { opacity: 0, y: -4, scale: 0.95 },
+    initial: prefersReducedMotion
+      ? { opacity: 1, y: 0, scale: 1 }
+      : { opacity: 0, y: -4, scale: 0.95 },
     animate: { opacity: 1, y: 0, scale: 1 },
-    exit: { opacity: 0, y: -4, scale: 0.95 },
-    transition: { duration: 0.15 },
+    exit: prefersReducedMotion
+      ? { opacity: 0, y: 0, scale: 1 }
+      : { opacity: 0, y: -4, scale: 0.95 },
+    transition: { duration: prefersReducedMotion ? 0 : 0.15 },
   }
 }
 
@@ -74,7 +79,9 @@ export function ExportDropdown({
 }: ExportDropdownProps) {
   const { t } = useTranslation(["schedule"])
   const [open, setOpen] = useState(false)
+  const [hasGrid, setHasGrid] = useState(false)
   const [exporting, setExporting] = useState<string | null>(null)
+  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const dropdownRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const googleCalendarReasonId = useId()
@@ -168,8 +175,7 @@ export function ExportDropdown({
     }
   }, [finishExport, gridRef, t])
 
-  const hasGrid = Boolean(gridRef?.current)
-  const menuMotion = getExportMenuMotion()
+  const menuMotion = getExportMenuMotion(prefersReducedMotion)
   const items = [
     {
       id: "pdf",
@@ -211,8 +217,13 @@ export function ExportDropdown({
           if (open) event.preventDefault()
         }}
         onClick={() => {
-          if (open) triggerRef.current?.focus()
-          setOpen(!open)
+          if (open) {
+            triggerRef.current?.focus()
+            setOpen(false)
+            return
+          }
+          setHasGrid(Boolean(gridRef?.current))
+          setOpen(true)
         }}
         aria-expanded={open}
         aria-haspopup="menu"
@@ -220,7 +231,7 @@ export function ExportDropdown({
       >
         {shouldShowExportSpinner(isExporting, exporting) ? (
           <div
-            className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current/30 border-t-current"
+            className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none rounded-full border-2 border-current/30 border-t-current"
             aria-hidden="true"
           />
         ) : (
@@ -256,7 +267,10 @@ export function ExportDropdown({
                 className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-brand"
               >
                 {exporting === id ? (
-                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-current/30 border-t-current" />
+                  <div
+                    className="h-4 w-4 animate-spin motion-reduce:animate-none rounded-full border-2 border-current/30 border-t-current"
+                    aria-hidden="true"
+                  />
                 ) : (
                   <Icon size={15} className="text-text-secondary" aria-hidden="true" />
                 )}

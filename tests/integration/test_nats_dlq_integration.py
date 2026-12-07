@@ -25,7 +25,10 @@ from app.models.failed_outbox_events import FailedOutboxEvent
 from app.workers.outbox import OutboxWorker
 
 _RUN = bool(os.getenv("RUN_INTEGRATION_TESTS"))
-pytestmark = pytest.mark.skipif(not _RUN, reason="Set RUN_INTEGRATION_TESTS=1 to run")
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not _RUN, reason="Set RUN_INTEGRATION_TESTS=1 to run"),
+]
 
 
 @register_domain_event

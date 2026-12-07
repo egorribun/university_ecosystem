@@ -152,23 +152,27 @@ class LRUCache[T]:
     @property
     def size(self) -> int:
         """Current number of entries."""
-        return len(self._cache)
+        with self._lock:
+            return len(self._cache)
 
     @property
     def hit_rate(self) -> float:
         """Cache hit rate (0.0-1.0)."""
-        total = self._hits + self._misses
-        return self._hits / total if total > 0 else 0.0
+        with self._lock:
+            total = self._hits + self._misses
+            return self._hits / total if total > 0 else 0.0
 
     def stats(self) -> dict[str, Any]:
         """Return cache statistics."""
-        return {
-            "size": self.size,
-            "max_size": self._max_size,
-            "hits": self._hits,
-            "misses": self._misses,
-            "hit_rate": self.hit_rate,
-        }
+        with self._lock:
+            total = self._hits + self._misses
+            return {
+                "size": len(self._cache),
+                "max_size": self._max_size,
+                "hits": self._hits,
+                "misses": self._misses,
+                "hit_rate": self._hits / total if total > 0 else 0.0,
+            }
 
 
 class MultiLayerCache:

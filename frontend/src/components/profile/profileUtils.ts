@@ -184,14 +184,18 @@ export function buildVCardString(user: {
   status?: string | null
 }): string {
   const organization = user.institute || user.department
+  const title = user.position || user.status
+  const sanitizedEmail = user.email ? user.email.replace(/[\r\n]/g, "") : ""
+  const sanitizedPageUrl =
+    typeof window !== "undefined" ? window.location.href.replace(/[\r\n]/g, "") : ""
   const lines = [
     "BEGIN:VCARD",
     "VERSION:4.0",
-    `FN:${user.full_name || ""}`,
-    user.email ? `EMAIL:${user.email}` : "",
+    `FN:${user.full_name ? escapeVCardComponent(user.full_name) : ""}`,
+    sanitizedEmail ? `EMAIL:${sanitizedEmail}` : "",
     organization ? `ORG:${escapeVCardComponent(organization)}` : "",
-    user.position || user.status ? `TITLE:${user.position || user.status}` : "",
-    typeof window !== "undefined" ? `URL:${window.location.href}` : "",
+    title ? `TITLE:${escapeVCardComponent(title)}` : "",
+    sanitizedPageUrl ? `URL:${sanitizedPageUrl}` : "",
   ].filter(Boolean)
   lines.push("END:VCARD")
   return lines.join("\r\n")

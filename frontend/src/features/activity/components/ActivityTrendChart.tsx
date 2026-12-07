@@ -59,12 +59,13 @@ export function ActivityTrendChart({
       Math.ceil(rawMax + padding10),
     ]
 
-    const plotW = chartWidth - PADDING.left - PADDING.right
-    const plotH = chartHeight - PADDING.top - PADDING.bottom
+    const plotW = Math.max(1, chartWidth - PADDING.left - PADDING.right)
+    const plotH = Math.max(1, chartHeight - PADDING.top - PADDING.bottom)
+    const ySpan = yMax - yMin || 1
 
     const pts = data.map((d, i) => {
       const x = PADDING.left + (i / (data.length - 1)) * plotW
-      const y = PADDING.top + plotH - ((d.value - yMin) / (yMax - yMin)) * plotH
+      const y = PADDING.top + plotH - ((d.value - yMin) / ySpan) * plotH
       return { x, y }
     })
 

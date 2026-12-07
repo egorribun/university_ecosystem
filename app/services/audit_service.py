@@ -1098,7 +1098,7 @@ class SecureAuditService:
                         )
                         return False, failed_id_str, err_msg
                 return True, None, None
-        except (ImportError, AttributeError, RuntimeError, OSError):
+        except (ImportError, AttributeError, RuntimeError, OSError, ValueError):
             pass
 
         # Fallback pure-Python loop if Rust FFI is unavailable

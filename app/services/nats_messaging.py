@@ -114,7 +114,7 @@ class NatsService:
             headers: Optional message headers
             msg_id: Optional deduplication message ID
         """
-        if not self._client:
+        if self._client is None or not self._client.is_connected:
             raise RuntimeError("Not connected to NATS")
 
         msg_headers: dict[str, str] = headers.copy() if headers else {}
@@ -144,7 +144,7 @@ class NatsService:
             handler: Async function to handle messages
             queue: Optional queue group for load balancing
         """
-        if not self._client:
+        if self._client is None or not self._client.is_connected:
             raise RuntimeError("Not connected to NATS")
 
         async def _wrapper(msg: Any) -> None:

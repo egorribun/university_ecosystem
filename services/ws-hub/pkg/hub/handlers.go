@@ -137,8 +137,127 @@ func (h *Hub) ConfigureWebTransportServer(addr string, handler http.Handler) *we
 	return h.webTransportServer
 }
 
+func (h *Hub) logWarn(ctx context.Context, msg string, args ...any) {
+	if logger := h.log(); logger != nil {
+		logger.WarnContext(ctx, msg, args...)
+	}
+}
+
+func (h *Hub) logError(ctx context.Context, msg string, args ...any) {
+	if logger := h.log(); logger != nil {
+		logger.ErrorContext(ctx, msg, args...)
+	}
+}
+
+func resolveUpgradeConfig(r *http.Request, cfg *config.Config) (string, int) {
+	if cfg != nil {
+		return RealIP(r, cfg.TrustedProxiesSet, cfg.TrustedCIDRs), cfg.SendBufferSize
+	}
+	return RealIP(r, nil, nil), 256
+}
+
+func (h *Hub) isAtCapacity() bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.maxClients > 0 && len(h.Clients) >= h.maxClients
+}
+
+func (h *Hub) checkPreTicketAdmission(setupCtx context.Context, w http.ResponseWriter, r *http.Request, cfg *config.Config, transport string) (string, int, bool) {
+	// AUD-478: refuse admission until the room-revocation replay has drained. This
+	// runs before the upgrade ticket is consumed, so a refused client keeps its ticket.
+	if h.AdmissionClosed() {
+		h.logWarn(setupCtx, transport+" connection refused: room revocation replay is still draining")
+		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
+		return "", 0, false
+	}
+
+	// RZ-2: per-IP token-bucket check BEFORE any cryptographic work.
+	clientIP, sendBufferSize := resolveUpgradeConfig(r, cfg)
+	if h.UpgradeLimiter != nil && !h.UpgradeLimiter.Allow(clientIP) {
+		h.logWarn(setupCtx, transport+" upgrade rate limit exceeded")
+		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
+		return "", 0, false
+	}
+
+	ticket := r.URL.Query().Get("ticket")
+	if ticket == "" {
+		AuthFailuresTotal.WithLabelValues("invalid_token").Inc()
+		h.logWarn(setupCtx, transport+" connection rejected: missing upgrade ticket")
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return "", 0, false
+	}
+	return ticket, sendBufferSize, true
+}
+
+func (h *Hub) authorizePostOriginUpgrade(setupCtx context.Context, w http.ResponseWriter, ticket, transport, emptyIdentityMsg string) (upgradeTicketIdentity, bool) {
+	if h.isAtCapacity() {
+		AuthFailuresTotal.WithLabelValues("max_clients").Inc()
+		h.logWarn(setupCtx, transport+" rejected: hub at capacity",
+			"max_clients", h.maxClients)
+		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
+		return upgradeTicketIdentity{}, false
+	}
+
+	identity, err := validateUpgradeTicketIdentityFunc(h, setupCtx, ticket)
+	if err != nil {
+		AuthFailuresTotal.WithLabelValues("invalid_token").Inc()
+		h.logWarn(setupCtx, transport+" upgrade ticket invalid", "err", err)
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return upgradeTicketIdentity{}, false
+	}
+
+	// RZ-W14-07 (audit 2026-03-23 Wave 14): reject empty sub rather than
+	// generating a predictable nanosecond-timestamp fallback clientID.
+	if identity.UserID == "" || identity.SessionJTI == "" {
+		AuthFailuresTotal.WithLabelValues("invalid_token").Inc()
+		h.logWarn(setupCtx, emptyIdentityMsg)
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return upgradeTicketIdentity{}, false
+	}
+	if h.stopped.Load() {
+		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
+		return upgradeTicketIdentity{}, false
+	}
+	return identity, true
+}
+
+func (h *Hub) registerAndStartClient(r *http.Request, identity upgradeTicketIdentity, sess Session, sendBufferSize int) {
+	// Phase 2: long-lived client context, detached from the HTTP request
+	// but with the OTel span propagated for distributed trace correlation.
+	clientCtx, clientCancel := context.WithCancel(context.WithoutCancel(r.Context()))
+	if identity.TenantID != "" {
+		clientCtx = context.WithValue(clientCtx, tenantIDKey, identity.TenantID)
+	}
+
+	client := &Client{
+		ID:               newConnectionID(),
+		UserID:           identity.UserID,
+		SessionJTI:       identity.SessionJTI,
+		SessionExpiresAt: identity.SessionExpiresAt,
+		Identity:         &ClientIdentity{TenantID: identity.TenantID},
+		Conn:             sess,
+		Rooms:            make(map[string]bool),
+		Send:             make(chan []byte, sendBufferSize),
+		Hub:              h,
+		ctx:              clientCtx,
+		cancel:           clientCancel,
+	}
+
+	if !h.registerClient(client) {
+		client.cancelConnection()
+		client.closeTransportWithControlFrame(websocket.CloseTryAgainLater, "hub is shutting down")
+		client.closeOnce.Do(func() { safeClose(client.Send) })
+		return
+	}
+	h.startClientPumps(client, clientCtx)
+}
+
 // HandleWebSocket upgrades HTTP connections to WebSocket and registers clients.
 func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, cfg *config.Config) {
+	if h == nil {
+		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	// RZ-W14-06 (audit 2026-03-23 Wave 14): two-phase context design.
 	//
 	// Phase 1 — setupCtx: inherits r.Context() with a 5s hard deadline.
@@ -154,22 +273,6 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, cfg *confi
 	setupCtx, setupCancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer setupCancel()
 
-	// AUD-478: refuse admission until the room-revocation replay has drained. This
-	// runs before the upgrade ticket is consumed, so a refused client keeps its ticket.
-	if h.AdmissionClosed() {
-		h.Logger.WarnContext(setupCtx, "WebSocket connection refused: room revocation replay is still draining")
-		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
-		return
-	}
-
-	// RZ-2: per-IP token-bucket check BEFORE any cryptographic work.
-	clientIP := RealIP(r, cfg.TrustedProxiesSet, cfg.TrustedCIDRs)
-	if !h.UpgradeLimiter.Allow(clientIP) {
-		h.Logger.WarnContext(setupCtx, "WebSocket upgrade rate limit exceeded")
-		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
-		return
-	}
-
 	// RZ-W14-01 (audit 2026-03-23 Wave 14): authenticate via one-time upgrade
 	// ticket (?ticket=<ott>) instead of JWT in Sec-WebSocket-Protocol header.
 	//
@@ -184,178 +287,72 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, cfg *confi
 	//   2. Client opens wss://host/ws?ticket=<ott>.
 	//   3. ws-hub validates the ticket via Redis GETDEL (atomic, single-use).
 	//   4. The ticket stores "{user_id}:{jti}:{expires_at_unix}"; we reject revoked JTI values.
-	ticket := r.URL.Query().Get("ticket")
-	if ticket == "" {
-		h.Logger.WarnContext(setupCtx, "WebSocket connection rejected: missing upgrade ticket")
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+	ticket, sendBufferSize, ok := h.checkPreTicketAdmission(setupCtx, w, r, cfg, "WebSocket")
+	if !ok {
 		return
 	}
 
 	// Reject requests that can never be upgraded before consuming the one-time
 	// ticket. Otherwise a blocked origin or a full hub can burn a valid ticket.
 	if upgrader.CheckOrigin != nil && !upgrader.CheckOrigin(r) {
-		h.Logger.WarnContext(setupCtx, "WebSocket connection rejected: origin not allowed")
+		AuthFailuresTotal.WithLabelValues("origin_rejected").Inc()
+		h.logWarn(setupCtx, "WebSocket connection rejected: origin not allowed")
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
 
-	h.mu.RLock()
-	atCapacity := h.maxClients > 0 && len(h.Clients) >= h.maxClients
-	h.mu.RUnlock()
-	if atCapacity {
-		h.Logger.WarnContext(setupCtx, "WebSocket rejected: hub at capacity",
-			"max_clients", h.maxClients)
-		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
-		return
-	}
-
-	identity, err := validateUpgradeTicketIdentityFunc(h, setupCtx, ticket)
-	if err != nil {
-		h.Logger.WarnContext(setupCtx, "WebSocket upgrade ticket invalid", "err", err)
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
-	// RZ-W14-07 (audit 2026-03-23 Wave 14): reject empty sub rather than
-	// generating a predictable nanosecond-timestamp fallback clientID.
-	if identity.UserID == "" || identity.SessionJTI == "" {
-		h.Logger.WarnContext(setupCtx, "WebSocket rejected: JWT sub claim is empty after validation")
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-	if h.stopped.Load() {
-		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
+	identity, ok := h.authorizePostOriginUpgrade(setupCtx, w, ticket, "WebSocket", "WebSocket rejected: JWT sub claim is empty after validation")
+	if !ok {
 		return
 	}
 
 	conn, err := upgradeWebSocket(w, r)
 	if err != nil {
-		h.Logger.ErrorContext(setupCtx, "WebSocket upgrade failed", "err", err)
+		h.logError(setupCtx, "WebSocket upgrade failed", "err", err)
 		return
 	}
 
-	// Phase 2: long-lived client context, detached from the HTTP request
-	// but with the OTel span propagated for distributed trace correlation.
-	clientCtx, clientCancel := context.WithCancel(context.WithoutCancel(r.Context()))
-	if identity.TenantID != "" {
-		clientCtx = context.WithValue(clientCtx, tenantIDKey, identity.TenantID)
-	}
-
-	client := &Client{
-		ID:               newConnectionID(),
-		UserID:           identity.UserID,
-		SessionJTI:       identity.SessionJTI,
-		SessionExpiresAt: identity.SessionExpiresAt,
-		Identity:         &ClientIdentity{TenantID: identity.TenantID},
-		Conn:             NewWebSocketSession(conn),
-		Rooms:            make(map[string]bool),
-		Send:             make(chan []byte, cfg.SendBufferSize),
-		Hub:              h,
-		ctx:              clientCtx,
-		cancel:           clientCancel,
-	}
-
-	if !h.registerClient(client) {
-		client.cancelConnection()
-		client.closeTransportWithControlFrame(websocket.CloseTryAgainLater, "hub is shutting down")
-		client.closeOnce.Do(func() { safeClose(client.Send) })
-		return
-	}
-	h.startClientPumps(client, clientCtx)
+	h.registerAndStartClient(r, identity, NewWebSocketSession(conn), sendBufferSize)
 }
 
 // HandleWebTransport upgrades HTTP/3 connections to WebTransport and registers clients.
 func (h *Hub) HandleWebTransport(w http.ResponseWriter, r *http.Request, cfg *config.Config) {
-	setupCtx, setupCancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer setupCancel()
-
-	// AUD-478: WebTransport admission follows the same replay barrier as WebSocket.
-	if h.AdmissionClosed() {
-		h.Logger.WarnContext(setupCtx, "WebTransport connection refused: room revocation replay is still draining")
+	if h == nil {
 		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	setupCtx, setupCancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer setupCancel()
 
-	clientIP := RealIP(r, cfg.TrustedProxiesSet, cfg.TrustedCIDRs)
-	if !h.UpgradeLimiter.Allow(clientIP) {
-		h.Logger.WarnContext(setupCtx, "WebTransport upgrade rate limit exceeded")
-		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
-		return
-	}
-
-	ticket := r.URL.Query().Get("ticket")
-	if ticket == "" {
-		h.Logger.WarnContext(setupCtx, "WebTransport connection rejected: missing upgrade ticket")
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+	ticket, sendBufferSize, ok := h.checkPreTicketAdmission(setupCtx, w, r, cfg, "WebTransport")
+	if !ok {
 		return
 	}
 
 	// Reject impossible upgrades before consuming the one-time ticket.
+	if h.webTransportServer == nil {
+		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	if h.webTransportServer.CheckOrigin != nil && !h.webTransportServer.CheckOrigin(r) {
-		h.Logger.WarnContext(setupCtx, "WebTransport connection rejected: origin not allowed")
+		AuthFailuresTotal.WithLabelValues("origin_rejected").Inc()
+		h.logWarn(setupCtx, "WebTransport connection rejected: origin not allowed")
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
 
-	h.mu.RLock()
-	atCapacity := h.maxClients > 0 && len(h.Clients) >= h.maxClients
-	h.mu.RUnlock()
-	if atCapacity {
-		h.Logger.WarnContext(setupCtx, "WebTransport rejected: hub at capacity",
-			"max_clients", h.maxClients)
-		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
-		return
-	}
-
-	identity, err := validateUpgradeTicketIdentityFunc(h, setupCtx, ticket)
-	if err != nil {
-		h.Logger.WarnContext(setupCtx, "WebTransport upgrade ticket invalid", "err", err)
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
-	if identity.UserID == "" || identity.SessionJTI == "" {
-		h.Logger.WarnContext(setupCtx, "WebTransport rejected: empty user_id")
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-	if h.stopped.Load() {
-		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
+	identity, ok := h.authorizePostOriginUpgrade(setupCtx, w, ticket, "WebTransport", "WebTransport rejected: empty user_id")
+	if !ok {
 		return
 	}
 
 	sess, err := upgradeWTFunc(h.webTransportServer, w, r)
 	if err != nil {
-		h.Logger.ErrorContext(setupCtx, "WebTransport upgrade failed", "err", err)
+		h.logError(setupCtx, "WebTransport upgrade failed", "err", err)
 		return
 	}
 
-	clientCtx, clientCancel := context.WithCancel(context.WithoutCancel(r.Context()))
-	if identity.TenantID != "" {
-		clientCtx = context.WithValue(clientCtx, tenantIDKey, identity.TenantID)
-	}
-
-	client := &Client{
-		ID:               newConnectionID(),
-		UserID:           identity.UserID,
-		SessionJTI:       identity.SessionJTI,
-		SessionExpiresAt: identity.SessionExpiresAt,
-		Identity:         &ClientIdentity{TenantID: identity.TenantID},
-		Conn:             newWebTransportSessionFunc(sess),
-		Rooms:            make(map[string]bool),
-		Send:             make(chan []byte, cfg.SendBufferSize),
-		Hub:              h,
-		ctx:              clientCtx,
-		cancel:           clientCancel,
-	}
-
-	if !h.registerClient(client) {
-		client.cancelConnection()
-		client.closeTransportWithControlFrame(websocket.CloseTryAgainLater, "hub is shutting down")
-		client.closeOnce.Do(func() { safeClose(client.Send) })
-		return
-	}
-	h.startClientPumps(client, clientCtx)
+	h.registerAndStartClient(r, identity, newWebTransportSessionFunc(sess), sendBufferSize)
 }
 
 func validateTicketFormat(ticket string) error {

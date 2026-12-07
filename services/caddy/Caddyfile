@@ -128,7 +128,7 @@
 
 	handle /api/* {
 		reverse_proxy gateway:8080 {
-			header_up X-Real-IP {http.request.remote}
+			header_up X-Real-IP {http.request.remote.host}
 			header_up X-Forwarded-Proto https
 			health_uri /health
 			health_interval 10s
@@ -139,7 +139,10 @@
 	# Ticket issuance is an ordinary authenticated HTTP request handled by the
 	# gateway. It must not fall through to the WebSocket server.
 	handle /ws/ticket {
-		reverse_proxy gateway:8080
+		reverse_proxy gateway:8080 {
+			header_up X-Real-IP {http.request.remote.host}
+			header_up X-Forwarded-Proto https
+		}
 	}
 
 	# The browser-facing path is /ws/chat, while ws-hub registers the exact /ws
@@ -148,7 +151,7 @@
 	handle /ws/chat* {
 		rewrite * /ws
 		reverse_proxy ws-hub:8081 {
-			header_up X-Real-IP {http.request.remote}
+			header_up X-Real-IP {http.request.remote.host}
 			header_up X-Forwarded-Proto https
 		}
 	}
@@ -157,7 +160,7 @@
 	# already throttles WS upgrade attempts before they reach this block.
 	handle /ws/* {
 		reverse_proxy ws-hub:8081 {
-			header_up X-Real-IP {http.request.remote}
+			header_up X-Real-IP {http.request.remote.host}
 			header_up X-Forwarded-Proto https
 		}
 	}
@@ -212,7 +215,7 @@
 			health_timeout 20s
 			fail_duration 30s
 			unhealthy_status 5xx
-			header_up X-Real-IP {http.request.remote}
+			header_up X-Real-IP {http.request.remote.host}
 			header_up X-Forwarded-Proto https
 		}
 	}

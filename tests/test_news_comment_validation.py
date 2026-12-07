@@ -64,7 +64,7 @@ async def test_comment_mutation_returns_non_null_display_name(
 
 
 @pytest.mark.parametrize("operation", ["create", "update"])
-async def test_comment_mutation_preserves_missing_profile_email_fallback(
+async def test_comment_mutation_hides_email_when_profile_missing(
     async_client, db_session, comment_context, operation
 ):
     user, article_id, comment_id = comment_context
@@ -79,7 +79,8 @@ async def test_comment_mutation_preserves_missing_profile_email_fallback(
             f"/news/comments/{comment_id}", json={"content": "Saved comment"}
         )
     assert response.status_code == 200
-    assert response.json()["user_name"] == user.email
+    assert response.json()["user_name"] == "User"
+    assert user.email not in response.json()["user_name"]
 
 
 @pytest.mark.parametrize("operation", ["create", "update"])

@@ -269,3 +269,30 @@ func TestProcessingCapabilityIdentityContext(t *testing.T) {
 		t.Fatal("missing identity unexpectedly resolved")
 	}
 }
+
+func TestProcessingCapabilityRejectsTrailingGarbageInExpiry(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	secret := []byte(testCapabilityKey)
+	claims := ProcessingCapabilityClaims{
+		ID:        "job-1",
+		Type:      "resize",
+		SourceKey: "uploads/in.png",
+		DestKey:   "processed/out.png",
+		UserID:    "user-1",
+		SessionID: "session-1",
+		TenantID:  "tenant-1",
+		ExpiresAt: now.Add(5 * time.Minute).Unix(),
+		Nonce:     "nonce-1",
+	}
+	encoded, err := encodeClaims(claims)
+	if err != nil {
+		t.Fatalf("encodeClaims failed: %v", err)
+	}
+	// Replace decimal expiry with trailing non-digit characters; fmt.Sscan accepted this silently.
+	encoded[8] = fmt.Sprintf("%dabc", claims.ExpiresAt)
+	payload := strings.Join(encoded, ".")
+	token := payload + "." + hexCapabilityMAC(secret, payload)
+	if _, err := VerifyProcessingCapability(token, secret, now); err == nil {
+		t.Fatal("expected trailing characters in expiry to be rejected")
+	}
+}

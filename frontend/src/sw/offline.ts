@@ -2,13 +2,15 @@
 declare const self: ServiceWorkerGlobalScope
 
 import { openDB, type IDBPDatabase } from "idb"
-import { CSRF_REJECTED_HEADER } from "@/api/csrfRecovery"
 import { warn } from "./logger"
 import {
   NOTIFICATION_INTERACTIONS_DB_NAME as CLICK_DB_NAME,
   NOTIFICATION_INTERACTIONS_DB_VERSION as DB_VERSION,
 } from "../constants/notificationInteractionsDb"
-import { OFFLINE_DEAD_LETTER_MESSAGE_TYPE } from "../constants/serviceWorkerMessages"
+import {
+  CSRF_REJECTED_HEADER,
+  OFFLINE_DEAD_LETTER_MESSAGE_TYPE,
+} from "../constants/serviceWorkerMessages"
 import { requestRefreshedReplayCredentials, requestReplayCredentials } from "./replayCredentials"
 import {
   claimReplayLease,
@@ -29,7 +31,7 @@ import {
   REPLAY_REQUEST_TIMEOUT_MS,
   replayBackoffMs,
 } from "./replayPolicy"
-import { broadcastMessage } from "./utils"
+import { broadcastMessage, isOnline } from "./utils"
 
 export const STORES = {
   NAVIGATION: "pending-navigations",
@@ -128,10 +130,6 @@ async function digestKey(input: string): Promise<string> {
  */
 export async function initOfflineQueue() {
   await getDatabase()
-}
-
-function isOnline(): boolean {
-  return self.navigator.onLine !== false
 }
 
 export async function addRecord<T extends object>(storeName: string, value: T) {

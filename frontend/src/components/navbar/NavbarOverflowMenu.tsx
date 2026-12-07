@@ -96,7 +96,7 @@ export function NavbarOverflowMenu({
             : "text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--bg-surface-hover)/[calc(var(--opacity-soft)*100%)]"
         )}
       >
-        <MoreHorizontal size={18} />
+        <MoreHorizontal size={18} aria-hidden="true" />
       </m.button>
 
       <div

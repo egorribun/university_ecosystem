@@ -62,6 +62,7 @@ export const presets = {
  */
 export function formatRelativeTime(input: DateInput, locale = "en-US", now = new Date()): string {
   const date = toDate(input)
+  if (isNaN(date.getTime()) || isNaN(now.getTime())) return ""
   const diffInSeconds = Math.floor((date.getTime() - now.getTime()) / 1000)
 
   const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" })

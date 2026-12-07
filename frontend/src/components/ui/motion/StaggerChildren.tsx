@@ -36,22 +36,26 @@ export function StaggerChildren({
   useEffect(() => {
     const container = containerRef.current!
 
-    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    if (prefersReduced) {
+    const revealItems = () => {
       const items = container.querySelectorAll<HTMLElement>(".stagger-item")
       items.forEach((item) => {
         item.dataset.visible = "true"
       })
+    }
+
+    const prefersReduced =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+    if (prefersReduced || typeof IntersectionObserver === "undefined") {
+      revealItems()
       return
     }
 
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry?.isIntersecting) {
-          const items = container.querySelectorAll<HTMLElement>(".stagger-item")
-          items.forEach((item) => {
-            item.dataset.visible = "true"
-          })
+          revealItems()
           if (once) observer.disconnect()
         }
       },

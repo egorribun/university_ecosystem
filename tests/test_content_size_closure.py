@@ -218,3 +218,19 @@ async def test_replay_preserves_original_receive_failure(failure):
     with pytest.raises(type(failure)) as caught:
         await replay.receive()
     assert caught.value is failure
+
+
+@pytest.mark.asyncio
+async def test_dispatch_rejects_negative_content_length_with_400():
+    app = AsyncMock()
+    middleware = ContentSizeLimitMiddleware(app, max_bytes=100)
+    request = _request(headers=[(b"content-length", b"-1")])
+    sent: list[dict[str, object]] = []
+
+    async def send(message: dict[str, object]) -> None:
+        sent.append(message)
+
+    await middleware._dispatch(request, send)
+
+    app.assert_not_awaited()
+    assert sent[0]["status"] == 400

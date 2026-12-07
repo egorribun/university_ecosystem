@@ -43,7 +43,10 @@ export const NavbarActions = ({ logic, morph }: NavbarActionsProps) => {
         {isAuth && user && !loading ? (
           <AccountMenu user={user} go={go} onLogout={onLogout} t={t} avatarClassName="size-8" />
         ) : (
-          <div className="size-11 shrink-0 rounded-full bg-(--bg-surface-hover) animate-pulse" />
+          <div
+            aria-busy="true"
+            className="size-11 shrink-0 rounded-full bg-(--bg-surface-hover) animate-pulse motion-reduce:animate-none"
+          />
         )}
         <button
           type="button"
@@ -65,7 +68,11 @@ export const NavbarActions = ({ logic, morph }: NavbarActionsProps) => {
               transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2 }}
               className="absolute inset-0 flex items-center justify-center"
             >
-              <Menu className="nav-action-icon stroke-(--text-primary)" strokeWidth={2.5} />
+              <Menu
+                className="nav-action-icon stroke-(--text-primary)"
+                strokeWidth={2.5}
+                aria-hidden="true"
+              />
             </m.div>
             <m.div
               initial={false}
@@ -77,7 +84,11 @@ export const NavbarActions = ({ logic, morph }: NavbarActionsProps) => {
               transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2 }}
               className="absolute inset-0 flex items-center justify-center"
             >
-              <X className="nav-action-icon stroke-(--text-primary)" strokeWidth={2.5} />
+              <X
+                className="nav-action-icon stroke-(--text-primary)"
+                strokeWidth={2.5}
+                aria-hidden="true"
+              />
             </m.div>
           </div>
         </button>

@@ -647,11 +647,14 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
         await cdc_outbox_worker.stop()
 
     # Cancel background noise first
-    _bg_tasks = list(getattr(app.state, "background_tasks", set()))
+    background_tasks_set = getattr(app.state, "background_tasks", None)
+    _bg_tasks = list(background_tasks_set or ())
     for t in _bg_tasks:
         t.cancel()
     if _bg_tasks:
         await asyncio.gather(*_bg_tasks, return_exceptions=True)
+    if background_tasks_set is not None:
+        background_tasks_set.clear()
 
     # Register independent finalizers in reverse execution order. Callback
     # failures remain observable while later cleanup is still attempted.

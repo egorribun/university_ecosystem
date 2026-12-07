@@ -205,6 +205,9 @@ func runMain(ctx context.Context) error {
 		logger.ErrorContext(ctx, "Failed to start NATS subscriber", "err", err)
 		return err
 	}
+	// Cancel background workers (NATS subscriber, JWKS refresher) before
+	// closing Temporal and Redis clients during shutdown.
+	defer cancel()
 
 	spiffeClient, err := initSpiffeClientFunc(ctx, cfg, logger)
 	if err != nil {
@@ -1132,7 +1135,8 @@ func setupGraphQLServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Pub
 	// in the HTTP middleware cannot account for named fragment spreads.
 	schemaOpts := []graphql.SchemaOpt{graphql.MaxDepth(10)}
 	// TD-W16-02: Disable introspection in staging too — prevents schema leakage.
-	if cfg.Environment == "production" || cfg.Environment == "staging" {
+	env := strings.ToLower(strings.TrimSpace(cfg.Environment))
+	if env == "production" || env == "staging" {
 		schemaOpts = append(schemaOpts, graphql.RestrictIntrospection(denyGraphQLIntrospection))
 	}
 
@@ -1298,8 +1302,9 @@ func jwtKeyFunc(secret string, rsaPub *rsa.PublicKey) jwt.Keyfunc {
 	}
 }
 
-func checkJWTAlgHeader(tokenStr string, rsaPub *rsa.PublicKey, log *slog.Logger, r *http.Request) bool {
-	if rsaPub == nil {
+// checkJWTAlgHeader rejects downgraded non-RS256 JWT headers when RS256 is required.
+func checkJWTAlgHeader(tokenStr string, requireRS256 bool, log *slog.Logger, r *http.Request) bool {
+	if !requireRS256 {
 		return true
 	}
 	parts := strings.SplitN(tokenStr, ".", 3)
@@ -1333,7 +1338,7 @@ func httpJWTMiddlewareWithOptions(secret string, rsaPub *rsa.PublicKey, log *slo
 		}
 		tokenStr := authHeader[len(prefix):]
 
-		if !checkJWTAlgHeader(tokenStr, rsaPub, log, r) {
+		if !checkJWTAlgHeader(tokenStr, rsaPub != nil || options.RequireRS256, log, r) {
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -1423,8 +1428,9 @@ func initTracer(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*
 	opts = append(opts, otlptracegrpc.WithEndpoint(endpoint))
 
 	if cfg.OTLPInsecure {
-		if cfg.Environment == "production" {
-			return nil, errors.New("OTLP_INSECURE=true is forbidden in production")
+		env := strings.ToLower(strings.TrimSpace(cfg.Environment))
+		if env == "production" || env == "staging" {
+			return nil, errors.New("OTLP_INSECURE=true is forbidden in production and staging")
 		}
 		logger.WarnContext(ctx, "OTLP running without TLS — development mode only")
 		opts = append(opts, otlptracegrpc.WithInsecure())

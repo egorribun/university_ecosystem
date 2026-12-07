@@ -82,8 +82,12 @@ export function NewsComments({
     clearSubmittedDraft()
   }
 
-  const handleUpdateComment = (id: string) => {
+  const handleUpdateComment = (id: string, triggerToRestore: HTMLButtonElement) => {
     setInteractionError(false)
+    const closeAndRestoreFocus = () => {
+      setEditingComment(null)
+      requestAnimationFrame(() => triggerToRestore.focus())
+    }
     try {
       const result = updateComment(id, editingCommentText)
       if (result && typeof result.then === "function") {
@@ -91,14 +95,16 @@ export function NewsComments({
         void result.then(
           () => {
             setEditPending(false)
-            setEditingComment(null)
+            closeAndRestoreFocus()
           },
           () => {
             setEditPending(false)
             setInteractionError(true)
           }
         )
-      } else setEditingComment(null)
+      } else {
+        closeAndRestoreFocus()
+      }
     } catch {
       setInteractionError(true)
     }
@@ -252,7 +258,7 @@ export function NewsComments({
                       </Button>
                       <Button
                         size="sm"
-                        onClick={() => handleUpdateComment(comment.id)}
+                        onClick={() => handleUpdateComment(comment.id, editingComment.trigger)}
                         disabled={!editingCommentText.trim() || editPending}
                       >
                         {t("common:buttons.save")}

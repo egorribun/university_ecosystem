@@ -89,7 +89,10 @@ export function EventDetailHeader({
         {/* Date range */}
         {startsAt && timeZone && (
           <time
-            dateTime={new Date(startsAt).toISOString()}
+            dateTime={(() => {
+              const parsed = new Date(startsAt)
+              return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString()
+            })()}
             className="matte-chip flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium"
           >
             <Calendar size={13} className="text-brand" />

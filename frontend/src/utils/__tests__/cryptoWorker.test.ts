@@ -6,6 +6,7 @@ const mockWorker = {
   postMessage: vi.fn(),
   onmessage: null as any,
   onerror: null as any,
+  onmessageerror: null as any,
 }
 
 const mockWorkerConstructor = vi.fn()
@@ -27,6 +28,7 @@ describe("cryptoWorker wrapper", () => {
 
     mockWorker.onmessage = null
     mockWorker.onerror = null
+    mockWorker.onmessageerror = null
     mockWorker.postMessage.mockClear()
 
     vi.stubGlobal("Worker", MockWorker)
@@ -411,5 +413,26 @@ describe("cryptoWorker wrapper lifecycle", () => {
     await expect(settled).resolves.toStrictEqual(
       "result" in reply ? { value: reply.result } : { error: reply.error }
     )
+  })
+
+  it("rejects pending requests when the worker emits a messageerror", async () => {
+    vi.resetModules()
+    vi.useFakeTimers()
+    vi.stubGlobal("Worker", MockWorker)
+    const { cryptoWorker } = await import("../cryptoWorker")
+
+    const pending = cryptoWorker.pbkdf2({ value: "a", salt: "b", keySize: 128, iterations: 1 })
+    const settled = pending.then(
+      (value) => ({ value }),
+      (error: Error) => ({ error: error.message })
+    )
+    expect(vi.getTimerCount()).toBe(1)
+
+    mockWorker.onmessageerror(new MessageEvent("messageerror"))
+
+    expect(vi.getTimerCount()).toBe(0)
+    await expect(settled).resolves.toStrictEqual({
+      error: "Crypto worker message deserialization failed",
+    })
   })
 })

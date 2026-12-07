@@ -42,6 +42,10 @@ func MaxQueryDepthMiddleware(maxDepth int, next http.Handler) http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		if r.Body == nil {
+			http.Error(w, `{"errors":[{"message":"invalid request body"}]}`, http.StatusBadRequest)
+			return
+		}
 
 		// RZ-33-22: Read at most one byte beyond the 1MB limit. Reading only the
 		// limit silently truncated oversized JSON and accepted a shorter request.
@@ -92,42 +96,81 @@ func estimateQueryDepth(query string) int {
 	maxDepth := 0
 	currentDepth := 0
 	inString := false
-	escaped := false // RZ-26-05: track backslash escapes inside strings
-
+	inBlockString := false
+	escaped := false   // RZ-26-05: track backslash escapes inside strings
 	inComment := false // PERF-27-01: skip GraphQL # line comments
-	for _, ch := range query {
+
+	for i := 0; i < len(query); {
 		if escaped {
 			escaped = false
-			continue
-		}
-		// PERF-27-01: Skip # line comments (GraphQL spec section 2.1.2)
-		if ch == '#' && !inString {
-			inComment = true
+			i++
 			continue
 		}
 		if inComment {
-			if ch == '\n' || ch == '\r' {
+			if query[i] == '\n' || query[i] == '\r' {
 				inComment = false
 			}
+			i++
 			continue
 		}
-		switch {
-		case ch == '\\' && inString:
-			escaped = true // RZ-26-05: skip next char (handles \" inside strings)
-		case ch == '"':
-			inString = !inString
-		case inString:
+		if inBlockString {
+			var next int
+			next, inBlockString = advanceBlockString(query, i)
+			i = next
 			continue
-		case ch == '{':
+		}
+		if inString {
+			escaped, inString = advanceQuotedString(query[i])
+			i++
+			continue
+		}
+		if query[i] == '#' {
+			inComment = true
+			i++
+			continue
+		}
+		if stringsHasPrefixAt(query, i, `"""`) {
+			inBlockString = true
+			i += 3
+			continue
+		}
+		switch query[i] {
+		case '"':
+			inString = true
+		case '{':
 			currentDepth++
 			if currentDepth > maxDepth {
 				maxDepth = currentDepth
 			}
-		case ch == '}':
-			currentDepth--
+		case '}':
+			if currentDepth > 0 {
+				currentDepth--
+			}
 		}
+		i++
 	}
 	return maxDepth
+}
+
+func stringsHasPrefixAt(s string, idx int, prefix string) bool {
+	return idx+len(prefix) <= len(s) && s[idx:idx+len(prefix)] == prefix
+}
+
+func advanceBlockString(query string, i int) (int, bool) {
+	if stringsHasPrefixAt(query, i, `\"""`) {
+		return i + 4, true
+	}
+	if stringsHasPrefixAt(query, i, `"""`) {
+		return i + 3, false
+	}
+	return i + 1, true
+}
+
+func advanceQuotedString(ch byte) (escaped bool, inString bool) {
+	if ch == '\\' {
+		return true, true
+	}
+	return false, ch != '"'
 }
 
 // RequestTimeoutMiddleware applies a hard deadline to GraphQL requests.

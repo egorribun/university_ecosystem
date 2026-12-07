@@ -11,6 +11,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	pb "github.com/university-ecosystem/core/gen/go/file_processor/v1"
 	"github.com/university-ecosystem/file-processor/internal/config"
 )
 
@@ -158,6 +159,53 @@ func TestRedisCapabilityReplayGuard_NilAndInvalidInputsFailClosed(t *testing.T) 
 	accepted, err = guard.Consume(context.Background(), "nonce", time.Now().Add(time.Minute))
 	assert.False(t, accepted)
 	assert.Error(t, err)
+}
+
+func TestRedisCapabilityReplayGuard_ConsumeAtClockBoundary(t *testing.T) {
+	var _ pb.CapabilityReplayGuard = (*redisCapabilityReplayGuard)(nil)
+	var _ interface {
+		ConsumeAt(context.Context, string, time.Time, time.Time) (bool, error)
+	} = (*redisCapabilityReplayGuard)(nil)
+
+	verifiedAt := time.Date(2026, 9, 14, 12, 0, 0, 0, time.UTC)
+	expiresAt := verifiedAt.Add(time.Second)
+
+	originalNow := redisCapabilityNowFunc
+	originalTTL := redisCapabilityTTLFunc
+	t.Cleanup(func() {
+		redisCapabilityNowFunc = originalNow
+		redisCapabilityTTLFunc = originalTTL
+	})
+	// Advance wall-clock past expiresAt to prove ConsumeAt honors verifiedAt
+	// instead of re-reading wall-clock time.
+	redisCapabilityNowFunc = func() time.Time { return expiresAt.Add(time.Minute) }
+	redisCapabilityTTLFunc = func(time.Time) time.Duration { return -time.Minute }
+
+	acceptClient := newCoverageRedisClient(t, newCoverageRedisServer(t, "replay"))
+	guard := &redisCapabilityReplayGuard{client: acceptClient}
+
+	accepted, err := guard.Consume(context.Background(), "nonce-boundary", expiresAt)
+	require.False(t, accepted)
+	require.ErrorContains(t, err, "admission is invalid")
+
+	accepted, err = pb.ConsumeCapabilityReplay(context.Background(), guard, "nonce-boundary", expiresAt, verifiedAt)
+	require.NoError(t, err)
+	assert.True(t, accepted)
+
+	missClient := newCoverageRedisClient(t, newCoverageRedisServer(t, "replay-miss"))
+	missGuard := &redisCapabilityReplayGuard{client: missClient}
+	accepted, err = pb.ConsumeCapabilityReplay(context.Background(), missGuard, "nonce-boundary", expiresAt, verifiedAt)
+	require.NoError(t, err)
+	assert.False(t, accepted)
+
+	accepted, err = guard.ConsumeAt(context.Background(), "nonce-boundary", expiresAt, expiresAt)
+	require.False(t, accepted)
+	require.ErrorContains(t, err, "admission is invalid")
+
+	var nilGuard *redisCapabilityReplayGuard
+	accepted, err = nilGuard.ConsumeAt(context.Background(), "nonce-boundary", expiresAt, verifiedAt)
+	require.False(t, accepted)
+	require.Error(t, err)
 }
 
 func TestReplaySetAdmissionResultTreatsNXMissAsReplay(t *testing.T) {

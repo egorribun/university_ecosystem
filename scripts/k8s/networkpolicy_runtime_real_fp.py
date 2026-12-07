@@ -1034,7 +1034,9 @@ def actual_processor_phase(
     stage = "inputs"
     try:
         chart_values = yaml.safe_load(
-            (root / "charts/university-ecosystem/values.yaml").read_text()
+            (root / "charts/university-ecosystem/values.yaml").read_text(
+                encoding="utf-8"
+            )
         )
         for release, (resources, _) in [("probe-a", rendered["probe-a"])]:
             stage = f"{release}:temporal"

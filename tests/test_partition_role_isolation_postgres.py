@@ -9,6 +9,7 @@ manager runs through an async engine opened as the login under test.
 from __future__ import annotations
 
 import asyncio
+import signal
 from collections.abc import Iterator
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -39,7 +40,12 @@ from tests.fixtures.owned_baseline_postgres import (
 )
 from tests.test_app_db_role_bootstrap_postgres import _bootstrap, _connect
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(300, method="signal")]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.timeout(
+        300, method="signal" if hasattr(signal, "SIGALRM") else "thread"
+    ),
+]
 
 _AUDIT_LEAF_PREFIX = "data_access_logs"
 _PARENT_DDL = (

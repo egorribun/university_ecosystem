@@ -73,7 +73,7 @@ _CACHE_LOCALES = frozenset(SUPPORTED_LOCALES)
 
 def _comment_author_name(user: models.User) -> str:
     if user.profile is None:
-        return str(user.email)
+        return "User"
     full_name = user.profile.full_name
     return full_name if full_name and full_name.strip() else "User"
 
@@ -150,7 +150,7 @@ async def news_list(
 
     Returns news ordered by creation date (newest first).
     """
-    locale = resolve_locale(request=request)
+    locale = resolve_locale(request=request, user=user)
     normalized_locale = _normalized_cache_locale(locale)
 
     results = await service.list_news(
@@ -192,7 +192,7 @@ async def get_news(
 
     Returns 404 if not found.
     """
-    locale = resolve_locale(request=request)
+    locale = resolve_locale(request=request, user=user)
 
     # Subqueries for counts
     likes_sub = (
@@ -397,7 +397,7 @@ async def get_news_interact(
     ] = None,
     user: models.User | None = Depends(get_current_user_optional_from_dishka),
 ) -> schemas.NewsInteractionsOut:
-    locale = resolve_locale(request=request)
+    locale = resolve_locale(request=request, user=user)
     cursor_key = None
     if cursor is not None:
         if offset:
@@ -567,7 +567,7 @@ async def semantic_search(
         models.News, embedding, limit=limit, min_score=min_score
     )
 
-    items = [service.serialize_news(item, locale) for item in results]
+    items = [service.serialize_news(item, normalized_locale) for item in results]
     response.headers["ETag"] = format_etag(etag_value)
     _set_language_headers(response, normalized_locale)
     return items

@@ -387,11 +387,19 @@ export const articleFragmentToReactNodes = (fragment: DocumentFragment): ReactNo
     fragmentNodeToReact(node, `article-${index}`)
   )
 
+const escapeHtml = (value: string): string =>
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;")
+
 export function sanitizeArticleHtml(html: string): string {
   if (typeof document === "undefined") {
-    return htmlToPlainText(html)
+    return escapeHtml(htmlToPlainText(html))
   }
 
   const template = parseArticleTemplate(html, [])
-  return template ? template.innerHTML : htmlToPlainText(html)
+  return template ? template.innerHTML : escapeHtml(htmlToPlainText(html))
 }

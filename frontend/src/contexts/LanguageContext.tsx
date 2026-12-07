@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react"
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
 import type { ReactNode } from "react"
 import { I18nextProvider } from "react-i18next"
 import type { i18n as I18nInstance } from "i18next"
@@ -97,11 +97,14 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     setLangCookie(language)
   }, [instance, language])
 
-  const setLanguage = (lng: SupportedLanguage) => {
+  const setLanguage = useCallback((lng: SupportedLanguage) => {
     setLanguageState(lng)
-  }
+  }, [])
 
-  const value: LanguageContextValue = { language, setLanguage, available: supportedLngs }
+  const value = useMemo<LanguageContextValue>(
+    () => ({ language, setLanguage, available: supportedLngs }),
+    [language, setLanguage]
+  )
 
   return (
     <I18nextProvider i18n={instance}>

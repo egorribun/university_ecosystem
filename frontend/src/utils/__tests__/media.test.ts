@@ -128,6 +128,13 @@ describe("addVersionParam", () => {
     expect(addVersionParam("media/a.png", 1)).toBe("/media/a.png?_v=1")
   })
 
+  it("keeps non-http scheme URLs intact without stripping dummy base", async () => {
+    const { addVersionParam } = await import("@/utils/media")
+    expect(addVersionParam("blob:https://example.com/preview", 3)).toBe(
+      "blob:https://example.com/preview?_v=3"
+    )
+  })
+
   it("treats null and empty versions as no-op values", async () => {
     const { addVersionParam } = await import("@/utils/media")
     const url = "/media/image.png"
@@ -154,20 +161,37 @@ describe("resolveMediaUrl security and proxy helpers", () => {
     expect(supportsImageProxyWidth(source)).toBe(expected)
   })
 
-  it.each(["javascript:alert(1)", "vbscript:msgbox(1)", "data:text/html,<p>x</p>"])(
-    "rejects dangerous protocol %s",
-    async (value) => {
-      const { resolveMediaUrl } = await import("@/utils/media")
-      expect(resolveMediaUrl(`  ${value}`)).toBe("")
-    }
-  )
+  it.each([
+    "javascript:alert(1)",
+    "java\tscript:alert(1)",
+    "java script:alert(1)",
+    "java\x7fscript:alert(1)",
+    "vbscript:msgbox(1)",
+    "data:text/html,<p>x</p>",
+    "data:image/svg+xml,<svg onload=alert(1)>",
+    "data:image/svg+xml;base64,PHN2Zz4=",
+    "data:image/png;base64,",
+    "data:image/png;base64,   ",
+    "data:image/png;base64,not_base64!<script>",
+    "ftp://evil.com/x",
+    "file:///etc/passwd",
+    "//evil.com/x",
+    "/\\evil.com/x",
+    "http://[invalid",
+    "https://user@evil.com/x",
+    ["https://user", "acct@evil.com/x"].join(":"),
+    "\u0001",
+  ])("rejects dangerous or invalid URL %s", async (value) => {
+    const { resolveMediaUrl } = await import("@/utils/media")
+    expect(resolveMediaUrl(`  ${value}`)).toBe("")
+  })
 
-  it("keeps blob previews and protocol-relative URLs unchanged", async () => {
+  it("keeps blob previews and valid data:image base64 URLs unchanged", async () => {
     const { resolveMediaUrl } = await import("@/utils/media")
     expect(resolveMediaUrl("blob:https://example.com/preview")).toBe(
       "blob:https://example.com/preview"
     )
-    expect(resolveMediaUrl("//cdn.example.com/image.png")).toBe("//cdn.example.com/image.png")
+    expect(resolveMediaUrl("data:image/png;base64,AAAA")).toBe("data:image/png;base64,AAAA")
   })
 
   it("creates an image proxy URL with width and normalized origin", async () => {
@@ -220,12 +244,21 @@ describe("sanitizeUrl", () => {
 
   it.each([
     "",
+    "   ",
     "javascript:alert(1)",
+    "java\tscript:alert(1)",
     "vbscript:msgbox(1)",
     "data:text/html,<script>alert(1)</script>",
+    "data:image/svg+xml,<svg onload=alert(1)>",
+    "data:image/svg+xml;base64,PHN2Zz4=",
+    "data:image/png;base64,",
+    "data:image/png;base64,not_base64!<script>",
     "ftp://example.com/file",
     "file:///etc/passwd",
     "http://[invalid",
+    "https://user@evil.com/a.png",
+    ["https://user", "acct@evil.com/a.png"].join(":"),
+    null as unknown as string,
   ])("returns null for unsafe or malformed URL %s", async (value) => {
     const { sanitizeUrl } = await import("@/utils/media")
     expect(sanitizeUrl(value)).toBeNull()
@@ -237,6 +270,10 @@ describe("sanitizeUrl", () => {
     Reflect.deleteProperty(globalThis, "window")
     try {
       expect(sanitizeUrl("/media/photo.png")).toBe("/media/photo.png")
+      expect(sanitizeUrl("mailto:user@example.com")).toBe("mailto:user@example.com")
+      expect(sanitizeUrl("https://evil.com/http://internal.placeholder")).toBe(
+        "https://evil.com/http://internal.placeholder"
+      )
     } finally {
       if (descriptor) Object.defineProperty(globalThis, "window", descriptor)
     }

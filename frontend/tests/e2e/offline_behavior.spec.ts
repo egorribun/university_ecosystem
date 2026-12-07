@@ -42,11 +42,10 @@ test.describe("SPA offline banner and unqueued ambiguous likes", () => {
     // Initially online: banner is hidden
     await expect(page.getByText(/Нет подключения к сети|You're offline/i).first()).not.toBeVisible()
 
-    await page.waitForLoadState("networkidle")
-
     // Initially online: make sure the like button is visible first
     const likeBtn = page.getByRole("button", { name: /Like|Лайк|Нравится/i }).first()
     await expect(likeBtn).toBeVisible()
+    const initialLikeLabel = await likeBtn.getAttribute("aria-label")
 
     // Trigger offline API state so the like request fails with a network error
     await mock.setApiOffline(true)
@@ -85,9 +84,10 @@ test.describe("SPA offline banner and unqueued ambiguous likes", () => {
             request.onerror = () => resolve(-1)
           })
       )
-    // Give any queueing path time to write before asserting it did not.
-    await page.waitForTimeout(1500)
-    expect(await queuedNewsInteractions()).toBe(0)
+    // Wait for the optimistic update to revert after the network error, then
+    // confirm no ambiguous interaction was written to the offline queue.
+    await expect(likeBtn).toHaveAttribute("aria-label", initialLikeLabel ?? "")
+    await expect.poll(queuedNewsInteractions, { timeout: 5000 }).toBe(0)
 
     // Now trigger UI offline mode by emulating navigator.onLine and offline event
     await page.evaluate(() => {

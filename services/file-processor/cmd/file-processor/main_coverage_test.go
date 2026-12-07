@@ -143,6 +143,13 @@ func TestInitTracer_ProductionInsecureForbidden(t *testing.T) {
 	assert.Contains(t, err.Error(), "forbidden in production")
 }
 
+func TestInitTracer_StagingInsecureForbidden(t *testing.T) {
+	_, err := initTracer(context.Background(),
+		&config.Config{OTLPInsecure: true, Environment: " Staging "}, discardLogger())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "forbidden in production and staging")
+}
+
 func TestInitTracer_DevInsecureSucceeds(t *testing.T) {
 	// The OTLP gRPC exporter dials lazily, so New() returns without a collector.
 	tp, err := initTracer(context.Background(),

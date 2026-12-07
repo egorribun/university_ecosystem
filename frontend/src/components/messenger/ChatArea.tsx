@@ -196,8 +196,13 @@ export const ChatArea = memo(function ChatArea({
   // inactive value is never rendered and keeps the branch allocation-free.
   const typingUsers = selectedChatId ? getTypingUsersForChat(selectedChatId) : null
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
+  const otherParticipant = activeChat ? getOtherParticipant(activeChat) : undefined
   const chatTitle = activeChat
-    ? (activeChatDisplay?.name ?? getOtherParticipant(activeChat)?.full_name ?? undefined)
+    ? (activeChatDisplay?.name ?? otherParticipant?.full_name ?? undefined)
+    : undefined
+  const otherPresenceKey = otherParticipant?.id ?? ""
+  const otherPresence = Object.hasOwn(presenceMap, otherPresenceKey)
+    ? presenceMap[otherPresenceKey]
     : undefined
   const chatMenuRef = useRef<HTMLDivElement>(null)
   const chatMenuToggleRef = useRef<HTMLButtonElement>(null)
@@ -321,16 +326,14 @@ export const ChatArea = memo(function ChatArea({
                       ) : (
                         <>
                           <SmartImage
-                            srcRaw={
-                              getOtherParticipant(activeChat)?.avatar_url || AVATAR_PLACEHOLDER_URL
-                            }
+                            srcRaw={otherParticipant?.avatar_url || AVATAR_PLACEHOLDER_URL}
                             fallback={AVATAR_PLACEHOLDER_URL}
                             // The name is the visible text right beside it; an
                             // alt repeating it made the button read the name twice.
                             alt=""
                             className="size-11 rounded-full border border-border-subtle object-cover"
                           />
-                          {presenceMap[getOtherParticipant(activeChat)?.id ?? ""]?.active && (
+                          {otherPresence?.active && (
                             <span
                               className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-surface bg-msg-online"
                               aria-hidden="true"
@@ -343,7 +346,7 @@ export const ChatArea = memo(function ChatArea({
                         is not read again as the button's description. */}
                     <div className="min-w-0" title={chatTitle}>
                       <h2 className="truncate text-lg font-semibold leading-tight">
-                        {activeChatDisplay?.name ?? getOtherParticipant(activeChat)?.full_name}
+                        {activeChatDisplay?.name ?? otherParticipant?.full_name}
                       </h2>
                       {activeChatDisplay?.isGroup ? (
                         <p className="text-xs font-medium text-text-secondary">
@@ -351,7 +354,7 @@ export const ChatArea = memo(function ChatArea({
                         </p>
                       ) : (
                         <AnimatePresence mode="wait">
-                          {presenceMap[getOtherParticipant(activeChat)?.id ?? ""]?.active ? (
+                          {otherPresence?.active ? (
                             <m.p
                               key="online"
                               initial={{ opacity: 0, y: 5 }}

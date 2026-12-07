@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -1002,7 +1003,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         no existence leak).
         ``edited_at`` is None when nothing matched.
         """
-        await self._set_rls_user(author_id)
+        await self._set_message_rls_user(author_id)
         stmt = (
             select(Message)
             .where(
@@ -1040,7 +1041,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         non-author a no-op (``affected == 0`` → caller raises 404). Returns
         ``(deleted_at, affected)``.
         """
-        await self._set_rls_user(author_id)
+        await self._set_message_rls_user(author_id)
         stmt = (
             select(Message)
             .where(
@@ -1097,11 +1098,32 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         created_at column defaults (generate_uuid7 / utc_now) are applied by the
         Core insert for the omitted columns.
         """
-        stmt = (
-            pg_insert(MessageReaction)
-            .values(message_id=message_id, user_id=user_id, emoji=emoji)
-            .on_conflict_do_nothing(index_elements=["user_id", "message_id", "emoji"])
+        stmt: Any
+        get_bind = getattr(self.db, "get_bind", None)
+        bind = (
+            get_bind()
+            if callable(get_bind) and not inspect.iscoroutinefunction(get_bind)
+            else None
         )
+        dialect_name = getattr(getattr(bind, "dialect", None), "name", None)
+        if dialect_name == "sqlite":
+            from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+            stmt = (
+                sqlite_insert(MessageReaction)
+                .values(message_id=message_id, user_id=user_id, emoji=emoji)
+                .on_conflict_do_nothing(
+                    index_elements=["user_id", "message_id", "emoji"]
+                )
+            )
+        else:
+            stmt = (
+                pg_insert(MessageReaction)
+                .values(message_id=message_id, user_id=user_id, emoji=emoji)
+                .on_conflict_do_nothing(
+                    index_elements=["user_id", "message_id", "emoji"]
+                )
+            )
         result = await self.db.execute(stmt)
         return int(getattr(result, "rowcount", 0) or 0) > 0
 

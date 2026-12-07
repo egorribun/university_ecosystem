@@ -35,9 +35,24 @@ func TestValidateProcessFileRequest_RejectionArms(t *testing.T) {
 		wantContains string
 	}{
 		{
+			name:         "nil request",
+			req:          nil,
+			wantContains: "request is required",
+		},
+		{
 			name:         "empty id",
 			req:          &pb.ProcessFileRequest{Type: "image_resize", SourceKey: "s", DestKey: "d"},
 			wantContains: "id is required",
+		},
+		{
+			name:         "whitespace id",
+			req:          &pb.ProcessFileRequest{Id: "   ", Type: "image_resize", SourceKey: "s", DestKey: "d"},
+			wantContains: "id is required",
+		},
+		{
+			name:         "control char id",
+			req:          &pb.ProcessFileRequest{Id: "job\x00bad", Type: "image_resize", SourceKey: "s", DestKey: "d"},
+			wantContains: "id contains invalid characters",
 		},
 		{
 			name: "id over shared limit",
@@ -67,6 +82,14 @@ func TestValidateProcessFileRequest_RejectionArms(t *testing.T) {
 				Id: "x", Type: "image_resize", SourceKey: "s", DestKey: "d", Options: bigOptions,
 			},
 			wantContains: "options count",
+		},
+		{
+			name: "empty option key",
+			req: &pb.ProcessFileRequest{
+				Id: "x", Type: "image_resize", SourceKey: "s", DestKey: "d",
+				Options: map[string]string{"": "v"},
+			},
+			wantContains: "option key must not be empty",
 		},
 		{
 			name: "option key too long",
@@ -140,4 +163,32 @@ func TestValidateProcessFileRequestEnforcesSharedJobIDLimit(t *testing.T) {
 			assert.Contains(t, status.Convert(err).Message(), "id")
 		})
 	}
+}
+
+func TestProcessFile_NilServerReturnsUnavailable(t *testing.T) {
+	var nilServer *Server
+	req := &pb.ProcessFileRequest{
+		Id:        "job-nil-server",
+		Type:      "image_resize",
+		SourceKey: "input/image.png",
+		DestKey:   "output/image.png",
+	}
+	_, err := nilServer.ProcessFile(context.Background(), req)
+	require.Error(t, err)
+	assert.Equal(t, codes.Unavailable, status.Code(err))
+	assert.Contains(t, status.Convert(err).Message(), "temporal client unavailable")
+}
+
+func TestProcessFile_NilTemporalClientReturnsUnavailable(t *testing.T) {
+	s := &Server{TemporalClient: nil}
+	req := &pb.ProcessFileRequest{
+		Id:        "job-nil-temporal",
+		Type:      "image_resize",
+		SourceKey: "input/image.png",
+		DestKey:   "output/image.png",
+	}
+	_, err := s.ProcessFile(context.Background(), req)
+	require.Error(t, err)
+	assert.Equal(t, codes.Unavailable, status.Code(err))
+	assert.Contains(t, status.Convert(err).Message(), "temporal client unavailable")
 }

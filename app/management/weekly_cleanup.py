@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
 
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,9 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import async_session
 from app.core.logging import get_logger
 from app.models import PushSubscription, User
-
-if TYPE_CHECKING:
-    from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = get_logger(__name__)
 
@@ -69,7 +65,13 @@ async def _delete_orphaned_subscriptions(session: AsyncSession) -> int:
     while True:
         stmt = (
             delete(PushSubscription)
-            .where(~PushSubscription.user_id.in_(select(User.id)))
+            .where(
+                PushSubscription.id.in_(
+                    select(PushSubscription.id)
+                    .where(~PushSubscription.user_id.in_(select(User.id)))
+                    .limit(1000)
+                )
+            )
             .returning(PushSubscription.id)
         )
 
@@ -98,8 +100,14 @@ async def _delete_stale_subscriptions(session: AsyncSession) -> int:
         stmt = (
             delete(PushSubscription)
             .where(
-                (PushSubscription.last_seen_at.is_(None))
-                | (PushSubscription.last_seen_at < cutoff)
+                PushSubscription.id.in_(
+                    select(PushSubscription.id)
+                    .where(
+                        (PushSubscription.last_seen_at.is_(None))
+                        | (PushSubscription.last_seen_at < cutoff)
+                    )
+                    .limit(1000)
+                )
             )
             .returning(PushSubscription.id)
         )

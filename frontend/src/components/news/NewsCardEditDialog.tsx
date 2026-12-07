@@ -52,7 +52,11 @@ function Field({ label, htmlFor, children, error, required = false }: FieldProps
         {required ? <span className="ml-1 text-(--error-text)">*</span> : null}
       </label>
       {children}
-      {error ? <p className={errorClass}>{error}</p> : null}
+      {error ? (
+        <p role="alert" className={errorClass}>
+          {error}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -373,7 +377,11 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
               />
             ) : null}
           </div>
-          {errors.image?.message ? <p className={errorClass}>{t(errors.image.message)}</p> : null}
+          {errors.image?.message ? (
+            <p role="alert" className={errorClass}>
+              {t(errors.image.message)}
+            </p>
+          ) : null}
         </form>
       )}
     </Dialog>

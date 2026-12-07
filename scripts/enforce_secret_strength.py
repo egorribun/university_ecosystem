@@ -91,7 +91,7 @@ def _is_repository_example(path: Path) -> bool:
 def _check_lines(path: Path) -> list[str]:
     weak: list[str] = []
     allow_placeholders = _is_repository_example(path)
-    for raw_line in path.read_text().splitlines():
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue

@@ -176,6 +176,17 @@ describe("TotpQrDisplay", () => {
     expect(screen.getByRole("button", { name: "mfa.totp.copySecret" })).toHaveClass("text-brand")
   })
 
+  it("shows and hides the copy tooltip on keyboard focus and blur", () => {
+    render(<TotpQrDisplay otpauthUrl="otpauth://totp/Focus" secret="secret" />)
+
+    const button = screen.getByRole("button", { name: "mfa.totp.copySecret" })
+    fireEvent.focus(button)
+    expect(screen.getByText("mfa.totp.copySecret")).toBeInTheDocument()
+
+    fireEvent.blur(button)
+    expect(screen.queryByText("mfa.totp.copySecret")).not.toBeInTheDocument()
+  })
+
   it("renders the translated scan heading and manual instructions", () => {
     render(
       <TotpQrDisplay

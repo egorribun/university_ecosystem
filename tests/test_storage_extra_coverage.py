@@ -14,8 +14,7 @@ from app.services.storage import S3Storage, StaticFSStorage
 # ── 1. StaticFSStorage Edge Cases ───────────────────────────────────────────
 
 
-@pytest.mark.asyncio
-async def test_static_fs_storage_invalid_chars(tmp_path):
+def test_static_fs_storage_invalid_chars(tmp_path):
     storage = StaticFSStorage(base_dir=tmp_path)
     with pytest.raises(ValueError, match="invalid characters"):
         storage._normalize_relative_path("file\x00name.txt")
@@ -23,8 +22,7 @@ async def test_static_fs_storage_invalid_chars(tmp_path):
         storage._normalize_relative_path("file\\name.txt")
 
 
-@pytest.mark.asyncio
-async def test_static_fs_storage_absolute_path(tmp_path):
+def test_static_fs_storage_absolute_path(tmp_path):
     storage = StaticFSStorage(base_dir=tmp_path)
     from unittest.mock import patch
 
@@ -33,24 +31,21 @@ async def test_static_fs_storage_absolute_path(tmp_path):
             storage._normalize_relative_path("absolute/path.txt")
 
 
-@pytest.mark.asyncio
-async def test_static_fs_storage_resolve_error(tmp_path):
+def test_static_fs_storage_resolve_error(tmp_path):
     storage = StaticFSStorage(base_dir=tmp_path)
     with patch.object(Path, "resolve", side_effect=OSError("Resolution failed")):
         with pytest.raises(ValueError, match="Cannot resolve path"):
             storage._resolve_validated_path(Path("somefile.txt"))
 
 
-@pytest.mark.asyncio
-async def test_static_fs_storage_escape_dir(tmp_path):
+def test_static_fs_storage_escape_dir(tmp_path):
     storage = StaticFSStorage(base_dir=tmp_path)
     # Target path that resolves outside base directory
     with pytest.raises(ValueError, match="escapes base directory"):
         storage._resolve_validated_path(Path("../outside.txt"))
 
 
-@pytest.mark.asyncio
-async def test_static_fs_storage_symlink_detection(tmp_path):
+def test_static_fs_storage_symlink_detection(tmp_path):
     storage = StaticFSStorage(base_dir=tmp_path)
     with patch.object(Path, "is_symlink", return_value=True):
         with patch.object(Path, "exists", return_value=True):
@@ -58,16 +53,14 @@ async def test_static_fs_storage_symlink_detection(tmp_path):
                 storage._resolve_validated_path(Path("somefile.txt"))
 
 
-@pytest.mark.asyncio
-async def test_static_fs_storage_extract_relative_path_empty(tmp_path):
+def test_static_fs_storage_extract_relative_path_empty(tmp_path):
     storage = StaticFSStorage(base_dir=tmp_path, base_url="/static")
     assert storage._extract_relative_path("/static") is None
     assert storage._extract_relative_path("/static/") is None
     assert storage._extract_relative_path("/static/../escape.txt") is None
 
 
-@pytest.mark.asyncio
-async def test_static_fs_storage_unlink_error(tmp_path):
+def test_static_fs_storage_unlink_error(tmp_path):
     storage = StaticFSStorage(base_dir=tmp_path)
     target = tmp_path / "somefile.txt"
     target.write_bytes(b"data")

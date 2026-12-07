@@ -382,4 +382,7 @@ async def test_get_topics_reports_when_the_preference_was_updated(
     headers = await _login(async_client, caller.email)
     resp = await async_client.get("/push/topics", headers=headers)
 
-    assert resp.json()["updated_at"] is not None
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["topics"] == [NEWS]
+    assert body["updated_at"] is not None

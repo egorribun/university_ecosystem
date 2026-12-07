@@ -688,6 +688,24 @@ func TestFileProcessSyncHandler_RejectsUntrustedTenantHeaderFallback(t *testing.
 	assert.Empty(t, md.Get("x-tenant-id"))
 }
 
+func TestFileProcessSyncHandler_NilFileClient(t *testing.T) {
+	router := gin.New()
+	router.POST("/sync", FileProcessSyncHandler(
+		context.Background(),
+		&grpc.ClientConn{},
+		nil,
+		slog.New(slog.NewJSONHandler(io.Discard, nil)),
+	))
+
+	reqBody := `{"id":"550e8400-e29b-41d4-a716-446655440000","type":"resize","source_key":"in.png","dest_key":"out.png"}`
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/sync", bytes.NewReader([]byte(reqBody)))
+	req.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, req)
+
+	assert.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+}
+
 type mockFileProcessingClientWithCtx struct {
 	mockClient *mockFileProcessingServiceClient
 	onCall     func(context.Context)

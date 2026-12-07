@@ -19,8 +19,14 @@ function scheduleAt(ts: number, cb: () => void) {
 
 function openUrl(u: string) {
   try {
-    const absolute = new URL(u, location.origin).href
-    window.open(absolute, "_blank")
+    const parsed = new URL(u, location.origin)
+    if (
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      parsed.origin !== location.origin
+    ) {
+      return
+    }
+    window.open(parsed.href, "_blank", "noopener,noreferrer")
   } catch {
     // ignore
   }

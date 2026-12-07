@@ -350,6 +350,22 @@ async def test_find_optimal_slot_fallback_type_error(
 
 
 @pytest.mark.asyncio
+async def test_find_optimal_slot_converts_suggested_rust_item(
+    optimizer_service, sample_item
+) -> None:
+    native_item = optimizer_service._to_rust_item(sample_item)
+    with patch("rust_ext.find_optimal_slot", return_value=native_item):
+        result = await optimizer_service.find_optimal_slot(
+            90, [sample_item], preferred_weekdays=["Monday"]
+        )
+
+    assert result is not None
+    assert result.weekday == "Monday"
+    assert result.room == "Auto"
+    assert result.teacher == "Auto"
+
+
+@pytest.mark.asyncio
 async def test_find_optimal_slot_exception_handling(
     optimizer_service, sample_item
 ) -> None:

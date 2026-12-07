@@ -139,6 +139,11 @@ describe("EventCardHero", () => {
     expect(container.querySelector("time")).toBeNull()
   })
 
+  it("omits the date badge when startsAt is invalid", () => {
+    const { container } = render(<EventCardHero {...baseProps} startsAt="not-a-date" />)
+    expect(container.querySelector("time")).toBeNull()
+  })
+
   it("skips view-transition lookup when no event id is available", () => {
     render(<EventCardHero {...baseProps} id={undefined} />)
 

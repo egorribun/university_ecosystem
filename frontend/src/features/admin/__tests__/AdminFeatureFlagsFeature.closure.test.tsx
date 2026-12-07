@@ -4,7 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { FeatureFlag } from "@/types/Admin"
 
 const state = vi.hoisted(() => ({
-  query: { data: [] as FeatureFlag[] | undefined, isPending: false },
+  query: {
+    data: [] as FeatureFlag[] | undefined,
+    isPending: false,
+  } as {
+    data: FeatureFlag[] | undefined
+    isPending: boolean
+    isError?: boolean
+  },
 }))
 
 vi.mock("react-i18next", () => ({
@@ -89,12 +96,22 @@ describe("AdminFeatureFlagsFeature closure", () => {
   })
 
   it("treats a settled query without data as an empty registry", () => {
-    state.query = { data: undefined, isPending: false }
+    state.query = { data: undefined, isPending: false, isError: false }
 
     render(<AdminFeatureFlagsFeature />)
 
     expect(screen.queryByRole("table")).not.toBeInTheDocument()
     expect(screen.getByText("featureFlags.empty.title")).toBeInTheDocument()
+  })
+
+  it("fails closed with an error alert on query error instead of showing the empty registry", () => {
+    state.query = { data: undefined, isPending: false, isError: true }
+
+    render(<AdminFeatureFlagsFeature />)
+
+    expect(screen.getByRole("alert")).toHaveTextContent("common:statuses.error")
+    expect(screen.queryByText("featureFlags.empty.title")).not.toBeInTheDocument()
+    expect(screen.queryByRole("table")).not.toBeInTheDocument()
   })
 
   it("renders the page heading and subtitle", () => {

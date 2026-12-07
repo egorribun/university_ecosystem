@@ -38,7 +38,6 @@ if TYPE_CHECKING:
 from app.models.dead_letter import DeadLetterJob, JobStatus
 
 logger = get_logger(__name__)
-_worker_dlq_tasks: set[asyncio.Task[Any]] = set()
 
 
 def compute_job_hash(job_type: str, payload: dict[str, Any]) -> str:
@@ -264,6 +263,11 @@ def _reject_plaintext_link(stored_payload: str) -> None:
         raise DeadLetterPlaintextLinkError()
 
 
+_MAX_CLEANUP_DAYS = 36_500
+_CLEANUP_BATCH_SIZE = 1000
+_REPLAY_LOCK_WAIT_SECONDS = 5.0
+
+
 class DeadLetterQueue:
     """Manager for the dead letter queue."""
 
@@ -272,6 +276,20 @@ class DeadLetterQueue:
 
     _replay_lock: ClassVar[asyncio.Lock] = asyncio.Lock()
     _is_replaying: ClassVar[bool] = False
+
+    @classmethod
+    def _get_replay_lock(cls) -> asyncio.Lock:
+        lock = cls._replay_lock
+        bound_loop = getattr(lock, "_loop", None)
+        running_loop = asyncio.get_running_loop()
+        if (
+            bound_loop is not None
+            and bound_loop is not running_loop
+            and not lock.locked()
+        ):
+            lock = asyncio.Lock()
+            cls._replay_lock = lock
+        return lock
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -454,21 +472,42 @@ class DeadLetterQueue:
 
         return stats
 
-    async def cleanup_completed_jobs(self, older_than_days: int = 7) -> int:
+    async def cleanup_completed_jobs(
+        self,
+        older_than_days: int = 7,
+        *,
+        batch_size: int = _CLEANUP_BATCH_SIZE,
+    ) -> int:
         """Remove completed jobs older than the specified number of days."""
-        cutoff = datetime.now(UTC) - timedelta(days=older_than_days)
-
-        result = await self.session.execute(
-            delete(DeadLetterJob).where(
-                DeadLetterJob.status == JobStatus.COMPLETED.value,
-                DeadLetterJob.updated_at < cutoff,
+        if older_than_days < 0 or older_than_days > _MAX_CLEANUP_DAYS:
+            raise ValueError(
+                f"older_than_days must be between 0 and {_MAX_CLEANUP_DAYS}"
             )
-        )
+        if batch_size < 1:
+            raise ValueError("batch_size must be at least 1")
+
+        cutoff = datetime.now(UTC) - timedelta(days=older_than_days)
+        total_deleted = 0
+
+        while True:
+            batch_ids = (
+                select(DeadLetterJob.id)
+                .where(
+                    DeadLetterJob.status == JobStatus.COMPLETED.value,
+                    DeadLetterJob.updated_at < cutoff,
+                )
+                .limit(batch_size)
+            )
+            result = await self.session.execute(
+                delete(DeadLetterJob).where(DeadLetterJob.id.in_(batch_ids))
+            )
+            batch_deleted = int(getattr(result, "rowcount", 0) or 0)
+            total_deleted += batch_deleted
+            if batch_deleted < batch_size:
+                break
 
         await self.session.flush()
-        deleted = getattr(result, "rowcount", 0) or 0
-
-        return deleted
+        return total_deleted
 
     async def quarantine_auth_payload(self, job_hash: str) -> bool:
         """Replace an unprotectable retained auth payload, as a compare-and-set.
@@ -610,13 +649,20 @@ class DeadLetterQueue:
         # Import lazily: the auth task module imports this worker's broker.
         from app.tasks.email import AuthEmailPayloadError
 
-        if DeadLetterQueue._replay_lock.locked() and not force:
+        lock = DeadLetterQueue._get_replay_lock()
+        if lock.locked() and not force:
             logger.info(
                 "DB DLQ auto-replay already in progress; skipping thundering herd"
             )
             return (0, 0)
 
-        async with DeadLetterQueue._replay_lock:
+        try:
+            await asyncio.wait_for(lock.acquire(), timeout=_REPLAY_LOCK_WAIT_SECONDS)
+        except TimeoutError:
+            logger.warning("DB DLQ auto-replay lock acquisition timed out; skipping")
+            return (0, 0)
+
+        try:
             DeadLetterQueue._is_replaying = True
             success_count = 0
             failed_count = 0
@@ -736,3 +782,5 @@ class DeadLetterQueue:
                 DeadLetterQueue._is_replaying = False
 
             return (success_count, failed_count)
+        finally:
+            lock.release()

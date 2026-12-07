@@ -78,7 +78,7 @@ func cacheCmd() *cobra.Command {
 			}
 			defer func() { _ = client.Close() }() //nolint:errcheck // best-effort cleanup
 
-			ctx := context.Background()
+			ctx := cmd.Context()
 
 			// Find keys with cursor-based SCAN.  KEYS blocks Redis' single-threaded
 			// event loop for the duration of a full keyspace traversal and can take
@@ -140,7 +140,7 @@ func cacheCmd() *cobra.Command {
 			}
 			defer func() { _ = client.Close() }() //nolint:errcheck // best-effort cleanup
 
-			ctx := context.Background()
+			ctx := cmd.Context()
 
 			info, err := client.Info(ctx, "memory", "keyspace").Result()
 			if err != nil {
@@ -180,7 +180,7 @@ func healthCmd() *cobra.Command {
 				fmt.Println("❌ ", err)
 				healthy = false
 			} else {
-				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				ctx, cancel := context.WithTimeout(cmd.Context(), 2*time.Second)
 				defer cancel()
 				if err := client.Ping(ctx).Err(); err != nil {
 					fmt.Println("❌ ", err)
@@ -218,7 +218,7 @@ func metricsCmd() *cobra.Command {
 			}
 			defer func() { _ = client.Close() }() //nolint:errcheck // best-effort cleanup
 
-			ctx := context.Background()
+			ctx := cmd.Context()
 
 			// Get basic metrics from Redis
 			dbSize, err := client.DBSize(ctx).Result()

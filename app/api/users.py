@@ -373,7 +373,8 @@ async def upload_avatar(
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
     service: FromDishka[UserMediaService],
 ) -> schemas.UserOut:
-    await scan_for_malware(file, locale=None, size_bytes=file.size)
+    locale = resolve_locale(request=request, user=user)
+    await scan_for_malware(file, locale=locale, size_bytes=file.size)
     user_dto = await service.upload_avatar(user, file)
     return await _own_profile_out(db, user, user_dto)
 
@@ -394,7 +395,8 @@ async def upload_cover(
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
     service: FromDishka[UserMediaService],
 ) -> schemas.UserOut:
-    await scan_for_malware(file, locale=None, size_bytes=file.size)
+    locale = resolve_locale(request=request, user=user)
+    await scan_for_malware(file, locale=locale, size_bytes=file.size)
     user_dto = await service.upload_cover(user, file)
     return await _own_profile_out(db, user, user_dto)
 

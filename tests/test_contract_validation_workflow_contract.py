@@ -124,10 +124,11 @@ def _extract(
         "EVENT_NAME": event,
         "PR_BASE_SHA": pr_base,
         "PUSH_BEFORE_SHA": push_before,
-        "RUNNER_TEMP": str(runner_temp),
-        "GITHUB_OUTPUT": str(output),
+        "RUNNER_TEMP": runner_temp.as_posix(),
+        "GITHUB_OUTPUT": output.as_posix(),
     }
-    bash = which("bash")
+    git_bash = Path("C:/Program Files/Git/bin/bash.exe")
+    bash = str(git_bash) if os.name == "nt" and git_bash.exists() else which("bash")
     assert bash is not None, "Bash is required to exercise the workflow step"
     result = subprocess.run(  # noqa: S603 -- resolved Bash, checked-in workflow script
         [

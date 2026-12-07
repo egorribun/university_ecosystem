@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next"
 import { motion as motionTokens } from "@/theme/tokens"
 import { cn } from "@/utils/cn"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import { sanitizeHttpUrl } from "@/utils/sanitize"
 import type { NowPlaying } from "@/types/spotify"
 
 const isTest = typeof import.meta !== "undefined" && import.meta.env.MODE === "test"
@@ -171,7 +172,8 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
     setImageLoaded(true)
   }, [])
 
-  const href = data.track_url || "https://open.spotify.com"
+  const href = sanitizeHttpUrl(data.track_url) || "https://open.spotify.com"
+  const safeAlbumImageUrl = sanitizeHttpUrl(data.album_image_url)
 
   const maxTimeWidth = useMemo(() => {
     const maxTimeStr = getNowPlayingTrackTime(duration)
@@ -180,19 +182,19 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
   }, [duration])
 
   useEffect(() => {
-    if (!data.album_image_url) {
+    if (!safeAlbumImageUrl) {
       setImageLoaded(true)
       return
     }
 
     const img = new Image()
-    img.src = data.album_image_url
+    img.src = safeAlbumImageUrl
 
     if (img.complete) {
       setImageLoaded(true)
       setImageError(false)
     }
-  }, [data.album_image_url])
+  }, [safeAlbumImageUrl])
 
   const progressBarTransition = useMemo(() => {
     return getNowPlayingProgressTransition(shouldAnimate, prefersReduce, reduced)
@@ -221,9 +223,9 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
         transition={getNowPlayingTransition(isTest)}
       >
         <div className="relative w-14 h-14 rounded-md overflow-hidden border border-border-subtle">
-          {shouldUseNowPlayingImage(data.album_image_url, imageError) ? (
+          {shouldUseNowPlayingImage(safeAlbumImageUrl, imageError) ? (
             <img
-              src={data.album_image_url}
+              src={safeAlbumImageUrl}
               alt={data.album_name || data.track_name || t("profile:nowPlaying.albumFallback")}
               loading="eager"
               decoding="async"
@@ -232,7 +234,7 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
               onError={handleImageError}
               className={cn(
                 "w-full h-full object-cover transition-opacity duration-base",
-                isNowPlayingImageVisible(imageLoaded, data.album_image_url, imageError)
+                isNowPlayingImageVisible(imageLoaded, safeAlbumImageUrl, imageError)
                   ? "opacity-100"
                   : "opacity-0"
               )}
@@ -265,7 +267,7 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
         <div className="min-w-0 flex flex-col gap-1" aria-live="polite">
           <h3
             className={`np-title font-medium leading-tight text-text-primary text-sm transition-opacity duration-fast ${
-              isNowPlayingImageVisible(imageLoaded, data.album_image_url, imageError)
+              isNowPlayingImageVisible(imageLoaded, safeAlbumImageUrl, imageError)
                 ? "opacity-100"
                 : "opacity-0"
             }`}

@@ -33,7 +33,9 @@ def unique_object(pairs: list[tuple[str, object]]) -> dict:
 
 
 def verify(report: Path) -> None:
-    document = json.loads(report.read_text(), object_pairs_hook=unique_object)
+    document = json.loads(
+        report.read_text(encoding="utf-8"), object_pairs_hook=unique_object
+    )
     require(type(document) is dict, "coverage root must be an object")
     require(
         document.get("meta", {}).get("branch_coverage") is True, "branches unmeasured"

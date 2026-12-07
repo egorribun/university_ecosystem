@@ -890,6 +890,7 @@ def run_all_tests(*, repo_only: bool = True) -> int:
             if (
                 repo_only
                 and test_class is TestMcpConfiguration
+                and isinstance(test, unittest.TestCase)
                 and test._testMethodName.startswith("test_global_")
             ):
                 continue

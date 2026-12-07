@@ -34,6 +34,7 @@ from app.core.events import (
 )
 from app.core.tenant import bypass_rls_ctx, canonical_tenant_id, tenant_id_ctx
 from app.models.domain_events import StoredEvent
+from app.utils.uuid_v7 import generate_uuid7
 
 logger = get_logger(__name__)
 _deferred_logger = get_logger("app.workers.outbox")
@@ -457,6 +458,7 @@ class OutboxWorker:
                     try:
                         await self._dispatch_event(se)
                         se.processed_at = datetime.now(UTC)
+                        se.status = "processed"
                         # MOD-04: record success latency + count
                         OUTBOX_PROCESSING_DURATION.labels(
                             event_type=se.event_type
@@ -490,12 +492,24 @@ class OutboxWorker:
                             isinstance(exc, PermanentOutboxError)
                             or se.error_count >= self.max_retries
                         ):
-                            await self._move_to_dlq(db, se, last_error)
-                            # MOD-04: DLQ counter (also tracked in _move_to_dlq log)
-                            OUTBOX_DLQ_TOTAL.labels(event_type=se.event_type).inc()
-                            OUTBOX_EVENTS_PROCESSED.labels(
-                                event_type=se.event_type, status="dead_lettered"
-                            ).inc()
+                            try:
+                                await self._move_to_dlq(db, se, last_error)
+                            except RuntimeError:
+                                # Poison-pill terminal row (e.g. invalid MFA delivery_id)
+                                # must not abort the batch transaction and roll back
+                                # earlier dispatched events.
+                                se.error_count = max(se.error_count, self.max_retries)
+                                _OUTBOX_BATCH_RETRY_PENDING.set(True)
+                                deferred_count += 1
+                                OUTBOX_EVENTS_PROCESSED.labels(
+                                    event_type=se.event_type, status="failed"
+                                ).inc()
+                            else:
+                                # MOD-04: DLQ counter (also tracked in _move_to_dlq log)
+                                OUTBOX_DLQ_TOTAL.labels(event_type=se.event_type).inc()
+                                OUTBOX_EVENTS_PROCESSED.labels(
+                                    event_type=se.event_type, status="dead_lettered"
+                                ).inc()
                         else:
                             _OUTBOX_BATCH_RETRY_PENDING.set(True)
                             logger.error(
@@ -560,6 +574,7 @@ class OutboxWorker:
         from app.models.failed_outbox_events import FailedOutboxEvent
 
         dlq_entry = FailedOutboxEvent(
+            id=generate_uuid7(),
             original_event_id=se.id,
             event_type=se.event_type,
             aggregate_type=se.aggregate_type,
@@ -591,6 +606,7 @@ class OutboxWorker:
                 )
             )
         se.processed_at = failed_at  # Mark as processed (dead-lettered)
+        se.status = "failed"
         logger.error(
             "OutboxWorker: event moved to DLQ after %d retries",
             se.error_count,

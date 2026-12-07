@@ -290,8 +290,7 @@ class TestNewsServicePagination:
         second_ids = {str(item.id) for item in second_page.items}
         assert first_ids.isdisjoint(second_ids)
 
-    @pytest.mark.asyncio
-    async def test_decode_news_cursor_valid(self):
+    def test_decode_news_cursor_valid(self):
         """Test news cursor decoding with valid format."""
         ts = 1702000000000  # timestamp in ms
         import uuid
@@ -306,8 +305,7 @@ class TestNewsServicePagination:
         assert decoded_id == id_val
         assert isinstance(decoded_ts, datetime)
 
-    @pytest.mark.asyncio
-    async def test_decode_news_cursor_invalid(self):
+    def test_decode_news_cursor_invalid(self):
         """Test news cursor decoding with invalid format returns None."""
         assert decode_datetime_cursor(None) is None
         assert decode_datetime_cursor("") is None
@@ -360,15 +358,13 @@ class TestPaginatedNewsSchema:
 class TestGenericPagination:
     """Tests for generic paginate_cursor function."""
 
-    @pytest.mark.asyncio
-    async def test_decode_cursor_failures(self):
+    def test_decode_cursor_failures(self):
         """Test decode_cursor with invalid inputs."""
         assert decode_cursor("") == ""
         assert decode_cursor("invalid-base64") == ""
         assert decode_cursor("!!!!") == ""
 
-    @pytest.mark.asyncio
-    async def test_decode_datetime_cursor_edges(self):
+    def test_decode_datetime_cursor_edges(self):
         """Test decode_datetime_cursor with edge cases."""
         assert decode_datetime_cursor(None) is None
         assert decode_datetime_cursor("not-a-timestamp:42") is None

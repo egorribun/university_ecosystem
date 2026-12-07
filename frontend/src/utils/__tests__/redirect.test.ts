@@ -45,9 +45,38 @@ describe("resolveRedirectPath (W179 SW4)", () => {
     expect(resolveRedirectPath("//evil.com/phishing")).toBe("/dashboard")
   })
 
-  it("rejects backslash-prefixed paths that browsers normalize to protocol-relative URLs", () => {
+  it("rejects backslash-prefixed paths, encoded slashes, control chars, and userinfo URLs", () => {
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { origin: "http://localhost" },
+    })
+
     expect(resolveRedirectPath("/\\evil.com/phishing")).toBe("/dashboard")
     expect(resolveRedirectPath("/\\\\evil.com/phishing")).toBe("/dashboard")
+    expect(resolveRedirectPath("/\t/evil.com/phishing")).toBe("/dashboard")
+    expect(resolveRedirectPath("/%2fevil.com/phishing")).toBe("/dashboard")
+    expect(resolveRedirectPath("/%5cevil.com/phishing")).toBe("/dashboard")
+    expect(resolveRedirectPath("/%252fevil.com/phishing")).toBe("/dashboard")
+    expect(resolveRedirectPath("/%255cevil.com/phishing")).toBe("/dashboard")
+    expect(resolveRedirectPath("/%09/evil.com")).toBe("/dashboard")
+    expect(resolveRedirectPath("/%00/evil.com")).toBe("/dashboard")
+    expect(resolveRedirectPath("/%1f/evil.com")).toBe("/dashboard")
+    expect(resolveRedirectPath("/%7f/evil.com")).toBe("/dashboard")
+    expect(resolveRedirectPath("/\u007fevil.com")).toBe("/dashboard")
+    expect(resolveRedirectPath("/foo\\bar")).toBe("/dashboard")
+    expect(resolveRedirectPath("http://localhost//evil.com")).toBe("/dashboard")
+    expect(resolveRedirectPath("http://localhost/%2fevil.com/phishing")).toBe("/dashboard")
+    expect(resolveRedirectPath("http://localhost/%5cevil.com/phishing")).toBe("/dashboard")
+    expect(resolveRedirectPath("http://localhost/%252fevil.com/phishing")).toBe("/dashboard")
+    expect(resolveRedirectPath("http://localhost/%255cevil.com/phishing")).toBe("/dashboard")
+    expect(resolveRedirectPath("http://localhost/%09/evil.com")).toBe("/dashboard")
+    expect(resolveRedirectPath(" http://localhost/events")).toBe("/dashboard")
+    expect(resolveRedirectPath(" /events")).toBe("/dashboard")
+    expect(resolveRedirectPath("   ")).toBe("/dashboard")
+    expect(resolveRedirectPath(["https://user", "pass@localhost/events"].join(":"))).toBe(
+      "/dashboard"
+    )
+    expect(resolveRedirectPath("blob:http://localhost/uuid")).toBe("/dashboard")
   })
 
   it("preserves query and hash fragments for same-origin deep links", () => {

@@ -538,8 +538,14 @@ class ResponseContracts(unittest.TestCase):
 
     def test_cli_total_deadline_installs_and_restores_alarm(self) -> None:
         with (
+            patch.object(
+                probe.signal,
+                "SIGALRM",
+                getattr(probe.signal, "SIGALRM", 14),
+                create=True,
+            ),
             patch.object(probe.signal, "signal", return_value="previous") as handler,
-            patch.object(probe.signal, "alarm") as alarm,
+            patch.object(probe.signal, "alarm", create=True) as alarm,
             patch.object(probe, "main") as main,
         ):
             probe._run_with_deadline()
@@ -554,8 +560,14 @@ class ResponseContracts(unittest.TestCase):
 
     def test_cli_total_deadline_is_restored_after_failure(self) -> None:
         with (
+            patch.object(
+                probe.signal,
+                "SIGALRM",
+                getattr(probe.signal, "SIGALRM", 14),
+                create=True,
+            ),
             patch.object(probe.signal, "signal", return_value="previous") as handler,
-            patch.object(probe.signal, "alarm") as alarm,
+            patch.object(probe.signal, "alarm", create=True) as alarm,
             patch.object(probe, "main", side_effect=probe.ProbeError("fixture")),
         ):
             with self.assertRaises(probe.ProbeError):

@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -175,13 +176,20 @@ func capabilityMAC(secret []byte, payload string) []byte {
 }
 
 func validateClaims(claims ProcessingCapabilityClaims, now time.Time) error {
-	for name, value := range map[string]string{
-		"id": claims.ID, "type": claims.Type, "source_key": claims.SourceKey,
-		"dest_key": claims.DestKey, "user_id": claims.UserID,
-		"session_id": claims.SessionID, "nonce": claims.Nonce,
+	for _, field := range []struct {
+		name  string
+		value string
+	}{
+		{name: "id", value: claims.ID},
+		{name: "type", value: claims.Type},
+		{name: "source_key", value: claims.SourceKey},
+		{name: "dest_key", value: claims.DestKey},
+		{name: "user_id", value: claims.UserID},
+		{name: "session_id", value: claims.SessionID},
+		{name: "nonce", value: claims.Nonce},
 	} {
-		if value == "" || strings.ContainsRune(value, '\x00') {
-			return fmt.Errorf("processing capability %s is invalid", name)
+		if field.value == "" || strings.ContainsRune(field.value, '\x00') {
+			return fmt.Errorf("processing capability %s is invalid", field.name)
 		}
 	}
 	if strings.ContainsRune(claims.TenantID, '\x00') {
@@ -228,8 +236,8 @@ func decodeClaims(parts []string) (ProcessingCapabilityClaims, error) {
 		}
 		values[i] = value
 	}
-	var expiresAt int64
-	if _, err := fmt.Sscan(parts[7], &expiresAt); err != nil {
+	expiresAt, err := strconv.ParseInt(parts[7], 10, 64)
+	if err != nil {
 		return ProcessingCapabilityClaims{}, errors.New("processing capability has invalid expiry")
 	}
 	nonce, err := decode(parts[8])

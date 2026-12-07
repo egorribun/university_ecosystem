@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react"
+import { useState, useRef, useEffect, useSyncExternalStore } from "react"
 import { createPortal } from "react-dom"
 import { useTranslation } from "react-i18next"
 import { AnimatePresence, m, Variants } from "framer-motion"
@@ -18,6 +18,10 @@ import useMediaQuery from "@/hooks/useMediaQuery"
 import { useScheduleClock } from "@/hooks/useScheduleClock"
 import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { getNotificationTime } from "./notificationTime"
+
+const subscribeToNothing = () => () => {}
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
 
 /** @internal Positioning starts only for an open panel with a live trigger. */
 export function canUpdateNotificationPosition(
@@ -111,10 +115,8 @@ export default function NotificationsBell() {
   // closed state empty avoids carrying an object that can never be observed
   // by users or assistive technology before the positioning effect runs.
   const [coords, setCoords] = useState<{ top: number; right: number | null }>()
-  // Read the breakpoint before the first open so the panel never renders with
-  // the desktop offset on a phone. A server render has no innerWidth, so the
-  // comparison is false there; the panel is closed and not rendered anyway.
-  const [isMobile, setIsMobile] = useState(() => globalThis.innerWidth < 640)
+  const isClient = useSyncExternalStore(subscribeToNothing, getClientSnapshot, getServerSnapshot)
+  const [isMobile, setIsMobile] = useState(false)
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   // Relative times ("5 minutes ago") advance only while the panel is open.
   const now = useScheduleClock(isOpen)
@@ -206,6 +208,7 @@ export default function NotificationsBell() {
   return (
     <>
       <button
+        type="button"
         ref={buttonRef}
         id="global-notifications-btn"
         onClick={() => setIsOpen(!isOpen)}
@@ -228,16 +231,17 @@ export default function NotificationsBell() {
         <Bell
           className={cn("nav-action-icon bell-wiggle", isOpen && "rotate-[-10deg]")}
           strokeWidth={2}
+          aria-hidden="true"
         />
         {unreadCount ? (
           <span className="absolute -top-0.5 -right-0.5 flex items-center justify-center">
-            <span className="animate-ping absolute inline-flex h-2.5 w-2.5 rounded-full bg-error-text opacity-strong" />
+            <span className="animate-ping motion-reduce:animate-none absolute inline-flex h-2.5 w-2.5 rounded-full bg-error-text opacity-strong" />
             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-(--error-text) border-2 border-(--bg-surface) dark:border-(--bg-page)" />
           </span>
         ) : null}
       </button>
 
-      {typeof document !== "undefined"
+      {isClient
         ? createPortal(
             <AnimatePresence>
               {isOpen && (
@@ -406,12 +410,13 @@ export default function NotificationsBell() {
                     {isError && !isRefetching ? (
                       <div className="p-8 text-center flex flex-col items-center gap-3">
                         <div className="mb-1 flex h-10 w-10 items-center justify-center rounded-full bg-error-bg text-error-text">
-                          <Info className="h-5 w-5" />
+                          <Info className="h-5 w-5" aria-hidden="true" />
                         </div>
                         <p className="text-sm text-error-text">
                           {t("system:notificationsBell.error")}
                         </p>
                         <button
+                          type="button"
                           onClick={() => refetch()}
                           className="min-h-11 rounded-lg border border-(--border-popover) bg-(--bg-popover) px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-(--bg-popover-hover)"
                         >
@@ -419,13 +424,16 @@ export default function NotificationsBell() {
                         </button>
                       </div>
                     ) : isLoading && !hasNotifications ? (
-                      <div className="p-12 flex justify-center">
-                        <Loader2 className="w-8 h-8 text-brand animate-spin" />
+                      <div aria-busy="true" className="p-12 flex justify-center">
+                        <Loader2
+                          className="w-8 h-8 text-brand animate-spin motion-reduce:animate-none"
+                          aria-hidden="true"
+                        />
                       </div>
                     ) : data.length === 0 ? (
                       <div className="p-12 text-center text-(--text-secondary) flex flex-col items-center gap-3">
                         <div className="mb-1 flex h-12 w-12 items-center justify-center rounded-full bg-(--bg-popover-hover)">
-                          <Bell className="h-6 w-6" />
+                          <Bell className="h-6 w-6" aria-hidden="true" />
                         </div>
                         <p className="text-sm font-medium">{t("system:notificationsBell.empty")}</p>
                       </div>
@@ -485,11 +493,11 @@ export default function NotificationsBell() {
                                 )}
                               >
                                 {n.type === "chat.message" ? (
-                                  <MessageCircle className="w-4 h-4" />
+                                  <MessageCircle className="w-4 h-4" aria-hidden="true" />
                                 ) : n.type === "schedule.reminder" ? (
-                                  <Calendar className="w-4 h-4" />
+                                  <Calendar className="w-4 h-4" aria-hidden="true" />
                                 ) : (
-                                  <Bell className="w-4 h-4" />
+                                  <Bell className="w-4 h-4" aria-hidden="true" />
                                 )}
                               </div>
 
@@ -531,7 +539,7 @@ export default function NotificationsBell() {
                                   title: n.title,
                                 })}
                               >
-                                <CheckCheck className="w-3.5 h-3.5" />
+                                <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
                               </button>
                             )}
                           </m.div>
@@ -540,23 +548,27 @@ export default function NotificationsBell() {
                         {hasMore && (
                           <div className="border-t border-(--border-popover) p-3">
                             {isFetchMoreError && (
-                              <p className="text-xs text-error-text text-center mb-2">
+                              <p role="alert" className="text-xs text-error-text text-center mb-2">
                                 {t("system:notificationsBell.loadMoreError")}
                               </p>
                             )}
                             <button
+                              type="button"
                               onClick={() => fetchMore(nextCursor)}
                               disabled={!nextCursor || isFetchingMore}
                               className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg py-2 text-xs font-medium text-(--text-secondary) transition-colors hover:bg-(--bg-popover-hover) hover:text-text-primary disabled:opacity-medium"
                             >
                               {isFetchingMore ? (
                                 <>
-                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                  <Loader2
+                                    className="w-3 h-3 animate-spin motion-reduce:animate-none"
+                                    aria-hidden="true"
+                                  />
                                   {t("system:notificationsBell.loadingMore")}
                                 </>
                               ) : (
                                 <>
-                                  <ChevronDown className="w-3 h-3" />
+                                  <ChevronDown className="w-3 h-3" aria-hidden="true" />
                                   {t("system:notificationsBell.loadMore")}
                                 </>
                               )}

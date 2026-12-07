@@ -38,15 +38,19 @@ type Server struct {
 // retried 5 times before DLQ, wasting Temporal storage and compute. The Options
 // map is bounded to prevent DoS via bloated workflow history.
 const (
-	maxOptionsCount   = 10
-	maxOptionKeyLen   = 64
-	maxOptionValueLen = 1024
+	maxOptionsCount          = jobcontract.MaxOptions
+	maxOptionKeyLen          = jobcontract.MaxOptionKeyLen
+	maxOptionValueLen        = jobcontract.MaxOptionValueLen
+	grpcWorkflowExecutionTTL = 30 * time.Minute
 )
 
 // ProcessFile is the gRPC method to start a file processing job.
 // validateProcessFileRequest performs input validation on gRPC requests.
 // RZ-23-04: reject invalid requests before Temporal workflow start.
 func validateProcessFileRequest(req *pb.ProcessFileRequest) error {
+	if req == nil {
+		return status.Error(codes.InvalidArgument, "request is required")
+	}
 	if err := validateProcessFileIdentity(req); err != nil {
 		return err
 	}
@@ -57,11 +61,17 @@ func validateProcessFileRequest(req *pb.ProcessFileRequest) error {
 }
 
 func validateProcessFileIdentity(req *pb.ProcessFileRequest) error {
-	if req.Id == "" {
+	if err := jobcontract.ValidateID(req.Id); err != nil {
+		var validationErr *jobcontract.ValidationError
+		if errors.As(err, &validationErr) {
+			switch validationErr.Code {
+			case "id_too_long":
+				return status.Errorf(codes.InvalidArgument, "id exceeds %d bytes", jobcontract.MaxIDLen)
+			case "invalid_id":
+				return status.Error(codes.InvalidArgument, "id contains invalid characters")
+			}
+		}
 		return status.Error(codes.InvalidArgument, "id is required")
-	}
-	if len(req.Id) > jobcontract.MaxIDLen {
-		return status.Errorf(codes.InvalidArgument, "id exceeds %d bytes", jobcontract.MaxIDLen)
 	}
 	if _, supported := jobcontract.AllowedTypes[req.Type]; !supported {
 		return status.Errorf(codes.InvalidArgument, "unsupported file type: %q", req.Type)
@@ -121,6 +131,9 @@ func validateProcessFileOptions(options map[string]string) error {
 		return status.Errorf(codes.InvalidArgument, "options count %d exceeds limit of %d", len(options), maxOptionsCount)
 	}
 	for k, v := range options {
+		if k == "" {
+			return status.Error(codes.InvalidArgument, "option key must not be empty")
+		}
 		if len(k) > maxOptionKeyLen || len(v) > maxOptionValueLen {
 			return status.Error(codes.InvalidArgument, "option key/value exceeds size limit")
 		}
@@ -128,25 +141,22 @@ func validateProcessFileOptions(options map[string]string) error {
 	return nil
 }
 
-func (s *Server) authorizeCapability(ctx context.Context, req *pb.ProcessFileRequest) (string, pb.ProcessingCapabilityClaims, error) {
+func (s *Server) authorizeCapability(ctx context.Context, req *pb.ProcessFileRequest) (pb.ProcessingCapabilityClaims, time.Time, error) {
 	if !s.RequireCapability {
-		return "", pb.ProcessingCapabilityClaims{}, nil
+		return pb.ProcessingCapabilityClaims{}, time.Time{}, nil
 	}
 	identity, ok := pb.ProcessingIdentityFromContext(ctx)
 	if !ok {
-		return "", pb.ProcessingCapabilityClaims{}, status.Error(codes.PermissionDenied, "file processing authorization required")
+		return pb.ProcessingCapabilityClaims{}, time.Time{}, status.Error(codes.PermissionDenied, "file processing authorization required")
 	}
 	values := metadata.ValueFromIncomingContext(ctx, strings.ToLower(pb.ProcessingCapabilityHeader))
 	if len(values) != 1 || strings.TrimSpace(values[0]) == "" {
-		return "", pb.ProcessingCapabilityClaims{}, status.Error(codes.PermissionDenied, "file processing authorization required")
+		return pb.ProcessingCapabilityClaims{}, time.Time{}, status.Error(codes.PermissionDenied, "file processing authorization required")
 	}
-	now := time.Now().UTC()
-	if s.Now != nil {
-		now = s.Now().UTC()
-	}
-	claims, err := pb.VerifyProcessingCapability(values[0], s.CapabilitySecret, now)
+	verifiedAt := nowUTC(s.Now)
+	claims, err := pb.VerifyProcessingCapability(values[0], s.CapabilitySecret, verifiedAt)
 	if err != nil {
-		return "", pb.ProcessingCapabilityClaims{}, status.Error(codes.PermissionDenied, "file processing authorization required")
+		return pb.ProcessingCapabilityClaims{}, time.Time{}, status.Error(codes.PermissionDenied, "file processing authorization required")
 	}
 	// The gRPC boundary has already rejected unsafe keys. Normalize once more and
 	// require byte-for-byte equality so an alternate representation cannot be
@@ -154,7 +164,7 @@ func (s *Server) authorizeCapability(ctx context.Context, req *pb.ProcessFileReq
 	sourceKey, sourceErr := objectkey.Normalize(req.SourceKey)
 	destKey, destErr := objectkey.Normalize(req.DestKey)
 	if sourceErr != nil || destErr != nil || sourceKey != req.SourceKey || destKey != req.DestKey {
-		return "", pb.ProcessingCapabilityClaims{}, status.Error(codes.PermissionDenied, "file processing authorization required")
+		return pb.ProcessingCapabilityClaims{}, time.Time{}, status.Error(codes.PermissionDenied, "file processing authorization required")
 	}
 	if !claims.Matches(pb.ProcessingCapabilityExpectation{
 		ID:        req.Id,
@@ -165,17 +175,20 @@ func (s *Server) authorizeCapability(ctx context.Context, req *pb.ProcessFileReq
 		SessionID: identity.SessionID,
 		TenantID:  identity.TenantID,
 	}) {
-		return "", pb.ProcessingCapabilityClaims{}, status.Error(codes.PermissionDenied, "file processing authorization required")
+		return pb.ProcessingCapabilityClaims{}, time.Time{}, status.Error(codes.PermissionDenied, "file processing authorization required")
 	}
-	return values[0], claims, nil
+	return claims, verifiedAt, nil
 }
 
 // ProcessFile validates the request and starts an async Temporal workflow.
 func (s *Server) ProcessFile(ctx context.Context, req *pb.ProcessFileRequest) (*pb.ProcessFileResponse, error) {
+	if s == nil {
+		return nil, status.Error(codes.Unavailable, "temporal client unavailable")
+	}
 	if err := validateProcessFileRequest(req); err != nil {
 		return nil, err
 	}
-	_, capabilityClaims, err := s.authorizeCapability(ctx, req)
+	capabilityClaims, verifiedAt, err := s.authorizeCapability(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -199,9 +212,14 @@ func (s *Server) ProcessFile(ctx context.Context, req *pb.ProcessFileRequest) (*
 	}
 
 	workflowOptions := client.StartWorkflowOptions{
-		ID:                    "file-process-" + req.Id,
-		TaskQueue:             "FILE_PROCESSING_TASK_QUEUE",
-		WorkflowIDReusePolicy: enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
+		ID:                       "file-process-" + req.Id,
+		TaskQueue:                "FILE_PROCESSING_TASK_QUEUE",
+		WorkflowExecutionTimeout: grpcWorkflowExecutionTTL,
+		WorkflowIDReusePolicy:    enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
+	}
+
+	if s.TemporalClient == nil {
+		return nil, status.Error(codes.Unavailable, "temporal client unavailable")
 	}
 
 	// RED-05 (audit Wave 11): Bound the ExecuteWorkflow call with an explicit timeout.
@@ -248,7 +266,7 @@ func (s *Server) ProcessFile(ctx context.Context, req *pb.ProcessFileRequest) (*
 			s.ReplayGuard,
 			capabilityClaims.Nonce,
 			time.Unix(capabilityClaims.ExpiresAt, 0),
-			nowUTC(s.Now),
+			verifiedAt,
 		); replayErr != nil {
 			// The deterministic Temporal workflow ID remains the idempotency
 			// authority. Keep the accepted job successful while recording a

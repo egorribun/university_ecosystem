@@ -46,11 +46,11 @@ type RateLimiter struct {
 	// Redis is unavailable. New keys fail closed once the cap is reached.
 	fallbackMaxEntries int
 	cleanupInterval    time.Duration
-	// RZ-W18-03 (audit 2026-03-23 Wave 18): ensure cleanup goroutine starts once.
-	cleanupOnce     sync.Once
-	cleanupStopOnce sync.Once
-	cleanupCancel   context.CancelFunc
-	cleanupDone     chan struct{}
+	cleanupMu          sync.Mutex
+	cleanupStarted     bool
+	cleanupClosed      bool
+	cleanupCancel      context.CancelFunc
+	cleanupDone        chan struct{}
 }
 
 var closeRedisClientFunc = func(client *redis.Client) error {
@@ -116,6 +116,10 @@ func (rl *RateLimiter) inMemoryAllow(key string) bool {
 	if rl.fallbackCounters == nil {
 		rl.fallbackCounters = make(map[string]*fallbackEntry)
 	}
+	window := rl.fallbackWindow
+	if window <= 0 {
+		window = defaultFallbackWindow
+	}
 
 	entry, ok := rl.fallbackCounters[key]
 	if !ok {
@@ -124,18 +128,42 @@ func (rl *RateLimiter) inMemoryAllow(key string) bool {
 			maxEntries = defaultFallbackMaxEntries
 		}
 		if len(rl.fallbackCounters) >= maxEntries {
+			rl.evictFallbackEntriesLocked(key, now, window, maxEntries)
+		}
+		if len(rl.fallbackCounters) >= maxEntries {
 			return false
 		}
 		rl.fallbackCounters[key] = &fallbackEntry{count: 1, windowStart: now}
 		return true
 	}
-	if (now - entry.windowStart) >= rl.fallbackWindow {
+	if (now - entry.windowStart) >= window {
 		// Existing expired window — reset without increasing cardinality.
 		rl.fallbackCounters[key] = &fallbackEntry{count: 1, windowStart: now}
 		return true
 	}
 	entry.count++
 	return entry.count <= int64(rl.fallbackLimit)
+}
+
+func (rl *RateLimiter) evictFallbackEntriesLocked(key string, now, window int64, maxEntries int) {
+	isUserKey := strings.HasPrefix(key, "user:")
+	var oldestIPKey string
+	var oldestIPStart int64
+	for existingKey, existingEntry := range rl.fallbackCounters {
+		if (now - existingEntry.windowStart) >= window {
+			delete(rl.fallbackCounters, existingKey)
+			continue
+		}
+		if isUserKey && strings.HasPrefix(existingKey, "ip:") {
+			if oldestIPKey == "" || existingEntry.windowStart < oldestIPStart {
+				oldestIPKey = existingKey
+				oldestIPStart = existingEntry.windowStart
+			}
+		}
+	}
+	if len(rl.fallbackCounters) >= maxEntries && oldestIPKey != "" {
+		delete(rl.fallbackCounters, oldestIPKey)
+	}
 }
 
 func (rl *RateLimiter) applyInMemoryFallback(c *gin.Context, key string) bool {
@@ -157,48 +185,65 @@ func (rl *RateLimiter) applyInMemoryFallback(c *gin.Context, key string) bool {
 // because inMemoryAllow() only resets entries on access — entries for clients that
 // stop sending requests are never removed.
 func (rl *RateLimiter) startFallbackCleanup(ctx context.Context) {
-	rl.cleanupOnce.Do(func() {
-		cleanupCtx, cancel := context.WithCancel(ctx)
-		rl.cleanupCancel = cancel
-		rl.cleanupDone = make(chan struct{})
-		go func() {
-			defer close(rl.cleanupDone)
-			interval := rl.cleanupInterval
-			if interval == 0 {
-				interval = 5 * time.Minute
-			}
-			ticker := time.NewTicker(interval)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-cleanupCtx.Done():
-					return
-				case <-ticker.C:
-					rl.fallbackMu.Lock()
-					now := time.Now().Unix()
-					for key, entry := range rl.fallbackCounters {
-						if now-entry.windowStart >= rl.fallbackWindow*2 {
-							delete(rl.fallbackCounters, key)
-						}
-					}
-					rl.fallbackMu.Unlock()
+	rl.cleanupMu.Lock()
+	defer rl.cleanupMu.Unlock()
+	if rl.cleanupStarted || rl.cleanupClosed {
+		return
+	}
+	rl.cleanupStarted = true
+	cleanupCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	rl.cleanupCancel = cancel
+	rl.cleanupDone = done
+	interval := rl.cleanupInterval
+	if interval <= 0 {
+		interval = defaultFallbackCleanupInterval
+	}
+	window := rl.fallbackWindow
+	if window <= 0 {
+		window = defaultFallbackWindow
+	}
+	go rl.runFallbackCleanup(cleanupCtx, done, interval, window)
+}
+
+func (rl *RateLimiter) runFallbackCleanup(ctx context.Context, done chan struct{}, interval time.Duration, window int64) {
+	defer close(done)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			rl.fallbackMu.Lock()
+			now := time.Now().Unix()
+			for key, entry := range rl.fallbackCounters {
+				if now-entry.windowStart >= window*2 {
+					delete(rl.fallbackCounters, key)
 				}
 			}
-		}()
-	})
+			rl.fallbackMu.Unlock()
+		}
+	}
 }
 
 // Close stops the fallback cleanup worker and releases the Redis client.
 // Callers should invoke it during service shutdown; tests use it to make the
 // lifecycle contract observable to goleak.
 func (rl *RateLimiter) Close() error {
-	rl.cleanupStopOnce.Do(func() {
-		if rl.cleanupCancel != nil {
-			rl.cleanupCancel()
-		}
-	})
-	if rl.cleanupDone != nil {
-		<-rl.cleanupDone
+	rl.cleanupMu.Lock()
+	rl.cleanupClosed = true
+	cancel := rl.cleanupCancel
+	done := rl.cleanupDone
+	rl.cleanupCancel = nil
+	rl.cleanupDone = nil
+	rl.cleanupMu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		<-done
 	}
 	if rl.client != nil {
 		return rl.client.Close()
@@ -303,30 +348,51 @@ func (rl *RateLimiter) allow(c *gin.Context, ctx context.Context, key string) {
 	c.Next()
 }
 
+func hasUnsafePathSegments(p string) bool {
+	if p == "" || strings.ContainsRune(p, 0) || strings.Contains(p, "\\") || strings.Contains(p, "//") {
+		return true
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "." || seg == ".." {
+			return true
+		}
+	}
+	return false
+}
+
 // isPublicStaticRead reports whether a request is an anonymous GET or HEAD for the
 // backend's public static tree. The backend exempts the same reads from its own
 // limiter (app/core/ratelimit: _is_static_like_path), and the gateway now relays
 // them for AUD-373. Without this exemption a campus NAT sharing one client IP
 // would throttle image loads that the backend itself never limits.
 func isPublicStaticRead(r *http.Request) bool {
+	if r == nil || r.URL == nil {
+		return false
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
-	return strings.HasPrefix(r.URL.Path, "/static/")
+	if hasUnsafePathSegments(r.URL.Path) {
+		return false
+	}
+	return strings.HasPrefix(r.URL.Path, "/static/") && r.URL.Path != "/static/"
 }
 
 // isHealthPath returns true for Kubernetes probe and monitoring paths that must
 // bypass rate limiting to prevent cascading failures during Redis outages.
-func isHealthPath(path string) bool {
+func isHealthPath(p string) bool {
+	if hasUnsafePathSegments(p) {
+		return false
+	}
 	// Kubernetes probes use the canonical /health/{ready,live} endpoints.  Keep
 	// every health sub-route exempt: probes must continue to work when Redis is
 	// unavailable and the limiter is operating in its bounded in-memory fallback.
-	return path == "/health" ||
-		path == "/health/ready" ||
-		path == "/health/live" ||
-		strings.HasPrefix(path, "/health/") ||
-		path == "/readiness" ||
-		path == "/metrics"
+	return p == "/health" ||
+		p == "/health/ready" ||
+		p == "/health/live" ||
+		strings.HasPrefix(p, "/health/") ||
+		p == "/readiness" ||
+		p == "/metrics"
 }
 
 // getClientKey returns a unique key for rate limiting based on IP or user.

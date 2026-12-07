@@ -162,4 +162,11 @@ describe("NewsCardHero", () => {
     render(<NewsCardHero image_url="https://picsum.photos/seed/news/800/450" created_at="" />)
     expect(screen.queryByText("5 months ago")).not.toBeInTheDocument()
   })
+
+  it("renders without a date badge when created_at is invalid", () => {
+    const { container } = render(
+      <NewsCardHero image_url="https://picsum.photos/seed/news/800/450" created_at="not-a-date" />
+    )
+    expect(container.querySelector("time")).toBeNull()
+  })
 })

@@ -457,3 +457,54 @@ async def test_unsubscribe_rate_limit_returns_retry_after():
 
     assert exc.value.status_code == 429
     assert exc.value.detail["retry_after"] == 17
+
+
+@pytest.mark.asyncio
+async def test_send_test_serializes_actions_via_model_dump():
+    from app.models.enums import UserRole
+    from app.routers import notifications
+    from app.schemas.notifications import NotificationAction, PushTestRequest
+
+    request = MagicMock()
+    request.client = None
+    user = MagicMock(id=uuid.uuid4(), role=UserRole.ADMIN)
+    db = AsyncMock()
+    db.get.return_value = MagicMock(id=user.id)
+    subscriptions_result = MagicMock()
+    subscriptions_result.scalars.return_value.all.return_value = [
+        SimpleNamespace(endpoint="https://push.example/sub", id=uuid.uuid4())
+    ]
+    db.execute = AsyncMock(return_value=subscriptions_result)
+    settings = MagicMock(environment="test")
+    setattr(settings, f"VAPID_{'PRIVATE'}_KEY", "private")
+    setattr(settings, f"VAPID_{'PUBLIC'}_KEY", "public")
+    payload = PushTestRequest(
+        title="Alert",
+        body="Check schedule",
+        actions=[
+            NotificationAction(action="open", title="Open", url="/schedule", icon=None)
+        ],
+    )
+    deliver_and_process = AsyncMock(return_value=[])
+    with (
+        patch.object(notifications, "resolve_locale", return_value="en"),
+        patch.object(notifications, "enforce_rate_limit", new=AsyncMock()),
+        patch.object(notifications, "settings", settings),
+        patch.object(
+            notifications,
+            "deliver_and_process_push_results",
+            new=deliver_and_process,
+        ),
+    ):
+        await call_injected(
+            notifications.send_test,
+            request=request,
+            user=user,
+            payload=payload,
+            provides={"AsyncDatabaseSession": db},
+        )
+
+    sent_message = deliver_and_process.await_args.args[1]
+    assert sent_message["actions"] == [
+        {"action": "open", "title": "Open", "url": "/schedule"}
+    ]

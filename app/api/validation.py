@@ -146,6 +146,7 @@ __all__ = [
     "raise_forbidden",
     "raise_http_error",
     "raise_not_found",
+    "raise_unauthorized",
     "raise_validation_error",
     "require_teacher_or_admin",
 ]

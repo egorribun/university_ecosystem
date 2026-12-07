@@ -20,6 +20,7 @@ import { loadConfigFromFile } from "vite"
 import {
   advanceArtifactStability,
   captureViteArtifactSnapshot,
+  step1_wasm,
   step3_viteBuild,
 } from "./build-orchestrated.mjs"
 import {
@@ -955,3 +956,55 @@ test(
     assert.equal(child.connected, true)
   }
 )
+
+test("step1_wasm skips wasm-pack rebuild when checked-in artifacts and provenance are valid", async (t) => {
+  const prevSkip = process.env.SKIP_WASM_BUILD
+  const prevForce = process.env.FORCE_WASM_BUILD
+  t.after(() => {
+    if (prevSkip === undefined) delete process.env.SKIP_WASM_BUILD
+    else process.env.SKIP_WASM_BUILD = prevSkip
+    if (prevForce === undefined) delete process.env.FORCE_WASM_BUILD
+    else process.env.FORCE_WASM_BUILD = prevForce
+  })
+
+  delete process.env.SKIP_WASM_BUILD
+  delete process.env.FORCE_WASM_BUILD
+
+  let buildCalls = 0
+  let validateCalls = 0
+  await step1_wasm("/virtual/frontend", {
+    validate: async (_root, options) => {
+      validateCalls += 1
+      assert.equal(options?.requireSourceProvenance, true)
+    },
+    build: async () => {
+      buildCalls += 1
+    },
+  })
+  assert.equal(validateCalls, 1)
+  assert.equal(buildCalls, 0)
+
+  // Stale or missing artifacts fall back to buildWasmArtifacts.
+  await step1_wasm("/virtual/frontend", {
+    validate: async () => {
+      throw new Error("stale provenance")
+    },
+    build: async () => {
+      buildCalls += 1
+    },
+  })
+  assert.equal(buildCalls, 1)
+
+  // Explicit SKIP_WASM_BUILD=0 (CI Linux build) always invokes buildWasmArtifacts.
+  process.env.SKIP_WASM_BUILD = "0"
+  await step1_wasm("/virtual/frontend", {
+    validate: async () => {
+      validateCalls += 1
+    },
+    build: async () => {
+      buildCalls += 1
+    },
+  })
+  assert.equal(validateCalls, 1)
+  assert.equal(buildCalls, 2)
+})

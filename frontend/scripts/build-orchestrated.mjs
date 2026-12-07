@@ -20,9 +20,6 @@ import { execFile, spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
 
-import { injectManifest } from "workbox-build"
-import * as esbuild from "esbuild"
-
 // Shared with vite.config.mts to keep Workbox behavior identical.
 import { PWA_INJECT_CONFIG } from "./workbox-config.mjs"
 import { buildWasmArtifacts } from "./build-wasm.mjs"
@@ -228,9 +225,23 @@ function run(command, args, options = {}) {
   })
 }
 
-async function step1_wasm() {
+export async function step1_wasm(resolvedRoot = path.resolve(cwd), deps = undefined) {
   console.log("== Step 1: wasm-pack ==")
-  await buildWasmArtifacts(path.resolve(cwd))
+  if (process.env.FORCE_WASM_BUILD !== "1" && process.env.SKIP_WASM_BUILD !== "0") {
+    try {
+      const validate =
+        deps?.validate ?? (await import("./verify-wasm-artifacts.mjs")).validateWasmArtifacts
+      await validate(resolvedRoot, { requireSourceProvenance: true })
+      console.log(
+        "Existing WASM artifacts and source provenance are valid; skipping wasm-pack rebuild (set SKIP_WASM_BUILD=0 to force)"
+      )
+      return
+    } catch {
+      // Fall through to buildWasmArtifacts when checked-in artifacts or provenance are stale/missing.
+    }
+  }
+  const build = deps?.build ?? buildWasmArtifacts
+  await build(resolvedRoot)
 }
 
 async function step2_syncTokens() {
@@ -572,6 +583,7 @@ async function step4_swBundle() {
   // defines STAY at production values — sw.ts production-mode runtime is
   // fine even when unminified, and this avoids any chance of conditionally
   // compiled production-vs-dev code paths breaking at runtime.
+  const esbuild = await import("esbuild")
   const swIsUnminified = process.env.FRONTEND_BUILD_UNMINIFIED === "true"
   const result = await esbuild.build({
     entryPoints: [swSrc],
@@ -587,6 +599,7 @@ async function step4_swBundle() {
       "import.meta.env.DEV": "false",
       "import.meta.env.PROD": "true",
       "import.meta.env.MODE": '"production"',
+      "import.meta.env.VITE_LHCI": JSON.stringify(process.env.VITE_LHCI ?? "false"),
     },
     legalComments: "none",
     write: true,
@@ -620,6 +633,7 @@ async function step5_workboxInject() {
 
   let result
   try {
+    const { injectManifest } = await import("workbox-build")
     result = await injectManifest({
       swSrc: swPath,
       swDest: workboxTempPath,

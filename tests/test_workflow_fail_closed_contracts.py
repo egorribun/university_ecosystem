@@ -801,6 +801,7 @@ def test_ci_success_only_allows_skips_for_explicit_event_guards() -> None:
         "PRE_COMMIT_SECURITY_RESULT": "${{ needs.pre-commit-security-and-types.result }}",
         "FRONTEND_TESTS_RESULT": "${{ needs.frontend-tests.result }}",
         "BACKEND_TESTS_RESULT": "${{ needs.backend-tests.result }}",
+        "DB_MIGRATION_GATE_RESULT": "${{ needs.db-migration-gate.result }}",
         "GO_TESTS_RESULT": "${{ needs.go-tests.result }}",
         "RUST_TESTS_RESULT": "${{ needs.rust-tests.result }}",
         "BACKEND_TYPE_CHECK_RESULT": "${{ needs.backend-type-check.result }}",

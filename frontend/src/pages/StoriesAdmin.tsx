@@ -57,6 +57,14 @@ const STORY_DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
 }
 // Like the server default, a new story lasts 24 hours.
 const STORY_DEFAULT_LIFETIME_MS = 24 * 60 * 60 * 1000
+const ALLOWED_STORY_COVER_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+])
+const STORY_COVER_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,image/avif"
 
 type StoryDateErrorKey = "stories:errors.invalidDate" | "stories:errors.expirationAfterPublish"
 type StoryDates = { published_at: string; expires_at: string } | { error: StoryDateErrorKey }
@@ -186,8 +194,9 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
   const handleCoverChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file) return
-    if (!file.type.startsWith("image/")) {
+    if (!ALLOWED_STORY_COVER_TYPES.has(file.type)) {
       setActionError(t("stories:errors.invalidFileType"))
+      event.target.value = ""
       return
     }
     setCoverFile(file)
@@ -343,7 +352,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                   </Button>
                   <input
                     type="file"
-                    accept="image/*"
+                    accept={STORY_COVER_ACCEPT}
                     hidden
                     aria-label={t("stories:list.actions.pickCover")}
                     onChange={handleCoverChange}
@@ -532,6 +541,11 @@ function StoriesAdminSession({
   const handleCoverChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file) return
+    if (!ALLOWED_STORY_COVER_TYPES.has(file.type)) {
+      setFormError(t("stories:errors.invalidFileType"))
+      event.target.value = ""
+      return
+    }
     setCoverFile(file)
     if (coverPreview) URL.revokeObjectURL(coverPreview)
     setCoverPreview(URL.createObjectURL(file))
@@ -697,7 +711,7 @@ function StoriesAdminSession({
                     </Button>
                     <input
                       type="file"
-                      accept="image/*"
+                      accept={STORY_COVER_ACCEPT}
                       hidden
                       aria-label={t("common:buttons.uploadPhoto")}
                       onChange={handleCoverChange}

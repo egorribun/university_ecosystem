@@ -356,6 +356,9 @@ func NewJWTMiddlewareWithConfigAndIssuer(secret, rsaPublicKeyPEM string, redisCl
 	// Parse the optional RS256 public key at startup so we fail fast on bad config.
 	if rsaPublicKeyPEM != "" {
 		pubKey, err := jwt.ParseRSAPublicKeyFromPEM([]byte(rsaPublicKeyPEM))
+		if err == nil {
+			err = validateRSAPublicKey(pubKey)
+		}
 		if err != nil {
 			// Panic at startup rather than silently ignoring a misconfigured key.
 			// A misconfigured key means RS256 tokens will always fail; fail-fast is
@@ -582,6 +585,29 @@ func parseJWKSBody(body []byte) (rsaKeySet, error) {
 	return parseJWKSKeys(jwks.Keys)
 }
 
+const maxJWKSKeyIDLen = 256
+
+func validJWKSKeyID(kid string) bool {
+	return kid != "" &&
+		len(kid) <= maxJWKSKeyIDLen &&
+		strings.TrimSpace(kid) == kid &&
+		utf8.ValidString(kid) &&
+		strings.IndexFunc(kid, func(r rune) bool { return r < 0x20 || r == 0x7f }) < 0
+}
+
+func validateRSAPublicKey(pub *rsa.PublicKey) error {
+	if pub == nil || pub.N == nil || pub.N.Sign() <= 0 {
+		return errors.New("jwks: invalid modulus size")
+	}
+	if pub.N.BitLen() < 2048 || pub.N.BitLen() > 4096 {
+		return errors.New("jwks: invalid modulus size")
+	}
+	if pub.E < 65537 || pub.E%2 == 0 {
+		return errors.New("jwks: invalid exponent e")
+	}
+	return nil
+}
+
 func parseJWKSKeys(rawKeys []json.RawMessage) (rsaKeySet, error) {
 	keys := make(rsaKeySet, len(rawKeys))
 	for _, keyJSON := range rawKeys {
@@ -595,6 +621,9 @@ func parseJWKSKeys(rawKeys []json.RawMessage) (rsaKeySet, error) {
 			continue
 		}
 		if kty.Kty == "RSA" && kty.N != "" && kty.E != "" {
+			if kty.Kid != "" && !validJWKSKeyID(kty.Kid) {
+				return nil, fmt.Errorf("jwks: invalid RSA key id")
+			}
 			key, keyErr := jwkToRSAPublicKey(kty.N, kty.E)
 			if keyErr != nil {
 				return nil, keyErr
@@ -617,9 +646,15 @@ func jwkToRSAPublicKey(nB64, eB64 string) (*rsa.PublicKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("jwks: decode n: %w", err)
 	}
+	if len(nBytes) == 0 {
+		return nil, errors.New("jwks: empty modulus n")
+	}
 	eBytes, err := base64.RawURLEncoding.DecodeString(eB64)
 	if err != nil {
 		return nil, fmt.Errorf("jwks: decode e: %w", err)
+	}
+	if len(eBytes) == 0 || len(eBytes) > 4 {
+		return nil, errors.New("jwks: invalid exponent length")
 	}
 
 	// Convert e bytes to int (big-endian).
@@ -627,12 +662,12 @@ func jwkToRSAPublicKey(nB64, eB64 string) (*rsa.PublicKey, error) {
 	for _, b := range eBytes {
 		eInt = eInt<<8 + int(b)
 	}
-
 	n := new(big.Int).SetBytes(nBytes)
-	return &rsa.PublicKey{
-		N: n,
-		E: eInt,
-	}, nil
+	pub := &rsa.PublicKey{N: n, E: eInt}
+	if err := validateRSAPublicKey(pub); err != nil {
+		return nil, err
+	}
+	return pub, nil
 }
 
 func parseRSAPublicKeyFromPEM(data []byte) (*rsa.PublicKey, error) {
@@ -647,6 +682,9 @@ func parseRSAPublicKeyFromPEM(data []byte) (*rsa.PublicKey, error) {
 	rsaPub, ok := pub.(*rsa.PublicKey)
 	if !ok {
 		return nil, fmt.Errorf("jwks: key is not RSA")
+	}
+	if err := validateRSAPublicKey(rsaPub); err != nil {
+		return nil, err
 	}
 	return rsaPub, nil
 }
@@ -1028,24 +1066,32 @@ func (m *JWTMiddleware) jwksKeysAt(now time.Time) (rsaKeySet, error) {
 }
 
 func jwksKeyForToken(token *jwt.Token, keys rsaKeySet) (interface{}, error) {
-	kid, _ := token.Header["kid"].(string)
-	if key, ok := keys[kid]; ok {
-		return key, nil
-	}
-	if len(keys) == 1 {
-		if key, ok := keys[""]; ok && key != nil {
-			return key, nil
+	rawKid, hasKid := token.Header["kid"]
+	var kid string
+	if hasKid {
+		var ok bool
+		kid, ok = rawKid.(string)
+		if !ok || !validJWKSKeyID(kid) {
+			return nil, fmt.Errorf("RS256 token has invalid kid")
 		}
 	}
-	if kid == "" && len(keys) == 1 {
+	if kid != "" {
+		if key, ok := keys[kid]; ok {
+			return key, nil
+		}
+		if len(keys) == 1 {
+			if key, ok := keys[""]; ok && key != nil {
+				return key, nil
+			}
+		}
+		return nil, fmt.Errorf("RS256 token references unknown JWKS key id %q", kid)
+	}
+	if len(keys) == 1 {
 		for _, key := range keys {
 			return key, nil
 		}
 	}
-	if kid == "" {
-		return nil, fmt.Errorf("RS256 token is missing kid while multiple JWKS keys are configured")
-	}
-	return nil, fmt.Errorf("RS256 token references unknown JWKS key id %q", kid)
+	return nil, fmt.Errorf("RS256 token is missing kid while multiple JWKS keys are configured")
 }
 
 func (m *JWTMiddleware) hmacVerificationKey() (interface{}, error) {

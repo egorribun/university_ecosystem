@@ -227,7 +227,7 @@ class JwtSettingsMixin:
             # If algorithm is RS256 and a private key is provided, use it as primary
             if self.algorithm == "RS256" and self.jwt_private_key_path:
                 try:
-                    with open(self.jwt_private_key_path) as f:
+                    with open(self.jwt_private_key_path, encoding="utf-8") as f:
                         entries.append((fallback_kid, f.read()))
                 except Exception as exc:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — re-raises in prod, falls back in dev (reviewed TD-27-04)
                     # Assuming 'environment' is available on self, or passed via info
@@ -263,7 +263,15 @@ class JwtSettingsMixin:
         - Tests: monkeypatch changes ``jwt_signing_keys`` → cache miss
           → recomputed with the new value. (TD-1: audit 2026-02-26)
         """
-        cache_key = str(self.jwt_signing_keys) + str(self.jwt_active_kid)
+        cache_key = repr(
+            (
+                self.jwt_signing_keys,
+                self.jwt_active_kid,
+                self.algorithm,
+                self.jwt_private_key_path,
+                self.secret_key,
+            )
+        )
 
         # Fast path lock-free read
         cache: dict[str, dict[str, str]] = self.__dict__.get("_jwt_registry_cache", {})

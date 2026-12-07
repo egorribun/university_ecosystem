@@ -45,6 +45,13 @@ worker.onerror = (event: ErrorEvent) => {
   }
 }
 
+worker.onmessageerror = () => {
+  const err = new Error("Crypto worker message deserialization failed")
+  for (const { reject } of pendingPromises.values()) {
+    reject(err)
+  }
+}
+
 worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
   const msg = event.data
   // Guard against empty messages; any other malformed message (e.g. from a
@@ -135,10 +142,9 @@ export const cryptoWorker = {
   },
 
   /**
-   * Scrypt key derivation (via Worker - uses high-iter PBKDF2 shim)
+   * Scrypt key derivation (via Worker - uses Rust WASM scrypt_derive)
    */
   async scrypt(params: ScryptParams): Promise<Uint8Array> {
-    // We pass the raw parameters. The worker handles the re-mapping to PBKDF2
     const result = await post<number[]>("SCRYPT", params)
     return new Uint8Array(result)
   },

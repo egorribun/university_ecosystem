@@ -839,3 +839,67 @@ async def test_list_playlists_reauth_and_api_error_paths() -> None:
                 provides={"AsyncDatabaseSession": db},
             )
     assert exc.value.status_code == 500
+
+
+@pytest.mark.asyncio
+async def test_spotify_transport_error_records_circuit_breaker_failure() -> None:
+    import httpx
+
+    from app.api import spotify
+    from app.core.circuit_breaker import CircuitBreaker, CircuitBreakerConfig
+
+    user = _user()
+    db = AsyncMock()
+    db.get.return_value = user
+    request = _request()
+
+    breaker = CircuitBreaker(
+        "spotify_test",
+        config=CircuitBreakerConfig(failure_threshold=5, recovery_timeout_seconds=30.0),
+    )
+    transport_err = httpx.ConnectError("network unreachable")
+
+    with (
+        patch.object(spotify, "settings", _settings()),
+        patch.object(spotify, "_consume_oauth_state", new=AsyncMock()),
+        patch.object(
+            spotify,
+            "_spotify_http_client",
+            SimpleNamespace(post=AsyncMock(side_effect=transport_err)),
+        ),
+        patch.object(spotify, "_spotify_circuit_breaker", breaker),
+    ):
+        with pytest.raises(HTTPException) as exc:
+            await call_injected(
+                spotify.spotify_callback,
+                request,
+                user=user,
+                code="code",
+                state="state",
+                provides={"AsyncDatabaseSession": db},
+            )
+    assert exc.value.status_code == 503
+    assert breaker.failure_count == 1
+    assert breaker.metrics.failed_calls == 1
+
+    with (
+        patch.object(
+            spotify, "_ensure_access_token", new=AsyncMock(return_value="token")
+        ),
+        patch.object(
+            spotify,
+            "_spotify_http_client",
+            SimpleNamespace(get=AsyncMock(side_effect=transport_err)),
+        ),
+        patch.object(spotify, "_spotify_circuit_breaker", breaker),
+    ):
+        with pytest.raises(HTTPException) as exc:
+            await call_injected(
+                spotify.list_playlists,
+                request,
+                user=user,
+                provides={"AsyncDatabaseSession": db},
+            )
+    assert exc.value.status_code == 503
+    assert breaker.failure_count == 2
+    assert breaker.metrics.failed_calls == 2

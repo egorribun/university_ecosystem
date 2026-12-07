@@ -305,4 +305,52 @@ describe("NewsComments", () => {
     expect(deleteComment).toHaveBeenCalledExactlyOnceWith("c2")
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
   })
+
+  it("prefers a valid non-negative integer commentsCount and falls back otherwise", () => {
+    const { rerender } = render(<NewsComments {...baseProps} commentsCount={17} />)
+    expect(screen.getByText("17")).toBeInTheDocument()
+
+    rerender(<NewsComments {...baseProps} commentsCount={-1} />)
+    expect(screen.getByText("2")).toBeInTheDocument()
+  })
+
+  it("renders loading and error load states with retry controls", async () => {
+    const user = userEvent.setup()
+    const retry = vi.fn()
+    const { rerender } = render(
+      <NewsComments
+        {...baseProps}
+        comments={[]}
+        loadState={{ status: "loading", retry, isRetrying: false }}
+      />
+    )
+
+    expect(screen.getByRole("status")).toHaveTextContent("news:states.loadingComments")
+    expect(screen.queryByText("news:states.noComments")).not.toBeInTheDocument()
+
+    rerender(
+      <NewsComments
+        {...baseProps}
+        comments={[]}
+        loadState={{ status: "error", retry, isRetrying: false }}
+      />
+    )
+    expect(screen.getByRole("alert")).toHaveTextContent("news:states.commentsLoadError")
+    const retryButton = screen.getByRole("button", { name: "common:statuses.tryAgain" })
+    expect(retryButton).toBeEnabled()
+    expect(retryButton).toHaveAttribute("aria-busy", "false")
+    await user.click(retryButton)
+    expect(retry).toHaveBeenCalledOnce()
+
+    rerender(
+      <NewsComments
+        {...baseProps}
+        comments={[]}
+        loadState={{ status: "error", retry, isRetrying: true }}
+      />
+    )
+    const busyRetryButton = screen.getByRole("button", { name: "common:statuses.tryAgain" })
+    expect(busyRetryButton).toBeDisabled()
+    expect(busyRetryButton).toHaveAttribute("aria-busy", "true")
+  })
 })

@@ -24,7 +24,10 @@ from app.services.ws_hub_client import WsHubClient
 from app.tasks.notifications import enqueue_event_notification_task
 
 _RUN = bool(os.getenv("RUN_INTEGRATION_TESTS"))
-pytestmark = pytest.mark.skipif(not _RUN, reason="Set RUN_INTEGRATION_TESTS=1 to run")
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not _RUN, reason="Set RUN_INTEGRATION_TESTS=1 to run"),
+]
 
 
 @pytest.fixture(scope="module")

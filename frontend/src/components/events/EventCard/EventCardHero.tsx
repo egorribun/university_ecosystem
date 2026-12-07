@@ -89,7 +89,11 @@ const EventCardHero = ({
         )
       : undefined
   const relativeLabel = startsAt ? formatRelativeTime(startsAt, locale) : undefined
-  const isoDate = startsAt ? new Date(startsAt).toISOString() : undefined
+  const isoDate = (() => {
+    if (!startsAt) return undefined
+    const parsed = new Date(startsAt)
+    return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString()
+  })()
 
   return (
     <div
@@ -137,7 +141,7 @@ const EventCardHero = ({
         {timeStatus === "live" && (
           <div className="flex items-center gap-1.5 rounded-full bg-error-bg px-2.5 py-1 text-xs font-medium text-error-text">
             <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-error-text opacity-75" />
+              <span className="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-error-text opacity-75" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-error-text" />
             </span>
             {t("events:card.statuses.live")}

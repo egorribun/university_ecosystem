@@ -8,6 +8,9 @@ export const SERVICE_WORKER_MESSAGE_TYPES = {
   PROCESS_OFFLINE_QUEUES: "PROCESS_OFFLINE_QUEUES",
 } as const
 
+/** Only the pre-handler CSRF rejection carries this first-party marker. */
+export const CSRF_REJECTED_HEADER = "x-csrf-rejected"
+
 /**
  * Worker-to-window notice that one queued record was dead-lettered. It names the queue and
  * the reason only: no URL, payload, record id or account identity.

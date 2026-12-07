@@ -112,6 +112,22 @@ spec:
       ports:
         - protocol: TCP
           port: 7233
+    # Allow flagd OpenFeature gRPC evaluation (matches k8s/flagd/network-policy.yaml)
+    - to:
+        - podSelector:
+            matchLabels:
+              app: flagd
+      ports:
+        - protocol: TCP
+          port: 8013
+    # Allow NATS JetStream event publishing
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: nats
+      ports:
+        - protocol: TCP
+          port: 4222
     # Allow external HTTPS (for OAuth providers, HIBP API, external services).
     # MOD-2026-04 (audit 2026-03-15): Added 169.254.0.0/16 to blocked ranges.
     # AWS Instance Metadata Service (IMDS) at 169.254.169.254 is reachable via

@@ -164,17 +164,20 @@ vi.mock("@/components/events/EventEditDialog", () => ({
     open,
     onClose,
     onSave,
+    normalizedTitle,
     normalizedLocation,
     dateError,
   }: {
     open: boolean
     onClose: () => void
     onSave: () => void
+    normalizedTitle: string
     normalizedLocation: string
     dateError: boolean
   }) =>
     open ? (
       <div data-testid="event-edit-dialog">
+        <span data-testid="normalized-title">{normalizedTitle}</span>
         <span data-testid="normalized-location">{normalizedLocation}</span>
         <span data-testid="date-error">{String(dateError)}</span>
         <button type="button" onClick={onClose}>
@@ -540,4 +543,65 @@ describe("EventCardView closure paths", () => {
     await waitFor(() => expect(screen.getByTestId("event-edit-dialog")).toBeInTheDocument())
     expect(screen.getByTestId("date-error")).toHaveTextContent("false")
   })
+
+  it.each([
+    {
+      label: "trimmed English title and location when present",
+      editDraft: {
+        title_en: "  English Title  ",
+        title: "Russian Title",
+        location_en: "  Room 101  ",
+        location: "Ауд. 101",
+      },
+      expectedTitle: "English Title",
+      expectedLocation: "Room 101",
+    },
+    {
+      label: "base title and location when English strings are whitespace",
+      editDraft: {
+        title_en: "   ",
+        title: "  Fallback Title  ",
+        location_en: "   ",
+        location: "  Fallback Room  ",
+      },
+      expectedTitle: "Fallback Title",
+      expectedLocation: "Fallback Room",
+    },
+    {
+      label: "base title and location when English fields are absent",
+      editDraft: {
+        title: "  Only Title  ",
+        location: "  Only Room  ",
+      },
+      expectedTitle: "Only Title",
+      expectedLocation: "Only Room",
+    },
+    {
+      label: "English title and location when base fields are absent",
+      editDraft: {
+        title_en: "  Only English  ",
+        location_en: "  Only Room EN  ",
+      },
+      expectedTitle: "Only English",
+      expectedLocation: "Only Room EN",
+    },
+    {
+      label: "empty strings when English fields are whitespace and base fields are absent",
+      editDraft: {
+        title_en: "   ",
+        location_en: "   ",
+      },
+      expectedTitle: "",
+      expectedLocation: "",
+    },
+  ])(
+    "normalizes $label in the edit dialog",
+    async ({ editDraft, expectedTitle, expectedLocation }) => {
+      render(<EventCardView {...makeProps({ isAdmin: true, editOpen: true, editDraft })} />)
+
+      await waitFor(() => expect(screen.getByTestId("event-edit-dialog")).toBeInTheDocument())
+      expect(screen.getByTestId("normalized-title").textContent).toBe(expectedTitle)
+      expect(screen.getByTestId("normalized-location").textContent).toBe(expectedLocation)
+    }
+  )
 })

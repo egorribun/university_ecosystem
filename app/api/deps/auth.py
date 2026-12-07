@@ -18,6 +18,7 @@ from app.auth.fingerprint import SessionFingerprint
 from app.auth.rbac import PermissionChecker, SpiceDBUnavailableError
 from app.auth.revocation import get_revocation_redis_client
 from app.core.config import settings
+from app.core.config.base import _DEVELOPMENT_ENVIRONMENTS
 from app.core.database import get_db
 from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
@@ -69,6 +70,8 @@ async def _resolve_current_user(
     asserted_tenant: object = x_tenant_id
 
     if x_user_id and x_session_id:
+        if ":" in x_session_id:
+            raise_unauthorized(locale, "errors.auth.credentials_invalid")
         # RZ-14-05: Verify gateway HMAC-SHA256 signature before trusting these headers.
         # The gateway signs "{user_id}:{session_id}" (or "{user_id}:{session_id}:{tenant_id}")
         # with INTERNAL_HMAC_SECRET and sets X-Internal-Signature.
@@ -94,10 +97,12 @@ async def _resolve_current_user(
                 )
                 raise_unauthorized(locale, "errors.auth.credentials_invalid")
         else:
-            # RZ-W19-08: fail-closed in production when HMAC secret is missing
-            if getattr(settings, "environment", "production") == "production":
+            # RZ-W19-08: fail-closed in non-development environments when HMAC secret is missing
+            env = str(getattr(settings, "environment", "production")).strip().lower()
+            if env not in _DEVELOPMENT_ENVIRONMENTS:
                 _logger.critical(
-                    "INTERNAL_HMAC_SECRET not set in production — rejecting gateway-trusted request"
+                    "INTERNAL_HMAC_SECRET not set in non-development runtime — "
+                    "rejecting gateway-trusted request"
                 )
                 raise_unauthorized(locale, "errors.auth.credentials_invalid")
             _logger.warning(

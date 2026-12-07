@@ -13,6 +13,7 @@ import pytest
 from PIL import Image
 
 from app.services.image_proxy import (
+    _MAX_SOURCE_IMAGE_BYTES,
     _cache_encode,
     _fetch_source_bytes,
     _process_image,
@@ -32,7 +33,9 @@ async def test_fetch_source_bytes_reraises_missing_file_without_space_fallback()
     with pytest.raises(FileNotFoundError):
         await _fetch_source_bytes(backend, "/static/avatar.png")
 
-    backend.read_file.assert_awaited_once_with("/static/avatar.png")
+    backend.read_file.assert_awaited_once_with(
+        "/static/avatar.png", max_bytes=_MAX_SOURCE_IMAGE_BYTES
+    )
 
 
 @pytest.mark.asyncio
@@ -40,7 +43,7 @@ async def test_image_proxy_raw_path_reads_from_relative_base_s3_backend():
     client = AsyncMock()
     stream = AsyncMock()
     stream.__aenter__.return_value = stream
-    stream.read.return_value = b"image"
+    stream.read.side_effect = [b"image", b""]
     client.get_object.return_value = {"Body": stream}
     backend = S3Storage(bucket="uploads", base_url="/api/v1/img", client=client)
 

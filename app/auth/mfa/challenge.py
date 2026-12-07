@@ -629,7 +629,7 @@ async def consume_challenge(
         if mfa_session and mfa_session.revoked_at:
             raise_http_error(
                 status.HTTP_400_BAD_REQUEST,
-                "Associated session has been revoked",
+                "errors.auth.session_revoked",
                 locale,
             )
 

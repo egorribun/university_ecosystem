@@ -1,8 +1,13 @@
-import React, { useEffect } from "react"
+import React, { useEffect, useSyncExternalStore } from "react"
 import ReactDOM from "react-dom"
 import { m } from "framer-motion"
 import { cn } from "@/utils/cn"
 import useFocusTrap from "@/hooks/useFocusTrap"
+import useMediaQuery from "@/hooks/useMediaQuery"
+
+const subscribeToNothing = () => () => {}
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
 
 /**
  * Width caps by `maxWidth`; every dialog is centred and never wider than its
@@ -44,6 +49,9 @@ export function Dialog({
   ariaLabelledBy?: string
   ariaDescribedBy?: string
 }) {
+  const isClient = useSyncExternalStore(subscribeToNothing, getClientSnapshot, getServerSnapshot)
+  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
+
   useEffect(() => {
     if (open) {
       document.body.style.overflow = "hidden"
@@ -56,33 +64,32 @@ export function Dialog({
   }, [open])
 
   const dialogRef = useFocusTrap<HTMLDivElement>({
-    active: open,
+    active: open && isClient,
     onDeactivate: onClose,
   })
 
-  if (!open) return null
+  if (!open || !isClient) return null
 
   const maxWidthClasses = DIALOG_MAX_WIDTH[maxWidth] ?? DIALOG_MAX_WIDTH.md
-
-  // Check if document is available (SSR check)
-  if (typeof document === "undefined") return null
 
   // The modal layer sits above the navbar, the bottom nav and the floating
   // scroll-to-top button (`z-modal` > `--z-navbar` > the button's layer).
   return ReactDOM.createPortal(
     <div role="presentation" className="fixed inset-0 z-modal flex items-center justify-center p-4">
       <m.div
-        initial={{ opacity: 0 }}
+        initial={prefersReducedMotion ? false : { opacity: 0 }}
         animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
+        exit={prefersReducedMotion ? undefined : { opacity: 0 }}
+        transition={prefersReducedMotion ? { duration: 0 } : undefined}
         className="fixed inset-0 bg-drawer-overlay"
         onClick={onClose}
       />
       <m.div
         ref={dialogRef}
-        initial={{ opacity: 0, scale: 0.95, y: 10 }}
+        initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.95, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 10 }}
+        exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.95, y: 10 }}
+        transition={prefersReducedMotion ? { duration: 0 } : undefined}
         role="dialog"
         aria-modal="true"
         aria-labelledby={ariaLabelledBy}

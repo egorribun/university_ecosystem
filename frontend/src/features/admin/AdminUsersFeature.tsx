@@ -174,7 +174,7 @@ export function AdminUsersFeature() {
     []
   )
 
-  const handleRoleChange = (value: UserRole) => {
+  const handleRoleChange = (value: UserRole | "") => {
     setFilters((previousFilters) => ({ ...previousFilters, role: value }))
   }
 
@@ -316,7 +316,7 @@ export function AdminUsersFeature() {
                 <select
                   id="role-filter"
                   value={filters.role}
-                  onChange={(e) => handleRoleChange(e.target.value as UserRole)}
+                  onChange={(e) => handleRoleChange(e.target.value as UserRole | "")}
                   className={SELECT_CLASS}
                 >
                   <option value="">{t("users.filters.all")}</option>

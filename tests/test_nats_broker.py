@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.core.nats_broker import NatsTaskBroker, set_app
+from app.core.nats_broker import NatsTaskBroker
 
 
 @pytest.mark.anyio
@@ -40,7 +40,7 @@ async def test_nats_broker_connection_failure():
     broker = NatsTaskBroker()
 
     mock_nc = AsyncMock()
-    mock_nc.connect.side_effect = Exception("NATS connect error")
+    mock_nc.connect.side_effect = ConnectionError("NATS connect error")
 
     async def legacy_connect_impl(*args: object, **kwargs: object) -> AsyncMock:
         await mock_nc.connect(*args, **kwargs)
@@ -51,7 +51,7 @@ async def test_nats_broker_connection_failure():
         patch("app.core.nats_broker.nats.connect", new=legacy_connect),
         patch("app.core.nats_broker.NATS", return_value=mock_nc) as client_factory,
     ):
-        with pytest.raises(Exception, match="NATS connect error"):
+        with pytest.raises(ConnectionError, match="NATS connect error"):
             await broker.connect()
 
         assert client_factory.call_count + legacy_connect.await_count == 1
@@ -151,7 +151,7 @@ async def test_nats_broker_publish_core():
 
 
 @pytest.mark.anyio
-async def test_nats_broker_run_worker():
+async def test_nats_broker_run_worker(monkeypatch: pytest.MonkeyPatch):
     broker = NatsTaskBroker()
     mock_js = AsyncMock()
     broker._js = mock_js
@@ -218,7 +218,7 @@ async def test_nats_broker_run_worker():
     async_context = AsyncMock()
     mock_container.return_value = async_context
     mock_app.state.dishka_container = mock_container
-    set_app(mock_app)
+    monkeypatch.setattr("app.core.nats_broker._app", mock_app)
 
     # Patch wrap_injection to just return the handler unmodified for testing simplicity
     with patch("dishka.integrations.base.wrap_injection", lambda func, **kwargs: func):

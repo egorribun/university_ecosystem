@@ -642,3 +642,16 @@ async def test_participants_receipts_type_message_and_presence() -> None:
 
     db.execute.return_value = _result(rows=[(USER_ID,), (OTHER_ID,), (USER_ID,)])
     assert await repo.get_presence_audience(USER_ID) == {OTHER_ID}
+
+
+async def test_set_rls_user_skips_non_postgresql_and_add_reaction_uses_sqlite() -> None:
+    repo, db = _repo()
+    db.get_bind.return_value.dialect.name = "sqlite"
+
+    await repo._set_rls_user(USER_ID)
+    db.execute.assert_not_awaited()
+
+    db.execute.return_value = _result(rowcount=1)
+    assert await repo.add_reaction(CHAT_ID, USER_ID, "👍") is True
+    statement = db.execute.await_args.args[0]
+    assert "ON CONFLICT" in str(statement.compile())

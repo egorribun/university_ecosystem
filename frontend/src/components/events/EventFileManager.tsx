@@ -16,7 +16,7 @@ import {
   type CapturedTelemetryContext,
 } from "@/utils/telemetryContext"
 import { Button } from "@/components/ui/Button"
-import { resolveMediaUrl } from "@/utils/media"
+import { resolveMediaUrl, sanitizeUrl } from "@/utils/media"
 
 import type { Event } from "@/types/Event"
 import {
@@ -204,7 +204,7 @@ export function EventFileManager({
                   </span>
                 ) : (
                   <a
-                    href={resolveMediaUrl(f.file_url) || "#"}
+                    href={sanitizeUrl(resolveMediaUrl(f.file_url)) || "#"}
                     target="_blank"
                     rel="noopener noreferrer"
                     download

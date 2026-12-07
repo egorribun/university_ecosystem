@@ -197,3 +197,30 @@ async def test_replay_dlq_rejects_nonpositive_batch_and_accepts_one():
     assert negative.status_code == 422
     assert minimum.status_code == 200
     replay.assert_awaited_once_with(bus=event_bus, batch_size=1, force=False)
+
+
+@pytest.mark.asyncio
+async def test_cleanup_dlq_commits_only_when_jobs_deleted():
+    for deleted_count in (3, 0):
+        db = AsyncMock()
+        queue = MagicMock()
+        queue.cleanup_completed_jobs = AsyncMock(return_value=deleted_count)
+        test_app = _build_dlq_http_app(db)
+
+        with (
+            dishka_overrides(test_app),
+            patch.object(dlq_module, "DeadLetterQueue", return_value=queue),
+        ):
+            async with AsyncClient(
+                transport=ASGITransport(app=test_app), base_url="http://testserver"
+            ) as client:
+                response = await client.delete(
+                    "/admin/dlq/cleanup", params={"older_than_days": 7}
+                )
+
+        assert response.status_code == 200
+        assert response.json()["deleted_count"] == deleted_count
+        if deleted_count:
+            db.commit.assert_awaited_once()
+        else:
+            db.commit.assert_not_awaited()

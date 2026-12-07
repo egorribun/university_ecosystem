@@ -56,6 +56,7 @@ vi.mock("framer-motion", () => {
     initial?: unknown
     animate?: unknown
     exit?: unknown
+    transition?: unknown
     variants?: unknown
   }
 
@@ -64,6 +65,7 @@ vi.mock("framer-motion", () => {
     initial,
     animate,
     exit,
+    transition,
     variants: _variants,
     ...props
   }: MotionDivProps) => (
@@ -72,6 +74,7 @@ vi.mock("framer-motion", () => {
       data-motion-initial={serializeMotionValue(initial)}
       data-motion-animate={serializeMotionValue(animate)}
       data-motion-exit={serializeMotionValue(exit)}
+      data-motion-transition={serializeMotionValue(transition)}
     >
       {children}
     </div>
@@ -303,5 +306,18 @@ describe("Layout", () => {
     expect(banner).toHaveAttribute("data-motion-initial", '{"height":0,"opacity":0}')
     expect(banner).toHaveAttribute("data-motion-animate", '{"height":"auto","opacity":1}')
     expect(banner).toHaveAttribute("data-motion-exit", '{"height":0,"opacity":0}')
+    expect(banner).not.toHaveAttribute("data-motion-transition")
+  })
+
+  it("disables offline banner entrance and exit motion under prefers-reduced-motion", () => {
+    state.online = false
+    media.reducedMotion = true
+    render(<Layout>Offline reduced motion</Layout>)
+    const banner = screen.getByTestId("offline-banner")
+
+    expect(banner).toHaveAttribute("data-motion-initial", "false")
+    expect(banner).toHaveAttribute("data-motion-animate", '{"height":"auto","opacity":1}')
+    expect(banner).toHaveAttribute("data-motion-exit", '{"opacity":0}')
+    expect(banner).toHaveAttribute("data-motion-transition", '{"duration":0}')
   })
 })

@@ -315,6 +315,25 @@ describe("EventEditDialog", () => {
     expect(props.setNewImage).not.toHaveBeenCalled()
   })
 
+  it("falls back to empty strings for missing localized fields in non-English mode", () => {
+    language.current = "ru"
+    const props = createProps({
+      draft: {
+        ...draft,
+        title: undefined,
+        description: undefined,
+        event_type: undefined,
+        location: undefined,
+      },
+    })
+    render(<EventEditDialog {...props} />)
+
+    expect(screen.getByLabelText("events:form.title")).toHaveValue("")
+    expect(screen.getByLabelText("events:form.description")).toHaveValue("")
+    expect(screen.getByLabelText("events:form.type")).toHaveValue("")
+    expect(screen.getByLabelText("events:form.location")).toHaveValue("")
+  })
+
   it("displays ISO instants at minute precision in the configured campus timezone", async () => {
     render(
       <EventEditDialog

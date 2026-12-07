@@ -987,14 +987,14 @@ async def test_lifespan_edge_cases_coverage() -> None:
         mock_conn = AsyncMock()
         mock_engine.connect.return_value.__aenter__.return_value = mock_conn
         mock_conn.dialect.name = "postgresql"
-        mock_conn.run_sync.side_effect = Exception("Alembic error")
+        mock_conn.run_sync.side_effect = RuntimeError("Alembic error")
 
         with (
             patch("alembic.config.Config"),
             patch("alembic.script.ScriptDirectory.from_config") as mock_dir,
         ):
             mock_dir.return_value.get_current_head.return_value = "head_rev"
-            with pytest.raises(Exception, match="Alembic error"):
+            with pytest.raises(RuntimeError, match="Alembic error"):
                 await _verify_database_readiness()
 
     # 4. _verify_database_readiness Alembic mismatch current != head
@@ -1052,8 +1052,8 @@ async def test_lifespan_edge_cases_coverage() -> None:
         # truthy. State the outbox choice explicitly (BE-08).
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
-        mock_engine.begin.side_effect = Exception("DB fail")
-        with pytest.raises(Exception, match="DB fail"):
+        mock_engine.begin.side_effect = RuntimeError("DB fail")
+        with pytest.raises(RuntimeError, match="DB fail"):
             await _handle_schema_and_extensions()
 
     # 7. DI container validation fail raises in production env

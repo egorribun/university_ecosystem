@@ -144,6 +144,7 @@ spec:
           securityContext:
             runAsNonRoot: true
             runAsUser: 10001
+            runAsGroup: 10001
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
@@ -153,12 +154,15 @@ spec:
             - name: tmp
               mountPath: /tmp
             - name: cache
-              mountPath: /app/.cache
+              mountPath: /app/cache
             - name: jwt-rsa
               mountPath: /run/secrets
               readOnly: true
       securityContext:
         runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       volumes:

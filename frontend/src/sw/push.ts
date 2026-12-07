@@ -90,7 +90,7 @@ async function postReport(
       body: JSON.stringify(payload),
       keepalive: true,
     })
-    return response.ok
+    return response.ok && !response.redirected
   } catch (_err) {
     return false
   }
@@ -136,6 +136,27 @@ export function initPushHandlers() {
           notificationData.recipientUserId.length > 0
             ? notificationData.recipientUserId
             : undefined
+        const resolvedToastUrl =
+          resolveOptionalSameOriginUrl(payload.url, self.location.origin) ??
+          resolveOptionalSameOriginUrl(notificationData.url, self.location.origin)
+        const safeToastUrl = resolvedToastUrl
+          ? (() => {
+              const parsedUrl = new URL(resolvedToastUrl)
+              return `${parsedUrl.pathname}${parsedUrl.search}${parsedUrl.hash}`
+            })()
+          : "/"
+
+        const toastData = {
+          url: safeToastUrl,
+          ...(typeof notificationData.type === "string" ? { type: notificationData.type } : {}),
+          ...(notificationId ? { notificationId } : {}),
+          ...(topic ? { topic } : {}),
+          ...(recipientUserId ? { recipientUserId } : {}),
+          ...(typeof notificationData.severity === "string"
+            ? { severity: notificationData.severity }
+            : {}),
+        }
+
         const message = {
           type: "PUSH_NOTIFICATION",
           ...(notificationId ? { notificationId } : {}),
@@ -145,8 +166,8 @@ export function initPushHandlers() {
             ...(notificationId ? { id: notificationId } : {}),
             title,
             body: options.body,
-            url: payload.url || notificationData.url || "/",
-            ...(notificationId || topic ? { data: notificationData } : {}),
+            url: safeToastUrl,
+            ...(notificationId || topic ? { data: toastData } : {}),
           },
         }
         for (const client of visibleClients) {
@@ -173,7 +194,22 @@ export function initPushHandlers() {
     event.notification.close()
 
     const clickData = event.notification.data
-    const absoluteUrl = resolveNotificationDeepLink(clickData?.url, self.location.origin)
+    const actionKey = typeof event.action === "string" ? event.action.trim() : ""
+    const rawActionUrls = clickData?.actionUrls
+    const actionUrl =
+      actionKey &&
+      actionKey !== "__proto__" &&
+      actionKey !== "prototype" &&
+      !Object.hasOwn(Object.prototype, actionKey) &&
+      rawActionUrls &&
+      typeof rawActionUrls === "object" &&
+      !Array.isArray(rawActionUrls) &&
+      Object.hasOwn(rawActionUrls, actionKey)
+        ? (rawActionUrls as Record<string, unknown>)[actionKey]
+        : undefined
+    const targetUrl =
+      resolveOptionalSameOriginUrl(actionUrl, self.location.origin) ?? clickData?.url
+    const absoluteUrl = resolveNotificationDeepLink(targetUrl, self.location.origin)
 
     const handleNavigationAndReporting = async () => {
       // Requested before navigation so a window that is focused below can also answer.
@@ -219,7 +255,7 @@ export function initPushHandlers() {
         const rawPayload = clickData.reportPayload || {}
         const sanitized = sanitizeReportPayload(rawPayload)
         const payload =
-          typeof sanitized === "object"
+          sanitized !== null && typeof sanitized === "object" && !Array.isArray(sanitized)
             ? { ...sanitized, notificationId: clickData.notificationId }
             : { notificationId: clickData.notificationId }
 

@@ -9,7 +9,9 @@ from datetime import UTC, datetime
 from html import unescape
 from textwrap import shorten
 from typing import Any, Protocol
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from app.core.config import settings
 from app.core.localization import SUPPORTED_LOCALES, translate
 
 _DEFAULT_ICON = "/maskable-icon-192.png"
@@ -83,12 +85,19 @@ def _parse_datetime_like(value: Any) -> datetime | None:
     return None
 
 
+def _campus_timezone() -> ZoneInfo:
+    try:
+        return ZoneInfo(settings.campus_timezone)
+    except (ZoneInfoNotFoundError, TypeError, ValueError):
+        return ZoneInfo("UTC")
+
+
 def _datetime_details(value: Any) -> tuple[str | None, str | None, str | None]:
     parsed = _parse_datetime_like(value)
     if not parsed:
         return None, None, None
     aware = parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
-    local = aware.astimezone()
+    local = aware.astimezone(_campus_timezone())
     return local.strftime("%d.%m"), local.strftime("%H:%M"), aware.isoformat()
 
 

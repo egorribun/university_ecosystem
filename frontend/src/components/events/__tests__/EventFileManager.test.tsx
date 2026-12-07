@@ -136,4 +136,27 @@ describe("EventFileManager", () => {
     expect(link).toHaveClass("min-w-0", "flex-1", "break-words")
     expect(screen.getByLabelText("events:detail.sections.files.deleteAria")).toHaveClass("shrink-0")
   })
+
+  it("falls back to # when a file URL uses a blocked scheme or protocol-relative host", () => {
+    render(
+      <EventFileManager
+        {...baseProps}
+        canEdit={false}
+        event={{
+          ...baseEvent,
+          files: [
+            { id: "f-ftp", event_id: "evt-1", file_url: "ftp://evil.com/x", description: "FTP" },
+            {
+              id: "f-proto",
+              event_id: "evt-1",
+              file_url: "//evil.com/y",
+              description: "ProtoRel",
+            },
+          ],
+        }}
+      />
+    )
+    expect(screen.getByText("FTP").closest("a")).toHaveAttribute("href", "#")
+    expect(screen.getByText("ProtoRel").closest("a")).toHaveAttribute("href", "#")
+  })
 })

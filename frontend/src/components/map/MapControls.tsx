@@ -67,6 +67,7 @@ export function MapControls({ mapRef, initialPitch = 45 }: MapControlsProps) {
   /** Responsive icon sizing — matches CSS breakpoints in map.css (FIX-111-02) */
   const isMobile = useMediaQuery("(max-width: 640px)")
   const isSmall = useMediaQuery("(max-width: 380px), (max-height: 500px)")
+  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const iconSize = isSmall ? 12 : isMobile ? 14 : 16
   const targetStyle = { minWidth: MAP_INTERACTIVE_TARGET_PX, minHeight: MAP_INTERACTIVE_TARGET_PX }
 
@@ -81,15 +82,15 @@ export function MapControls({ mapRef, initialPitch = 45 }: MapControlsProps) {
 
   const resetNorth = useCallback(() => {
     const map = resolveMap(mapRef)
-    map.easeTo({ bearing: 0, duration: 400 })
-  }, [mapRef])
+    map.easeTo({ bearing: 0, duration: prefersReducedMotion ? 0 : 400 })
+  }, [mapRef, prefersReducedMotion])
 
   const togglePitch = useCallback(() => {
     const newPitch = is3D ? 0 : 45
     const map = resolveMap(mapRef)
-    map.easeTo({ pitch: newPitch, duration: 400 })
+    map.easeTo({ pitch: newPitch, duration: prefersReducedMotion ? 0 : 400 })
     setIs3D(!is3D)
-  }, [mapRef, is3D])
+  }, [mapRef, is3D, prefersReducedMotion])
 
   const recenter = useCallback(() => {
     const map = resolveMap(mapRef)
@@ -98,10 +99,10 @@ export function MapControls({ mapRef, initialPitch = 45 }: MapControlsProps) {
       zoom: CAMPUS_DETAIL_ZOOM,
       pitch: 45,
       bearing: 0,
-      duration: 800,
+      duration: prefersReducedMotion ? 0 : 800,
     })
     setIs3D(true)
-  }, [mapRef])
+  }, [mapRef, prefersReducedMotion])
 
   /* FIX-111-07: Sync state when user exits fullscreen via Esc (bypasses button click) */
   useEffect(

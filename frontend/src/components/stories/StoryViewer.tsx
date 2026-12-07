@@ -10,6 +10,7 @@ import type { DashboardStory } from "@/hooks/useDashboardStories"
 import { useSwipe } from "@/hooks/useSwipe"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import { sanitizeHttpUrl } from "@/utils/sanitize"
 import { useAppShell } from "@/contexts/AppShellContext"
 import { StoryProgressSegments, type StoryRun } from "./StoryProgressSegments"
 
@@ -47,21 +48,31 @@ const subscribeToClientReady = Function.prototype.bind.bind(noopSubscription) as
 const getClientReadySnapshot = Boolean.bind(null, true) as () => boolean
 const getServerReadySnapshot = Boolean.bind(null, false) as () => boolean
 
+const hasControlChar = (value: string): boolean => {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
 const linkPropsFor = (url: string): ButtonProps<typeof Link> | ButtonProps<"a"> | null => {
   const trimmed = url.trim()
-  if (!trimmed) return null
-  if (trimmed.startsWith("/")) {
+  if (!trimmed || hasControlChar(trimmed)) return null
+  if (/^\/(?!\/|\\)/.test(trimmed)) {
     return { as: Link, to: trimmed } satisfies ButtonProps<typeof Link>
   }
-  if (/^https?:/i.test(trimmed)) {
+  if (/^https?:\/\//i.test(trimmed)) {
+    const safeExternal = sanitizeHttpUrl(trimmed)
+    if (!safeExternal) return null
     return {
       as: "a" as const,
-      href: trimmed,
+      href: safeExternal,
       target: "_blank",
       rel: "noreferrer" as const,
     } satisfies ButtonProps<"a">
   }
-  return { as: "a" as const, href: trimmed } satisfies ButtonProps<"a">
+  return null
 }
 
 export const StoryViewer = ({

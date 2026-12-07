@@ -75,6 +75,16 @@ def test_target_closed_schema_and_no_private_fields() -> None:
         b"x" * 65537,
         b"[" * 1000,
     ],
+    ids=[
+        "empty",
+        "invalid",
+        "empty-list",
+        "null",
+        "empty-object",
+        "null-items",
+        "oversized",
+        "deep-array",
+    ],
 )
 def test_malformed_target_fails_closed(payload: bytes) -> None:
     assert diagnostics.target_snapshot(payload)["observation"] == "unavailable"
@@ -355,6 +365,7 @@ def test_cli_rejects_invalid_binding(run_id: str, exit_status: str) -> None:
         ("fault", b"AA=="),
         ("transport", b""),
     ],
+    ids=["target-bad-base64", "target-oversized", "fault-binary", "transport-empty"],
 )
 def test_cli_handles_invalid_oversized_or_binary_input(
     monkeypatch, capsys, kind: str, payload: bytes

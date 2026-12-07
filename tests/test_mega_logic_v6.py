@@ -83,7 +83,7 @@ async def test_user_service_mega():
         ) as m_del,
         patch("app.services.user.profile_service.resolve_locale", return_value="en"),
     ):
-        with pytest.raises(Exception, match="db error"):
+        with pytest.raises(BusinessRuleViolation, match="db error"):
             await service.upload_avatar(student_user, file)
         mock_uow.rollback.assert_called()
         m_del.assert_awaited_once_with(
@@ -91,7 +91,7 @@ async def test_user_service_mega():
         )
 
         # upload_cover error
-        with pytest.raises(Exception, match="db error"):
+        with pytest.raises(BusinessRuleViolation, match="db error"):
             await service.upload_cover(student_user, file)
         assert m_del.await_args_list == [
             call("/url", owner_id=student_user.id, media_kind="avatar"),

@@ -780,4 +780,74 @@ func TestSetupRouter_CampusConfigIsPublicOnlyForExactGet(t *testing.T) {
 		assert.Equal(t, http.StatusUnauthorized, protected.Code, probe.method+" "+probe.path)
 		assert.Equal(t, []string{"GET /api/v1/campus/config"}, forwardedSnapshot(), "protected routes must not reach the backend")
 	}
+
+	for _, unroutedAPIPath := range []string{"/api", "/API/v1/unknown", "/api/v2/unknown"} {
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, unroutedAPIPath, nil))
+		assert.Equal(t, http.StatusNotFound, recorder.Code, unroutedAPIPath)
+		assert.Equal(t, []string{"GET /api/v1/campus/config"}, forwardedSnapshot(), "unrouted API paths must not reach the backend")
+	}
+}
+
+func TestSetupRouter_NoRouteBlocksPathConfusionAndAllowsSPARoutes(t *testing.T) {
+	var forwardedMu sync.Mutex
+	var forwarded []string
+	forwardedSnapshot := func() []string {
+		forwardedMu.Lock()
+		defer forwardedMu.Unlock()
+		return append([]string(nil), forwarded...)
+	}
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		forwardedMu.Lock()
+		forwarded = append(forwarded, r.Method+" "+r.URL.Path)
+		forwardedMu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(backend.Close)
+
+	router, cancel := newRouteBranchRouterWithUpstreams(t, backend.URL, "http://127.0.0.1:1")
+	t.Cleanup(cancel)
+
+	blockedTargets := []string{
+		"/static/../api/v1/users/me",
+		"/health/../api/v1/users/me",
+		"/foo/../graphql",
+		`/assets/..\api/v1/users/me`,
+		"/api/..",
+		"/graphql",
+		"/GraphQL/playground",
+		"/events/./details",
+	}
+	for _, target := range blockedTargets {
+		recorder := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+		router.ServeHTTP(recorder, req)
+		assert.Equal(t, http.StatusNotFound, recorder.Code, target)
+		assert.JSONEq(t, `{"error":"endpoint not found"}`, recorder.Body.String(), target)
+	}
+	assert.Empty(t, forwardedSnapshot(), "unsafe/API/GraphQL NoRoute targets must never reach the backend")
+
+	// Also verify double-slash and empty paths directly on URL.Path.
+	for _, rawPath := range []string{"//api/v1/users/me", ""} {
+		recorder := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/placeholder", nil)
+		req.URL.Path = rawPath
+		router.ServeHTTP(recorder, req)
+		assert.Equal(t, http.StatusNotFound, recorder.Code, rawPath)
+		assert.JSONEq(t, `{"error":"endpoint not found"}`, recorder.Body.String(), rawPath)
+	}
+	assert.Empty(t, forwardedSnapshot())
+
+	for _, spaRoute := range []string{"/", "/events", "/schedule", "/assets/app.js"} {
+		recorder := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, spaRoute, nil)
+		router.ServeHTTP(recorder, req)
+		assert.Equal(t, http.StatusNoContent, recorder.Code, spaRoute)
+	}
+	assert.Equal(t, []string{
+		"GET /",
+		"GET /events",
+		"GET /schedule",
+		"GET /assets/app.js",
+	}, forwardedSnapshot())
 }

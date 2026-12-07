@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestWritePump_WriteMessageError(t *testing.T) {
@@ -100,4 +102,39 @@ func TestClient_ReadPump_ErrorPaths(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("ReadPump did not exit on ReadMessage error")
 	}
+}
+
+func TestClient_NilHubAndLoggerSafety(t *testing.T) {
+	var nilClient *Client
+	assert.Nil(t, nilClient.log())
+
+	noHub := &Client{
+		ID:    "no-hub",
+		Rooms: make(map[string]bool),
+		Send:  make(chan []byte, 2),
+		ctx:   context.Background(),
+	}
+	assert.Nil(t, noHub.log())
+	assert.False(t, noHub.rejectOversizedMessage(make([]byte, 10)))
+	assert.True(t, noHub.rejectOversizedMessage(make([]byte, 61*1024)))
+	assert.NotPanics(t, func() {
+		noHub.handleIncomingMessage(context.Background(), Message{Type: "unknown"}, nil)
+		safeClose(noHub.Send)
+		noHub.WritePump()
+	})
+
+	loggerlessHub := &Hub{
+		Clients: make(map[string]*Client),
+		Rooms:   make(map[string]map[*Client]bool),
+	}
+	withLoggerlessHub := &Client{
+		ID:    "loggerless",
+		Rooms: make(map[string]bool),
+		Hub:   loggerlessHub,
+		ctx:   context.Background(),
+	}
+	assert.Nil(t, withLoggerlessHub.log())
+	assert.NotPanics(t, func() {
+		withLoggerlessHub.JoinRoom("room-1")
+	})
 }

@@ -35,7 +35,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_bootstrap_wrapper_projects_only_sqlstate(
     tmp_path: Path, diagnostic: str, psql_exit: int, wrapper_exit: int, state: str
 ) -> None:
-    shell = shutil.which("sh")
+    git_sh = Path("C:/Program Files/Git/bin/sh.exe")
+    shell = str(git_sh) if os.name == "nt" and git_sh.is_file() else shutil.which("sh")
     assert shell is not None, "POSIX shell is required for the wrapper contract"
     stub = tmp_path / "psql"
     stub.write_text(

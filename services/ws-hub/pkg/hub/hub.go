@@ -1496,6 +1496,13 @@ func (h *Hub) ensureJetStreamContext() error {
 	return nil
 }
 
+func (h *Hub) log() *slog.Logger {
+	if h == nil {
+		return nil
+	}
+	return h.Logger
+}
+
 // subscribeChatAndNotifications binds the chat and notification subjects. The
 // JetStream path is used only when enabled; the Core NATS fallback delivers the
 // same subjects without replay.
@@ -1510,7 +1517,9 @@ func (h *Hub) subscribeChatAndNotifications(appCtx context.Context) error {
 	if err != nil {
 		return err
 	}
+	h.subsMu.Lock()
 	h.subs = append(h.subs, chatSub, notifSub)
+	h.subsMu.Unlock()
 	return nil
 }
 
@@ -1772,7 +1781,9 @@ func (h *Hub) subscribeControl(appCtx context.Context) error {
 		h.Logger.ErrorContext(appCtx, "NATS control subscription failed — hub cannot receive session control events", "err", err)
 		return err
 	}
+	h.subsMu.Lock()
 	h.subs = append(h.subs, ctrlSub)
+	h.subsMu.Unlock()
 	return nil
 }
 
@@ -1787,7 +1798,9 @@ func (h *Hub) subscribeKeyRotation(appCtx context.Context) {
 		h.Logger.WarnContext(appCtx, "NATS keys.rotated subscription failed — falling back to on-demand refresh", "err", err)
 		return
 	}
+	h.subsMu.Lock()
 	h.subs = append(h.subs, jwksSub)
+	h.subsMu.Unlock()
 }
 
 func (h *Hub) handleChat(appCtx context.Context) nats.MsgHandler {
@@ -2248,14 +2261,18 @@ func (h *Hub) applyCacheInvalidation(
 			safeNakWithDelay(msg, 5*time.Second)
 			return false
 		}
-	} else if h.authClient != nil && !runAuthorizationCallback(func() {
-		h.authClient.Invalidate(payload.Data.UserID, payload.Data.RoomID)
-	}) {
-		err := errors.New("authorization cache invalidation panicked")
-		h.Logger.ErrorContext(ctx, "Cache invalidation failed; retrying", "err", err)
-		span.RecordError(err)
-		safeNakWithDelay(msg, 5*time.Second)
-		return false
+		CacheInvalidationsTotal.Inc()
+	} else if h.authClient != nil {
+		if !runAuthorizationCallback(func() {
+			h.authClient.Invalidate(payload.Data.UserID, payload.Data.RoomID)
+		}) {
+			err := errors.New("authorization cache invalidation panicked")
+			h.Logger.ErrorContext(ctx, "Cache invalidation failed; retrying", "err", err)
+			span.RecordError(err)
+			safeNakWithDelay(msg, 5*time.Second)
+			return false
+		}
+		CacheInvalidationsTotal.Inc()
 	}
 	return true
 }

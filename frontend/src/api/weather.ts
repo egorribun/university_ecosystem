@@ -189,8 +189,7 @@ export const fetchWeatherSnapshot = async (
     return cached.data
   }
 
-  const controller = options.signal ? null : new AbortController()
-  const signal = options.signal ?? controller!.signal
+  const signal = options.signal ?? new AbortController().signal
 
   const url = new URL("https://api.open-meteo.com/v1/forecast")
   url.searchParams.set("latitude", Number(coordinates.lat).toFixed(5))
@@ -210,7 +209,7 @@ export const fetchWeatherSnapshot = async (
     writeCacheEntry(key, { data: snapshot, expiresAt: Date.now() + ttl })
     return snapshot
   } catch (error) {
-    if (controller && controller.signal.aborted) {
+    if (signal.aborted) {
       throw new WeatherFetchError("Weather request aborted", {
         fallback: cached?.data ?? null,
         cause: error,

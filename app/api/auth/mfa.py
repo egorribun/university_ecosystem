@@ -26,6 +26,7 @@ from app.auth.schemas import (
     TotpEnrollmentStartOut,
 )
 from app.core.fingerprint import extract_request_fingerprint
+from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
 from app.core.ratelimit import RateLimitExceeded
@@ -77,7 +78,6 @@ async def _issue_email_challenge_for_session(
     user: User,
 ) -> auth_schemas.MfaMethodChallengeOut:
     from app.auth.mfa.email_otp import MfaOtpRejected, MfaSecurityUnavailable
-    from app.core.localization import resolve_locale
     from app.core.ratelimit import resolve_client_ip
 
     session = getattr(request.state, "active_session", None)
@@ -394,11 +394,23 @@ async def generate_recovery_codes_endpoint(
     user: User = Depends(get_current_user_from_dishka),
 ) -> RecoveryCodesGenerateOut:
     session: ActiveSession | None = getattr(request.state, "active_session", None)
-    codes = await mfa.generate_recovery_codes(
-        db,
-        user=user,
-        fresh_mfa_verified_at=session.mfa_verified_at if session else None,
-    )
+    try:
+        codes = await mfa.generate_recovery_codes(
+            db,
+            user=user,
+            fresh_mfa_verified_at=session.mfa_verified_at if session else None,
+        )
+    except PermissionError as exc:
+        raise HTTPException(
+            status.HTTP_428_PRECONDITION_REQUIRED,
+            detail={
+                "error": "mfa_step_up_required",
+                "message": translate(
+                    "errors.auth.mfa_step_up_required",
+                    locale=resolve_locale(request=request, user=user),
+                ),
+            },
+        ) from exc
     await db.commit()
 
     audit.log(
@@ -429,8 +441,6 @@ async def request_step_up(
     login_service: FromDishka[LoginService],
     user: User = Depends(get_current_user_from_dishka),
 ) -> auth_schemas.PendingMfaResponse:
-    from app.core.localization import resolve_locale
-
     locale = resolve_locale(request=request, user=user)
     session: ActiveSession | None = getattr(request.state, "active_session", None)
 

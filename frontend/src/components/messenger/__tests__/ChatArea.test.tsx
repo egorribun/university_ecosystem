@@ -822,4 +822,22 @@ describe("ChatArea — child component integration", () => {
     fireEvent.click(screen.getByTestId("mock-chat-window-clear-search"))
     expect(setSearchQuery).toHaveBeenCalledWith("")
   })
+
+  it("ignores Object.prototype keys in presenceMap when resolving peer status", () => {
+    const chat = makeChat()
+    render(
+      <ChatArea
+        {...baseProps}
+        selectedChatId={chat.id}
+        activeChat={chat}
+        getOtherParticipant={() =>
+          ({ id: "toString", full_name: "Proto Peer", avatar_url: null }) as never
+        }
+        presenceMap={{}}
+      />,
+      { wrapper }
+    )
+    expect(screen.getByText("messenger:offline")).toBeTruthy()
+    expect(screen.queryByText("messenger:online")).toBeNull()
+  })
 })

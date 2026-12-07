@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { createServer, request as httpRequest } from "node:http"
 import os from "node:os"
 import path from "node:path"
@@ -422,8 +422,15 @@ test("static asset resolution enforces a directory boundary", () => {
   assert.equal(resolveStaticFile(root, encodedOutside), null)
 })
 
-test("static asset resolution fails closed on malformed URI encoding", () => {
-  assert.equal(resolveStaticFile("C:/app/dist/client", "/%ff"), null)
+test("static asset resolution fails closed on malformed encoding, null bytes, and root paths", () => {
+  const root = "C:/app/dist/client"
+  assert.equal(resolveStaticFile(root, "/%ff"), null)
+  assert.equal(resolveStaticFile(root, "/assets/app.js%00.png"), null)
+  assert.equal(resolveStaticFile(root, "/assets/app.js\0.png"), null)
+  assert.equal(resolveStaticFile(root, "/"), null)
+  assert.equal(resolveStaticFile(root, "/.."), null)
+  assert.equal(resolveStaticFile(root, "/."), null)
+  assert.equal(resolveStaticFile(root, null), null)
 })
 
 test("Node production CSP defaults match the shared policy contract", async () => {
@@ -600,6 +607,18 @@ test(
     await writeFile(path.join(clientDirectory, "offline.html"), offlineHtml)
     // Fixed test-only markup; no request data is placed into this HTML.
     await writeFile(path.join(clientDirectory, "not-found.html"), SAFE_NOT_FOUND_HTML_FIXTURE)
+    await writeFile(path.join(clientDirectory, "sw.js"), "// sw\n")
+    await mkdir(path.join(clientDirectory, "assets"), { recursive: true })
+    await writeFile(path.join(clientDirectory, "assets", "app-abc.js"), "console.log(1)\n")
+    const outsideSecret = path.join(fixtureRoot, "outside-secret.txt")
+    await writeFile(outsideSecret, "secret\n")
+    let symlinkCreated = false
+    try {
+      await symlink(outsideSecret, path.join(clientDirectory, "leaked.txt"))
+      symlinkCreated = true
+    } catch {
+      // Unprivileged Windows environments without Developer Mode disallow file symlinks.
+    }
 
     let child
     try {
@@ -682,6 +701,34 @@ test(
       const json = await requestRaw(`${origin}/api-data`)
       assert.equal(json.headers["content-security-policy"], undefined)
       assert.equal(json.headers["content-security-policy-report-only"], undefined)
+
+      for (const swPath of ["/sw.js", "/assets/../sw.js", "/./sw.js", "/%73w.js"]) {
+        const swRes = await requestRaw(`${origin}${swPath}`)
+        assert.equal(swRes.status, 200, `expected 200 for ${swPath}`)
+        assert.equal(
+          swRes.headers["cache-control"],
+          "no-store, no-cache, must-revalidate, max-age=0",
+          `expected no-store cache-control for ${swPath}`
+        )
+        assert.equal(
+          swRes.headers["service-worker-allowed"],
+          "/",
+          `expected service-worker-allowed header for ${swPath}`
+        )
+      }
+
+      const assetRes = await requestRaw(`${origin}/assets/app-abc.js`)
+      assert.equal(assetRes.status, 200)
+      assert.equal(assetRes.headers["cache-control"], "public, max-age=31536000, immutable")
+      assert.equal(assetRes.headers["service-worker-allowed"], undefined)
+
+      const nullByteRes = await requestRaw(`${origin}/assets/app.js%00.png`)
+      assert.equal(nullByteRes.status, 404)
+
+      if (symlinkCreated) {
+        const symlinkRes = await requestRaw(`${origin}/leaked.txt`)
+        assert.equal(symlinkRes.status, 404)
+      }
     } finally {
       if (child) await stopFixtureServer(child)
       await rm(fixtureRoot, { recursive: true, force: true })

@@ -1529,16 +1529,16 @@ export const useMessengerController = () => {
   }
 
   // Derived Data
-  // Wave 211 G4 — branch DM vs group via chatDisplayInfo. A group row shows
+  // Wave 211 G4 — branch DM vs. group via chatDisplayInfo. A group row shows
   // chat.name + the GroupAvatar glyph (avatar="") + no presence dot; a DM keeps
   // the peer's profile name/avatar/presence (the prior path, now centralized).
   const contacts = useMemo<Contact[]>(
     () =>
       chats.map((chat) => {
         const display = chatDisplayInfo(chat, user?.id, t)
-        const status = display.otherParticipant
-          ? presenceMap[display.otherParticipant.id]
-          : undefined
+        const otherId = display.otherParticipant?.id
+        const status =
+          otherId && Object.hasOwn(presenceMap, otherId) ? presenceMap[otherId] : undefined
         return {
           id: chat.id,
           name: display.name,

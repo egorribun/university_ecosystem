@@ -168,6 +168,8 @@ func configureViper() {
 func bindConfigEnvironment() error {
 	bindEnvs := map[string]string{
 		"grpc_port":                    "GRPC_PORT",
+		"graphql_port":                 "GRAPHQL_PORT",
+		"environment":                  "ENVIRONMENT",
 		"nats_url":                     "NATS_URL",
 		"temporal_host":                "TEMPORAL_HOST",
 		"temporal_api_key_file":        "TEMPORAL_API_KEY_FILE",
@@ -219,7 +221,7 @@ func validateConfig(cfg *Config) error {
 		return err
 	}
 	if cfg.MinioAccessKey == "" || cfg.MinioSecretKey == "" {
-		return fmt.Errorf("MINIO_ACCESS_KEY and MINIO_SECRET_KEY are required")
+		return fmt.Errorf("FP_MINIO_ACCESS_KEY and FP_MINIO_SECRET_KEY are required")
 	}
 
 	if cfg.JWTSecret == "" && cfg.RSAPublicKeyPEM == "" && cfg.RSAPublicKeyFile == "" && cfg.JWKSURL == "" {

@@ -11,6 +11,7 @@ import asyncio
 import time
 from dataclasses import dataclass
 from enum import StrEnum
+from inspect import isawaitable
 from typing import TYPE_CHECKING
 
 from sqlalchemy import text
@@ -141,8 +142,9 @@ async def check_spicedb_health(timeout_s: float = 2.0) -> tuple[str, float]:
     from app.core.spicedb import get_async_spicedb_channel
 
     start = time.perf_counter()
+    channel_gen = get_async_spicedb_channel()
     try:
-        channel = await anext(get_async_spicedb_channel())
+        channel = await anext(channel_gen)
         if channel is None:
             return "disabled", 0.0
 
@@ -166,6 +168,12 @@ async def check_spicedb_health(timeout_s: float = 2.0) -> tuple[str, float]:
     except Exception:  # RZ-22-01-JUSTIFIED: health probe — SpiceDB probe reports error for any failure (reviewed TD-27-04)
         latency_ms = (time.perf_counter() - start) * 1000.0
         return "error", latency_ms
+    finally:
+        aclose = getattr(channel_gen, "aclose", None)
+        if callable(aclose):
+            maybe_coro = aclose()
+            if isawaitable(maybe_coro):
+                await maybe_coro
 
 
 __all__ = [

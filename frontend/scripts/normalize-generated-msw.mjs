@@ -1,4 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises"
+import path from "node:path"
 import { fileURLToPath } from "node:url"
 import * as prettier from "prettier"
 
@@ -129,6 +130,13 @@ export const normalizeGeneratedMswFile = async (
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+const modulePath = fileURLToPath(import.meta.url)
+const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : ""
+if (
+  invokedPath &&
+  (process.platform === "win32"
+    ? invokedPath.toLowerCase() === modulePath.toLowerCase()
+    : invokedPath === modulePath)
+) {
   await normalizeGeneratedMswFile()
 }

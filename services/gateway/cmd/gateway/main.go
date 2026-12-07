@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path"
 	"strings"
 	"sync"
 	"syscall"
@@ -882,16 +883,11 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	}
 
 	router.NoRoute(func(c *gin.Context) {
-		requestPath := strings.ToLower(c.Request.URL.Path)
-		if requestPath == "/graphql" || strings.HasPrefix(requestPath, "/graphql/") {
+		if isBlockedNoRoutePath(c.Request.URL.Path) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "endpoint not found"})
 			return
 		}
-		if strings.HasPrefix(c.Request.URL.Path, "/api/") {
-			c.JSON(http.StatusNotFound, gin.H{"error": "endpoint not found"})
-			return
-		}
-		handlers.ProxyHandler(proxy, internalSecret)(c)
+		proxyFn(c)
 	})
 
 	if ownedLifecycle {
@@ -901,6 +897,29 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	}
 	setupComplete = true
 	return router, nil
+}
+
+func hasUnsafeNoRoutePathSegments(p string) bool {
+	if p == "" || strings.ContainsRune(p, 0) || strings.Contains(p, "\\") || strings.Contains(p, "//") {
+		return true
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "." || seg == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+func isBlockedNoRoutePath(rawPath string) bool {
+	if hasUnsafeNoRoutePathSegments(rawPath) {
+		return true
+	}
+	cleaned := strings.ToLower(path.Clean(rawPath))
+	return cleaned == "/graphql" ||
+		strings.HasPrefix(cleaned, "/graphql/") ||
+		cleaned == "/api" ||
+		strings.HasPrefix(cleaned, "/api/")
 }
 
 func runServer(cfg *config.Config, router *gin.Engine, logger *slog.Logger, signalChannels ...chan os.Signal) error {
@@ -937,7 +956,7 @@ func runServer(cfg *config.Config, router *gin.Engine, logger *slog.Logger, sign
 			}
 			go func() {
 				logger.InfoContext(context.Background(), "Starting HTTP/3 QUIC listener", "addr", h3Addr)
-				if err := callListenAndServeH3Server(h3Server); err != nil && err != http.ErrServerClosed {
+				if err := callListenAndServeH3Server(h3Server); err != nil && !errors.Is(err, http.ErrServerClosed) {
 					logger.ErrorContext(context.Background(), "HTTP/3 QUIC listener error", "err", err)
 				}
 			}()
@@ -950,7 +969,7 @@ func runServer(cfg *config.Config, router *gin.Engine, logger *slog.Logger, sign
 	serverErr := make(chan error, 1)
 	go func() {
 		logger.InfoContext(context.Background(), "Starting API Gateway", "addr", addr, "backend", cfg.BackendURL)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.ErrorContext(context.Background(), "HTTP server error", "err", err)
 			serverErr <- err
 		}

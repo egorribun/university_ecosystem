@@ -187,7 +187,7 @@ export function AdminNotificationsFeature() {
   }
 
   const handleSelectAll = () => {
-    const items = listQuery.data!.items
+    const items = jobs
     setSelected((previous) => {
       if (items.every((item) => previous.has(item.id))) {
         return new Set()
@@ -519,10 +519,10 @@ export function AdminNotificationsFeature() {
                 className="sm:min-w-(--min-w-btn)"
               >
                 {topicsBusy ? (
-                  <div className="flex items-center gap-2">
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                  <span className="inline-flex items-center gap-2">
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                     <span>{t("common:loading")}</span>
-                  </div>
+                  </span>
                 ) : (
                   t("admin:notifications.topics.load")
                 )}
@@ -595,10 +595,12 @@ export function AdminNotificationsFeature() {
                 <Button
                   onClick={handleSaveTopics}
                   disabled={topicsBusy || !topicsData.allowed_topics.length}
+                  aria-label={topicsBusy ? t("admin:notifications.topics.save") : undefined}
+                  aria-busy={topicsBusy || undefined}
                   className="min-w-36"
                 >
                   {topicsBusy ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                   ) : (
                     t("admin:notifications.topics.save")
                   )}

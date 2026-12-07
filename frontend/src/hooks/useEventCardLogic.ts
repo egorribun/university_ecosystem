@@ -239,17 +239,19 @@ export function useEventCardLogic({
   }
 
   const handleDelete = async () => {
+    if (!mountedRef.current) return
     const telemetryContext = captureActiveTelemetryContext()
     setLoading(true)
     try {
       await telemetryContext.run(() => api.delete(`/events/${id}`))
+      if (!mountedRef.current) return
       setConfirmDeleteOpen(false)
       telemetryContext.run(() => onChange?.())
       setSnackbar(t("events:card.messages.deleteSuccess"))
     } catch {
-      setSnackbar(t("events:card.messages.deleteFailure"))
+      if (mountedRef.current) setSnackbar(t("events:card.messages.deleteFailure"))
     } finally {
-      setLoading(false)
+      if (mountedRef.current) setLoading(false)
     }
   }
 

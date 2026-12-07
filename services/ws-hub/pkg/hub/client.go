@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"sort"
 	"strconv"
@@ -288,35 +289,60 @@ func (c *Client) cleanupReadPump() {
 	c.closeTransport("Failed to close session connection")
 }
 
+func (c *Client) log() *slog.Logger {
+	if c == nil {
+		return nil
+	}
+	return c.Hub.log()
+}
+
 func (c *Client) setupConnection() {
 	if c.Conn == nil {
 		return
 	}
 	c.Conn.SetReadLimit(64 * 1024)
 	if err := c.Conn.SetReadDeadline(time.Now().Add(60 * time.Second)); err != nil {
-		c.Hub.Logger.ErrorContext(c.ctx, "Failed to set read deadline", "err", err)
+		if logger := c.log(); logger != nil {
+			logger.ErrorContext(c.ctx, "Failed to set read deadline", "err", err)
+		}
 	}
 	c.Conn.SetPongHandler(func(string) error {
 		if err := c.Conn.SetReadDeadline(time.Now().Add(60 * time.Second)); err != nil {
-			c.Hub.Logger.ErrorContext(c.ctx, "Failed to update read deadline in pong handler", "err", err)
+			if logger := c.log(); logger != nil {
+				logger.ErrorContext(c.ctx, "Failed to update read deadline in pong handler", "err", err)
+			}
 		}
 		return nil
 	})
 }
 
+func (c *Client) refreshWebTransportReadDeadline(ctx context.Context) {
+	if c.Conn.TransportType() != "webtransport" {
+		return
+	}
+	if err := c.Conn.SetReadDeadline(time.Now().Add(60 * time.Second)); err != nil {
+		if logger := c.log(); logger != nil {
+			logger.ErrorContext(ctx, "Failed to update WebTransport read deadline", "err", err)
+		}
+	}
+}
+
 func (c *Client) processNextMessage(ctx context.Context) bool {
 	_, data, err := c.Conn.ReadMessage()
 	if err != nil {
-		if isNormalCloseError(err) {
-			c.Hub.Logger.DebugContext(ctx, "Session closed normally", "client_id", c.ID)
-		} else {
-			c.Hub.Logger.WarnContext(ctx, "Session read error",
-				"client_id", c.ID,
-				"transport", c.Conn.TransportType(),
-				"error_type", fmt.Sprintf("%T", err))
+		if logger := c.log(); logger != nil {
+			if isNormalCloseError(err) {
+				logger.DebugContext(ctx, "Session closed normally", "client_id", c.ID)
+			} else {
+				logger.WarnContext(ctx, "Session read error",
+					"client_id", c.ID,
+					"transport", c.Conn.TransportType(),
+					"error_type", fmt.Sprintf("%T", err))
+			}
 		}
 		return false
 	}
+	c.refreshWebTransportReadDeadline(ctx)
 	if c.rejectOversizedMessage(data) {
 		return true
 	}
@@ -402,8 +428,10 @@ func (c *Client) handleIncomingMessage(ctx context.Context, msg Message, data []
 	default:
 		// RZ-27-05: Log unknown message types for protocol drift detection.
 		UnknownMsgTypeTotal.Inc()
-		c.Hub.Logger.WarnContext(ctx, "Unknown message type",
-			"client_id", c.ID, "type", msg.Type)
+		if logger := c.log(); logger != nil {
+			logger.WarnContext(ctx, "Unknown message type",
+				"client_id", c.ID, "type", msg.Type)
+		}
 	}
 }
 
@@ -1609,8 +1637,10 @@ func (c *Client) rejectOversizedMessage(data []byte) bool {
 	if len(data) <= maxIncomingBytes {
 		return false
 	}
-	c.Hub.Logger.WarnContext(c.ctx, "Incoming message exceeds size limit, notifying client",
-		"client_id", c.ID, "size_bytes", len(data), "limit_bytes", maxIncomingBytes)
+	if logger := c.log(); logger != nil {
+		logger.WarnContext(c.ctx, "Incoming message exceeds size limit, notifying client",
+			"client_id", c.ID, "size_bytes", len(data), "limit_bytes", maxIncomingBytes)
+	}
 	IncomingDropsTotal.Inc()
 	if notice, err := json.Marshal(map[string]string{
 		"type":   "error",
@@ -1662,7 +1692,9 @@ func (c *Client) WritePump() {
 	defer func() {
 		ticker.Stop()
 		sessionTicker.Stop()
-		c.Hub.msgLimiters.Delete(c.ID) // TD-24-05: clean limiter on WritePump exit too
+		if c.Hub != nil {
+			c.Hub.msgLimiters.Delete(c.ID) // TD-24-05: clean limiter on WritePump exit too
+		}
 		c.closeTransport("Failed to close session connection in WritePump")
 	}()
 
@@ -1836,7 +1868,9 @@ func (c *Client) joinRoomLocked(room string) {
 	}
 	c.Hub.Rooms[room][c] = true
 
-	c.Hub.Logger.DebugContext(c.ctx, "Client joined room", "client", c.ID, "room", room)
+	if logger := c.log(); logger != nil {
+		logger.DebugContext(c.ctx, "Client joined room", "client", c.ID, "room", room)
+	}
 }
 
 // LeaveRoom removes the client from the specified room.

@@ -154,111 +154,113 @@ async function smokeRoute({ browser, target, outDir, timeoutMs, strict }) {
   const consoleMessages = []
   const networkRequests = []
 
-  const context = await browser.newContext({
-    viewport: { width: 1280, height: 800 },
-    deviceScaleFactor: 1,
-  })
-  const page = await context.newPage()
-  page.setDefaultTimeout(timeoutMs)
-  page.setDefaultNavigationTimeout(timeoutMs)
-
-  page.on("console", (msg) => {
-    consoleMessages.push({
-      type: msg.type(),
-      text: msg.text(),
-      location: msg.location(),
-    })
-  })
-  page.on("pageerror", (err) => {
-    consoleMessages.push({
-      type: "pageerror",
-      text: err.message,
-      stack: err.stack ?? null,
-    })
-  })
-
-  page.on("request", (req) => {
-    networkRequests.push({
-      method: req.method(),
-      url: req.url(),
-      resourceType: req.resourceType(),
-    })
-  })
-  page.on("response", (res) => {
-    const reqIdx = networkRequests.findLastIndex((r) => r.url === res.url() && !r.status)
-    if (reqIdx >= 0) {
-      networkRequests[reqIdx].status = res.status()
-    }
-  })
-
   let navigationError = null
   let finalUrl = null
   let httpStatus = null
   let screenshotError = null
   let sidecarError = null
 
-  // Phase 1 — navigation
-  // waitUntil: "domcontentloaded" is more reliable than "load" because
-  // pages with failing sub-resources (e.g. /api/v1/users/me 500 when
-  // backend is down) keep the load event pending.
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: 1,
+  })
   try {
-    const response = await page.goto(target.fullUrl, {
-      waitUntil: "domcontentloaded",
-      timeout: timeoutMs,
-    })
-    finalUrl = page.url()
-    httpStatus = response?.status() ?? null
-  } catch (err) {
-    navigationError = err
-  }
+    const page = await context.newPage()
+    page.setDefaultTimeout(timeoutMs)
+    page.setDefaultNavigationTimeout(timeoutMs)
 
-  // Phase 2 — settle + screenshot (best-effort; doesn't fail the run)
-  if (!navigationError) {
-    try {
-      await page.waitForTimeout(1500)
-      // Best-effort screenshot. Playwright's screenshot stability check can
-      // hang on pages with a continuous canvas (e.g. the map's weather
-      // particles) even with animations:disabled.
-      // Console errors + network requests + final URL captured in sidecar
-      // JSON are the diagnostic VALUE — screenshot is a nice-to-have visual
-      // and is allowed to fail without failing the whole smoke.
-      const screenshotPath = path.join(outDir, `${safeFilename(target.path)}.png`)
-      await page.screenshot({
-        path: screenshotPath,
-        fullPage: false,
-        animations: "disabled",
-        timeout: 5_000,
+    page.on("console", (msg) => {
+      consoleMessages.push({
+        type: msg.type(),
+        text: msg.text(),
+        location: msg.location(),
       })
-    } catch (err) {
-      screenshotError = err
-      console.warn(`  screenshot failed for ${target.path}: ${err.message ?? err}`)
-    }
+    })
+    page.on("pageerror", (err) => {
+      consoleMessages.push({
+        type: "pageerror",
+        text: err.message,
+        stack: err.stack ?? null,
+      })
+    })
 
+    page.on("request", (req) => {
+      networkRequests.push({
+        method: req.method(),
+        url: req.url(),
+        resourceType: req.resourceType(),
+      })
+    })
+    page.on("response", (res) => {
+      const reqIdx = networkRequests.findLastIndex((r) => r.url === res.url() && !r.status)
+      if (reqIdx >= 0) {
+        networkRequests[reqIdx].status = res.status()
+      }
+    })
+
+    // Phase 1 — navigation
+    // waitUntil: "domcontentloaded" is more reliable than "load" because
+    // pages with failing sub-resources (e.g. /api/v1/users/me 500 when
+    // backend is down) keep the load event pending.
     try {
-      const sidecarPath = path.join(outDir, `${safeFilename(target.path)}.json`)
-      await writeFile(
-        sidecarPath,
-        JSON.stringify(
-          {
-            target,
-            finalUrl,
-            status: httpStatus,
-            consoleMessages,
-            networkRequestCount: networkRequests.length,
-            networkRequests: networkRequests.slice(0, 50),
-            timestamp: new Date().toISOString(),
-          },
-          null,
-          2
-        )
-      )
+      const response = await page.goto(target.fullUrl, {
+        waitUntil: "domcontentloaded",
+        timeout: timeoutMs,
+      })
+      finalUrl = page.url()
+      httpStatus = response?.status() ?? null
     } catch (err) {
-      sidecarError = err
-      console.warn(`  sidecar write failed for ${target.path}: ${err.message ?? err}`)
+      navigationError = err
     }
-  }
 
-  await context.close()
+    // Phase 2 — settle + screenshot (best-effort; doesn't fail the run)
+    if (!navigationError) {
+      try {
+        await page.waitForTimeout(1500)
+        // Best-effort screenshot. Playwright's screenshot stability check can
+        // hang on pages with a continuous canvas (e.g. the map's weather
+        // particles) even with animations:disabled.
+        // Console errors + network requests + final URL captured in sidecar
+        // JSON are the diagnostic VALUE — screenshot is a nice-to-have visual
+        // and is allowed to fail without failing the whole smoke.
+        const screenshotPath = path.join(outDir, `${safeFilename(target.path)}.png`)
+        await page.screenshot({
+          path: screenshotPath,
+          fullPage: false,
+          animations: "disabled",
+          timeout: 5_000,
+        })
+      } catch (err) {
+        screenshotError = err
+        console.warn(`  screenshot failed for ${target.path}: ${err.message ?? err}`)
+      }
+
+      try {
+        const sidecarPath = path.join(outDir, `${safeFilename(target.path)}.json`)
+        await writeFile(
+          sidecarPath,
+          JSON.stringify(
+            {
+              target,
+              finalUrl,
+              status: httpStatus,
+              consoleMessages,
+              networkRequestCount: networkRequests.length,
+              networkRequests: networkRequests.slice(0, 50),
+              timestamp: new Date().toISOString(),
+            },
+            null,
+            2
+          )
+        )
+      } catch (err) {
+        sidecarError = err
+        console.warn(`  sidecar write failed for ${target.path}: ${err.message ?? err}`)
+      }
+    }
+  } finally {
+    await context.close().catch(() => {})
+  }
 
   const errors = consoleMessages.filter((m) => m.type === "error" || m.type === "pageerror")
   // W185 SW1: extend filter with W167 SW1 / wave137 regex pattern to catch production-minified

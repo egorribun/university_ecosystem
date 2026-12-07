@@ -336,6 +336,11 @@ describe("NewsFormDialog validation locale regression", () => {
     const title = document.querySelector<HTMLInputElement>("#news-title")!
     const content = document.querySelector<HTMLTextAreaElement>("#news-content")!
     await waitFor(() => expect(title.parentElement?.querySelector("p")).toBeInTheDocument())
+    expect(title).toHaveAttribute("aria-invalid", "true")
+    expect(title).toHaveAttribute("aria-describedby", "news-title-error")
+    expect(content).toHaveAttribute("aria-invalid", "true")
+    expect(content).toHaveAttribute("aria-describedby", "news-content-error")
+    expect(title.parentElement?.querySelector("p")).toHaveAttribute("role", "alert")
     expect(title.parentElement?.querySelector("p")?.textContent).toBe("Введите заголовок новости")
     expect(content.parentElement?.querySelector("p")?.textContent).toBe("Введите текст новости")
   })

@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import { useTranslation } from "react-i18next"
 import { useAuth, ChallengeLockedError } from "@/contexts/AuthContext"
 import useFocusTrap from "@/hooks/useFocusTrap"
@@ -22,6 +22,9 @@ type ChallengeWithAttempts = NonNullable<ChallengeMethod> &
   Partial<{ attempt_limit: number | null; remaining_attempts: number | null }>
 
 const NOOP_CALLBACK = () => undefined
+const subscribeToNothing = () => () => {}
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
 
 export const StepUpDialog = ({
   open,
@@ -36,8 +39,9 @@ export const StepUpDialog = ({
   const [pending, setPending] = useState<PendingMfaState | null>(null)
   const [verifying, setVerifying] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const isClient = useSyncExternalStore(subscribeToNothing, getClientSnapshot, getServerSnapshot)
   const dialogRef = useFocusTrap<HTMLDivElement>({
-    active: open,
+    active: open && isClient,
     escapeDeactivates: false,
     returnFocus: true,
   })
@@ -174,7 +178,7 @@ export const StepUpDialog = ({
 
   const helperText = formatRemainingAttempts(challenge)
 
-  if (!open) return null
+  if (!open || !isClient) return null
 
   return createPortal(
     <>
@@ -228,6 +232,7 @@ export const StepUpDialog = ({
           </div>
           <div className="flex gap-2 justify-end px-6 pb-6 pt-2">
             <button
+              type="button"
               onClick={onClose}
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-text-primary transition-colors duration-fast hover:bg-surface-hover"
             >

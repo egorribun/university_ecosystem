@@ -360,7 +360,7 @@ async def test_comment_news_validates_news_content_and_profile_fallback() -> Non
         user=user,
         provides={"NewsService": service},
     )
-    assert result["user_name"] == str(user.email)
+    assert result["user_name"] == "User"
     service.create_comment.assert_awaited_once_with(
         NEWS_ID, user.id, "A comment", locale="en"
     )
@@ -577,7 +577,7 @@ async def test_update_comment_success_and_error_paths() -> None:
         user=user,
         provides={"NewsService": service},
     )
-    assert result["user_name"] == str(user.email)
+    assert result["user_name"] == "User"
 
     for error, status_code in ((LookupError(), 404), (PermissionError(), 403)):
         service.update_comment.side_effect = error

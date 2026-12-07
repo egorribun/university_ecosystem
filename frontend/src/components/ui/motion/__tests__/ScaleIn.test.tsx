@@ -47,4 +47,30 @@ describe("ScaleIn", () => {
       vi.unstubAllEnvs()
     }
   })
+
+  it("renders cleanly under reduced-motion preference", async () => {
+    const matchMediaSpy = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+    }))
+    try {
+      await renderWithRouter({
+        ui: () => (
+          <ScaleIn>
+            <span>reduced scaled content</span>
+          </ScaleIn>
+        ),
+        authProvider: false,
+      })
+      expect(screen.getByText("reduced scaled content")).toBeInTheDocument()
+    } finally {
+      matchMediaSpy.mockRestore()
+    }
+  })
 })

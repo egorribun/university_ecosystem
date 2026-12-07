@@ -76,11 +76,20 @@ type redisCapabilityReplayGuard struct {
 }
 
 func (g *redisCapabilityReplayGuard) Consume(ctx context.Context, nonce string, expiresAt time.Time) (bool, error) {
-	now := redisCapabilityNowFunc()
+	return g.consumeWithTTL(ctx, nonce, expiresAt, redisCapabilityNowFunc(), redisCapabilityTTLFunc(expiresAt))
+}
+
+// ConsumeAt honors a caller-supplied verification timestamp so capabilities
+// verified just before expiry remain admissible across short downstream
+// execution latencies, matching pb.ConsumeCapabilityReplay's clock boundary.
+func (g *redisCapabilityReplayGuard) ConsumeAt(ctx context.Context, nonce string, expiresAt, now time.Time) (bool, error) {
+	return g.consumeWithTTL(ctx, nonce, expiresAt, now, expiresAt.Sub(now))
+}
+
+func (g *redisCapabilityReplayGuard) consumeWithTTL(ctx context.Context, nonce string, expiresAt, now time.Time, ttl time.Duration) (bool, error) {
 	if g == nil || g.client == nil || !validJWTString(nonce, 128) || !expiresAt.After(now) {
 		return false, errors.New("processing capability replay admission is invalid")
 	}
-	ttl := redisCapabilityTTLFunc(expiresAt)
 	if ttl <= 0 {
 		return false, errors.New("processing capability replay admission is expired")
 	}

@@ -547,6 +547,12 @@ def _fresh_spotify_circuit_breaker() -> CircuitBreaker:
     )
 
 
+class _MockSpotifyHttpClient:
+    def __init__(self, *, get: Any, post: Any) -> None:
+        self.get = get
+        self.post = post
+
+
 @pytest.mark.parametrize(
     "transport_error",
     [
@@ -594,7 +600,14 @@ async def test_now_playing_falls_back_on_transport_errors(
         get_calls.append((url, kwargs))
         raise transport_error("Spotify transport failure")
 
-    monkeypatch.setattr(spotify_api._spotify_http_client, "get", fail_get)
+    monkeypatch.setattr(
+        spotify_api,
+        "_spotify_http_client",
+        _MockSpotifyHttpClient(
+            get=fail_get,
+            post=spotify_api._spotify_http_client.post,
+        ),
+    )
     headers = await _login(async_client, user, password)
     response = await async_client.get("/spotify/now-playing", headers=headers)
 
@@ -642,7 +655,14 @@ async def test_now_playing_propagates_cancellation_without_breaker_failure(
         get_calls += 1
         raise asyncio.CancelledError
 
-    monkeypatch.setattr(spotify_api._spotify_http_client, "get", cancel_get)
+    monkeypatch.setattr(
+        spotify_api,
+        "_spotify_http_client",
+        _MockSpotifyHttpClient(
+            get=cancel_get,
+            post=spotify_api._spotify_http_client.post,
+        ),
+    )
     request = Request(
         {
             "type": "http",
@@ -689,7 +709,14 @@ async def test_now_playing_propagates_unexpected_get_errors_and_counts_failure(
         get_calls += 1
         raise failure
 
-    monkeypatch.setattr(spotify_api._spotify_http_client, "get", fail_get)
+    monkeypatch.setattr(
+        spotify_api,
+        "_spotify_http_client",
+        _MockSpotifyHttpClient(
+            get=fail_get,
+            post=spotify_api._spotify_http_client.post,
+        ),
+    )
     request = Request(
         {
             "type": "http",
@@ -714,7 +741,12 @@ def _forbid_spotify_playback_get(monkeypatch: pytest.MonkeyPatch) -> None:
     async def unexpected_get(*args: Any, **kwargs: Any) -> None:
         pytest.fail("Playback GET must not follow a failed token refresh")
 
-    monkeypatch.setattr(spotify_api._spotify_http_client, "get", unexpected_get)
+    current = spotify_api._spotify_http_client
+    monkeypatch.setattr(
+        spotify_api,
+        "_spotify_http_client",
+        _MockSpotifyHttpClient(get=unexpected_get, post=current.post),
+    )
 
 
 @pytest.mark.parametrize(
@@ -776,8 +808,15 @@ async def test_now_playing_falls_back_on_refresh_transport_errors(
         post_calls.append((url, kwargs))
         raise transport_error("Spotify token refresh transport failure")
 
-    monkeypatch.setattr(spotify_api._spotify_http_client, "post", fail_post)
     _forbid_spotify_playback_get(monkeypatch)
+    monkeypatch.setattr(
+        spotify_api,
+        "_spotify_http_client",
+        _MockSpotifyHttpClient(
+            get=spotify_api._spotify_http_client.get,
+            post=fail_post,
+        ),
+    )
     headers = await _login(async_client, user, password)
     response = await async_client.get("/spotify/now-playing", headers=headers)
 
@@ -838,8 +877,15 @@ async def test_refresh_preserves_cancellation_and_unexpected_error_identity(
         post_calls.append(url)
         raise failure
 
-    monkeypatch.setattr(spotify_api._spotify_http_client, "post", fail_post)
     _forbid_spotify_playback_get(monkeypatch)
+    monkeypatch.setattr(
+        spotify_api,
+        "_spotify_http_client",
+        _MockSpotifyHttpClient(
+            get=spotify_api._spotify_http_client.get,
+            post=fail_post,
+        ),
+    )
     with pytest.raises(error_type) as raised:
         await _ensure_access_token(db_session, user, locale="en")
     assert raised.value is failure

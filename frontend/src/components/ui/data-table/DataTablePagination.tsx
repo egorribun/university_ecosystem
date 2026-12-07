@@ -58,7 +58,7 @@ export function DataTablePagination<TData extends RowData>({
             disabled={!table.getCanPreviousPage()}
           >
             <span className="sr-only">{t("common:pagination.firstPage")}</span>
-            <ChevronsLeft className="h-4 w-4" />
+            <ChevronsLeft className="h-4 w-4" aria-hidden="true" />
           </Button>
           <Button
             variant="outline"
@@ -67,7 +67,7 @@ export function DataTablePagination<TData extends RowData>({
             disabled={!table.getCanPreviousPage()}
           >
             <span className="sr-only">{t("common:pagination.prevPage")}</span>
-            <ChevronLeft className="h-4 w-4" />
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           </Button>
           <Button
             variant="outline"
@@ -76,7 +76,7 @@ export function DataTablePagination<TData extends RowData>({
             disabled={!table.getCanNextPage()}
           >
             <span className="sr-only">{t("common:pagination.nextPage")}</span>
-            <ChevronRight className="h-4 w-4" />
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
           </Button>
           <Button
             variant="outline"
@@ -85,7 +85,7 @@ export function DataTablePagination<TData extends RowData>({
             disabled={!table.getCanNextPage()}
           >
             <span className="sr-only">{t("common:pagination.lastPage")}</span>
-            <ChevronsRight className="h-4 w-4" />
+            <ChevronsRight className="h-4 w-4" aria-hidden="true" />
           </Button>
         </div>
       </div>

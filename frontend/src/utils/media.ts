@@ -1,7 +1,27 @@
 const DUMMY_BASE = "http://internal.placeholder"
+const SAFE_DATA_IMAGE_PREFIX = /^image\/(?:avif|gif|jpeg|jpg|png|webp);base64,/i
+const BASE64_PAYLOAD_PATTERN = /^[a-z0-9+/]+={0,2}$/i
+const SCHEME_PATTERN = /^([a-z][a-z0-9+.-]*):/i
+const ALLOWED_MEDIA_SCHEMES = new Set(["http:", "https:", "blob:", "data:"])
+const ALLOWED_URL_PROTOCOLS = new Set(["http:", "https:", "blob:", "mailto:", "tel:"])
 
 // eslint-disable-next-line security/detect-unsafe-regex -- linear pattern, no backtracking risk
 const hasProtocol = (value: string) => /^(?:https?:)?\/\//i.test(value)
+
+const stripControlAndWhitespace = (value: string): string =>
+  Array.from(value)
+    .filter((char) => {
+      const code = char.charCodeAt(0)
+      return code > 0x1f && code !== 0x7f && !/\s/.test(char)
+    })
+    .join("")
+
+const isSafeDataImagePathname = (pathname: string): boolean => {
+  const match = SAFE_DATA_IMAGE_PREFIX.exec(pathname)
+  if (!match) return false
+  const compactPayload = stripControlAndWhitespace(pathname.slice(match[0].length))
+  return BASE64_PAYLOAD_PATTERN.test(compactPayload)
+}
 
 export function resolveMediaUrl(
   raw?: string,
@@ -9,9 +29,33 @@ export function resolveMediaUrl(
 ): string {
   if (!raw) return ""
   const trimmed = String(raw).trim()
+  if (!trimmed) return ""
+  const compact = stripControlAndWhitespace(trimmed)
+  if (!compact) return ""
 
-  // Check for dangerous protocols
-  if (/^(?:javascript:|vbscript:|data:text\/)/i.test(trimmed)) return ""
+  // Reject protocol-relative and backslash-authority forms (e.g. //evil.com, /\evil.com)
+  if (/^[/\\]{2}/.test(compact)) {
+    return ""
+  }
+
+  const schemeMatch = SCHEME_PATTERN.exec(compact)
+  if (schemeMatch) {
+    const protocol = `${schemeMatch[1]!.toLowerCase()}:`
+    if (!ALLOWED_MEDIA_SCHEMES.has(protocol)) {
+      return ""
+    }
+    if (protocol === "data:") {
+      return isSafeDataImagePathname(compact.slice("data:".length)) ? trimmed : ""
+    }
+    if (protocol === "http:" || protocol === "https:") {
+      try {
+        const parsed = new URL(trimmed)
+        if (parsed.username || parsed.password) return ""
+      } catch {
+        return ""
+      }
+    }
+  }
 
   const withLeadingSlash = trimmed.startsWith("/") ? trimmed : `/${trimmed}`
   const needsPrefix =
@@ -20,7 +64,7 @@ export function resolveMediaUrl(
     withLeadingSlash.startsWith("/api/v1/chats/") ||
     withLeadingSlash.startsWith("/api/v1/events/")
 
-  // Absolute, protocol-relative and blob: URLs (and "") never carry one of
+  // Absolute and blob: URLs (and "") never carry one of
   // these backend prefixes, so they are returned unchanged here too.
   if (!needsPrefix) {
     return trimmed
@@ -68,7 +112,8 @@ export function resolveProxyImageUrl(
   }
 
   // Return absolute URL or path-relative depending on origin presence
-  return url.toString().replace(DUMMY_BASE, "")
+  const resolved = url.toString()
+  return resolved.startsWith(DUMMY_BASE) ? resolved.slice(DUMMY_BASE.length) : resolved
 }
 
 export function addVersionParam(url?: string, version?: string | number | null): string {
@@ -82,8 +127,8 @@ export function addVersionParam(url?: string, version?: string | number | null):
     if (hasProtocol(url)) {
       return parsed.toString()
     }
-    const relative = parsed.toString().replace(DUMMY_BASE, "")
-    return relative
+    const relative = parsed.toString()
+    return relative.startsWith(DUMMY_BASE) ? relative.slice(DUMMY_BASE.length) : relative
   } catch {
     const separator = url.includes("?") ? "&" : "?"
     return `${url}${separator}_v=${encodeURIComponent(value)}`
@@ -95,32 +140,33 @@ export function addVersionParam(url?: string, version?: string | number | null):
  * Allows http, https, blob, mailto, tel, data:image.
  */
 export function sanitizeUrl(url: string): string | null {
-  if (!url) return null
+  const trimmed = typeof url === "string" ? url.trim() : ""
+  if (!trimmed) return null
   try {
     // If it's a relative URL, we need a base to parse it
     const base = typeof window !== "undefined" ? window.location.origin : DUMMY_BASE
-    const parsed = new URL(url, base)
+    const parsed = new URL(trimmed, base)
     const protocol = parsed.protocol.toLowerCase()
 
     // Only allow safe protocols: http, https, blob, mailto, tel, and data:image/*.
     // Everything else, including javascript: and vbscript:, is rejected.
     if (protocol === "data:") {
-      const pathname = parsed.pathname.toLowerCase()
-      // Allow images, block everything else (e.g. text/html, application/xml)
-      if (!pathname.startsWith("image/")) {
+      // Allow only safe raster base64 data images (blocks SVG/XSS and non-image MIME types)
+      if (!isSafeDataImagePathname(parsed.pathname)) {
         return null
       }
-    } else {
-      const allowedProtocols = new Set(["http:", "https:", "blob:", "mailto:", "tel:"])
-      if (!allowedProtocols.has(protocol)) {
-        return null
-      }
+    } else if (!ALLOWED_URL_PROTOCOLS.has(protocol)) {
+      return null
+    }
+
+    if (parsed.username || parsed.password) {
+      return null
     }
 
     // Return a normalized, sanitized URL string. For relative URLs we strip the dummy base.
     const sanitized = parsed.toString()
-    if (base === DUMMY_BASE) {
-      return sanitized.replace(base, "")
+    if (base === DUMMY_BASE && !hasProtocol(trimmed) && sanitized.startsWith(DUMMY_BASE)) {
+      return sanitized.slice(DUMMY_BASE.length)
     }
     return sanitized
   } catch {

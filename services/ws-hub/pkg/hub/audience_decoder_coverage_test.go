@@ -16,13 +16,14 @@ import (
 
 func TestDecodeChatAudienceRejectsMalformedJSONBoundaries(t *testing.T) {
 	for name, input := range map[string]string{
-		"empty input":            "",
-		"non-object root":        `[]`,
-		"malformed object key":   `{"`,
-		"malformed object value": `{"room":}`,
-		"incomplete object":      `{"room":1`,
-		"trailing JSON value":    `{} {}`,
-		"trailing invalid bytes": `{}x`,
+		"empty input":             "",
+		"non-object root":         `[]`,
+		"malformed object key":    `{"`,
+		"malformed object value":  `{"room":}`,
+		"incomplete object":       `{"room":1`,
+		"mismatched object close": `{]`,
+		"trailing JSON value":     `{} {}`,
+		"trailing invalid bytes":  `{}x`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, err := decodeChatAudience([]byte(input))
@@ -35,6 +36,7 @@ func TestDecodeChatAudienceRejectsMalformedJSONBoundaries(t *testing.T) {
 		"non-array raw audience":          `null`,
 		"non-string audience member":      `[1]`,
 		"incomplete audience array":       `[` + `"` + audienceFixtureID(3) + `"`,
+		"mismatched array close":          `[}`,
 		"trailing JSON after audience":    `[] []`,
 		"trailing invalid audience bytes": `[]x`,
 		"short identity":                  `[` + `"short"` + `]`,

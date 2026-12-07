@@ -716,6 +716,43 @@ describe("MapLibreMap", () => {
     )
   })
 
+  it("eases immediately to the selected building when reduced motion is enabled", async () => {
+    const map = makeMap()
+    const ref = makeRef(map)
+    const easeTo = (ref.current as unknown as { easeTo: ReturnType<typeof vi.fn> }).easeTo
+    const mm = preferReducedMotion()
+    try {
+      const { rerender } = render(<MapLibreMapComponent {...baseProps} mapRef={ref} />)
+      rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ГУК" />)
+      await waitFor(() =>
+        expect(easeTo).toHaveBeenCalledWith({
+          center: [37.81165, 55.71405],
+          duration: 0,
+        })
+      )
+    } finally {
+      mm.mockRestore()
+    }
+  })
+
+  it("falls back to non-reduced motion when matchMedia is unavailable", async () => {
+    window.matchMedia = undefined as unknown as typeof window.matchMedia
+    const map = makeMap()
+    const ref = makeRef(map)
+    const easeTo = (ref.current as unknown as { easeTo: ReturnType<typeof vi.fn> }).easeTo
+
+    const { rerender } = render(<MapLibreMapComponent {...baseProps} mapRef={ref} />)
+    await waitFor(() => expect(map.flyTo).toHaveBeenCalledExactlyOnceWith(CAMPUS_INTRO_FLIGHT))
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ГУК" />)
+    await waitFor(() =>
+      expect(easeTo).toHaveBeenCalledWith({
+        center: [37.81165, 55.71405],
+        duration: 600,
+      })
+    )
+  })
+
   it("does not dereference an absent map while a building is selected", () => {
     expect(() =>
       render(<MapLibreMapComponent {...baseProps} selectedBuilding="ГУК" />)

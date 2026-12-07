@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import signal
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -31,7 +32,10 @@ pytestmark = [
         os.getenv("RUN_INTEGRATION_TESTS") != "1",
         reason="Set RUN_INTEGRATION_TESTS=1 for owned PostgreSQL coverage",
     ),
-    pytest.mark.timeout(240, method="signal"),
+    pytest.mark.timeout(
+        240,
+        method="signal" if hasattr(signal, "SIGALRM") else "thread",
+    ),
 ]
 
 

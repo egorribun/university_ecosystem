@@ -80,12 +80,13 @@ const Layout = ({ children, className }: LayoutProps) => {
             data-testid="offline-banner"
             role="status"
             aria-live="polite"
-            initial={{ height: 0, opacity: 0 }}
+            initial={prefersReducedMotion ? false : { height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+            transition={prefersReducedMotion ? { duration: 0 } : undefined}
             className="sticky top-0 z-sticky flex w-full items-center justify-center gap-2 bg-warning-bg py-1 text-badge font-semibold uppercase tracking-wider text-warning-text"
           >
-            <WifiOff className="size-(--size-icon-sm)" />
+            <WifiOff className="size-(--size-icon-sm)" aria-hidden="true" />
             <span>{t("offlineIndicator.offline")}</span>
           </m.div>
         )}

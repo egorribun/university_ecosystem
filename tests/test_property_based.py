@@ -224,16 +224,18 @@ def test_uuidv7_temporal_ordering(dts: list[datetime]) -> None:
 @given(html=st.text(max_size=500))
 def test_html_sanitization_idempotency(html: str) -> None:
     """Sanitizing already sanitized HTML produces no further changes."""
+    from fastapi import HTTPException
+
     from app.utils.sanitization import sanitize_rich_text
 
     try:
         first = sanitize_rich_text(html)
-        second = sanitize_rich_text(first)
-        assert first == second
-    except Exception:
+    except HTTPException:
         # Some inputs might trigger 400 HTTPException from sanitize_rich_text
         # which is expected for invalid HTML, so we just continue the property test.
         return
+    second = sanitize_rich_text(first)
+    assert first == second
 
 
 @hypo_settings(max_examples=50)

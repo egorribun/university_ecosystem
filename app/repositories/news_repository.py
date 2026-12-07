@@ -4,6 +4,7 @@ News repository for news data access operations.
 
 from __future__ import annotations
 
+import inspect
 import uuid
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
@@ -369,16 +370,33 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         return likes_count, is_liked
 
     async def toggle_like(self, news_id: uuid.UUID, user_id: uuid.UUID) -> bool:
-        """Atomic toggle like operation using Postgres-native Upsert."""
-        from sqlalchemy.dialects.postgresql import insert
-
+        """Atomic toggle like operation using dialect-aware ON CONFLICT DO NOTHING."""
         # RZ-004 Fix: Avoid SELECT ... FOR UPDATE on non-existent rows.
         # Use INSERT ON CONFLICT DO NOTHING for atomic seat-taking.
-        stmt = (
-            insert(models.NewsLike)
-            .values(news_id=news_id, user_id=user_id)
-            .on_conflict_do_nothing()
+        stmt: Any
+        get_bind = getattr(self.db, "get_bind", None)
+        bind = (
+            get_bind()
+            if callable(get_bind) and not inspect.iscoroutinefunction(get_bind)
+            else None
         )
+        dialect_name = getattr(getattr(bind, "dialect", None), "name", None)
+        if dialect_name == "sqlite":
+            from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+            stmt = (
+                sqlite_insert(models.NewsLike)
+                .values(news_id=news_id, user_id=user_id)
+                .on_conflict_do_nothing(index_elements=["user_id", "news_id"])
+            )
+        else:
+            from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+            stmt = (
+                pg_insert(models.NewsLike)
+                .values(news_id=news_id, user_id=user_id)
+                .on_conflict_do_nothing(index_elements=["user_id", "news_id"])
+            )
         result = await self.db.execute(stmt)
 
         if result.rowcount == 0:  # type: ignore[attr-defined]

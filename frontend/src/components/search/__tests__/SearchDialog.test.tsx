@@ -1,3 +1,5 @@
+import { type KeyboardEvent as ReactKeyboardEvent } from "react"
+import { createPortal } from "react-dom"
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -314,5 +316,76 @@ describe("SearchDialog", () => {
 
     expect(screen.getByText("common:search.navigate")).toBeInTheDocument()
     expect(screen.getByText("common:search.select")).toBeInTheDocument()
+  })
+
+  it("deflects cross-origin result URLs safely to root", async () => {
+    queryState.data = {
+      query: "evil",
+      results: {
+        news: [
+          {
+            id: "evil-1",
+            type: "news",
+            title: "External Result",
+            summary: "",
+            score: 1,
+            url: "https://evil.example/phish",
+          },
+        ],
+      },
+    }
+    const user = userEvent.setup()
+
+    render(<SearchDialog />)
+    openDialog()
+    await user.type(screen.getByPlaceholderText("common:search.placeholder"), "evil")
+    await user.click(screen.getByText("External Result"))
+
+    expect(navigateMock).toHaveBeenCalledWith({ to: "/" })
+  })
+
+  it("stays open when a nested bubble-phase listener or React onKeyDown calls preventDefault on Escape", async () => {
+    const user = userEvent.setup()
+    render(<SearchDialog />)
+    openDialog()
+
+    const dialog = screen.getByRole("dialog", { name: "common:search.title" })
+    const input = screen.getByPlaceholderText("common:search.placeholder")
+
+    const onBubbleEscape = vi.fn((e: KeyboardEvent) => {
+      if (e.key === "Escape") e.preventDefault()
+    })
+    input.addEventListener("keydown", onBubbleEscape)
+
+    input.focus()
+    await user.keyboard("{Escape}")
+
+    expect(onBubbleEscape).toHaveBeenCalledOnce()
+    expect(screen.getByRole("dialog", { name: "common:search.title" })).toBeInTheDocument()
+
+    input.removeEventListener("keydown", onBubbleEscape)
+
+    const onReactKeyDown = vi.fn((e: ReactKeyboardEvent<HTMLButtonElement>) => {
+      if (e.key === "Escape") e.preventDefault()
+    })
+    const portalView = render(
+      createPortal(
+        <button type="button" onKeyDown={onReactKeyDown}>
+          Nested control
+        </button>,
+        dialog
+      )
+    )
+
+    const nestedButton = screen.getByRole("button", { name: "Nested control" })
+    nestedButton.focus()
+    await user.keyboard("{Escape}")
+
+    expect(onReactKeyDown).toHaveBeenCalledOnce()
+    expect(screen.getByRole("dialog", { name: "common:search.title" })).toBeInTheDocument()
+
+    portalView.unmount()
+    await user.keyboard("{Escape}")
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 })

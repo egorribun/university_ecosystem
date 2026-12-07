@@ -17,7 +17,7 @@ function resolvePort(rawValue) {
 }
 
 export function resolveLhciPreviewMode(env = process.env) {
-  const remotePreview = env.PREVIEW_URL ?? env.LHCI_URL ?? ""
+  const remotePreview = env.PREVIEW_URL || env.LHCI_URL || ""
   const useSsrPreview = ["1", "true"].includes(String(env.LHCI_USE_SSR_PREVIEW ?? "").toLowerCase())
 
   if (remotePreview) {

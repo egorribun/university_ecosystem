@@ -8,8 +8,11 @@ describe("resolveRedirectPath without a window (SSR)", () => {
     expect(resolveRedirectPath("https://other.test/events?tab=my#top")).toBe("/events?tab=my#top")
   })
 
-  it("still falls back for malformed and empty redirects", () => {
+  it("still falls back for malformed, empty, and encoded-slash redirects", () => {
     expect(resolveRedirectPath("")).toBe("/dashboard")
     expect(resolveRedirectPath("http://")).toBe("/dashboard")
+    expect(resolveRedirectPath("https://other.test/%2fevil.com")).toBe("/dashboard")
+    expect(resolveRedirectPath("https://other.test/%5cevil.com")).toBe("/dashboard")
+    expect(resolveRedirectPath(" https://other.test/events")).toBe("/dashboard")
   })
 })

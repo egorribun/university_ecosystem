@@ -244,4 +244,25 @@ describe("ActivityTrendChart", () => {
 
     expect(screen.getByRole("img", { name: "Reduced trend" })).toBeInTheDocument()
   })
+
+  it("handles a zero-span valueDomain safely via the ySpan fallback", async () => {
+    await renderWithRouter({
+      ui: () => (
+        <ActivityTrendChart
+          ariaLabel="Zero-span trend"
+          valueDomain={[5, 5]}
+          data={[
+            { date: "2026-06-01", value: 5 },
+            { date: "2026-06-02", value: 5 },
+          ]}
+        />
+      ),
+      authProvider: false,
+    })
+
+    const chart = screen.getByRole("img", { name: "Zero-span trend" })
+    expect(chart).toBeInTheDocument()
+    const polyline = chart.querySelector("polyline")
+    expect(polyline?.getAttribute("points")).not.toContain("NaN")
+  })
 })

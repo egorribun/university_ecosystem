@@ -199,6 +199,9 @@ func TestEstimateQueryDepth_Table(t *testing.T) {
 		{"line comment ignored", "{ a { b } } # trailing {{{{\n", 2},
 		{"comment then code", "# header {{{\n{ a { b { c } } }", 3},
 		{"unbalanced extra close", "{ a } } }", 1},
+		{"unbalanced close before deep block", "} } } { a { b { c } } }", 3},
+		{"block string with quote and braces ignored", `{ a(doc: """hello " { x { y } }""") { b } }`, 2},
+		{"block string with escaped triple quote", `{ a(doc: """hello \""" { x { y } }""") { b } }`, 2},
 		{"sibling blocks keep max", "{ a { b } c { d { e } } }", 3},
 	}
 	for _, tc := range cases {
@@ -231,6 +234,19 @@ func TestMaxQueryDepth_BodyReadError(t *testing.T) {
 		t.Fatal("downstream must not be called")
 	}))
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/graphql", errorReader{})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "invalid request body")
+}
+
+func TestMaxQueryDepth_NilBodyRejected(t *testing.T) {
+	handler := MaxQueryDepthMiddleware(2, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		t.Fatal("downstream must not be called")
+	}))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/graphql", nil)
+	req.Body = nil
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 

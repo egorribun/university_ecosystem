@@ -244,7 +244,7 @@ export function MapSidebar({
       isDragging.current = true
       dragStartY.current = e.clientY
       dragStartH.current = sheetHeight
-      ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+      ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
     },
     [sheetHeight]
   )
@@ -292,7 +292,11 @@ export function MapSidebar({
     (e: React.PointerEvent) => {
       if (!isDragging.current) return
       isDragging.current = false
-      ;(e.target as HTMLElement).releasePointerCapture(e.pointerId)
+      try {
+        ;(e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId)
+      } catch {
+        // Ignore NotFoundError if pointer capture was already released.
+      }
       snapToNearest()
     },
     [snapToNearest]
@@ -622,7 +626,7 @@ export function MapSidebar({
           </div>
           <div
             className={`${sheetReady ? "overflow-y-auto" : "overflow-hidden"} scrollbar-hide`}
-            style={{ height: `${sheetHeight - 40}px` }}
+            style={{ height: `${Math.max(0, sheetHeight - 40)}px` }}
           >
             {content}
           </div>

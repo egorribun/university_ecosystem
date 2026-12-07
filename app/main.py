@@ -94,7 +94,9 @@ async def _rate_limit_exceeded_handler(
 ) -> JSONResponse:
     """RZ-14-02: Global handler for RateLimitExceeded → HTTP 429."""
     if not isinstance(exc, RateLimitExceeded):
-        return await http_exception_handler(request, exc)  # Fallback
+        if isinstance(exc, HTTPException):
+            return await http_exception_handler(request, exc)  # Fallback
+        raise exc
 
     from app.core.localization import resolve_locale, translate
 

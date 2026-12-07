@@ -20,23 +20,26 @@ const IS_BROWSER = typeof window !== "undefined"
 export function useLocalStorage<T>(
   key: string,
   initialValue: T | (() => T),
-  options: UseLocalStorageOptions<T> = {}
+  options?: UseLocalStorageOptions<T>
 ): [T, (value: T | ((val: T) => T)) => void, () => void] {
-  const { initializeWithValue = true } = options
+  const customSerializer = options?.serializer
+  const customDeserializer = options?.deserializer
+  const initializeWithValue = options?.initializeWithValue ?? true
+
   const serializer = useMemo(
     () => (value: T) => {
-      if (options.serializer) return options.serializer(value)
+      if (customSerializer) return customSerializer(value)
       return JSON.stringify(value)
     },
-    [options]
+    [customSerializer]
   )
   const deserializer = useMemo(
     () => (value: string) => {
-      if (options.deserializer) return options.deserializer(value)
+      if (customDeserializer) return customDeserializer(value)
       if (value === "undefined") return undefined as unknown as T
       return JSON.parse(value)
     },
-    [options]
+    [customDeserializer]
   )
 
   // Get value from storage, or fallback to initialValue

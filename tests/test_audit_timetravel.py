@@ -340,6 +340,9 @@ async def test_admin_time_travel_api_endpoint(root_client, user_factory, db_sess
     )
     assert resp_forbidden.status_code == 403
 
+    # Clear the student cookie left by stu_login so admin Bearer auth is evaluated.
+    root_client.cookies.delete("access_token_v2")
+
     # 4. Invalid aggregate type -> 400 Bad Request
     resp_bad = await root_client.get(
         "/admin/audit/time-travel",

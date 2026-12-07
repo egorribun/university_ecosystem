@@ -1,8 +1,13 @@
-import { useId } from "react"
+import { useId, useSyncExternalStore } from "react"
 import { cn } from "@/utils/cn"
 import { BodyPortal } from "@/components/ui/BodyPortal"
 import useFocusTrap from "@/hooks/useFocusTrap"
+import useMediaQuery from "@/hooks/useMediaQuery"
 import { AnimatePresence, m } from "framer-motion"
+
+const subscribeToNothing = () => () => {}
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
 
 export interface ConfirmDialogProps {
   open: boolean
@@ -29,8 +34,10 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const titleId = useId()
   const messageId = useId()
+  const isClient = useSyncExternalStore(subscribeToNothing, getClientSnapshot, getServerSnapshot)
+  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const dialogRef = useFocusTrap<HTMLDivElement>({
-    active: open,
+    active: open && isClient,
     allowOutsideClick: false,
     // Handle Escape without releasing containment until the owner closes the dialog.
     escapeDeactivates: false,
@@ -41,9 +48,10 @@ export function ConfirmDialog({
       {open && (
         <BodyPortal key="confirm-dialog">
           <m.div
-            initial={{ opacity: 0 }}
+            initial={prefersReducedMotion ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0 }}
+            transition={prefersReducedMotion ? { duration: 0 } : undefined}
             className="fixed inset-0 z-modal flex items-center justify-center bg-drawer-overlay p-4"
             role="presentation"
           >
@@ -60,9 +68,10 @@ export function ConfirmDialog({
               aria-modal="true"
               aria-labelledby={titleId}
               aria-describedby={messageId}
-              initial={{ scale: 0.9, opacity: 0, y: 20 }}
+              initial={prefersReducedMotion ? false : { scale: 0.9, opacity: 0, y: 20 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.9, opacity: 0, y: 20 }}
+              exit={prefersReducedMotion ? undefined : { scale: 0.9, opacity: 0, y: 20 }}
+              transition={prefersReducedMotion ? { duration: 0 } : undefined}
               className="w-full max-w-[28rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-md"
             >
               <div className="flex flex-col gap-4 p-6 sm:p-8">
@@ -97,7 +106,7 @@ export function ConfirmDialog({
                   >
                     {isLoading && (
                       <div
-                        className="h-4 w-4 animate-spin rounded-full border-2 border-current/30 border-t-current"
+                        className="h-4 w-4 animate-spin motion-reduce:animate-none rounded-full border-2 border-current/30 border-t-current"
                         aria-hidden="true"
                       />
                     )}

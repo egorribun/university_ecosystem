@@ -47,7 +47,11 @@ class WsAuthenticator:
         # upgrades before any token processing.  _ALLOWED_WS_ORIGINS is empty in
         # dev/test so the check is skipped entirely there.
         origin = websocket.headers.get("origin")
-        if _ALLOWED_WS_ORIGINS and origin and origin not in _ALLOWED_WS_ORIGINS:
+        if (
+            _ALLOWED_WS_ORIGINS
+            and origin
+            and origin.rstrip("/") not in _ALLOWED_WS_ORIGINS
+        ):
             logger.warning("WebSocket upgrade rejected: origin not allowed")
             await websocket.close(code=1008)  # 1008 = Policy Violation
             return None, None, None

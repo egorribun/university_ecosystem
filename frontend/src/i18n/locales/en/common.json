@@ -22,6 +22,7 @@
   "search": {
     "resultCount": "Results found: {{count}}",
     "loading": "Searching…",
+    "searching": "Searching…",
     "activeResult": "Selected result: {{title}}",
     "title": "Search",
     "placeholder": "Search…",

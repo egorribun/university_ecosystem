@@ -22,6 +22,7 @@ import {
   useState,
   useRef,
   useEffect,
+  useCallback,
   useId,
   type ReactNode,
   type MouseEvent,
@@ -171,15 +172,11 @@ export const ActionMenu = ({
   const triggerRef = useRef<HTMLButtonElement>(null)
   const pendingFocusRef = useRef<PendingFocus>(null)
 
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     setIsOpen(false)
     const trigger = triggerRef.current
     focusElementIfPresent(trigger)
-  }
-
-  // Seed the ref with the real close handler so the outside-click listener
-  // never needs an uncovered no-op initializer before the first render.
-  const handleCloseRef = useRef<() => void>(handleClose)
+  }, [])
 
   const handleToggle = (event: MouseEvent) => {
     event.stopPropagation()
@@ -191,8 +188,6 @@ export const ActionMenu = ({
     item.onClick()
     handleClose()
   }
-
-  handleCloseRef.current = handleClose
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement | HTMLDivElement>) => {
     if (event.key === "Escape" && isOpen) {
@@ -250,13 +245,13 @@ export const ActionMenu = ({
 
     const handleClickOutside = (event: globalThis.MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        handleCloseRef.current()
+        handleClose()
       }
     }
 
     document.addEventListener("mousedown", handleClickOutside)
     return () => document.removeEventListener("mousedown", handleClickOutside)
-  }, [isOpen])
+  }, [handleClose, isOpen])
 
   useEffect(() => {
     if (!isOpen) return
@@ -346,7 +341,7 @@ export const ActionMenu = ({
           triggerClassName
         )}
       >
-        {trigger ?? <MoreVertIcon fontSize="small" />}
+        {trigger ?? <MoreVertIcon fontSize="small" aria-hidden="true" />}
       </button>
 
       {/* One wrapper in both shapes keeps the menu at the same tree position,

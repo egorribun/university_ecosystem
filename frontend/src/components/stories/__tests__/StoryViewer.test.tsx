@@ -467,10 +467,7 @@ describe("StoryViewer", () => {
         stories={[{ ...mockStories[0]!, cta_url: "mailto:stories@example.com" }]}
       />
     )
-    expect(screen.getByRole("link", { name: "stories.viewer.openLink" })).toHaveAttribute(
-      "href",
-      "mailto:stories@example.com"
-    )
+    expect(screen.queryByRole("link", { name: "stories.viewer.openLink" })).not.toBeInTheDocument()
   })
 
   it("normalizes CTA URLs and preserves the next-story preload contract", async () => {
@@ -518,15 +515,24 @@ describe("StoryViewer", () => {
         stories={[{ ...mockStories[0]!, cta_url: "prefixhttps://example.com" }]}
       />
     )
-    const prefixedLink = screen.getByRole("link", { name: "stories.viewer.openLink" })
-    expect(prefixedLink).toHaveAttribute("href", "prefixhttps://example.com")
-    expect(prefixedLink).not.toHaveAttribute("target", "_blank")
+    expect(screen.queryByRole("link", { name: "stories.viewer.openLink" })).not.toBeInTheDocument()
   })
 
-  it("distinguishes HTTP and HTTPS external CTAs while keeping relative links same-window", async () => {
+  it("distinguishes HTTP and HTTPS external CTAs while keeping internal paths same-window", async () => {
     const { rerender } = await renderViewer({
-      stories: [{ ...mockStories[0]!, cta_url: "http://example.com/story" }],
+      stories: [{ ...mockStories[0]!, cta_url: "/events" }],
     })
+    expect(screen.getByRole("link", { name: "stories.viewer.openLink" })).not.toHaveAttribute(
+      "target",
+      "_blank"
+    )
+
+    rerender(
+      <StoryViewer
+        {...defaultProps}
+        stories={[{ ...mockStories[0]!, cta_url: "http://example.com/story" }]}
+      />
+    )
     expect(screen.getByRole("link", { name: "stories.viewer.openLink" })).toHaveAttribute(
       "target",
       "_blank"
@@ -538,10 +544,7 @@ describe("StoryViewer", () => {
         stories={[{ ...mockStories[0]!, cta_url: "relative/story" }]}
       />
     )
-    expect(screen.getByRole("link", { name: "stories.viewer.openLink" })).not.toHaveAttribute(
-      "target",
-      "_blank"
-    )
+    expect(screen.queryByRole("link", { name: "stories.viewer.openLink" })).not.toBeInTheDocument()
   })
 
   it("uses an aria-label when the story has no title and ignores blank CTA urls", async () => {
@@ -879,5 +882,42 @@ describe("StoryViewer", () => {
     expect(document.body.style.overflow).toBe("hidden")
     rerender(<Shell locked={false} activeStoryIndex={null} />)
     expect(document.body.style.overflow).toBe("")
+  })
+
+  it("ignores unsafe cta_url schemes, control chars, and hardens external links", async () => {
+    const unsafeUrls = [
+      "javascript:alert(1)",
+      "javascript\t:alert(1)",
+      "\u0001javascript:alert(1)",
+      "java\u007fscript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "file:///etc/passwd",
+      "https:evil.example",
+      "//evil.example/phish",
+      "/\\evil.example",
+      ["https://user", "pass@example.com/phish"].join(":"),
+    ]
+    const { rerender } = await renderViewer({
+      stories: [{ ...mockStories[0]!, cta_url: unsafeUrls[0] }],
+    })
+    for (const unsafeUrl of unsafeUrls) {
+      rerender(
+        <StoryViewer {...defaultProps} stories={[{ ...mockStories[0]!, cta_url: unsafeUrl }]} />
+      )
+      expect(
+        screen.queryByRole("link"),
+        `expected ${JSON.stringify(unsafeUrl)} to be rejected`
+      ).not.toBeInTheDocument()
+    }
+
+    rerender(
+      <StoryViewer
+        {...defaultProps}
+        stories={[{ ...mockStories[0]!, cta_url: "https://example.edu/news" }]}
+      />
+    )
+    const external = screen.getByRole("link")
+    expect(external).toHaveAttribute("href", "https://example.edu/news")
+    expect(external).toHaveAttribute("rel", "noreferrer")
   })
 })

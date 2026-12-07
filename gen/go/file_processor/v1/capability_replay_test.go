@@ -102,3 +102,31 @@ func TestCapabilityReplayRegistryIsAtomicForConcurrentConsumers(t *testing.T) {
 func TestCapabilityReplayRegistryErrorSentinelIsStable(t *testing.T) {
 	require.True(t, errors.Is(ErrCapabilityReplayRegistryFull, ErrCapabilityReplayRegistryFull))
 }
+
+type consumeOnlyGuard struct{}
+
+func (consumeOnlyGuard) Consume(context.Context, string, time.Time) (bool, error) {
+	return true, nil
+}
+
+func TestConsumeCapabilityReplayAndDefaultMaxEntries(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	expires := now.Add(time.Minute)
+
+	accepted, err := ConsumeCapabilityReplay(context.Background(), nil, "nonce", expires, now)
+	require.Error(t, err)
+	require.False(t, accepted)
+
+	registry := NewCapabilityReplayRegistry(0)
+	accepted, err = ConsumeCapabilityReplay(context.Background(), registry, "replay-helper-nonce", expires, now)
+	require.NoError(t, err)
+	require.True(t, accepted)
+
+	accepted, err = ConsumeCapabilityReplay(context.Background(), registry, "replay-helper-nonce", expires, now)
+	require.NoError(t, err)
+	require.False(t, accepted)
+
+	accepted, err = ConsumeCapabilityReplay(context.Background(), consumeOnlyGuard{}, "fallback-nonce", expires, now)
+	require.NoError(t, err)
+	require.True(t, accepted)
+}

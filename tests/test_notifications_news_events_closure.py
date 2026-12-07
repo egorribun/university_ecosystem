@@ -114,7 +114,7 @@ async def test_event_default_template_covers_optional_details() -> None:
         event_type=None,
         event_type_en=None,
         speaker=None,
-        starts_at=datetime.now(),
+        starts_at=datetime(2026, 6, 1, 12, 0),
     )
     create = AsyncMock(return_value=2)
     with (
@@ -235,3 +235,18 @@ async def test_event_notification_times_use_campus_timezone(monkeypatch) -> None
     template_payload = render.call_args.args[1]
     assert template_payload["date"] == "19.10"
     assert template_payload["time"] == "02:00"
+
+
+def test_campus_timezone_falls_back_to_utc_on_invalid_zone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from zoneinfo import ZoneInfo
+
+    from app.core.config import settings as app_settings
+    from app.services.notification_templates import _campus_timezone
+
+    monkeypatch.setattr(app_settings, "campus_timezone", "Invalid/Zone")
+    assert _campus_timezone() == ZoneInfo("UTC")
+
+    monkeypatch.setattr(app_settings, "campus_timezone", None)
+    assert _campus_timezone() == ZoneInfo("UTC")

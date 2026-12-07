@@ -86,7 +86,10 @@ export class ErrorBoundaryInner extends Component<ErrorBoundaryProps, ErrorBound
       }
 
       return (
-        <div className="flex min-h-(--min-h-hero-sm) items-center justify-center bg-page px-fluid-x">
+        <div
+          role="alert"
+          className="flex min-h-(--min-h-hero-sm) items-center justify-center bg-page px-fluid-x"
+        >
           <div className="w-full max-w-(--layout-max-modal) rounded-xl border border-border-subtle bg-surface p-6 text-center sm:p-8">
             <h1 className="mb-2 text-2xl font-semibold tracking-tight text-text-primary">
               {t("system:errorBoundary.title")}

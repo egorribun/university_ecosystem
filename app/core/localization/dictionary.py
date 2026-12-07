@@ -435,6 +435,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Сессия не найдена",
         "en": "Session not found",
     },
+    "errors.auth.session_revoked": {
+        "ru": "Связанная сессия была отозвана",
+        "en": "Associated session has been revoked",
+    },
     "errors.auth.user_not_found": {
         "ru": "Пользователь не найден",
         "en": "User not found",

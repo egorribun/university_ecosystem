@@ -145,9 +145,12 @@ describe("News page interaction", () => {
       })
     )
 
-    await renderNewsPage()
-
-    expect(await screen.findByText("Headline 1")).toBeInTheDocument()
-    expect(screen.getByText("Headline 2")).toBeInTheDocument()
+    const { queryClient } = await renderNewsPage()
+    try {
+      expect(await screen.findByText("Headline 1")).toBeInTheDocument()
+      expect(screen.getByText("Headline 2")).toBeInTheDocument()
+    } finally {
+      queryClient.clear()
+    }
   })
 })

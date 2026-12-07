@@ -1199,7 +1199,7 @@ async def test_email_factor_start_maps_security_domain_errors(
     with (
         patch.object(mfa_api, "extract_request_fingerprint", return_value="f" * 64),
         patch("app.core.ratelimit.resolve_client_ip", return_value="203.0.113.5"),
-        patch("app.core.localization.resolve_locale", return_value="en"),
+        patch.object(mfa_api, "resolve_locale", return_value="en"),
         pytest.raises(HTTPException) as exc_info,
     ):
         await mfa_api._issue_email_challenge_for_session(
@@ -1551,9 +1551,7 @@ async def test_email_factor_start_commits_and_returns_delivery_contract() -> Non
             mfa_api, "extract_request_fingerprint", return_value="f" * 64
         ) as extract_fingerprint,
         patch("app.core.ratelimit.resolve_client_ip", return_value="203.0.113.5"),
-        patch(
-            "app.core.localization.resolve_locale", return_value="en"
-        ) as resolve_locale,
+        patch.object(mfa_api, "resolve_locale", return_value="en") as resolve_locale,
     ):
         result = await mfa_api._issue_email_challenge_for_session(
             flow="email_verification",
@@ -1796,7 +1794,7 @@ async def test_step_up_rate_limit_rolls_back_without_partial_challenge() -> None
     db = AsyncMock()
 
     with (
-        patch("app.core.localization.resolve_locale", return_value="en"),
+        patch.object(mfa_api, "resolve_locale", return_value="en"),
         pytest.raises(HTTPException) as exc_info,
     ):
         await mfa_api.request_step_up.__dishka_orig_func__(

@@ -32,6 +32,11 @@ func TestValidateRejectsIdentityAndType(t *testing.T) {
 		code string
 	}{
 		{name: "missing id", typ: "image_resize", code: "missing_id"},
+		{name: "whitespace id", id: "   ", typ: "image_resize", code: "missing_id"},
+		{name: "nul id", id: "job\x001", typ: "image_resize", code: "invalid_id"},
+		{name: "control char id", id: "job\n1", typ: "image_resize", code: "invalid_id"},
+		{name: "del char id", id: "job\x7f1", typ: "image_resize", code: "invalid_id"},
+		{name: "invalid utf8 id", id: "job\xff1", typ: "image_resize", code: "invalid_id"},
 		{name: "long id", id: strings.Repeat("a", MaxIDLen+1), typ: "image_resize", code: "id_too_long"},
 		{name: "unsupported type", id: "job", typ: "task", code: "unsupported_type"},
 	}

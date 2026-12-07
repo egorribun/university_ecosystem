@@ -942,7 +942,7 @@ class TestHelperFunctions:
         sub.created_at = None
         sub.last_seen_at = datetime.now(UTC)
         result = _serialize_subscription(sub)
-        assert result.created_at is not None  # falls back to last_seen_at
+        assert result.created_at == sub.last_seen_at
 
     def test_aggregate_results_all_sent(self):
         from app.routers.notifications import _aggregate_results

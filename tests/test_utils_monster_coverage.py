@@ -36,6 +36,7 @@ async def test_monster_coverage_run():
     result = MagicMock()
     result.scalars.return_value.all.return_value = []
     result.scalar_one.return_value = 0
+    result.scalar_one_or_none.return_value = None
     mock_db.execute.return_value = result
 
     # event_service.get_events branches
@@ -52,7 +53,9 @@ async def test_monster_coverage_run():
     mock_uow.events = e_repo
     e_service = event_service.EventService(mock_uow, mock_vector)
     user_id = uuid.uuid4()
-    await e_service.get_events(user_id=user_id, search="s", locale="ru")
+    events_page = await e_service.get_events(user_id=user_id, search="s", locale="ru")
+    assert events_page.items == []
+    assert events_page.total == 0
 
     # 5. FILES
     assert normalize_filename_prefix("A B!") == "a-b"
@@ -69,13 +72,14 @@ async def test_monster_coverage_run():
             patch("app.utils.files.scan_for_malware", new_callable=AsyncMock),
             patch("app.utils.files._prepare_local_storage", new_callable=AsyncMock),
         ):
-            await save_attachment(
+            saved_url = await save_attachment(
                 mock_upload,
                 subdir="s",
                 prefix="p",
                 allowed_mime_types={"application/pdf"},
                 allowed_extensions={"pdf"},
             )
+    assert saved_url == "/s/t.pdf"
 
     # 6. AUTH LOGIN (Refactored for LoginService)
     from app.services.auth.login_service import LoginService
@@ -85,7 +89,7 @@ async def test_monster_coverage_run():
         email="a@b.com",
         is_active=True,
         mfa_required=False,
-        role="student",
+        role=models.UserRole.STUDENT,
         profile=models.UserProfile(full_name="Test User"),
         _allow_system_managed_assignment=True,
     )
@@ -111,6 +115,7 @@ async def test_monster_coverage_run():
 
     mock_auth_repo = AsyncMock()
     mock_auth_repo.db = mock_db
+    mock_auth_repo.has_active_mfa.return_value = False
     mock_auth_repo.get_user_mfa_capabilities.return_value = {}
 
     from app.services.auth.credential_validator import CredentialValidator
@@ -165,22 +170,26 @@ async def test_monster_coverage_run():
         ),
         patch("app.core.localization.resolve_locale", return_value="en"),
         patch(
-            "app.services.user.profile_service.attach_pending_email",
+            "app.services.auth_service.attach_pending_email",
             new_callable=AsyncMock,
             return_value=user,
         ),
-        patch("app.api.validation.raise_http_error"),
     ):
         from fastapi import BackgroundTasks, Request, Response
 
         mock_request = MagicMock(spec=Request)
         mock_request.headers = {}
         mock_request.client.host = "127.0.0.1"
+        login_response = Response()
 
-        await login_service.perform_login(
+        login_result = await login_service.perform_login(
             email="a@b.com",
             password="p",
             request=mock_request,
-            response=Response(),
+            response=login_response,
             bg_tasks=BackgroundTasks(),
         )
+        assert login_result.access_token is None
+        assert login_result.token_type == "bearer"
+        assert login_result.user.email == "a@b.com"
+        mock_session_service.create_access_token.assert_awaited_once()

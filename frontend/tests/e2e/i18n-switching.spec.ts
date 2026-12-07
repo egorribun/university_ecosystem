@@ -107,7 +107,7 @@ test.describe("i18n language switching", () => {
     // Start in Russian.
     await setLanguage(page, "ru")
     await page.goto("/login", { waitUntil: "domcontentloaded" })
-    await page.waitForTimeout(500)
+    await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
 
     // /login in Russian should show Russian labels.
     const ruLabel = page.locator("body").filter({ hasText: /Войти|Вход|Авторизация|Email/i })
@@ -118,7 +118,7 @@ test.describe("i18n language switching", () => {
     // Switch to English by reloading with the en locale.
     await page.evaluate((key) => window.localStorage.setItem(key, "en"), LANGUAGE_STORAGE_KEY)
     await page.reload({ waitUntil: "domcontentloaded" })
-    await page.waitForTimeout(500)
+    await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
 
     // After switching to English, at least one English-specific UI label
     // should be visible.
@@ -142,7 +142,7 @@ test.describe("i18n language switching", () => {
   test("Arabic locale sets dir=rtl on the html element", async ({ page }) => {
     await setLanguage(page, "ar")
     await page.goto("/login", { waitUntil: "domcontentloaded" })
-    await page.waitForTimeout(500)
+    await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
 
     const htmlDir = await page.locator("html").getAttribute("dir")
     if (htmlDir === "rtl") {
@@ -164,7 +164,7 @@ test.describe("i18n language switching", () => {
   test("language preference persists across reloads", async ({ page }) => {
     await setLanguage(page, "en")
     await page.goto("/login", { waitUntil: "domcontentloaded" })
-    await page.waitForTimeout(500)
+    await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
 
     // Read the stored locale.
     const storedLang = await page.evaluate(
@@ -175,7 +175,7 @@ test.describe("i18n language switching", () => {
 
     // Reload the page.
     await page.reload({ waitUntil: "domcontentloaded" })
-    await page.waitForTimeout(500)
+    await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
 
     // The locale must still be "en" after reload.
     const storedLangAfterReload = await page.evaluate(

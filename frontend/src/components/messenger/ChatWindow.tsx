@@ -1254,7 +1254,7 @@ export const ChatWindow = memo(function ChatWindow({
                               }
                             }}
                             aria-label={t("messenger:reactions.react", { emoji })}
-                            className="-m-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-xl transition-transform hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                            className="-m-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-xl transition-transform motion-safe:hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                           >
                             <span aria-hidden="true">{emoji}</span>
                           </button>

@@ -54,15 +54,15 @@ func processFileResponse(_ []models.ProviderState) (message.Body, message.Metada
 	}
 
 	return map[string]interface{}{
-			"job_id":      response.JobId,
-			"success":     response.Success,
-			"dest_key":    response.DestKey,
-			"duration_ms": response.DurationMs,
-		}, message.Metadata{
-			// Pact verifies the JSON representation of the protobuf message;
-			// application/grpc would make the matcher body opaque bytes.
-			"contentType": "application/json",
-		}, nil
+		"job_id":      response.JobId,
+		"success":     response.Success,
+		"dest_key":    response.DestKey,
+		"duration_ms": response.DurationMs,
+	}, message.Metadata{
+		// Pact verifies the JSON representation of the protobuf message;
+		// application/grpc would make the matcher body opaque bytes.
+		"contentType": "application/json",
+	}, nil
 }
 
 func TestProcessFileMessageProvider(t *testing.T) {

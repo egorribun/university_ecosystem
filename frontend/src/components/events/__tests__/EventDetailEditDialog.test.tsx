@@ -138,6 +138,29 @@ describe("EventDetailEditDialog", () => {
     )
   })
 
+  it("discards an unsaved draft when closed while mounted and resets to the current event on reopen", async () => {
+    const user = userEvent.setup()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const renderWith = (props: typeof baseProps) => (
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog {...props} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(renderWith({ ...baseProps, open: true, event: baseEvent }))
+
+    const titleInput = screen.getByLabelText("events:form.title_en")
+    await user.clear(titleInput)
+    await user.type(titleInput, "Unsaved draft title")
+    expect(titleInput).toHaveValue("Unsaved draft title")
+
+    rerender(renderWith({ ...baseProps, open: false, event: baseEvent }))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+
+    const currentEvent = { ...baseEvent, title_en: "Current event title" }
+    rerender(renderWith({ ...baseProps, open: true, event: currentEvent }))
+    expect(screen.getByLabelText("events:form.title_en")).toHaveValue("Current event title")
+  })
+
   it("does not render the dialog when closed", () => {
     renderDialog({ ...baseProps, open: false })
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()

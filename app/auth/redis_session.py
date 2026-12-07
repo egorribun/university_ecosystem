@@ -80,6 +80,8 @@ class RedisSessionBackend(SessionBackend):
         await self._redis.set(key, json.dumps(data), ex=ttl)
 
     async def is_session_valid(self, jti: str) -> bool:
+        if await self._revocation_redis.exists(f"revoked:jti:{jti}"):
+            return False
         key = f"{self._prefix}{jti}"
         return await self._redis.get(key) is not None
 

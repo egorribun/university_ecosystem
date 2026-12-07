@@ -163,4 +163,23 @@ describe("ConfirmDialog — accessibility", () => {
     const results = await axe(baseElement)
     expect(results).toHaveNoViolations()
   })
+
+  it("renders cleanly under reduced-motion preference", () => {
+    const matchMediaSpy = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+    }))
+    try {
+      render(<ConfirmDialog {...baseProps} />)
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+    } finally {
+      matchMediaSpy.mockRestore()
+    }
+  })
 })

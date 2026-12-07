@@ -1292,4 +1292,42 @@ describe("StoriesAdmin", () => {
       revokeObjectUrl.mockRestore()
     }
   })
+
+  it("rejects non-image cover files in the create form", async () => {
+    render(<StoriesAdmin />)
+    await screen.findByText("stories:list.empty")
+    const createCoverInput = screen.getByLabelText("common:buttons.uploadPhoto")
+    fireEvent.change(createCoverInput, {
+      target: { files: [new File(["hello"], "notes.txt", { type: "text/plain" })] },
+    })
+    expect(await screen.findByRole("alert")).toHaveTextContent("stories:errors.invalidFileType")
+    expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
+  })
+
+  it("restricts both cover inputs to raster images and resets invalid selections", async () => {
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    render(<StoriesAdmin />)
+    expect(await screen.findByText(story.title)).toBeInTheDocument()
+
+    const expectedAccept = "image/png,image/jpeg,image/webp,image/gif,image/avif"
+    const createCoverInput = screen.getByLabelText("common:buttons.uploadPhoto") as HTMLInputElement
+    const itemCoverInput = screen.getByLabelText(
+      "stories:list.actions.pickCover"
+    ) as HTMLInputElement
+
+    expect(createCoverInput).toHaveAttribute("accept", expectedAccept)
+    expect(itemCoverInput).toHaveAttribute("accept", expectedAccept)
+
+    const svgFile = new File(["<svg/>"], "vector.svg", { type: "image/svg+xml" })
+    fireEvent.change(createCoverInput, { target: { files: [svgFile] } })
+    expect(await screen.findByRole("alert")).toHaveTextContent("stories:errors.invalidFileType")
+    expect(createCoverInput.value).toBe("")
+
+    fireEvent.change(itemCoverInput, { target: { files: [svgFile] } })
+    expect(
+      screen.getAllByRole("alert").some((el) => el.textContent === "stories:errors.invalidFileType")
+    ).toBe(true)
+    expect(itemCoverInput.value).toBe("")
+    expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
+  })
 })

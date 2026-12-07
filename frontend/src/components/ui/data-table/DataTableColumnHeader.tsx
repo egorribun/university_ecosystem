@@ -46,7 +46,7 @@ export function DataTableColumnHeader<TData extends RowData, TValue>({
       <Button
         variant="ghost"
         size="sm"
-        className="-ml-3 h-8 data-[state=open]:bg-surface-hover"
+        className="-ml-3 min-h-11 data-[state=open]:bg-surface-hover"
         onClick={() => column.toggleSorting(sortDirection === "asc")}
         aria-label={`${title}, ${sortLabel}`}
         // The icon slot keeps the sort icon on the title's line.

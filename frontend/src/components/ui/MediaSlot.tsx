@@ -95,6 +95,7 @@ export const MediaSlot = forwardRef<HTMLDivElement, MediaSlotProps>(
               <ImageIcon
                 className="h-12 w-12 text-text-primary/[calc(var(--opacity-dim)*100%)]"
                 strokeWidth={1.5}
+                aria-hidden="true"
               />
             </div>
           )}
@@ -116,7 +117,11 @@ export const MediaSlot = forwardRef<HTMLDivElement, MediaSlotProps>(
           {fallback ?? (
             <div className="absolute inset-0 flex items-center justify-center">
               <div className="flex flex-col items-center gap-2">
-                <ImageOff className="h-10 w-10 text-(--text-tertiary)" strokeWidth={1.5} />
+                <ImageOff
+                  className="h-10 w-10 text-(--text-tertiary)"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
               </div>
             </div>
           )}
@@ -135,10 +140,13 @@ export const MediaSlot = forwardRef<HTMLDivElement, MediaSlotProps>(
       >
         {/* Loading placeholder */}
         {isLoading && (
-          <div className="absolute inset-0 animate-pulse bg-(--bg-surface-hover)">
+          <div
+            aria-busy="true"
+            className="absolute inset-0 animate-pulse motion-reduce:animate-none bg-(--bg-surface-hover)"
+          >
             {loadingPlaceholder ?? (
               <div className="absolute inset-0 flex items-center justify-center">
-                <div className="h-8 w-8 animate-spin rounded-full border-2 border-(--primary-main) border-t-transparent" />
+                <div className="h-8 w-8 animate-spin motion-reduce:animate-none rounded-full border-2 border-(--primary-main) border-t-transparent" />
               </div>
             )}
           </div>

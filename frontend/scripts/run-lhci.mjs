@@ -296,128 +296,130 @@ async function run() {
   const tempDir = await mkdtemp(path.join(tmpdir(), "lhci-config-"))
   const tempConfigPath = path.join(tempDir, "lighthouserc.json")
 
-  const config = await createConfig()
-  const expectedPaths = config.ci.collect.url
-
-  // Build and prepare dist for LHCI mode if using the static fallback. The
-  // managed SSR preview serves route-specific HTML directly from the same
-  // immutable build, so copying a route-agnostic SPA shell would reintroduce
-  // the createRoot() cold-start penalty this mode is designed to measure.
-  const runPreviewMode = resolveLhciPreviewMode(process.env)
-  const useRemotePreview = runPreviewMode.kind === "remote"
-  const useSsrPreview = runPreviewMode.kind === "ssr"
-  if (!useRemotePreview && !useSsrPreview) {
-    if (!process.env.SKIP_BUILD) {
-      console.log("Building for LHCI...")
-      await runCommand("npm", ["run", "build"], "npm run build")
-    } else {
-      console.log("SKIP_BUILD is set, reusing the downloaded production bundle.")
-    }
-    console.log("Preparing LHCI routes...")
-    await runCommand("node", ["scripts/prepare-lhci-routes.mjs"], "prepare-lhci-routes")
-  }
-
-  // Never merge reports from a previous local invocation. CI starts with a
-  // clean workspace, but explicit cleanup keeps local reruns equally
-  // fail-closed and makes the report set SHA/attempt scoped by construction.
-  await rm(path.resolve(frontendRoot, ".lighthouseci"), {
-    recursive: true,
-    force: true,
-    maxRetries: 5,
-    retryDelay: 1000,
-  })
-  await writeLhciRunEvidence({
-    reportsDir: path.resolve(frontendRoot, ".lighthouseci"),
-    checkoutDir: frontendRoot,
-    config,
-    previewKind: previewMode.kind,
-    githubSha: process.env.GITHUB_SHA,
-  })
-  await writeFile(tempConfigPath, JSON.stringify(config), "utf8")
-
-  // Wave 116 SW3 — invoke @lhci/cli through the package manager so the script
-  // works without a global `lhci` install. POSIX uses npx's local resolution;
-  // Windows uses the shell-free npm exec form selected above. `--yes`
-  // auto-accepts the download prompt on the Windows path.
-  //
-  // Wave 121 polish — switched from `npx -y @lhci/cli@^0.15.1` to plain `npx
-  // lhci` so the local node_modules install (with the package.json
-  // `lighthouse: ^13.1.0` override) is used. The `-y` form bypasses local
-  // node_modules and downloads a fresh @lhci/cli + bundled lighthouse@12.6.1
-  // to the npx cache, defeating the override and re-introducing the
-  // LanternError on /activity + /map in CI on Linux.
-  //
-  // MSYS_NO_PATHCONV=1 prevents Git Bash on Windows from mangling URL-style
-  // paths like `/news` into `c:/Program Files/Git/news` when LHCI forwards
-  // them to the Lighthouse CLI subprocess.
-  const lhciEnv = { MSYS_NO_PATHCONV: "1" }
-  const lhciCommand = process.platform === "win32" ? "npm" : "npx"
-  const lhciPrefix = process.platform === "win32" ? ["exec", "--yes", "lhci", "--"] : ["lhci"]
   try {
+    const config = await createConfig()
+    const expectedPaths = config.ci.collect.url
+
+    // Build and prepare dist for LHCI mode if using the static fallback. The
+    // managed SSR preview serves route-specific HTML directly from the same
+    // immutable build, so copying a route-agnostic SPA shell would reintroduce
+    // the createRoot() cold-start penalty this mode is designed to measure.
+    const runPreviewMode = resolveLhciPreviewMode(process.env)
+    const useRemotePreview = runPreviewMode.kind === "remote"
+    const useSsrPreview = runPreviewMode.kind === "ssr"
+    if (!useRemotePreview && !useSsrPreview) {
+      if (!process.env.SKIP_BUILD) {
+        console.log("Building for LHCI...")
+        await runCommand("npm", ["run", "build"], "npm run build")
+      } else {
+        console.log("SKIP_BUILD is set, reusing the downloaded production bundle.")
+      }
+      console.log("Preparing LHCI routes...")
+      await runCommand("node", ["scripts/prepare-lhci-routes.mjs"], "prepare-lhci-routes")
+    }
+
+    // Never merge reports from a previous local invocation. CI starts with a
+    // clean workspace, but explicit cleanup keeps local reruns equally
+    // fail-closed and makes the report set SHA/attempt scoped by construction.
+    await rm(path.resolve(frontendRoot, ".lighthouseci"), {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 1000,
+    })
+    await writeLhciRunEvidence({
+      reportsDir: path.resolve(frontendRoot, ".lighthouseci"),
+      checkoutDir: frontendRoot,
+      config,
+      previewKind: previewMode.kind,
+      githubSha: process.env.GITHUB_SHA,
+    })
+    await writeFile(tempConfigPath, JSON.stringify(config), "utf8")
+
+    // Wave 116 SW3 — invoke @lhci/cli through the package manager so the script
+    // works without a global `lhci` install. POSIX uses npx's local resolution;
+    // Windows uses the shell-free npm exec form selected above. `--yes`
+    // auto-accepts the download prompt on the Windows path.
+    //
+    // Wave 121 polish — switched from `npx -y @lhci/cli@^0.15.1` to plain `npx
+    // lhci` so the local node_modules install (with the package.json
+    // `lighthouse: ^13.1.0` override) is used. The `-y` form bypasses local
+    // node_modules and downloads a fresh @lhci/cli + bundled lighthouse@12.6.1
+    // to the npx cache, defeating the override and re-introducing the
+    // LanternError on /activity + /map in CI on Linux.
+    //
+    // MSYS_NO_PATHCONV=1 prevents Git Bash on Windows from mangling URL-style
+    // paths like `/news` into `c:/Program Files/Git/news` when LHCI forwards
+    // them to the Lighthouse CLI subprocess.
+    const lhciEnv = { MSYS_NO_PATHCONV: "1" }
+    const lhciCommand = process.platform === "win32" ? "npm" : "npx"
+    const lhciPrefix = process.platform === "win32" ? ["exec", "--yes", "lhci", "--"] : ["lhci"]
+    try {
+      await runCommand(
+        lhciCommand,
+        [...lhciPrefix, "collect", `--config=${tempConfigPath}`],
+        "lhci collect",
+        lhciEnv
+      )
+    } catch (error) {
+      if (process.platform === "win32" && error.message.includes("code 1")) {
+        console.warn(
+          "lhci collect exited with code 1. This is often caused by an EPERM error when chrome-launcher attempts to clean up its temp profile on Windows. Proceeding to assert phase..."
+        )
+      } else if (error.message.includes("code 1")) {
+        // Wave 146 SW2 — chronic PAGE_HUNG family on certain URLs (often `/`
+        // which is a redirect-only route in `src/routes/index.tsx` — Lighthouse
+        // sometimes can't reliably detect FCP through the redirect chain to
+        // /dashboard, especially under headless Chrome + Linux CI runner
+        // resource pressure). Documented chronic since W128/W139 NO_FCP
+        // family. When `lhci collect` exits non-zero, it means at least one
+        // URL hit a hard error — but partial LHRs for OTHER URLs typically
+        // still get written to `.lighthouseci/` before the failing run
+        // crashes the worker. Proceed to assert with whatever was collected;
+        // assert will either:
+        //   (a) pass the assertions for URLs that DID measure successfully
+        //       (which is the bulk of the value — perf scores for /login,
+        //        /news, /events, etc. that always work), OR
+        //   (b) fail assert if collection was so bad nothing survived (which
+        //       legitimately deserves a CI failure signal).
+        // This is structurally identical to the Windows EPERM branch — the
+        // ROOT cause differs (Linux PAGE_HUNG vs Windows tmpdir cleanup)
+        // but the mitigation logic is the same: tolerate collect-phase
+        // failures, let assert-phase be the source of truth for whether
+        // the build passes performance gates.
+        console.warn(
+          "lhci collect exited with code 1 on a non-Windows platform. " +
+            "Most commonly LighthouseError: PAGE_HUNG on a slow-to-paint URL " +
+            "(redirect chain, infinite loop, or CI runner resource pressure). " +
+            "Proceeding to assert phase against whatever LHRs were collected " +
+            "— see W146 SW2 closure note in scripts/run-lhci.mjs."
+        )
+      } else {
+        throw error
+      }
+    }
     await runCommand(
       lhciCommand,
-      [...lhciPrefix, "collect", `--config=${tempConfigPath}`],
-      "lhci collect",
+      [...lhciPrefix, "assert", `--config=${tempConfigPath}`],
+      "lhci assert",
       lhciEnv
     )
-  } catch (error) {
-    if (process.platform === "win32" && error.message.includes("code 1")) {
-      console.warn(
-        "lhci collect exited with code 1. This is often caused by an EPERM error when chrome-launcher attempts to clean up its temp profile on Windows. Proceeding to assert phase..."
-      )
-    } else if (error.message.includes("code 1")) {
-      // Wave 146 SW2 — chronic PAGE_HUNG family on certain URLs (often `/`
-      // which is a redirect-only route in `src/routes/index.tsx` — Lighthouse
-      // sometimes can't reliably detect FCP through the redirect chain to
-      // /dashboard, especially under headless Chrome + Linux CI runner
-      // resource pressure). Documented chronic since W128/W139 NO_FCP
-      // family. When `lhci collect` exits non-zero, it means at least one
-      // URL hit a hard error — but partial LHRs for OTHER URLs typically
-      // still get written to `.lighthouseci/` before the failing run
-      // crashes the worker. Proceed to assert with whatever was collected;
-      // assert will either:
-      //   (a) pass the assertions for URLs that DID measure successfully
-      //       (which is the bulk of the value — perf scores for /login,
-      //        /news, /events, etc. that always work), OR
-      //   (b) fail assert if collection was so bad nothing survived (which
-      //       legitimately deserves a CI failure signal).
-      // This is structurally identical to the Windows EPERM branch — the
-      // ROOT cause differs (Linux PAGE_HUNG vs Windows tmpdir cleanup)
-      // but the mitigation logic is the same: tolerate collect-phase
-      // failures, let assert-phase be the source of truth for whether
-      // the build passes performance gates.
-      console.warn(
-        "lhci collect exited with code 1 on a non-Windows platform. " +
-          "Most commonly LighthouseError: PAGE_HUNG on a slow-to-paint URL " +
-          "(redirect chain, infinite loop, or CI runner resource pressure). " +
-          "Proceeding to assert phase against whatever LHRs were collected " +
-          "— see W146 SW2 closure note in scripts/run-lhci.mjs."
-      )
-    } else {
-      throw error
-    }
+
+    // LHCI supports category assertions but cannot express the intentional
+    // SEO distinction between public and robots-protected application routes.
+    // Validate that route intent, robots directives, and crawl-audit provenance
+    // all agree before the shard is uploaded as release evidence.
+    const robotsText = useRemotePreview ? await fetchRemoteRobots(base) : undefined
+    await assertLhciRoutePolicy({
+      reportsDir: path.resolve(frontendRoot, ".lighthouseci"),
+      robotsPath: path.resolve(frontendRoot, "public", "robots.txt"),
+      robotsText,
+      expectedPaths,
+      expectedRuns: config.ci.collect.numberOfRuns,
+    })
+  } finally {
+    await rm(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 })
   }
-  await runCommand(
-    lhciCommand,
-    [...lhciPrefix, "assert", `--config=${tempConfigPath}`],
-    "lhci assert",
-    lhciEnv
-  )
-
-  // LHCI supports category assertions but cannot express the intentional
-  // SEO distinction between public and robots-protected application routes.
-  // Validate that route intent, robots directives, and crawl-audit provenance
-  // all agree before the shard is uploaded as release evidence.
-  const robotsText = useRemotePreview ? await fetchRemoteRobots(base) : undefined
-  await assertLhciRoutePolicy({
-    reportsDir: path.resolve(frontendRoot, ".lighthouseci"),
-    robotsPath: path.resolve(frontendRoot, "public", "robots.txt"),
-    robotsText,
-    expectedPaths,
-    expectedRuns: config.ci.collect.numberOfRuns,
-  })
-
-  await rm(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 })
 }
 
 run().catch((error) => {

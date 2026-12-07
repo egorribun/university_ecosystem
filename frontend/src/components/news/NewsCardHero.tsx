@@ -63,10 +63,11 @@ const NewsCardHero = ({
   }, [id])
   const onLoad = useCallback(() => setReady(true), [])
 
-  const isoDate = useMemo(
-    () => (created_at ? new Date(created_at).toISOString() : ""),
-    [created_at]
-  )
+  const isoDate = useMemo(() => {
+    if (!created_at) return ""
+    const parsed = new Date(created_at)
+    return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString()
+  }, [created_at])
   const dateLocale = i18n.language === "ru" ? "ru-RU" : "en-US"
   const label = useMemo(
     () => (created_at ? formatCampusDateTime(created_at, dateLocale, timeZone) : ""),

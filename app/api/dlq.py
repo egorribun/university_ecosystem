@@ -74,7 +74,7 @@ class DLQStatusResponse(BaseModel):
 class DLQReplayRequest(BaseModel):
     """Request model for manual DLQ replay trigger."""
 
-    batch_size: int = Field(default=20, ge=1)
+    batch_size: int = Field(default=20, ge=1, le=500)
     force: bool = False
     target: str = "all"  # "all", "in_memory", or "db"
 
@@ -536,7 +536,7 @@ async def requeue_outbox_failure(
 @inject
 async def cleanup_dlq(
     db: FromDishka[AsyncDatabaseSession],
-    older_than_days: int = Query(default=7, ge=0),
+    older_than_days: int = Query(default=7, ge=0, le=36500),
     _: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> dict[str, Any]:
     """
@@ -546,6 +546,8 @@ async def cleanup_dlq(
     """
     dlq = DeadLetterQueue(db)
     deleted = await dlq.cleanup_completed_jobs(older_than_days=older_than_days)
+    if deleted:
+        await db.commit()
 
     return {
         "success": True,

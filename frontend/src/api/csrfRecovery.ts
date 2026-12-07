@@ -1,5 +1,6 @@
-/** Only the pre-handler CSRF rejection carries this first-party marker. */
-export const CSRF_REJECTED_HEADER = "x-csrf-rejected"
+import { CSRF_REJECTED_HEADER } from "@/constants/serviceWorkerMessages"
+
+export { CSRF_REJECTED_HEADER }
 
 /**
  * Ask the server for a CSRF cookie bound to the current session. The server

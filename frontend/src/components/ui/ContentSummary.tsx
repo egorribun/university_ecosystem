@@ -12,6 +12,7 @@ import { m, AnimatePresence } from "framer-motion"
 import { Sparkles, ChevronDown } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
+import useMediaQuery from "@/hooks/useMediaQuery"
 
 interface ContentSummaryProps {
   /** AI-generated summary text */
@@ -32,6 +33,7 @@ export function ContentSummary({
 }: ContentSummaryProps) {
   const { t } = useTranslation(["common"])
   const [expanded, setExpanded] = useState(false)
+  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   if (!summary && !loading) {
     return <>{children}</>
@@ -49,9 +51,9 @@ export function ContentSummary({
         </div>
 
         {loading ? (
-          <div className="space-y-2">
-            <div className="h-4 w-full animate-pulse rounded bg-(--bg-surface-hover)" />
-            <div className="h-4 w-3/4 animate-pulse rounded bg-(--bg-surface-hover)" />
+          <div aria-busy="true" className="space-y-2">
+            <div className="h-4 w-full animate-pulse motion-reduce:animate-none rounded bg-(--bg-surface-hover)" />
+            <div className="h-4 w-3/4 animate-pulse motion-reduce:animate-none rounded bg-(--bg-surface-hover)" />
           </div>
         ) : (
           <p className="text-sm leading-relaxed text-text-secondary">{summary}</p>
@@ -61,13 +63,13 @@ export function ContentSummary({
           <button
             type="button"
             onClick={() => setExpanded(!expanded)}
-            className="mt-3 flex items-center gap-1.5 text-xs font-medium text-brand transition-colors hover:text-brand-hover focus-ring-premium rounded-md px-1 py-0.5"
+            className="mt-3 flex min-h-11 items-center gap-1.5 text-xs font-medium text-brand transition-colors hover:text-brand-hover focus-ring-premium rounded-md px-2 py-1"
             aria-expanded={expanded}
           >
             {expanded ? t("common:ai.showLess") : t("common:ai.readMore")}
             <ChevronDown
               className={cn(
-                "h-3.5 w-3.5 transition-transform duration-base",
+                "h-3.5 w-3.5 transition-transform duration-base motion-reduce:transition-none",
                 expanded && "rotate-180"
               )}
               aria-hidden="true"
@@ -80,10 +82,12 @@ export function ContentSummary({
       <AnimatePresence>
         {expanded && (
           <m.div
-            initial={{ height: 0, opacity: 0 }}
+            initial={prefersReducedMotion ? false : { height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+            transition={
+              prefersReducedMotion ? { duration: 0 } : { duration: 0.3, ease: [0.16, 1, 0.3, 1] }
+            }
             className="overflow-hidden"
           >
             {children}

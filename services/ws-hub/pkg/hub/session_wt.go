@@ -20,7 +20,9 @@ import (
 type WebTransportSession struct {
 	sess          webTransportSession
 	stream        webTransportStream
+	acceptMu      sync.Mutex
 	streamMu      sync.Mutex
+	limitMu       sync.Mutex
 	reader        *bufio.Reader
 	readMu        sync.Mutex
 	writeMu       sync.Mutex
@@ -115,7 +117,16 @@ func (s *WebTransportSession) closeSession(code webtransport.SessionErrorCode, r
 
 // SetReadLimit sets the maximum size in bytes of an inbound JSON object.
 func (s *WebTransportSession) SetReadLimit(limit int64) {
+	s.limitMu.Lock()
 	s.readLimit = limit
+	s.limitMu.Unlock()
+}
+
+func (s *WebTransportSession) currentReadLimit() int64 {
+	s.limitMu.Lock()
+	limit := s.readLimit
+	s.limitMu.Unlock()
+	return limit
 }
 
 // SetReadDeadline sets the read deadline on the underlying stream.
@@ -147,30 +158,52 @@ func (s *WebTransportSession) SetPongHandler(h func(appData string) error) {
 	_ = h
 }
 
-func (s *WebTransportSession) getOrAcceptStream() (webTransportStream, error) {
+func (s *WebTransportSession) existingStream() (webTransportStream, bool, error) {
 	s.streamMu.Lock()
 	defer s.streamMu.Unlock()
-
 	if s.stream != nil {
-		return s.stream, s.applyStreamDeadlines()
+		return s.stream, true, s.applyStreamDeadlines()
 	}
+	return nil, false, nil
+}
+
+func (s *WebTransportSession) acceptDeadline() (time.Time, error) {
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
 	if s.closed.Load() {
-		return nil, io.EOF
+		return time.Time{}, io.EOF
 	}
 	if s.sess == nil {
-		return nil, errors.New("webtransport session is nil")
+		return time.Time{}, errors.New("webtransport session is nil")
 	}
 
 	// Bound first-stream acceptance by deadlines already assigned by the
 	// pumps, including an expiry earlier than the ordinary ten-second cap.
-	// streamMu serializes deadline setters with acceptance: a setter that
-	// arrives during AcceptStream cannot revise this in-flight deadline.
 	deadline := time.Now().Add(10 * time.Second)
 	for _, pending := range []time.Time{s.readDeadline, s.writeDeadline} {
 		if !pending.IsZero() && pending.Before(deadline) {
 			deadline = pending
 		}
 	}
+	return deadline, nil
+}
+
+func (s *WebTransportSession) getOrAcceptStream() (webTransportStream, error) {
+	if st, ok, err := s.existingStream(); ok {
+		return st, err
+	}
+
+	s.acceptMu.Lock()
+	defer s.acceptMu.Unlock()
+
+	if st, ok, err := s.existingStream(); ok {
+		return st, err
+	}
+	deadline, err := s.acceptDeadline()
+	if err != nil {
+		return nil, err
+	}
+
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
@@ -184,6 +217,11 @@ func (s *WebTransportSession) getOrAcceptStream() (webTransportStream, error) {
 		return nil, nil
 	}
 
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+	if s.closed.Load() {
+		return nil, io.EOF
+	}
 	s.stream = st
 	return st, s.applyStreamDeadlines()
 }
@@ -217,13 +255,14 @@ func (s *WebTransportSession) ReadMessage() (int, []byte, error) {
 		return 0, nil, errors.New("webtransport stream is nil")
 	}
 
-	if s.readLimit <= 0 {
+	readLimit := s.currentReadLimit()
+	if readLimit <= 0 {
 		return 0, nil, errors.New("webtransport read limit must be positive")
 	}
 	if s.reader == nil {
 		s.reader = bufio.NewReader(st)
 	}
-	payload, err := readJSONObject(s.reader, s.readLimit)
+	payload, err := readJSONObject(s.reader, readLimit)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -231,7 +270,8 @@ func (s *WebTransportSession) ReadMessage() (int, []byte, error) {
 }
 
 func readJSONObject(reader *bufio.Reader, limit int64) ([]byte, error) {
-	if err := readJSONObjectStart(reader, limit); err != nil {
+	skipped, err := readJSONObjectStart(reader, limit)
+	if err != nil {
 		return nil, err
 	}
 	payload := []byte{'{'}
@@ -244,7 +284,7 @@ func readJSONObject(reader *bufio.Reader, limit int64) ([]byte, error) {
 			}
 			return nil, err
 		}
-		if int64(len(payload)) >= limit {
+		if skipped+int64(len(payload)) >= limit {
 			return nil, errors.New("webtransport message exceeds read limit")
 		}
 		payload = append(payload, b)
@@ -256,22 +296,22 @@ func readJSONObject(reader *bufio.Reader, limit int64) ([]byte, error) {
 	return payload, nil
 }
 
-func readJSONObjectStart(reader *bufio.Reader, limit int64) error {
-	for skipped := int64(0); skipped <= limit; skipped++ {
+func readJSONObjectStart(reader *bufio.Reader, limit int64) (int64, error) {
+	for skipped := int64(0); skipped < limit; skipped++ {
 		b, err := reader.ReadByte()
 		if err != nil {
-			return err
+			return 0, err
 		}
 		switch b {
 		case ' ', '\t', '\r', '\n':
 			continue
 		case '{':
-			return nil
+			return skipped, nil
 		default:
-			return errors.New("webtransport message must be a JSON object")
+			return 0, errors.New("webtransport message must be a JSON object")
 		}
 	}
-	return errors.New("webtransport message exceeds read limit")
+	return 0, errors.New("webtransport message exceeds read limit")
 }
 
 // jsonObjectBoundary locates the outer closing brace without interpreting
@@ -355,8 +395,9 @@ func (s *WebTransportSession) WriteMessage(messageType int, data []byte) error {
 // the same pending write cutoff as the stream path.
 func (s *WebTransportSession) writeDatagram(data []byte) error {
 	s.streamMu.Lock()
-	defer s.streamMu.Unlock()
-	if !s.writeDeadline.IsZero() && !time.Now().Before(s.writeDeadline) {
+	writeDeadline := s.writeDeadline
+	s.streamMu.Unlock()
+	if !writeDeadline.IsZero() && !time.Now().Before(writeDeadline) {
 		return context.DeadlineExceeded
 	}
 	return s.sess.SendDatagram(data)

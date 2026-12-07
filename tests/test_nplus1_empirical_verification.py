@@ -12,8 +12,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from sqlalchemy import and_, event, select
 
-import app.models
-from app.main import app  # noqa: F401
 from app.models import Notification, Schedule
 from app.models.schedule import Group
 from app.repositories.chat_repository import ChatRepository

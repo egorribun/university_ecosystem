@@ -293,6 +293,17 @@ def test_set_access_token_cookie_uses_safe_ttl_fallback(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_record_login_history_bg_skips_missing_user_id() -> None:
+    from app.services.auth.login_session_manager import LoginSessionManager
+
+    manager = LoginSessionManager(MagicMock(), MagicMock(), MagicMock(), MagicMock())
+    with patch("app.services.auth.login_session_manager.async_session") as session_fn:
+        await manager.record_login_history_bg(None, "127.0.0.1", "pytest", "failure")
+
+    session_fn.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_record_login_history_bg_persists_bounded_metadata() -> None:
     from app.services.auth.login_session_manager import LoginSessionManager
 

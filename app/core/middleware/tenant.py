@@ -55,6 +55,8 @@ class TenantContextMiddleware:
         if (
             not user_id
             or not session_id
+            or ":" in user_id
+            or ":" in session_id
             or len(signature) != 64
             or not signature.isascii()
         ):
@@ -80,7 +82,10 @@ class TenantContextMiddleware:
             # A raw X-Tenant-ID is only an untrusted hint and is ignored.
             return True
         token = None
-        if authorization is not None:
+        if cookie:
+            # Cookie takes precedence over Authorization: Bearer (parity with Go gateway).
+            pass
+        elif authorization is not None:
             # This exact endpoint owns a distinct Basic-auth service principal.
             # Its handler still verifies credentials and the source allowlist;
             # no user/session identity is inferred and no other path is exempt.

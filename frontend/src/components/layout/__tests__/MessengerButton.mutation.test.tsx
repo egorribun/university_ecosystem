@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   t: vi.fn((key: string) => key),
   useTranslation: vi.fn(),
   unreadCount: 0,
+  reducedMotion: false,
 }))
 
 vi.mock("@tanstack/react-router", () => ({
@@ -21,17 +22,24 @@ vi.mock("@/contexts/MessengerContextCore", () => ({
   useMessenger: () => ({ unreadCount: mocks.unreadCount }),
 }))
 
+vi.mock("@/hooks/useMediaQuery", () => ({
+  default: (query: string) =>
+    query === "(prefers-reduced-motion: reduce)" ? mocks.reducedMotion : false,
+}))
+
 vi.mock("framer-motion", () => ({
   m: {
     span: ({
       children,
       initial,
       animate,
+      transition,
       ...props
     }: {
       children?: ReactNode
-      initial?: Record<string, unknown>
+      initial?: Record<string, unknown> | false
       animate?: Record<string, unknown>
+      transition?: Record<string, unknown>
       className?: string
     }) => (
       <span
@@ -39,6 +47,7 @@ vi.mock("framer-motion", () => ({
         data-testid="messenger-unread-motion"
         data-motion-animate={JSON.stringify(animate)}
         data-motion-initial={JSON.stringify(initial)}
+        data-motion-transition={transition === undefined ? undefined : JSON.stringify(transition)}
       >
         {children}
       </span>
@@ -54,6 +63,7 @@ describe("MessengerButton mutation contracts", () => {
     mocks.t.mockReset().mockImplementation((key: string) => key)
     mocks.useTranslation.mockReset().mockReturnValue({ t: mocks.t })
     mocks.unreadCount = 0
+    mocks.reducedMotion = false
   })
 
   it("requests the navigation namespace and preserves the translated accessible name", () => {
@@ -92,5 +102,17 @@ describe("MessengerButton mutation contracts", () => {
     const motionWrapper = screen.getByTestId("messenger-unread-motion")
     expect(motionWrapper).toHaveAttribute("data-motion-initial", '{"scale":0}')
     expect(motionWrapper).toHaveAttribute("data-motion-animate", '{"scale":1}')
+    expect(motionWrapper).not.toHaveAttribute("data-motion-transition")
+  })
+
+  it("disables unread badge animation under prefers-reduced-motion", () => {
+    mocks.unreadCount = 5
+    mocks.reducedMotion = true
+    render(<MessengerButton />)
+
+    const motionWrapper = screen.getByTestId("messenger-unread-motion")
+    expect(motionWrapper).toHaveAttribute("data-motion-initial", "false")
+    expect(motionWrapper).toHaveAttribute("data-motion-animate", '{"scale":1}')
+    expect(motionWrapper).toHaveAttribute("data-motion-transition", '{"duration":0}')
   })
 })

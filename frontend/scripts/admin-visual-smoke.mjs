@@ -1052,7 +1052,13 @@ export function describeAdminSmokeFatalError(error) {
   return `${name} (message withheld)`
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : ""
+if (
+  invokedPath &&
+  (process.platform === "win32"
+    ? invokedPath.toLowerCase() === __filename.toLowerCase()
+    : invokedPath === __filename)
+) {
   main().catch((err) => {
     console.error(`Fatal error: admin visual capture failed: ${describeAdminSmokeFatalError(err)}`)
     process.exitCode = Number.isInteger(err?.visualExitCode) ? err.visualExitCode : 1

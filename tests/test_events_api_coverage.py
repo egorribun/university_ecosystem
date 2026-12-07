@@ -11,6 +11,7 @@ from app.api.events import (
     create_event,
     delete_event_file,
     semantic_search,
+    update_event,
     upload_event_file,
     upload_event_image,
 )
@@ -137,10 +138,10 @@ async def test_upload_event_image_exception(request_mock):
         with patch("app.api.events.scan_for_malware", AsyncMock()):
             with patch(
                 "app.api.events.save_upload",
-                AsyncMock(side_effect=Exception("Save failed")),
+                AsyncMock(side_effect=RuntimeError("Save failed")),
             ):
                 with patch("app.api.events.delete_static_file", AsyncMock()):
-                    with pytest.raises(Exception):  # noqa: B017
+                    with pytest.raises(RuntimeError, match="Save failed"):
                         await call_injected(
                             upload_event_image,
                             file,
@@ -198,4 +199,54 @@ async def test_semantic_search_etag_match(request_mock):
                         },
                     )
                     assert res.status_code == 304
-    vector_service.get_embedding.assert_awaited_once_with("test")
+                    vector_service.get_embedding.assert_awaited_once_with("test")
+
+
+@pytest.mark.asyncio
+async def test_update_event_rejects_out_of_range_and_non_positive_integer_ids(
+    request_mock,
+):
+    db = AsyncMock()
+    events_service = MagicMock()
+    events_service.update_event = AsyncMock()
+    checker = MagicMock()
+    checker.check_permission = AsyncMock(return_value=True)
+    user = MagicMock(spec=models.User, id=uuid.uuid4())
+    request_mock.query_params = {}
+
+    for invalid_id in (2**63, -(2**63) - 1):
+        with patch("app.api.events.resolve_locale", return_value="en"):
+            with pytest.raises(HTTPException) as exc:
+                await call_injected(
+                    update_event,
+                    event_id=invalid_id,
+                    data=schemas.EventUpdate(),
+                    request=request_mock,
+                    user=user,
+                    checker=checker,
+                    provides={
+                        "AsyncDatabaseSession": db,
+                        "EventService": events_service,
+                    },
+                )
+        assert exc.value.status_code == 422
+    db.get.assert_not_awaited()
+
+    db.get.return_value = MagicMock(spec=models.Event, image_url=None)
+    for non_positive_id in (0, -1):
+        with patch("app.api.events.resolve_locale", return_value="en"):
+            with pytest.raises(HTTPException) as exc:
+                await call_injected(
+                    update_event,
+                    event_id=non_positive_id,
+                    data=schemas.EventUpdate(),
+                    request=request_mock,
+                    user=user,
+                    checker=checker,
+                    provides={
+                        "AsyncDatabaseSession": db,
+                        "EventService": events_service,
+                    },
+                )
+        assert exc.value.status_code == 400
+    events_service.update_event.assert_not_awaited()

@@ -81,7 +81,9 @@ async function packageRecords(root, packageRoot) {
   const records = []
   async function visit(directory, prefix) {
     const entries = await readdir(directory, { withFileTypes: true })
-    for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
+    for (const entry of entries.sort((left, right) =>
+      compareCanonicalPaths(left.name, right.name)
+    )) {
       if (
         entry.name === OPTIONAL_WASM_PACKAGE_METADATA ||
         OPTIONAL_WASM_BINDGEN_DECLARATION.test(entry.name)

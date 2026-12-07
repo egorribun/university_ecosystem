@@ -23,7 +23,7 @@ import {
 } from "@/api/chat"
 import api from "@/api/client"
 import * as wsMessageSchema from "@/api/schemas/wsMessage"
-import { withExpectedConsole } from "../strictConsole"
+import { getStrictConsoleDiagnostics, withExpectedConsole } from "../strictConsole"
 
 const mocks = vi.hoisted(() => ({
   getDatabase: vi.fn(),
@@ -1122,16 +1122,29 @@ describe("useChatWebSocket outgoing controls and lifecycle edges", () => {
       }
     }
     vi.stubGlobal("WebSocket", ThrowingWebSocket)
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
     await withExpectedConsole("error", "[WebSocket] Failed to connect:", async () => {
       const rendered = renderHook(() => useChatWebSocket({ enabled: true }), {
         wrapper: ({ children }) => (
-          <QueryClientProvider client={new QueryClient()}>
+          <QueryClientProvider client={qc}>
             <WebSocketProvider>{children}</WebSocketProvider>
           </QueryClientProvider>
         ),
       })
-      await new Promise((resolve) => setTimeout(resolve, 50))
-      rendered.unmount()
+      try {
+        await waitFor(() =>
+          expect(
+            getStrictConsoleDiagnostics().some((diagnostic) =>
+              String(diagnostic.args[0] ?? "").includes("[WebSocket] Failed to connect:")
+            )
+          ).toBe(true)
+        )
+      } finally {
+        rendered.unmount()
+        qc.clear()
+      }
     })
   })
 

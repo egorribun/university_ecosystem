@@ -10,6 +10,31 @@ import { useId } from "react"
 import { useTranslation } from "react-i18next"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import { sanitizeUrl } from "@/utils/media"
+import { sanitizeHttpUrl } from "@/utils/sanitize"
+
+const hasControlChar = (value: string): boolean => {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
+const getSafeAvatarHref = (rawUrl?: string | null): string | null => {
+  const trimmed = rawUrl?.trim() ?? ""
+  if (!trimmed || hasControlChar(trimmed)) return null
+  if (/^\/(?!\/|\\)/.test(trimmed)) {
+    return trimmed
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return sanitizeHttpUrl(trimmed)
+  }
+  if (/^data:image\//i.test(trimmed)) {
+    return sanitizeUrl(trimmed)
+  }
+  return null
+}
 
 interface ProfileModalProps {
   user: User | UserPublicOut | null
@@ -146,21 +171,24 @@ export function ProfileModal({ user, loading, error, onClose }: ProfileModalProp
                           {user.is_active ? t("common:active") : t("common:inactive")}
                         </span>
                       </div>
-                      {user.avatar_url && (
-                        <a
-                          href={user.avatar_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="rounded-md border border-border-subtle p-4 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                        >
-                          <p className="mb-1 text-xs font-medium text-text-secondary">
-                            {t("messenger:avatar")}
-                          </p>
-                          <p className="text-sm font-medium text-brand">
-                            {t("messenger:viewAvatar")}
-                          </p>
-                        </a>
-                      )}
+                      {(() => {
+                        const safeAvatarHref = getSafeAvatarHref(user.avatar_url)
+                        return safeAvatarHref ? (
+                          <a
+                            href={safeAvatarHref}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-md border border-border-subtle p-4 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                          >
+                            <p className="mb-1 text-xs font-medium text-text-secondary">
+                              {t("messenger:avatar")}
+                            </p>
+                            <p className="text-sm font-medium text-brand">
+                              {t("messenger:viewAvatar")}
+                            </p>
+                          </a>
+                        ) : null
+                      })()}
                     </div>
                   </div>
                 )}

@@ -316,7 +316,8 @@ export default function InstallPrompt() {
     Boolean(userId) &&
     pushSupported &&
     notificationPermission === "default" &&
-    !/^\/(?:login|register)(?:\/|$)/.test(window.location.pathname) &&
+    (typeof window === "undefined" ||
+      !/^\/(?:login|register)(?:\/|$)/.test(window.location.pathname)) &&
     import.meta.env.VITE_LHCI !== "true"
   const shouldRenderPrompt = showInstallPanel || showPushPanel
 
@@ -409,18 +410,19 @@ export default function InstallPrompt() {
                     <div className="flex items-start justify-between gap-4">
                       <div className="flex items-center gap-3">
                         <div className="rounded-lg bg-brand-subtle p-2.5 text-brand">
-                          <Download className="h-5 w-5" />
+                          <Download className="h-5 w-5" aria-hidden="true" />
                         </div>
                         <h2 className="text-base font-semibold tracking-tight text-text-primary">
                           {t("system:installPrompt.installTitle", { appName })}
                         </h2>
                       </div>
                       <button
+                        type="button"
                         onClick={handleInstallDismiss}
                         aria-label={t("system:installPrompt.closeOffer")}
                         className={PROMPT_CLOSE_CLASS}
                       >
-                        <X className="h-5 w-5" />
+                        <X className="h-5 w-5" aria-hidden="true" />
                       </button>
                     </div>
                     <p className="text-sm leading-relaxed text-text-secondary">
@@ -452,18 +454,19 @@ export default function InstallPrompt() {
                     <div className="flex items-start justify-between gap-4">
                       <div className="flex items-center gap-3">
                         <div className="rounded-lg bg-brand-subtle p-2.5 text-brand">
-                          <Bell className="h-5 w-5" />
+                          <Bell className="h-5 w-5" aria-hidden="true" />
                         </div>
                         <h2 className="text-base font-semibold tracking-tight text-text-primary">
                           {t("system:installPrompt.notificationsTitle")}
                         </h2>
                       </div>
                       <button
+                        type="button"
                         onClick={handlePushDismiss}
                         aria-label={t("system:installPrompt.notificationsClose")}
                         className={PROMPT_CLOSE_CLASS}
                       >
-                        <X className="h-5 w-5" />
+                        <X className="h-5 w-5" aria-hidden="true" />
                       </button>
                     </div>
 
@@ -517,17 +520,18 @@ export default function InstallPrompt() {
               )}
             >
               {feedback.severity === "error" ? (
-                <AlertTriangle className="h-5 w-5 shrink-0" />
+                <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
               ) : (
-                <CheckCircle2 className="h-5 w-5 shrink-0" />
+                <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
               )}
               <p className="flex-1 text-sm font-medium">{feedback.text}</p>
               <button
+                type="button"
                 onClick={handleFeedbackClose}
                 aria-label={t("common:buttons.close")}
                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg opacity-strong transition-opacity hover:opacity-100"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           </m.div>
@@ -543,7 +547,10 @@ export default function InstallPrompt() {
             className="fixed inset-x-0 bottom-24 z-toast mx-auto w-full max-w-[28rem] px-6"
           >
             <div className="flex items-center gap-3 rounded-lg border border-border-subtle bg-surface-raised py-2 pl-4 pr-2 text-text-primary shadow-md">
-              <RefreshCw className="h-5 w-5 shrink-0 text-brand animate-spin-slow" />
+              <RefreshCw
+                className="h-5 w-5 shrink-0 text-brand animate-spin-slow motion-reduce:animate-none"
+                aria-hidden="true"
+              />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium">{t("system:installPrompt.updateAvailable")}</p>
               </div>
@@ -551,11 +558,12 @@ export default function InstallPrompt() {
                 {t("system:installPrompt.reload")}
               </Button>
               <button
+                type="button"
                 onClick={handleCloseUpdateToast}
                 aria-label={t("common:buttons.close")}
                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           </m.div>

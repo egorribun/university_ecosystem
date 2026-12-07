@@ -334,6 +334,7 @@ markers = [
   "flaky: marks as potentially flaky test",
   "security: marks as security-related test",
   "chaos: marks as chaos/resilience test requiring adversarial conditions",
+  "timeout: marks tests with an explicit execution timeout (pytest-timeout)",
 ]
 addopts = [
   "--strict-markers",
@@ -512,7 +513,7 @@ venv = ".venv"
 # Strict settings for new code
 reportMissingImports = true
 reportMissingTypeStubs = false
-reportUnusedImports = true
+reportUnusedImport = true
 reportUnusedVariable = "warning"
 reportDuplicateImport = true
 

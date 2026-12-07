@@ -23,23 +23,35 @@ _BLOCKED_NETWORKS: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (
     ipaddress.ip_network("169.254.0.0/16"),  # link-local / AWS IMDS
     ipaddress.ip_network("100.64.0.0/10"),  # CGNAT (RFC 6598)
     ipaddress.ip_network("0.0.0.0/8"),  # "this" network
-    ipaddress.ip_network("::/128"),  # IPv6 unspecified
-    ipaddress.ip_network("::1/128"),  # IPv6 loopback
+    ipaddress.ip_network("198.18.0.0/15"),  # benchmarking (RFC 2544)
+    ipaddress.ip_network("224.0.0.0/4"),  # IPv4 multicast
+    ipaddress.ip_network("240.0.0.0/4"),  # IPv4 reserved / future use
+    ipaddress.ip_network("::/96"),  # IPv4-compatible IPv6 (includes ::/128, ::1/128)
+    ipaddress.ip_network("64:ff9b::/96"),  # NAT64 well-known prefix (RFC 6052)
+    ipaddress.ip_network("64:ff9b:1::/48"),  # NAT64 local-use prefix (RFC 8215)
     ipaddress.ip_network("fc00::/7"),  # IPv6 ULA
     ipaddress.ip_network("fe80::/10"),  # IPv6 link-local
+    ipaddress.ip_network("fec0::/10"),  # IPv6 site-local (deprecated)
+    ipaddress.ip_network("ff00::/8"),  # IPv6 multicast
 )
 
 
-def _is_blocked(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    # IPv4-mapped IPv6 literals (for example ``::ffff:127.0.0.1``) carry the
-    # same trust-boundary semantics as their IPv4 address.  Normalize them
-    # before applying the network table so an alternate textual family cannot
-    # bypass the SSRF guard.
+def is_blocked_ip(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Return True if *addr* falls in a blocked/non-global network or embeds one."""
+    # IPv4-mapped (::ffff:0:0/96), 6to4 (2002::/16), and Teredo (2001::/32)
+    # carry embedded IPv4 trust-boundary semantics. Unwrap them before checking
+    # the network table so alternate address families cannot bypass SSRF guards.
     if isinstance(addr, ipaddress.IPv6Address):
-        mapped = addr.ipv4_mapped
-        if mapped is not None:
-            return _is_blocked(mapped)
+        if addr.ipv4_mapped is not None:
+            return is_blocked_ip(addr.ipv4_mapped)
+        if addr.sixtofour is not None and is_blocked_ip(addr.sixtofour):
+            return True
+        if addr.teredo is not None and any(is_blocked_ip(ip) for ip in addr.teredo):
+            return True
     return any(addr in net for net in _BLOCKED_NETWORKS)
+
+
+_is_blocked = is_blocked_ip
 
 
 def validate_public_https_url(url: str) -> None:

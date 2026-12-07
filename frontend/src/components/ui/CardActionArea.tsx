@@ -3,6 +3,7 @@ import { m, type HTMLMotionProps } from "framer-motion"
 import { cn } from "@/utils/cn"
 import { EASING } from "@/utils/motion"
 import { motion as motionTokens } from "@/theme/tokens"
+import useMediaQuery from "@/hooks/useMediaQuery"
 
 export type CardActionAreaProps<T extends ElementType = "button"> = {
   as?: T
@@ -14,6 +15,7 @@ export type CardActionAreaProps<T extends ElementType = "button"> = {
 
 export const CardActionArea = forwardRef<HTMLButtonElement, CardActionAreaProps>(
   ({ as: Component = "button", className, children, disabled, ...props }, ref) => {
+    const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
     // If it's a button, we ensure type="button" to prevent form submission
     const typeProps = Component === "button" ? { type: "button" as const } : {}
 
@@ -27,11 +29,15 @@ export const CardActionArea = forwardRef<HTMLButtonElement, CardActionAreaProps>
           disabled && "pointer-events-none opacity-60",
           className
         )}
-        whileHover={{
-          y: -4,
-          transition: { duration: motionTokens.durationFast, ease: EASING.premium },
-        }}
-        whileTap={{ scale: 0.98 }}
+        whileHover={
+          prefersReducedMotion
+            ? undefined
+            : {
+                y: -4,
+                transition: { duration: motionTokens.durationFast, ease: EASING.premium },
+              }
+        }
+        whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
         disabled={disabled}
         {...props}
       >

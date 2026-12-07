@@ -106,4 +106,29 @@ describe("Switch behavior contract", () => {
       scale: 1,
     })
   })
+
+  it("uses zero-duration transitions and skips initial thumb motion under reduced motion", () => {
+    const matchMediaSpy = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+    }))
+    try {
+      render(<Switch checked aria-label="reduced" />)
+      const input = screen.getByRole("switch", { name: "reduced" })
+      const root = input.parentElement as HTMLElement
+      const [, track, thumb] = Array.from(root.children) as HTMLElement[]
+
+      expect(JSON.parse(track?.dataset.transition ?? "null")).toEqual({ duration: 0 })
+      expect(JSON.parse(thumb?.dataset.initial ?? "null")).toBe(false)
+      expect(JSON.parse(thumb?.dataset.transition ?? "null")).toEqual({ duration: 0 })
+    } finally {
+      matchMediaSpy.mockRestore()
+    }
+  })
 })

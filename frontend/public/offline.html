@@ -74,6 +74,8 @@
       }
       button {
         font: inherit;
+        min-height: 44px;
+        min-width: 44px;
         padding: 0.75rem 1.75rem;
         border-radius: 999px;
         border: none;
@@ -91,6 +93,14 @@
       button:hover {
         transform: translateY(-1px);
         box-shadow: 0 10px 25px var(--button-shadow);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        button {
+          transition: none;
+        }
+        button:hover {
+          transform: none;
+        }
       }
       small {
         display: block;

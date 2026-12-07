@@ -144,3 +144,48 @@ func TestWebTransportSessionPreservesReadErrors(t *testing.T) {
 	_, _, err := session.ReadMessage()
 	require.ErrorIs(t, err, want)
 }
+
+func TestWebTransportSessionSharesLimitAcrossWhitespaceAndBody(t *testing.T) {
+	t.Run("accepts whitespace plus object within shared budget", func(t *testing.T) {
+		input := strings.Repeat(" ", 62) + `{}`
+		session := &WebTransportSession{stream: &framingTestStream{reader: strings.NewReader(input)}, readLimit: 64}
+		_, data, err := session.ReadMessage()
+		require.NoError(t, err)
+		require.Equal(t, `{}`, string(data))
+	})
+
+	for _, tc := range []struct {
+		name  string
+		input string
+		limit int64
+	}{
+		{name: "63 spaces plus empty object exceeds 64", input: strings.Repeat(" ", 63) + `{}`, limit: 64},
+		{name: "64 spaces before brace exceeds 64", input: strings.Repeat(" ", 64) + `{}`, limit: 64},
+		{name: "leading space plus exact object exceeds limit", input: " " + `{"type":"join"}`, limit: int64(len(`{"type":"join"}`))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session := &WebTransportSession{stream: &framingTestStream{reader: strings.NewReader(tc.input)}, readLimit: tc.limit}
+			_, data, err := session.ReadMessage()
+			require.ErrorContains(t, err, "exceeds read limit")
+			require.Empty(t, data)
+		})
+	}
+}
+
+func TestWebTransportSessionSetReadLimitConcurrentWithRead(t *testing.T) {
+	session := &WebTransportSession{
+		stream:    &framingTestStream{reader: strings.NewReader(`{}`)},
+		readLimit: 64,
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 10 {
+			session.SetReadLimit(64)
+		}
+	}()
+	_, data, err := session.ReadMessage()
+	<-done
+	require.NoError(t, err)
+	require.Equal(t, `{}`, string(data))
+}

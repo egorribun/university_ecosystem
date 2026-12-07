@@ -241,6 +241,16 @@ describe("EventDetailHeader", () => {
     expect(container.querySelector("time")).toHaveTextContent(/^formatted:2026-06-15T14:00:00Z$/)
   })
 
+  it("omits the dateTime attribute when startsAt is not a valid date", () => {
+    const { container } = render(
+      <EventDetailHeader {...baseProps} startsAt="not-a-date" endsAt={undefined} />
+    )
+
+    const time = container.querySelector("time")
+    expect(time).not.toBeNull()
+    expect(time).not.toHaveAttribute("dateTime")
+  })
+
   it("announces a registered status before the ended status in the live region", () => {
     render(<EventDetailHeader {...baseProps} isRegistered isEnded />)
     const liveRegion = document.querySelector('[aria-live="polite"]')

@@ -33,7 +33,14 @@ export function resolveSiteShareUrl(path: string): string | undefined {
   return new URL(path, window.location.origin).href
 }
 
-export function useShare({ title, url, onNotify, translations = {} }: ShareOptions) {
+const EMPTY_TRANSLATIONS: NonNullable<ShareOptions["translations"]> = {}
+
+export function useShare({
+  title,
+  url,
+  onNotify,
+  translations = EMPTY_TRANSLATIONS,
+}: ShareOptions) {
   const [sharing, setSharing] = useState(false)
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
   const [copyingLink, setCopyingLink] = useState(false)

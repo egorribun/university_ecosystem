@@ -29,7 +29,7 @@ export function useAnimatedFloat(target: number, durationSeconds: number): numbe
   const valRef = useRef<number>(reduce ? target : 0)
 
   useEffect(() => {
-    if (reduce) {
+    if (reduce || !Number.isFinite(durationSeconds) || durationSeconds <= 0) {
       setVal(target)
       valRef.current = target
       return

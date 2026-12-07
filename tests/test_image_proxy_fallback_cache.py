@@ -52,7 +52,7 @@ class _S3Objects:
         if key not in self.objects:
             raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
         body = AsyncMock()
-        body.read.return_value = self.objects[key]
+        body.read.side_effect = [self.objects[key], b""]
         body.__aenter__.return_value = body
         return {"Body": body}
 

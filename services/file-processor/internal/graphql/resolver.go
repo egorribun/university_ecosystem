@@ -2,6 +2,7 @@ package graphql
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -93,6 +94,9 @@ func resizeOptions(input ProcessFileInput) map[string]interface{} {
 
 // ProcessFile starts a file processing job.
 func (r *Resolver) ProcessFile(ctx context.Context, args struct{ Input ProcessFileInput }) (*FileJobResolver, error) {
+	if r == nil {
+		return nil, errors.New("resolver is nil")
+	}
 	if _, supported := jobcontract.AllowedTypes[args.Input.Type]; !supported {
 		return nil, fmt.Errorf("unsupported file type: %q", args.Input.Type)
 	}
@@ -112,25 +116,11 @@ func (r *Resolver) ProcessFile(ctx context.Context, args struct{ Input ProcessFi
 	var capabilityClaims pb.ProcessingCapabilityClaims
 	var capabilityNow time.Time
 	if r.RequireCapability {
-		identity, ok := pb.ProcessingIdentityFromContext(ctx)
-		if !ok {
-			return nil, fmt.Errorf("file processing authorization required")
+		capabilityClaims, capabilityNow, err = r.authorizeProcessCapability(ctx, args.Input, safeSourceKey, safeDestKey)
+		if err != nil {
+			return nil, err
 		}
-		now := time.Now().UTC()
-		if r.Now != nil {
-			now = r.Now().UTC()
-		}
-		capabilityNow = now
-		claims, verifyErr := pb.VerifyProcessingCapability(args.Input.Capability, r.CapabilitySecret, now)
-		if verifyErr != nil || !claims.Matches(pb.ProcessingCapabilityExpectation{
-			ID: claims.ID, Type: args.Input.Type, SourceKey: safeSourceKey,
-			DestKey: safeDestKey, UserID: identity.UserID,
-			SessionID: identity.SessionID, TenantID: identity.TenantID,
-		}) {
-			return nil, fmt.Errorf("file processing authorization required")
-		}
-		capabilityClaims = claims
-		jobID = claims.ID
+		jobID = capabilityClaims.ID
 	}
 
 	job := workflow.ProcessJob{
@@ -147,12 +137,21 @@ func (r *Resolver) ProcessFile(ctx context.Context, args struct{ Input ProcessFi
 	workflowOptions := client.StartWorkflowOptions{
 		// All ingresses use the same workflow namespace. This is a second line of
 		// defense if a deployment has not yet wired a shared replay guard.
-		ID:                    "file-process-" + job.ID,
-		TaskQueue:             "FILE_PROCESSING_TASK_QUEUE",
-		WorkflowIDReusePolicy: enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
+		ID:                       "file-process-" + job.ID,
+		TaskQueue:                "FILE_PROCESSING_TASK_QUEUE",
+		WorkflowExecutionTimeout: 30 * time.Minute,
+		WorkflowIDReusePolicy:    enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
 	}
 
-	run, err := r.TemporalClient.ExecuteWorkflow(ctx, workflowOptions, workflow.FileProcessingWorkflow, job)
+	if r.TemporalClient == nil {
+		return nil, errors.New("temporal client unavailable")
+	}
+
+	const workflowStartTimeout = 5 * time.Second
+	startCtx, startCancel := context.WithTimeout(ctx, workflowStartTimeout)
+	defer startCancel()
+
+	run, err := r.TemporalClient.ExecuteWorkflow(startCtx, workflowOptions, workflow.FileProcessingWorkflow, job)
 	if err != nil {
 		// REJECT_DUPLICATE is the shared idempotency boundary for every ingress.
 		// Treat a duplicate submission as a successful handoff to the existing
@@ -174,18 +173,7 @@ func (r *Resolver) ProcessFile(ctx context.Context, args struct{ Input ProcessFi
 	// cannot create a second workflow even if this defense-in-depth registry is
 	// temporarily unavailable.
 	if r.RequireCapability && r.ReplayGuard != nil {
-		if _, replayErr := pb.ConsumeCapabilityReplay(
-			ctx,
-			r.ReplayGuard,
-			capabilityClaims.Nonce,
-			time.Unix(capabilityClaims.ExpiresAt, 0),
-			capabilityNow,
-		); replayErr != nil {
-			// The deterministic Temporal workflow ID remains the idempotency
-			// authority. Keep the accepted job successful while recording a
-			// non-sensitive diagnostic for an unavailable replay guard.
-			slog.Default().ErrorContext(ctx, "capability replay admission failed after workflow start", "error_type", fmt.Sprintf("%T", replayErr))
-		}
+		r.recordReplayAdmission(ctx, capabilityClaims, capabilityNow)
 	}
 
 	return &FileJobResolver{
@@ -193,6 +181,50 @@ func (r *Resolver) ProcessFile(ctx context.Context, args struct{ Input ProcessFi
 		status:    "STARTED",
 		resultURL: "",
 	}, nil
+}
+
+func (r *Resolver) authorizeProcessCapability(
+	ctx context.Context,
+	input ProcessFileInput,
+	safeSourceKey string,
+	safeDestKey string,
+) (pb.ProcessingCapabilityClaims, time.Time, error) {
+	identity, ok := pb.ProcessingIdentityFromContext(ctx)
+	if !ok {
+		return pb.ProcessingCapabilityClaims{}, time.Time{}, fmt.Errorf("file processing authorization required")
+	}
+	now := time.Now().UTC()
+	if r.Now != nil {
+		now = r.Now().UTC()
+	}
+	claims, verifyErr := pb.VerifyProcessingCapability(input.Capability, r.CapabilitySecret, now)
+	if verifyErr != nil || !claims.Matches(pb.ProcessingCapabilityExpectation{
+		ID: claims.ID, Type: input.Type, SourceKey: safeSourceKey,
+		DestKey: safeDestKey, UserID: identity.UserID,
+		SessionID: identity.SessionID, TenantID: identity.TenantID,
+	}) {
+		return pb.ProcessingCapabilityClaims{}, time.Time{}, fmt.Errorf("file processing authorization required")
+	}
+	return claims, now, nil
+}
+
+func (r *Resolver) recordReplayAdmission(
+	ctx context.Context,
+	claims pb.ProcessingCapabilityClaims,
+	now time.Time,
+) {
+	if _, replayErr := pb.ConsumeCapabilityReplay(
+		ctx,
+		r.ReplayGuard,
+		claims.Nonce,
+		time.Unix(claims.ExpiresAt, 0),
+		now,
+	); replayErr != nil {
+		// The deterministic Temporal workflow ID remains the idempotency
+		// authority. Keep the accepted job successful while recording a
+		// non-sensitive diagnostic for an unavailable replay guard.
+		slog.Default().ErrorContext(ctx, "capability replay admission failed after workflow start", "error_type", fmt.Sprintf("%T", replayErr))
+	}
 }
 
 // -- Sub-Resolvers --
@@ -232,8 +264,13 @@ func (r *FileJobResolver) JobID() gql.ID { return gql.ID(r.jobID) }
 // Status returns the job status.
 func (r *FileJobResolver) Status() string { return r.status }
 
-// ResultURL returns the result URL.
-func (r *FileJobResolver) ResultURL() *string { return &r.resultURL }
+// ResultURL returns the result URL, or nil when not yet available.
+func (r *FileJobResolver) ResultURL() *string {
+	if r.resultURL == "" {
+		return nil
+	}
+	return &r.resultURL
+}
 
 // ProcessFileInput defines the input for the ProcessFile mutation.
 type ProcessFileInput struct {

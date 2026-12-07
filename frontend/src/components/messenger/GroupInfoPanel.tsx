@@ -326,7 +326,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                     const id = String(member.id)
                     const isSelf = id === currentUserId
                     const isMemberOwner = ownerId === id
-                    const online = presenceMap[id]?.active
+                    const online = Object.hasOwn(presenceMap, id) ? presenceMap[id]?.active : false
                     // Owner can kick anyone but themselves; everyone can leave (self).
                     const canRemove = isSelf || (isOwner && !isMemberOwner)
                     return (

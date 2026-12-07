@@ -105,7 +105,7 @@ class InfrastructureProvider(Provider):
         try:
             yield FraudDetectionService(redis_client=client)
         finally:
-            await client.close()
+            await client.aclose()
 
     @provide(scope=Scope.APP)
     async def session_backend(self) -> SessionBackend:

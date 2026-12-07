@@ -36,7 +36,11 @@ from app.core.config import settings
 from app.core.database import async_session
 from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
-from app.core.ssrf import validate_and_resolve, validate_public_https_url
+from app.core.ssrf import (
+    is_blocked_ip,
+    validate_and_resolve,
+    validate_public_https_url,
+)
 from app.models import PushSubscription, User
 
 if TYPE_CHECKING:
@@ -218,7 +222,7 @@ def _reject_non_global_endpoint_host(endpoint: str) -> None:
         address = ipaddress.ip_address(hostname)
     except ValueError:
         return
-    if not address.is_global:
+    if not address.is_global or is_blocked_ip(address):
         raise ValueError("URL host must be a globally routable address")
 
 
@@ -237,7 +241,7 @@ def _reject_non_global_resolved_addresses(
             address = ipaddress.ip_address(raw_address)
         except (TypeError, ValueError) as exc:
             raise ValueError("DNS resolver returned an invalid address") from exc
-        if not address.is_global:
+        if not address.is_global or is_blocked_ip(address):
             if address.is_unspecified:
                 raise ValueError("URL resolved to an unspecified address")
             raise ValueError("URL resolved to a non-global address")

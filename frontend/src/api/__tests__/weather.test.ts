@@ -556,6 +556,24 @@ describe("fetchWeatherSnapshot", () => {
       cause: expect.objectContaining({ message: "caller cancelled" }),
     })
   })
+
+  it("reports an aborted external signal as aborted", async () => {
+    const controller = new AbortController()
+    controller.abort()
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new DOMException("Aborted", "AbortError")))
+
+    const caught = await fetchWeatherSnapshot({
+      coordinates: { lat: 41, lon: 42 },
+      signal: controller.signal,
+    }).catch((error: unknown) => error)
+
+    expect(caught).toBeInstanceOf(WeatherFetchError)
+    expect(caught).toMatchObject({
+      name: "WeatherFetchError",
+      message: "Weather request aborted",
+      aborted: true,
+    })
+  })
 })
 
 describe("readWeatherCache", () => {

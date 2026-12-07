@@ -46,12 +46,24 @@ self.addEventListener('push', (event) => {
   );
 });
 
+function resolveSafeTargetUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return null;
+  try {
+    const parsed = new URL(rawUrl, self.location.origin);
+    if (parsed.origin !== self.location.origin) return null;
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     (async () => {
       event.notification.close();
       const notificationData = event.notification.data || {};
-      const targetUrl = notificationData.url;
+      const targetUrl = resolveSafeTargetUrl(notificationData.url);
 
       const windowClients = await self.clients.matchAll({
         type: 'window',
@@ -59,7 +71,7 @@ self.addEventListener('notificationclick', (event) => {
       });
 
       for (const client of windowClients) {
-        if (client.url === targetUrl && 'focus' in client) {
+        if (targetUrl && client.url === targetUrl && 'focus' in client) {
           await client.focus();
           return;
         }

@@ -27,6 +27,9 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi import FastAPI, Request
+
+pytest.importorskip("grp", reason="Gunicorn worker contracts require POSIX grp/fcntl")
+
 from gunicorn.config import Config, ForwardedAllowIPS
 from gunicorn.glogging import Logger
 from starlette.types import ASGIApp, Receive, Scope, Send

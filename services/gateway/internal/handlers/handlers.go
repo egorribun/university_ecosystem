@@ -77,7 +77,7 @@ func ProxyHandler(proxy *httputil.ReverseProxy, internalSecret []byte) gin.Handl
 		// RZ-14-05: Sign identity headers with HMAC-SHA256 so the backend can
 		// cryptographically verify that this request passed through the gateway.
 		// Signature covers "{user_id}:{session_id}:{tenant_id}" (or "{user_id}:{session_id}").
-		if len(internalSecret) > 0 && hasUser && userOK && hasSession && sessionOK {
+		if len(internalSecret) > 0 && userID != "" && sessionID != "" {
 			mac := hmac.New(sha256.New, internalSecret)
 			if tenantID != "" {
 				mac.Write([]byte(userID + ":" + sessionID + ":" + tenantID))
@@ -287,6 +287,11 @@ func FileProcessSyncHandler(ctx context.Context, grpcConn *grpc.ClientConn, file
 
 		verifiedCapability, ok := verifyFileProcessCapability(c, req, capabilitySecrets...)
 		if !ok {
+			return
+		}
+
+		if fileClient == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "File processor unavailable"})
 			return
 		}
 

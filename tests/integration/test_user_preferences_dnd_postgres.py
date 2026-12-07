@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import signal
 from collections.abc import AsyncIterator
 from datetime import time
 
@@ -37,7 +38,11 @@ owned_baseline_server = owned.owned_baseline_server
 _RUN = os.getenv("RUN_INTEGRATION_TESTS") == "1"
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.timeout(300, method="signal", func_only=False),
+    pytest.mark.timeout(
+        300,
+        method="signal" if hasattr(signal, "SIGALRM") else "thread",
+        func_only=False,
+    ),
     pytest.mark.skipif(not _RUN, reason="Set RUN_INTEGRATION_TESTS=1 to run"),
 ]
 

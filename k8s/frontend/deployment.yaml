@@ -6,7 +6,6 @@ metadata:
   namespace: university-ecosystem
   annotations:
     checkov.io/skip1: CKV_K8S_43=IMAGE_TAG is replaced with an immutable digest by the deployment pipeline
-    checkov.io/skip2: CKV_K8S_40=the image declares the non-root node user at UID 1000; forcing a different UID breaks file ownership
   labels:
     app.kubernetes.io/name: frontend
     app.kubernetes.io/component: web
@@ -35,7 +34,12 @@ spec:
         app.kubernetes.io/component: web
     spec:
       automountServiceAccountToken: false
+      # The runtime image's dedicated non-root app account uses UID/GID 10001.
       securityContext:                    # TD-28-01: match backend seccompProfile
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       # TD-33-01: Spread replicas across nodes so a single node failure doesn't
@@ -68,6 +72,10 @@ spec:
           image: ${IMAGE_REGISTRY}/frontend:${IMAGE_TAG}  # RZ-33-25: match Kyverno restrict-image-registries; checkov:skip=CKV_K8S_43:IMAGE_TAG is replaced with an immutable digest by the deployment pipeline
           imagePullPolicy: Always
           env:
+            # Node SSR requests and JWKS discovery use the in-cluster backend;
+            # browser requests remain relative and flow through the gateway.
+            - name: BACKEND_ORIGIN
+              value: "http://backend:80"
             - name: JWT_ISSUER
               valueFrom:
                 configMapKeyRef:
@@ -104,8 +112,9 @@ spec:
             timeoutSeconds: 3
           securityContext:
             runAsNonRoot: true
-            # The image's declared non-root `node` user is UID 1000.
-            runAsUser: 1000
+            # The image's declared non-root `app` user is UID/GID 10001.
+            runAsUser: 10001
+            runAsGroup: 10001
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:

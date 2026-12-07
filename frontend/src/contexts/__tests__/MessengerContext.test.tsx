@@ -1,7 +1,7 @@
-import { renderHook, waitFor, act } from "@testing-library/react"
+import { render, renderHook, waitFor, act } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { ReactNode } from "react"
+import { useEffect, type ReactNode } from "react"
 
 /**
  * Wave 183 SW13 — MessengerContext unit tests.
@@ -325,7 +325,9 @@ describe("MessengerContext", () => {
             id: "chat-2",
             participants: [{ id: "other" }],
             unread_count: 0,
-            presence: { existing: { active: false, last_seen_at: null } },
+            presence: JSON.parse(
+              '{"__proto__":{"active":true,"last_seen_at":null},"constructor":{"active":true,"last_seen_at":null},"prototype":{"active":true,"last_seen_at":null},"existing":{"active":false,"last_seen_at":null}}'
+            ),
           },
         ],
         has_more: false,
@@ -336,6 +338,7 @@ describe("MessengerContext", () => {
       await waitFor(() =>
         expect(result.current.presenceMap.existing).toEqual({ active: false, last_seen_at: null })
       )
+      expect(typeof result.current.presenceMap["toString"]).toBe("undefined")
 
       const callArgs = mocks.useChatWebSocket.mock.calls[0]![0]
       const onPresenceUpdate = callArgs.onPresenceUpdate as (
@@ -346,15 +349,28 @@ describe("MessengerContext", () => {
 
       act(() => {
         onPresenceUpdate("", true, null)
+        onPresenceUpdate("__proto__", true, null)
+        onPresenceUpdate("constructor", true, null)
+        onPresenceUpdate("prototype", true, null)
+        onPresenceUpdate("toString", true, null)
+        onPresenceUpdate("valueOf", true, null)
         onPresenceUpdate("u".repeat(40), true, null)
         onPresenceUpdate("peer", "yes", null)
         onPresenceUpdate("peer", true, 42)
         onPresenceUpdate("peer", true, "x".repeat(50))
       })
       expect(result.current.presenceMap.peer).toBeUndefined()
+      expect(typeof result.current.presenceMap["toString"]).toBe("undefined")
+      expect(Object.prototype.hasOwnProperty.call(result.current.presenceMap, "constructor")).toBe(
+        false
+      )
+      expect(Object.prototype.hasOwnProperty.call(result.current.presenceMap, "prototype")).toBe(
+        false
+      )
 
       act(() => {
         onPresenceUpdate("peer", true, "2026-07-31T10:00:00Z")
+        onPresenceUpdate("other", true, null)
       })
 
       await waitFor(() =>
@@ -369,6 +385,7 @@ describe("MessengerContext", () => {
         last_seen_at: "2026-07-31T10:00:00Z",
       })
       expect(cached.items[1].presence.existing).toEqual({ active: false, last_seen_at: null })
+      expect(cached.items[1].presence.other).toEqual({ active: true, last_seen_at: null })
 
       currentQueryClient!.removeQueries({ queryKey: ["chats"] })
       act(() => {
@@ -490,6 +507,187 @@ describe("MessengerContext", () => {
       queryClient.removeQueries({ queryKey: ["chats"] })
       act(() => {
         callArgs.onRead("chat-without-cache", "user-2", "newer")
+      })
+    })
+
+    it("clears presenceMap on logout and user switch, and ignores stale callbacks", async () => {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+      let latest!: ReturnType<typeof useMessenger>
+      const handleValue = (value: ReturnType<typeof useMessenger>) => {
+        latest = value
+      }
+      const Consumer = ({ onValue }: { onValue: (v: ReturnType<typeof useMessenger>) => void }) => {
+        const value = useMessenger()
+        useEffect(() => {
+          onValue(value)
+        }, [onValue, value])
+        return null
+      }
+
+      mocks.useAuth.mockReturnValue({ isAuth: true, user: { id: "user-a" } })
+      mocks.chatApi.getChats.mockResolvedValue({
+        items: [
+          {
+            id: "c1",
+            participants: [{ id: "peer-1" }],
+            unread_count: 0,
+            presence: { "peer-1": { active: true, last_seen_at: null } },
+          },
+        ],
+        has_more: false,
+        next_cursor: null,
+      })
+
+      const { rerender } = render(
+        <QueryClientProvider client={qc}>
+          <MessengerProvider>
+            <Consumer onValue={handleValue} />
+          </MessengerProvider>
+        </QueryClientProvider>
+      )
+      await waitFor(() =>
+        expect(latest?.presenceMap["peer-1"]).toEqual({ active: true, last_seen_at: null })
+      )
+
+      const latestCall = mocks.useChatWebSocket.mock.calls.at(-1)![0]
+      mocks.useAuth.mockReturnValue({ isAuth: false, user: null })
+      rerender(
+        <QueryClientProvider client={qc}>
+          <MessengerProvider>
+            <Consumer onValue={handleValue} />
+          </MessengerProvider>
+        </QueryClientProvider>
+      )
+
+      await waitFor(() => expect(latest.presenceMap).toEqual({}))
+      act(() => {
+        latestCall.onPresenceUpdate("peer-1", true, null)
+        latestCall.onRead("c1", "peer-1", "2026-12-07T12:00:00Z")
+      })
+      expect(latest.presenceMap).toEqual({})
+
+      mocks.useAuth.mockReturnValue({ isAuth: true, user: { id: "user-b" } })
+      mocks.chatApi.getChats.mockResolvedValueOnce({
+        items: [],
+        has_more: false,
+        next_cursor: null,
+      })
+      rerender(
+        <QueryClientProvider client={qc}>
+          <MessengerProvider>
+            <Consumer onValue={handleValue} />
+          </MessengerProvider>
+        </QueryClientProvider>
+      )
+      await waitFor(() => expect(latest.presenceMap).toEqual({}))
+    })
+
+    it("guards malformed caches, invalid chat.presence/onRead payloads, and stale HTTP presence overwrites", async () => {
+      let resolveChats!: (value: unknown) => void
+      mocks.chatApi.getChats.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveChats = resolve
+          })
+      )
+      mocks.useAuth.mockReturnValue({ isAuth: true, user: { id: "user-a" } })
+
+      const { result } = renderHook(() => useMessenger(), { wrapper })
+      const callArgs = mocks.useChatWebSocket.mock.calls[0]![0]
+
+      act(() => {
+        callArgs.onPresenceUpdate("peer-1", true, "2026-12-07T12:00:00Z")
+      })
+      expect(result.current.presenceMap["peer-1"]).toEqual({
+        active: true,
+        last_seen_at: "2026-12-07T12:00:00Z",
+      })
+
+      await act(async () => {
+        resolveChats({
+          items: [
+            null,
+            {
+              id: "c1",
+              participants: [{ id: "peer-1" }],
+              unread_count: 0,
+              presence: {
+                "peer-1": { active: false, last_seen_at: "2026-12-07T11:00:00Z" },
+                validNew: { active: true, last_seen_at: null },
+                badStatus: { active: "nope", last_seen_at: null },
+                badTimestamp: { active: true, last_seen_at: 123 },
+                toString: { active: true, last_seen_at: null },
+              },
+            },
+            {
+              id: "c2",
+              participants: null,
+              unread_count: 0,
+              presence: ["not-an-object"],
+            },
+          ],
+          has_more: false,
+          next_cursor: null,
+        })
+      })
+
+      await waitFor(() =>
+        expect(result.current.presenceMap.validNew).toEqual({ active: true, last_seen_at: null })
+      )
+
+      // Newer WS presence must not be clobbered by older in-flight HTTP response
+      expect(result.current.presenceMap["peer-1"]).toEqual({
+        active: true,
+        last_seen_at: "2026-12-07T12:00:00Z",
+      })
+      expect(result.current.presenceMap.badStatus).toBeUndefined()
+      expect(result.current.presenceMap.badTimestamp).toBeUndefined()
+
+      // Malformed cache shape must not throw on WS updates
+      currentQueryClient!.setQueryData(["chats"], {
+        items: {},
+        has_more: false,
+        next_cursor: null,
+      })
+      expect(() => {
+        act(() => {
+          callArgs.onPresenceUpdate("peer-1", false, null)
+          callArgs.onRead("c1", "peer-1", "2026-12-07T12:05:00Z")
+        })
+      }).not.toThrow()
+
+      // Malformed chat item inside array must not throw
+      currentQueryClient!.setQueryData(["chats"], {
+        items: [null, { id: "c2", participants: "not-array", presence: [] }],
+        has_more: false,
+        next_cursor: null,
+      })
+      currentQueryClient!.setQueryData(["chats", "c2"], "not-an-object")
+      expect(() => {
+        act(() => {
+          callArgs.onPresenceUpdate("peer-2", true, null)
+          callArgs.onRead("c2", "peer-2", "2026-12-07T12:05:00Z")
+          callArgs.onRead("__proto__", "peer-2", "2026-12-07T12:05:00Z")
+          callArgs.onRead("c2", "toString", "2026-12-07T12:05:00Z")
+          callArgs.onRead("c2", "peer-2", 42)
+        })
+      }).not.toThrow()
+
+      // Non-participating valid chat + valid chat without presence object
+      currentQueryClient!.setQueryData(["chats"], {
+        items: [
+          { id: "c3", participants: [{ id: "other" }] },
+          { id: "c4", participants: [{ id: "peer-3" }], presence: "invalid" },
+        ],
+        has_more: false,
+        next_cursor: null,
+      })
+      act(() => {
+        callArgs.onPresenceUpdate("peer-3", true, null)
+      })
+      expect(currentQueryClient!.getQueryData<any>(["chats"]).items[1].presence["peer-3"]).toEqual({
+        active: true,
+        last_seen_at: null,
       })
     })
   })

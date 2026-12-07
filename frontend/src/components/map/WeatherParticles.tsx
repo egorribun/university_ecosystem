@@ -199,7 +199,7 @@ export function WeatherParticles({ condition, isDark }: WeatherParticlesProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const particlesRef = useRef<Particle[]>(createEmptyParticleBuffer())
   const frameRef = useRef<number>(0)
-  const pausedRef = useRef(false)
+  const pausedRef = useRef(typeof document !== "undefined" ? document.hidden : false)
 
   // Storm flash state
   const flashRef = useRef<StormFlashState | null>(null)

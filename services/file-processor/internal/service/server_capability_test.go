@@ -237,3 +237,52 @@ func TestProcessFile_TemporalFailureDoesNotBurnCapability(t *testing.T) {
 	require.NoError(t, replayErr)
 	require.False(t, accepted, "successful retry must record the capability after workflow start")
 }
+
+func TestProcessFile_UsesVerificationTimestampAtClockBoundary(t *testing.T) {
+	req := capabilityRequest()
+	registry := pb.NewCapabilityReplayRegistry(4)
+	verifiedNow := time.Unix(1_700_000_000, 0).UTC()
+	expiresAt := verifiedNow.Add(time.Second)
+	token, err := pb.MintProcessingCapabilityAt([]byte(capabilityKey), pb.ProcessingCapabilityClaims{
+		ID:        req.Id,
+		Type:      req.Type,
+		SourceKey: req.SourceKey,
+		DestKey:   req.DestKey,
+		UserID:    "u-1",
+		SessionID: "session-1",
+		ExpiresAt: expiresAt.Unix(),
+		Nonce:     "nonce-boundary-1",
+	}, verifiedNow)
+	require.NoError(t, err)
+
+	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs(
+		strings.ToLower(pb.ProcessingCapabilityHeader), token,
+	))
+	ctx = pb.WithProcessingIdentity(ctx, pb.ProcessingIdentity{UserID: "u-1", SessionID: "session-1"})
+
+	clock := verifiedNow
+	server := &Server{
+		CapabilitySecret:  []byte(capabilityKey),
+		RequireCapability: true,
+		ReplayGuard:       registry,
+		Now:               func() time.Time { return clock },
+		TemporalClient: &mockTemporalClient{executeFunc: func(context.Context, client.StartWorkflowOptions, interface{}, ...interface{}) (client.WorkflowRun, error) {
+			// Advance clock past capability expiry while ExecuteWorkflow is in flight.
+			clock = expiresAt.Add(time.Second)
+			return &mockWorkflowRun{id: "boundary-accepted"}, nil
+		}},
+	}
+
+	resp, err := server.ProcessFile(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, "boundary-accepted", resp.JobId)
+
+	accepted, replayErr := registry.ConsumeAt(
+		context.Background(),
+		"nonce-boundary-1",
+		expiresAt,
+		verifiedNow,
+	)
+	require.NoError(t, replayErr)
+	require.False(t, accepted, "nonce must be recorded using verification timestamp even if ExecuteWorkflow crosses ExpiresAt")
+}

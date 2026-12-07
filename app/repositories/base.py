@@ -129,7 +129,8 @@ class ReadOnlyRepository[T: Base, DTOT: BaseModel](abc.ABC):
             if order_column is not None
             else cast("type[Identifiable]", self.model).id
         )
-        stmt = select(self.model).order_by(col.asc()).limit(limit)
+        capped = min(max(limit, 1), self._LIST_MAX_LIMIT)
+        stmt = select(self.model).order_by(col.asc()).limit(capped)
         if extra_filters:
             for f in extra_filters:
                 stmt = stmt.where(f)

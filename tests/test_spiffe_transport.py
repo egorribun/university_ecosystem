@@ -778,3 +778,22 @@ def test_handshake_diagnostics_do_not_claim_connections_they_do_not_own(
             probe_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
             reason="PEER_DID_NOT_RETURN_A_CERTIFICATE",
         )
+
+
+def test_connection_lost_without_transport_skips_guard_remove() -> None:
+    guard = Mock(spec=TransportGuard)
+    http_cls, ws_cls = guarded_protocols(guard)
+    config = Config(app=lambda s, r, sd: None, lifespan="off", log_config=None)
+    config.load()
+
+    loop = asyncio.new_event_loop()
+    try:
+        for protocol_cls in (http_cls, ws_cls):
+            protocol = protocol_cls(config, ServerState(), {}, _loop=loop)
+            protocol.connection_lost(None)
+            protocol.transport = None
+            protocol.connection_lost(RuntimeError("closed before handshake"))
+    finally:
+        loop.close()
+
+    guard.remove.assert_not_called()

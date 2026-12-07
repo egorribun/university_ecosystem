@@ -33,28 +33,36 @@ const createPolicy = async (windowInstance: TrustedTypesWindow): Promise<Trusted
   return windowInstance.__dompurifyNewsPolicy || null
 }
 
+const escapeHtml = (value: string): string =>
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;")
+
 export const sanitizeNewsHtml = async (
   dirty: string | null | undefined
 ): Promise<string | TrustedHTML> => {
   const source = dirty ?? ""
 
   if (typeof window !== "undefined") {
-    if (!(await ensureWasmSanitizerInitialized())) return htmlToPlainText(source)
+    if (!(await ensureWasmSanitizerInitialized())) return escapeHtml(htmlToPlainText(source))
     const windowInstance = window as TrustedTypesWindow
     const policy = await createPolicy(windowInstance)
     if (policy) {
       try {
         return policy.createHTML(source)
       } catch {
-        return htmlToPlainText(source)
+        return escapeHtml(htmlToPlainText(source))
       }
     }
   }
   try {
     return sanitize_rich_text(source)
   } catch {
-    // RZ-24-04: WASM fallback — render text only when wasm-sanitizer unavailable.
-    return htmlToPlainText(source)
+    // RZ-24-04: WASM fallback — render escaped text only when wasm-sanitizer unavailable.
+    return escapeHtml(htmlToPlainText(source))
   }
 }
 
@@ -75,11 +83,12 @@ const TELEGRAM_HOSTS = new Set(["t.me", "telegram.me"])
 
 /** Parse an absolute or same-origin http(s) URL without embedded credentials. */
 const parseHttpUrl = (raw: string | null | undefined): URL | undefined => {
-  if (!raw) return undefined
+  const trimmed = typeof raw === "string" ? raw.trim() : ""
+  if (!trimmed) return undefined
   try {
     // Without a window only absolute URLs parse; relative ones are rejected.
     const base = typeof window === "undefined" ? undefined : window.location.origin
-    const parsed = new URL(raw, base)
+    const parsed = new URL(trimmed, base)
     const protocol = parsed.protocol.toLowerCase()
     if (protocol !== "http:" && protocol !== "https:") return undefined
     if (parsed.username || parsed.password) return undefined

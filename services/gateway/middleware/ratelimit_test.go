@@ -472,3 +472,163 @@ func TestNewFallbackRateLimiter_ExemptsPublicStaticReadsButNotOtherRoutes(t *tes
 	}
 	assert.Equal(t, http.StatusTooManyRequests, last)
 }
+
+func TestRateLimiter_NegativeCleanupIntervalDoesNotPanic(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	rl := NewFallbackRateLimiter()
+	rl.cleanupInterval = -time.Second
+	t.Cleanup(func() {
+		cancel()
+		assert.NoError(t, rl.Close())
+	})
+
+	assert.NotPanics(t, func() {
+		rl.startFallbackCleanup(ctx)
+	})
+}
+
+func TestIsPublicStaticRead_RejectsTraversalAndDotSegments(t *testing.T) {
+	assert.False(t, isPublicStaticRead(nil))
+	assert.False(t, isPublicStaticRead(&http.Request{Method: http.MethodGet}))
+
+	cases := []struct {
+		method string
+		target string
+		want   bool
+	}{
+		{http.MethodGet, "/static/../api/v1/users/me", false},
+		{http.MethodHead, "/static/../api/v1/users/me", false},
+		{http.MethodGet, "/static/%2e%2e/api/v1/users/me", false},
+		{http.MethodGet, "/static/./img.png", false},
+		{http.MethodGet, `/static/..\api/v1/users/me`, false},
+		{http.MethodGet, "/static/", false},
+		{http.MethodGet, "//static/img/logo.png", false},
+		{http.MethodGet, "/static/img/logo.v1.png", true},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.target, nil)
+		assert.Equal(t, tc.want, isPublicStaticRead(req), "%s %s", tc.method, tc.target)
+	}
+}
+
+func TestRateLimiter_IsHealthPath_RejectsTraversalAndDotSegments(t *testing.T) {
+	assert.False(t, isHealthPath(""))
+	assert.False(t, isHealthPath("/health/../api/v1/users/me"))
+	assert.False(t, isHealthPath("/health/.."))
+	assert.False(t, isHealthPath("/health/./ready"))
+	assert.False(t, isHealthPath(`/health/..\ready`))
+	assert.False(t, isHealthPath("//health/ready"))
+	assert.True(t, isHealthPath("/health/v1.0"))
+}
+
+func TestRateLimiter_Middleware_TraversalHitsRateLimit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, target := range []string{"/static/../api/v1/users/me", "/health/../api/v1/users/me"} {
+		t.Run(target, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			rl := NewFallbackRateLimiter()
+			t.Cleanup(func() {
+				cancel()
+				assert.NoError(t, rl.Close())
+			})
+
+			router := gin.New()
+			router.Use(rl.Middleware(ctx))
+			router.NoRoute(func(c *gin.Context) { c.Status(http.StatusOK) })
+
+			var last int
+			for range 4 {
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+				router.ServeHTTP(rec, req)
+				last = rec.Code
+			}
+			assert.Equal(t, http.StatusTooManyRequests, last)
+		})
+	}
+}
+
+func TestRateLimiter_CloseConcurrentWithMiddleware(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for range 20 {
+		ctx, cancel := context.WithCancel(context.Background())
+		rl := NewFallbackRateLimiter()
+		start := make(chan struct{})
+		done := make(chan error, 2)
+		go func() {
+			<-start
+			rl.Middleware(ctx)
+			done <- nil
+		}()
+		go func() {
+			<-start
+			done <- rl.Close()
+		}()
+		close(start)
+		require.NoError(t, <-done)
+		require.NoError(t, <-done)
+		cancel()
+		require.NoError(t, rl.Close())
+	}
+}
+
+func TestRateLimiter_InMemoryAllow_EvictsExpiredAndPreservesUserBucketsUnderIPFlood(t *testing.T) {
+	t.Run("evicts expired entries when at capacity", func(t *testing.T) {
+		expiredAt := time.Now().Unix() - 120
+		rl := &RateLimiter{
+			fallbackCounters: map[string]*fallbackEntry{
+				"ip:10.0.0.1": {count: 3, windowStart: expiredAt},
+				"ip:10.0.0.2": {count: 3, windowStart: expiredAt},
+			},
+			fallbackLimit:      3,
+			fallbackWindow:     60,
+			fallbackMaxEntries: 2,
+		}
+		assert.True(t, rl.inMemoryAllow("ip:10.0.0.3"))
+		assert.Len(t, rl.fallbackCounters, 1)
+	})
+
+	t.Run("user bucket evicts oldest active IP entry during IP flood", func(t *testing.T) {
+		now := time.Now().Unix()
+		rl := &RateLimiter{
+			fallbackCounters: map[string]*fallbackEntry{
+				"ip:10.0.0.1": {count: 1, windowStart: now - 5},
+				"ip:10.0.0.2": {count: 1, windowStart: now},
+			},
+			fallbackLimit:      3,
+			fallbackWindow:     60,
+			fallbackMaxEntries: 2,
+		}
+		assert.False(t, rl.inMemoryAllow("ip:10.0.0.3"))
+		assert.True(t, rl.inMemoryAllow("user:alice"))
+		assert.Len(t, rl.fallbackCounters, 2)
+		_, evicted := rl.fallbackCounters["ip:10.0.0.1"]
+		assert.False(t, evicted)
+	})
+
+	t.Run("active user buckets fail closed when no IP entry exists", func(t *testing.T) {
+		now := time.Now().Unix()
+		rl := &RateLimiter{
+			fallbackCounters: map[string]*fallbackEntry{
+				"user:a": {count: 1, windowStart: now},
+				"user:b": {count: 1, windowStart: now},
+			},
+			fallbackLimit:      3,
+			fallbackWindow:     60,
+			fallbackMaxEntries: 2,
+		}
+		assert.False(t, rl.inMemoryAllow("user:c"))
+	})
+
+	t.Run("zero fallbackWindow defaults to defaultFallbackWindow", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		rl := &RateLimiter{fallbackLimit: 1}
+		t.Cleanup(func() {
+			cancel()
+			assert.NoError(t, rl.Close())
+		})
+		assert.True(t, rl.inMemoryAllow("ip:default-window"))
+		assert.False(t, rl.inMemoryAllow("ip:default-window"))
+		rl.startFallbackCleanup(ctx)
+	})
+}

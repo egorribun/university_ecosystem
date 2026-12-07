@@ -53,7 +53,7 @@ repos:
     rev: v2.4.0
     hooks:
       - id: mypy
-        name: mypy type-check (auth + services)
+        name: mypy type-check (app)
         args: ["--config-file", "pyproject.toml"]
         # Keep the local hook aligned with CI's strict ``files = ["app"]``
         # contract.  Narrow package filters leave models, schemas, utils and
@@ -67,7 +67,6 @@ repos:
           # mirror the declared runtime driver in this isolated mypy env.
           - "psycopg[binary]>=3.3.3,<4"
           - "types-redis"
-          - "types-passlib"
           - "types-aiofiles"
           - "types-requests"
           - "types-pyyaml"

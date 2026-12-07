@@ -33,7 +33,9 @@ class StoredEvent(Base, UUID7PrimaryKeyMixin):
     aggregate_id: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     metadata_: Mapped[dict[str, Any]] = mapped_column("metadata", JSON, nullable=True)
-    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
 
     # Cryptographic HMAC Hash-Chaining fields (R3 & R4)
     prev_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -54,13 +56,14 @@ class StoredEvent(Base, UUID7PrimaryKeyMixin):
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
         server_default=func.now(),
+        nullable=False,
         index=True,
     )
     processed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True
     )
     error_count: Mapped[int] = mapped_column(
-        Integer, default=0, server_default="0", index=True
+        Integer, default=0, server_default="0", nullable=False, index=True
     )
     last_error: Mapped[str | None] = mapped_column(
         String(4096), nullable=True

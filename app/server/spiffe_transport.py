@@ -392,7 +392,9 @@ def guarded_protocols(
                 super().handle_events()
 
         def connection_lost(self, exc: Exception | None) -> None:
-            guard.remove(self.transport)
+            transport = getattr(self, "transport", None)
+            if transport is not None:
+                guard.remove(transport)
             if self.admitted:
                 super().connection_lost(exc)
 
@@ -442,7 +444,9 @@ def guarded_protocols(
             await super().send(message)
 
         def connection_lost(self, exc: Exception | None) -> None:
-            guard.remove(self.transport)
+            transport = getattr(self, "transport", None)
+            if transport is not None:
+                guard.remove(transport)
             if self.admitted:
                 super().connection_lost(exc)
 

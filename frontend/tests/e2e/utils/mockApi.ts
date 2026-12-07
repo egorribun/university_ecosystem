@@ -207,7 +207,7 @@ const mockEvents = Array.from({ length: MOCK_EVENTS_COUNT }, (_, index) => {
     files: [],
     participant_count: index * 5,
     is_registered: false,
-    my_qr_code: null,
+    my_qr_token: null,
   }
 })
 
@@ -1003,6 +1003,12 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
           })
           return
         }
+        await route.fulfill({
+          status: 404,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "Event not found" }),
+        })
+        return
       }
 
       // The "My events" tab reads one cursor page of registrations at a time.
@@ -1127,18 +1133,27 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
     }
 
     if (normPath.includes("auth/mfa/totp/confirm")) {
+      if (!state.totp.pending) {
+        await route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "No pending TOTP enrollment" }),
+        })
+        return
+      }
       const confirmed: MfaTotpEnrollment = {
-        ...state.totp.pending!.enrollment,
+        ...state.totp.pending.enrollment,
         is_active: true,
         confirmed_at: new Date().toISOString(),
       }
       state.totp.enrollments = [confirmed]
       state.profile.totp_enrollments = [confirmed]
+      state.totp.pending = null
       await route.fulfill({ status: 200, body: JSON.stringify(confirmed) })
       return
     }
 
-    if (normPath.includes("auth/mfa/verify") || normPath.includes("auth/mfa/totp/confirm")) {
+    if (normPath.includes("auth/mfa/verify")) {
       const data = request.postDataJSON() ?? {}
       const code = data.code || data.otp_code
       if (code === "000000" || code === "INVALID-RECOVERY") {
@@ -1170,9 +1185,9 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
     if (normPath.includes("auth/session/signing-key")) {
       await route.fulfill({
         status: 200,
+        contentType: "application/json",
         body: JSON.stringify({
-          key: "mock-key-123",
-          expires_at: new Date(Date.now() + ONE_HOUR_MS).toISOString(),
+          signing_key: "mock-key-123",
         }),
       })
       return
@@ -1198,25 +1213,28 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
 
     // --- Stories ---
     if (normPath.includes("api/stories")) {
+      const publishedAt = new Date().toISOString()
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
       await route.fulfill({
         status: 200,
-        body: JSON.stringify({
-          items: [
-            {
-              id: "uuid-1",
-              user_id: "uuid-1",
-              type: "image",
-              url: "/fallbacks/placeholder.png",
-              thumbnail_url: "/fallbacks/placeholder.png",
-              duration: 5,
-              created_at: new Date().toISOString(),
-              expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-              is_viewed: false,
-              user: state.profile,
-            },
-          ],
-          total: 1,
-        }),
+        contentType: "application/json",
+        body: JSON.stringify([
+          {
+            id: "uuid-1",
+            title: "Кампус-новость",
+            title_en: "Campus highlight",
+            short_text: "Актуальное событие кампуса",
+            short_text_en: "Current campus highlight",
+            cover_url: "/fallbacks/placeholder.png",
+            cover_url_optimized: "/fallbacks/placeholder.png",
+            cta_url: "/events",
+            published_at: publishedAt,
+            expires_at: expiresAt,
+            is_active: true,
+            created_at: publishedAt,
+            created_by: state.profile.id,
+          },
+        ]),
       })
       return
     }
@@ -1356,10 +1374,7 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
       return
     }
 
-    if (
-      normPath.startsWith("api/notifications") ||
-      normPath.startsWith("api/notifications/check-schedule")
-    ) {
+    if (normPath.startsWith("api/notifications")) {
       await route.fulfill({
         status: 200,
         contentType: "application/json",

@@ -96,12 +96,15 @@ export const EventsHeader = ({
         icon={Calendar}
         title={t("events:pageTitle")}
         badge={eventsCount}
-        badgeLabel={t("events:pageTitle") + ": " + eventsCount}
+        badgeLabel={
+          eventsCount !== undefined ? `${t("events:pageTitle")}: ${eventsCount}` : undefined
+        }
         className="mb-4"
         search={
           <>
             <Search
               size={16}
+              aria-hidden="true"
               className="absolute left-3 top-1/2 -translate-y-1/2 text-(--text-secondary) pointer-events-none"
             />
             <input
@@ -130,7 +133,7 @@ export const EventsHeader = ({
                   className="flex size-11 items-center justify-center rounded-full text-(--text-secondary) hover:text-text-primary transition-colors focus-visible:ring-2 focus-visible:ring-brand"
                   aria-label={t("events:aria.clearSearch")}
                 >
-                  <X size={14} />
+                  <X size={14} aria-hidden="true" />
                 </button>
               )}
               <button
@@ -150,7 +153,7 @@ export const EventsHeader = ({
                     aria-hidden="true"
                   />
                 )}
-                <FilterIcon size={14} />
+                <FilterIcon size={14} aria-hidden="true" />
               </button>
             </div>
             {filter.popoverNode}
@@ -163,7 +166,7 @@ export const EventsHeader = ({
               variant="outline"
               size="sm"
               onClick={onAddClick}
-              leadingIcon={<Plus size={16} />}
+              leadingIcon={<Plus size={16} aria-hidden="true" />}
               className="shrink-0"
             >
               {t("events:actions.openCreate")}

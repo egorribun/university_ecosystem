@@ -493,10 +493,10 @@ function NewsDetailArticle({ id }: { id: string }) {
             disabled={copyingLink}
             className="w-full sm:w-auto"
           >
-            <div className="flex items-center gap-2">
-              <CopyIcon className="h-4 w-4" />
+            <span className="inline-flex items-center gap-2">
+              <CopyIcon className="h-4 w-4" aria-hidden="true" />
               {copiedLink ? t("news:shareDialog.copySuccess") : t("news:shareDialog.copy")}
-            </div>
+            </span>
           </Button>
         </DialogActions>
       </Dialog>

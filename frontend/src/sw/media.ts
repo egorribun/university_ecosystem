@@ -83,9 +83,18 @@ export function initMediaCaching() {
     ({ request, event }) => handleMediaRequest(request, event)
   )
 
-  // App images and icons
+  // App images and icons (never cache sensitive API/auth/csrf endpoints)
   registerRoute(
-    ({ request }) => request.destination === "image",
+    ({ url, request }) => {
+      const pathname = (url?.pathname ?? "").toLowerCase()
+      return (
+        request.destination === "image" &&
+        !pathname.startsWith("/api/") &&
+        !pathname.includes("/users/me") &&
+        !pathname.includes("/auth/") &&
+        !pathname.includes("/csrf")
+      )
+    },
     new CacheFirst({
       cacheName: "image-cache",
       plugins: [

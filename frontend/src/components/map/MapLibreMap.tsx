@@ -257,7 +257,10 @@ export function MapLibreMapComponent({
   const [playIntro] = useState(() =>
     shouldPlayCampusIntro({
       hasUrlViewport: !!urlInitialViewport,
-      prefersReducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      prefersReducedMotion:
+        typeof window !== "undefined" && typeof window.matchMedia === "function"
+          ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          : false,
       lowPowerDevice: isLowPowerDevice(),
     })
   )
@@ -296,9 +299,13 @@ export function MapLibreMapComponent({
     // A selection is user intent: an intro that has not started yet must not
     // take the camera away from the selected building afterwards.
     introPendingRef.current = false
+    const prefersReducedMotion =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        : false
     mapRef.current.easeTo({
       center: [building.geoCoords[1], building.geoCoords[0]],
-      duration: 600,
+      duration: prefersReducedMotion ? 0 : 600,
     })
   }, [selectedBuilding, buildings, mapRef])
 

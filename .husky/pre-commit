@@ -51,8 +51,7 @@ if [ -n "$OFFENDERS" ]; then
   echo "  pwsh scripts/dc.ps1 <args>    # PowerShell" >&2
   echo "" >&2
   echo "Both resolve via 'git rev-parse --show-toplevel' regardless of cwd." >&2
-  echo "Bypass (NOT recommended; emergencies only):" >&2
-  echo "  git commit --no-verify -m '...'" >&2
+  echo "Update the staged file(s) to use those wrappers before committing." >&2
   exit 1
 fi
 
@@ -62,6 +61,6 @@ if command -v pre-commit >/dev/null 2>&1; then
 elif [ -x .venv/Scripts/pre-commit.exe ]; then
   ./.venv/Scripts/pre-commit.exe run --hook-stage pre-commit
 else
-  echo "pre-commit is not installed. Run 'pip install pre-commit' or 'pip install -r requirements.txt'." >&2
+  echo "pre-commit is not installed. Run 'uv sync --frozen' or 'pip install pre-commit'." >&2
   exit 1
 fi

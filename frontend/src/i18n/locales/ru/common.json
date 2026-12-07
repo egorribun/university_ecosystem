@@ -22,6 +22,7 @@
   "search": {
     "resultCount": "Найдено результатов: {{count}}",
     "loading": "Поиск…",
+    "searching": "Поиск…",
     "activeResult": "Выбранный результат: {{title}}",
     "title": "Поиск",
     "placeholder": "Поиск…",

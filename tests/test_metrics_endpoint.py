@@ -107,9 +107,9 @@ async def test_metrics_endpoint_rejects_partial_credentials(root_client):
 
 @pytest.mark.asyncio
 async def test_metrics_endpoint_respects_allowlist(
-    root_client, _configure_metrics: str
+    root_client, _configure_metrics: str, monkeypatch: pytest.MonkeyPatch
 ):
-    settings.metrics_allowlist = "10.0.0.0/8"
+    monkeypatch.setattr(settings, "metrics_allowlist", "10.0.0.0/8")
 
     response = await root_client.get(
         "/metrics",

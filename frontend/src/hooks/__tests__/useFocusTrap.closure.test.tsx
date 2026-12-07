@@ -107,7 +107,7 @@ describe("useFocusTrap deterministic lifecycle", () => {
       <TrapHarness active tabIndex={0} fallbackFocus={fallback} escapeDeactivates={false} />
     )
 
-    expect(mocks.options?.fallbackFocus).toBe(fallback)
+    expect((mocks.options?.fallbackFocus as () => unknown)()).toBe(fallback)
     expect(mocks.options?.initialFocus).toBeUndefined()
     expect(mocks.options?.escapeDeactivates).toBe(false)
     unmount()
@@ -162,7 +162,7 @@ describe("useFocusTrap deterministic lifecycle", () => {
     options?.onPause()
     expect(firstPause).toHaveBeenCalledOnce()
     expect(nextPause).toHaveBeenCalledOnce()
-    // A removed callback is simply not called.
+    // Removed callbacks are skipped safely without throwing.
     expect(() => options?.onUnpause()).not.toThrow()
     expect(onUnpause).toHaveBeenCalledOnce()
   })

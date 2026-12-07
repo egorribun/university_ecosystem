@@ -28,6 +28,9 @@ router = APIRouter(prefix="/auth/sessions", tags=["auth"])
 
 
 def _extract_token(request: Request) -> str | None:
+    cookie_token = request.cookies.get("access_token_v2")
+    if cookie_token:
+        return cookie_token
     auth_header = request.headers.get("Authorization")
     if auth_header:
         scheme, _, value = auth_header.partition(" ")
@@ -35,9 +38,6 @@ def _extract_token(request: Request) -> str | None:
             token = value.strip()
             if token:
                 return token
-    cookie_token = request.cookies.get("access_token_v2")
-    if cookie_token:
-        return cookie_token
     return None
 
 

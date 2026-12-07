@@ -279,6 +279,8 @@ class LoginSessionManager:
         status_value: str,
         is_suspicious: bool = False,
     ) -> None:
+        if user_id is None:
+            return
         async with async_session() as db:
             import asyncio
 

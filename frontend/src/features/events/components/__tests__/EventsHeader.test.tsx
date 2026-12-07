@@ -54,6 +54,12 @@ describe("EventsHeader", () => {
     expect(screen.getByRole("status", { name: "Events: 42" })).toHaveTextContent("42")
   })
 
+  it("omits the count badge when eventsCount is undefined", () => {
+    render(<EventsHeader {...defaultProps} eventsCount={undefined} />)
+    expect(screen.getByRole("heading", { level: 1, name: "Events" })).toBeInTheDocument()
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+  })
+
   it("shows Add button only for admins", () => {
     const { rerender } = render(<EventsHeader {...defaultProps} isAdmin={false} />)
     expect(screen.queryByRole("button", { name: "Add event" })).not.toBeInTheDocument()

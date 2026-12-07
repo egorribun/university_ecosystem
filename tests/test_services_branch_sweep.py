@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastapi import HTTPException
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -246,7 +247,7 @@ async def test_event_register_attendance_integrity_error_retries():
     ):
         result = await service.register_attendance(data, user_id)
 
-    assert result is not None, (
+    assert result is existing_record, (
         "IntegrityError rollback path MUST return existing record"
     )
 
@@ -273,19 +274,19 @@ def test_require_group_participant_non_participant_raises_forbidden():
     user = MagicMock()
     user.id = uuid.uuid4()
 
-    uow, repo = _make_mock_uow()  # noqa: RUF059
+    uow, _ = _make_mock_uow()
     attachment_service = MagicMock()
     service = ChatMaintenanceService(
         uow=uow,
         attachment_service=attachment_service,
     )
 
-    with pytest.raises(Exception):  # noqa: B017 - raise_forbidden raises HTTPException which inherits from Exception
-        # raise_forbidden raises HTTPException(403)
+    with pytest.raises(HTTPException) as exc_info:
         service._require_group_participant(chat, user, locale="ru")
+    assert exc_info.value.status_code == 403
 
 
-async def test_require_group_participant_dm_chat_raises_validation_error():
+def test_require_group_participant_dm_chat_raises_validation_error():
     """Branch: user is a participant but chat_type != 'group' → raise_validation_error.
 
     WHY: DM chats must not be mutated via the group-management endpoints; any
@@ -304,16 +305,16 @@ async def test_require_group_participant_dm_chat_raises_validation_error():
     user = MagicMock()
     user.id = user_id
 
-    uow, repo = _make_mock_uow()  # noqa: RUF059
+    uow, _ = _make_mock_uow()
     attachment_service = MagicMock()
     service = ChatMaintenanceService(
         uow=uow,
         attachment_service=attachment_service,
     )
 
-    with pytest.raises(Exception):  # noqa: B017 - raise_forbidden raises HTTPException which inherits from Exception
-        # raise_validation_error raises HTTPException(422)
+    with pytest.raises(HTTPException) as exc_info:
         service._require_group_participant(chat, user, locale="ru")
+    assert exc_info.value.status_code == 400
 
 
 def test_require_group_participant_happy_path_returns_id_set():
@@ -340,14 +341,14 @@ def test_require_group_participant_happy_path_returns_id_set():
     user = MagicMock()
     user.id = user_id
 
-    uow, repo = _make_mock_uow()  # noqa: RUF059
+    uow, _ = _make_mock_uow()
     service = ChatMaintenanceService(
         uow=uow,
         attachment_service=MagicMock(),
     )
 
     result = service._require_group_participant(chat, user, locale="ru")
-    assert user_id in result
+    assert result == {user_id, other_id}
     assert other_id in result
 
 

@@ -277,3 +277,16 @@ async def test_replace_news_media_asset_removal_without_current_reference_is_ide
     assert replaced is True
     db.execute.assert_awaited_once()
     db.flush.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_toggle_like_uses_sqlite_on_conflict_dialect():
+    repo, db = _repo()
+    bind = MagicMock()
+    bind.dialect.name = "sqlite"
+    db.get_bind = MagicMock(return_value=bind)
+    db.execute.return_value = SimpleNamespace(rowcount=1)
+
+    assert await repo.toggle_like(uuid.uuid4(), uuid.uuid4()) is True
+    statement = db.execute.await_args.args[0]
+    assert "ON CONFLICT" in str(statement.compile())

@@ -102,33 +102,33 @@ class RedisSlidingWindowStrategy:
         redis_key = f"rate-limit:{key}"
 
         try:
-            # PERF-14-01: Prefer EVALSHA (SHA1 lookup, no script transfer) over
-            # EVAL (sends full ~500-byte Lua script on every call). Falls back to
-            # EVAL on NoScriptError (server restarted / script cache flushed).
-            sha = await _load_script_sha(client)
-            eval_result = await cast(Any, client).evalsha(
-                sha,
-                1,
-                redis_key,
-                str(limit),
-                str(now_ms),
-                str(window_ms),
-            )
-            result = cast(list[Any], eval_result)
-        except NoScriptError:
-            # RZ-25-04: Invalidate under lock to prevent TOCTOU race with _load_script_sha.
-            # RZ-33-05: `global` required to clear the module-level SHA cache.
-            async with _get_sha_lock():
-                global _RATE_LIMIT_SHA
-                _RATE_LIMIT_SHA = None
-            eval_result = await cast(Any, client).eval(
-                _RATE_LIMIT_SCRIPT,
-                1,
-                redis_key,
-                str(limit),
-                str(now_ms),
-                str(window_ms),
-            )
+            try:
+                # PERF-14-01: Prefer EVALSHA (SHA1 lookup, no script transfer) over
+                # EVAL (sends full ~500-byte Lua script on every call). Falls back to
+                # EVAL on NoScriptError (server restarted / script cache flushed).
+                sha = await _load_script_sha(client)
+                eval_result = await cast(Any, client).evalsha(
+                    sha,
+                    1,
+                    redis_key,
+                    str(limit),
+                    str(now_ms),
+                    str(window_ms),
+                )
+            except NoScriptError:
+                # RZ-25-04: Invalidate under lock to prevent TOCTOU race with _load_script_sha.
+                # RZ-33-05: `global` required to clear the module-level SHA cache.
+                async with _get_sha_lock():
+                    global _RATE_LIMIT_SHA
+                    _RATE_LIMIT_SHA = None
+                eval_result = await cast(Any, client).eval(
+                    _RATE_LIMIT_SCRIPT,
+                    1,
+                    redis_key,
+                    str(limit),
+                    str(now_ms),
+                    str(window_ms),
+                )
             result = cast(list[Any], eval_result)
         except RedisError as exc:
             # ResponseError: covers Redis Cluster "unknown command" for EVAL/scripting.

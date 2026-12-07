@@ -125,8 +125,13 @@ export async function validateWasmArtifacts(root, { requireSourceProvenance = fa
 
 const currentFile = fileURLToPath(import.meta.url)
 const invokedFile = process.argv[1] ? path.resolve(process.argv[1]) : ""
+const isEntrypoint =
+  invokedFile !== "" &&
+  (process.platform === "win32"
+    ? currentFile.toLowerCase() === invokedFile.toLowerCase()
+    : currentFile === invokedFile)
 
-if (currentFile === invokedFile) {
+if (isEntrypoint) {
   const frontendRoot = path.dirname(path.dirname(currentFile))
   validateWasmArtifacts(frontendRoot, { requireSourceProvenance: true })
     .then(() => {

@@ -484,7 +484,7 @@ services:
     volumes:
       - valkey_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "valkey-cli -a $REDIS_PASSWORD ping"]
+      test: ["CMD-SHELL", "valkey-cli -a $$REDIS_PASSWORD --no-auth-warning ping"]
       interval: 5s
       timeout: 5s
       retries: 5

@@ -82,11 +82,12 @@ const preview: Preview = {
                 value={{
                   isAuth: true,
                   user: {
-                    id: 1,
+                    id: "1",
                     full_name: "Mock User",
                     email: "mock@example.com",
+                    is_active: true,
                     role: "admin",
-                  } as any,
+                  },
                   loading: false,
                   login: async () => null,
                   logout: async () => {},

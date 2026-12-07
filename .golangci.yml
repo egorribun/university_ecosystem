@@ -26,6 +26,9 @@ linters:
     - unused # Detect unused code
 
   settings:
+    exhaustive:
+      default-signifies-exhaustive: true
+
     errcheck:
       # Catch `_ = f()` patterns — forces developers to handle or explicitly
       # annotate intentional error ignores with //nolint:errcheck.
