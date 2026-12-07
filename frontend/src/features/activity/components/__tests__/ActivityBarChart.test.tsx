@@ -108,6 +108,40 @@ describe("ActivityBarChart", () => {
     vi.unstubAllGlobals()
   })
 
+  it("keeps its last measured width while it is hidden and measures 0 wide", async () => {
+    let report: ((width: number) => void) | undefined
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          report = (width) =>
+            callback(
+              [{ contentRect: { width } } as ResizeObserverEntry],
+              this as unknown as ResizeObserver
+            )
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+
+    await renderWithRouter({
+      ui: () => (
+        <ActivityBarChart ariaLabel="Hidden bars" data={[{ label: "Math", value: 4, max: 5 }]} />
+      ),
+      authProvider: false,
+    })
+    const chart = screen.getByRole("img", { name: "Hidden bars" })
+
+    act(() => report?.(296))
+    // A collapsed tab or a display:none card reports a zero-width box.
+    act(() => report?.(0))
+    expect(chart).toHaveAttribute("viewBox", "0 0 296 40")
+    expect(chart.querySelector("rect")).toHaveAttribute("width", "160")
+    vi.unstubAllGlobals()
+  })
+
   it("renders the empty state (no svg, no table) when data is empty", async () => {
     await renderWithRouter({
       ui: () => <ActivityBarChart ariaLabel="Empty" data={[]} />,

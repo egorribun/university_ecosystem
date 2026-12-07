@@ -124,10 +124,10 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
     }
   }, [])
   // The composer grows with its draft (up to the max-h-48 cap, then it
-  // scrolls) and shrinks back once the draft is sent or cleared.
+  // scrolls) and shrinks back once the draft is sent or cleared. The textarea
+  // is always rendered, so its ref is attached whenever this layout effect runs.
   useIsomorphicLayoutEffect(() => {
-    const textarea = textareaRef.current
-    if (!textarea) return
+    const textarea = textareaRef.current!
     textarea.style.height = "auto"
     textarea.style.height = `${textarea.scrollHeight}px`
   }, [text])

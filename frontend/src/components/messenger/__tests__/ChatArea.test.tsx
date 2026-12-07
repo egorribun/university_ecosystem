@@ -475,6 +475,17 @@ describe("ChatArea — chat menu dismissal", () => {
     expect(container.querySelector("#chat-menu-toggle")).toHaveFocus()
   })
 
+  it("stays open with focus on its action when any other key is pressed", () => {
+    const { container, setShowChatMenu } = renderOpenMenu()
+    const action = container.querySelector<HTMLButtonElement>("#chat-action-view-profile")!
+    action.focus()
+    fireEvent.keyDown(document, { key: "ArrowDown" })
+    fireEvent.keyDown(document, { key: "Tab" })
+    expect(setShowChatMenu).not.toHaveBeenCalled()
+    expect(container.querySelector("#chat-actions-menu")).toBeTruthy()
+    expect(action).toHaveFocus()
+  })
+
   it("closes on a press outside the menu but not on one inside it", () => {
     const { container, setShowChatMenu } = renderOpenMenu()
     fireEvent.mouseDown(container.querySelector("#chat-action-view-profile")!)
