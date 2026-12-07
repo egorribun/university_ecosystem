@@ -11,6 +11,8 @@ export type DashboardLesson = {
   teacher: string
   room: string
   lesson_type: string
+  /** The server's localized name for lesson_type. */
+  lesson_type_display?: string | null
   weekday: string
   start_time: string
   end_time: string

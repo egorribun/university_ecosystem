@@ -38,6 +38,7 @@ import { useLocalStorage } from "@/hooks/useLocalStorage"
 import { suggestEmailDomain } from "@/utils/authUtils"
 import { resolveRedirectPath } from "@/utils/redirect"
 import { loginSchema, type LoginValues } from "@/features/auth/schemas"
+import { describeRateLimit } from "@/features/auth/serverErrors"
 import { useRegistrationNoticeStore } from "@/stores/registrationNoticeStore"
 import {
   captureActiveTelemetryContext,
@@ -166,14 +167,17 @@ export function useLoginForm() {
         type: "server",
         // Rejected credentials use the UI's generic copy in its current locale.
         // API details can use different wording and must not replace this message.
+        // A 429 reads as on the registration and reset forms: the localized limit
+        // with the Retry-After wait.
         message:
           isAxiosError(error) && error.response?.status === 401
             ? t("auth:login.error")
-            : resolveAuthErrorMessage(
+            : (describeRateLimit(error, t) ??
+              resolveAuthErrorMessage(
                 error,
                 t("auth:login.error"),
                 t("auth:messages.serviceUnavailable")
-              ),
+              )),
       })
     }
   }

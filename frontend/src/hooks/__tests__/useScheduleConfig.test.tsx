@@ -19,7 +19,10 @@ import {
   defaultLessonTypeColor,
   minimalLessonTypeFallback,
   minimalWeekdayFallback,
+  resolveLessonTypeLabel,
 } from "@/components/schedule/scheduleUtils"
+import enSchedule from "@/i18n/locales/en/schedule.json"
+import ruSchedule from "@/i18n/locales/ru/schedule.json"
 import { useScheduleConfig } from "../useScheduleConfig"
 
 function makeI18n(schedule: Record<string, unknown>): I18nType {
@@ -179,6 +182,60 @@ describe("useScheduleConfig — lesson type config (valid resource)", () => {
     expect(result.current.toBackendLessonType("lecture")).toBe("lecture")
     expect(result.current.toBackendLessonType(null)).toBe("")
     expect(result.current.toBackendLessonType("not-an-id")).toBe("not-an-id")
+  })
+})
+
+describe("useScheduleConfig — shipped lesson types", () => {
+  // The backend names six canonical lesson types (app/core/localization/
+  // formatting.py). Seminars used to read as practice and consultations as
+  // their raw code.
+  it.each([
+    ["en", enSchedule, "Seminar", "Consultation"],
+    ["ru", ruSchedule, "Семинар", "Консультация"],
+  ] as const)(
+    "lists seminar and consultation with their own badges in %s",
+    (_language, schedule, seminar, consultation) => {
+      const inst = makeI18n(schedule)
+      const { result } = renderHook(() => useScheduleConfig(), { wrapper: wrap(inst) })
+      expect(result.current.lessonTypeOptions.map((option) => option.value)).toEqual([
+        "lecture",
+        "practice",
+        "seminar",
+        "lab",
+        "consultation",
+        "project",
+      ])
+      for (const value of ["seminar", "Семинар", "Семинарское занятие", "Seminar"]) {
+        expect(result.current.lessonTypeLabels.get(value)).toBe(seminar)
+        expect(result.current.getLessonTypeColor(value)).toBe("var(--badge-sem)")
+      }
+      for (const value of ["consultation", "Консультация", "Consultation"]) {
+        expect(result.current.lessonTypeLabels.get(value)).toBe(consultation)
+        expect(result.current.getLessonTypeColor(value)).toBe("var(--badge-cons)")
+      }
+      expect(result.current.toBackendLessonType("seminar")).toBe("seminar")
+      expect(result.current.toBackendLessonType("consultation")).toBe("consultation")
+    }
+  )
+})
+
+describe("resolveLessonTypeLabel", () => {
+  const labels = new Map([
+    ["lecture", "Лекция"],
+    ["Лекция", "Лекция"],
+  ])
+
+  it("prefers the configured label for a known type or alias", () => {
+    expect(resolveLessonTypeLabel(labels, "lecture", "Lecture")).toBe("Лекция")
+    expect(resolveLessonTypeLabel(labels, "Лекция", null)).toBe("Лекция")
+  })
+
+  it("names an unlisted type as the server does, else by its stored value", () => {
+    expect(resolveLessonTypeLabel(labels, "colloquium", "Коллоквиум")).toBe("Коллоквиум")
+    expect(resolveLessonTypeLabel(labels, "colloquium", "  ")).toBe("colloquium")
+    expect(resolveLessonTypeLabel(labels, "colloquium", undefined)).toBe("colloquium")
+    expect(resolveLessonTypeLabel(labels, null, "Коллоквиум")).toBe("Коллоквиум")
+    expect(resolveLessonTypeLabel(labels, undefined, null)).toBe("")
   })
 })
 

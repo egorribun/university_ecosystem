@@ -36,14 +36,16 @@ export function Alert({
   const { t } = useTranslation("common")
   const announced = useContext(AnnouncedStatus)
   const isError = severity === "error"
+  // The status pairs the token contrast suite holds at 4.5:1 in both themes.
+  // A 20% wash of the text colour itself left the copy near 3.9:1 in light,
+  // and the success alert drew its text in the pale fill colour.
   const palette = {
-    info: "bg-(--brand-main)/[calc(var(--opacity-dim)*100%)] text-(--brand-main) border-(--brand-main)/[calc(var(--opacity-dim)*100%)]",
-    error:
-      "bg-(--error-text)/[calc(var(--opacity-dim)*100%)] text-(--error-text) border-(--error-text)/[calc(var(--opacity-dim)*100%)]",
+    info: "bg-brand-subtle text-brand-subtle-text border-(--brand-main)/[calc(var(--opacity-dim)*100%)]",
+    error: "bg-error-bg text-error-text border-(--error-text)/[calc(var(--opacity-dim)*100%)]",
     warning:
-      "bg-(--warning-text)/[calc(var(--opacity-dim)*100%)] text-(--warning-text) border-(--warning-text)/[calc(var(--opacity-dim)*100%)]",
+      "bg-warning-bg text-warning-text border-(--warning-text)/[calc(var(--opacity-dim)*100%)]",
     success:
-      "bg-(--success-bg)/[calc(var(--opacity-dim)*100%)] text-(--success-bg) border-(--success-bg)/[calc(var(--opacity-dim)*100%)]",
+      "bg-success-bg text-success-text border-(--success-text)/[calc(var(--opacity-dim)*100%)]",
   }
 
   return (
@@ -112,12 +114,16 @@ export function Chip({
   color?: "default" | "success" | "primary"
   className?: string
 } & React.HTMLAttributes<HTMLSpanElement>) {
+  // Each tone is a status pair the token contrast suite holds at 4.5:1 in both
+  // themes. The former primary tint (accent text on a 10% accent wash) gave
+  // 4.39:1 at this 12px size, and the success tone used the pale fill colour
+  // as its text.
   const colorMap = {
     default: "text-text-secondary bg-surface-hover border-border-subtle",
     success:
-      "text-(--success-bg) bg-(--success-bg)/[calc(var(--opacity-subtle)*100%)] border-(--success-bg)/[calc(var(--opacity-dim)*100%)]",
+      "text-success-text bg-success-bg border-(--success-text)/[calc(var(--opacity-dim)*100%)]",
     primary:
-      "text-(--brand-main) bg-(--brand-main)/[calc(var(--opacity-subtle)*100%)] border-(--brand-main)/[calc(var(--opacity-dim)*100%)]",
+      "text-brand-subtle-text bg-brand-subtle border-(--brand-main)/[calc(var(--opacity-dim)*100%)]",
   }
 
   return (

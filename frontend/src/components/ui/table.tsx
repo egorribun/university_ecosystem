@@ -42,10 +42,7 @@ function TableFooterImpl(
   return (
     <tfoot
       ref={ref}
-      className={cn(
-        "border-t border-border-subtle bg-surface/50 font-medium [&>tr]:last:border-b-0",
-        className
-      )}
+      className={cn("border-t bg-surface/50 font-medium [&>tr]:last:border-b-0", className)}
       {...props}
     />
   )
@@ -63,8 +60,8 @@ function TableRowImpl(
     <tr
       ref={ref}
       className={cn(
-        // A bare border takes the text colour; rows use the subtle divider.
-        "border-b border-border-subtle transition-colors hover:bg-surface-hover/50 data-[state=selected]:bg-brand-subtle",
+        // The divider takes the global default border colour (--border-subtle).
+        "border-b transition-colors hover:bg-surface-hover/50 data-[state=selected]:bg-brand-subtle",
         className
       )}
       {...props}

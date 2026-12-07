@@ -96,3 +96,22 @@ describe("Badge font sizes", () => {
     }
   })
 })
+
+describe("Badge label wrapping", () => {
+  // A wrapped label broke the pill into a two-line blob; a caller with
+  // free-length text opts back in with whitespace-normal.
+  it("keeps the label on one line", () => {
+    const { container } = render(<Badge>Лабораторная работа</Badge>)
+    const badge = container.firstElementChild as HTMLElement
+    expect(badge).toHaveClass("whitespace-nowrap")
+    expectBaseUtility(badge, "white-space", "nowrap")
+  })
+
+  it("lets a caller wrap free-length text", () => {
+    const { container } = render(<Badge className="whitespace-normal">Проф. Смирнов</Badge>)
+    const badge = container.firstElementChild as HTMLElement
+    expect(badge).toHaveClass("whitespace-normal")
+    expect(badge).not.toHaveClass("whitespace-nowrap")
+    expectBaseUtility(badge, "white-space", "normal")
+  })
+})

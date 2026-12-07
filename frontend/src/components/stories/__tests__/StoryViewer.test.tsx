@@ -32,6 +32,7 @@ const swipeMocks = vi.hoisted(() => ({
   onPointerUp: vi.fn(),
   onPointerCancel: vi.fn(),
   onPointerLeave: vi.fn(),
+  style: { touchAction: "pan-y pinch-zoom" as const },
 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
@@ -89,12 +90,17 @@ vi.mock("react-i18next", () => ({
 }))
 
 // Mock useSwipe
+const swipeOptions = vi.hoisted(() => [] as { pinchZoom?: boolean }[])
 vi.mock("@/hooks/useSwipe", () => ({
-  useSwipe: () => swipeMocks,
+  useSwipe: (options: { pinchZoom?: boolean }) => {
+    swipeOptions.push(options)
+    return swipeMocks
+  },
 }))
 
 beforeEach(() => {
   vi.clearAllMocks()
+  swipeOptions.length = 0
   motionMocks.prefersReducedMotion = false
   mediaQueryMocks.queries.length = 0
   translationMocks.namespaces.length = 0
@@ -788,8 +794,11 @@ describe("StoryViewer", () => {
     const imageDialog = screen.getByRole("dialog", { name: "Story 1" })
     const imageStage = imageDialog.querySelector('[class*="aspect-9/16"]')!
     expect(imageStage).toHaveClass("bg-black", "rounded-none")
-    expectBaseUtility(imageStage as HTMLElement, "--tw-pan-y", "pan-y")
-    expectBaseUtility(imageStage as HTMLElement, "--tw-pinch-zoom", "pinch-zoom")
+    // The stage asks the swipe hook for pinch zoom and applies the touch-action
+    // the hook returns, so horizontal drags reach the swipe handlers.
+    expect(swipeOptions.length).toBeGreaterThan(0)
+    expect(swipeOptions.every((options) => options.pinchZoom === true)).toBe(true)
+    expect((imageStage as HTMLElement).style.touchAction).toBe("pan-y pinch-zoom")
     const imageOverlay = imageStage.querySelector('[class*="absolute bottom-0"]')!
     expect(imageOverlay).toHaveClass("bg-cover-scrim")
     expect(imageOverlay).not.toHaveAttribute("style")

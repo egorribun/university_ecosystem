@@ -885,6 +885,17 @@
 }
 
 @layer base {
+  /* Tailwind 4 preflight leaves a bare `border` in currentColor, which drew
+     bright text-coloured lines in the dark theme. Borders default to the
+     subtle divider; a border utility with a colour still overrides it. */
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--border-subtle, currentColor);
+  }
+
   body {
     @apply min-h-dvh text-(--text-primary) antialiased;
     font-family: var(--font-ui);

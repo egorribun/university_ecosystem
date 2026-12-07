@@ -25,3 +25,15 @@ export declare function secondsUntilWindowDrained(
   rule: RateLimitRule
 ): number
 export declare function expectedRemainingAfterWindow(rule: RateLimitRule): number
+
+/** The login form's auth.json copy the rate-limit message is built from. */
+export interface LoginRateLimitCopy {
+  messages: { rateLimitedRetry: string }
+  login: { duration: Record<string, string> }
+}
+
+export declare function loginRateLimitMessage(
+  retryAfterHeader: string | undefined,
+  auth: LoginRateLimitCopy,
+  language?: string
+): string

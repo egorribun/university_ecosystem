@@ -150,6 +150,21 @@ const formatRetryWait = (seconds: number, t: TFunction): string => {
 }
 
 /**
+ * The localized message for a rate-limited auth request (a 429), with the
+ * Retry-After wait when the server sent one, or `null` for any other failure.
+ * Login, registration and password reset share it, so each form words the
+ * limit the same way in the UI's language instead of showing the API detail.
+ */
+export const describeRateLimit = (error: unknown, t: TFunction): string | null => {
+  const response = isAxiosError(error) ? error.response : undefined
+  if (response?.status !== 429) return null
+  const seconds = retryAfterSeconds(response.headers)
+  return seconds === null
+    ? t("auth:messages.rateLimited")
+    : t("auth:messages.rateLimitedRetry", { duration: formatRetryWait(seconds, t) })
+}
+
+/**
  * The feedback a public auth form shows when its submission fails:
  * - 429: the rate-limit message, with the Retry-After wait when the server sent one;
  * - 422: each rejected input on its own field, in the form's own localized copy;
@@ -169,14 +184,8 @@ export const describeAuthSubmitError = (
   if (!response || response.status < 400 || response.status >= 500) {
     return formOnly(t("auth:messages.serviceUnavailable"))
   }
-  if (response.status === 429) {
-    const seconds = retryAfterSeconds(response.headers)
-    return formOnly(
-      seconds === null
-        ? t("auth:messages.rateLimited")
-        : t("auth:messages.rateLimitedRetry", { duration: formatRetryWait(seconds, t) })
-    )
-  }
+  const rateLimited = describeRateLimit(error, t)
+  if (rateLimited !== null) return formOnly(rateLimited)
   if (response.status === 422) return validationFailure(response.data, form, t)
 
   const problem = problemOf(response.data)

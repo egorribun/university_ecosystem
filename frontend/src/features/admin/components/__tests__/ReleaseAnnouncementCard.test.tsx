@@ -102,7 +102,7 @@ describe("ReleaseAnnouncementCard", () => {
     // A success is a polite status, never an alert, and the region speaks it once.
     const outcome = await screen.findByRole("status")
     expect(outcome).toHaveTextContent("Version 1.4.0 announced to 12 users.")
-    expect(outcome.className).toContain("text-(--success-bg)")
+    expect(outcome).toHaveClass("text-success-text", "bg-success-bg")
     expect(outcome).toHaveAttribute("aria-live", "off")
     expect(region).toHaveTextContent("Version 1.4.0 announced to 12 users.")
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
@@ -121,7 +121,7 @@ describe("ReleaseAnnouncementCard", () => {
 
     const outcome = await screen.findByRole("status")
     expect(outcome).toHaveTextContent(message)
-    expect(outcome.className).toContain("text-(--brand-main)")
+    expect(outcome).toHaveClass("text-brand-subtle-text", "bg-brand-subtle")
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
@@ -179,7 +179,7 @@ describe("ReleaseAnnouncementCard", () => {
 
     const outcome = await screen.findByRole("alert")
     expect(outcome).toHaveTextContent(message)
-    expect(outcome.className).toContain("text-(--error-text)")
+    expect(outcome).toHaveClass("text-error-text", "bg-error-bg")
     // The error interrupts on its own; the polite region stays empty.
     expect(document.querySelector('[aria-live="polite"].sr-only')).toBeEmptyDOMElement()
   })

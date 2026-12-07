@@ -213,7 +213,8 @@ export default function EventDetail() {
       <div ref={progressRef} className="events-reading-progress" aria-hidden="true" />
 
       <div
-        className="events-theme relative min-h-screen overflow-clip touch-pan-y"
+        // The swipe handlers carry the pan-y touch-action the gesture needs.
+        className="events-theme relative min-h-screen overflow-clip"
         {...swipeHandlers}
       >
         {/* Content */}

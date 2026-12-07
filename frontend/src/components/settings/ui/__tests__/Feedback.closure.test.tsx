@@ -56,6 +56,35 @@ describe("Feedback primitives", () => {
     expect(onClose).toHaveBeenCalledTimes(4)
   })
 
+  // Each tone draws a text and fill pair the token contrast suite holds at
+  // 4.5:1 in both themes. The primary chip's accent text on a 10% accent wash
+  // measured 4.39:1 at its 12px size, and the success alert and chip drew their
+  // text in the pale fill colour.
+  it.each([
+    ["info", "brand-subtle-text", "brand-subtle"],
+    ["error", "error-text", "error-bg"],
+    ["warning", "warning-text", "warning-bg"],
+    ["success", "success-text", "success-bg"],
+  ] as const)("draws the %s alert in its status text and fill pair", (severity, text, fill) => {
+    render(<Alert severity={severity}>{severity} message</Alert>)
+    const alert = screen.getByText(`${severity} message`).parentElement!
+    expect(alert).toHaveClass(`text-${text}`, `bg-${fill}`)
+    expectBaseUtility(alert, "color", `var(--color-${text})`)
+    expectBaseUtility(alert, "background-color", `var(--color-${fill})`)
+  })
+
+  it.each([
+    ["default", "text-secondary", "surface-hover"],
+    ["success", "success-text", "success-bg"],
+    ["primary", "brand-subtle-text", "brand-subtle"],
+  ] as const)("draws the %s chip in its status text and fill pair", (color, text, fill) => {
+    render(<Chip label="Current session" color={color} />)
+    const chip = screen.getByText("Current session")
+    expect(chip).toHaveClass("text-xs", `text-${text}`, `bg-${fill}`)
+    expectBaseUtility(chip, "color", `var(--color-${text})`)
+    expectBaseUtility(chip, "background-color", `var(--color-${fill})`)
+  })
+
   it("interrupts only for an error and stays its own live region outside a snackbar", () => {
     const { rerender } = render(<Alert severity="error">Failed</Alert>)
     // An inserted alert is announced, and an error must interrupt.

@@ -128,7 +128,7 @@ describe("LessonCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "schedule:aria.deleteLesson" }))
     expect(onDelete).toHaveBeenCalledOnce()
     expect(baseProps.getLessonTypeColor).toHaveBeenCalledWith("lecture-seminar")
-    expect(baseProps.getLessonTypeLabel).toHaveBeenCalledWith("lecture-seminar")
+    expect(baseProps.getLessonTypeLabel).toHaveBeenCalledWith("lecture-seminar", undefined)
 
     expect(card).toHaveClass(
       "sched-conflict",
@@ -177,6 +177,21 @@ describe("LessonCard", () => {
       expect(typeBadge).toHaveClass("sched-type-badge", "shrink-0")
     }
   )
+
+  it("passes the server's lesson-type name to the label resolver", () => {
+    const getLessonTypeLabel = vi.fn(
+      (value?: string | null, display?: string | null) => display ?? value ?? ""
+    )
+    render(
+      <LessonCard
+        {...baseProps}
+        getLessonTypeLabel={getLessonTypeLabel}
+        lesson={makeLesson({ lesson_type: "colloquium", lesson_type_display: "Коллоквиум" })}
+      />
+    )
+    expect(getLessonTypeLabel).toHaveBeenCalledWith("colloquium", "Коллоквиум")
+    expect(screen.getByText("Коллоквиум")).toHaveClass("sched-type-badge")
+  })
 
   it("renders compact cards and uses the generic room/accent fallback", () => {
     const { container } = render(

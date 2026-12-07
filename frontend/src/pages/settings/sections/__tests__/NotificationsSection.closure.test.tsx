@@ -183,6 +183,12 @@ describe("NotificationsSection — push and quiet-hours branches", () => {
 
     const timeInputs = screen.getAllByDisplayValue(/:/)
     expect(timeInputs).toHaveLength(2)
+    // The time pickers keep their compact width now that fields fill their row
+    // by default.
+    for (const input of timeInputs) {
+      expect(input).toHaveClass("w-auto")
+      expect(input).not.toHaveClass("w-full")
+    }
     fireEvent.change(timeInputs[0]!, { target: { value: "21:30" } })
     fireEvent.blur(timeInputs[0]!)
     fireEvent.change(timeInputs[1]!, { target: { value: "06:30" } })

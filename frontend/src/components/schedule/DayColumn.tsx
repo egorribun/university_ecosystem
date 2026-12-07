@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/Badge"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { OfflineFallback } from "@/components/feedback/OfflineFallback"
 
-import { type Lesson, minutesDiff } from "./scheduleUtils"
+import { type Lesson, type LessonTypeLabelResolver, minutesDiff } from "./scheduleUtils"
 import { LessonCard } from "./LessonCard"
 import { DraggableLessonCard } from "./DraggableLessonCard"
 
@@ -58,7 +58,7 @@ function LessonList({
   onLessonDelete: (id: string) => void
   onOpenLesson?: (lesson: Lesson) => void
   getLessonTypeColor: (val?: string | null) => string
-  getLessonTypeLabel: (val?: string | null) => string
+  getLessonTypeLabel: LessonTypeLabelResolver
   handleDragEnd: (event: DragEndEvent) => void
   lessonIds: string[]
 }) {
@@ -158,7 +158,7 @@ interface DayColumnProps {
   onOpenLesson?: (lesson: Lesson) => void
   onRetry: () => void
   getLessonTypeColor: (val?: string | null) => string
-  getLessonTypeLabel: (val?: string | null) => string
+  getLessonTypeLabel: LessonTypeLabelResolver
   /** CQ-71-02: React 19 ref-as-prop (forwardRef is legacy) */
   ref?: React.Ref<HTMLDivElement>
 }

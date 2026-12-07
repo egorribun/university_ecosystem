@@ -33,7 +33,11 @@ import {
 } from "@/stores/scheduleUIStore"
 import { useLessonNotesMap } from "@/hooks/useLessonNotes"
 import api from "@/api/client"
-import { buildTable } from "@/components/schedule/scheduleUtils"
+import {
+  buildTable,
+  resolveLessonTypeLabel,
+  type LessonTypeLabelResolver,
+} from "@/components/schedule/scheduleUtils"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { getCampusClockParts, getCampusToday } from "@/utils/campusTimezone"
 import { useAuth } from "@/contexts/AuthContext"
@@ -256,8 +260,8 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     onToggleShortcuts: handleToggleShortcuts,
   })
 
-  const getLessonTypeLabel = useCallback(
-    (val?: string | null) => lessonTypeLabels.get(val ?? "") ?? val ?? "",
+  const getLessonTypeLabel = useCallback<LessonTypeLabelResolver>(
+    (value, display) => resolveLessonTypeLabel(lessonTypeLabels, value, display),
     [lessonTypeLabels]
   )
   const googleCalendarUrl = useMemo(
@@ -269,7 +273,10 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
             {
               lessonFallback: t("schedule:export.lessonFallback"),
               typePrefix: t("schedule:export.typePrefix", {
-                type: getLessonTypeLabel(googleCalendarSelection.lesson.lesson_type),
+                type: getLessonTypeLabel(
+                  googleCalendarSelection.lesson.lesson_type,
+                  googleCalendarSelection.lesson.lesson_type_display
+                ),
               }),
             }
           )

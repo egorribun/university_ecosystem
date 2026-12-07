@@ -4,13 +4,17 @@ import { Clock as AccessTimeIcon, MapPin as RoomIcon, User as TeacherIcon } from
 import { Badge } from "@/components/ui/Badge"
 import { Button } from "@/components/ui/Button"
 import { Dialog, DialogActions, DialogContent, DialogTitle } from "@/components/settings"
-import { getTimeStr, getEndTimeStr } from "@/components/schedule/scheduleUtils"
+import {
+  getTimeStr,
+  getEndTimeStr,
+  type LessonTypeLabelResolver,
+} from "@/components/schedule/scheduleUtils"
 import { useSchedulePage } from "@/contexts/SchedulePageContext"
 
 interface LessonDetailsDialogProps {
   userRole?: string
   getLessonTypeColor: (type?: string | null) => string
-  getLessonTypeLabel: (type?: string | null) => string
+  getLessonTypeLabel: LessonTypeLabelResolver
 }
 
 export function LessonDetailsDialog({
@@ -53,7 +57,7 @@ export function LessonDetailsDialog({
                 color: "var(--sched-on-accent)",
               }}
             >
-              {getLessonTypeLabel(lesson.lesson_type)}
+              {getLessonTypeLabel(lesson.lesson_type, lesson.lesson_type_display)}
             </Badge>
           </div>
           <div className="space-y-1.5">
@@ -75,10 +79,12 @@ export function LessonDetailsDialog({
               {t("schedule:dialog.roomLabel")}:
             </span>
             <div className="flex">
+              {/* Room and teacher are free-length timetable text, so these two
+                  badges wrap on a narrow dialog instead of overflowing it. */}
               <Badge
                 variant="outline"
                 leadingIcon={<RoomIcon size={16} className="text-brand" />}
-                className="border-border-subtle bg-surface-hover text-base text-text-primary"
+                className="border-border-subtle bg-surface-hover text-base leading-snug whitespace-normal text-text-primary"
               >
                 {lesson.room || "—"}
               </Badge>
@@ -92,7 +98,7 @@ export function LessonDetailsDialog({
               <Badge
                 variant="outline"
                 leadingIcon={<TeacherIcon size={16} className="text-brand" />}
-                className="border-border-subtle bg-surface-hover text-base text-text-primary"
+                className="border-border-subtle bg-surface-hover text-base leading-snug whitespace-normal text-text-primary"
               >
                 {lesson.teacher || "—"}
               </Badge>

@@ -6,7 +6,10 @@ import { Badge } from "@/components/ui/Badge"
 import { DayColumn } from "@/components/schedule/DayColumn"
 import { useScheduleData } from "@/hooks/useScheduleData"
 import { useSchedulePage } from "@/contexts/SchedulePageContext"
-import { buildLessonsByDay } from "@/components/schedule/scheduleUtils"
+import {
+  buildLessonsByDay,
+  type LessonTypeLabelResolver,
+} from "@/components/schedule/scheduleUtils"
 import {
   useHiddenWeekdays,
   useScheduleDisplayPreferences,
@@ -44,7 +47,7 @@ type ScheduleMobileViewProps = Pick<
   isOnline: boolean
   onDeleteLesson: (id: string) => void
   getLessonTypeColor: (type?: string | null) => string
-  getLessonTypeLabel: (val?: string | null) => string
+  getLessonTypeLabel: LessonTypeLabelResolver
   /** Lesson note indicators (FIX-67-02). CQ-71-06: non-optional */
   notesMap: Map<string, boolean>
   /** All today's lessons are past (FIX-68-23) */
@@ -161,7 +164,8 @@ export function ScheduleMobileView({
   const slideX = 16
 
   return (
-    <div className="mt-2 flex w-full touch-pan-y flex-col gap-4" {...swipeHandlers}>
+    // The swipe handlers carry the pan-y touch-action the week swipe needs.
+    <div className="mt-2 flex w-full flex-col gap-4" {...swipeHandlers}>
       {/* ── Day navigation chips ── */}
       {/* FEAT-71-06: scroll fade masks on edges */}
       {visibleDayIndices.length > 0 && (

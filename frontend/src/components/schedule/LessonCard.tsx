@@ -9,7 +9,12 @@ import {
 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
-import { type Lesson, getTimeStr, getEndTimeStr } from "./scheduleUtils"
+import {
+  type Lesson,
+  type LessonTypeLabelResolver,
+  getTimeStr,
+  getEndTimeStr,
+} from "./scheduleUtils"
 import { parseBuildingRoom } from "@/utils/buildingIcons"
 
 /* ── Lesson-type → CSS accent class mapping (FIX-70-02: Map for O(1) direct lookup) ── */
@@ -50,7 +55,7 @@ export interface LessonCardProps {
   onOpen?: () => void
   hasBreakBefore?: boolean
   getLessonTypeColor: (value?: string | null) => string
-  getLessonTypeLabel: (value?: string | null) => string
+  getLessonTypeLabel: LessonTypeLabelResolver
   canEdit?: boolean
   /** Whether this lesson has a note attached (for indicator icon) */
   hasNote?: boolean
@@ -134,7 +139,7 @@ export const LessonCard = memo(function LessonCard({
           className="sched-type-badge shrink-0"
           style={{ background: getLessonTypeColor(lesson.lesson_type) }}
         >
-          {getLessonTypeLabel(lesson.lesson_type)}
+          {getLessonTypeLabel(lesson.lesson_type, lesson.lesson_type_display)}
         </span>
         <span className="sched-time-badge shrink-0">
           <AccessTimeIcon size={10} aria-hidden="true" className="opacity-50" />
