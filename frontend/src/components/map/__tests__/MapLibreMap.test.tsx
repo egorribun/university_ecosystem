@@ -21,6 +21,10 @@ const renderedOverlayProps = vi.hoisted(() => ({
   controls: [] as Record<string, unknown>[],
   weather: [] as Record<string, unknown>[],
 }))
+/** The map react-map-gl's `useMap` hands to children of `<Map>`. */
+const mapContext = vi.hoisted(() => ({
+  current: null as { getCanvas: () => HTMLCanvasElement } | null,
+}))
 
 vi.mock("react-map-gl/maplibre", async () => {
   const base = (await import("@/tests/helpers/mapGlMock")).mapGlMock()
@@ -63,7 +67,7 @@ vi.mock("react-map-gl/maplibre", async () => {
     renderedLayerProps.current = props
     return null
   }
-  return { ...base, Map: MapWithEvents, Layer }
+  return { ...base, Map: MapWithEvents, Layer, useMap: () => ({ current: mapContext.current }) }
 })
 vi.mock("react-i18next", () => ({
   useTranslation: (namespace: string) => {
@@ -168,7 +172,7 @@ vi.mock("@/components/map/MapControls", () => ({
 vi.mock("@/components/map/WeatherParticles", () => ({
   WeatherParticles: (props: Record<string, unknown>) => {
     renderedOverlayProps.weather.push(props)
-    return null
+    return createElement("div", { "data-testid": "weather-particles" })
   },
 }))
 
@@ -361,6 +365,7 @@ describe("MapLibreMap", () => {
     renderedMarkerProps.events = []
     renderedOverlayProps.controls = []
     renderedOverlayProps.weather = []
+    mapContext.current = null
     translationState.language = "en"
     translationState.namespaces = []
     vi.resetModules()
@@ -445,9 +450,10 @@ describe("MapLibreMap", () => {
       return marker?.offset
     }
 
-    expect(poiOffset("gorzdrav")).toEqual(expect.any(Array))
-    expect(poiOffset("fix-price")).toEqual(expect.any(Array))
-    expect(poiOffset("gorzdrav")).not.toEqual(poiOffset("fix-price"))
+    expect(poiOffset("gorzdrav")).toEqual([0, 0])
+    expect(poiOffset("fix-price")).toEqual([68, 0])
+    // A shop a few metres away is on its own coordinate.
+    expect(poiOffset("pyaterochka")).toEqual([0, 0])
   })
 
   it.each([
@@ -588,7 +594,6 @@ describe("MapLibreMap", () => {
 
       expect(map.resize).toHaveBeenCalledOnce()
       expect(map.setSky).toHaveBeenCalledOnce()
-      expect(map.project).toHaveBeenCalledWith([37.81165, 55.71405])
       expect(zoom).toBe(18.6)
       expect(onMapMoveEnd).toHaveBeenCalledTimes(1)
       expect(map.flyTo).not.toHaveBeenCalled()
@@ -805,7 +810,7 @@ describe("MapLibreMap", () => {
     expect(latestBuilding("ПА")?.eventCount).toBe(0)
   })
 
-  it("refreshes a live projection when async map events arrive", async () => {
+  it("places async map events beside their building without touching the camera", async () => {
     const requestFrame = vi
       .spyOn(window, "requestAnimationFrame")
       .mockImplementation((callback) => {
@@ -814,38 +819,30 @@ describe("MapLibreMap", () => {
       })
     const map = makeMap()
     const ref = makeRef(map)
-    let resizeInterruptedGesture = false
-    map.resize.mockImplementation(() => {
-      resizeInterruptedGesture = true
-    })
     const event = {
       id: "late-event",
       buildingId: "ГУК",
-      geoCoords: [45.6, 12.3],
+      geoCoords: [55.71405, 37.81165],
     } as never
 
     try {
       const { rerender } = render(
         <MapLibreMapComponent {...baseProps} mapRef={ref} mapEvents={[]} />
       )
-      await waitFor(() => expect(map.project).toHaveBeenCalled())
-      expect(map.resize).toHaveBeenCalledTimes(1)
-      expect(resizeInterruptedGesture).toBe(true)
-      resizeInterruptedGesture = false
-      map.project.mockClear()
+      await waitFor(() => expect(map.resize).toHaveBeenCalledTimes(1))
       renderedMarkerProps.events = []
 
       rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} mapEvents={[event]} />)
-      await waitFor(() => expect(map.project).toHaveBeenCalledWith([12.3, 45.6]))
-      expect(latestEvent("late-event")?.offset).toEqual(expect.any(Array))
+      expect(latestEvent("late-event")?.offset).toEqual([68, 0])
+      expect(latestBuilding("ГУК")?.offset).toEqual([0, 0])
       expect(map.resize).toHaveBeenCalledTimes(1)
-      expect(resizeInterruptedGesture).toBe(false)
+      expect(map.project).not.toHaveBeenCalled()
     } finally {
       requestFrame.mockRestore()
     }
   })
 
-  it("resizes each new map instance once while preserving marker projection", () => {
+  it("resizes each new map instance once", () => {
     const requestFrame = vi
       .spyOn(window, "requestAnimationFrame")
       .mockImplementation((callback) => {
@@ -866,15 +863,18 @@ describe("MapLibreMap", () => {
       expect(firstMap.resize).toHaveBeenCalledTimes(1)
       rerender(<MapLibreMapComponent {...baseProps} mapRef={sharedRef} mapEvents={[event]} />)
       expect(firstMap.resize).toHaveBeenCalledTimes(1)
-      expect(firstMap.project).toHaveBeenCalledWith([12.3, 45.6])
 
+      // A theme change reruns the readiness check; it resizes an instance it
+      // has not seen yet, and only once.
       sharedRef.current = makeRef(secondMap).current
-      rerender(<MapLibreMapComponent {...baseProps} mapRef={sharedRef} mapEvents={[event]} />)
+      rerender(
+        <MapLibreMapComponent {...baseProps} mapRef={sharedRef} mapEvents={[event]} isDark />
+      )
       expect(secondMap.resize).toHaveBeenCalledTimes(1)
-      expect(secondMap.project).toHaveBeenCalledWith([12.3, 45.6])
-      rerender(<MapLibreMapComponent {...baseProps} mapRef={sharedRef} isDark />)
+      rerender(<MapLibreMapComponent {...baseProps} mapRef={sharedRef} />)
       expect(secondMap.resize).toHaveBeenCalledTimes(1)
       expect(secondMap.setSky).toHaveBeenCalled()
+      expect(firstMap.resize).toHaveBeenCalledTimes(1)
     } finally {
       requestFrame.mockRestore()
     }
@@ -908,7 +908,7 @@ describe("MapLibreMap", () => {
       rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} mapEvents={[event]} />)
       act(() => frame?.(0))
       expect(map.resize).toHaveBeenCalledTimes(2)
-      expect(map.project).toHaveBeenCalledWith([12.3, 45.6])
+      expect(latestEvent("retry-event")?.offset).toEqual([0, 0])
     } finally {
       requestFrame.mockRestore()
     }
@@ -934,39 +934,50 @@ describe("MapLibreMap", () => {
     }
   })
 
-  it("projects canonical building, POI, and event coordinates under stable collision ids", async () => {
+  it("glues buildings and lone POIs to their coordinates and fans out shared ones", () => {
     const map = makeMap()
-    const event = {
-      id: "projection-event",
-      buildingId: "ГУК",
-      geoCoords: [45.6, 12.3],
-    } as never
+    const events = [
+      { id: "guk-first", buildingId: "ГУК", geoCoords: [55.71405, 37.81165] },
+      { id: "guk-second", buildingId: "ГУК", geoCoords: [55.71405, 37.81165] },
+      { id: "elsewhere", buildingId: "ГУК", geoCoords: [45.6, 12.3] },
+    ] as never
 
-    render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} mapEvents={[event]} />)
+    render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} mapEvents={events} />)
 
-    await waitFor(() => expect(map.project).toHaveBeenCalledWith([37.81165, 55.71405]))
-    expect(map.project).toHaveBeenCalledWith([37.8164, 55.7126])
-    expect(map.project).toHaveBeenCalledWith([12.3, 45.6])
-    await waitFor(() => expect(latestBuilding("ГУК")?.offset).toEqual(expect.any(Array)))
-    expect(latestPoi("gorzdrav")?.offset).toEqual(expect.any(Array))
-    expect(latestEvent("projection-event")?.offset).toEqual(expect.any(Array))
+    for (const props of renderedMarkerProps.buildings) expect(props.offset).toEqual([0, 0])
+    expect(latestPoi("canteen-guu")?.offset).toEqual([0, 0])
+    expect(latestEvent("guk-first")?.offset).toEqual([68, 0])
+    expect(latestEvent("guk-second")?.offset).toEqual([-68, 0])
+    expect(latestEvent("elsewhere")?.offset).toEqual([0, 0])
+    expect(map.project).not.toHaveBeenCalled()
   })
 
-  it("uses MapLibre projected screen points rather than geographic fallback offsets", async () => {
+  it("keeps the same marker offsets through camera moves", () => {
+    const requestFrame = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        callback(0)
+        return 1
+      })
     const map = makeMap()
-    map.project.mockReturnValue({ x: 400, y: 300 })
-    const event = {
-      id: "screen-collision",
-      buildingId: "ГУК",
-      geoCoords: [0, 0],
-    } as never
+    const event = { id: "moving", buildingId: "ГУК", geoCoords: [55.71405, 37.81165] } as never
+    try {
+      render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} mapEvents={[event]} />)
+      const renders = renderedMarkerProps.events.length
+      const offset = latestEvent("moving")?.offset
 
-    render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} mapEvents={[event]} />)
+      map.getZoom.mockReturnValue(14)
+      map.getPitch.mockReturnValue(60)
+      act(() => currentMoveStartHandler()({ originalEvent: { type: "wheel" } }))
+      act(() => currentMoveEndHandler()({ originalEvent: { type: "wheel" } }))
+      act(() => currentMoveEndHandler()({}))
 
-    await waitFor(() => {
-      expect(latestEvent("screen-collision")?.offset).toEqual(expect.any(Array))
-      expect(latestEvent("screen-collision")?.offset).not.toEqual([0, 0])
-    })
+      expect(renderedMarkerProps.events).toHaveLength(renders)
+      expect(latestEvent("moving")?.offset).toBe(offset)
+      expect(map.project).not.toHaveBeenCalled()
+    } finally {
+      requestFrame.mockRestore()
+    }
   })
 
   it("keeps exactly one marker popup open and closes it on the map surface", () => {
@@ -1052,6 +1063,26 @@ describe("MapLibreMap", () => {
 
     rerender(<MapLibreMapComponent {...baseProps} weatherCondition="snow" isDark />)
     expect(renderedOverlayProps.weather).toEqual([{ condition: "snow", isDark: true }])
+  })
+
+  it("draws weather between the map canvas and the markers MapLibre appends after it", () => {
+    const canvasContainer = document.createElement("div")
+    const canvas = document.createElement("canvas")
+    const marker = document.createElement("div")
+    canvasContainer.append(canvas, marker)
+    document.body.append(canvasContainer)
+    mapContext.current = { getCanvas: () => canvas }
+
+    const { unmount } = render(<MapLibreMapComponent {...baseProps} weatherCondition="rain" />)
+
+    const host = canvas.nextElementSibling
+    expect(host).toHaveClass("map-imagery-overlay")
+    expect(host?.nextElementSibling).toBe(marker)
+    expect(host).toContainElement(screen.getByTestId("weather-particles"))
+
+    unmount()
+    expect(canvas.nextElementSibling).toBe(marker)
+    canvasContainer.remove()
   })
 
   it("latches URL synchronization after user input and emits the complete camera", () => {
@@ -1180,7 +1211,6 @@ describe("MapLibreMap", () => {
       frames.runFrame()
       unmount()
 
-      expect(map.project).toHaveBeenCalledWith([12.3, 45.6])
       expect(map.flyTo).toHaveBeenCalledOnce()
       expect(map.jumpTo).not.toHaveBeenCalled()
     } finally {
@@ -1407,26 +1437,6 @@ describe("MapLibreMap", () => {
     }
   })
 
-  it("projects immediately from a loaded map and repeats for a replacement ref", () => {
-    const requestAnimationFrame = vi
-      .spyOn(window, "requestAnimationFrame")
-      .mockImplementation(() => 1)
-    const firstMap = makeMap()
-    const nextMap = makeMap()
-
-    try {
-      const { rerender } = render(
-        <MapLibreMapComponent {...baseProps} mapRef={makeRef(firstMap)} />
-      )
-      expect(firstMap.project).toHaveBeenCalledWith([37.81165, 55.71405])
-
-      rerender(<MapLibreMapComponent {...baseProps} mapRef={makeRef(nextMap)} />)
-      expect(nextMap.project).toHaveBeenCalledWith([37.81165, 55.71405])
-    } finally {
-      requestAnimationFrame.mockRestore()
-    }
-  })
-
   it("does not start the intro when the map loads after unmount", () => {
     const frames = captureReadinessFrames()
     const map = makeMap()
@@ -1443,7 +1453,7 @@ describe("MapLibreMap", () => {
     }
   })
 
-  it("applies the sky and projects markers once a late-loading map becomes ready", () => {
+  it("applies the sky once a late-loading map becomes ready", () => {
     let frame: FrameRequestCallback | undefined
     const requestFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
       frame = cb
@@ -1462,67 +1472,14 @@ describe("MapLibreMap", () => {
         />
       )
       expect(map.setSky).not.toHaveBeenCalled()
-      expect(map.project).not.toHaveBeenCalled()
 
       map.loaded.mockReturnValue(true)
       act(() => frame?.(0))
 
       expect(map.setSky).toHaveBeenCalledOnce()
-      expect(map.project).toHaveBeenCalledWith([37.81165, 55.71405])
     } finally {
       requestFrame.mockRestore()
       cancelFrame.mockRestore()
-    }
-  })
-
-  it("re-projects markers after every camera move, even before URL sync is latched", () => {
-    const requestFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 9)
-    const cancelFrame = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {})
-    const map = makeMap()
-    map.loaded.mockReturnValue(false)
-    try {
-      render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} />)
-      expect(map.project).not.toHaveBeenCalled()
-
-      act(() => currentMoveEndHandler()({}))
-
-      expect(map.project).toHaveBeenCalledWith([37.81165, 55.71405])
-    } finally {
-      requestFrame.mockRestore()
-      cancelFrame.mockRestore()
-    }
-  })
-
-  it("rerenders markers only when a projected collision layout changes", () => {
-    const requestFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 9)
-    const map = makeMap()
-    try {
-      render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} />)
-      const initialCount = renderedMarkerProps.buildings.length
-      const buildingCount = new Set(
-        renderedMarkerProps.buildings.map((props) => (props.building as { letter: string }).letter)
-      ).size
-      const initialOffsets = renderedMarkerProps.buildings
-        .slice(-buildingCount)
-        .map((props) => props.offset)
-
-      // Translating all projected points preserves their relative positions.
-      map.project.mockImplementation(([longitude, latitude]: [number, number]) => ({
-        x: longitude * 10_000 + 100,
-        y: latitude * 10_000 + 100,
-      }))
-      act(() => currentMoveEndHandler()({}))
-      expect(renderedMarkerProps.buildings.length).toBe(initialCount)
-
-      // A dense cluster needs different offsets to keep targets separated.
-      map.project.mockReturnValue({ x: 400, y: 300 })
-      act(() => currentMoveEndHandler()({}))
-      expect(renderedMarkerProps.buildings.length).toBeGreaterThan(initialCount)
-      expect(
-        renderedMarkerProps.buildings.slice(-buildingCount).map((props) => props.offset)
-      ).not.toEqual(initialOffsets)
-    } finally {
-      requestFrame.mockRestore()
     }
   })
 })

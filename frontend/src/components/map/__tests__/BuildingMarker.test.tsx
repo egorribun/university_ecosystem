@@ -32,9 +32,10 @@ vi.mock("react-map-gl/maplibre", async () => {
     ...base,
     Marker: chromeReact.forwardRef<
       { getElement: () => HTMLElement | null },
-      { children?: import("react").ReactNode }
-    >(function ChromeMarker({ children }, ref) {
-      // Reproduces maplibre-gl's wrapper chrome (generic role/label/tabindex).
+      { children?: import("react").ReactNode; className?: string }
+    >(function ChromeMarker({ children, className }, ref) {
+      // Reproduces maplibre-gl's wrapper chrome (generic role/label/tabindex)
+      // and the className maplibre-gl puts on that wrapper.
       const wrapper = chromeReact.useRef<HTMLDivElement>(null)
       chromeReact.useImperativeHandle(ref, () => ({ getElement: () => wrapper.current }))
       return chromeReact.createElement(
@@ -45,6 +46,7 @@ vi.mock("react-map-gl/maplibre", async () => {
           "aria-label": "Map marker",
           tabIndex: 0,
           "data-testid": "maplibre-marker-wrapper",
+          className,
         },
         children
       )
@@ -124,16 +126,44 @@ describe("BuildingMarker", () => {
     expect(screen.queryByText("hours.closedNow")).not.toBeInTheDocument()
   })
 
-  it("renders the building pin with an accessible label", () => {
-    render(<BuildingMarker {...baseProps} />)
+  it("opens its popup clear of the pin as drawn, following the marker offset", () => {
+    const { rerender } = render(<BuildingMarker {...baseProps} isPopupOpen />)
+    // A hovered 50px pin reaches 55px, plus a 2px gap.
+    expect(markerMocks.popupProps.at(-1)).toMatchObject({ anchor: "bottom", offset: [0, -57] })
+
+    rerender(<BuildingMarker {...baseProps} isPopupOpen isSelected offset={[68, 74]} />)
+    // A selected 60px pin scaled 1.15 reaches 69px, plus a 2px gap.
+    expect(markerMocks.popupProps.at(-1)).toMatchObject({ anchor: "bottom", offset: [68, 3] })
+  })
+
+  it("names the pin as selected only while its building is selected", () => {
+    const { rerender } = render(<BuildingMarker {...baseProps} />)
+    expect(screen.getByRole("button", { name: "a11y.building" })).toBeInTheDocument()
+
+    rerender(<BuildingMarker {...baseProps} isSelected />)
     expect(screen.getByRole("button", { name: "a11y.buildingSelected" })).toBeInTheDocument()
+
+    rerender(<BuildingMarker {...baseProps} isHighlighted />)
+    expect(screen.getByRole("button", { name: "a11y.building" })).toBeInTheDocument()
+  })
+
+  it("lifts only the selected building's marker above its neighbours", () => {
+    const { rerender } = render(<BuildingMarker {...baseProps} />)
+    const wrapper = screen.getByTestId("maplibre-marker-wrapper")
+    expect(wrapper).not.toHaveClass("map-marker--selected")
+
+    rerender(<BuildingMarker {...baseProps} isSelected />)
+    expect(wrapper).toHaveClass("map-marker--selected")
+
+    rerender(<BuildingMarker {...baseProps} />)
+    expect(wrapper).not.toHaveClass("map-marker--selected")
   })
 
   it("fires onClick with the building letter when the pin is clicked", async () => {
     const user = userEvent.setup()
     const onClick = vi.fn()
     render(<BuildingMarker {...baseProps} onClick={onClick} />)
-    await user.click(screen.getByRole("button", { name: "a11y.buildingSelected" }))
+    await user.click(screen.getByRole("button", { name: "a11y.building" }))
     expect(onClick).toHaveBeenCalledWith("ГУК")
   })
 
@@ -155,7 +185,7 @@ describe("BuildingMarker", () => {
     const { unmount } = render(
       <BuildingMarker {...baseProps} isHighlighted onClick={onClick} onPopupOpen={onPopupOpen} />
     )
-    const highlighted = screen.getByRole("button", { name: "a11y.buildingSelected" })
+    const highlighted = screen.getByRole("button", { name: "a11y.building" })
     expect(highlighted).toHaveClass("map-building-pin--pulse")
     await user.click(highlighted)
     highlighted.focus()
@@ -208,7 +238,7 @@ describe("BuildingMarker", () => {
 
     render(<BuildingMarker {...baseProps} building={building} index={3} eventCount={2} />)
 
-    const pin = screen.getByRole("button", { name: "a11y.buildingSelected" })
+    const pin = screen.getByRole("button", { name: "a11y.building" })
     expect(pin).toHaveClass("map-building-pin--entering")
     expect(pin).toHaveStyle({
       minWidth: "44px",
@@ -221,7 +251,7 @@ describe("BuildingMarker", () => {
     expect(document.querySelector(".map-pin-icon")).toHaveStyle({ top: "10px" })
 
     expect(
-      markerMocks.translationCalls.find(({ key }) => key === "a11y.buildingSelected")?.options
+      markerMocks.translationCalls.find(({ key }) => key === "a11y.building")?.options
     ).toEqual({ name: BUILDING.name, floors: BUILDING.floorCount, rooms: 2 })
 
     const badge = screen.getByText("2")

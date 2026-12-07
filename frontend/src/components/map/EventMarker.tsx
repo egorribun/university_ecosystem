@@ -15,7 +15,11 @@ import type { MapEvent } from "@/hooks/useMapEvents"
 import { logError } from "@/app/logger"
 import { useStripMaplibreMarkerChrome } from "@/utils/stripMaplibreMarkerChrome"
 import { MAP_INTERACTIVE_TARGET_PX } from "@/constants/campus"
-import type { MapMarkerOffset } from "@/features/map/markerCollisionLayout"
+import {
+  popupDistanceAbove,
+  popupOffsetAbove,
+  type MapMarkerOffset,
+} from "@/features/map/markerCollocationLayout"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 
 /**
@@ -24,6 +28,9 @@ import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
  * Matches --color-amber-500.
  */
 const EVENT_PIN_COLOR = "#f59e0b"
+/** Pin artwork height above its coordinate; map.css scales it 1.15 when hovered. */
+const EVENT_PIN_HEIGHT_PX = 45
+const HOVERED_EVENT_PIN_SCALE = 1.15
 const NOOP_POPUP_CALLBACK = () => undefined
 
 interface EventMarkerProps {
@@ -112,7 +119,7 @@ export function EventMarker({
               the marker artwork keeps raw shadow/rim/plate values over the tiles. */}
           <svg
             width={36}
-            height={45}
+            height={EVENT_PIN_HEIGHT_PX}
             viewBox="0 0 40 50"
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
@@ -140,7 +147,10 @@ export function EventMarker({
           longitude={event.geoCoords[1]}
           latitude={event.geoCoords[0]}
           anchor="bottom"
-          offset={48}
+          offset={popupOffsetAbove(
+            offset,
+            popupDistanceAbove(EVENT_PIN_HEIGHT_PX, HOVERED_EVENT_PIN_SCALE)
+          )}
           closeButton
           closeOnClick={false}
           onClose={onPopupClose}

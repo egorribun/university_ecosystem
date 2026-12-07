@@ -26,7 +26,11 @@ import {
 } from "lucide-react"
 import type { CampusPOI, POIIconName } from "@/data/campusPOI"
 import { MAP_INTERACTIVE_TARGET_PX } from "@/constants/campus"
-import type { MapMarkerOffset } from "@/features/map/markerCollisionLayout"
+import {
+  popupDistanceAbove,
+  popupOffsetAbove,
+  type MapMarkerOffset,
+} from "@/features/map/markerCollocationLayout"
 
 /** Resolve a persisted POI icon name while keeping an explicit safe fallback. */
 export function getPoiIcon(icon: POIIconName): LucideIcon {
@@ -57,6 +61,10 @@ export function getPoiIcon(icon: POIIconName): LucideIcon {
 }
 
 const noop = () => undefined
+/** The dot is centred on its coordinate; map.css scales it 1.2 when hovered. */
+const HOVERED_POI_SCALE = 1.2
+/** Popups clear the hovered dot: the pointer is still on it when they open. */
+const POI_POPUP_DISTANCE_PX = popupDistanceAbove(MAP_INTERACTIVE_TARGET_PX / 2, HOVERED_POI_SCALE)
 
 /** CSS token reference for POI category colors — defined in map.css */
 function poiColorVar(type: string): string {
@@ -139,7 +147,7 @@ export function POIMarker({
           longitude={poi.coords[1]}
           latitude={poi.coords[0]}
           anchor="bottom"
-          offset={18}
+          offset={popupOffsetAbove(offset, POI_POPUP_DISTANCE_PX)}
           closeButton={false}
           closeOnClick={false}
           className="map-poi-tooltip"
@@ -154,7 +162,7 @@ export function POIMarker({
           longitude={poi.coords[1]}
           latitude={poi.coords[0]}
           anchor="bottom"
-          offset={18}
+          offset={popupOffsetAbove(offset, POI_POPUP_DISTANCE_PX)}
           closeButton
           closeOnClick={false}
           onClose={onPopupClose}

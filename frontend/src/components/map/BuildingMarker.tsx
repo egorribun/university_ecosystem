@@ -15,7 +15,20 @@ import { isOpenNow } from "@/utils/buildingHours"
 import { getPrimaryIcon } from "@/utils/buildingCategoryIcons"
 import { useStripMaplibreMarkerChrome } from "@/utils/stripMaplibreMarkerChrome"
 import { MAP_INTERACTIVE_TARGET_PX } from "@/constants/campus"
-import type { MapMarkerOffset } from "@/features/map/markerCollisionLayout"
+import {
+  popupDistanceAbove,
+  popupOffsetAbove,
+  type MapMarkerOffset,
+} from "@/features/map/markerCollocationLayout"
+
+/** Pin artwork height above its coordinate, at rest and when selected. */
+const PIN_HEIGHT_PX = 50
+const SELECTED_PIN_HEIGHT_PX = 60
+/** map.css scales a pin about its bottom edge: by 1.1 hovered, 1.15 selected. */
+const HOVERED_PIN_SCALE = 1.1
+const SELECTED_PIN_SCALE = 1.15
+/** The class MapLibre's marker wrapper carries while its building is selected. */
+const SELECTED_MARKER_CLASS = "map-marker--selected"
 
 interface BuildingMarkerProps {
   building: CampusBuilding
@@ -66,6 +79,7 @@ export function BuildingMarker({
   const Icon = getPrimaryIcon(building.tags)
 
   const roomCount = building.floors.reduce((sum, f) => sum + f.rooms.length, 0)
+  const pinLabelValues = { name: building.name, floors: building.floorCount, rooms: roomCount }
 
   return (
     <>
@@ -75,15 +89,17 @@ export function BuildingMarker({
         latitude={building.geoCoords[0]}
         anchor="bottom"
         offset={offset}
+        // Lifts the selected pin above its neighbours (map.css).
+        className={isActive ? SELECTED_MARKER_CLASS : undefined}
       >
         <div
           role="button"
           tabIndex={0}
-          aria-label={t("a11y.buildingSelected", {
-            name: building.name,
-            floors: building.floorCount,
-            rooms: roomCount,
-          })}
+          aria-label={
+            isActive
+              ? t("a11y.buildingSelected", pinLabelValues)
+              : t("a11y.building", pinLabelValues)
+          }
           className={`map-building-pin map-building-pin--entering${isActive ? " map-building-pin--active" : ""}${isHighlighted && !isActive ? " map-building-pin--pulse" : ""}`}
           style={
             {
@@ -110,7 +126,7 @@ export function BuildingMarker({
               so its ground shadow, white rim and icon plate stay raw values. */}
           <svg
             width={isActive ? 48 : 40}
-            height={isActive ? 60 : 50}
+            height={isActive ? SELECTED_PIN_HEIGHT_PX : PIN_HEIGHT_PX}
             viewBox="0 0 40 50"
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
@@ -151,7 +167,12 @@ export function BuildingMarker({
           longitude={building.geoCoords[1]}
           latitude={building.geoCoords[0]}
           anchor="bottom"
-          offset={isActive ? 62 : 52}
+          offset={popupOffsetAbove(
+            offset,
+            isActive
+              ? popupDistanceAbove(SELECTED_PIN_HEIGHT_PX, SELECTED_PIN_SCALE)
+              : popupDistanceAbove(PIN_HEIGHT_PX, HOVERED_PIN_SCALE)
+          )}
           closeButton
           closeOnClick={false}
           onClose={onPopupClose}
