@@ -60,6 +60,29 @@ def test_lighthouse_is_only_run_by_the_main_scheduled_or_manual_workflow() -> No
     assert run["run"] == "npm run lhci"
 
 
+def test_scheduled_lighthouse_bounds_build_memory_and_uses_ssr_preview() -> None:
+    lhci = yaml.safe_load(LHCI_WORKFLOW_PATH.read_text(encoding="utf-8"))
+    assert isinstance(lhci, dict)
+    job = lhci["jobs"]["lhci"]
+
+    # Both production builds in the job keep the bounded Linux memory pair.
+    assert job["env"]["FRONTEND_BUILD_MAX_RSS_MB"] == "2048"
+    assert job["env"]["FRONTEND_BUILD_MAX_OLD_SPACE_MB"] == "1536"
+
+    # SSR preview serves the existing dist/ without rebuilding it, so the
+    # VITE_LHCI=true bundle is built after the tree-shake check removes its
+    # non-LHCI build and before the measurement.
+    verify = _step(job, "Verify VITE_LHCI tree-shake invariant")
+    build = _step(job, "Build Lighthouse bundle")
+    run = _step(job, "Run Lighthouse CI")
+    assert build["env"] == {"VITE_LHCI": "true"}
+    assert build["run"] == "npm run build"
+    steps = job["steps"]
+    assert steps.index(verify) < steps.index(build) < steps.index(run)
+    assert run["env"]["LHCI_USE_SSR_PREVIEW"] == "1"
+    assert run["env"]["LHCI_SSR_PREVIEW_PORT"] == "4175"
+
+
 def test_lighthouse_producer_publishes_fixed_retry_artifact_contract() -> None:
     """The producer must publish one exact 30-LHR artifact per run attempt."""
 
