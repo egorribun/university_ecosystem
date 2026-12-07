@@ -127,7 +127,6 @@ export function AccordionSection({
   const [expanded, setExpanded] = useState(defaultExpanded)
   const unavailable = disableExpansion && !expanded
   const contentId = useId()
-  const titleId = useId()
   const subtitleId = useId()
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
@@ -139,47 +138,41 @@ export function AccordionSection({
       )}
     >
       {/* The heading holds the button (the disclosure pattern): a heading inside
-          a button is invalid and loses its role, and the button holds only
-          phrasing content. */}
-      <h3>
-        <button
-          type="button"
-          onClick={() => {
-            // Keep the description keyboard-accessible while blocking activation.
-            if (!unavailable) setExpanded(!expanded)
-          }}
-          aria-expanded={expanded}
-          aria-controls={contentId}
-          aria-disabled={unavailable || undefined}
-          // The title names the button and its heading; the subtitle describes it.
-          aria-labelledby={titleId}
-          aria-describedby={subtitle ? subtitleId : undefined}
-          className="w-full px-4 py-3 text-left transition-colors duration-fast hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand aria-disabled:cursor-wait aria-disabled:hover:bg-transparent"
-        >
-          <span className="flex items-center justify-between gap-3">
-            <span className="flex flex-col gap-1 min-w-0">
-              <span id={titleId} className="text-sm font-medium text-text-primary">
-                {title}
-              </span>
-              {/* Body weight and tracking, not the heading's. */}
-              {subtitle && (
-                <span
-                  id={subtitleId}
-                  className="text-sm font-normal tracking-normal text-text-secondary"
-                >
-                  {subtitle}
-                </span>
-              )}
-            </span>
+          a button is invalid and loses its role. The button holds only the
+          title, so its accessible name is exactly its visible text; the
+          subtitle below describes it. The button's ::after covers the whole
+          header, so the subtitle and the chevron stay part of its target. */}
+      <div
+        className={cn(
+          "relative px-4 py-3 transition-colors duration-fast",
+          !unavailable && "hover:bg-surface-hover"
+        )}
+      >
+        <h3 className="pr-8">
+          <button
+            type="button"
+            onClick={() => {
+              // Keep the description keyboard-accessible while blocking activation.
+              if (!unavailable) setExpanded(!expanded)
+            }}
+            aria-expanded={expanded}
+            aria-controls={contentId}
+            aria-disabled={unavailable || undefined}
+            aria-describedby={subtitle ? subtitleId : undefined}
+            className="block w-full text-left text-sm font-medium text-text-primary focus-visible:outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-brand aria-disabled:cursor-wait"
+          >
+            {title}
+            {/* Centred on the header, beside the title and the subtitle. */}
             <m.svg
               key={String(prefersReducedMotion)}
               initial={{ rotate: expanded ? 180 : 0 }}
               animate={{ rotate: expanded ? 180 : 0 }}
               transition={prefersReducedMotion ? { duration: 0 } : undefined}
               className={cn(
-                "h-5 w-5 shrink-0 text-text-secondary transition-transform duration-base",
+                "absolute right-4 top-1/2 h-5 w-5 -translate-y-1/2 text-text-secondary transition-transform duration-base",
                 unavailable && "opacity-50"
               )}
+              aria-hidden="true"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -191,9 +184,14 @@ export function AccordionSection({
                 d="M19 9l-7 7-7-7"
               />
             </m.svg>
-          </span>
-        </button>
-      </h3>
+          </button>
+        </h3>
+        {subtitle && (
+          <p id={subtitleId} className="mt-1 pr-8 text-sm text-text-secondary">
+            {subtitle}
+          </p>
+        )}
+      </div>
       <div
         id={contentId}
         hidden={!expanded}

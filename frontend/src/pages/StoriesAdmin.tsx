@@ -614,7 +614,8 @@ function StoriesAdminSession({
   return (
     <Layout>
       <PageFadeIn>
-        <div className="mx-auto max-w-(--layout-max-page) px-fluid-x py-(--fluid-py) pb-12">
+        {/* The admin page width shared with users, audit, notifications and flags. */}
+        <div className="mx-auto w-full max-w-(--layout-max-wide) px-fluid-x py-(--fluid-py) pb-12">
           <h1 className="mb-6 text-2xl font-semibold tracking-tight text-text-primary">
             {t("stories:pageTitle")}
           </h1>

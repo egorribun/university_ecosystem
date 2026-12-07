@@ -546,6 +546,15 @@ describe("StoriesAdmin", () => {
     }
   })
 
+  it("uses the wide admin page width shared with the other admin pages", async () => {
+    render(<StoriesAdmin />)
+    await screen.findByText("stories:list.empty")
+
+    const page = screen.getByRole("heading", { level: 1, name: "stories:pageTitle" }).parentElement
+    expect(page).toHaveClass("mx-auto", "w-full", "max-w-(--layout-max-wide)", "px-fluid-x")
+    expect(page).not.toHaveClass("max-w-(--layout-max-page)")
+  })
+
   it("lets every single-line story field fill its grid column", async () => {
     const { container } = render(<StoriesAdmin />)
     await screen.findByText("stories:list.empty")

@@ -42,13 +42,6 @@
     "switchToLight": "Switch to light theme",
     "switchToDark": "Switch to dark theme"
   },
-  "strength": {
-    "very_weak": "Very weak",
-    "weak": "Weak",
-    "medium": "Medium",
-    "strong": "Strong",
-    "very_strong": "Very strong"
-  },
   "notifications": {
     "relevance": {
       "high": "High relevance",
