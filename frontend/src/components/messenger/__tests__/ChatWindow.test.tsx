@@ -1330,3 +1330,111 @@ describe("ChatWindow — unread messages divider", () => {
     expect(screen.getByRole("separator", { name: "messenger:unreadDivider" })).toBeInTheDocument()
   })
 })
+
+describe("ChatWindow — a chat with unread messages opens at the divider", () => {
+  const history = [
+    makeMessage({ id: "read", text: "already read" }),
+    makeMessage({ id: "unread-1", text: "first unread" }),
+    makeMessage({ id: "unread-2", text: "second unread" }),
+  ]
+  const AT_DIVIDER = [1, { align: "start", behavior: "auto" }] as const
+  const AT_END = [history.length - 1, { align: "end", behavior: "auto" }] as const
+
+  afterEach(() => {
+    hookMocks.useMediaQuery.mockReturnValue(false)
+  })
+
+  it("tops the view with the divider so the first unread message shows below it", () => {
+    render(<ChatWindow messages={history} firstUnreadMessageId="unread-1" />, { wrapper })
+
+    expect(virtualizerMock.scrollToIndex.mock.calls).toEqual([AT_DIVIDER])
+  })
+
+  it("jumps without smooth scrolling for readers who prefer reduced motion", () => {
+    hookMocks.useMediaQuery.mockReturnValue(true)
+
+    render(<ChatWindow messages={history} firstUnreadMessageId="unread-1" />, { wrapper })
+
+    expect(virtualizerMock.scrollToIndex.mock.calls).toEqual([AT_DIVIDER])
+  })
+
+  it("opens at the latest message when nothing was unread", () => {
+    render(<ChatWindow messages={history} firstUnreadMessageId={null} />, { wrapper })
+
+    expect(virtualizerMock.scrollToIndex.mock.calls).toEqual([AT_END])
+  })
+
+  it("moves to a divider resolved after the history opened at its end", () => {
+    const { rerender } = render(<ChatWindow messages={history} unreadDividerPending />, {
+      wrapper,
+    })
+    expect(virtualizerMock.scrollToIndex.mock.calls).toEqual([AT_END])
+
+    rerender(<ChatWindow messages={history} firstUnreadMessageId="unread-1" />)
+    expect(virtualizerMock.scrollToIndex.mock.calls).toEqual([AT_END, AT_DIVIDER])
+
+    // Later arrivals are the virtualizer's to follow, as before.
+    rerender(
+      <ChatWindow
+        messages={[...history, makeMessage({ id: "arrived", text: "arrived" })]}
+        firstUnreadMessageId="unread-1"
+      />
+    )
+    expect(virtualizerMock.scrollToIndex).toHaveBeenCalledTimes(2)
+  })
+
+  it("stays at the end when the resolved visit has no divider", () => {
+    const { rerender } = render(<ChatWindow messages={history} unreadDividerPending />, {
+      wrapper,
+    })
+
+    rerender(<ChatWindow messages={history} firstUnreadMessageId={null} />)
+
+    expect(virtualizerMock.scrollToIndex.mock.calls).toEqual([AT_END])
+  })
+
+  it.each([
+    ["wheel", (log: HTMLElement) => fireEvent.wheel(log)],
+    ["touch", (log: HTMLElement) => fireEvent.touchMove(log)],
+    ["scrollbar", (log: HTMLElement) => fireEvent.pointerDown(log)],
+    ["keyboard", (log: HTMLElement) => fireEvent.keyDown(log, { key: "PageUp" })],
+  ])("leaves a reader who scrolled by %s while the divider resolved", (_input, scroll) => {
+    const { rerender } = render(<ChatWindow messages={history} unreadDividerPending />, {
+      wrapper,
+    })
+
+    scroll(screen.getByRole("log"))
+    rerender(<ChatWindow messages={history} firstUnreadMessageId="unread-1" />)
+
+    expect(virtualizerMock.scrollToIndex.mock.calls).toEqual([AT_END])
+  })
+
+  it("does not count typing or clicking a message as scrolling", () => {
+    const { rerender } = render(<ChatWindow messages={history} unreadDividerPending />, {
+      wrapper,
+    })
+    const log = screen.getByRole("log")
+    const field = document.createElement("textarea")
+    log.append(field)
+    fireEvent.keyDown(field, { key: " " })
+    fireEvent.keyDown(log, { key: "a" })
+    fireEvent.pointerDown(screen.getByText("first unread"))
+    field.remove()
+
+    rerender(<ChatWindow messages={history} firstUnreadMessageId="unread-1" />)
+
+    expect(virtualizerMock.scrollToIndex.mock.calls).toEqual([AT_END, AT_DIVIDER])
+  })
+
+  it("opens at the divider once search results give way to the history", () => {
+    const { rerender } = render(
+      <ChatWindow messages={history} firstUnreadMessageId="unread-1" searchQuery="unread" />,
+      { wrapper }
+    )
+    expect(virtualizerMock.scrollToIndex).not.toHaveBeenCalled()
+
+    rerender(<ChatWindow messages={history} firstUnreadMessageId="unread-1" searchQuery="" />)
+
+    expect(virtualizerMock.scrollToIndex.mock.calls).toEqual([AT_DIVIDER])
+  })
+})

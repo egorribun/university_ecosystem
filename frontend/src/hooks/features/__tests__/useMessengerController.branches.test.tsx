@@ -1569,12 +1569,15 @@ describe("useMessengerController — branch top-up", () => {
       await waitFor(() => expect(result.current.messages).toHaveLength(1))
       await waitFor(() => expect(result.current.messagesLoading).toBe(false))
       expect(result.current.firstUnreadMessageId).toBeNull()
+      // Resolved to no divider, so the history opens at its end for good.
+      await waitFor(() => expect(result.current.unreadDividerPending).toBe(false))
     })
 
     it("shows none while no chat is open", () => {
       const { result } = renderHook(() => useMessengerController(), { wrapper })
 
       expect(result.current.firstUnreadMessageId).toBeNull()
+      expect(result.current.unreadDividerPending).toBe(false)
     })
   })
 
@@ -2266,6 +2269,116 @@ describe("useMessengerController — branch top-up", () => {
       await waitFor(() => expect(result.current.selectedChatId).toBe("chat-2"))
       await waitFor(() => expect(result.current.messages.at(-1)?.id).toBe("chat2-peer-2"))
       expect(mocks.chatApi.markRead.mock.calls).toEqual([["chat-2"]])
+    })
+
+    describe("waits until the opened chat's unread count is captured", () => {
+      const gate = () => {
+        let open!: () => void
+        const opened = new Promise<void>((resolve) => {
+          open = resolve
+        })
+        return { opened, open }
+      }
+      // A server whose read endpoint zeroes the count it reports for the chat.
+      const serveChat = (unread: number) => {
+        let serverUnread = unread
+        mocks.chatApi.markRead.mockImplementation(async () => {
+          serverUnread = 0
+          return { success: true }
+        })
+        return () => ({
+          id: "chat-1",
+          participants: [{ id: "current-user-id" }, { id: "peer", full_name: "Peer" }],
+          unread_count: serverUnread,
+        })
+      }
+
+      beforeEach(() => {
+        mocks.paramsRef.current = { chatId: "chat-1" }
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          value: "visible",
+        })
+      })
+
+      it("marks a directly opened chat read only after the list reports its count", async () => {
+        const chat = serveChat(2)
+        const list = gate()
+        mocks.chatApi.getChats.mockImplementation(async () => {
+          await list.opened
+          return { items: [chat()], has_more: false, next_cursor: null }
+        })
+        mocks.chatApi.getMessages.mockResolvedValue({
+          items: [
+            message("read", "peer", 1),
+            message("unread-1", "peer", 2),
+            message("unread-2", "peer", 3),
+          ],
+          has_more: false,
+          next_cursor: null,
+        })
+
+        const { result } = renderHook(() => useMessengerController(), { wrapper })
+        await waitFor(() => expect(result.current.messages).toHaveLength(3))
+        await waitFor(() => expect(result.current.messagesLoading).toBe(false))
+        // Neither the first history page nor a refocus reads the chat early.
+        await act(async () => {
+          document.dispatchEvent(new Event("visibilitychange"))
+        })
+        expect(mocks.chatApi.markRead).not.toHaveBeenCalled()
+        expect(result.current.unreadDividerPending).toBe(true)
+        expect(result.current.firstUnreadMessageId).toBeNull()
+
+        await act(async () => {
+          list.open()
+        })
+
+        await waitFor(() => expect(mocks.chatApi.markRead).toHaveBeenCalledWith("chat-1"))
+        expect(result.current.firstUnreadMessageId).toBe("unread-1")
+        expect(result.current.unreadDividerPending).toBe(false)
+        // The read zeroes the refreshed count; the divider of this visit stays.
+        await waitFor(() => expect(result.current.activeChat?.unread_count).toBe(0))
+        expect(result.current.firstUnreadMessageId).toBe("unread-1")
+        expect(mocks.chatApi.markRead).toHaveBeenCalledTimes(1)
+      })
+
+      it("takes an unlisted chat's count from its own detail response first", async () => {
+        const chat = serveChat(1)
+        const detail = gate()
+        mocks.chatApi.getChat.mockImplementation(async () => {
+          await detail.opened
+          return chat()
+        })
+        mocks.chatApi.getMessages.mockResolvedValue({
+          items: [message("read", "peer", 1), message("unread", "peer", 2)],
+          has_more: false,
+          next_cursor: null,
+        })
+
+        const { result } = renderHook(() => useMessengerController(), { wrapper })
+        await waitFor(() => expect(result.current.messages).toHaveLength(2))
+        await waitFor(() => expect(result.current.chatsLoading).toBe(false))
+        await waitFor(() => expect(result.current.messagesLoading).toBe(false))
+        expect(mocks.chatApi.markRead).not.toHaveBeenCalled()
+
+        await act(async () => {
+          detail.open()
+        })
+
+        await waitFor(() => expect(mocks.chatApi.markRead).toHaveBeenCalledWith("chat-1"))
+        expect(result.current.firstUnreadMessageId).toBe("unread")
+      })
+
+      it("still marks the chat read when its detail cannot be loaded", async () => {
+        mocks.chatApi.getChat.mockRejectedValue(new Error("offline"))
+
+        const { result } = renderHook(() => useMessengerController(), { wrapper })
+
+        await waitFor(() => expect(mocks.chatApi.markRead).toHaveBeenCalledWith("chat-1"))
+        // Without a count there is no divider to open at: the history opens at its end.
+        expect(result.current.firstUnreadMessageId).toBeNull()
+        expect(result.current.unreadDividerPending).toBe(true)
+      })
     })
   })
 
