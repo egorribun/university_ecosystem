@@ -1,9 +1,12 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import postcss, { type AnyNode, type AtRule, type Rule } from "postcss"
 import { describe, expect, it } from "vitest"
 
 import compiledCss from "@/styles/tailwind.css?inline"
 
 const stylesheet = postcss.parse(compiledCss)
+const authoredSource = readFileSync(resolve(process.cwd(), "src/styles/tailwind.css"), "utf8")
 // Lightning CSS writes the preflight group as `*, :after, :before, ::backdrop`
 // and `::file-selector-button` as two rules.
 const SELECTORS = ["*", ":after", ":before", "::backdrop", "::file-selector-button"]
@@ -43,6 +46,18 @@ describe("default border colour", () => {
     expect(layerOf(preflight[0]!.rule)).toBe("base")
     expect(layerOf(subtle[0]!.rule)).toBe("base")
     expect(subtle[0]!.index).toBeGreaterThan(preflight[0]!.index)
+  })
+
+  it("declares the default in the authored base layer", () => {
+    const authored = postcss.parse(authoredSource)
+    const declarations: string[] = []
+    authored.walkDecls("border-color", (declaration) => {
+      const rule = declaration.parent
+      if (rule?.type !== "rule") return
+      if (!(rule as Rule).selectors.includes("::file-selector-button")) return
+      if (layerOf(rule) === "base") declarations.push(declaration.value)
+    })
+    expect(declarations).toEqual(["var(--border-subtle, currentColor)"])
   })
 
   it("lets a border colour utility override the default", () => {
