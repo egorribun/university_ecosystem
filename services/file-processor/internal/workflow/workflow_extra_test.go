@@ -248,12 +248,11 @@ func TestDownloadAndDecodeImage_ContextCancelledDuringFetch(t *testing.T) {
 	require.Error(t, err, "a pre-cancelled fetch must not report success")
 	require.Nil(t, img)
 	require.Empty(t, format)
+	// The decoder also finishes on a cancelled fetch (with "image: unknown
+	// format"), so this must hold whichever select case wins.
 	var applicationErr *temporal.ApplicationError
-	if errors.As(err, &applicationErr) {
-		require.Equal(t, "ContextCancelled", applicationErr.Type())
-	} else {
-		require.ErrorIs(t, err, context.Canceled)
-	}
+	require.ErrorAs(t, err, &applicationErr)
+	require.Equal(t, "ContextCancelled", applicationErr.Type())
 }
 
 func TestResizeImageActivity_InvalidSourceKey(t *testing.T) {

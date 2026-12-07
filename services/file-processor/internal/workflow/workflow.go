@@ -304,22 +304,29 @@ func (a *FileActivities) downloadAndDecodeImage(ctx context.Context, key string)
 		doneCh <- decodeResult{img, format, err}
 	}()
 
+	var res decodeResult
 	select {
 	case <-ctx.Done():
 		// Close immediately to unblock a decoder waiting on the response body;
 		// the cancellation error below remains the authoritative result.
 		_ = obj.Close() //nolint:errcheck
-		return nil, "", temporal.NewApplicationError("context cancelled during image decode", "ContextCancelled")
-	case res := <-doneCh:
-		if res.err != nil {
-			var applicationErr *temporal.ApplicationError
-			if errors.As(res.err, &applicationErr) {
-				return nil, "", res.err
-			}
-			return nil, "", fmt.Errorf("failed to decode image: %w", res.err)
-		}
-		return res.img, res.format, nil
+	case res = <-doneCh:
 	}
+	// A cancelled fetch also finishes the decoder: the object read fails, and
+	// image.DecodeConfig reports that read failure as "image: unknown format".
+	// Both select cases can then be ready together and Go picks one at random,
+	// so classify by the context rather than by the case that happened to win.
+	if ctx.Err() != nil {
+		return nil, "", temporal.NewApplicationError("context cancelled during image decode", "ContextCancelled")
+	}
+	if res.err != nil {
+		var applicationErr *temporal.ApplicationError
+		if errors.As(res.err, &applicationErr) {
+			return nil, "", res.err
+		}
+		return nil, "", fmt.Errorf("failed to decode image: %w", res.err)
+	}
+	return res.img, res.format, nil
 }
 
 // decodeBoundedImage checks source dimensions before image.Decode can allocate
