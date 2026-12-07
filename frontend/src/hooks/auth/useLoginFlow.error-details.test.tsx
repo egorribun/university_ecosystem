@@ -58,7 +58,7 @@ beforeEach(() => {
 })
 
 describe("login API error details", () => {
-  it("shows the request error when an Axios response has an undefined detail", async () => {
+  it("reports an unavailable service, not the transport message, for a 502 without a detail", async () => {
     const error = new AxiosError("Gateway unavailable")
     error.response = {
       status: 502,
@@ -79,6 +79,6 @@ describe("login API error details", () => {
       await result.current.onSubmit()
     })
 
-    await waitFor(() => expect(result.current.submitError).toBe("Gateway unavailable"))
+    await waitFor(() => expect(result.current.submitError).toBe("auth:messages.serviceUnavailable"))
   })
 })

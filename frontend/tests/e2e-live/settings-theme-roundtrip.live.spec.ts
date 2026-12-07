@@ -6,7 +6,7 @@ const LANGUAGE_KEY = "ue:language"
 
 async function openThemeOptions(page: Page) {
   const accordion = page
-    .locator("button:has(h3)")
+    .locator("h3 > button")
     .filter({ hasText: /Тема|Theme/i })
     .first()
   await expect(accordion).toBeVisible()
@@ -27,7 +27,7 @@ async function chooseTheme(page: Page, name: RegExp) {
 
 async function openLanguageOptions(page: Page) {
   const accordion = page
-    .locator("button:has(h3)")
+    .locator("h3 > button")
     .filter({ hasText: /Язык интерфейса|Interface language/u })
     .first()
   await expect(accordion).toBeVisible()

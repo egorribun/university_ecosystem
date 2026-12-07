@@ -127,6 +127,8 @@ export function AccordionSection({
   const [expanded, setExpanded] = useState(defaultExpanded)
   const unavailable = disableExpansion && !expanded
   const contentId = useId()
+  const titleId = useId()
+  const subtitleId = useId()
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   return (
@@ -136,39 +138,62 @@ export function AccordionSection({
         className
       )}
     >
-      <button
-        type="button"
-        onClick={() => {
-          // Keep the description keyboard-accessible while blocking activation.
-          if (!unavailable) setExpanded(!expanded)
-        }}
-        aria-expanded={expanded}
-        aria-controls={contentId}
-        aria-disabled={unavailable || undefined}
-        className="w-full px-4 py-3 text-left transition-colors duration-fast hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand aria-disabled:cursor-wait aria-disabled:hover:bg-transparent"
-      >
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex flex-col gap-1 min-w-0">
-            <h3 className="text-sm font-medium text-text-primary">{title}</h3>
-            {subtitle && <p className="text-sm text-text-secondary">{subtitle}</p>}
-          </div>
-          <m.svg
-            key={String(prefersReducedMotion)}
-            initial={{ rotate: expanded ? 180 : 0 }}
-            animate={{ rotate: expanded ? 180 : 0 }}
-            transition={prefersReducedMotion ? { duration: 0 } : undefined}
-            className={cn(
-              "h-5 w-5 shrink-0 text-text-secondary transition-transform duration-base",
-              unavailable && "opacity-50"
-            )}
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-          </m.svg>
-        </div>
-      </button>
+      {/* The heading holds the button (the disclosure pattern): a heading inside
+          a button is invalid and loses its role, and the button holds only
+          phrasing content. */}
+      <h3>
+        <button
+          type="button"
+          onClick={() => {
+            // Keep the description keyboard-accessible while blocking activation.
+            if (!unavailable) setExpanded(!expanded)
+          }}
+          aria-expanded={expanded}
+          aria-controls={contentId}
+          aria-disabled={unavailable || undefined}
+          // The title names the button and its heading; the subtitle describes it.
+          aria-labelledby={titleId}
+          aria-describedby={subtitle ? subtitleId : undefined}
+          className="w-full px-4 py-3 text-left transition-colors duration-fast hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand aria-disabled:cursor-wait aria-disabled:hover:bg-transparent"
+        >
+          <span className="flex items-center justify-between gap-3">
+            <span className="flex flex-col gap-1 min-w-0">
+              <span id={titleId} className="text-sm font-medium text-text-primary">
+                {title}
+              </span>
+              {/* Body weight and tracking, not the heading's. */}
+              {subtitle && (
+                <span
+                  id={subtitleId}
+                  className="text-sm font-normal tracking-normal text-text-secondary"
+                >
+                  {subtitle}
+                </span>
+              )}
+            </span>
+            <m.svg
+              key={String(prefersReducedMotion)}
+              initial={{ rotate: expanded ? 180 : 0 }}
+              animate={{ rotate: expanded ? 180 : 0 }}
+              transition={prefersReducedMotion ? { duration: 0 } : undefined}
+              className={cn(
+                "h-5 w-5 shrink-0 text-text-secondary transition-transform duration-base",
+                unavailable && "opacity-50"
+              )}
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M19 9l-7 7-7-7"
+              />
+            </m.svg>
+          </span>
+        </button>
+      </h3>
       <div
         id={contentId}
         hidden={!expanded}

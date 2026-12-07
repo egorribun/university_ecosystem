@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react"
+import type { ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -33,14 +34,17 @@ vi.mock("@/pages/settings/sections", () => ({
   EmailSection: ({
     onSubmit,
     identityPending,
+    children,
   }: {
     onSubmit: () => void
     identityPending: boolean
+    children?: ReactNode
   }) => (
     <section data-testid="email-section">
       <button type="button" onClick={onSubmit} disabled={identityPending}>
         email-submit
       </button>
+      {children}
     </section>
   ),
   PasswordSection: ({
@@ -197,7 +201,10 @@ describe("SettingsSecurity", () => {
     renderSecurity()
 
     expect(screen.getByTestId("email-section")).toBeInTheDocument()
-    expect(screen.getByTestId("password-section")).toBeInTheDocument()
+    // The password is listed in the account card that names it, not after it.
+    expect(screen.getByTestId("email-section")).toContainElement(
+      screen.getByTestId("password-section")
+    )
     expect(
       screen.getByRole("button", { name: "settings:security.emailMfa.enable" })
     ).toBeInTheDocument()

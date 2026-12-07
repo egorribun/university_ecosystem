@@ -101,10 +101,12 @@ describe("Settings sessions panel", () => {
 
     await user.click(screen.getByRole("tab", { name: tSettings("tabs.sessions") }))
 
+    // The tab lists its sessions under a section heading, with nothing to expand.
     await waitFor(() => {
-      expect(screen.getByText(tSettings("sessions.title"))).toBeVisible()
+      expect(
+        screen.getByRole("heading", { level: 2, name: tSettings("sessions.title") })
+      ).toBeVisible()
     })
-    await user.click(screen.getByText(tSettings("sessions.title")))
 
     expect(
       screen.getByText(testSessions[0]!.user_agent ?? tSettings("sessions.unknownDevice"))

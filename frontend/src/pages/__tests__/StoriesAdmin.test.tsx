@@ -84,8 +84,8 @@ vi.mock("@/components/settings", async () => {
     CircularProgress: () => <div aria-label="loading" />,
     Divider: () => <hr />,
     SectionCard: ({ children }: { children: React.ReactNode }) => <section>{children}</section>,
-    TextField: ({ label, multiline, ...props }: any) => (
-      <label>
+    TextField: ({ label, multiline, fullWidth, ...props }: any) => (
+      <label data-full-width={fullWidth ? "true" : undefined}>
         {label}
         {multiline ? <textarea {...props} /> : <input {...props} />}
       </label>
@@ -544,6 +544,17 @@ describe("StoriesAdmin", () => {
       if (!unmounted) view.unmount()
       vi.useRealTimers()
     }
+  })
+
+  it("lets every single-line story field fill its grid column", async () => {
+    const { container } = render(<StoriesAdmin />)
+    await screen.findByText("stories:list.empty")
+
+    const singleLine = Array.from(container.querySelectorAll("label")).filter((label) =>
+      label.querySelector("input:not([type=file])")
+    )
+    expect(singleLine.length).toBeGreaterThanOrEqual(5)
+    for (const label of singleLine) expect(label).toHaveAttribute("data-full-width", "true")
   })
 
   it("validates required fields before creating a story", async () => {

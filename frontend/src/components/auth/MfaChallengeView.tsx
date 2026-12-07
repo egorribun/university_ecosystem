@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { RotateCcw } from "lucide-react"
 
@@ -43,6 +43,13 @@ export function MfaChallengeView({ activeEmail, mfa }: MfaChallengeViewProps) {
     handleRecoveryVerify,
   } = mfa
 
+  // The recovery link that opens the code field is removed with the OTP view,
+  // so focus moves to the field instead of falling back to the page.
+  const recoveryInputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (showRecoveryInput) recoveryInputRef.current?.focus()
+  }, [showRecoveryInput])
+
   return (
     <AuthLayout screen="mfa" labelledBy="mfa-heading">
       <AuthHeader
@@ -80,6 +87,7 @@ export function MfaChallengeView({ activeEmail, mfa }: MfaChallengeViewProps) {
               <p className="text-sm text-text-secondary">{t("mfa.recovery.description")}</p>
             </div>
             <Input
+              ref={recoveryInputRef}
               type="text"
               placeholder="XXXX-XXXX-XXXX-XXXX"
               autoComplete="one-time-code"
@@ -156,11 +164,13 @@ export function MfaChallengeView({ activeEmail, mfa }: MfaChallengeViewProps) {
                   </div>
                 )}
 
+                {/* A sibling of the email section, or the only one under the title. */}
                 <OtpEntry
                   method="totp"
                   loading={mfaBusy}
                   error={mfaErrorSource === "totp" ? mfaError : null}
                   helperText={null}
+                  titleLevel={2}
                   onSubmit={handleOtpVerify}
                 />
               </>

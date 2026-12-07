@@ -208,7 +208,7 @@ test.describe("i18n language switching", () => {
     // Appearance settings use an accordion, not a combobox/listbox. Open the
     // language section through its semantic button before locating the radio.
     const languageSection = page
-      .locator("button:has(h3):visible")
+      .locator("h3 > button:visible")
       .filter({
         hasText: /language|язык/i,
       })

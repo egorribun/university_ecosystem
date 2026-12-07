@@ -64,7 +64,8 @@ const openNotificationAccordion = () => {
   // The shared test setup initializes the real i18n instance to English, so
   // target the translated accessible accordion name rather than its key.
   const button = screen.getByRole("button", {
-    name: /^Push notifications Receive timely updates about your university activity\.$/,
+    name: "Push notifications",
+    description: "Receive timely updates about your university activity.",
   })
   if (button.getAttribute("aria-expanded") !== "true") {
     fireEvent.click(button)

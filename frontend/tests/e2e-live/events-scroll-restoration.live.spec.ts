@@ -78,7 +78,7 @@ async function reportEventsGeometry(
 
 async function openLanguageOptions(page: Page) {
   const accordion = page
-    .locator("button:has(h3)")
+    .locator("h3 > button")
     .filter({ hasText: /Язык интерфейса|Interface language/u })
     .first()
   await expect(accordion).toBeVisible()

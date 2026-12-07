@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import {
   Button,
@@ -23,6 +24,8 @@ interface EmailSectionProps extends SettingsSectionProps {
   onEmailChange: (value: string) => void
   onPasswordChange: (value: string) => void
   onSubmit: () => Promise<void>
+  /** Further sign-in credentials, such as the password, kept in the same card. */
+  children?: ReactNode
 }
 
 export function EmailSection({
@@ -36,6 +39,7 @@ export function EmailSection({
   onEmailChange,
   onPasswordChange,
   onSubmit,
+  children,
 }: EmailSectionProps) {
   const { t } = useTranslation(["settings", "common"])
 
@@ -100,6 +104,7 @@ export function EmailSection({
             </div>
           </form>
         </AccordionSection>
+        {children}
       </div>
     </SectionCard>
   )

@@ -90,6 +90,8 @@ export function ReleaseAnnouncementCard() {
             disabled={mutation.isPending}
             autoComplete="off"
             required
+            // Fills its column on phones and the capped width above.
+            fullWidth
             className="sm:max-w-(--min-w-filter)"
           />
           <TextField

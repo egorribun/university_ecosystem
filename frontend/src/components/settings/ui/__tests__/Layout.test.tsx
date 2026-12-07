@@ -100,24 +100,33 @@ describe("settings layout primitives", () => {
       </>
     )
 
-    const collapsedButton = screen.getByRole("button", { name: /Collapsed Details/ })
+    const panelOf = (button: HTMLElement) =>
+      document.getElementById(button.getAttribute("aria-controls") ?? "")
+    const collapsedButton = screen.getByRole("button", { name: "Collapsed" })
+    expect(collapsedButton).toHaveAccessibleDescription("Details")
+    // The heading holds the button, and the panel follows the heading.
+    expect(collapsedButton.parentElement?.tagName).toBe("H3")
+    expect(collapsedButton.parentElement?.nextElementSibling).toBe(panelOf(collapsedButton))
+    expect(screen.getByRole("heading", { level: 3, name: "Collapsed" })).toContainElement(
+      collapsedButton
+    )
+    expect(collapsedButton.querySelector("div, p, h3")).toBeNull()
     expect(collapsedButton).toHaveAttribute("aria-expanded", "false")
-    expect(collapsedButton).toHaveAttribute("aria-controls", collapsedButton.nextElementSibling?.id)
-    expect(collapsedButton.nextElementSibling).toHaveAttribute("hidden")
-    expect(collapsedButton.nextElementSibling).toHaveStyle({ maxHeight: "0px" })
+    expect(panelOf(collapsedButton)).toHaveAttribute("hidden")
+    expect(panelOf(collapsedButton)).toHaveStyle({ maxHeight: "0px" })
     await user.click(collapsedButton)
     expect(collapsedButton).toHaveAttribute("aria-expanded", "true")
-    expect(collapsedButton.nextElementSibling).not.toHaveAttribute("hidden")
-    expect(collapsedButton.nextElementSibling).toHaveStyle({ maxHeight: "2000px" })
+    expect(panelOf(collapsedButton)).not.toHaveAttribute("hidden")
+    expect(panelOf(collapsedButton)).toHaveStyle({ maxHeight: "2000px" })
     await user.click(collapsedButton)
     expect(collapsedButton).toHaveAttribute("aria-expanded", "false")
-    expect(collapsedButton.nextElementSibling).toHaveAttribute("hidden")
-    expect(collapsedButton.nextElementSibling).toHaveStyle({ maxHeight: "0px" })
+    expect(panelOf(collapsedButton)).toHaveAttribute("hidden")
+    expect(panelOf(collapsedButton)).toHaveStyle({ maxHeight: "0px" })
 
     const expandedButton = screen.getByRole("button", { name: "Expanded" })
     expect(expandedButton).toHaveAttribute("aria-expanded", "true")
-    expect(expandedButton.nextElementSibling).not.toHaveAttribute("hidden")
-    expect(expandedButton.nextElementSibling).toHaveStyle({ maxHeight: "2000px" })
+    expect(panelOf(expandedButton)).not.toHaveAttribute("hidden")
+    expect(panelOf(expandedButton)).toHaveStyle({ maxHeight: "2000px" })
   })
 
   it("does not create an empty subtitle element", () => {
@@ -128,7 +137,8 @@ describe("settings layout primitives", () => {
     )
 
     const button = screen.getByRole("button", { name: "No subtitle" })
-    expect(button.querySelector("p")).toBeNull()
+    expect(button.querySelector("span.text-text-secondary")).toBeNull()
+    expect(button).not.toHaveAttribute("aria-describedby")
   })
 
   it("supports tab clicks, roving focus, and all ARIA keyboard directions", async () => {

@@ -30,6 +30,7 @@ describe("DataTablePagination", () => {
 
     expect(screen.getByText(/1 of 4 row\(s\) selected/)).toBeInTheDocument()
     expect(screen.getByText("Page 2 of 3")).toBeInTheDocument()
+    expect(screen.getByText("Page 2 of 3")).toHaveClass("whitespace-nowrap", "min-w-24")
 
     await user.click(screen.getByRole("combobox"))
     await user.click(screen.getByRole("option", { name: "50" }))

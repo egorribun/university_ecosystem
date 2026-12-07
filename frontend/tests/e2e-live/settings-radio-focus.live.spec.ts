@@ -5,7 +5,7 @@ test.use({ trace: "off", screenshot: "off", video: "off" })
 
 async function openThemeOptions(page: Page) {
   const accordion = page
-    .locator("button:has(h3)")
+    .locator("h3 > button")
     .filter({ hasText: /Тема|Theme/i })
     .first()
   await expect(accordion).toBeVisible()

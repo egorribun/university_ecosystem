@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useAuth, ChallengeLockedError } from "@/contexts/AuthContext"
 import useFocusTrap from "@/hooks/useFocusTrap"
+import { resolveAuthErrorMessage } from "@/hooks/auth/useLoginFlow"
 import type { PendingMfaState, SubmitMfaChallengePayload } from "@/types/Auth"
 import { OtpEntry } from "./OtpEntry"
 
@@ -71,7 +72,13 @@ export const StepUpDialog = ({
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : t("mfa.stepUp.requestFailed"))
+          setError(
+            resolveAuthErrorMessage(
+              err,
+              t("mfa.stepUp.requestFailed"),
+              t("messages.serviceUnavailable")
+            )
+          )
         }
       }
     })()
@@ -115,12 +122,22 @@ export const StepUpDialog = ({
               }
             } catch (refreshError) {
               setError(
-                refreshError instanceof Error ? refreshError.message : t("mfa.stepUp.requestFailed")
+                resolveAuthErrorMessage(
+                  refreshError,
+                  t("mfa.stepUp.requestFailed"),
+                  t("messages.serviceUnavailable")
+                )
               )
             }
           }
         } else {
-          setError(err instanceof Error ? err.message : t("mfa.stepUp.verifyFailed"))
+          setError(
+            resolveAuthErrorMessage(
+              err,
+              t("mfa.stepUp.verifyFailed"),
+              t("messages.serviceUnavailable")
+            )
+          )
         }
       } finally {
         setVerifying(false)

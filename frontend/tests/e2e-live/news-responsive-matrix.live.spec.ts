@@ -229,7 +229,7 @@ async function selectLanguageThroughSettings(
   await expect(page.getByRole("heading", { name: /Settings|Настройки/u })).toBeVisible()
 
   const languageAccordion = page
-    .locator("button:has(h3)")
+    .locator("h3 > button")
     .filter({ hasText: /Язык интерфейса|Interface language/u })
     .first()
   await expect(languageAccordion).toBeVisible()

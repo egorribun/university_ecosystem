@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
-import { fireEvent, screen } from "@testing-library/react"
+import { fireEvent, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useForm } from "react-hook-form"
-import { useEffect, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 
 import { LoginCredentialForm } from "./LoginCredentialForm"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
@@ -332,6 +332,36 @@ describe("LoginCredentialForm — errors", () => {
     const error = screen.getByText("Invalid credentials")
     expect(error).toBeInTheDocument()
     expect(error).toHaveAttribute("role", "alert")
+  })
+
+  it("returns focus to the password once a failed sign-in unlocks the form", async () => {
+    function FailingHarness(): ReactNode {
+      const [failed, setFailed] = useState(false)
+      const stub = useFormStub(
+        failed ? { submitError: "Invalid credentials" } : { submitting: true }
+      )
+      return (
+        <>
+          <button type="button" onClick={() => setFailed(true)}>
+            finish
+          </button>
+          <LoginCredentialForm form={stub} />
+        </>
+      )
+    }
+    await renderWithRouter({
+      ui: FailingHarness,
+      extraRoutes: [
+        { path: "/forgot-password", Component: () => <div>forgot</div> },
+        { path: "/register", Component: () => <div>register</div> },
+      ],
+    })
+    const password = screen.getByLabelText(/password/i, { selector: "input" })
+    expect(password).toBeDisabled()
+
+    fireEvent.click(screen.getByRole("button", { name: "finish" }))
+
+    await waitFor(() => expect(password).toHaveFocus())
   })
 
   it("renders react-hook-form field errors and the email fallback message", async () => {

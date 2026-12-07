@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, type FormEvent } from "react"
+import { useState, useMemo, useEffect, useRef, type FormEvent } from "react"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { Eye, EyeOff } from "lucide-react"
@@ -66,6 +66,7 @@ const Register = () => {
     watch,
     setValue,
     setError,
+    setFocus,
     formState: { errors, isSubmitting },
   } = useForm<RegisterValues>({
     resolver: valibotResolver(registerSchema),
@@ -82,6 +83,19 @@ const Register = () => {
 
   // SSR and the first client render stay inert until the form handlers attach.
   const controlsDisabled = !hydrated || isSubmitting
+
+  // The form is locked while a registration runs, so the control that sent it
+  // loses focus. A rejection moves focus to the first field the server named,
+  // or back to the submit button, once the form is enabled again.
+  const submitButtonRef = useRef<HTMLButtonElement>(null)
+  const focusAfterRejection = useRef<AuthField | "submit" | null>(null)
+  useEffect(() => {
+    const target = focusAfterRejection.current
+    if (isSubmitting || target === null) return
+    focusAfterRejection.current = null
+    if (target === "submit") submitButtonRef.current?.focus()
+    else setFocus(target)
+  }, [isSubmitting, setFocus])
 
   // Watch fields for UI logic
   const role = watch("role")
@@ -151,6 +165,8 @@ const Register = () => {
         if (message) setError(field, { type: "server", message })
       }
       if (failure.form) setError("root", { type: "server", message: failure.form })
+      focusAfterRejection.current =
+        SERVER_ERROR_FIELDS.find((field) => failure.fields[field]) ?? "submit"
     }
   }
 
@@ -274,6 +290,8 @@ const Register = () => {
             <Input
               id="email"
               {...register("email")}
+              type="email"
+              inputMode="email"
               autoComplete="email"
               onBlur={(e) => {
                 register("email").onBlur(e)
@@ -488,6 +506,7 @@ const Register = () => {
             </div>
           )}
           <Button
+            ref={submitButtonRef}
             id="register-submit"
             type="submit"
             variant="solid"

@@ -190,6 +190,15 @@ describe("Register page", () => {
     expect(confirmation).toHaveAttribute("name", "confirmPassword")
   })
 
+  it("asks for an email address so keyboards and autofill offer one", async () => {
+    await renderRegister()
+
+    const email = screen.getByLabelText(matchText(tAuth("fields.email")))
+    expect(email).toHaveAttribute("type", "email")
+    expect(email).toHaveAttribute("inputmode", "email")
+    expect(email).toHaveAttribute("autocomplete", "email")
+  })
+
   it("provides a stable fallback key for missing email validation messages", () => {
     expect(resolveRegistrationEmailErrorKey(undefined)).toBe("auth:messages.invalidFormat")
     expect(resolveRegistrationEmailErrorKey("")).toBe("auth:messages.invalidFormat")
@@ -334,6 +343,8 @@ describe("Register page", () => {
       "aria-describedby",
       "register-password-hint register-password-error"
     )
+    // Focus returns from the locked form to the first rejected field.
+    await waitFor(() => expect(email).toHaveFocus())
   })
 
   it("puts an invalid invitation on the invite code field", async () => {
@@ -387,6 +398,10 @@ describe("Register page", () => {
 
     const alert = await screen.findByRole("alert")
     expect(alert.textContent).toBe("Failed to create user")
+    // With no field to correct, focus returns to the submit button for a retry.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: tAuth("actions.signUp") })).toHaveFocus()
+    )
   })
 
   it("keeps a password the policy rejects on the form without posting it", async () => {

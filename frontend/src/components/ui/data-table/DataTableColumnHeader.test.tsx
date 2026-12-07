@@ -93,6 +93,10 @@ describe("DataTableColumnHeader — sortable column", () => {
       <DataTableColumnHeader column={makeColumn({ isSorted })} title="Created" />
     )
     expect(container.querySelector(`svg.${iconClass}`)).toBeInTheDocument()
+    // The icon sits in the button's inline icon slot, beside the title rather
+    // than in the title's span, where a block SVG would drop below it.
+    expect(container.querySelector(`svg.${iconClass}`)?.parentElement).toHaveClass("inline-flex")
+    expect(screen.getByText("Created").querySelector("svg")).toBeNull()
   })
 })
 

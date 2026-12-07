@@ -6,8 +6,9 @@ import {
   Chip,
   Alert,
   CircularProgress,
+  SectionCard,
+  SectionTitle,
   SectionSubtitle,
-  AccordionSection,
   SessionItem,
 } from "@/components/settings"
 
@@ -41,11 +42,14 @@ export function SessionsSection({
 }: SessionsSectionProps) {
   const { t } = useTranslation(["settings"])
 
+  // The sessions are the tab's only content, so they are listed at once under a
+  // titled card, like the other tabs, instead of behind a closed disclosure.
   return (
-    <AccordionSection
-      title={t("settings:sessions.title")}
-      subtitle={t("settings:sessions.subtitle")}
-    >
+    <SectionCard component="section">
+      <div className="flex flex-col gap-2 mb-4">
+        <SectionTitle variant="subtitle1">{t("settings:sessions.title")}</SectionTitle>
+        <SectionSubtitle variant="body2">{t("settings:sessions.subtitle")}</SectionSubtitle>
+      </div>
       <div className="flex flex-col gap-3">
         <div className="flex flex-col items-start gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <Button
@@ -105,7 +109,9 @@ export function SessionsSection({
                   <div className="min-w-0">
                     <p
                       className={cn(
-                        "text-sm wrap-break-word transition-colors",
+                        // A user agent can be one long token: it may break anywhere,
+                        // so it never widens the card past a phone screen.
+                        "text-sm wrap-anywhere transition-colors",
                         session.is_current ? "font-semibold" : "font-medium",
                         isRevoked
                           ? "text-text-primary/[calc(var(--opacity-strong)*100%)]"
@@ -129,7 +135,8 @@ export function SessionsSection({
                       data-testid={`session-status-${session.id}`}
                       label={statusLabel}
                       color={session.is_current ? "primary" : "default"}
-                      className={cn("font-semibold", isRevoked && "opacity-hover")}
+                      // Full-strength text: a dimmed label fails 4.5:1 contrast.
+                      className="font-semibold"
                     />
                     {!session.is_current && !isRevoked && (
                       <Button
@@ -150,6 +157,6 @@ export function SessionsSection({
           </div>
         )}
       </div>
-    </AccordionSection>
+    </SectionCard>
   )
 }

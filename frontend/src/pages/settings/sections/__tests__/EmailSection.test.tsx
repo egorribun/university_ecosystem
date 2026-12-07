@@ -82,6 +82,20 @@ describe("EmailSection", () => {
     expect(onSubmit).toHaveBeenCalledOnce()
   })
 
+  it("lists further credentials after the address in the same card", () => {
+    const { container } = render(
+      <EmailSection {...baseProps}>
+        <div data-testid="password-entry" />
+      </EmailSection>
+    )
+
+    const entry = screen.getByTestId("password-entry")
+    expect(container.querySelector("section")).toContainElement(entry)
+    expect(screen.getAllByRole("button")[0]!.compareDocumentPosition(entry)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+  })
+
   it.each([
     ["email", { emailValue: "" }],
     ["password", { emailPassword: "" }],

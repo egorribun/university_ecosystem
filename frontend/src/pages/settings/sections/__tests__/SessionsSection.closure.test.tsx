@@ -51,9 +51,8 @@ vi.mock("@/components/settings", () => ({
     <span data-testid={`progress-${size ?? "default"}`} />
   ),
   SectionSubtitle: ({ children }: { children?: ReactNode }) => <p>{children}</p>,
-  AccordionSection: ({ children, title }: { children?: ReactNode; title: string }) => (
-    <section aria-label={title}>{children}</section>
-  ),
+  SectionCard: ({ children }: { children?: ReactNode }) => <section>{children}</section>,
+  SectionTitle: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
   SessionItem: ({ children, ...props }: { children?: ReactNode; [key: string]: unknown }) => (
     <article {...props}>{children}</article>
   ),
@@ -140,6 +139,10 @@ describe("SessionsSection closure paths", () => {
     expect(screen.getByTestId("session-status-active")).toHaveTextContent(
       "settings:sessions.status.active"
     )
+    // The revoked label keeps full-strength text for 4.5:1 contrast.
+    expect(screen.getByTestId("session-status-revoked")).toHaveAttribute("class", "font-semibold")
+    // A user agent may break anywhere, so one long token cannot widen the card.
+    expect(screen.getByText("Chrome")).toHaveClass("wrap-anywhere")
     expect(screen.getByText("settings:sessions.unknownDevice")).toBeInTheDocument()
     expect(screen.getByText(/settings:sessions\.ipUnknown/)).toBeInTheDocument()
     expect(screen.queryByTestId("session-revoke-current")).not.toBeInTheDocument()

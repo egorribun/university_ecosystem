@@ -56,11 +56,16 @@ vi.mock("@/api/mfa", () => ({
 vi.mock("@/utils/error", () => ({ extractApiError: mocks.extractApiError }))
 vi.mock("@/utils/date", () => ({ formatDate: mocks.formatDate }))
 // null models the server and hydrating renders while the campus zone is unknown.
-const campus = vi.hoisted(() => ({ displayZone: "Europe/Moscow" as string | null }))
+const campus = vi.hoisted(() => ({
+  displayZone: "Europe/Moscow" as string | null,
+  language: "ru",
+}))
 vi.mock("@/contexts/CampusTimezoneContext", () => ({
   useCampusDisplayTimezone: () => campus.displayZone,
 }))
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: mocks.t }) }))
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: mocks.t, i18n: { language: campus.language } }),
+}))
 
 const enrollment = (overrides: Partial<MfaTotpEnrollment> = {}): MfaTotpEnrollment => ({
   id: "totp-1",
@@ -194,8 +199,22 @@ describe("useTotpEnrollment — derived state", () => {
         hour12: false,
         timeZone: "Europe/Moscow",
       },
-      "en-US"
+      "ru"
     )
+
+    // Times follow the interface language.
+    campus.language = "en"
+    try {
+      rerender()
+      result.current.formatDateTime("2026-12-01T23:46:00Z")
+      expect(mocks.formatDate).toHaveBeenLastCalledWith(
+        "2026-12-01T23:46:00Z",
+        expect.objectContaining({ timeZone: "Europe/Moscow" }),
+        "en"
+      )
+    } finally {
+      campus.language = "ru"
+    }
 
     mocks.formatDate.mockClear()
     campus.displayZone = null
