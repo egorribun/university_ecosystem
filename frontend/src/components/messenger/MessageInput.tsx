@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react"
 import { m, AnimatePresence } from "framer-motion"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { CHAT_MESSAGE_MAX_LENGTH } from "@/api/schemas/messageLimits"
 import { useTranslation } from "react-i18next"
 import { X, FileText, Image as ImageIcon, File, Paperclip, Send } from "lucide-react"
@@ -94,8 +95,13 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
   // Wave 183 SW7 — extended with `previewUrl` for Blob URL lifetime mgmt.
   const [selectedFiles, setSelectedFiles] = useState<SelectedFile[]>([])
   const [svgRejected, setSvgRejected] = useState(false)
+  // A refused or failed send keeps the draft; this says why it is still there.
+  const [sendFailed, setSendFailed] = useState(false)
   const svgRejectionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const attachMenuRef = useRef<HTMLDivElement>(null)
+  const attachButtonRef = useRef<HTMLButtonElement>(null)
   // True while an async send is pending, so a repeated Enter cannot send the same draft twice.
   const sendInFlightRef = useRef(false)
 
@@ -117,6 +123,36 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
       previewUrls.clear()
     }
   }, [])
+  // The composer grows with its draft (up to the max-h-48 cap, then it
+  // scrolls) and shrinks back once the draft is sent or cleared.
+  useIsomorphicLayoutEffect(() => {
+    const textarea = textareaRef.current
+    if (!textarea) return
+    textarea.style.height = "auto"
+    textarea.style.height = `${textarea.scrollHeight}px`
+  }, [text])
+
+  // The open attach menu closes on Escape (focus returns to its button) and on
+  // a press anywhere outside the button and the menu.
+  useEffect(() => {
+    if (!showAttachMenu) return undefined
+    const onPointerDown = (event: MouseEvent) => {
+      if (event.target instanceof Node && attachMenuRef.current?.contains(event.target)) return
+      setShowAttachMenu(false)
+    }
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      setShowAttachMenu(false)
+      attachButtonRef.current?.focus()
+    }
+    document.addEventListener("mousedown", onPointerDown)
+    document.addEventListener("keydown", onKeyDown)
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown)
+      document.removeEventListener("keydown", onKeyDown)
+    }
+  }, [showAttachMenu])
+
   // Wave 181 SW3 — useReducedMotion guard for attach + send button micro-interactions.
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const attachHoverAnim = prefersReducedMotion ? undefined : { scale: 1.1 }
@@ -141,6 +177,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
       setShowAttachMenu(false)
     }
 
+    setSendFailed(false)
     const outcome = onSend(
       sentText,
       sentFiles.map((entry) => entry.file)
@@ -150,9 +187,10 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
       void outcome
         .then((sent) => {
           if (sent !== false) clearDraft()
+          else setSendFailed(true)
         })
         // A rejected send keeps the draft for a retry, like a refused one.
-        .catch(() => undefined)
+        .catch(() => setSendFailed(true))
         .finally(() => {
           sendInFlightRef.current = false
         })
@@ -328,9 +366,15 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
           </button>
         </div>
       ) : null}
+      {sendFailed ? (
+        <p role="alert" className="mb-2 px-1 text-sm text-error-text">
+          {t("messenger:error.sendFailed")}
+        </p>
+      ) : null}
       <div className="flex items-end gap-2 rounded-xl border border-border-subtle bg-page p-2 transition-colors duration-base focus-within:border-border-focus focus-within:ring-1 focus-within:ring-border-focus">
-        <div className="relative">
+        <div ref={attachMenuRef} className="relative">
           <m.button
+            ref={attachButtonRef}
             id="chat-attach-btn"
             type="button"
             whileHover={attachHoverAnim}
@@ -396,6 +440,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
             envelope so a valid all-emoji message is not truncated;
             handleTextChange remains the authoritative code-point guard. */}
         <textarea
+          ref={textareaRef}
           id="chat-message-input"
           value={text}
           onChange={(e) => {

@@ -886,6 +886,25 @@ describe("ContactList — populated contacts", () => {
     expect(icon).toHaveAttribute("height", "22")
   })
 
+  it("names a row once and shows a truncated name in full on hover", () => {
+    const longName = "Konstantin Konstantinopolsky-Magnificent Alexandrovich von Strudelberger"
+    render(
+      <ContactList
+        contacts={[{ ...mockContacts[0]!, name: longName, avatar: "alice.jpg", unread: 0 }]}
+        selectedId={null}
+        onSelect={() => {}}
+      />,
+      { wrapper }
+    )
+
+    const row = document.getElementById(`messenger-contact-${mockContacts[0]!.id}`)!
+    // The photo is decorative beside the visible name, so the name is read once.
+    expect(row.querySelector("img")).toHaveAttribute("alt", "")
+    expect(row).toHaveAccessibleName(new RegExp(`^${longName}`, "u"))
+    expect(row).not.toHaveAccessibleName(new RegExp(`${longName}.*${longName}`, "u"))
+    expect(screen.getByRole("heading", { name: longName })).toHaveAttribute("title", longName)
+  })
+
   it("renders DM avatar fallback, presence, unread boundary and active styling", () => {
     render(
       <ContactList

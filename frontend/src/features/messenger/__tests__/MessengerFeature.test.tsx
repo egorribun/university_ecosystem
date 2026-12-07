@@ -181,6 +181,16 @@ beforeEach(() => {
   mockMediaQuery.mockReturnValue(false)
 })
 
+// Answers width media queries the way a browser at this viewport width would,
+// in both the `max-width:` and the range (`width <`) syntax.
+const viewportOf = (width: number) => (query: string) => {
+  const below = /\(width < (\d+)px\)/u.exec(query)
+  if (below) return width < Number(below[1])
+  const atMost = /\(max-width: (\d+)px\)/u.exec(query)
+  if (atMost) return width <= Number(atMost[1])
+  return false
+}
+
 describe("MessengerFeature", () => {
   it("renders sidebar + chat area on a flat page surface on desktop", () => {
     const { container } = render(<MessengerFeature />)
@@ -295,7 +305,7 @@ describe("MessengerFeature", () => {
   })
 
   it("mobile + no chat selected → sidebar only (chat area hidden)", () => {
-    mockMediaQuery.mockImplementation((q: string) => q.startsWith("(max-width"))
+    mockMediaQuery.mockImplementation(viewportOf(390))
     mockController.mockReturnValue(makeController({ selectedChatId: null }))
     render(<MessengerFeature />)
     expect(screen.getByTestId("mock-sidebar")).toBeTruthy()
@@ -303,11 +313,26 @@ describe("MessengerFeature", () => {
   })
 
   it("mobile + chat selected → chat area only (sidebar hidden)", () => {
-    mockMediaQuery.mockImplementation((q: string) => q.startsWith("(max-width"))
+    mockMediaQuery.mockImplementation(viewportOf(390))
     mockController.mockReturnValue(makeController({ selectedChatId: "chat-1" }))
     render(<MessengerFeature />)
     expect(screen.getByTestId("mock-chat-area")).toBeTruthy()
     expect(screen.queryByTestId("mock-sidebar")).toBeFalsy()
+  })
+
+  it("switches to the two-pane layout at 768 px, where the bottom nav is hidden", () => {
+    mockController.mockReturnValue(makeController({ selectedChatId: "chat-1" }))
+    mockMediaQuery.mockImplementation(viewportOf(767))
+    const { unmount } = render(<MessengerFeature />)
+    expect(screen.queryByTestId("mock-sidebar")).toBeFalsy()
+    unmount()
+
+    // The bottom nav is `md:hidden` (width >= 768 px); the page must not keep
+    // its single-pane layout and bottom-nav padding at exactly that width.
+    mockMediaQuery.mockImplementation(viewportOf(768))
+    render(<MessengerFeature />)
+    expect(screen.getByTestId("mock-sidebar")).toBeTruthy()
+    expect(screen.getByTestId("mock-chat-area")).toBeTruthy()
   })
 
   it("threads cursor-history state and action into the active chat", () => {

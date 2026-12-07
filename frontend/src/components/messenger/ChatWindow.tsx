@@ -161,6 +161,10 @@ export const getMessageEntranceMotion = (animateEntrance: boolean) => ({
 // many px up from the bottom. Module-level per W202 SW1 hoist convention.
 const SCROLL_FAB_THRESHOLD = 240
 
+// A reader this close to the bottom counts as reading the latest message; the
+// same distance the virtualizer uses to decide whether to follow an append.
+const SCROLL_END_THRESHOLD = 48
+
 export const ChatWindow = memo(function ChatWindow({
   messages,
   searchQuery = "",
@@ -236,7 +240,7 @@ export const ChatWindow = memo(function ChatWindow({
     getItemKey: (index) => filteredMessages[index]!.id,
     anchorTo: "end",
     followOnAppend: "auto",
-    scrollEndThreshold: 48,
+    scrollEndThreshold: SCROLL_END_THRESHOLD,
     overscan: 5,
   })
 
@@ -305,6 +309,33 @@ export const ChatWindow = memo(function ChatWindow({
     el.addEventListener("scroll", updateVisibility, { passive: true })
     return () => el.removeEventListener("scroll", updateVisibility)
   }, [filteredMessages.length, isLoading, isError])
+
+  // The virtualizer follows appended messages, not a shorter list box. When the
+  // box shrinks (a multi-line draft grows the composer, the reconnect banner
+  // opens) a reader at the latest message stays on it instead of losing its
+  // last lines under the composer.
+  const hasScrollableList = !isLoading && !isError && filteredMessages.length > 0
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el || !hasScrollableList || typeof ResizeObserver === "undefined") return undefined
+    const isAtEnd = () => el.scrollHeight - el.scrollTop - el.clientHeight <= SCROLL_END_THRESHOLD
+    let wasAtEnd = isAtEnd()
+    let height = el.clientHeight
+    const onScroll = () => {
+      wasAtEnd = isAtEnd()
+    }
+    const observer = new ResizeObserver(() => {
+      const nextHeight = el.clientHeight
+      if (nextHeight < height && wasAtEnd) el.scrollTop = el.scrollHeight
+      height = nextHeight
+    })
+    el.addEventListener("scroll", onScroll, { passive: true })
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      el.removeEventListener("scroll", onScroll)
+    }
+  }, [hasScrollableList])
 
   // Wave 206 — close the emoji picker on outside click / Escape. The +react
   // button + picker bar are tagged data-reaction-ui; a mousedown anywhere else
@@ -827,7 +858,15 @@ export const ChatWindow = memo(function ChatWindow({
                                             : "text-micro font-medium opacity-medium"
                                         }
                                       >
-                                        {(attachment.size / 1024).toFixed(1)} KB
+                                        {t("messenger:attachmentSize", {
+                                          size: attachment.size / 1024,
+                                          formatParams: {
+                                            size: {
+                                              minimumFractionDigits: 1,
+                                              maximumFractionDigits: 1,
+                                            },
+                                          },
+                                        })}
                                       </p>
                                     </div>
                                   </a>

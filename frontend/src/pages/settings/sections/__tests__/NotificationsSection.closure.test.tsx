@@ -141,6 +141,22 @@ describe("NotificationsSection — push and quiet-hours branches", () => {
     expect(screen.getByText(/Current status/)).toBeInTheDocument()
   })
 
+  it("tells a user with blocked notifications where to allow them", async () => {
+    pushState.value = {
+      ...pushState.value,
+      pushInitializing: false,
+      pushSupported: true,
+      notificationPermission: "denied",
+      permissionText: "blocked",
+    }
+    await renderSection()
+    // Only the browser can lift the block, so the section says where to do it.
+    expect(
+      screen.getByText(/Notifications are blocked in the browser\. Open the site settings/u)
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("switch", { name: "Turn on notifications" })).toBeNull()
+  })
+
   it("toggles notifications, handles busy guards, and updates DND controls", async () => {
     const { props, rerender, openNotificationAccordion } = await renderSection()
     expect(screen.getAllByRole("switch")).toHaveLength(7)

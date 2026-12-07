@@ -192,6 +192,66 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe("ChatWindow — the latest message stays in view when the list shrinks", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const renderMeasuredLog = () => {
+    let notifyResize: () => void = () => undefined
+    const disconnect = vi.fn()
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          notifyResize = callback
+        }
+        observe() {}
+        unobserve() {}
+        disconnect = disconnect
+      }
+    )
+    const view = render(<ChatWindow messages={mockMessages} />, { wrapper })
+    const log = screen.getByRole("log")
+    const box = { clientHeight: 500, scrollTop: 500 }
+    Object.defineProperty(log, "scrollHeight", { get: () => 1000, configurable: true })
+    Object.defineProperty(log, "clientHeight", { get: () => box.clientHeight, configurable: true })
+    Object.defineProperty(log, "scrollTop", {
+      get: () => box.scrollTop,
+      set: (value: number) => {
+        box.scrollTop = value
+      },
+      configurable: true,
+    })
+    fireEvent.scroll(log)
+    // The observer reports the measured box first, as a browser does on observe().
+    notifyResize()
+    return { ...view, log, box, resize: () => notifyResize(), disconnect }
+  }
+
+  it("re-pins a reader at the latest message when the composer grows", () => {
+    const { box, resize } = renderMeasuredLog()
+    box.clientHeight = 400
+    resize()
+    expect(box.scrollTop).toBe(1000)
+  })
+
+  it("leaves a reader who scrolled up where they are", () => {
+    const { log, box, resize } = renderMeasuredLog()
+    box.scrollTop = 100
+    fireEvent.scroll(log)
+    box.clientHeight = 400
+    resize()
+    expect(box.scrollTop).toBe(100)
+  })
+
+  it("stops observing when the list unmounts", () => {
+    const { unmount, disconnect } = renderMeasuredLog()
+    unmount()
+    expect(disconnect).toHaveBeenCalled()
+  })
+})
+
 describe("ChatWindow — stable end-anchored virtualization", () => {
   it("keys rows by message id and enables end-only append following", () => {
     render(<ChatWindow messages={mockMessages} />, { wrapper })

@@ -7,6 +7,7 @@ import { Forward, X } from "lucide-react"
 import SmartImage from "@/components/media/SmartImage"
 import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
 import useFocusTrap from "@/hooks/useFocusTrap"
+import { GroupAvatar } from "./GroupAvatar"
 import type { Contact } from "./types"
 
 interface ForwardModalProps {
@@ -156,12 +157,17 @@ export function ForwardModal({
                         className="w-full min-h-[60px] flex items-center gap-4 p-3.5 rounded-lg transition-colors text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand disabled:opacity-medium disabled:cursor-not-allowed"
                       >
                         <div className="relative shrink-0">
-                          <SmartImage
-                            srcRaw={contact.avatar || AVATAR_PLACEHOLDER_URL}
-                            fallback={AVATAR_PLACEHOLDER_URL}
-                            alt=""
-                            className="w-11 h-11 rounded-full border border-border-subtle object-cover"
-                          />
+                          {/* A group has no photo: the same glyph as its chat list row. */}
+                          {contact.isGroup ? (
+                            <GroupAvatar className="w-11 h-11" iconSize={20} />
+                          ) : (
+                            <SmartImage
+                              srcRaw={contact.avatar || AVATAR_PLACEHOLDER_URL}
+                              fallback={AVATAR_PLACEHOLDER_URL}
+                              alt=""
+                              className="w-11 h-11 rounded-full border border-border-subtle object-cover"
+                            />
+                          )}
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-base font-medium truncate leading-tight text-text-primary">

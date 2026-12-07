@@ -887,8 +887,36 @@ describe("LivePushToasts", () => {
     })
 
     expect(screen.getByText("Failed")).toBeInTheDocument()
-    expect(screen.getByRole("status")).toHaveClass("border-l-error-text")
-    expect(screen.getByRole("status").querySelector("div.shrink-0")).toHaveClass("text-error-text")
+    // An error interrupts the screen reader instead of waiting for a pause.
+    const toast = screen.getByRole("alert")
+    expect(toast).toHaveAttribute("aria-live", "assertive")
+    expect(screen.queryByRole("status")).toBeNull()
+    expect(toast).toHaveClass("border-l-error-text")
+    expect(toast.querySelector("div.shrink-0")).toHaveClass("text-error-text")
+  })
+
+  it("wraps a long toast inside the viewport instead of widening it", async () => {
+    render(<LivePushToasts />)
+
+    const longTitle =
+      "A very long push notification title that cannot fit on one line of a phone screen"
+    await dispatchSwMessage({
+      type: "PUSH_NOTIFICATION",
+      toast: { id: "t-long", title: longTitle, body: "https://example.com/" + "a".repeat(120) },
+    })
+    act(() => {
+      vi.advanceTimersByTime(0)
+    })
+
+    const toast = screen.getByRole("status")
+    // At most 24 rem wide, and on a phone no wider than the stack between its margins.
+    expect(toast).toHaveClass("max-w-[24rem]")
+    expect(toast.parentElement).toHaveClass("left-4", "right-4", "sm:left-auto", "items-end")
+    // The whole title stays readable: it wraps rather than being cut with an ellipsis.
+    const heading = screen.getByRole("heading", { name: longTitle })
+    expect(heading).not.toHaveClass("truncate")
+    expect(heading).toHaveClass("wrap-anywhere")
+    expect(screen.getByText(/^https:\/\/example\.com\//u)).toHaveClass("wrap-anywhere")
   })
 
   it("announces visible toasts and keeps action targets touch accessible", async () => {
