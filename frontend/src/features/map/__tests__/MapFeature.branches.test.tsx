@@ -223,7 +223,7 @@ describe("MapFeature — map event pagination", () => {
     const loadingButton = screen.getByRole("button", {
       name: "common:buttons.loadMore",
     })
-    expect(loadingButton).toBeDisabled()
+    expect(loadingButton).toHaveAttribute("aria-disabled", "true")
     expect(loadingButton).toHaveAttribute("aria-busy", "true")
   })
 

@@ -9,14 +9,29 @@ interface UseSwipeOptions {
   timeout?: number
   /** Minimum velocity (px/ms) — catches fast short swipes below threshold */
   minVelocity?: number
+  /** Keep two-finger pinch zoom on the swipe surface (a story's media). */
+  pinchZoom?: boolean
 }
 
-interface SwipeHandlers {
+export type SwipeTouchAction = "pan-y" | "pan-y pinch-zoom"
+
+export interface SwipeHandlers {
   onPointerDown: (e: PointerEvent) => void
   onPointerUp: (e: PointerEvent) => void
   onPointerCancel: (e: PointerEvent) => void
   onPointerLeave: (e: PointerEvent) => void
+  /**
+   * The swipe surface's touch-action. Without pan-y the browser claims a
+   * horizontal touch drag for panning and cancels the pointer stream, so the
+   * swipe never ends; vertical scrolling stays native. Spreading the handlers
+   * applies it, and a caller that wires the handlers one by one passes it as
+   * the element's style.
+   */
+  style: { touchAction: SwipeTouchAction }
 }
+
+const PAN_Y = Object.freeze({ touchAction: "pan-y" } as const)
+const PAN_Y_PINCH_ZOOM = Object.freeze({ touchAction: "pan-y pinch-zoom" } as const)
 
 export function useSwipe({
   onSwipeLeft,
@@ -24,6 +39,7 @@ export function useSwipe({
   threshold = 50,
   timeout = 500,
   minVelocity = 0.3,
+  pinchZoom = false,
 }: UseSwipeOptions): SwipeHandlers {
   const touchStart = useRef<{ x: number; y: number; time: number; pointerId: number } | null>(null)
 
@@ -80,5 +96,6 @@ export function useSwipe({
     onPointerUp,
     onPointerCancel,
     onPointerLeave,
+    style: pinchZoom ? PAN_Y_PINCH_ZOOM : PAN_Y,
   }
 }

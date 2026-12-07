@@ -124,10 +124,12 @@ describe("public form feedback with production providers", () => {
     }
   )
 
+  // The login form words a 429 as the registration and reset forms do: its own
+  // copy in the UI's language with the Retry-After wait, not the API detail.
   it.each([
-    ["ru", "Слишком много запросов"],
-    ["en", "Too many requests"],
-  ])("shows the returned login rate-limit message in %s", async (language, detail) => {
+    ["ru", "Слишком много запросов", "Слишком много попыток. Попробуйте снова через 30 секунд."],
+    ["en", "Too many requests", "Too many attempts. Try again in 30 seconds."],
+  ])("shows the returned login rate-limit message in %s", async (language, detail, expected) => {
     localStorage.setItem("ue:language", language)
     await i18n.changeLanguage(language)
     const statuses: number[] = []
@@ -177,7 +179,8 @@ describe("public form feedback with production providers", () => {
       expect(unexpectedRequests).toEqual([])
       expect(profileBootstrap.mock.calls.filter(([url]) => url === "/users/me")).toHaveLength(1)
       expect(feedback).toBeVisible()
-      expect(feedback).toHaveTextContent(detail)
+      expect(feedback.textContent?.trim()).toBe(expected)
+      expect(feedback).not.toHaveTextContent(detail)
       expect(router.state.location.pathname).toBe("/login")
       expect(useAuthStore.getState().user).toBeNull()
     } finally {

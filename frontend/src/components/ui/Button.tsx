@@ -14,15 +14,19 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
+        // A loading button stays focusable, so it is aria-disabled rather
+        // than disabled; both states share the disabled look.
         solid: cn(
           "bg-brand-solid text-on-brand",
           "hover:bg-brand-solid-hover",
-          "disabled:bg-(--bg-disabled) disabled:text-(--text-disabled)"
+          "disabled:bg-(--bg-disabled) disabled:text-(--text-disabled)",
+          "aria-disabled:bg-(--bg-disabled) aria-disabled:text-(--text-disabled)"
         ),
         outline: cn(
           "border border-border-subtle text-text-primary bg-transparent",
           "hover:border-border-strong hover:bg-(--bg-surface-hover)",
-          "disabled:border-(--border-subtle) disabled:text-(--text-tertiary)"
+          "disabled:border-(--border-subtle) disabled:text-(--text-tertiary)",
+          "aria-disabled:border-(--border-subtle) aria-disabled:text-(--text-tertiary)"
         ),
         ghost: cn(
           "bg-transparent text-(--text-secondary)",
@@ -92,6 +96,8 @@ const ButtonBase = <T extends ElementType = "button">(
   const isButtonElement = typeof Component === "string" && Component === "button"
   const isDisabled = Boolean(disabled || loading)
 
+  // Cancelling the click also cancels a submit button's form submission,
+  // including the implicit one that Enter in a text field starts.
   const handleClick = (e: MouseEvent) => {
     if (isDisabled) {
       e.preventDefault()
@@ -114,7 +120,10 @@ const ButtonBase = <T extends ElementType = "button">(
         isDisabled && "pointer-events-none opacity-(--opacity-strong)",
         className
       )}
-      disabled={isButtonElement ? isDisabled : undefined}
+      // Only an explicitly disabled button leaves the tab order. A loading one
+      // keeps focus (a disabled focused button drops it to <body>) and is
+      // aria-disabled and aria-busy instead; handleClick blocks it.
+      disabled={isButtonElement ? Boolean(disabled) : undefined}
       aria-busy={loading ? "true" : undefined}
       onClick={handleClick}
       {...sharedProps}
@@ -122,7 +131,13 @@ const ButtonBase = <T extends ElementType = "button">(
       {...otherProps}
     >
       {leadingIcon ? <span className="-ml-1 inline-flex items-center">{leadingIcon}</span> : null}
-      <span className={cn("relative", loading && "opacity-0")}>{children}</span>
+      {/* Laid out like the icon slots, so an icon passed as a child sits in
+          the row instead of stacking: preflight makes <svg> a block. */}
+      <span
+        className={cn("relative inline-flex min-w-0 items-center gap-2", loading && "opacity-0")}
+      >
+        {children}
+      </span>
       {trailingIcon ? <span className="-mr-1 inline-flex items-center">{trailingIcon}</span> : null}
       {loading ? (
         <span

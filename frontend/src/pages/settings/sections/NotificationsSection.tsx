@@ -184,6 +184,7 @@ export function NotificationsSection({
               </span>
             </label>
 
+            {/* The time pickers keep their compact width instead of filling the row. */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <TextField
                 type="time"
@@ -193,6 +194,7 @@ export function NotificationsSection({
                 onBlur={onDndStartBlur}
                 disabled={!dndEnabled || dndSaving || !confirmedUserId}
                 size="sm"
+                fullWidth={false}
               />
               <TextField
                 type="time"
@@ -202,6 +204,7 @@ export function NotificationsSection({
                 onBlur={onDndEndBlur}
                 disabled={!dndEnabled || dndSaving || !confirmedUserId}
                 size="sm"
+                fullWidth={false}
               />
             </div>
           </div>

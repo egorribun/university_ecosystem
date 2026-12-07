@@ -235,13 +235,10 @@ describe("ScheduleMobileView", () => {
     const root = container.firstElementChild as HTMLElement
 
     // Without a pan-y touch-action the browser claims a horizontal touch drag
-    // for panning and cancels the pointer stream, so the swipe never ends.
-    expectBaseUtility(root, "--tw-pan-y", "pan-y")
-    expectBaseUtility(
-      root,
-      "touch-action",
-      "var(--tw-pan-x, ) var(--tw-pan-y, ) var(--tw-pinch-zoom, )"
-    )
+    // for panning and cancels the pointer stream, so the swipe never ends. The
+    // swipe hook supplies it with its handlers.
+    expect(root.style.touchAction).toBe("pan-y")
+    expect(getComputedStyle(root).touchAction).toBe("pan-y")
   })
 
   it("tracks a store week change and renders normal-motion transitions", () => {

@@ -12,6 +12,7 @@ const dashboardStoriesUrl = new URL(
   import.meta.url
 )
 const focusTrapUrl = new URL("../../src/hooks/useFocusTrap.ts", import.meta.url)
+const swipeUrl = new URL("../../src/hooks/useSwipe.ts", import.meta.url)
 const appShellUrl = new URL("../../src/contexts/AppShellContext.tsx", import.meta.url)
 const visibilityFixtureUrl = new URL("./story-visibility-fixtures.ts", import.meta.url)
 
@@ -84,17 +85,27 @@ function assertControlledVisibilityProof(spec, dashboardStories) {
 }
 
 test("story viewer live acceptance checks seeded keyboard trap and focus cleanup", async () => {
-  const [spec, config, seed, viewer, dashboardStories, focusTrap, appShell, visibilityFixture] =
-    await Promise.all([
-      readFile(specUrl, "utf8"),
-      readFile(configUrl, "utf8"),
-      readFile(seedUrl, "utf8"),
-      readFile(viewerUrl, "utf8"),
-      readFile(dashboardStoriesUrl, "utf8"),
-      readFile(focusTrapUrl, "utf8"),
-      readFile(appShellUrl, "utf8"),
-      readFile(visibilityFixtureUrl, "utf8"),
-    ])
+  const [
+    spec,
+    config,
+    seed,
+    viewer,
+    dashboardStories,
+    focusTrap,
+    appShell,
+    visibilityFixture,
+    swipe,
+  ] = await Promise.all([
+    readFile(specUrl, "utf8"),
+    readFile(configUrl, "utf8"),
+    readFile(seedUrl, "utf8"),
+    readFile(viewerUrl, "utf8"),
+    readFile(dashboardStoriesUrl, "utf8"),
+    readFile(focusTrapUrl, "utf8"),
+    readFile(appShellUrl, "utf8"),
+    readFile(visibilityFixtureUrl, "utf8"),
+    readFile(swipeUrl, "utf8"),
+  ])
 
   assert.match(config, /testDir:\s*["']\.\/tests\/e2e-live["']/u)
   assert.match(config, /testMatch:\s*\/\.\*\\\.live\\\.spec\\\.ts\$\//u)
@@ -151,7 +162,15 @@ test("story viewer live acceptance checks seeded keyboard trap and focus cleanup
   // The existing declaration owns both project-specific navigation paths.
   // Reduced motion still auto-advances; every key press or swipe starts the
   // next story's clock from zero, so each check runs inside a fresh story.
-  assert.match(viewer, /touch-pan-y touch-pinch-zoom/u)
+  // The swipe hook owns the stage's touch-action: the viewer asks for pinch
+  // zoom and applies the style the hook returns.
+  assert.match(viewer, /useSwipe\(\{[^}]*\bpinchZoom: true,[^}]*\}\)/u)
+  assert.match(viewer, /\sstyle=\{swipeHandlers\.style\}/u)
+  assert.match(
+    swipe,
+    /const PAN_Y_PINCH_ZOOM = Object\.freeze\(\{ touchAction: "pan-y pinch-zoom" \}/u
+  )
+  assert.match(swipe, /\bstyle: pinchZoom \? PAN_Y_PINCH_ZOOM : PAN_Y\b/u)
   assert.match(
     spec,
     /verifyStoryNavigation\(page, dialog, testInfo\.project\.use\.hasTouch === true\)/u

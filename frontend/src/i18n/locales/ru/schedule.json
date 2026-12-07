@@ -42,7 +42,7 @@
     }
   },
   "lessonTypes": {
-    "order": ["lecture", "practice", "lab", "project"],
+    "order": ["lecture", "practice", "seminar", "lab", "consultation", "project"],
     "items": {
       "lecture": {
         "backend": ["lecture", "Лекция", "Lecture"],
@@ -50,14 +50,24 @@
         "color": "var(--badge-lec)"
       },
       "practice": {
-        "backend": ["practice", "ПЗ", "Практика", "Practical class", "Practice", "Seminar"],
+        "backend": ["practice", "ПЗ", "Практика", "Practical class", "Practice"],
         "label": "Практика",
         "color": "var(--badge-prac)"
+      },
+      "seminar": {
+        "backend": ["seminar", "Семинар", "Семинарское занятие", "Seminar"],
+        "label": "Семинар",
+        "color": "var(--badge-sem)"
       },
       "lab": {
         "backend": ["lab", "ЛЗ", "Лабораторная", "Lab work", "Lab"],
         "label": "Лабораторная",
         "color": "var(--badge-lab)"
+      },
+      "consultation": {
+        "backend": ["consultation", "Консультация", "Consultation"],
+        "label": "Консультация",
+        "color": "var(--badge-cons)"
       },
       "project": {
         "backend": ["project", "Проектная деятельность", "Project work", "Project"],

@@ -4,7 +4,11 @@ import { Plus as AddIcon, Calendar as TodayIcon } from "lucide-react"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { OfflineFallback } from "@/components/feedback/OfflineFallback"
 import { cn } from "@/utils/cn"
-import { buildTable, minutesDiff } from "@/components/schedule/scheduleUtils"
+import {
+  buildTable,
+  minutesDiff,
+  type LessonTypeLabelResolver,
+} from "@/components/schedule/scheduleUtils"
 import { LessonCard } from "@/components/schedule/LessonCard"
 import { useScheduleData } from "@/hooks/useScheduleData"
 import { useSchedulePage } from "@/contexts/SchedulePageContext"
@@ -26,7 +30,7 @@ type ScheduleDesktopTableProps = Pick<
 > & {
   isOnline: boolean
   getLessonTypeColor: (type?: string | null) => string
-  getLessonTypeLabel: (val?: string | null) => string
+  getLessonTypeLabel: LessonTypeLabelResolver
   onDeleteLesson: (id: string) => void
   /** Lesson note indicators (FIX-67-02). CQ-71-06: non-optional — default empty Map at source */
   notesMap: Map<string, boolean>

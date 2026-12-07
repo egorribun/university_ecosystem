@@ -78,3 +78,31 @@ export function secondsUntilWindowDrained(lastAdmittedAtMs, nowMs, rule) {
 export function expectedRemainingAfterWindow(rule) {
   return rule.limit - 1
 }
+
+const RETRY_WAIT_UNITS = [
+  { unit: "seconds", below: 60, seconds: 1 },
+  { unit: "minutes", below: 3600, seconds: 60 },
+  { unit: "hours", below: Number.POSITIVE_INFINITY, seconds: 3600 },
+]
+
+/**
+ * The text the login form shows for a 429: `auth:messages.rateLimitedRetry` with the
+ * response's Retry-After wait in the locale's plural form, worded as the form words it
+ * (whole seconds below a minute, then whole minutes, then whole hours, rounded up).
+ * The header must be a plain positive integer; anything else is a broken limiter.
+ */
+export function loginRateLimitMessage(retryAfterHeader, auth, language = "ru") {
+  const seconds = plainNonNegativeInteger(retryAfterHeader)
+  if (seconds === null || seconds === 0) {
+    throw new TypeError(`Retry-After is not a positive integer: ${retryAfterHeader}`)
+  }
+  const { unit, seconds: unitSeconds } = RETRY_WAIT_UNITS.find(({ below }) => seconds < below)
+  const count = Math.ceil(seconds / unitSeconds)
+  const form = new Intl.PluralRules(language).select(count)
+  const wording = auth.login.duration[`${unit}_${form}`]
+  if (typeof wording !== "string") throw new TypeError(`no ${unit}_${form} wording`)
+  return auth.messages.rateLimitedRetry.replace(
+    "{{duration}}",
+    wording.replace("{{count}}", String(count))
+  )
+}

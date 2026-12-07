@@ -7,7 +7,7 @@ import type { AttendanceStats, GradeStats, ParticipationStats } from "@/features
 type ChildProps = { children?: ReactNode; ringSize?: number }
 
 const state = vi.hoisted(() => ({
-  viewport: "default" as "default" | "sm" | "md" | "lg" | "xl",
+  width: 900,
   reducedMotion: false,
   indicator: null as { left: number; top: number; width: number; height: number } | null,
   setPeriod: vi.fn(),
@@ -22,20 +22,48 @@ vi.mock("lucide-react", () => ({
   Activity: () => <span data-testid="timeline-icon" />,
 }))
 
+const compare = (left: number, operator: string, right: number) =>
+  operator === "<"
+    ? left < right
+    : operator === "<="
+      ? left <= right
+      : operator === ">"
+        ? left > right
+        : left >= right
+
+/**
+ * Evaluates a width media query, in min/max or range syntax, at `width` px the
+ * way a browser does, so the tests see each breakpoint's exact boundary.
+ */
+function matchesWidth(query: string, width: number): boolean {
+  const valueOf = (operand: string) => {
+    if (operand === "width") return width
+    if (!/^\d+px$/u.test(operand)) throw new Error(`Unsupported media query: ${query}`)
+    return Number.parseInt(operand, 10)
+  }
+  return query.split(" and ").every((feature) => {
+    const body = feature.trim().slice(1, -1).trim()
+    const legacy = /^(min|max)-width:\s*(\d+)px$/u.exec(body)
+    if (legacy) return compare(width, legacy[1] === "min" ? ">=" : "<=", Number(legacy[2]))
+    // Range syntax: `width < 640px`, `1024px <= width < 1200px`.
+    const parts = body.split(/\s*([<>]=?)\s*/u)
+    if (parts.length < 3 || parts.length % 2 === 0) {
+      throw new Error(`Unsupported media query: ${query}`)
+    }
+    for (let index = 1; index < parts.length; index += 2) {
+      if (!compare(valueOf(parts[index - 1]!), parts[index]!, valueOf(parts[index + 1]!))) {
+        return false
+      }
+    }
+    return true
+  })
+}
+
 vi.mock("@/hooks/useMediaQuery", () => ({
-  default: (query: string) => {
-    if (query.includes("prefers-reduced-motion")) return state.reducedMotion
-    if (query.includes("max-width: 640px")) return state.viewport === "sm"
-    if (query.includes("max-width: 768px")) {
-      return state.viewport === "sm" || state.viewport === "md"
-    }
-    if (query.includes("max-width: 1100px")) {
-      return state.viewport === "sm" || state.viewport === "md"
-    }
-    if (query.includes("min-width: 1280px")) return state.viewport === "xl"
-    if (query.includes("min-width: 1024px")) return state.viewport === "lg"
-    return false
-  },
+  default: (query: string) =>
+    query.includes("prefers-reduced-motion")
+      ? state.reducedMotion
+      : matchesWidth(query, state.width),
 }))
 
 vi.mock("react-i18next", () => ({
@@ -157,7 +185,7 @@ vi.mock("@/features/activity/components/ActivityTimeline", () => ({
 import { ActivityFeature } from "@/features/activity/ActivityFeature"
 
 beforeEach(() => {
-  state.viewport = "default"
+  state.width = 900
   state.reducedMotion = false
   state.indicator = null
   state.comparativeHasData = true
@@ -208,21 +236,26 @@ describe("ActivityFeature closure", () => {
   it("covers every responsive ring size and the empty comparative branch", () => {
     const { rerender } = render(<ActivityFeature />)
 
-    state.viewport = "sm"
-    rerender(<ActivityFeature />)
-    expect(screen.getAllByText("68")).toHaveLength(3)
-
-    state.viewport = "md"
-    rerender(<ActivityFeature />)
-    expect(screen.getAllByText("84")).toHaveLength(3)
-
-    state.viewport = "lg"
-    rerender(<ActivityFeature />)
-    expect(screen.getAllByText("72")).toHaveLength(3)
-
-    state.viewport = "xl"
-    rerender(<ActivityFeature />)
-    expect(screen.getAllByText("104")).toHaveLength(3)
+    // Each size changes exactly at the Tailwind breakpoint the layout switches
+    // at: a max-width bound also matched 640 and 768 px, one pixel too far.
+    for (const [width, ringSize] of [
+      [375, 68],
+      [639, 68],
+      [640, 84],
+      [767, 84],
+      [768, 96],
+      [1023, 96],
+      [1024, 72],
+      [1199, 72],
+      [1200, 96],
+      [1279, 96],
+      [1280, 104],
+      [1440, 104],
+    ] as const) {
+      state.width = width
+      rerender(<ActivityFeature />)
+      expect(screen.getAllByText(String(ringSize)), `${width}px`).toHaveLength(3)
+    }
 
     state.comparativeHasData = false
     rerender(<ActivityFeature />)

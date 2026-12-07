@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest"
 import {
   describeAuthSubmitError,
   describePasswordRejection,
+  describeRateLimit,
   type AuthSubmitForm,
 } from "@/features/auth/serverErrors"
 import i18n from "@/i18n/config"
@@ -341,5 +342,47 @@ describe("describePasswordRejection", () => {
     ["a non-HTTP failure", new Error("offline")],
   ])("returns null for %s", (_label, error) => {
     expect(describePasswordRejection(error, t)).toBeNull()
+  })
+})
+
+describe("describeRateLimit", () => {
+  beforeAll(async () => {
+    await i18n.loadNamespaces("auth")
+    await i18n.changeLanguage("en")
+  })
+
+  afterEach(async () => {
+    await i18n.changeLanguage("en")
+  })
+
+  // The login form shares the registration and reset forms' 429 copy.
+  it.each([
+    [{ "Retry-After": "30" }, "Too many attempts. Try again in 30 seconds."],
+    [{ "Retry-After": "90" }, "Too many attempts. Try again in 2 minutes."],
+    [{}, "Too many attempts. Try again later."],
+  ])("words a 429 with %o like the auth forms", (headers, expected) => {
+    const error = responseError(429, { detail: "Rate limit exceeded" }, headers)
+
+    expect(describeRateLimit(error, t)).toBe(expected)
+    expect(failureOf(error).form).toBe(expected)
+  })
+
+  it("words the wait in the active language instead of the API detail", async () => {
+    await i18n.changeLanguage("ru")
+    const error = responseError(429, { detail: "Слишком много запросов" }, { "Retry-After": "42" })
+
+    expect(describeRateLimit(error, t)).toBe(
+      "Слишком много попыток. Попробуйте снова через 42 секунды."
+    )
+  })
+
+  it.each([
+    ["a 401", responseError(401, { detail: "Invalid credentials" })],
+    ["a 423", responseError(423, { detail: "Locked" }, { "Retry-After": "30" })],
+    ["a 503", responseError(503, null, { "Retry-After": "30" })],
+    ["a network failure", new AxiosError("Network Error", "ERR_NETWORK")],
+    ["a plain error", new Error("Too many requests")],
+  ])("leaves %s to the caller", (_label, error) => {
+    expect(describeRateLimit(error, t)).toBeNull()
   })
 })

@@ -114,6 +114,7 @@ export const StoryViewer = ({
     onSwipeRight: onPrev,
     threshold: 48,
     timeout: 500,
+    pinchZoom: true,
   })
 
   const handlePointerDown = useCallback(
@@ -185,10 +186,13 @@ export const StoryViewer = ({
         {/* Wave 54: Tailwind-only sizing, no conflicting inline styles (FIX-54-05) */}
         <div
           className={cn(
-            "relative z-decor flex aspect-9/16 max-h-[92vh] w-[min(96%,960px)] flex-col items-stretch justify-center overflow-hidden text-white touch-pan-y touch-pinch-zoom landscape:aspect-video landscape:max-h-[94vh] sm:aspect-video sm:w-[min(96%,60rem)]",
+            "relative z-decor flex aspect-9/16 max-h-[92vh] w-[min(96%,960px)] flex-col items-stretch justify-center overflow-hidden text-white landscape:aspect-video landscape:max-h-[94vh] sm:aspect-video sm:w-[min(96%,60rem)]",
             viewerStory.cover_url ? "bg-black" : "bg-cover-scrim",
             viewerStory.cover_url ? "rounded-none" : "rounded-md sm:rounded-lg"
           )}
+          // pan-y pinch-zoom from useSwipe: horizontal drags reach the swipe
+          // handlers, vertical scroll and pinch zoom stay native.
+          style={swipeHandlers.style}
           onPointerDown={handlePointerDown}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerCancel}

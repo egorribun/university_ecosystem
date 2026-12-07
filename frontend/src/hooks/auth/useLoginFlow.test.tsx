@@ -1,6 +1,6 @@
 import { render, renderHook, act, waitFor, screen } from "@testing-library/react"
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { AxiosError } from "axios"
+import { AxiosError, AxiosHeaders } from "axios"
 
 import { resolveAuthErrorMessage, useLoginForm, useMfaFlow } from "./useLoginFlow"
 import { ChallengeLockedError } from "@/types/Auth"
@@ -328,6 +328,35 @@ describe("useLoginForm.onSubmit", () => {
       expect(mocks.navigate).not.toHaveBeenCalled()
     }
   )
+
+  // A 429 reads as on the registration and reset forms, never as the API detail.
+  it.each([
+    [{ "Retry-After": "30" }, "auth:messages.rateLimitedRetry"],
+    [{}, "auth:messages.rateLimited"],
+  ])("uses the auth forms' rate-limit copy for a 429 (%o)", async (headers, expected) => {
+    const error = new AxiosError("Request failed with status code 429")
+    error.response = {
+      status: 429,
+      headers: new AxiosHeaders(headers),
+      data: { detail: "Слишком много запросов" },
+      statusText: "Too Many Requests",
+      config: {} as never,
+    }
+    mocks.login.mockRejectedValue(error)
+    const { result } = renderHook(() => useLoginForm())
+    act(() => {
+      result.current.form.setValue("email", "a@b.dev")
+      result.current.form.setValue("password", "Password123!")
+    })
+
+    await act(async () => {
+      await result.current.onSubmit()
+    })
+
+    await waitFor(() => expect(result.current.submitError).toBe(expected))
+    expect(result.current.form.formState.errors.root?.type).toBe("server")
+    expect(mocks.navigate).not.toHaveBeenCalled()
+  })
 
   it("keeps the translated fallback when login rejects with a non-Error value", async () => {
     mocks.login.mockRejectedValue("authentication unavailable")

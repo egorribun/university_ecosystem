@@ -214,3 +214,25 @@ describe("useSwipe — pointer ownership", () => {
     }
   )
 })
+
+describe("useSwipe — touch-action", () => {
+  // Without pan-y the browser claims a horizontal touch drag for panning and
+  // cancels the pointer stream, so a swipe never ends. The hook returns the
+  // style with its handlers, so a caller that spreads them cannot forget it.
+  it("keeps vertical panning native and leaves horizontal drags to the swipe", () => {
+    const { result } = renderHook(() => useSwipe({}))
+    expect(result.current.style).toEqual({ touchAction: "pan-y" })
+  })
+
+  it("keeps pinch zoom when the surface asks for it", () => {
+    const { result } = renderHook(() => useSwipe({ pinchZoom: true }))
+    expect(result.current.style).toEqual({ touchAction: "pan-y pinch-zoom" })
+  })
+
+  it("returns a stable style object across renders", () => {
+    const { result, rerender } = renderHook(() => useSwipe({}))
+    const first = result.current.style
+    rerender()
+    expect(result.current.style).toBe(first)
+  })
+})

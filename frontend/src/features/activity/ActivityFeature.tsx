@@ -69,10 +69,13 @@ export function ActivityFeature() {
   const hasAvailableActivitySection = Object.values(availability).some(Boolean)
 
   const reduce = useMediaQuery("(prefers-reduced-motion: reduce)")
-  const isSm = useMediaQuery(`(max-width: ${breakpoints.small})`)
-  const isMd = useMediaQuery(`(max-width: ${breakpoints.mobile})`)
-  const isXl = useMediaQuery(`(min-width: ${breakpoints.desktop})`)
-  const isLgCompact = useMediaQuery("(min-width: 1024px) and (max-width: 1199px)")
+  // Range syntax with `width <`, like the messenger: a `max-width` bound also
+  // matched exactly 640 and 768 px, where the `sm:` and `md:` layouts (and the
+  // bottom nav's `md:hidden`) have already switched.
+  const isSm = useMediaQuery(`(width < ${breakpoints.small})`)
+  const isMd = useMediaQuery(`(width < ${breakpoints.mobile})`)
+  const isXl = useMediaQuery(`(width >= ${breakpoints.desktop})`)
+  const isLgCompact = useMediaQuery(`(${breakpoints.tablet} <= width < 1200px)`)
   const ringSize = isSm ? 68 : isMd ? 84 : isLgCompact ? 72 : isXl ? 104 : 96
 
   const contentRef = useRef<HTMLDivElement>(null)

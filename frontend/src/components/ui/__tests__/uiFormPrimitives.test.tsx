@@ -53,7 +53,7 @@ describe("Button", () => {
     expect(onClick).toHaveBeenCalledTimes(1)
   })
 
-  it("shows aria-busy + disables and blocks onClick while loading", () => {
+  it("shows aria-busy + aria-disabled and blocks onClick while loading", () => {
     const onClick = vi.fn()
     render(
       <Button loading onClick={onClick} leadingIcon={<i data-testid="lead" />}>
@@ -62,7 +62,9 @@ describe("Button", () => {
     )
     const btn = screen.getByRole("button")
     expect(btn).toHaveAttribute("aria-busy", "true")
-    expect(btn).toBeDisabled()
+    expect(btn).toHaveAttribute("aria-disabled", "true")
+    // Not disabled: a disabled button that had focus drops it to <body>.
+    expect(btn).toBeEnabled()
     expect(screen.getByTestId("lead")).toBeInTheDocument()
     fireEvent.click(btn)
     expect(onClick).not.toHaveBeenCalled() // isDisabled → handleClick returns early
@@ -216,14 +218,16 @@ describe("TextField", () => {
     const input = screen.getByTestId("default-field")
 
     expect(TextField.displayName).toBe("TextField")
-    expect(wrapper).toHaveClass("flex", "flex-col", "gap-1.5")
-    expect([...wrapper!.classList].sort()).toEqual(["flex", "flex-col", "gap-1.5"])
-    expect(wrapper).not.toHaveClass("w-full")
+    // Fields fill their column by default, as Input does; a compact control
+    // opts out with fullWidth={false}.
+    expect(wrapper).toHaveClass("flex", "flex-col", "gap-1.5", "w-full")
+    expect([...wrapper!.classList].sort()).toEqual(["flex", "flex-col", "gap-1.5", "w-full"])
     expect(input).toHaveAttribute("type", "text")
-    const { container: defaultInputContainer } = render(<Input fullWidth={false} />)
+    const { container: defaultInputContainer } = render(<Input />)
     expect(input.className).toBe(defaultInputContainer.querySelector("input")?.className)
     expect(input).toBeEnabled()
-    expect(input).toHaveClass("w-auto", "min-h-12", "text-base")
+    expect(input).toHaveClass("w-full", "min-h-12", "text-base")
+    expect(input).not.toHaveClass("w-auto")
 
     rerender(
       <TextField
@@ -321,7 +325,7 @@ describe("TextField", () => {
       "text-xs",
       "font-medium",
       "leading-tight",
-      "text-(--text-tertiary)/[calc(var(--opacity-strong)*100%)]"
+      "text-text-secondary"
     )
 
     rerender(<TextField value="value" onChange={() => {}} error helperText="Invalid value" />)

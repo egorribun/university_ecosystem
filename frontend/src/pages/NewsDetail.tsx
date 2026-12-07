@@ -337,7 +337,8 @@ function NewsDetailArticle({ id }: { id: string }) {
       <div ref={progressRef} className="news-reading-progress" aria-hidden="true" />
 
       <div
-        className="news-theme relative min-h-screen overflow-clip touch-pan-y"
+        // The swipe handlers carry the pan-y touch-action the gesture needs.
+        className="news-theme relative min-h-screen overflow-clip"
         {...swipeHandlers}
       >
         <div className="relative z-[1] px-4 sm:px-6 md:px-10 lg:px-14 pb-20 pt-6 sm:pt-8">

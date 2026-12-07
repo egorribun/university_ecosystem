@@ -144,7 +144,7 @@ it("appends the 51st map marker through the real cursor query and pending UI", a
     expect(loadMore).toBeEnabled()
     fireEvent.click(loadMore)
     await waitFor(() => {
-      expect(loadMore).toBeDisabled()
+      expect(loadMore).toHaveAttribute("aria-disabled", "true")
       expect(loadMore).toHaveAttribute("aria-busy", "true")
     })
     expect(requests).toEqual([

@@ -93,7 +93,7 @@ describe("small UI primitive mutation contracts", () => {
       "text-xs",
       "font-medium",
       "leading-tight",
-      "text-(--text-tertiary)/[calc(var(--opacity-strong)*100%)]"
+      "text-text-secondary"
     )
     fireEvent.change(input, { target: { value: "next" } })
     fireEvent.blur(input)
@@ -248,9 +248,10 @@ describe("table primitive mutation contracts", () => {
       "th-custom"
     )
     expect(screen.getByText("Ada")).toHaveClass("p-2", "align-middle", "cell-custom")
+    // Row and footer dividers take the base layer's default border colour
+    // (--border-subtle) instead of repeating it.
     expect(screen.getByText("Name").closest("tr")).toHaveClass(
       "border-b",
-      "border-border-subtle",
       "transition-colors",
       "hover:bg-surface-hover/50",
       "data-[state=selected]:bg-brand-subtle",
@@ -266,12 +267,18 @@ describe("table primitive mutation contracts", () => {
     expect(table.querySelector("tbody")).toHaveClass("[&_tr:last-child]:border-0", "body-custom")
     expect(table.querySelector("tfoot")).toHaveClass(
       "border-t",
-      "border-border-subtle",
       "bg-surface/50",
       "font-medium",
       "[&>tr]:last:border-b-0",
       "footer-custom"
     )
+    for (const element of [
+      screen.getByText("Name").closest("tr")!,
+      screen.getByText("Ada").closest("tr")!,
+      table.querySelector("tfoot")!,
+    ]) {
+      expect(element.className).not.toMatch(/(?:^|\s)border-(?:border-|\(|\[)/u)
+    }
   })
 })
 

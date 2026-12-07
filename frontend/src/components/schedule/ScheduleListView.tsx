@@ -5,7 +5,11 @@ import { Badge } from "@/components/ui/Badge"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { OfflineFallback } from "@/components/feedback/OfflineFallback"
 import { cn } from "@/utils/cn"
-import { buildLessonsByDay, minutesDiff } from "@/components/schedule/scheduleUtils"
+import {
+  buildLessonsByDay,
+  minutesDiff,
+  type LessonTypeLabelResolver,
+} from "@/components/schedule/scheduleUtils"
 import { LessonCard } from "@/components/schedule/LessonCard"
 import { useScheduleData } from "@/hooks/useScheduleData"
 import { useSchedulePage } from "@/contexts/SchedulePageContext"
@@ -28,7 +32,7 @@ type ScheduleListViewProps = Pick<
   isOnline: boolean
   onDeleteLesson: (id: string) => void
   getLessonTypeColor: (type?: string | null) => string
-  getLessonTypeLabel: (val?: string | null) => string
+  getLessonTypeLabel: LessonTypeLabelResolver
   /** Lesson note indicators (FIX-67-02). CQ-71-06: non-optional */
   notesMap: Map<string, boolean>
 }
