@@ -31,14 +31,16 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 
 const translations: Record<string, string> = {
   "system:notificationsBell.open": "Open notifications",
+  "system:notificationsBell.openUnread": "Open notifications: {{count}} unread",
   "system:notificationsBell.title": "Notifications",
-  "system:notificationsBell.new": "New",
+  "system:notificationsBell.newCount": "{{count}} New",
   "system:notificationsBell.markAll": "Mark all as read",
   "system:notificationsBell.clear": "Clear",
   "system:notificationsBell.loading": "Loading…",
   "system:notificationsBell.empty": "Nothing yet",
   "system:notificationsBell.error": "Error loading notifications",
   "system:notificationsBell.markRead": "Mark as read",
+  "system:notificationsBell.markReadItem": "Mark “{{title}}” as read",
   "system:notificationsBell.loadMore": "Load more",
   "system:notificationsBell.loadingMore": "Loading more…",
   "system:notificationsBell.loadMoreError": "Couldn't load more notifications",
@@ -50,7 +52,10 @@ vi.mock("react-i18next", () => ({
   useTranslation: (namespaces: unknown) => {
     translationState.namespaces.push(namespaces)
     return {
-      t: (key: string) => translations[key] ?? key,
+      t: (key: string, options?: Record<string, unknown>) =>
+        (translations[key] ?? key).replace(/\{\{(\w+)\}\}/g, (_match, name: string) =>
+          String(options?.[name])
+        ),
     }
   },
 }))
@@ -964,13 +969,12 @@ describe("NotificationsBell", () => {
 
     const user = userEvent.setup()
     render(<NotificationsBell />)
-    await user.click(screen.getByRole("button", { name: "Open notifications" }))
+    // The bell's name carries the unread count, not only the red dot.
+    const trigger = screen.getByRole("button", { name: "Open notifications: 2 unread" })
+    await user.click(trigger)
 
     expect(screen.getByText("2 New")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Open notifications" })).toHaveAttribute(
-      "data-unread",
-      ""
-    )
+    expect(trigger).toHaveAttribute("data-unread", "")
     expect(document.querySelector(".animate-ping")).toBeInTheDocument()
   })
 
@@ -1448,6 +1452,98 @@ describe("NotificationsBell", () => {
     })
   })
 
+  describe("keyboard reach and short viewports", () => {
+    const withUnread = () => {
+      const state = baseState()
+      state.data = [
+        {
+          id: "kb-1",
+          title: "Timetable changed",
+          body: "Body",
+          created_at: "2024-01-01T00:00:00Z",
+          read: false,
+        },
+      ]
+      state.unreadCount = 1
+      useNotificationsMock.mockReturnValue(state)
+      return state
+    }
+
+    const openPanel = async () => {
+      const user = userEvent.setup()
+      render(
+        <>
+          <NotificationsBell />
+          <button type="button">After the bell</button>
+        </>
+      )
+      const trigger = screen.getByRole("button", { name: /^Open notifications/ })
+      await user.click(trigger)
+      return { user, trigger, panel: screen.getByRole("dialog") }
+    }
+
+    it("moves focus into the panel when it opens", async () => {
+      withUnread()
+      const { panel } = await openPanel()
+      expect(panel).toHaveFocus()
+      expect(panel).toHaveAttribute("tabindex", "-1")
+    })
+
+    it("closes and returns to the bell when Shift+Tab leaves the first control", async () => {
+      withUnread()
+      const { user, trigger } = await openPanel()
+      act(() => screen.getByRole("button", { name: "Mark all as read" }).focus())
+      await user.tab({ shift: true })
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      expect(trigger).toHaveFocus()
+    })
+
+    it("closes and returns to the bell when Tab leaves the last control", async () => {
+      withUnread()
+      const { user, trigger } = await openPanel()
+      act(() => screen.getByRole("button", { name: "Mark “Timetable changed” as read" }).focus())
+      await user.tab()
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      expect(trigger).toHaveFocus()
+    })
+
+    it("keeps Tab inside the panel between its first and last controls", async () => {
+      withUnread()
+      const { user } = await openPanel()
+      await user.tab()
+      expect(screen.getByRole("button", { name: "Mark all as read" })).toHaveFocus()
+      await user.tab()
+      expect(screen.getByRole("button", { name: "Clear" })).toHaveFocus()
+      expect(screen.getByRole("dialog")).toBeInTheDocument()
+    })
+
+    it("closes when focus moves to a control outside the panel", async () => {
+      withUnread()
+      await openPanel()
+      act(() => screen.getByRole("button", { name: "After the bell" }).focus())
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    })
+
+    it("names each mark-read button after its notification", async () => {
+      withUnread()
+      await openPanel()
+      expect(
+        screen.getByRole("button", { name: "Mark “Timetable changed” as read" })
+      ).toHaveAttribute("title", "Mark as read")
+    })
+
+    it("caps the panel at the viewport below its top so the list scrolls instead", async () => {
+      withUnread()
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+        bottom: 52,
+        right: 300,
+      } as DOMRect)
+      const { panel } = await openPanel()
+      expect(panel.getAttribute("style")).toContain("max-height: calc(100dvh - 64px - 1rem)")
+      expect(panel).toHaveClass("flex", "flex-col")
+    })
+  })
+
   describe("bulk actions", () => {
     it("marks all notifications as read", async () => {
       const state = baseState()
@@ -1468,7 +1564,7 @@ describe("NotificationsBell", () => {
       const user = userEvent.setup()
       render(<NotificationsBell />)
 
-      await user.click(screen.getByRole("button", { name: "Open notifications" }))
+      await user.click(screen.getByRole("button", { name: "Open notifications: 1 unread" }))
       await user.click(screen.getByTitle("Mark all as read"))
 
       expect(markAll).toHaveBeenCalledTimes(1)

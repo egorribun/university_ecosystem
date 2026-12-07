@@ -224,7 +224,9 @@ function MessengerFeatureContent() {
   // announces status change to screen-reader users.
   const { isConnected } = useMessenger()
 
-  const isMobile = useMediaQuery(`(max-width: ${breakpoints.mobile})`)
+  // `width <` (not `max-width:`) so exactly 768 px gets the two-pane layout,
+  // matching the bottom nav, which `md:hidden` already hides at 768 px.
+  const isMobile = useMediaQuery(`(width < ${breakpoints.mobile})`)
 
   const isBottomNavVisible = isMobile
 

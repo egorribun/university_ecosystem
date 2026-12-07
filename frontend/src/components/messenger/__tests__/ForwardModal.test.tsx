@@ -148,6 +148,27 @@ describe("ForwardModal", () => {
     expect(images[1]?.getAttribute("src")).toBe("jane.png")
   })
 
+  it("shows a group destination with the group glyph, not a person placeholder", () => {
+    render(
+      <ForwardModal
+        open={true}
+        onClose={() => {}}
+        contacts={[
+          mockContacts[0]!,
+          { ...mockContacts[1]!, id: "group-1", name: "Study group", avatar: "", isGroup: true },
+        ]}
+        onSelect={() => {}}
+      />
+    )
+
+    const groupRow = screen.getByText("Study group").closest("button")!
+    expect(within(groupRow).queryByTestId("smart-image")).toBeNull()
+    expect(groupRow.querySelector('[aria-hidden="true"].rounded-full svg')).toBeTruthy()
+    // A direct chat keeps the person's photo.
+    const personRow = screen.getByText("John Doe").closest("button")!
+    expect(within(personRow).getByTestId("smart-image")).toHaveAttribute("src", "john.png")
+  })
+
   it("marks the current chat with (current)", () => {
     render(
       <ForwardModal

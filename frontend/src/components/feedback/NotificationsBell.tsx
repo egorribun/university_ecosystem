@@ -105,6 +105,13 @@ export default function NotificationsBell() {
     return () => window.removeEventListener("resize", updatePosition)
   }, [isOpen])
 
+  // Opening moves focus into the panel: it is portalled to the end of the
+  // document, so without this a keyboard user tabbing on from the bell lands
+  // in the header and never reaches the notifications.
+  useEffect(() => {
+    if (isOpen) dropdownRef.current?.focus({ preventScroll: true })
+  }, [isOpen])
+
   useEffect(() => {
     if (!isOpen) return
     const handleEscape = (event: KeyboardEvent) => {
@@ -175,7 +182,11 @@ export default function NotificationsBell() {
             : "text-text-primary hover:text-(--primary-main)"
         )}
         data-unread={unreadCount ? "" : undefined}
-        aria-label={t("system:notificationsBell.open")}
+        aria-label={
+          unreadCount
+            ? t("system:notificationsBell.openUnread", { count: unreadCount })
+            : t("system:notificationsBell.open")
+        }
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         aria-controls={isOpen ? "notifications-center" : undefined}
@@ -201,12 +212,49 @@ export default function NotificationsBell() {
                   role="dialog"
                   aria-modal="false"
                   aria-labelledby="notifications-center-title"
+                  tabIndex={-1}
+                  // The panel reads as if it followed the bell: tabbing past
+                  // either end closes it and puts focus back on the bell.
+                  onKeyDown={(event) => {
+                    if (event.key !== "Tab") return
+                    const panel = event.currentTarget
+                    const tabbable = Array.from(
+                      panel.querySelectorAll<HTMLElement>("a[href], button, [tabindex]")
+                    ).filter(
+                      (element) =>
+                        element !== panel &&
+                        element.tabIndex >= 0 &&
+                        !(element instanceof HTMLButtonElement && element.disabled)
+                    )
+                    const active = document.activeElement
+                    const leaving = event.shiftKey
+                      ? active === panel || active === tabbable[0]
+                      : tabbable.length === 0 || active === tabbable[tabbable.length - 1]
+                    if (!leaving) return
+                    event.preventDefault()
+                    setIsOpen(false)
+                    focusNotificationTrigger(buttonRef.current)
+                  }}
+                  // Focus moved elsewhere (a click, assistive technology):
+                  // close, so the panel never stays open over that control.
+                  onBlur={(event) => {
+                    const next = event.relatedTarget
+                    if (
+                      next instanceof Node &&
+                      !event.currentTarget.contains(next) &&
+                      !buttonRef.current?.contains(next)
+                    )
+                      setIsOpen(false)
+                  }}
                   initial="hidden"
                   animate="visible"
                   exit="exit"
                   variants={listVariants}
                   className={cn(
                     "fixed z-popover origin-top-right",
+                    // A column, so the list (not the panel) gives way when the
+                    // viewport is too short; programmatic focus draws no ring.
+                    "flex flex-col outline-none",
                     // Mobile styles: the -50% translation is a motion style to avoid conflicts
                     "max-sm:left-1/2",
                     // Desktop styles
@@ -223,11 +271,14 @@ export default function NotificationsBell() {
                     top: coords?.top ?? 0,
                     right: coords?.right ?? undefined,
                     width: isMobile ? "calc(100vw - 2rem)" : undefined,
+                    // A short or landscape phone cannot fit the list's own
+                    // max height below the header; the list scrolls instead.
+                    maxHeight: coords ? `calc(100dvh - ${coords.top}px - 1rem)` : undefined,
                   }}
                   ref={dropdownRef}
                 >
                   {/* Header */}
-                  <div className="flex items-center justify-between border-b border-(--border-popover) px-4 py-3">
+                  <div className="flex shrink-0 items-center justify-between border-b border-(--border-popover) px-4 py-3">
                     <div className="flex items-center gap-2">
                       <h3
                         id="notifications-center-title"
@@ -237,7 +288,7 @@ export default function NotificationsBell() {
                       </h3>
                       {unreadCount > 0 && (
                         <span className="rounded-full bg-brand-subtle px-2 py-0.5 text-xs font-medium text-brand">
-                          {unreadCount} {t("system:notificationsBell.new")}
+                          {t("system:notificationsBell.newCount", { count: unreadCount })}
                         </span>
                       )}
                     </div>
@@ -293,7 +344,7 @@ export default function NotificationsBell() {
                       <div
                         key={failure.failureKey}
                         role="alert"
-                        className="flex items-center justify-between gap-3 border-b border-(--border-popover) bg-error-bg px-4 py-3"
+                        className="flex shrink-0 items-center justify-between gap-3 border-b border-(--border-popover) bg-error-bg px-4 py-3"
                       >
                         <p className="text-sm text-error-text">
                           {t("system:errorBoundary.title")}: {actionDetail}
@@ -317,7 +368,7 @@ export default function NotificationsBell() {
                   })}
 
                   {/* Content */}
-                  <div className="max-h-(--h-hero-lg) sm:max-h-(--h-hero-md) overflow-y-auto custom-scrollbar">
+                  <div className="min-h-0 max-h-(--h-hero-lg) sm:max-h-(--h-hero-md) overflow-y-auto custom-scrollbar">
                     {isError && !isRefetching ? (
                       <div className="p-8 text-center flex flex-col items-center gap-3">
                         <div className="mb-1 flex h-10 w-10 items-center justify-center rounded-full bg-error-bg text-error-text">
@@ -427,6 +478,7 @@ export default function NotificationsBell() {
                             {/* Mark read button (always visible without hover) */}
                             {!n.read && (
                               <button
+                                type="button"
                                 disabled={isLoading}
                                 onClick={(e) => {
                                   e.preventDefault()
@@ -435,6 +487,9 @@ export default function NotificationsBell() {
                                 }}
                                 className="absolute top-2 right-2 min-h-11 min-w-11 opacity-0 [@media(hover:none)]:opacity-100 group-hover:opacity-100 focus:opacity-100 transition-opacity p-1.5 rounded-lg text-(--text-secondary) hover:text-text-primary hover:bg-(--bg-popover-hover) bg-(--bg-popover)"
                                 title={t("system:notificationsBell.markRead")}
+                                aria-label={t("system:notificationsBell.markReadItem", {
+                                  title: n.title,
+                                })}
                               >
                                 <CheckCheck className="w-3.5 h-3.5" />
                               </button>

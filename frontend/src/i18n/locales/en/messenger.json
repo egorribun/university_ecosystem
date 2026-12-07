@@ -13,7 +13,10 @@
   "online": "Online",
   "offline": "Offline",
   "typing": "{{name}} is typing...",
-  "typingMultiple": "{{count}} people are typing...",
+  "typingMultiple_one": "{{count}} person is typing...",
+  "typingMultiple_few": "{{count}} people are typing...",
+  "typingMultiple_many": "{{count}} people are typing...",
+  "typingMultiple_other": "{{count}} people are typing...",
   "isTyping": "Typing",
   "seen": "Seen · {{time}}",
   "seenByGroup": "Seen by {{count}} of {{total}}",
@@ -26,6 +29,7 @@
   "confirmDeleteMessage": "Delete this message for everyone?",
   "attachPhoto": "Photo",
   "attachDocument": "Document",
+  "attachmentSize": "{{size, number}} KB",
   "attachFile": "File",
   "viewProfile": "View profile",
   "chatActions": "Chat actions",
@@ -88,7 +92,8 @@
     "failedToLoadUsers": "Couldn't load users",
     "failedToLoadUsersHint": "Check your connection and try again.",
     "retry": "Try again",
-    "minMembers": "Select at least 2 people"
+    "minMembers": "Select at least 2 people",
+    "sendFailed": "Couldn't send the message. Try again."
   },
   "reactions": {
     "add": "Add reaction",
@@ -114,7 +119,10 @@
   "unknownUser": "Unknown user",
   "group": {
     "untitled": "Group chat",
-    "members": "{{count}} members"
+    "members_one": "{{count}} member",
+    "members_few": "{{count}} members",
+    "members_many": "{{count}} members",
+    "members_other": "{{count}} members"
   },
   "newGroup": "New group",
   "modeToggle": "Chat type",

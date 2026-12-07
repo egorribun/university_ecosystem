@@ -292,7 +292,7 @@ test.describe("Group Chat Management", () => {
     const infoPanel = page.getByRole("dialog")
     await expect(infoPanel).toBeVisible({ timeout: 8_000 })
 
-    // The member list subtitle renders "N участник(ов)" — check the dialog is open
+    // The member list subtitle renders the member count — check the dialog is open
     // by verifying the close button (aria-label from common:buttons.close = "Закрыть").
     await expect(page.getByLabel("Закрыть")).toBeVisible({ timeout: 5_000 })
 

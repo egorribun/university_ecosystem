@@ -426,7 +426,11 @@ describe("ChatWindow motion and layout mutation contract", () => {
     expect(screen.getByText("mine body")).toBeInTheDocument()
     expect(screen.getByText("received body")).toBeInTheDocument()
     expect(screen.getByRole("img", { name: "messenger:aria.messageRead" })).toBeInTheDocument()
-    expect(screen.getByText("2.0 KB")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'messenger:attachmentSize|{"size":2,"formatParams":{"size":{"minimumFractionDigits":1,"maximumFractionDigits":1}}}'
+      )
+    ).toBeInTheDocument()
   })
 
   it("keeps the virtualizer canvas geometry and row transforms deterministic", () => {

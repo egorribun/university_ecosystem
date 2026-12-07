@@ -453,13 +453,18 @@ describe("ChatArea motion and delegation contract", () => {
 
   it("preserves direct-message avatar and name fallbacks for all participant shapes", () => {
     const { container, rerender } = render(<ChatArea {...base} />)
-    const fallbackAvatar = screen.getByRole("img", { name: "Alice" })
+    // The header avatar is decorative: the peer's name is the visible text beside it.
+    const headerAvatar = () => screen.getByRole("heading", { level: 2 }).closest("button")!
+    const fallbackAvatar = headerAvatar().querySelector("img")!
+    expect(fallbackAvatar).toHaveAttribute("alt", "")
     expect(fallbackAvatar).toHaveAttribute("src", AVATAR_PLACEHOLDER_URL)
     expect(fallbackAvatar).toHaveClass("size-11", "rounded-full")
+    expect(headerAvatar()).toHaveTextContent("Alice")
 
     const customPeer = user("peer", "Peer", "/peer.png")
     rerender(<ChatArea {...base} activeChat={chat()} getOtherParticipant={() => customPeer} />)
-    expect(screen.getByRole("img", { name: "Peer" })).toHaveAttribute("src", "/peer.png")
+    expect(headerAvatar().querySelector("img")).toHaveAttribute("src", "/peer.png")
+    expect(headerAvatar()).toHaveTextContent("Peer")
 
     rerender(
       <ChatArea

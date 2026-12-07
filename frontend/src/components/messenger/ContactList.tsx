@@ -400,7 +400,9 @@ export const ContactList = memo(function ContactList({
                       <SmartImage
                         srcRaw={contact.avatar || AVATAR_PLACEHOLDER_URL}
                         fallback={AVATAR_PLACEHOLDER_URL}
-                        alt={contact.name}
+                        // Decorative: the name is the row's own text, so a
+                        // screen reader does not hear it twice.
+                        alt=""
                         className="w-12 h-12 rounded-full border border-border-subtle object-cover"
                       />
                       {contact.online && (
@@ -414,7 +416,10 @@ export const ContactList = memo(function ContactList({
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex justify-between items-center mb-0.5">
-                    <h3 className="font-medium text-base truncate text-text-primary">
+                    <h3
+                      className="font-medium text-base truncate text-text-primary"
+                      title={contact.name}
+                    >
                       {contact.name}
                     </h3>
                     <span className="text-xs shrink-0 ml-2 tabular-nums text-text-secondary">

@@ -104,11 +104,15 @@ export function NotificationsSection({
           <p className="text-sm text-text-secondary">{t("settings:notifications.notSupported")}</p>
         ) : permissionDenied ? (
           <div className="flex flex-col gap-2">
-            <div className="flex items-center gap-2.5">
-              <Bell className="w-5 h-5 text-warning-text" />
-              <div className="flex flex-col">
+            <div className="flex items-start gap-2.5">
+              <Bell className="w-5 h-5 shrink-0 text-warning-text" />
+              <div className="flex flex-col gap-1">
                 <p className="text-sm font-semibold text-text-secondary">
                   {t("settings:notifications.status", { status: permissionText })}
+                </p>
+                {/* Only the browser can lift the block, so say where to do it. */}
+                <p className="text-sm text-text-secondary">
+                  {t("settings:notifications.blocked.description")}
                 </p>
               </div>
             </div>

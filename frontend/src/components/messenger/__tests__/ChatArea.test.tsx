@@ -400,6 +400,111 @@ describe("ChatArea — search interaction", () => {
   })
 })
 
+describe("ChatArea — header with a long name", () => {
+  const longName =
+    "Konstantin Konstantinopolsky-Magnificent Alexandrovich von Strudelberger the Third"
+
+  it("keeps a long name on one truncated line with the full name as a tooltip", () => {
+    const chat = makeChat({
+      participants: [
+        makeParticipant({ id: "user-me" }),
+        makeParticipant({ id: "user-long", full_name: longName }),
+      ],
+    })
+    render(<ChatArea {...baseProps} selectedChatId={chat.id} activeChat={chat} />, { wrapper })
+
+    const heading = screen.getByRole("heading", { name: longName, level: 2 })
+    expect(heading).toHaveClass("truncate")
+    // Every flex ancestor up to the header row may shrink, so the ellipsis can apply.
+    expect(heading.parentElement).toHaveClass("min-w-0")
+    const profileButton = heading.closest("button")!
+    expect(profileButton).toHaveClass("min-w-0")
+    expect(profileButton.parentElement).toHaveClass("min-w-0")
+    expect(heading.parentElement).toHaveAttribute("title", longName)
+    // On the button the tooltip would be read again as its description.
+    expect(profileButton).not.toHaveAttribute("title")
+  })
+
+  it("names the profile button once and shows a keyboard focus ring", () => {
+    const chat = makeChat()
+    render(<ChatArea {...baseProps} selectedChatId={chat.id} activeChat={chat} />, { wrapper })
+
+    const profileButton = screen
+      .getByRole("heading", { name: "Alice Anderson", level: 2 })
+      .closest("button")!
+    // The avatar is decorative next to the visible name, so the name is not read twice.
+    expect(profileButton.querySelector("img")).toHaveAttribute("alt", "")
+    expect(profileButton).toHaveAttribute("type", "button")
+    expect(profileButton).toHaveClass("focus-visible:ring-2", "focus-visible:ring-brand")
+  })
+})
+
+describe("ChatArea — chat menu dismissal", () => {
+  const renderOpenMenu = (setShowChatMenu = vi.fn()) => {
+    const chat = makeChat()
+    const view = render(
+      <div>
+        <p data-testid="outside">outside</p>
+        <ChatArea
+          {...baseProps}
+          selectedChatId={chat.id}
+          activeChat={chat}
+          showChatMenu
+          setShowChatMenu={setShowChatMenu}
+        />
+      </div>,
+      { wrapper }
+    )
+    return { ...view, setShowChatMenu }
+  }
+
+  it("ties the toggle to the open menu", () => {
+    const { container } = renderOpenMenu()
+    const toggle = container.querySelector("#chat-menu-toggle")!
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(toggle).toHaveAttribute("aria-controls", "chat-actions-menu")
+    expect(container.querySelector("#chat-actions-menu")).toBeTruthy()
+  })
+
+  it("closes on Escape and returns focus to the toggle", () => {
+    const { container, setShowChatMenu } = renderOpenMenu()
+    const action = container.querySelector<HTMLButtonElement>("#chat-action-view-profile")!
+    action.focus()
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(setShowChatMenu).toHaveBeenCalledWith(false)
+    expect(container.querySelector("#chat-menu-toggle")).toHaveFocus()
+  })
+
+  it("closes on a press outside the menu but not on one inside it", () => {
+    const { container, setShowChatMenu } = renderOpenMenu()
+    fireEvent.mouseDown(container.querySelector("#chat-action-view-profile")!)
+    fireEvent.mouseDown(container.querySelector("#chat-menu-toggle")!)
+    expect(setShowChatMenu).not.toHaveBeenCalled()
+    fireEvent.mouseDown(screen.getByTestId("outside"))
+    expect(setShowChatMenu).toHaveBeenCalledWith(false)
+  })
+
+  it("leaves the closed menu's toggle collapsed without listening for dismissal", () => {
+    const setShowChatMenu = vi.fn()
+    const chat = makeChat()
+    const { container } = render(
+      <ChatArea
+        {...baseProps}
+        selectedChatId={chat.id}
+        activeChat={chat}
+        setShowChatMenu={setShowChatMenu}
+      />,
+      { wrapper }
+    )
+    const toggle = container.querySelector("#chat-menu-toggle")!
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(toggle).not.toHaveAttribute("aria-controls")
+    fireEvent.keyDown(document, { key: "Escape" })
+    fireEvent.mouseDown(document.body)
+    expect(setShowChatMenu).not.toHaveBeenCalled()
+  })
+})
+
 describe("ChatArea — chat menu interactions", () => {
   it("clicking Menu button fires setShowChatMenu toggle", () => {
     const setShowChatMenu = vi.fn()
