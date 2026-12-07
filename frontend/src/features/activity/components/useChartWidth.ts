@@ -13,8 +13,11 @@ export function useChartWidth(initialWidth: number) {
   const ref = useCallback((node: Element | null) => {
     if (!node) return
     const observer = new ResizeObserver((entries) => {
-      const measured = Math.round(entries[0]?.contentRect.width ?? 0)
-      if (measured > 0) setWidth(measured)
+      for (const { contentRect } of entries) {
+        // A hidden chart measures 0 wide; it keeps its last width meanwhile.
+        const measured = Math.round(contentRect.width)
+        if (measured > 0) setWidth(measured)
+      }
     })
     observer.observe(node)
     return () => observer.disconnect()
