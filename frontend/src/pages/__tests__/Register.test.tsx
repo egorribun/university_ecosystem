@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { http, HttpResponse } from "msw"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -168,9 +168,9 @@ describe("Register page", () => {
     expect(form).toHaveClass("gap-5")
     const fields = form.firstElementChild as HTMLElement
     expect(fields).toHaveClass("gap-3.5")
-    expect([...fields.children].map((field) => field.className)).toEqual(
-      Array.from({ length: fields.children.length }, () => "flex flex-col gap-1.5")
-    )
+    for (const column of fields.children) expect(column).toHaveClass("flex-col", "gap-3.5")
+    const items = [...fields.children].flatMap((column) => [...column.children])
+    expect(items.map((field) => field.className)).toEqual(items.map(() => "flex flex-col gap-1.5"))
     for (const control of [
       ...form.querySelectorAll("input"),
       document.getElementById("register-role-trigger"),
@@ -747,9 +747,8 @@ describe("Register page", () => {
     getModifierState.mockRestore()
 
     await user.type(passwordInput, "correct-horse-battery-staple")
-    await waitFor(() => {
-      expect(document.querySelector('[style*="width"]')).toBeInTheDocument()
-    })
+    const meter = screen.getByRole("progressbar", { hidden: true })
+    await waitFor(() => expect(meter).toHaveAttribute("aria-valuenow", "75"))
   })
 
   it("reuses the password analyzer across password changes", async () => {
@@ -822,12 +821,12 @@ describe("Register page", () => {
     await user.type(passwordInput, "password123")
 
     await waitFor(() => expect(passwordAnalysis.calls).toBeGreaterThan(0))
-    expect(
-      document.querySelector('[class~="bg-surface-hover"] > [class~="bg-brand"]')
-    ).not.toBeInTheDocument()
+    const meter = screen.getByRole("progressbar", { hidden: true })
+    expect(meter).not.toHaveAttribute("aria-valuenow")
+    expect(meter.parentElement).toHaveClass("invisible")
   })
 
-  it("keeps the strength bar usable when the score has no translated label", async () => {
+  it("shows no level for a score outside the analyser's range", async () => {
     passwordAnalysis.mode = "unknown"
     const user = userEvent.setup()
     await renderRegister()
@@ -835,12 +834,12 @@ describe("Register page", () => {
     const passwordInput = screen.getByLabelText(matchText(tAuth("fields.password")))
     await user.type(passwordInput, "password123")
 
-    await waitFor(() => {
-      expect(passwordAnalysis.calls).toBeGreaterThan(0)
-      expect(
-        document.querySelector('[class~="bg-surface-hover"] > [class~="bg-brand"]')
-      ).toBeInTheDocument()
-    })
+    await waitFor(() => expect(passwordAnalysis.calls).toBeGreaterThan(0))
+    // A score of 99 is no level: the reserved row stays empty and hidden.
+    const meter = screen.getByRole("progressbar", { hidden: true })
+    expect(meter).not.toHaveAttribute("aria-valuenow")
+    expect(meter.parentElement).toHaveAttribute("data-password-strength", "pending")
+    expect(meter.parentElement).toHaveClass("invisible")
     expect(
       screen.queryByText(tAuth("register.passwordStrengthLevel.excellent"))
     ).not.toBeInTheDocument()
@@ -1059,6 +1058,44 @@ describe("Register behaviour details", () => {
     expect(screen.getByRole("button", { name: /gmail\.com/i })).toBeInTheDocument()
   })
 
+  it("sets the profile beside the password in a wide card on a large screen", async () => {
+    await renderRegister()
+
+    const card = document.querySelector<HTMLElement>("[data-auth-screen='register']")!
+    expect(card).toHaveClass("max-w-[25rem]", "lg:max-w-[46rem]")
+    const profile = document.querySelector<HTMLElement>("[data-register-column='profile']")!
+    const passwords = document.querySelector<HTMLElement>("[data-register-column='password']")!
+    // One grid: stacked in reading order below lg, two columns from lg up.
+    expect(profile.parentElement).toBe(passwords.parentElement)
+    expect(profile.nextElementSibling).toBe(passwords)
+    expect(profile.parentElement).toHaveClass("grid", "lg:grid-cols-2")
+    expect(
+      [...profile.querySelectorAll("input, button[role='combobox']")].map((control) => control.id)
+    ).toEqual(expect.arrayContaining(["full_name", "email"]))
+    expect([...passwords.querySelectorAll("input")].map((input) => input.id)).toEqual([
+      "password",
+      "confirmPassword",
+    ])
+    // Every required piece of guidance stays on the form.
+    expect(within(profile).getByText(tAuth("register.inviteOptional"))).toBeInTheDocument()
+    expect(within(passwords).getByText(tAuth("register.policyHint"))).toBeInTheDocument()
+    expect(within(passwords).getAllByRole("listitem")).toHaveLength(6)
+    // The submit button and the sign-in link span the card below both columns.
+    const submit = screen.getByRole("button", { name: tAuth("actions.signUp") })
+    expect(profile.parentElement!.contains(submit)).toBe(false)
+  })
+
+  it("puts the invite code in the profile column when the role needs one", async () => {
+    const user = userEvent.setup()
+    await renderRegister()
+
+    await user.click(screen.getByRole("combobox"))
+    await user.click(await screen.findByRole("option", { name: tAuth("register.role.teacher") }))
+
+    const profile = document.querySelector<HTMLElement>("[data-register-column='profile']")!
+    expect(within(profile).getByLabelText(matchText(tAuth("fields.inviteCode")))).toBeVisible()
+  })
+
   it("hides the strength meter again when the password is cleared", async () => {
     await renderRegister()
 
@@ -1087,8 +1124,10 @@ describe("Register behaviour details", () => {
     expect(row).not.toBe(chips)
     expect(row.nextElementSibling).toBe(chips)
     expect(row).toHaveClass("invisible")
-    expect(row.querySelector('[class~="bg-surface-hover"]')).toBeEmptyDOMElement()
-    const label = row.querySelector("p")!
+    const meter = within(row).getByRole("progressbar", { hidden: true })
+    expect(meter).not.toHaveAttribute("aria-valuenow")
+    expect(meter.firstElementChild).toHaveStyle({ width: "0%" })
+    const label = within(row).getByText(tAuth("register.passwordStrength")).nextElementSibling!
     expect(label.textContent).toBe("\u00a0")
     await waitFor(() => expect(passwordAnalysis.pending).toHaveLength(1))
 
@@ -1097,10 +1136,9 @@ describe("Register behaviour details", () => {
     // The score fills the reserved row in place instead of inserting one.
     expect(hint.nextElementSibling).toBe(row)
     expect(row).not.toHaveClass("invisible")
-    expect(row.querySelector('[class~="bg-surface-hover"] > [class~="bg-brand"]')).toHaveStyle({
-      width: "75%",
-    })
-    expect(row.querySelector("p")).toBe(label)
+    expect(meter).toHaveAttribute("aria-valuenow", "75")
+    expect(meter.firstElementChild).toHaveStyle({ width: "75%" })
+    expect(meter.firstElementChild).toHaveClass("bg-success-text")
     expect(label).toHaveTextContent(tAuth("register.passwordStrengthLevel.good"))
 
     // A failed analysis hides the meter again but keeps its place.
@@ -1109,7 +1147,8 @@ describe("Register behaviour details", () => {
     fireEvent.change(field("fields.password"), { target: { value: "password456" } })
     await waitFor(() => expect(row).toHaveClass("invisible"))
     expect(hint.nextElementSibling).toBe(row)
-    expect(row.querySelector('[class~="bg-brand"]')).not.toBeInTheDocument()
+    expect(meter).not.toHaveAttribute("aria-valuenow")
+    expect(meter.firstElementChild).toHaveStyle({ width: "0%" })
     expect(label.textContent).toBe("\u00a0")
 
     // Only an empty password gives the row up.
@@ -1129,9 +1168,7 @@ describe("Register behaviour details", () => {
     fireEvent.change(field("fields.password"), { target: { value: "password456" } })
 
     await waitFor(() => expect(strengthLabel("good")).not.toBeInTheDocument())
-    expect(
-      document.querySelector('[class~="bg-surface-hover"] > [class~="bg-brand"]')
-    ).not.toBeInTheDocument()
+    expect(screen.getByRole("progressbar", { hidden: true })).not.toHaveAttribute("aria-valuenow")
   })
 
   it("analyses strength in the resolved interface language", async () => {

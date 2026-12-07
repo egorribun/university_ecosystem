@@ -92,10 +92,12 @@ const NewsCardContent = ({
         </Link>
       </h2>
 
-      {/* Preview */}
+      {/* Preview. Its two clamped lines are reserved: the text arrives after
+          the async sanitizer, and a card that grew then would push every
+          later row down while the feed is being read. */}
       <p
         data-card-clip="excerpt"
-        className="text-sm leading-relaxed text-(--text-secondary) line-clamp-2 wrap-break-word"
+        className="min-h-[2lh] text-sm leading-relaxed text-(--text-secondary) line-clamp-2 wrap-break-word"
       >
         {preview}
       </p>

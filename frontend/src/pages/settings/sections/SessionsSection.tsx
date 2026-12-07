@@ -107,11 +107,13 @@ export function SessionsSection({
               return (
                 <SessionItem key={session.id} data-revoked={isRevoked ? "true" : undefined}>
                   <div className="min-w-0">
-                    <p
+                    {/* Each session is titled by its device, one level below
+                        the card's title; body tracking, not the heading's. */}
+                    <h3
                       className={cn(
                         // A user agent can be one long token: it may break anywhere,
                         // so it never widens the card past a phone screen.
-                        "text-sm wrap-anywhere transition-colors",
+                        "text-sm tracking-normal wrap-anywhere transition-colors",
                         session.is_current ? "font-semibold" : "font-medium",
                         isRevoked
                           ? "text-text-primary/[calc(var(--opacity-strong)*100%)]"
@@ -119,7 +121,7 @@ export function SessionsSection({
                       )}
                     >
                       {session.user_agent || t("settings:sessions.unknownDevice")}
-                    </p>
+                    </h3>
                     <p
                       className={cn(
                         "text-xs transition-colors",

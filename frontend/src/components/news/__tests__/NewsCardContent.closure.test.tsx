@@ -288,6 +288,22 @@ describe("NewsCardContent closure", () => {
     expectBaseUtility(screen.getByText(word.toLowerCase()), "overflow-wrap", "break-word")
   })
 
+  it("reserves the excerpt's two lines before the sanitized preview arrives", () => {
+    // The preview is empty until the async sanitizer settles; the card must
+    // already be as tall as it will be, so later rows never move.
+    const { container, rerender } = render(<NewsCardContent {...baseProps} preview="" />)
+    const excerpt = container.querySelector<HTMLElement>('[data-card-clip="excerpt"]')
+    if (!excerpt) throw new Error("excerpt not rendered")
+    expect(excerpt).toBeEmptyDOMElement()
+    expectBaseUtility(excerpt, "min-height", "2lh")
+    expectBaseUtility(excerpt, "-webkit-line-clamp", "2")
+
+    rerender(<NewsCardContent {...baseProps} preview="A short preview" />)
+    expect(container.querySelector('[data-card-clip="excerpt"]')).toBe(excerpt)
+    expect(excerpt).toHaveTextContent("A short preview")
+    expectBaseUtility(excerpt, "min-height", "2lh")
+  })
+
   it("omits the reading-time chip when the estimate is null", () => {
     render(<NewsCardContent {...baseProps} readingTime={null} />)
     expect(screen.queryByText(/common:time\.minuteShort/)).not.toBeInTheDocument()

@@ -131,6 +131,74 @@ test.describe("sign-in forms keep keyboard focus", () => {
   })
 })
 
+test.describe("new-password forms", () => {
+  const candidate = ["Lantern", "Orbit", "Maple", "42"].join("-")
+
+  /** The scored meter's level text and bar colour. */
+  const scoredMeter = async (page: Page) => {
+    const meter = page.locator("[data-password-strength]")
+    await expect(meter).toBeVisible()
+    await expect(meter).not.toHaveAttribute("data-password-strength", "pending")
+    return meter.evaluate(async (element) => {
+      // The bar eases to its width and colour; read it once it has settled.
+      await Promise.all(element.getAnimations({ subtree: true }).map((run) => run.finished))
+      const bar = element.querySelector('[role="progressbar"] > div')!
+      return {
+        text: element.textContent,
+        bar: getComputedStyle(bar).backgroundColor,
+        width: (bar as HTMLElement).style.width,
+        height: Math.round(element.getBoundingClientRect().height),
+      }
+    })
+  }
+
+  test("registration fits a 1440x900 screen in its tallest state", async ({ page }) => {
+    await useMockApi(page, { authenticated: false, language: "ru" })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto("/register")
+    await page.waitForFunction(() => window.__APP_HYDRATED === true)
+
+    // An invite code, a scored password and its whole checklist are shown.
+    await page.locator("#register-role-trigger").click()
+    await page.getByRole("option", { name: "Преподаватель" }).click()
+    await expect(page.locator("#invite_code")).toBeVisible()
+    await page.locator("#password").fill(candidate)
+    await scoredMeter(page)
+
+    const card = await box(page.locator("section[data-auth-screen='register']"))
+    expect(card.y).toBeGreaterThanOrEqual(0)
+    expect(card.y + card.height).toBeLessThanOrEqual(900)
+    // Comfortably, not to the pixel: room is left above and below the card.
+    expect(card.height).toBeLessThanOrEqual(800)
+    expect(
+      await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)
+    ).toBeLessThanOrEqual(0)
+    // The password column sits beside the profile column, not under it.
+    const name = await box(page.locator("#full_name"))
+    const password = await box(page.locator("#password"))
+    expect(password.x).toBeGreaterThan(name.x + name.width)
+    expect(Math.abs(password.y - name.y)).toBeLessThanOrEqual(1)
+    await expect(page.locator("#register-password-hint")).toBeInViewport({ ratio: 1 })
+    await expect(page.locator("#register-submit")).toBeInViewport({ ratio: 1 })
+  })
+
+  test("registration and password reset show one strength meter", async ({ page }) => {
+    await useMockApi(page, { authenticated: false, language: "ru" })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto("/register")
+    await page.waitForFunction(() => window.__APP_HYDRATED === true)
+    await page.locator("#password").fill(candidate)
+    const registration = await scoredMeter(page)
+    expect(registration.text).toMatch(/^Надёжность пароля\S/u)
+
+    await page.goto("/reset-password#token=reset-token")
+    await page.waitForFunction(() => window.__APP_HYDRATED === true)
+    await page.locator("#reset-password-input").fill(candidate)
+
+    expect(await scoredMeter(page)).toEqual(registration)
+  })
+})
+
 test.describe("Settings layout", () => {
   test("lists sessions at once, in Russian, without widening a phone screen", async ({ page }) => {
     await page.addInitScript({ content: AXE_SOURCE })
@@ -209,6 +277,36 @@ test.describe("Settings layout", () => {
     await expect(appearanceCard).toBeVisible()
     expect(Math.abs((await box(appearanceCard)).width - securityWidth)).toBeLessThanOrEqual(1)
   })
+
+  test("names each disclosure by its visible text and titles sessions with headings", async ({
+    page,
+  }) => {
+    await page.addInitScript({ content: AXE_SOURCE })
+    const mock = await useMockApi(page, { language: "ru" })
+    await mock.login(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+
+    for (const [tab, title, disclosures] of [
+      ["security", "Безопасность аккаунта", 4],
+      ["notifications", "Уведомления", 1],
+      ["sessions", "Устройства и сессии", 0],
+    ] as const) {
+      await page.goto(`/settings?tab=${tab}`)
+      const panel = page.getByRole("tabpanel")
+      await expect(panel.getByRole("heading", { level: 2, name: title })).toBeVisible()
+      // Every disclosure is a heading's button named by exactly its title.
+      await expect(panel.locator("h3 > button[aria-expanded]")).toHaveCount(disclosures)
+      expect(
+        await axeViolations(page, ["label-content-name-mismatch", "p-as-heading"]),
+        tab
+      ).toEqual([])
+    }
+    // Each session is titled by its device below the card's heading.
+    await expect(page.getByRole("tabpanel").getByRole("heading", { level: 3 })).toHaveCount(
+      mock.state.sessions.length
+    )
+    expect(await axeViolations(page, ["heading-order"])).toEqual([])
+  })
 })
 
 test.describe("admin pages", () => {
@@ -260,6 +358,38 @@ test.describe("admin pages", () => {
     // "Страница 1 из 1" stays on one line.
     const pageLabel = page.getByText("Страница 1 из 1")
     expect((await box(pageLabel)).height).toBeLessThan(30)
+  })
+
+  test("the stories page is as wide as the other admin pages", async ({ page }) => {
+    const mock = await useMockApi(page, { language: "ru" })
+    mock.state.profile.role = "admin"
+    await mock.login(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+
+    // The width-capped column that holds a page's title and content.
+    const pageColumn = async () => {
+      const title = page.getByRole("heading", { level: 1 })
+      await expect(title).toBeVisible()
+      return title.evaluate((element) => {
+        let column = element.parentElement
+        while (column && getComputedStyle(column).maxWidth === "none") {
+          column = column.parentElement
+        }
+        if (!column) throw new Error("the page has no width-capped column")
+        const rect = column.getBoundingClientRect()
+        return { x: rect.x, width: rect.width, maxWidth: getComputedStyle(column).maxWidth }
+      })
+    }
+
+    await openAdminPage(page, /^(Пользователи|Users)$/i, /\/admin\/users$/)
+    const users = await pageColumn()
+    await openAdminPage(page, /^(Сторис|Stories)$/i, /\/admin\/stories$/)
+    await expect(page.getByRole("heading", { level: 1, name: "Управление сторис" })).toBeVisible()
+    const stories = await pageColumn()
+
+    expect(stories.maxWidth).toBe(users.maxWidth)
+    expect(Math.abs(stories.width - users.width)).toBeLessThanOrEqual(1)
+    expect(Math.abs(stories.x - users.x)).toBeLessThanOrEqual(1)
   })
 
   test("the notification queue keeps icons on their labels' line", async ({ page }) => {

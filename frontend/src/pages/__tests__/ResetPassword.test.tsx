@@ -20,7 +20,6 @@ import i18n from "../../i18n/config"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 
 const tAuth = (key: string, options: Record<string, unknown> = {}) => i18n.t(`auth:${key}`, options)
-const tCommon = (key: string) => i18n.t(`common:${key}`)
 const matchText = (text: string) => (content: string) => content.startsWith(text)
 
 type ResetTestRouter = ReturnType<typeof createRouter>
@@ -582,12 +581,16 @@ describe("ResetPassword page", () => {
     passwordAnalysis.score = 0
     await user.clear(password)
     await user.type(password, "Password123!")
-    await waitFor(() => expect(screen.getByText(tCommon("strength.very_weak"))).toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByText(tAuth("register.passwordStrengthLevel.veryWeak"))).toBeInTheDocument()
+    )
 
     passwordAnalysis.score = 2
     await user.clear(password)
     await user.type(password, "Password456!")
-    await waitFor(() => expect(screen.getByText(tCommon("strength.medium"))).toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByText(tAuth("register.passwordStrengthLevel.medium"))).toBeInTheDocument()
+    )
 
     await user.type(confirmPassword, "Different123!")
     await user.tab()
@@ -643,6 +646,9 @@ describe("ResetPassword behaviour details", () => {
   const passwordInput = () => screen.getByLabelText(matchText(tAuth("fields.password")))
   const confirmInput = () => screen.getByLabelText(matchText(tAuth("fields.confirmPassword")))
   const feedbackIcon = (container: HTMLElement) => container.querySelector(".lucide-shield-check")
+  /** The shared strength meter's bar; the row's text is what assistive technology reads. */
+  const strengthBar = () =>
+    document.querySelector<HTMLElement>('[data-password-strength] > [role="progressbar"]')
   const mockBreachRange = (body = "", status = 200) =>
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(body, { status }))
   const mockReducedMotion = () =>
@@ -759,7 +765,7 @@ describe("ResetPassword behaviour details", () => {
     expect(screen.getByRole("link", { name: tAuth("reset.linkHelp") })).toBeInTheDocument()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(screen.queryByText(tAuth("messages.capsLock"))).not.toBeInTheDocument()
-    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument()
+    expect(strengthBar()).toBeNull()
     expect(feedbackIcon(container)).toBeNull()
     expect(passwordInput()).toHaveAttribute("type", "password")
     expect(confirmInput()).toHaveAttribute("type", "password")
@@ -978,24 +984,27 @@ describe("ResetPassword behaviour details", () => {
   })
 
   it.each([
-    [0, "strength.very_weak", 10],
-    [1, "strength.weak", 30],
-    [2, "strength.medium", 55],
-    [3, "strength.strong", 75],
-    [4, "strength.very_strong", 100],
-  ] as const)("renders score %i as %s at %i percent", async (score, labelKey, percent) => {
+    [0, "veryWeak", 10],
+    [1, "weak", 30],
+    [2, "medium", 55],
+    [3, "good", 75],
+    [4, "excellent", 100],
+  ] as const)("renders score %i as %s at %i percent", async (score, level, percent) => {
     passwordAnalysis.score = score
     mockBreachRange()
     await renderWithToken()
 
     fireEvent.change(passwordInput(), { target: { value: "Password123!" } })
 
-    const progress = await screen.findByRole("progressbar")
-    expect(progress).toHaveAttribute("aria-valuenow", String(percent))
+    // The shared meter (registration's): reserved at once, filled by the score.
+    await waitFor(() => expect(strengthBar()).toHaveAttribute("aria-valuenow", String(percent)))
+    const progress = strengthBar()!
+    expect(progress).toHaveAttribute("aria-hidden", "true")
+    const label = tAuth(`register.passwordStrengthLevel.${level}`)
     expect(progress.firstElementChild).toHaveClass(
       score < 2 ? "bg-error-text" : score === 2 ? "bg-warning-text" : "bg-success-text"
     )
-    expect(screen.getByText(tCommon(labelKey))).toBeInTheDocument()
+    expect(screen.getByText(label)).toBeInTheDocument()
     expect(screen.getByText(tAuth("register.passwordStrength"))).toBeInTheDocument()
   })
 
@@ -1027,7 +1036,7 @@ describe("ResetPassword behaviour details", () => {
 
     fireEvent.change(passwordInput(), { target: { value: "Password123!" } })
 
-    expect(await screen.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "75")
+    await waitFor(() => expect(strengthBar()).toHaveAttribute("aria-valuenow", "75"))
     expect(feedbackIcon(container)).toBeNull()
   })
 
@@ -1037,13 +1046,14 @@ describe("ResetPassword behaviour details", () => {
 
     fireEvent.change(passwordInput(), { target: { value: "Password123!" } })
     expect(await screen.findByText(tAuth("reset.pwnedWarning"))).toBeInTheDocument()
-    expect(screen.getByRole("progressbar")).toBeInTheDocument()
+    expect(strengthBar()).toHaveAttribute("aria-valuenow")
     expect(feedbackIcon(container)).not.toBeNull()
 
     fireEvent.change(passwordInput(), { target: { value: "" } })
 
     await waitFor(() => {
-      expect(screen.queryByRole("progressbar")).not.toBeInTheDocument()
+      // An empty password gives the meter's row up.
+      expect(strengthBar()).toBeNull()
       expect(screen.queryByText(tAuth("reset.pwnedWarning"))).not.toBeInTheDocument()
       expect(feedbackIcon(container)).toBeNull()
     })
@@ -1060,7 +1070,9 @@ describe("ResetPassword behaviour details", () => {
     fireEvent.change(passwordInput(), { target: { value: "Password456!" } })
 
     await waitFor(() => {
-      expect(screen.queryByRole("progressbar")).not.toBeInTheDocument()
+      // The row keeps its place for the typed password but shows no level.
+      expect(strengthBar()).not.toHaveAttribute("aria-valuenow")
+      expect(strengthBar()?.parentElement).toHaveClass("invisible")
       expect(feedbackIcon(container)).toBeNull()
     })
   })
@@ -1097,7 +1109,9 @@ describe("ResetPassword behaviour details", () => {
           feedback: { warning: "", suggestions: [] },
         })
       })
-      expect(await screen.findByText(tCommon("strength.very_strong"))).toBeInTheDocument()
+      expect(
+        await screen.findByText(tAuth("register.passwordStrengthLevel.excellent"))
+      ).toBeInTheDocument()
 
       await act(async () => {
         if (outcome === "resolve") {
@@ -1110,8 +1124,10 @@ describe("ResetPassword behaviour details", () => {
         }
       })
 
-      expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100")
-      expect(screen.getByText(tCommon("strength.very_strong"))).toBeInTheDocument()
+      expect(strengthBar()).toHaveAttribute("aria-valuenow", "100")
+      expect(
+        screen.getByText(tAuth("register.passwordStrengthLevel.excellent"))
+      ).toBeInTheDocument()
     }
   )
 

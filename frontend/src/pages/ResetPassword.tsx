@@ -31,9 +31,9 @@ import {
   authPrimaryButtonClassName,
 } from "@/components/auth/AuthLayout"
 import { PasswordRequirements } from "@/components/auth/PasswordRequirements"
+import { PasswordStrengthMeter } from "@/components/auth/PasswordStrengthMeter"
 import { Button } from "@/components/ui/Button"
 import { Input } from "@/components/ui/Input"
-import { ProgressBar } from "@/components/ui/ProgressBar"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { cn } from "@/utils/cn"
 import { newPasswordSchema, type NewPasswordValues } from "@/features/auth/schemas"
@@ -53,7 +53,6 @@ import {
 const RESET_URL = "/password/reset"
 const MISSING_RESET_TOKEN_ERROR = "missing-token-source"
 const UNAVAILABLE_RESET_TOKEN_ERROR = "unavailable-at-submit"
-const STRENGTH_VALUES = [10, 30, 55, 75, 100]
 const LEGACY_RESET_TOKEN_TTL_MS = 45 * 60 * 1000
 const MAX_LEGACY_RESET_TOKEN_ENTRIES = 64
 const MAX_TIMER_DELAY_MS = 2_147_483_647
@@ -761,6 +760,8 @@ export default function ResetPassword() {
                     <p id="reset-password-hint" className="text-xs text-text-secondary">
                       {t("auth:register.policyHint")}
                     </p>
+                    {/* The meter registration shows, in the same place. */}
+                    <PasswordStrengthMeter password={password} score={strength} />
                     <PasswordRequirements
                       password={password}
                       extra={[
@@ -778,38 +779,6 @@ export default function ResetPassword() {
                           : t(errors.password.message)}
                       </p>
                     ) : null}
-
-                    {strength !== null && (
-                      <div className="flex flex-col gap-1">
-                        <ProgressBar
-                          value={STRENGTH_VALUES[strength]}
-                          barClassName={
-                            strength < 2
-                              ? "bg-error-text"
-                              : strength < 3
-                                ? "bg-warning-text"
-                                : "bg-success-text"
-                          }
-                          className="h-1.5"
-                        />
-                        <div className="flex items-center justify-between gap-4 text-xs">
-                          <p className="text-text-secondary">
-                            {t("auth:register.passwordStrength")}
-                          </p>
-                          <p className="font-medium text-text-primary">
-                            {
-                              [
-                                t("common:strength.very_weak"),
-                                t("common:strength.weak"),
-                                t("common:strength.medium"),
-                                t("common:strength.strong"),
-                                t("common:strength.very_strong"),
-                              ][strength]
-                            }
-                          </p>
-                        </div>
-                      </div>
-                    )}
                   </div>
 
                   {!!feedback && (

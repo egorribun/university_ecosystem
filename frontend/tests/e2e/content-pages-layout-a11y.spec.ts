@@ -51,7 +51,8 @@ const STATS_SUMMARY = {
     trend: 4,
     streak_days: 6,
     period_key: "90d",
-    period_label: "90 дней",
+    // The API's own caption; the page phrases the period itself.
+    period_label: "За последние 90 дней",
     daily: [
       { date: "2026-11-09", registered: 2, total: 3 },
       { date: "2026-11-10", registered: 3, total: 3 },
@@ -165,6 +166,60 @@ test.describe("activity summary cards", () => {
       await expect(page.getByText(text, { exact: true })).toBeVisible()
       expect(await lineCount(text), text).toBe(1)
     }
+  })
+
+  test("phrase the attendance period in the interface language", async ({ page }) => {
+    await openApp(page)
+    await goTo(page, "/activity")
+
+    await expect(page.getByText("52/60 за 90 дней", { exact: true })).toBeVisible()
+    await expect(page.getByText(/За последние 90 дней/u)).toHaveCount(0)
+  })
+})
+
+test.describe("activity heatmap", () => {
+  const heatmapGeometry = async (page: Page) => {
+    const card = page.getByRole("group", { name: "Тепловая карта активности по дням" })
+    await expect(card).toBeVisible()
+    return card.evaluate((element) => {
+      const grid = element.querySelector<HTMLElement>("[data-heatmap-grid]")
+      const scroller = grid?.parentElement
+      const cells = Array.from(grid?.querySelectorAll(".activity-heatmap-cell") ?? [], (cell) =>
+        cell.getBoundingClientRect()
+      )
+      return {
+        gridWidth: grid?.getBoundingClientRect().width ?? 0,
+        scrollerWidth: scroller?.clientWidth ?? 0,
+        cellCount: cells.length,
+        minCellWidth: Math.min(...cells.map((cell) => cell.width)),
+        minCellHeight: Math.min(...cells.map((cell) => cell.height)),
+      }
+    })
+  }
+
+  test("spreads its weeks across the whole card on a wide screen", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openApp(page)
+    await goTo(page, "/activity")
+
+    const geometry = await heatmapGeometry(page)
+    expect(geometry.cellCount).toBe(90)
+    // The grid spans the card's content box instead of a third of it.
+    expect(geometry.gridWidth).toBeGreaterThanOrEqual(geometry.scrollerWidth - 1)
+    // Wider columns give larger, still square-ish cells.
+    expect(geometry.minCellWidth).toBeGreaterThan(20)
+    expect(geometry.minCellHeight).toBeGreaterThan(20)
+  })
+
+  test("keeps every day legible on a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await openApp(page)
+    await goTo(page, "/activity")
+
+    const geometry = await heatmapGeometry(page)
+    expect(geometry.cellCount).toBe(90)
+    expect(geometry.minCellWidth).toBeGreaterThanOrEqual(8)
+    expect(geometry.minCellHeight).toBeGreaterThanOrEqual(8)
   })
 })
 

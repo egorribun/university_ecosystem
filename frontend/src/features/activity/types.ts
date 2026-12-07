@@ -59,7 +59,6 @@ export type AttendanceSummaryResponse = {
   total?: unknown
   trend?: unknown
   period_key?: unknown
-  period_label?: unknown
   recent?: unknown
 }
 

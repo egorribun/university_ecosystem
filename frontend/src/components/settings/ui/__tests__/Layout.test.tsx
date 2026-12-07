@@ -104,13 +104,23 @@ describe("settings layout primitives", () => {
       document.getElementById(button.getAttribute("aria-controls") ?? "")
     const collapsedButton = screen.getByRole("button", { name: "Collapsed" })
     expect(collapsedButton).toHaveAccessibleDescription("Details")
-    // The heading holds the button, and the panel follows the heading.
-    expect(collapsedButton.parentElement?.tagName).toBe("H3")
-    expect(collapsedButton.parentElement?.nextElementSibling).toBe(panelOf(collapsedButton))
-    expect(screen.getByRole("heading", { level: 3, name: "Collapsed" })).toContainElement(
-      collapsedButton
-    )
+    // The name is the visible text (axe label-content-name-mismatch): the
+    // button holds the title alone and names itself from its content.
+    expect(collapsedButton).toHaveTextContent(/^Collapsed$/u)
+    expect(collapsedButton).not.toHaveAttribute("aria-label")
+    expect(collapsedButton).not.toHaveAttribute("aria-labelledby")
+    // The heading holds the button; the subtitle follows the heading, and the
+    // panel follows the header.
+    const heading = screen.getByRole("heading", { level: 3, name: "Collapsed" })
+    expect(collapsedButton.parentElement).toBe(heading)
+    const subtitle = screen.getByText("Details")
+    expect(subtitle.tagName).toBe("P")
+    expect(heading.nextElementSibling).toBe(subtitle)
+    expect(heading.parentElement?.nextElementSibling).toBe(panelOf(collapsedButton))
     expect(collapsedButton.querySelector("div, p, h3")).toBeNull()
+    // The button's overlay spans the positioned header, subtitle included.
+    expect(heading.parentElement).toHaveClass("relative")
+    expect(collapsedButton).toHaveClass("after:absolute", "after:inset-0")
     expect(collapsedButton).toHaveAttribute("aria-expanded", "false")
     expect(panelOf(collapsedButton)).toHaveAttribute("hidden")
     expect(panelOf(collapsedButton)).toHaveStyle({ maxHeight: "0px" })
@@ -137,7 +147,7 @@ describe("settings layout primitives", () => {
     )
 
     const button = screen.getByRole("button", { name: "No subtitle" })
-    expect(button.querySelector("span.text-text-secondary")).toBeNull()
+    expect(button.closest("h3")?.parentElement?.querySelector("p")).toBeNull()
     expect(button).not.toHaveAttribute("aria-describedby")
   })
 

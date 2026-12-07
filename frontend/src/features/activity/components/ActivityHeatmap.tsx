@@ -23,6 +23,9 @@ const HEAT_LEVELS = [
   "var(--activity-heat-4)",
 ] as const
 
+/** One week column: never below the legible cell size, otherwise an equal share. */
+const HEATMAP_WEEK_COLUMN = "minmax(var(--heatmap-cell-min), 1fr)"
+
 function getHeatLevel(count: number, maxCount: number): number {
   if (count === 0) return 0
   const ratio = count / maxCount
@@ -122,11 +125,17 @@ export function ActivityHeatmap({
     <CardShell tone="neutral" aria-label={ariaLabel}>
       <h3 className="mb-3 text-sm font-medium text-text-secondary">{t("heatmap.title")}</h3>
       <div className="activity-heatmap-container overflow-x-auto">
+        {/* The week columns share the card's whole width. Each day cell is as
+            wide as its column and at most a capped square tall, so short
+            periods widen their cells instead of leaving the card empty. A
+            column never gets narrower than the legible minimum: a phone too
+            narrow for the longest period scrolls the grid sideways. */}
         <div
-          className="inline-grid gap-[3px]"
+          data-heatmap-grid=""
+          className="activity-heatmap-grid grid w-full"
           style={{
-            gridTemplateRows: `auto repeat(7, 1fr)`,
-            gridTemplateColumns: `auto repeat(${totalWeeks}, 1fr)`,
+            gridTemplateRows: `auto repeat(7, auto)`,
+            gridTemplateColumns: `auto repeat(${totalWeeks}, ${HEATMAP_WEEK_COLUMN})`,
           }}
         >
           {/* Month labels row */}
@@ -134,9 +143,10 @@ export function ActivityHeatmap({
           {Array.from({ length: totalWeeks }, (_, wi) => {
             const monthLabel = monthLabels.find((m) => m.weekIndex === wi)
             return (
+              // A label starts at its week's column, however wide the column is.
               <div
                 key={`month-${wi}`}
-                className="text-[10px] text-text-tertiary text-center leading-tight"
+                className="whitespace-nowrap text-left text-[10px] leading-tight text-text-tertiary"
               >
                 {monthLabel?.label ?? ""}
               </div>

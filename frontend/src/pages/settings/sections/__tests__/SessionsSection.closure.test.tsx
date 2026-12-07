@@ -143,6 +143,12 @@ describe("SessionsSection closure paths", () => {
     expect(screen.getByTestId("session-status-revoked")).toHaveAttribute("class", "font-semibold")
     // A user agent may break anywhere, so one long token cannot widen the card.
     expect(screen.getByText("Chrome")).toHaveClass("wrap-anywhere")
+    // Each session is titled by its device, one level below the card's h2
+    // (a styled paragraph would be axe's p-as-heading).
+    expect(
+      screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)
+    ).toEqual(["Chrome", "settings:sessions.unknownDevice", "Firefox"])
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("settings:sessions.title")
     expect(screen.getByText("settings:sessions.unknownDevice")).toBeInTheDocument()
     expect(screen.getByText(/settings:sessions\.ipUnknown/)).toBeInTheDocument()
     expect(screen.queryByTestId("session-revoke-current")).not.toBeInTheDocument()

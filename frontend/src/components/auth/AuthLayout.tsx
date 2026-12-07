@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from "react"
+import { cn } from "@/utils/cn"
 // `?url&no-inline` keeps one cacheable logo URL instead of inlining the image
 // into every server-rendered auth page (same import as the navbar and footer).
 import guuLogo from "@/assets/guu_logo.png?url&no-inline"
@@ -28,22 +29,28 @@ type AuthLayoutProps = {
   screen: AuthScreen
   /** Id of the heading that names the region landmark. */
   labelledBy: string
+  /** A card for two columns of fields on a large screen (registration). */
+  wide?: boolean
   children: ReactNode
 }
 
 /**
  * Flat page with one centered card (logo, title, form, links). Below the `sm`
  * breakpoint the card dissolves into a full-width form on the page background.
- * The page and card keep their vertical padding compact so the longest card,
- * registration, fits a 1440x900 screen without scrolling.
+ * The page and card keep their vertical padding compact; the longest form,
+ * registration, takes a wide card on a large screen so its two columns fit a
+ * 1440x900 screen without scrolling.
  */
-export function AuthLayout({ screen, labelledBy, children }: AuthLayoutProps) {
+export function AuthLayout({ screen, labelledBy, wide = false, children }: AuthLayoutProps) {
   return (
     <div className="flex min-h-dvh w-full justify-center bg-page text-text-primary sm:items-center sm:px-6 sm:py-6">
       <section
         aria-labelledby={labelledBy}
         data-auth-screen={screen}
-        className="w-full max-w-[25rem] pt-[max(3rem,env(safe-area-inset-top))] pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(2.5rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] sm:rounded-sm sm:border sm:border-border-subtle sm:bg-surface sm:px-8 sm:py-6 sm:shadow-xs"
+        className={cn(
+          "w-full max-w-[25rem] pt-[max(3rem,env(safe-area-inset-top))] pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(2.5rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] sm:rounded-sm sm:border sm:border-border-subtle sm:bg-surface sm:px-8 sm:py-6 sm:shadow-xs",
+          wide && "lg:max-w-[46rem]"
+        )}
       >
         {/* The mark sits on the same round light plate as in the navbar and
             footer, so its navy half stays visible on the dark card. */}

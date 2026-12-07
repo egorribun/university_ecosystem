@@ -87,6 +87,23 @@ describe("AuthLayout", () => {
     }
   })
 
+  it("widens only a wide card, and only on a large screen", () => {
+    const { unmount } = renderScreen()
+    const narrow = screen.getByRole("region", { name: "Reset password" })
+    expect(narrow.className).not.toMatch(/\blg:max-w-/u)
+    unmount()
+
+    render(
+      <AuthLayout screen="register" labelledBy="wide-heading" wide>
+        <AuthHeader id="wide-heading" title="Create account" />
+      </AuthLayout>
+    )
+    const wide = screen.getByRole("region", { name: "Create account" })
+    // Phones and tablets keep the one-column card; two columns need lg.
+    expect(wide).toHaveClass("w-full", "max-w-[25rem]", "lg:max-w-[46rem]")
+    expect(wide).toHaveClass("sm:px-8", "sm:py-6")
+  })
+
   it("has no axe violations", async () => {
     const { container } = renderScreen()
     expect(await axe(container)).toHaveNoViolations()

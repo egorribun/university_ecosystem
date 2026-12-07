@@ -131,10 +131,10 @@ export default function useActivityData() {
     const d = envelope?.attendance
     if (d) {
       const resolvedPeriodKey: PeriodKey = isPeriodKey(d.period_key) ? d.period_key : period
-      const periodLabel =
-        typeof d.period_label === "string" && d.period_label.trim()
-          ? d.period_label
-          : labelByPeriod(resolvedPeriodKey)
+      // The label is phrased for the sentence it ends, in the UI language, from
+      // the structured period key. The API's capitalised `period_label` is a
+      // standalone caption in the request locale and is not shown.
+      const periodLabel = labelByPeriod(resolvedPeriodKey)
       return {
         daily: parseAttendanceDaily(d.daily),
         streakDays: parseStreakDays(d.streak_days),
