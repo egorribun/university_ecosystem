@@ -14,7 +14,6 @@ vi.mock("react-i18next", () => ({
 
 import { EventFileManager } from "@/components/events/EventFileManager"
 import type { Event } from "@/types/Event"
-import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 const baseEvent: Event = {
   id: "evt-1",
@@ -53,7 +52,10 @@ const baseProps = {
 describe("EventFileManager", () => {
   it.each(["{Enter}", " "])("opens the file picker with the keyboard: %s", async (key) => {
     const user = userEvent.setup()
-    const { container } = render(<EventFileManager {...baseProps} />)
+    // No files yet, so the picker is the first stop in the tab order.
+    const { container } = render(
+      <EventFileManager {...baseProps} event={{ ...baseEvent, files: [] }} />
+    )
     const picker = screen.getByRole("button", {
       name: "events:detail.sections.files.pickFile",
     })
@@ -76,10 +78,13 @@ describe("EventFileManager", () => {
 
   it("renders the file list and upload form when editable", () => {
     render(<EventFileManager {...baseProps} />)
-    const heading = screen.getByRole("heading", { name: "events:detail.sections.files.title" })
-    // The heading is set at the base size, not coloured with a size token.
-    expect(heading).toHaveClass("text-(length:--fs-base)")
-    expectBaseUtility(heading, "font-size", "var(--fs-base)")
+    const heading = screen.getByRole("heading", {
+      level: 2,
+      name: "events:detail.sections.files.title",
+    })
+    // A sibling of the About section: same level and type scale as its heading.
+    expect(heading).toHaveAttribute("id", "event-files-heading")
+    expect(heading).toHaveClass("text-fluid-h2", "font-semibold")
     expect(screen.getByText("Lecture slides.pdf")).toBeInTheDocument()
     expect(screen.getByText("Reading list.pdf")).toBeInTheDocument()
     expect(screen.getByText("events:detail.sections.files.pickFile")).toBeInTheDocument()
@@ -98,6 +103,37 @@ describe("EventFileManager", () => {
   it("renders the empty state when there are no files", () => {
     render(<EventFileManager {...baseProps} event={{ ...baseEvent, files: [] }} />)
     expect(screen.getByText("events:detail.sections.files.empty")).toBeInTheDocument()
-    expect(screen.queryByText("events:detail.sections.files.title")).not.toBeInTheDocument()
+    // The section stays labelled by its heading when there is nothing to list.
+    expect(
+      screen.getByRole("heading", { level: 2, name: "events:detail.sections.files.title" })
+    ).toHaveAttribute("id", "event-files-heading")
+  })
+
+  it("puts the upload controls after the heading and the list, never above the heading", () => {
+    render(<EventFileManager {...baseProps} />)
+    const heading = screen.getByRole("heading", { name: "events:detail.sections.files.title" })
+    const lastFile = screen.getByText("Reading list.pdf")
+    const picker = screen.getByRole("button", { name: "events:detail.sections.files.pickFile" })
+    expect(
+      heading.compareDocumentPosition(lastFile) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(lastFile.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("lets long file names wrap so the delete button stays in the row", () => {
+    const longName =
+      "Conference_programme_2026_final_version_with_all_corrections_and_appendices.pdf"
+    render(
+      <EventFileManager
+        {...baseProps}
+        event={{
+          ...baseEvent,
+          files: [{ id: "f3", event_id: "evt-1", file_url: "/media/p.pdf", description: longName }],
+        }}
+      />
+    )
+    const link = screen.getByText(longName)
+    expect(link).toHaveClass("min-w-0", "flex-1", "break-words")
+    expect(screen.getByLabelText("events:detail.sections.files.deleteAria")).toHaveClass("shrink-0")
   })
 })

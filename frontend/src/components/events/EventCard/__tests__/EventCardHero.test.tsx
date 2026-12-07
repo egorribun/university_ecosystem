@@ -87,6 +87,22 @@ describe("EventCardHero", () => {
     expect(translationMock).toHaveBeenCalledWith("events:card.statuses.live")
   })
 
+  it.each(["live", "soon"] as const)(
+    "keeps the %s status in the bottom badge row, clear of the admin actions corner",
+    (timeStatus) => {
+      const { container } = render(<EventCardHero {...baseProps} timeStatus={timeStatus} />)
+      const status = screen.getByText(`events:card.statuses.${timeStatus}`)
+      const badgeRow = container.querySelector("time")!.parentElement!
+
+      expect(badgeRow).toContainElement(status)
+      expect(badgeRow).toHaveClass("bottom-3", "left-3", "right-3")
+      expect(container.querySelector(".top-3")).toBeNull()
+      // The full-width row must not swallow clicks meant for the card's
+      // stretched title link; only the badge pills take the pointer.
+      expect(badgeRow).toHaveClass("pointer-events-none", "*:pointer-events-auto")
+    }
+  )
+
   it("shows the SOON badge for timeStatus='soon'", () => {
     render(<EventCardHero {...baseProps} timeStatus="soon" />)
     expect(screen.getByText("events:card.statuses.soon")).toBeInTheDocument()

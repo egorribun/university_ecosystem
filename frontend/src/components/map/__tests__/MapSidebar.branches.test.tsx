@@ -130,8 +130,10 @@ describe("MapSidebar branches", () => {
     expect(handle).toHaveAttribute("aria-orientation", "vertical")
     expect(handle).toHaveAttribute("tabindex", "0")
     expect(handle.className).toContain("min-h-[44px]")
-    // No desktop close button in the mobile branch
-    expect(screen.queryByRole("button", { name: "sidebar.close" })).not.toBeInTheDocument()
+    // The modal sheet has its own close button: touch and screen-reader users
+    // have no Escape key to leave it.
+    fireEvent.click(screen.getByRole("button", { name: "sidebar.close" }))
+    expect(baseProps.onClose).toHaveBeenCalledTimes(1)
     // Advance past the 260ms sheetReady entrance timer (overflow-hidden → overflow-y-auto)
     act(() => {
       vi.advanceTimersByTime(300)

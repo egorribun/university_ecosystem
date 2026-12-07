@@ -107,7 +107,7 @@ export function EventAdminActions({
         aria-controls={menuOpen ? menuId : undefined}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
-        className="absolute top-3 right-3 z-decor min-h-11 min-w-11 p-2! rounded-full bg-surface hover:bg-surface-hover"
+        className="min-h-11 min-w-11 p-2! rounded-full bg-surface hover:bg-surface-hover"
         onClick={(e) => {
           e.stopPropagation()
           if (menuAnchor) closeMenu()

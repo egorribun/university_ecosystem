@@ -198,7 +198,8 @@ describe("EventFileManager branches", () => {
     submitForm()
 
     await flushAction()
-    expect(screen.getByText("events:detail.upload.errors.noFile")).toBeInTheDocument()
+    // Announced to assistive technology, not only painted red.
+    expect(screen.getByRole("alert")).toHaveTextContent("events:detail.upload.errors.noFile")
     expect(mocks.post).not.toHaveBeenCalled()
     expect(props.onUpdate).not.toHaveBeenCalled()
   })

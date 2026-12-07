@@ -5,12 +5,13 @@ import { EventAdminActions } from "./EventAdminActions"
 
 // Wave 199 SW1 — EventAdminActions Storybook fixture (CONTEXT-tier, no infra).
 //
-// The admin "⋮" menu overlaid on an event card (absolute top-3 right-3). No
+// The admin "⋮" menu overlaid on an event card, whose wrapper places it at
+// top-3 right-3 (the button itself is not positioned). No
 // network, only useTranslation. `menuAnchor` is a controlled prop used ONLY for
 // a truthiness check (Boolean(menuAnchor)) + aria-controls — it is never
 // dereferenced — so the harness opens the dropdown by seeding state with a
-// detached element. A `relative` card gives the absolute button/dropdown a
-// positioned ancestor.
+// detached element. The harness mirrors the card: a `relative` card and an
+// absolute top-right wrapper that anchors the dropdown.
 //
 // Variants: Closed (button only) / Open (dropdown) / DarkMode.
 
@@ -25,7 +26,9 @@ const AdminActionsHarness = ({ args, startOpen }: { args: Args; startOpen: boole
       className="relative h-40 w-[360px] rounded-xl border border-border-subtle bg-surface shadow-xs"
       role="presentation"
     >
-      <EventAdminActions {...args} menuAnchor={anchor} setMenuAnchor={setAnchor} />
+      <div className="absolute right-3 top-3">
+        <EventAdminActions {...args} menuAnchor={anchor} setMenuAnchor={setAnchor} />
+      </div>
     </div>
   )
 }

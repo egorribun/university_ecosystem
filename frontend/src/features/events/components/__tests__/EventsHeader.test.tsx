@@ -56,16 +56,31 @@ describe("EventsHeader", () => {
 
   it("shows Add button only for admins", () => {
     const { rerender } = render(<EventsHeader {...defaultProps} isAdmin={false} />)
-    expect(screen.queryByText(/\+ Add event/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Add event" })).not.toBeInTheDocument()
 
     rerender(<EventsHeader {...defaultProps} isAdmin={true} />)
-    expect(screen.getByText(/\+ Add event/i)).toBeInTheDocument()
+    // The Plus icon is the only plus sign: the label itself carries none.
+    const addButton = screen.getByRole("button", { name: "Add event" })
+    expect(addButton).toHaveTextContent(/^Add event$/)
+    expect(addButton.querySelector("svg")).not.toBeNull()
   })
 
   it("calls onAddClick when Add button is clicked", () => {
     render(<EventsHeader {...defaultProps} isAdmin={true} />)
-    fireEvent.click(screen.getByText(/\+ Add event/i))
+    fireEvent.click(screen.getByRole("button", { name: "Add event" }))
     expect(defaultProps.onAddClick).toHaveBeenCalledTimes(1)
+  })
+
+  it("reserves search padding only for the buttons that are shown", () => {
+    const { rerender } = render(<EventsHeader {...defaultProps} searchQuery="" />)
+    const input = screen.getByPlaceholderText(/Search events/i)
+    // Only the filter button: one 44px slot, so the placeholder is not clipped.
+    expect(input).toHaveClass("pr-12")
+    expect(input).not.toHaveClass("pr-24")
+
+    rerender(<EventsHeader {...defaultProps} searchQuery="talk" />)
+    expect(input).toHaveClass("pr-24")
+    expect(input).not.toHaveClass("pr-12")
   })
 
   it("calls onSearchChange when typing in search input", () => {

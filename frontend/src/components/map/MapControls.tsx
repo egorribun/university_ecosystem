@@ -193,6 +193,8 @@ export function MapControls({ mapRef, initialPitch = 45 }: MapControlsProps) {
         onClick={toggleFullscreen}
         className="map-control-btn"
         aria-label={t("controls.fullscreen")}
+        // The icon swap alone is visual; the pressed state tells assistive tech.
+        aria-pressed={isFullscreen}
         style={targetStyle}
       >
         {isFullscreen ? <Minimize2 size={iconSize} /> : <Maximize2 size={iconSize} />}

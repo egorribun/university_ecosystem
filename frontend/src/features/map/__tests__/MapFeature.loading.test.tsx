@@ -135,4 +135,13 @@ describe("MapFeature MapLibre loading", () => {
       "focus-visible:ring-brand"
     )
   })
+
+  it("fills the screen edge to edge in fullscreen, without the card's corners and border", async () => {
+    renderFeature()
+
+    expect(await screen.findByTestId("map-component")).toBeInTheDocument()
+    const region = screen.getByRole("region", { name: "campusMap.ariaLabel" })
+    expect(region).toHaveAttribute("data-map-fullscreen-root")
+    expect(region).toHaveClass("[&:fullscreen]:rounded-none", "[&:fullscreen]:border-0")
+  })
 })

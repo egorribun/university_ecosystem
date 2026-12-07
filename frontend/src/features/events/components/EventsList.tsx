@@ -1,5 +1,5 @@
 import { useRef, useEffect, useCallback, type CSSProperties } from "react"
-import { Calendar as EventIcon } from "lucide-react"
+import { Calendar as EventIcon, Plus } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import EventCard from "@/components/events/EventCard/EventCard"
 import { EventCardSkeleton } from "@/components/events/EventCard/EventCardSkeleton"
@@ -183,6 +183,7 @@ export const EventsList = ({
                     variant="outline"
                     size="lg"
                     onClick={onAddClick}
+                    leadingIcon={<Plus size={16} />}
                     className="px-6"
                   >
                     {t("events:actions.openCreate")}

@@ -52,7 +52,7 @@
     "timezoneUnavailable": "Date filters are unavailable because the campus timezone could not be loaded."
   },
   "actions": {
-    "openCreate": "+ Add event"
+    "openCreate": "Add event"
   },
   "dialogs": {
     "create": {
@@ -196,11 +196,11 @@
       },
       "files": {
         "title": "Files",
-        "pickFile": "File",
+        "pickFile": "Choose file",
         "empty": "No files uploaded yet",
         "pending": "Uploading file…",
         "downloadAria": "Download file {{label}}",
-        "deleteAria": "Delete file"
+        "deleteAria": "Delete file {{label}}"
       }
     }
   }

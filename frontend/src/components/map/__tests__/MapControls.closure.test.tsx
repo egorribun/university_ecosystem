@@ -109,6 +109,7 @@ describe("MapControls closure", () => {
     render(<MapControls mapRef={ref} />)
 
     const fullscreenButton = screen.getByRole("button", { name: "controls.fullscreen" })
+    expect(fullscreenButton).toHaveAttribute("aria-pressed", "false")
     await user.click(fullscreenButton)
     await waitFor(() => expect(mockLogError).toHaveBeenCalledTimes(1))
     expect(requestFullscreen).toHaveBeenCalledOnce()
@@ -118,6 +119,7 @@ describe("MapControls closure", () => {
       value: container,
     })
     act(() => document.dispatchEvent(new Event("fullscreenchange")))
+    expect(fullscreenButton).toHaveAttribute("aria-pressed", "true")
     await user.click(fullscreenButton)
     await waitFor(() => expect(mockLogError).toHaveBeenCalledTimes(2))
 

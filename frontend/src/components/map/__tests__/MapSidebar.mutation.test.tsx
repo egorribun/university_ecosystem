@@ -3,7 +3,8 @@ import { act, createEvent, fireEvent, render, screen, within } from "@testing-li
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { getRoomStatus } from "@/utils/roomStatus"
-import type { CampusBuilding, BuildingFloor } from "@/data/campusBuildings"
+import { BUILDING_COLORS, type CampusBuilding, type BuildingFloor } from "@/data/campusBuildings"
+import { expectInlineBackground } from "@/tests/helpers/expectInlineBackground"
 
 const state = vi.hoisted(() => ({
   open: true,
@@ -478,11 +479,13 @@ describe("MapSidebar mutation contracts", () => {
 
     expect(activeRoom).toHaveClass("map-accent-tint-light", "flex", "items-center")
     expect(activeRoom.querySelector(".truncate")).toHaveTextContent("Большая аудитория")
-    expectInlineStyle(activeRoom.querySelector(".font-medium"), { color: "var(--_bldg-color)" })
+    // Text uses the contrast-safe building colour, and the name the secondary grey on the tint.
+    expectInlineStyle(activeRoom.querySelector(".font-medium"), { color: "var(--_bldg-text)" })
+    expect(activeRoom.querySelector(".truncate")).toHaveClass("text-text-secondary")
     expect(plainRoom).not.toHaveClass("map-accent-tint-light")
     expect(plainRoom.querySelector(".truncate")).not.toBeInTheDocument()
     expectInlineStyleAbsent(plainRoom.querySelector(".font-medium"), {
-      color: "var(--_bldg-color)",
+      color: "var(--_bldg-text)",
     })
 
     await user.click(plainRoom)
@@ -522,7 +525,7 @@ describe("MapSidebar mutation contracts", () => {
     const { rerender } = render(<MapSidebar {...baseProps} selectedRoom="ГУК-101" />)
     const detail = document.querySelector(".rounded-lg.p-3") as HTMLElement
     expect(detail).toBeInTheDocument()
-    expect(within(detail).getByText("ГУК-101")).toHaveStyle({ color: "#3b82f6" })
+    expectInlineStyle(within(detail).getByText("ГУК-101"), { color: "var(--_bldg-text)" })
     expect(within(detail).getByText("Большая аудитория")).toBeInTheDocument()
     expect(within(detail).getByTestId("selected-room-name")).toHaveTextContent("Большая аудитория")
     expect(within(detail).getByText("roomTypes.lecture")).toBeInTheDocument()
@@ -552,7 +555,20 @@ describe("MapSidebar mutation contracts", () => {
       "rounded-lg",
       "text-left",
       "transition-colors",
-      "text-xs"
+      "text-xs",
+      // A 44px touch target, like the floor buttons above the list.
+      "min-h-[44px]"
+    )
+  })
+
+  it("derives a contrast-safe text shade from the building colour for coloured text", () => {
+    render(<MapSidebar {...baseProps} />)
+    const scope = document.querySelector(".flex.flex-col.gap-4") as HTMLElement
+    expect(scope.style.getPropertyValue("--_bldg-color")).toBe("#3b82f6")
+    // Half building colour, half primary text: 4.5:1 on the surface and the
+    // accent tints in both themes, where the raw identity colours are not.
+    expect(scope.style.getPropertyValue("--_bldg-text")).toBe(
+      "color-mix(in srgb, var(--_bldg-color) 50%, var(--text-primary))"
     )
   })
 
@@ -563,8 +579,11 @@ describe("MapSidebar mutation contracts", () => {
     expect(placeholder.style.backgroundColor).toBe("rgb(59, 130, 246)")
     expect(placeholder.style.backgroundImage).toBe("")
     const letter = document.querySelector(".font-semibold.text-lg") as HTMLElement
-    expect(letter.style.backgroundColor).toBe("rgb(59, 130, 246)")
-    expect(letter.style.color).toBe("var(--map-on-accent)")
+    // The letter tile uses the building's badge shade with white text, the
+    // pairing tokenContrast.test.ts holds at 4.5:1; the identity colour is not.
+    expectInlineBackground(letter, BUILDING_COLORS.ГУК.badgeVar, "background-color")
+    expect(letter).toHaveClass("text-white")
+    expect(letter.style.color).toBe("")
 
     const hourLabels = Array.from(document.querySelectorAll(".font-medium")).map((node) =>
       node.textContent?.trim()
@@ -607,7 +626,7 @@ describe("MapSidebar mutation contracts", () => {
     expect(floorTwo.className).toBe(
       "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-xs font-medium transition-colors map-accent-tint-medium"
     )
-    expectInlineStyle(floorTwo, { color: "var(--_bldg-color)" })
+    expectInlineStyle(floorTwo, { color: "var(--_bldg-text)" })
   })
 
   it("keeps the mobile sheet scroll area dimensions and classes stable", () => {
