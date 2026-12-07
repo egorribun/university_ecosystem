@@ -259,9 +259,12 @@ export function MapFeature() {
         {/* Map viewport + sidebar layout */}
         <FadeSection delay="140ms">
           <div className={`flex gap-4 ${!isNarrow && currentBuilding ? "flex-row" : "flex-col"}`}>
+            {/* Content-box sizing: the .map-viewport min-height sizes the map area and
+                the 1px border sits outside it. The in-flow map inherits that min-height
+                and the loading state is absolute, so both give the same outer height. */}
             <div
               ref={mapViewportRef}
-              className="map-viewport relative min-w-0 flex-1 overflow-hidden rounded-xl border border-border-subtle bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="map-viewport relative box-content min-w-0 flex-1 overflow-hidden rounded-xl border border-border-subtle bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               data-map-fullscreen-root=""
               role="region"
               aria-label={t("campusMap.ariaLabel")}

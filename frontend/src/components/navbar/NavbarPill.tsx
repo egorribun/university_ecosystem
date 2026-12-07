@@ -16,7 +16,8 @@ interface NavbarPillProps {
  * - Compact: a bounded solid surface with a 1px subtle border and no shadow
  *
  * No overlays, textures or continuous animation; layout properties snap at the
- * scroll hysteresis boundary.
+ * scroll hysteresis boundary. Neither state carries a shadow utility: Tailwind's
+ * `shadow-none` computes to a stack of transparent shadows, not `none`.
  */
 export function NavbarPill({
   isCompact,
@@ -39,13 +40,13 @@ export function NavbarPill({
           ? [
               "relative mx-auto h-(--navbar-pill-h)",
               "max-w-(--navbar-pill-max-w) rounded-[var(--navbar-pill-radius)]",
-              "bg-surface border border-border-subtle shadow-none",
+              "bg-surface border border-border-subtle",
               isPhone ? "px-2" : "px-(--navbar-pill-px)",
             ]
           : [
               // Expanded: full width, full height, no decoration
               "h-full max-w-none rounded-none",
-              "bg-transparent border border-transparent shadow-none",
+              "bg-transparent border border-transparent",
               "px-fluid-x",
             ]
       )}
