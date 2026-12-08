@@ -6,6 +6,12 @@ import compiledCss from "@/styles/tailwind.css?inline"
 import eventStyles from "@/styles/tokens/events.css?inline"
 import type { CardPreviewTrigger } from "@/hooks/useCardHoverPreview"
 
+const overlayRenderSpies = vi.hoisted(() => ({
+  editDialog: vi.fn(),
+  confirmDialog: vi.fn(),
+  snackbar: vi.fn(),
+}))
+
 // A desktop pointer: hover previews are enabled.
 vi.mock("@/hooks/useMediaQuery", () => ({ default: () => true }))
 
@@ -24,8 +30,9 @@ vi.mock("@/components/ui/ConfirmDialog", () => ({
     title: string
     onConfirm: () => void
     onCancel: () => void
-  }) =>
-    open ? (
+  }) => {
+    overlayRenderSpies.confirmDialog({ open })
+    return open ? (
       <div role="alertdialog" data-testid="confirm-dialog">
         <h2>{title}</h2>
         <button type="button" onClick={onCancel}>
@@ -35,16 +42,27 @@ vi.mock("@/components/ui/ConfirmDialog", () => ({
           confirm-delete
         </button>
       </div>
-    ) : null,
+    ) : null
+  },
 }))
 
 vi.mock("@/components/ui/Snackbar", () => ({
-  default: ({ open, message, onClose }: { open: boolean; message: string; onClose: () => void }) =>
-    open ? (
+  default: ({
+    open,
+    message,
+    onClose,
+  }: {
+    open: boolean
+    message: string
+    onClose: () => void
+  }) => {
+    overlayRenderSpies.snackbar({ open, message })
+    return open ? (
       <button type="button" data-testid="snackbar" onClick={onClose}>
         {message}
       </button>
-    ) : null,
+    ) : null
+  },
 }))
 
 vi.mock("@/components/events/EventCard/EventCardContent", () => ({
@@ -174,8 +192,9 @@ vi.mock("@/components/events/EventEditDialog", () => ({
     normalizedTitle: string
     normalizedLocation: string
     dateError: boolean
-  }) =>
-    open ? (
+  }) => {
+    overlayRenderSpies.editDialog({ open })
+    return open ? (
       <div data-testid="event-edit-dialog">
         <span data-testid="normalized-title">{normalizedTitle}</span>
         <span data-testid="normalized-location">{normalizedLocation}</span>
@@ -187,7 +206,8 @@ vi.mock("@/components/events/EventEditDialog", () => ({
           save-edit
         </button>
       </div>
-    ) : null,
+    ) : null
+  },
 }))
 
 vi.mock("@/utils/eventsTransition", () => ({
@@ -247,6 +267,9 @@ const makeProps = (overrides: Partial<EventCardViewProps> = {}): EventCardViewPr
 afterEach(() => {
   vi.restoreAllMocks()
   vi.useRealTimers()
+  overlayRenderSpies.editDialog.mockReset()
+  overlayRenderSpies.confirmDialog.mockReset()
+  overlayRenderSpies.snackbar.mockReset()
 })
 
 const titleLink = () => screen.getByRole("link", { name: "Workshop" })
@@ -604,4 +627,38 @@ describe("EventCardView closure paths", () => {
       expect(screen.getByTestId("normalized-location").textContent).toBe(expectedLocation)
     }
   )
+
+  it("mounts lazy edit dialog, confirm dialog, and snackbar only when active", async () => {
+    const { rerender } = render(<EventCardView {...makeProps()} />)
+
+    expect(overlayRenderSpies.editDialog).not.toHaveBeenCalled()
+    expect(overlayRenderSpies.confirmDialog).not.toHaveBeenCalled()
+    expect(overlayRenderSpies.snackbar).not.toHaveBeenCalled()
+
+    rerender(<EventCardView {...makeProps({ isAdmin: true })} />)
+    expect(overlayRenderSpies.editDialog).not.toHaveBeenCalled()
+    expect(overlayRenderSpies.confirmDialog).not.toHaveBeenCalled()
+    expect(overlayRenderSpies.snackbar).not.toHaveBeenCalled()
+
+    rerender(
+      <EventCardView {...makeProps({ isAdmin: false, editOpen: true, confirmDeleteOpen: true })} />
+    )
+    expect(overlayRenderSpies.editDialog).not.toHaveBeenCalled()
+    expect(overlayRenderSpies.confirmDialog).not.toHaveBeenCalled()
+
+    rerender(
+      <EventCardView
+        {...makeProps({
+          isAdmin: true,
+          editOpen: true,
+          confirmDeleteOpen: true,
+          error: "Save error",
+        })}
+      />
+    )
+    await waitFor(() => expect(screen.getByTestId("event-edit-dialog")).toBeInTheDocument())
+    expect(overlayRenderSpies.editDialog).toHaveBeenCalledWith({ open: true })
+    expect(overlayRenderSpies.confirmDialog).toHaveBeenCalledWith({ open: true })
+    expect(overlayRenderSpies.snackbar).toHaveBeenCalledWith({ open: true, message: "Save error" })
+  })
 })

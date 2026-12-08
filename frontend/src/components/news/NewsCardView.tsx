@@ -186,29 +186,33 @@ export const NewsCardView: FC<NewsCardViewProps> = ({
         </div>
 
         {/* Dialogs */}
-        <Suspense fallback={null}>
-          <NewsCardEditDialog
-            id={editTargetId ?? id}
-            open={editOpen}
-            onClose={onEditClose}
-            initialData={editData}
-            onSuccess={onEditSuccess}
+        {isAdmin && editOpen && (
+          <Suspense fallback={null}>
+            <NewsCardEditDialog
+              id={editTargetId ?? id}
+              open={editOpen}
+              onClose={onEditClose}
+              initialData={editData}
+              onSuccess={onEditSuccess}
+            />
+          </Suspense>
+        )}
+
+        {isAdmin && confirmDeleteOpen && (
+          <ConfirmDialog
+            open={confirmDeleteOpen}
+            title={t.deleteTitle}
+            message={t.deleteDesc}
+            confirmText={t.confirm}
+            cancelText={t.cancel}
+            variant="danger"
+            onConfirm={onDeleteConfirm}
+            onCancel={onDeleteClose}
+            isLoading={loading}
           />
-        </Suspense>
+        )}
 
-        <ConfirmDialog
-          open={confirmDeleteOpen}
-          title={t.deleteTitle}
-          message={t.deleteDesc}
-          confirmText={t.confirm}
-          cancelText={t.cancel}
-          variant="danger"
-          onConfirm={onDeleteConfirm}
-          onCancel={onDeleteClose}
-          isLoading={loading}
-        />
-
-        <Snackbar open={!!error} message={error} onClose={onErrorClose} />
+        {Boolean(error) && <Snackbar open message={error} onClose={onErrorClose} />}
       </m.article>
       <CardHoverPreview preview={preview}>
         <NewsQuickView

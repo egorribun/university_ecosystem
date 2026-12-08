@@ -88,19 +88,124 @@ fn parse_rayon_threads(value: Option<String>) -> usize {
         .unwrap_or(4usize)
 }
 
-fn ensure_max_sequence_len(
-    obj: &Bound<'_, PyAny>,
+fn prepare_bounded_iter<'py>(
+    obj: pyo3::Borrowed<'_, 'py, PyAny>,
     max_len: usize,
-    error_message: &str,
-) -> PyResult<()> {
-    if let Ok(seq) = obj.cast::<pyo3::types::PySequence>() {
-        if seq.len()? > max_len {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                error_message.to_string(),
-            ));
-        }
+) -> PyResult<(Bound<'py, pyo3::types::PyIterator>, usize)> {
+    if obj.is_instance_of::<pyo3::types::PyString>() || obj.is_instance_of::<pyo3::types::PyBytes>()
+    {
+        return Err(pyo3::exceptions::PyTypeError::new_err(
+            "Expected a sequence of items, not str or bytes",
+        ));
     }
-    Ok(())
+    let capacity = obj.len().unwrap_or(0).min(max_len);
+    Ok((obj.try_iter()?, capacity))
+}
+
+fn extract_bounded_vec<'py, T>(
+    obj: pyo3::Borrowed<'_, 'py, PyAny>,
+    max_len: usize,
+    overflow_message: fn() -> String,
+) -> PyResult<Vec<T>>
+where
+    T: for<'a> FromPyObject<'a, 'py, Error = PyErr>,
+{
+    let (iter, capacity) = prepare_bounded_iter(obj, max_len)?;
+    let mut items = Vec::with_capacity(capacity);
+    for entry in iter {
+        let entry = entry?;
+        if items.len() == max_len {
+            return Err(pyo3::exceptions::PyValueError::new_err(overflow_message()));
+        }
+        items.push(entry.extract::<T>()?);
+    }
+    Ok(items)
+}
+
+trait BoundedSequenceSpec {
+    type Item;
+    const MAX_LEN: usize;
+    fn overflow_message() -> String;
+}
+
+struct BoundedSeq<S: BoundedSequenceSpec>(Vec<S::Item>);
+
+impl<'py, S> FromPyObject<'_, 'py> for BoundedSeq<S>
+where
+    S: BoundedSequenceSpec,
+    S::Item: for<'a> FromPyObject<'a, 'py, Error = PyErr>,
+{
+    type Error = PyErr;
+
+    fn extract(obj: pyo3::Borrowed<'_, 'py, PyAny>) -> PyResult<Self> {
+        Ok(Self(extract_bounded_vec(
+            obj,
+            S::MAX_LEN,
+            S::overflow_message,
+        )?))
+    }
+}
+
+struct ConflictItemsSpec;
+impl BoundedSequenceSpec for ConflictItemsSpec {
+    type Item = ScheduleItem;
+    const MAX_LEN: usize = MAX_CONFLICT_ITEMS;
+    fn overflow_message() -> String {
+        format!("existing exceeds maximum allowed items ({MAX_CONFLICT_ITEMS})")
+    }
+}
+
+struct BatchConflictItemsSpec;
+impl BoundedSequenceSpec for BatchConflictItemsSpec {
+    type Item = ScheduleItem;
+    const MAX_LEN: usize = MAX_CONFLICT_ITEMS;
+    fn overflow_message() -> String {
+        format!("Input exceeds maximum allowed items ({MAX_CONFLICT_ITEMS}) for batch detection")
+    }
+}
+
+struct OptimalSlotItemsSpec;
+impl BoundedSequenceSpec for OptimalSlotItemsSpec {
+    type Item = ScheduleItem;
+    const MAX_LEN: usize = MAX_OPTIMAL_SLOT_ITEMS;
+    fn overflow_message() -> String {
+        format!("existing_schedule exceeds maximum allowed items ({MAX_OPTIMAL_SLOT_ITEMS})")
+    }
+}
+
+struct SlotBlockHoursSpec;
+impl BoundedSequenceSpec for SlotBlockHoursSpec {
+    type Item = u32;
+    const MAX_LEN: usize = MAX_SLOT_HOURS_PER_BLOCK;
+    fn overflow_message() -> String {
+        format!("available block exceeds maximum hours ({MAX_SLOT_HOURS_PER_BLOCK})")
+    }
+}
+
+struct BoundedSlotBlock(String, Vec<u32>);
+
+impl BoundedSlotBlock {
+    fn into_pair(self) -> (String, Vec<u32>) {
+        (self.0, self.1)
+    }
+}
+
+impl<'py> FromPyObject<'_, 'py> for BoundedSlotBlock {
+    type Error = PyErr;
+
+    fn extract(obj: pyo3::Borrowed<'_, 'py, PyAny>) -> PyResult<Self> {
+        let (day, hours): (String, BoundedSeq<SlotBlockHoursSpec>) = obj.extract()?;
+        Ok(Self(day, hours.0))
+    }
+}
+
+struct AvailableBlocksSpec;
+impl BoundedSequenceSpec for AvailableBlocksSpec {
+    type Item = BoundedSlotBlock;
+    const MAX_LEN: usize = MAX_AVAILABLE_BLOCKS;
+    fn overflow_message() -> String {
+        format!("available_blocks exceeds maximum allowed blocks ({MAX_AVAILABLE_BLOCKS})")
+    }
 }
 
 fn rayon_pool_build_error<E: Display>(error: E) -> PyErr {
@@ -280,18 +385,8 @@ fn detect_conflicts_py(
     existing: Bound<'_, PyAny>,
 ) -> PyResult<Vec<ScheduleItem>> {
     let target: ScheduleItem = target.extract()?;
-    ensure_max_sequence_len(
-        &existing,
-        MAX_CONFLICT_ITEMS,
-        &format!("existing exceeds maximum allowed items ({MAX_CONFLICT_ITEMS})"),
-    )?;
-    let existing: Vec<ScheduleItem> = existing.extract()?;
-
-    if existing.len() > MAX_CONFLICT_ITEMS {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
-            "existing exceeds maximum allowed items ({MAX_CONFLICT_ITEMS})"
-        )));
-    }
+    let existing: BoundedSeq<ConflictItemsSpec> = existing.extract()?;
+    let existing = existing.0;
 
     // Extraction above is GIL-bound by necessity. The pure Rust scan operates
     // only on owned values, so release the interpreter lock during the work.
@@ -324,9 +419,13 @@ const MAX_OPTIMAL_SLOT_ITEMS: usize = 2500;
 const MAX_AVAILABLE_BLOCKS: usize = 256;
 const MAX_SLOT_HOURS_PER_BLOCK: usize = 24;
 const MAX_SLOT_CANDIDATES: usize = 4_096;
-// Rayon scheduling overhead dominates tiny batches; keep those calls local while
-// retaining the bounded pool for the larger O(n²) workloads.
-const PARALLEL_CONFLICT_THRESHOLD: usize = 32;
+// Rayon scheduling overhead dominates small/medium sweep-line batches; keep
+// those calls local while retaining the bounded pool for large workloads.
+const PARALLEL_CONFLICT_THRESHOLD: usize = 512;
+const PARITY_ODD: u8 = 0b01;
+const PARITY_EVEN: u8 = 0b10;
+const PARITY_BOTH: u8 = 0b11;
+const TWO_WEEK_SECONDS: i128 = 2 * WEEK_SECONDS;
 
 fn validate_optimal_slot_inputs(
     existing_schedule: &[ScheduleItem],
@@ -365,33 +464,306 @@ fn validate_optimal_slot_inputs(
     Ok(())
 }
 
+#[repr(u8)]
+enum StandardParity {
+    Odd = PARITY_ODD,
+    Even = PARITY_EVEN,
+    Both = PARITY_BOTH,
+}
+
 #[inline]
-fn canonical_weekday_code(weekday: &str) -> u8 {
-    match weekday {
-        "monday" => 0,
-        "tuesday" => 1,
-        "wednesday" => 2,
-        "thursday" => 3,
-        "friday" => 4,
-        "saturday" => 5,
-        "sunday" => 6,
-        _ => u8::MAX,
+fn parse_standard_parity(parity: &str) -> Option<StandardParity> {
+    let trimmed = parity.trim();
+    if trimmed.eq_ignore_ascii_case("both") {
+        Some(StandardParity::Both)
+    } else if trimmed.eq_ignore_ascii_case("odd") {
+        Some(StandardParity::Odd)
+    } else if trimmed.eq_ignore_ascii_case("even") {
+        Some(StandardParity::Even)
+    } else {
+        None
     }
 }
 
 #[inline]
-fn record_conflict_pair(
-    a: &ScheduleItem,
-    b: &ScheduleItem,
-    pair_count: &std::sync::atomic::AtomicUsize,
-    limit_exceeded: &std::sync::atomic::AtomicBool,
-) -> Option<(ScheduleItem, ScheduleItem)> {
-    if pair_count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= MAX_CONFLICT_PAIRS {
-        limit_exceeded.store(true, std::sync::atomic::Ordering::Relaxed);
-        None
+fn ordered_pair(a: u32, b: u32) -> (u32, u32) {
+    if a < b {
+        (a, b)
     } else {
-        Some((a.clone(), b.clone()))
+        (b, a)
     }
+}
+
+fn conflict_pairs_cap_error() -> PyErr {
+    pyo3::exceptions::PyValueError::new_err(format!(
+        "Detected conflict pairs exceed maximum allowed cap ({MAX_CONFLICT_PAIRS})"
+    ))
+}
+
+fn get_rayon_pool() -> PyResult<&'static rayon::ThreadPool> {
+    // TD-W18-02 (audit 2026-03-23 Wave 18): use a bounded thread pool instead of
+    // rayon's global pool (which defaults to logical CPU count). On a 64-core
+    // server this would spawn 64 threads; with Python free-threading (3.13+),
+    // concurrent calls could saturate all CPU cores.
+    //
+    // LOW-W19: replaced .expect() with map_err()+? so a rayon build failure
+    // surfaces as a Python RuntimeError instead of an unconditional panic.
+    // OnceLock::get_or_init cannot return an error, so we initialise outside
+    // the closure and cache only successfully-built pools.
+    use std::sync::OnceLock;
+    static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
+    match POOL.get() {
+        Some(pool) => Ok(pool),
+        None => {
+            let threads = parse_rayon_threads(std::env::var("RUST_EXT_THREADS").ok());
+            let built = build_rayon_pool(threads)?;
+            // If another thread raced us, discard our pool and use theirs.
+            Ok(POOL.get_or_init(|| built))
+        }
+    }
+}
+
+struct FastInterval {
+    index: u32,
+    parity_mask: u8,
+    start: u32,
+    end: u32,
+}
+
+fn try_build_fast_buckets(items: &[ScheduleItem]) -> Option<[Vec<FastInterval>; 7]> {
+    let mut buckets: [Vec<FastInterval>; 7] = std::array::from_fn(|_| Vec::new());
+    for (idx, item) in items.iter().enumerate() {
+        if item.start_time >= item.end_time {
+            continue;
+        }
+        let weekday = parse_weekday(&item.weekday)?;
+        let parity_mask = parse_standard_parity(&item.parity)? as u8;
+        let (start, end) = recurring_time_window(item);
+        if end > 86_400 {
+            return None;
+        }
+        buckets[usize::from(weekday.number_days_from_monday())].push(FastInterval {
+            index: idx as u32,
+            parity_mask,
+            start: start as u32,
+            end: end as u32,
+        });
+    }
+    Some(buckets)
+}
+
+fn sweep_day_bucket(
+    bucket: &mut [FastInterval],
+    remaining_cap: usize,
+) -> PyResult<Vec<(u32, u32)>> {
+    bucket.sort_unstable_by_key(|slot| slot.start);
+    let mut pairs = Vec::new();
+    for left_pos in 0..bucket.len() {
+        let left = &bucket[left_pos];
+        for right in &bucket[left_pos + 1..] {
+            if right.start >= left.end {
+                break;
+            }
+            if (left.parity_mask & right.parity_mask) != 0 {
+                if pairs.len() == remaining_cap {
+                    return Err(conflict_pairs_cap_error());
+                }
+                pairs.push(ordered_pair(left.index, right.index));
+            }
+        }
+    }
+    Ok(pairs)
+}
+
+fn batch_detect_fast(
+    mut buckets: [Vec<FastInterval>; 7],
+    item_count: usize,
+) -> PyResult<Vec<(u32, u32)>> {
+    let mut pairs = Vec::new();
+    if item_count < PARALLEL_CONFLICT_THRESHOLD {
+        for bucket in &mut buckets {
+            let mut day_pairs = sweep_day_bucket(bucket, MAX_CONFLICT_PAIRS - pairs.len())?;
+            pairs.append(&mut day_pairs);
+        }
+    } else {
+        let pool = get_rayon_pool()?;
+        let day_results: PyResult<Vec<Vec<(u32, u32)>>> = pool.install(|| {
+            buckets
+                .par_iter_mut()
+                .map(|bucket| sweep_day_bucket(bucket, MAX_CONFLICT_PAIRS))
+                .collect()
+        });
+        for mut day_pairs in day_results? {
+            if day_pairs.len() > MAX_CONFLICT_PAIRS - pairs.len() {
+                return Err(conflict_pairs_cap_error());
+            }
+            pairs.append(&mut day_pairs);
+        }
+    }
+    pairs.sort_unstable();
+    Ok(pairs)
+}
+
+enum ParitySpec {
+    Both,
+    Odd,
+    Even,
+    Custom(String),
+}
+
+impl ParitySpec {
+    fn from_raw(raw: &str) -> Self {
+        match parse_standard_parity(raw) {
+            Some(StandardParity::Both) => Self::Both,
+            Some(StandardParity::Odd) => Self::Odd,
+            Some(StandardParity::Even) => Self::Even,
+            None => Self::Custom(raw.trim().to_ascii_lowercase()),
+        }
+    }
+
+    fn week_mask(&self) -> u8 {
+        match self {
+            Self::Odd => PARITY_ODD,
+            Self::Even => PARITY_EVEN,
+            Self::Both | Self::Custom(_) => PARITY_BOTH,
+        }
+    }
+
+    fn compatible_on_custom_weekday(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Both, _) | (_, Self::Both) => true,
+            (Self::Odd, Self::Odd) | (Self::Even, Self::Even) => true,
+            (Self::Custom(a), Self::Custom(b)) => a == b,
+            _ => false,
+        }
+    }
+
+    fn compatible_on_two_week_circle(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Both, _) | (_, Self::Both) => true,
+            (Self::Odd | Self::Even, Self::Odd | Self::Even) => true,
+            (Self::Custom(a), Self::Custom(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+struct CircleInterval {
+    index: u32,
+    start: u32,
+    end: u32,
+}
+
+fn push_two_week_segments(
+    out: &mut Vec<CircleInterval>,
+    index: u32,
+    weekday: Weekday,
+    parity: &ParitySpec,
+    window: (i128, i128),
+) {
+    let duration = window.1 - window.0;
+    let mask = parity.week_mask();
+    if duration >= TWO_WEEK_SECONDS || (mask == PARITY_BOTH && duration >= WEEK_SECONDS) {
+        out.push(CircleInterval {
+            index,
+            start: 0,
+            end: TWO_WEEK_SECONDS as u32,
+        });
+        return;
+    }
+    let base = i128::from(weekday.number_days_from_monday()) * 86_400 + window.0;
+    for week in 0..2i128 {
+        if (mask & (1u8 << week)) == 0 {
+            continue;
+        }
+        let start = (week * WEEK_SECONDS + base) as u32;
+        let end = week * WEEK_SECONDS + base + duration;
+        if end <= TWO_WEEK_SECONDS {
+            out.push(CircleInterval {
+                index,
+                start,
+                end: end as u32,
+            });
+        } else {
+            out.push(CircleInterval {
+                index,
+                start,
+                end: TWO_WEEK_SECONDS as u32,
+            });
+            out.push(CircleInterval {
+                index,
+                start: 0,
+                end: (end - TWO_WEEK_SECONDS) as u32,
+            });
+        }
+    }
+}
+
+fn batch_detect_general(items: &[ScheduleItem]) -> PyResult<Vec<(u32, u32)>> {
+    use std::collections::{HashMap, HashSet};
+
+    let mut parities: Vec<ParitySpec> = Vec::with_capacity(items.len());
+    let mut circle_segments: Vec<CircleInterval> = Vec::new();
+    let mut custom_days: HashMap<String, Vec<(u32, i128, i128)>> = HashMap::new();
+
+    for (idx, item) in items.iter().enumerate() {
+        let parity = ParitySpec::from_raw(&item.parity);
+        if item.start_time < item.end_time {
+            let window = recurring_time_window(item);
+            if let Some(weekday) = parse_weekday(&item.weekday) {
+                push_two_week_segments(&mut circle_segments, idx as u32, weekday, &parity, window);
+            } else {
+                custom_days
+                    .entry(item.weekday.trim().to_ascii_lowercase())
+                    .or_default()
+                    .push((idx as u32, window.0, window.1));
+            }
+        }
+        parities.push(parity);
+    }
+
+    let mut seen_circle: HashSet<(u32, u32)> = HashSet::new();
+    circle_segments.sort_unstable_by_key(|seg| seg.start);
+    for left_pos in 0..circle_segments.len() {
+        let left = &circle_segments[left_pos];
+        for right in &circle_segments[left_pos + 1..] {
+            if right.start >= left.end {
+                break;
+            }
+            if parities[left.index as usize]
+                .compatible_on_two_week_circle(&parities[right.index as usize])
+            {
+                let pair = ordered_pair(left.index, right.index);
+                if seen_circle.insert(pair) && seen_circle.len() > MAX_CONFLICT_PAIRS {
+                    return Err(conflict_pairs_cap_error());
+                }
+            }
+        }
+    }
+
+    let mut pairs: Vec<(u32, u32)> = seen_circle.into_iter().collect();
+    for mut custom_bucket in custom_days.into_values() {
+        custom_bucket.sort_unstable_by_key(|entry| entry.1);
+        for left_pos in 0..custom_bucket.len() {
+            let (left_idx, _, left_end) = custom_bucket[left_pos];
+            for &(right_idx, right_start, _) in &custom_bucket[left_pos + 1..] {
+                if right_start >= left_end {
+                    break;
+                }
+                if parities[left_idx as usize]
+                    .compatible_on_custom_weekday(&parities[right_idx as usize])
+                {
+                    if pairs.len() == MAX_CONFLICT_PAIRS {
+                        return Err(conflict_pairs_cap_error());
+                    }
+                    pairs.push(ordered_pair(left_idx, right_idx));
+                }
+            }
+        }
+    }
+
+    pairs.sort_unstable();
+    Ok(pairs)
 }
 
 pub fn batch_detect_conflicts(
@@ -406,180 +778,15 @@ pub fn batch_detect_conflicts(
                 )));
             }
 
-            // TD-W18-02 (audit 2026-03-23 Wave 18): use a bounded thread pool instead of
-            // rayon's global pool (which defaults to logical CPU count). On a 64-core
-            // server this would spawn 64 threads; with Python free-threading (3.13+),
-            // concurrent calls could saturate all CPU cores.
-            //
-            // LOW-W19: replaced .expect() with map_err()+? so a rayon build failure
-            // surfaces as a Python RuntimeError instead of an unconditional panic.
-            // OnceLock::get_or_init cannot return an error, so we initialise outside
-            // the closure and cache only successfully-built pools.
-            use std::sync::OnceLock;
-            static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
-            let pool = match POOL.get() {
-                Some(p) => p,
-                None => {
-                    let threads = parse_rayon_threads(std::env::var("RUST_EXT_THREADS").ok());
-                    let built = build_rayon_pool(threads)?;
-                    // If another thread raced us, discard our pool and use theirs.
-                    POOL.get_or_init(|| built)
-                }
+            let pair_indices = match try_build_fast_buckets(&items) {
+                Some(buckets) => batch_detect_fast(buckets, items.len())?,
+                None => batch_detect_general(&items)?,
             };
 
-            // Keep the common canonical representation on the lean pairwise path. This is
-            // the format emitted by the normal scheduler and avoids allocating metadata for
-            // every item when no case/whitespace normalization is required. Non-canonical
-            // inputs continue through the normalized path below.
-            let mut canonical_time_of_day = true;
-            let canonical_fast_path = items.iter().all(|item| {
-                canonical_time_of_day &= item.start_time >= 0 && item.end_time <= 86400;
-                item.parity == "both"
-                    && item.start_time < item.end_time
-                    && matches!(
-                        item.weekday.as_str(),
-                        "monday"
-                            | "tuesday"
-                            | "wednesday"
-                            | "thursday"
-                            | "friday"
-                            | "saturday"
-                            | "sunday"
-                    )
-            });
-
-            let pair_count = std::sync::atomic::AtomicUsize::new(0);
-            let limit_exceeded = std::sync::atomic::AtomicBool::new(false);
-            let conflicts: Vec<(ScheduleItem, ScheduleItem)> = if canonical_fast_path
-                && canonical_time_of_day
-            {
-                // Already-normalized, non-overnight lessons need no allocation
-                // or modulo in the pair loop. This is exactly the weekday/time
-                // specialization of the general recurring-window comparison.
-                if items.len() < PARALLEL_CONFLICT_THRESHOLD {
-                    items
-                        .iter()
-                        .enumerate()
-                        .flat_map(|(i, a)| {
-                            items[i + 1..]
-                                .iter()
-                                .filter(move |b| {
-                                    a.weekday == b.weekday
-                                        && a.start_time < b.end_time
-                                        && b.start_time < a.end_time
-                                })
-                                .filter_map(|b| {
-                                    record_conflict_pair(a, b, &pair_count, &limit_exceeded)
-                                })
-                        })
-                        .collect()
-                } else {
-                    let weekday_codes: Vec<_> = items
-                        .iter()
-                        .map(|item| canonical_weekday_code(&item.weekday))
-                        .collect();
-                    pool.install(|| {
-                        items
-                            .par_iter()
-                            .enumerate()
-                            .flat_map_iter(|(i, a)| {
-                                let a_weekday = weekday_codes[i];
-                                items[i + 1..]
-                                    .iter()
-                                    .zip(weekday_codes[i + 1..].iter())
-                                    .filter(move |(b, day)| {
-                                        a_weekday == **day
-                                            && a.start_time < b.end_time
-                                            && b.start_time < a.end_time
-                                    })
-                                    .filter_map(|(b, _)| {
-                                        record_conflict_pair(a, b, &pair_count, &limit_exceeded)
-                                    })
-                            })
-                            .collect()
-                    })
-                }
-            } else if canonical_fast_path {
-                let windows: Vec<_> = items
-                    .iter()
-                    .map(|item| {
-                        let (start, end) = recurring_time_window(item);
-                        let day = i128::from(canonical_weekday_code(&item.weekday)) * 86400;
-                        (day + start, day + end)
-                    })
-                    .collect();
-                if items.len() < PARALLEL_CONFLICT_THRESHOLD {
-                    // Normalize once outside the latency-sensitive pair loop.
-                    items
-                        .iter()
-                        .enumerate()
-                        .flat_map(|(i, a)| {
-                            let a_window = windows[i];
-                            items[i + 1..]
-                                .iter()
-                                .zip(windows[i + 1..].iter())
-                                .filter(move |(_, b_window)| {
-                                    periodic_windows_overlap(a_window, **b_window, WEEK_SECONDS)
-                                })
-                                .filter_map(|(b, _)| {
-                                    record_conflict_pair(a, b, &pair_count, &limit_exceeded)
-                                })
-                        })
-                        .collect()
-                } else {
-                    // Week offsets and time normalization are precomputed for
-                    // the O(n²) pair loop, including overnight/week-boundary spans.
-                    pool.install(|| {
-                        items
-                            .par_iter()
-                            .enumerate()
-                            .flat_map_iter(|(i, a)| {
-                                let a_window = windows[i];
-                                items[i + 1..]
-                                    .iter()
-                                    .zip(windows[i + 1..].iter())
-                                    .filter(move |(_, b_window)| {
-                                        periodic_windows_overlap(a_window, **b_window, WEEK_SECONDS)
-                                    })
-                                    .filter_map(|(b, _)| {
-                                        record_conflict_pair(a, b, &pair_count, &limit_exceeded)
-                                    })
-                            })
-                            .collect()
-                    })
-                }
-            } else {
-                // Normalize each item once. The pairwise loop is O(n²), so doing
-                // case-folding and weekday parsing inside it made the benchmark
-                // regress by orders of magnitude for larger batches.
-                let metadata: Vec<ConflictMetadata> = items.iter().map(conflict_metadata).collect();
-                pool.install(|| {
-                    items
-                        .par_iter()
-                        .enumerate()
-                        .flat_map_iter(|(i, a)| {
-                            let a_metadata = &metadata[i];
-                            items[i + 1..]
-                                .iter()
-                                .zip(metadata[i + 1..].iter())
-                                .filter(move |(_, b_metadata)| {
-                                    check_conflict_with_metadata(a_metadata, b_metadata)
-                                })
-                                .filter_map(|(b, _b_metadata)| {
-                                    record_conflict_pair(a, b, &pair_count, &limit_exceeded)
-                                })
-                        })
-                        .collect()
-                })
-            };
-
-            if limit_exceeded.load(std::sync::atomic::Ordering::Relaxed) {
-                return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "Detected conflict pairs exceed maximum allowed cap ({MAX_CONFLICT_PAIRS})"
-                )));
-            }
-
-            Ok(conflicts)
+            Ok(pair_indices
+                .into_iter()
+                .map(|(left, right)| (items[left as usize].clone(), items[right as usize].clone()))
+                .collect())
         }),
     )
 }
@@ -589,12 +796,8 @@ fn batch_detect_conflicts_py(
     py: Python<'_>,
     items: Bound<'_, PyAny>,
 ) -> PyResult<Vec<(ScheduleItem, ScheduleItem)>> {
-    ensure_max_sequence_len(
-        &items,
-        MAX_CONFLICT_ITEMS,
-        &format!("Input exceeds maximum allowed items ({MAX_CONFLICT_ITEMS}) for batch detection"),
-    )?;
-    let items: Vec<ScheduleItem> = items.extract()?;
+    let items: BoundedSeq<BatchConflictItemsSpec> = items.extract()?;
+    let items = items.0;
 
     // Rayon performs CPU-intensive pairwise work on owned Rust values.  Detach
     // from Python while it runs so concurrent asyncio/worker threads can make
@@ -616,36 +819,14 @@ fn find_optimal_slot_py(
     existing_schedule: Bound<'_, PyAny>,
     available_blocks: Bound<'_, PyAny>,
 ) -> PyResult<Option<ScheduleItem>> {
-    ensure_max_sequence_len(
-        &existing_schedule,
-        MAX_OPTIMAL_SLOT_ITEMS,
-        &format!("existing_schedule exceeds maximum allowed items ({MAX_OPTIMAL_SLOT_ITEMS})"),
-    )?;
-    if let Ok(seq) = available_blocks.cast::<pyo3::types::PySequence>() {
-        let seq_len = seq.len()?;
-        if seq_len > MAX_AVAILABLE_BLOCKS {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "available_blocks exceeds maximum allowed blocks ({MAX_AVAILABLE_BLOCKS})"
-            )));
-        }
-        for idx in 0..seq_len {
-            let block = seq.get_item(idx)?;
-            if let Ok(block_seq) = block.cast::<pyo3::types::PySequence>() {
-                if block_seq.len()? >= 2 {
-                    let hours_obj = block_seq.get_item(1)?;
-                    ensure_max_sequence_len(
-                        &hours_obj,
-                        MAX_SLOT_HOURS_PER_BLOCK,
-                        &format!(
-                            "available block exceeds maximum hours ({MAX_SLOT_HOURS_PER_BLOCK})"
-                        ),
-                    )?;
-                }
-            }
-        }
-    }
-    let existing_schedule: Vec<ScheduleItem> = existing_schedule.extract()?;
-    let available_blocks: Vec<(String, Vec<u32>)> = available_blocks.extract()?;
+    let existing_schedule: BoundedSeq<OptimalSlotItemsSpec> = existing_schedule.extract()?;
+    let available_blocks: BoundedSeq<AvailableBlocksSpec> = available_blocks.extract()?;
+    let existing_schedule = existing_schedule.0;
+    let available_blocks: Vec<(String, Vec<u32>)> = available_blocks
+        .0
+        .into_iter()
+        .map(BoundedSlotBlock::into_pair)
+        .collect();
 
     validate_optimal_slot_inputs(&existing_schedule, &available_blocks)?;
 
@@ -1207,6 +1388,20 @@ mod tests {
         }
     }
 
+    fn runtime_test_key() -> String {
+        Python::initialize();
+        Python::attach(|py| {
+            py.import("secrets")
+                .unwrap()
+                .getattr("token_hex")
+                .unwrap()
+                .call1((32,))
+                .unwrap()
+                .extract()
+                .unwrap()
+        })
+    }
+
     #[test]
     fn test_pyo3_bindings_coverage() {
         Python::initialize();
@@ -1425,7 +1620,8 @@ mod tests {
 
             // 7. verify_audit_signature & verify_event_chain
             let verify_sig = m.getattr("verify_audit_signature").unwrap();
-            let keys = pyo3::types::PyList::new(py, vec!["key1"]).unwrap();
+            let runtime_key = runtime_test_key();
+            let keys = pyo3::types::PyList::new(py, vec![runtime_key.as_str()]).unwrap();
             let sig_ok: bool = verify_sig
                 .call1((&keys, "log_data", "deadbeef"))
                 .unwrap()
@@ -1890,28 +2086,29 @@ mod tests {
 
     #[test]
     fn signature_rejects_uppercase_hex_to_match_hexdigest() {
-        let key = "case_parity_key_1234567890";
-        let data = "audit_payload";
-        let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes()).unwrap();
-        mac.update(data.as_bytes());
-        let lowercase = hex::encode(mac.finalize().into_bytes());
+        let key = runtime_test_key();
+        let (data, lowercase) = (0..256)
+            .find_map(|nonce| {
+                let data = format!("audit_payload-{nonce}");
+                let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes()).unwrap();
+                mac.update(data.as_bytes());
+                let lowercase = hex::encode(mac.finalize().into_bytes());
+                lowercase
+                    .bytes()
+                    .any(|byte| byte.is_ascii_alphabetic())
+                    .then_some((data, lowercase))
+            })
+            .expect("failed to construct case-sensitive signature fixture");
         let uppercase = lowercase.to_ascii_uppercase();
-        assert!(
-            verify_audit_signature(vec![key.to_string()], data.to_string(), lowercase).unwrap()
-        );
-        assert!(
-            !verify_audit_signature(vec![key.to_string()], data.to_string(), uppercase).unwrap()
-        );
+        assert_ne!(lowercase, uppercase);
+        assert!(verify_audit_signature(vec![key.clone()], data.clone(), lowercase).unwrap());
+        assert!(!verify_audit_signature(vec![key], data, uppercase).unwrap());
     }
 
     #[test]
     fn signature_empty_key_in_multi_key_ring_errors() {
         let result = verify_audit_signature(
-            vec![
-                "secret_a".to_string(),
-                "".to_string(),
-                "secret_b".to_string(),
-            ],
+            vec![runtime_test_key(), String::new(), runtime_test_key()],
             "data".to_string(),
             "00".to_string(),
         );
@@ -1922,7 +2119,7 @@ mod tests {
     fn signature_empty_data() {
         // Empty data is valid input — HMAC of empty string is well-defined.
         let result =
-            verify_audit_signature(vec!["key".to_string()], "".to_string(), "aabb".to_string());
+            verify_audit_signature(vec![runtime_test_key()], "".to_string(), "aabb".to_string());
         assert!(result.is_ok());
         // The signature won't match, but it must not panic.
         assert!(!result.ok().unwrap());
@@ -1932,7 +2129,7 @@ mod tests {
     fn signature_invalid_hex() {
         // Non-hex signature string → graceful false return.
         let result = verify_audit_signature(
-            vec!["key".to_string()],
+            vec![runtime_test_key()],
             "data".to_string(),
             "not-valid-hex!!".to_string(),
         );
@@ -1944,14 +2141,14 @@ mod tests {
     fn signature_empty_signature() {
         // Empty signature string → hex::decode("") returns empty vec → verify fails.
         let result =
-            verify_audit_signature(vec!["key".to_string()], "data".to_string(), "".to_string());
+            verify_audit_signature(vec![runtime_test_key()], "data".to_string(), "".to_string());
         assert!(result.is_ok());
         assert!(!result.ok().unwrap());
     }
 
     #[test]
     fn test_verify_event_chain_success() {
-        let key = "secret_key_12345678901234567890123";
+        let key = runtime_test_key();
         let h0 = "0".repeat(64);
 
         let p1 = r#"{"aggregate_id":"1","aggregate_type":"schedule","event_type":"SCHEDULE_CREATED","payload":{"room":"101"},"version":1}"#;
@@ -1985,7 +2182,7 @@ mod tests {
             ),
         ];
 
-        let res = verify_event_chain(vec![key.to_string()], h0, chain).unwrap();
+        let res = verify_event_chain(vec![key], h0, chain).unwrap();
         assert!(res.0);
         assert_eq!(res.1, 0);
         assert_eq!(res.2, "");
@@ -1993,17 +2190,7 @@ mod tests {
 
     #[test]
     fn event_chain_hash_case_matches_python_fallback() {
-        Python::initialize();
-        let key: String = Python::attach(|py| {
-            py.import("secrets")
-                .unwrap()
-                .getattr("token_hex")
-                .unwrap()
-                .call1((32,))
-                .unwrap()
-                .extract()
-                .unwrap()
-        });
+        let key = runtime_test_key();
         assert!(key.len() == 64, "invalid runtime test key");
         assert!(
             key.bytes()
@@ -2102,7 +2289,7 @@ mod tests {
 
     #[test]
     fn test_verify_event_chain_discontinuity() {
-        let key = "secret_key_12345678901234567890123";
+        let key = runtime_test_key();
         let h0 = "0".repeat(64);
 
         let p1 = r#"{"payload":"1"}"#;
@@ -2129,7 +2316,7 @@ mod tests {
             ),
         ];
 
-        let res = verify_event_chain(vec![key.to_string()], h0, chain).unwrap();
+        let res = verify_event_chain(vec![key], h0, chain).unwrap();
         assert!(!res.0);
         assert_eq!(res.1, 1);
         assert!(res.2.contains("Chain discontinuity"));
@@ -2138,7 +2325,7 @@ mod tests {
     #[test]
     fn verify_event_chain_accepts_empty_chain() {
         let result =
-            verify_event_chain(vec!["key".to_string()], "prev".to_string(), vec![]).unwrap();
+            verify_event_chain(vec![runtime_test_key()], "prev".to_string(), vec![]).unwrap();
 
         assert_eq!(result, (true, 0, String::new()));
     }
@@ -2164,7 +2351,7 @@ mod tests {
     #[test]
     fn verify_event_chain_rejects_invalid_hex_hash() {
         let result = verify_event_chain(
-            vec!["key".to_string()],
+            vec![runtime_test_key()],
             "prev".to_string(),
             vec![(
                 "event-1".to_string(),
@@ -2184,7 +2371,7 @@ mod tests {
     #[test]
     fn verify_event_chain_rejects_invalid_signature() {
         let result = verify_event_chain(
-            vec!["key".to_string()],
+            vec![runtime_test_key()],
             "prev".to_string(),
             vec![(
                 "event-1".to_string(),
@@ -2263,17 +2450,9 @@ mod tests {
             ..odd.clone()
         };
 
-        // Non-canonical parity forces the metadata-aware branch rather than
-        // the fast weekday-only path.
+        // Alternating odd/even parities on the same non-overnight slot do not conflict.
         let result = batch_detect_conflicts(vec![odd, even]).unwrap();
         assert!(result.is_empty());
-    }
-
-    #[test]
-    fn canonical_weekday_code_covers_fallback() {
-        assert_eq!(canonical_weekday_code("monday"), 0);
-        assert_eq!(canonical_weekday_code("MONDAY"), u8::MAX);
-        assert_eq!(canonical_weekday_code("not-a-weekday"), u8::MAX);
     }
 
     #[test]
@@ -2293,15 +2472,14 @@ mod tests {
             parity: "both".to_string(),
         };
 
-        // Keep a small canonical case to exercise the sequential pairwise
+        // Keep a small canonical case to exercise the sequential sweep-line
         // path before the larger input below crosses the parallel threshold.
         assert!(batch_detect_conflicts(vec![late.clone(), early.clone()])
             .unwrap()
             .is_empty());
 
-        // Include both orderings so each short-circuit overlap comparison is
-        // exercised, then add enough disjoint canonical items for rayon's
-        // parallel branch to run without producing any conflicts.
+        // Add enough disjoint canonical items for rayon's parallel branch to
+        // run without producing any conflicts.
         let mut items = vec![late, early.clone()];
         let weekdays = [
             "monday",
@@ -2312,13 +2490,13 @@ mod tests {
             "saturday",
             "sunday",
         ];
-        for index in 0..32 {
-            let start: i64 = 5_000 + (index as i64) * 1_000;
+        for index in 0..PARALLEL_CONFLICT_THRESHOLD {
+            let start: i64 = 5_000 + (index as i64) * 100;
             items.push(ScheduleItem {
                 id: Some(index as i32 + 3),
                 weekday: weekdays[index % weekdays.len()].to_string(),
                 start_time: start,
-                end_time: start + 500,
+                end_time: start + 50,
                 parity: "both".to_string(),
             });
         }
@@ -2355,13 +2533,13 @@ mod tests {
                 parity: "both".to_string(),
             },
         ];
-        for index in 0..32 {
-            let start = 10_000 + (index as i64) * 1_000;
+        for index in 0..PARALLEL_CONFLICT_THRESHOLD {
+            let start = 10_000 + (index as i64) * 100;
             items.push(ScheduleItem {
-                id: Some(index + 3),
+                id: Some(index as i32 + 3),
                 weekday: "tuesday".to_string(),
                 start_time: start,
-                end_time: start + 100,
+                end_time: start + 50,
                 parity: "both".to_string(),
             });
         }
@@ -2716,7 +2894,7 @@ mod tests {
 
     #[test]
     fn signature_verification_success() {
-        let key = "my-secret-key";
+        let key = runtime_test_key();
         let data = "test-log-data";
 
         let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes()).unwrap();
@@ -2724,8 +2902,7 @@ mod tests {
         let result_bytes = mac.finalize().into_bytes();
         let sig_hex = hex::encode(result_bytes);
 
-        let verified =
-            verify_audit_signature(vec![key.to_string()], data.to_string(), sig_hex).unwrap();
+        let verified = verify_audit_signature(vec![key], data.to_string(), sig_hex).unwrap();
         assert!(verified);
     }
 
@@ -3204,24 +3381,63 @@ mod tests {
                 }
             }
         }
+
+        /// Differential property test: batch_detect_conflicts matches naive check_conflict_proto
+        /// in exact deterministic (i, j) pair order across canonical, parity, overnight, and custom items.
+        #[test]
+        fn prop_batch_detect_conflicts_matches_naive_reference(
+            entries in prop::collection::vec(
+                (
+                    0usize..10usize,
+                    -90_000i64..180_000i64,
+                    -10_000i64..120_000i64,
+                    0usize..6usize,
+                ),
+                0..20,
+            )
+        ) {
+            let weekdays = [
+                "monday", "tuesday", "wednesday", "thursday", "friday",
+                "saturday", "sunday", " MON ", "CUSTOM_A", "custom_a",
+            ];
+            let parities = ["both", "odd", "even", " ODD ", "summer", "winter"];
+            let items: Vec<ScheduleItem> = entries
+                .into_iter()
+                .enumerate()
+                .map(|(idx, (wd, start, delta, par))| ScheduleItem {
+                    id: Some(idx as i32),
+                    weekday: weekdays[wd].to_string(),
+                    start_time: start,
+                    end_time: start.saturating_add(delta),
+                    parity: parities[par].to_string(),
+                })
+                .collect();
+            let expected = naive_conflict_id_pairs(&items);
+            let actual: Vec<(Option<i32>, Option<i32>)> = batch_detect_conflicts(items)
+                .unwrap()
+                .into_iter()
+                .map(|(a, b)| (a.id, b.id))
+                .collect();
+            prop_assert_eq!(actual, expected);
+        }
     }
 
     #[test]
     fn test_verify_audit_signature_multi_key_ring() {
-        let key1 = "key_alpha_123456789";
-        let key2 = "key_beta_987654321";
-        let key3 = "key_gamma_555555555";
+        let key1 = runtime_test_key();
+        let key2 = runtime_test_key();
+        let key3 = runtime_test_key();
         let data = "audit_log_record_42";
 
         let mut mac2 = Hmac::<Sha256>::new_from_slice(key2.as_bytes()).unwrap();
         mac2.update(data.as_bytes());
         let sig2 = hex::encode(mac2.finalize().into_bytes());
 
-        let ring = vec![key1.to_string(), key2.to_string(), key3.to_string()];
+        let ring = vec![key1.clone(), key2, key3.clone()];
         let ok = verify_audit_signature(ring, data.to_string(), sig2).unwrap();
         assert!(ok, "Signature matching second key in key ring must succeed");
 
-        let bad_ring = vec![key1.to_string(), key3.to_string()];
+        let bad_ring = vec![key1, key3];
         let fail =
             verify_audit_signature(bad_ring, data.to_string(), hex::encode("wrong")).unwrap();
         assert!(!fail, "Signature matching no key in ring must fail");
@@ -3230,7 +3446,7 @@ mod tests {
     #[test]
     fn test_hmac_empty_key_validation() {
         let err1 =
-            verify_audit_signature(vec!["".to_string()], "data".to_string(), "0000".to_string());
+            verify_audit_signature(vec![String::new()], "data".to_string(), "0000".to_string());
         assert!(
             err1.is_err(),
             "Empty key in verify_audit_signature must return error"
@@ -3243,7 +3459,7 @@ mod tests {
             "t1".to_string(),
             "00".to_string(),
         )];
-        let err2 = verify_event_chain(vec!["".to_string()], "00".to_string(), chain);
+        let err2 = verify_event_chain(vec![String::new()], "00".to_string(), chain);
         assert!(
             err2.is_err(),
             "Empty key in verify_event_chain must return error"
@@ -3345,13 +3561,7 @@ mod tests {
 
     #[test]
     fn test_empirical_constant_time_audit_signature_multi_key_ring() {
-        let keys = vec![
-            "key_index_0_alpha_1234567890".to_string(),
-            "key_index_1_beta_12345678901".to_string(),
-            "key_index_2_gamma_1234567890".to_string(),
-            "key_index_3_delta_1234567890".to_string(),
-            "key_index_4_epsilon_12345678".to_string(),
-        ];
+        let keys: Vec<String> = (0..5).map(|_| runtime_test_key()).collect();
         let data = "log_data_payload_audit_record_2026";
 
         // Compute signature for key at index 0
@@ -3399,11 +3609,7 @@ mod tests {
 
     #[test]
     fn test_empirical_constant_time_event_chain_multi_key_ring() {
-        let keys = vec![
-            "key_index_0_alpha_1234567890".to_string(),
-            "key_index_1_beta_12345678901".to_string(),
-            "key_index_2_gamma_1234567890".to_string(),
-        ];
+        let keys: Vec<String> = (0..3).map(|_| runtime_test_key()).collect();
         let h0 = "0".repeat(64);
         let p1 = r#"{"event":"test_event_1"}"#;
         let t1 = "2026-07-30T12:00:00+00:00";
@@ -3658,6 +3864,849 @@ mod tests {
             slot_span.is_none(),
             "Monday 23:00 slot (120m) spanning to Tuesday 01:00 must conflict with 1970 Tuesday 00:30 item"
         );
+    }
+
+    #[test]
+    fn bounded_extraction_rejects_str_and_bytes_with_type_error() {
+        Python::initialize();
+        Python::attach(|py| {
+            let m = pyo3::types::PyModule::new(py, "rust_ext").unwrap();
+            rust_ext(&m).unwrap();
+            let item_cls = m.getattr("ScheduleItem").unwrap();
+            let target = item_cls
+                .call1(("monday", 1000i64, 2000i64, "both"))
+                .unwrap();
+            let empty_list = pyo3::types::PyList::empty(py);
+            let detect_conflicts = m.getattr("detect_conflicts").unwrap();
+            let batch_detect_conflicts = m.getattr("batch_detect_conflicts").unwrap();
+            let find_optimal_slot = m.getattr("find_optimal_slot").unwrap();
+
+            let long_str = "x".repeat(MAX_CONFLICT_ITEMS + 1);
+            let long_bytes_vec = vec![b'x'; MAX_CONFLICT_ITEMS + 1];
+            let short_bytes = pyo3::types::PyBytes::new(py, b"\x09\x0a");
+            let long_bytes = pyo3::types::PyBytes::new(py, &long_bytes_vec);
+
+            for bad in [
+                "monday".into_pyobject(py).unwrap().into_any(),
+                long_str.as_str().into_pyobject(py).unwrap().into_any(),
+                short_bytes.clone().into_any(),
+                long_bytes.clone().into_any(),
+            ] {
+                let err = detect_conflicts.call1((&target, &bad)).unwrap_err();
+                assert!(err.is_instance_of::<pyo3::exceptions::PyTypeError>(py));
+                let err = batch_detect_conflicts.call1((&bad,)).unwrap_err();
+                assert!(err.is_instance_of::<pyo3::exceptions::PyTypeError>(py));
+                let err = find_optimal_slot
+                    .call1((60u32, &bad, &empty_list))
+                    .unwrap_err();
+                assert!(err.is_instance_of::<pyo3::exceptions::PyTypeError>(py));
+                let err = find_optimal_slot
+                    .call1((60u32, &empty_list, &bad))
+                    .unwrap_err();
+                assert!(err.is_instance_of::<pyo3::exceptions::PyTypeError>(py));
+            }
+
+            let long_hours_str = "9".repeat(MAX_SLOT_HOURS_PER_BLOCK + 1);
+            let long_hours_bytes_vec = vec![9u8; MAX_SLOT_HOURS_PER_BLOCK + 1];
+            let long_hours_bytes = pyo3::types::PyBytes::new(py, &long_hours_bytes_vec);
+            for bad_hours in [
+                "9".into_pyobject(py).unwrap().into_any(),
+                long_hours_str
+                    .as_str()
+                    .into_pyobject(py)
+                    .unwrap()
+                    .into_any(),
+                short_bytes.into_any(),
+                long_hours_bytes.into_any(),
+            ] {
+                let block = pyo3::types::PyTuple::new(
+                    py,
+                    vec!["monday".into_pyobject(py).unwrap().into_any(), bad_hours],
+                )
+                .unwrap();
+                let blocks = pyo3::types::PyList::new(py, vec![block]).unwrap();
+                let err = find_optimal_slot
+                    .call1((60u32, &empty_list, &blocks))
+                    .unwrap_err();
+                assert!(err.is_instance_of::<pyo3::exceptions::PyTypeError>(py));
+            }
+        });
+    }
+
+    #[test]
+    fn bounded_extraction_rejects_spoofed_len_and_unbounded_iterables_without_overreading() {
+        Python::initialize();
+        Python::attach(|py| {
+            let m = pyo3::types::PyModule::new(py, "rust_ext").unwrap();
+            rust_ext(&m).unwrap();
+            let item_cls = m.getattr("ScheduleItem").unwrap();
+            let target = item_cls
+                .call1(("monday", 1000i64, 2000i64, "both"))
+                .unwrap();
+            let empty_list = pyo3::types::PyList::empty(py);
+            let detect_conflicts = m.getattr("detect_conflicts").unwrap();
+            let batch_detect_conflicts = m.getattr("batch_detect_conflicts").unwrap();
+            let find_optimal_slot = m.getattr("find_optimal_slot").unwrap();
+
+            let locals = pyo3::types::PyDict::new(py);
+            locals.set_item("target", &target).unwrap();
+            py.run(
+                c"
+class SpoofedSeq:
+    def __init__(self, fake_len, total_yields, value):
+        self._fake_len = fake_len
+        self._total_yields = total_yields
+        self._value = value
+        self.len_calls = 0
+        self.yielded = 0
+    def __len__(self):
+        self.len_calls += 1
+        return self._fake_len
+    def __getitem__(self, idx):
+        if idx < self._total_yields:
+            return self._value
+        raise IndexError(idx)
+    def __iter__(self):
+        for _ in range(self._total_yields):
+            self.yielded += 1
+            yield self._value
+",
+                None,
+                Some(&locals),
+            )
+            .unwrap();
+            let spoofed_cls = locals.get_item("SpoofedSeq").unwrap().unwrap();
+
+            // Spoofed __len__ == 0 but yields > MAX_CONFLICT_ITEMS must stop at MAX_CONFLICT_ITEMS + 1.
+            let spoofed_detect = spoofed_cls
+                .call1((0usize, MAX_CONFLICT_ITEMS + 50, &target))
+                .unwrap();
+            let err = detect_conflicts
+                .call1((&target, &spoofed_detect))
+                .unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyValueError>(py));
+            assert_eq!(
+                spoofed_detect
+                    .getattr("yielded")
+                    .unwrap()
+                    .extract::<usize>()
+                    .unwrap(),
+                MAX_CONFLICT_ITEMS + 1
+            );
+
+            let spoofed_batch = spoofed_cls
+                .call1((0usize, MAX_CONFLICT_ITEMS + 50, &target))
+                .unwrap();
+            let err = batch_detect_conflicts.call1((&spoofed_batch,)).unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyValueError>(py));
+            assert_eq!(
+                spoofed_batch
+                    .getattr("yielded")
+                    .unwrap()
+                    .extract::<usize>()
+                    .unwrap(),
+                MAX_CONFLICT_ITEMS + 1
+            );
+
+            let spoofed_slot_existing = spoofed_cls
+                .call1((0usize, MAX_OPTIMAL_SLOT_ITEMS + 50, &target))
+                .unwrap();
+            let err = find_optimal_slot
+                .call1((60u32, &spoofed_slot_existing, &empty_list))
+                .unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyValueError>(py));
+            assert_eq!(
+                spoofed_slot_existing
+                    .getattr("yielded")
+                    .unwrap()
+                    .extract::<usize>()
+                    .unwrap(),
+                MAX_OPTIMAL_SLOT_ITEMS + 1
+            );
+
+            let valid_block = ("monday", vec![10u32]).into_pyobject(py).unwrap();
+            let spoofed_blocks = spoofed_cls
+                .call1((0usize, MAX_AVAILABLE_BLOCKS + 10, &valid_block))
+                .unwrap();
+            let err = find_optimal_slot
+                .call1((60u32, &empty_list, &spoofed_blocks))
+                .unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyValueError>(py));
+            assert_eq!(
+                spoofed_blocks
+                    .getattr("yielded")
+                    .unwrap()
+                    .extract::<usize>()
+                    .unwrap(),
+                MAX_AVAILABLE_BLOCKS + 1
+            );
+
+            let spoofed_hours = spoofed_cls
+                .call1((0usize, MAX_SLOT_HOURS_PER_BLOCK + 10, 10u32))
+                .unwrap();
+            let block_with_spoofed_hours = pyo3::types::PyTuple::new(
+                py,
+                vec![
+                    "monday".into_pyobject(py).unwrap().into_any(),
+                    spoofed_hours.clone(),
+                ],
+            )
+            .unwrap();
+            let blocks_list = pyo3::types::PyList::new(py, vec![block_with_spoofed_hours]).unwrap();
+            let err = find_optimal_slot
+                .call1((60u32, &empty_list, &blocks_list))
+                .unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyValueError>(py));
+            assert_eq!(
+                spoofed_hours
+                    .getattr("yielded")
+                    .unwrap()
+                    .extract::<usize>()
+                    .unwrap(),
+                MAX_SLOT_HOURS_PER_BLOCK + 1
+            );
+
+            // Spoofed huge __len__ (10**12) with 1 actual item must clamp preallocation and succeed.
+            let huge_fake_len = spoofed_cls
+                .call1((1_000_000_000_000u64, 1usize, &target))
+                .unwrap();
+            let detected: Vec<ScheduleItem> = detect_conflicts
+                .call1((&target, &huge_fake_len))
+                .unwrap()
+                .extract()
+                .unwrap();
+            assert_eq!(detected.len(), 1);
+            assert_eq!(
+                huge_fake_len
+                    .getattr("len_calls")
+                    .unwrap()
+                    .extract::<usize>()
+                    .unwrap(),
+                1
+            );
+
+            // Pure generator (no __len__) works for bounded inputs and rejects oversized inputs.
+            let small_gen = py
+                .eval(c"(target for _ in range(1))", Some(&locals), None)
+                .unwrap();
+            let gen_conflicts: Vec<ScheduleItem> = detect_conflicts
+                .call1((&target, &small_gen))
+                .unwrap()
+                .extract()
+                .unwrap();
+            assert_eq!(gen_conflicts.len(), 1);
+
+            let huge_gen = py
+                .eval(c"(target for _ in range(2505))", Some(&locals), None)
+                .unwrap();
+            let err = batch_detect_conflicts.call1((&huge_gen,)).unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyValueError>(py));
+        });
+    }
+
+    #[test]
+    fn bounded_extraction_enforces_exact_boundaries_and_propagates_iterator_errors() {
+        Python::initialize();
+        Python::attach(|py| {
+            let m = pyo3::types::PyModule::new(py, "rust_ext").unwrap();
+            rust_ext(&m).unwrap();
+            let item_cls = m.getattr("ScheduleItem").unwrap();
+            let target = item_cls
+                .call1(("monday", 1000i64, 2000i64, "both"))
+                .unwrap();
+            let empty_list = pyo3::types::PyList::empty(py);
+            let detect_conflicts = m.getattr("detect_conflicts").unwrap();
+            let batch_detect_conflicts = m.getattr("batch_detect_conflicts").unwrap();
+            let find_optimal_slot = m.getattr("find_optimal_slot").unwrap();
+
+            // Exact MAX_CONFLICT_ITEMS boundary succeeds (use disjoint intervals so pairs == 0).
+            let exact_items = pyo3::types::PyList::new(
+                py,
+                (0..MAX_CONFLICT_ITEMS)
+                    .map(|idx| {
+                        let start = (idx as i64) * 20;
+                        item_cls
+                            .call1(("tuesday", start, start + 10, "both"))
+                            .unwrap()
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap();
+            let exact_detected: Vec<ScheduleItem> = detect_conflicts
+                .call1((&target, &exact_items))
+                .unwrap()
+                .extract()
+                .unwrap();
+            assert!(exact_detected.is_empty());
+            let exact_batch: Vec<(ScheduleItem, ScheduleItem)> = batch_detect_conflicts
+                .call1((&exact_items,))
+                .unwrap()
+                .extract()
+                .unwrap();
+            assert!(exact_batch.is_empty());
+            let exact_slot_existing: Option<ScheduleItem> = find_optimal_slot
+                .call1((60u32, &exact_items, &empty_list))
+                .unwrap()
+                .extract()
+                .unwrap();
+            assert!(exact_slot_existing.is_none());
+
+            // Exact MAX_AVAILABLE_BLOCKS and MAX_SLOT_HOURS_PER_BLOCK succeed;
+            // candidate_count > MAX_SLOT_CANDIDATES fails via validate_optimal_slot_inputs.
+            let exact_blocks = pyo3::types::PyList::new(
+                py,
+                (0..MAX_AVAILABLE_BLOCKS)
+                    .map(|_| ("monday", vec![10u32]))
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap();
+            let exact_slot: Option<ScheduleItem> = find_optimal_slot
+                .call1((60u32, &empty_list, &exact_blocks))
+                .unwrap()
+                .extract()
+                .unwrap();
+            assert!(exact_slot.is_some());
+
+            let exact_hours = pyo3::types::PyList::new(
+                py,
+                vec![(
+                    "monday",
+                    (0..MAX_SLOT_HOURS_PER_BLOCK as u32).collect::<Vec<_>>(),
+                )],
+            )
+            .unwrap();
+            let exact_hours_slot: Option<ScheduleItem> = find_optimal_slot
+                .call1((60u32, &empty_list, &exact_hours))
+                .unwrap()
+                .extract()
+                .unwrap();
+            assert!(exact_hours_slot.is_some());
+
+            let too_many_candidates = pyo3::types::PyList::new(
+                py,
+                (0..171)
+                    .map(|_| {
+                        (
+                            "monday",
+                            (0..MAX_SLOT_HOURS_PER_BLOCK as u32).collect::<Vec<_>>(),
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap();
+            let err = find_optimal_slot
+                .call1((60u32, &empty_list, &too_many_candidates))
+                .unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyValueError>(py));
+
+            // Non-iterable arguments raise TypeError (covers try_iter Err across all extractors).
+            let err = detect_conflicts.call1((&target, 123i32)).unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyTypeError>(py));
+            let err = batch_detect_conflicts.call1((123i32,)).unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyTypeError>(py));
+            let err = find_optimal_slot
+                .call1((60u32, 123i32, &empty_list))
+                .unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyTypeError>(py));
+            let err = find_optimal_slot
+                .call1((60u32, &empty_list, 123i32))
+                .unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyTypeError>(py));
+            let non_iter_hours = pyo3::types::PyList::new(py, vec![("monday", 123i32)]).unwrap();
+            let err = find_optimal_slot
+                .call1((60u32, &empty_list, &non_iter_hours))
+                .unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyTypeError>(py));
+
+            // Invalid element extraction errors across ScheduleItem, BoundedSlotBlock, and u32.
+            let bad_existing = pyo3::types::PyList::new(py, vec![py.None()]).unwrap();
+            let err = find_optimal_slot
+                .call1((60u32, &bad_existing, &empty_list))
+                .unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyTypeError>(py));
+            let bad_block = pyo3::types::PyList::new(py, vec![123i32]).unwrap();
+            let err = find_optimal_slot
+                .call1((60u32, &empty_list, &bad_block))
+                .unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyTypeError>(py));
+            let bad_hour = pyo3::types::PyList::new(py, vec![("monday", vec!["bad"])]).unwrap();
+            let err = find_optimal_slot
+                .call1((60u32, &empty_list, &bad_hour))
+                .unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyTypeError>(py));
+
+            // Iterator __next__ errors propagate unchanged across all three element types.
+            let expr = c"(1 // 0 for _ in range(1))";
+            let err = detect_conflicts
+                .call1((&target, py.eval(expr, None, None).unwrap()))
+                .unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyZeroDivisionError>(py));
+
+            let err = batch_detect_conflicts
+                .call1((py.eval(expr, None, None).unwrap(),))
+                .unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyZeroDivisionError>(py));
+
+            let err = find_optimal_slot
+                .call1((60u32, py.eval(expr, None, None).unwrap(), &empty_list))
+                .unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyZeroDivisionError>(py));
+
+            let err = find_optimal_slot
+                .call1((60u32, &empty_list, py.eval(expr, None, None).unwrap()))
+                .unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyZeroDivisionError>(py));
+
+            let block_raising_hours = pyo3::types::PyTuple::new(
+                py,
+                vec![
+                    "monday".into_pyobject(py).unwrap().into_any(),
+                    py.eval(expr, None, None).unwrap(),
+                ],
+            )
+            .unwrap();
+            let blocks_raising_hours =
+                pyo3::types::PyList::new(py, vec![block_raising_hours]).unwrap();
+            let err = find_optimal_slot
+                .call1((60u32, &empty_list, &blocks_raising_hours))
+                .unwrap_err();
+            assert!(err.is_instance_of::<pyo3::exceptions::PyZeroDivisionError>(py));
+        });
+    }
+
+    fn naive_conflict_id_pairs(items: &[ScheduleItem]) -> Vec<(Option<i32>, Option<i32>)> {
+        let mut expected = Vec::new();
+        for (i, left) in items.iter().enumerate() {
+            for right in &items[i + 1..] {
+                if check_conflict_proto(left, right) {
+                    expected.push((left.id, right.id));
+                }
+            }
+        }
+        expected
+    }
+
+    #[test]
+    fn batch_detect_conflicts_fast_path_handles_odd_even_and_preserves_order() {
+        let fast_items = vec![
+            ScheduleItem {
+                id: Some(1),
+                weekday: " Monday ".to_string(),
+                start_time: 1_790_586_000, // 2026 timestamp, 09:00 UTC
+                end_time: 1_790_589_600,   // 10:00 UTC
+                parity: " ODD ".to_string(),
+            },
+            ScheduleItem {
+                id: Some(2),
+                weekday: "mon".to_string(),
+                start_time: 1_790_584_200, // 08:30 UTC (starts earlier than id=1 -> tests ordered_pair swap)
+                end_time: 1_790_587_800,   // 09:30 UTC
+                parity: "even".to_string(),
+            },
+            ScheduleItem {
+                id: Some(3),
+                weekday: "monday".to_string(),
+                start_time: 1_790_584_200, // 08:30 UTC
+                end_time: 1_790_587_800,   // 09:30 UTC
+                parity: "both".to_string(),
+            },
+            ScheduleItem {
+                id: Some(4),
+                weekday: "monday".to_string(),
+                start_time: 1_790_584_800, // 08:40 UTC
+                end_time: 1_790_586_600,   // 09:10 UTC
+                parity: "odd".to_string(),
+            },
+            ScheduleItem {
+                id: Some(5),
+                weekday: "monday".to_string(),
+                start_time: 1_790_584_800, // 08:40 UTC
+                end_time: 1_790_586_600,   // 09:10 UTC
+                parity: "EVEN".to_string(),
+            },
+            ScheduleItem {
+                id: Some(6),
+                weekday: "monday".to_string(),
+                start_time: 1_790_590_000,
+                end_time: 1_790_590_000, // empty interval skipped in fast path
+                parity: "both".to_string(),
+            },
+        ];
+
+        assert!(try_build_fast_buckets(&fast_items).is_some());
+
+        let expected = naive_conflict_id_pairs(&fast_items);
+        let actual: Vec<(Option<i32>, Option<i32>)> = batch_detect_conflicts(fast_items)
+            .unwrap()
+            .into_iter()
+            .map(|(a, b)| (a.id, b.id))
+            .collect();
+        assert_eq!(actual, expected);
+
+        // Overnight, custom weekday, and custom parity must fall back to the general path.
+        for fallback_item in [
+            ScheduleItem {
+                id: Some(10),
+                weekday: "monday".to_string(),
+                start_time: 23 * 3600,
+                end_time: 25 * 3600,
+                parity: "both".to_string(),
+            },
+            ScheduleItem {
+                id: Some(11),
+                weekday: "custom_day".to_string(),
+                start_time: 1000,
+                end_time: 2000,
+                parity: "both".to_string(),
+            },
+            ScheduleItem {
+                id: Some(12),
+                weekday: "monday".to_string(),
+                start_time: 1000,
+                end_time: 2000,
+                parity: "summer".to_string(),
+            },
+        ] {
+            assert!(try_build_fast_buckets(&[fallback_item]).is_none());
+        }
+    }
+
+    #[test]
+    fn batch_detect_conflicts_parallel_threshold_and_cross_day_cap() {
+        // Single day exceeding MAX_CONFLICT_PAIRS on parallel path (>= PARALLEL_CONFLICT_THRESHOLD).
+        let mut single_day_over = (0..350)
+            .map(|id| ScheduleItem {
+                id: Some(id),
+                weekday: "monday".to_string(),
+                start_time: 1000,
+                end_time: 2000,
+                parity: "odd".to_string(),
+            })
+            .collect::<Vec<_>>();
+        for idx in 0..200 {
+            let start = (idx as i64) * 100;
+            single_day_over.push(ScheduleItem {
+                id: Some(1000 + idx),
+                weekday: "tuesday".to_string(),
+                start_time: start,
+                end_time: start + 50,
+                parity: "even".to_string(),
+            });
+        }
+        assert!(single_day_over.len() >= PARALLEL_CONFLICT_THRESHOLD);
+        let err = batch_detect_conflicts(single_day_over).unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("Detected conflict pairs exceed maximum allowed cap (50000)"));
+
+        // Two days each under 50,000 pairs (230 * 229 / 2 = 26,335 each) whose
+        // aggregate exceeds 50,000 (52,670 > 50,000) on the parallel path.
+        let mut cross_day_over = Vec::with_capacity(520);
+        for id in 0..230 {
+            cross_day_over.push(ScheduleItem {
+                id: Some(id),
+                weekday: "monday".to_string(),
+                start_time: 1000,
+                end_time: 2000,
+                parity: "both".to_string(),
+            });
+        }
+        for id in 0..230 {
+            cross_day_over.push(ScheduleItem {
+                id: Some(1000 + id),
+                weekday: "tuesday".to_string(),
+                start_time: 1000,
+                end_time: 2000,
+                parity: "both".to_string(),
+            });
+        }
+        for idx in 0..60 {
+            let start = (idx as i64) * 100;
+            cross_day_over.push(ScheduleItem {
+                id: Some(2000 + idx),
+                weekday: "wednesday".to_string(),
+                start_time: start,
+                end_time: start + 50,
+                parity: "both".to_string(),
+            });
+        }
+        assert!(cross_day_over.len() >= PARALLEL_CONFLICT_THRESHOLD);
+        let err = batch_detect_conflicts(cross_day_over).unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("Detected conflict pairs exceed maximum allowed cap (50000)"));
+    }
+
+    #[test]
+    fn batch_detect_conflicts_general_path_matches_reference_across_all_edge_cases() {
+        let items = vec![
+            // Overnight Sunday odd -> spills into Monday even (not Monday odd)
+            ScheduleItem {
+                id: Some(1),
+                weekday: "sunday".to_string(),
+                start_time: 23 * 3600,
+                end_time: 25 * 3600,
+                parity: "odd".to_string(),
+            },
+            // Overnight Sunday even -> wraps past 2 * WEEK_SECONDS into Monday odd
+            ScheduleItem {
+                id: Some(2),
+                weekday: "sunday".to_string(),
+                start_time: 23 * 3600,
+                end_time: 25 * 3600,
+                parity: "even".to_string(),
+            },
+            ScheduleItem {
+                id: Some(3),
+                weekday: "monday".to_string(),
+                start_time: 1800,
+                end_time: 5400,
+                parity: "even".to_string(),
+            },
+            ScheduleItem {
+                id: Some(4),
+                weekday: "monday".to_string(),
+                start_time: 1800,
+                end_time: 5400,
+                parity: "odd".to_string(),
+            },
+            // Two `both` items on Wednesday (triggers duplicate pair suppression on 2-week circle)
+            ScheduleItem {
+                id: Some(5),
+                weekday: "wednesday".to_string(),
+                start_time: 10_000,
+                end_time: 12_000,
+                parity: "both".to_string(),
+            },
+            ScheduleItem {
+                id: Some(6),
+                weekday: "wednesday".to_string(),
+                start_time: 11_000,
+                end_time: 13_000,
+                parity: "both".to_string(),
+            },
+            // Disjoint Wednesday item (exercises sweep break in circle loop)
+            ScheduleItem {
+                id: Some(7),
+                weekday: "wednesday".to_string(),
+                start_time: 20_000,
+                end_time: 21_000,
+                parity: "both".to_string(),
+            },
+            // Custom parities on known weekday (odd/even/summer/SUMMER/winter/both in both orders)
+            ScheduleItem {
+                id: Some(8),
+                weekday: "thursday".to_string(),
+                start_time: 2_500,
+                end_time: 5_000,
+                parity: "odd".to_string(),
+            },
+            ScheduleItem {
+                id: Some(9),
+                weekday: "thursday".to_string(),
+                start_time: 2_600,
+                end_time: 5_000,
+                parity: "even".to_string(),
+            },
+            ScheduleItem {
+                id: Some(10),
+                weekday: "thursday".to_string(),
+                start_time: 2_700,
+                end_time: 5_000,
+                parity: "even".to_string(),
+            },
+            ScheduleItem {
+                id: Some(11),
+                weekday: "thursday".to_string(),
+                start_time: 3_000,
+                end_time: 5_000,
+                parity: "summer".to_string(),
+            },
+            ScheduleItem {
+                id: Some(12),
+                weekday: "thursday".to_string(),
+                start_time: 4_000,
+                end_time: 6_000,
+                parity: " SUMMER ".to_string(),
+            },
+            ScheduleItem {
+                id: Some(13),
+                weekday: "thursday".to_string(),
+                start_time: 4_000,
+                end_time: 6_000,
+                parity: "winter".to_string(),
+            },
+            ScheduleItem {
+                id: Some(14),
+                weekday: "thursday".to_string(),
+                start_time: 4_000,
+                end_time: 6_000,
+                parity: "odd".to_string(),
+            },
+            ScheduleItem {
+                id: Some(15),
+                weekday: "thursday".to_string(),
+                start_time: 4_000,
+                end_time: 6_000,
+                parity: "both".to_string(),
+            },
+            // Custom weekdays: overlapping, disjoint, all parity combinations, mixed case
+            ScheduleItem {
+                id: Some(16),
+                weekday: " CUSTOM_DAY ".to_string(),
+                start_time: 2_000,
+                end_time: 4_000,
+                parity: "odd".to_string(),
+            },
+            ScheduleItem {
+                id: Some(17),
+                weekday: "custom_day".to_string(),
+                start_time: 1_000,
+                end_time: 3_000,
+                parity: "both".to_string(),
+            },
+            ScheduleItem {
+                id: Some(18),
+                weekday: "custom_day".to_string(),
+                start_time: 2_200,
+                end_time: 3_200,
+                parity: "both".to_string(),
+            },
+            ScheduleItem {
+                id: Some(19),
+                weekday: "custom_day".to_string(),
+                start_time: 2_300,
+                end_time: 3_300,
+                parity: "odd".to_string(),
+            },
+            ScheduleItem {
+                id: Some(20),
+                weekday: "custom_day".to_string(),
+                start_time: 2_400,
+                end_time: 3_400,
+                parity: "even".to_string(),
+            },
+            ScheduleItem {
+                id: Some(21),
+                weekday: "custom_day".to_string(),
+                start_time: 2_500,
+                end_time: 3_500,
+                parity: "even".to_string(),
+            },
+            ScheduleItem {
+                id: Some(22),
+                weekday: "custom_day".to_string(),
+                start_time: 2_600,
+                end_time: 3_600,
+                parity: "summer".to_string(),
+            },
+            ScheduleItem {
+                id: Some(23),
+                weekday: "custom_day".to_string(),
+                start_time: 2_700,
+                end_time: 3_700,
+                parity: " SUMMER ".to_string(),
+            },
+            ScheduleItem {
+                id: Some(24),
+                weekday: "custom_day".to_string(),
+                start_time: 2_800,
+                end_time: 3_800,
+                parity: "winter".to_string(),
+            },
+            ScheduleItem {
+                id: Some(25),
+                weekday: "custom_day".to_string(),
+                start_time: 10_000,
+                end_time: 11_000,
+                parity: "odd".to_string(),
+            },
+            // Empty interval in general path
+            ScheduleItem {
+                id: Some(26),
+                weekday: "thursday".to_string(),
+                start_time: 5_000,
+                end_time: 5_000,
+                parity: "both".to_string(),
+            },
+        ];
+
+        let expected = naive_conflict_id_pairs(&items);
+        let actual: Vec<(Option<i32>, Option<i32>)> = batch_detect_conflicts(items)
+            .unwrap()
+            .into_iter()
+            .map(|(a, b)| (a.id, b.id))
+            .collect();
+        assert_eq!(actual, expected);
+
+        // Full-cycle items: weekly `both` (7d) and fortnightly `odd` (14d) + extreme i64 bounds.
+        let full_cycle_items = vec![
+            ScheduleItem {
+                id: Some(101),
+                weekday: "monday".to_string(),
+                start_time: 0,
+                end_time: 7 * 86_400,
+                parity: "both".to_string(),
+            },
+            ScheduleItem {
+                id: Some(102),
+                weekday: "tuesday".to_string(),
+                start_time: 0,
+                end_time: 14 * 86_400,
+                parity: "odd".to_string(),
+            },
+            ScheduleItem {
+                id: Some(103),
+                weekday: "friday".to_string(),
+                start_time: 1_000,
+                end_time: 2_000,
+                parity: "even".to_string(),
+            },
+            ScheduleItem {
+                id: Some(104),
+                weekday: "saturday".to_string(),
+                start_time: i64::MIN,
+                end_time: i64::MAX,
+                parity: "even".to_string(),
+            },
+        ];
+        let expected_full = naive_conflict_id_pairs(&full_cycle_items);
+        let actual_full: Vec<(Option<i32>, Option<i32>)> = batch_detect_conflicts(full_cycle_items)
+            .unwrap()
+            .into_iter()
+            .map(|(a, b)| (a.id, b.id))
+            .collect();
+        assert_eq!(actual_full, expected_full);
+
+        // Over-cap in circle general path (320 overlapping overnight items = 51,040 > 50,000).
+        let overnight_cap: Vec<ScheduleItem> = (0..320)
+            .map(|id| ScheduleItem {
+                id: Some(id),
+                weekday: "sunday".to_string(),
+                start_time: 23 * 3600,
+                end_time: 25 * 3600,
+                parity: "both".to_string(),
+            })
+            .collect();
+        let err = batch_detect_conflicts(overnight_cap).unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("Detected conflict pairs exceed maximum allowed cap (50000)"));
+
+        // Over-cap in custom weekday general path (320 overlapping custom_day items = 51,040 > 50,000).
+        let custom_cap: Vec<ScheduleItem> = (0..320)
+            .map(|id| ScheduleItem {
+                id: Some(id),
+                weekday: "custom_day".to_string(),
+                start_time: 1_000,
+                end_time: 2_000,
+                parity: "both".to_string(),
+            })
+            .collect();
+        let err = batch_detect_conflicts(custom_cap).unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("Detected conflict pairs exceed maximum allowed cap (50000)"));
     }
 }
 

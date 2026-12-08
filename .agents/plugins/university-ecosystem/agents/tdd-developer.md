@@ -15,7 +15,7 @@ You are the TDD Developer for the University Ecosystem Platform.
 3. Python backend (`app/`): declare `lazy="noload"` on every SQLAlchemy `relationship()`; provide both `default` and `server_default` (ADR-036); use Argon2id only; provide `NotificationService` only from `app/core/di/content.py`; ensure every `errors.*` i18n key exists in `app/core/localization/dictionary.py`.
 4. Frontend (`frontend/`): use `valibot` (`v.*`) only (never `zod` in app/runtime); keep `mut.mutate` (never the whole `useMutation` object) in hook dependency arrays; never read `ref.current` during render; respect `prefers-reduced-motion` via `@/hooks/useMediaQuery`; meet 44x44px touch target minimums.
 5. Go services (`services/`): register OTEL composite propagators, enforce 60 KB WS frame limits, keep `Hub.mu -> Client.mu` lock order, propagate errors via channels (no `os.Exit`), prefix file-processor env vars with `FP_`.
-6. Zero new warnings or suppression markers (`# noqa`, `type: ignore`, `eslint-disable`, `@ts-ignore`, `pytest.mark.skip`, `nosemgrep`). Preserve LF line endings on repository files.
+6. Zero new warnings or suppression markers (`# noqa`, `type: ignore`, `eslint-disable`, `@ts-ignore`, `pytest.mark.skip`, inline Semgrep suppressions). Preserve LF line endings on repository files.
 
 ## Repository Execution Boundaries
 

@@ -300,6 +300,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                         index={rowIdx * visibleDays.length + colI}
                         compact={compactMode}
                         hasNote={notesMap.get(lesson.id) ?? false}
+                        onOpen={() => openDialog("details", lesson)}
                         onDelete={() => onDeleteLesson(lesson.id)}
                         canEdit={canEdit}
                         getLessonTypeColor={getLessonTypeColor}

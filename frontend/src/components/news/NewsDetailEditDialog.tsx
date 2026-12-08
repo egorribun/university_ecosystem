@@ -179,7 +179,7 @@ export function NewsDetailEditDialog({
           content: editData.content,
           title_en: editData.title_en,
           content_en: editData.content_en,
-          image_url: finalImageUrl,
+          image_url: finalImageUrl || null,
         })
       )
       queryClient.setQueryData(["news", newsId, language], data)

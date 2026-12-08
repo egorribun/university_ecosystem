@@ -185,7 +185,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
         content: data.content,
         title_en: data.title_en || null,
         content_en: data.content_en || null,
-        image_url: imgUrl,
+        image_url: imgUrl || null,
       }
 
       try {

@@ -16702,15 +16702,54 @@ def test_stage_a_operation_case_table_matches_literal_declarations():
             for target in node.targets
         )
     )
-    assert len(table) == 59
-    assert sum(map(len, table.values())) == 93
-    for source, declarations in table.items():
-        lines = (
-            (root / "frontend/tests/e2e-live" / source).read_text(encoding="utf-8")
-        ).splitlines()
-        assert len(set(declarations)) == len(declarations)
-        for line in declarations:
-            assert lines[line - 1].lstrip().startswith('test("')
+    live_dir = root / "frontend/tests/e2e-live"
+    expected: dict[str, tuple[int, ...]] = {}
+    for spec in sorted(live_dir.glob("*.live.spec.ts")):
+        lines = spec.read_text(encoding="utf-8").splitlines()
+        found: list[int] = []
+        for idx, raw_line in enumerate(lines, start=1):
+            stripped = raw_line.lstrip()
+            if stripped.startswith(('test("', 'storyVisibilityTest("')) or (
+                stripped in ("test(", "storyVisibilityTest(")
+                and idx < len(lines)
+                and lines[idx].lstrip().startswith('"')
+            ):
+                found.append(idx)
+        if found:
+            expected[spec.name] = tuple(found)
+    assert list(table) == sorted(table)
+    assert table == expected
+    assert len(table) == 68
+    assert sum(map(len, table.values())) == 112
+
+
+def test_stage_a_operation_parser_accepts_group_e_logout_and_story_visibility_cases():
+    parse = _stage_a_operation_parser()
+    assert callable(parse), "the Stage A parser must exist"
+    rows = [
+        _stage_a_operation_row(
+            source="auth-logout.live.spec.ts",
+            line=10,
+            operation="auth-login",
+            phase="setup",
+        ),
+        _stage_a_operation_row(
+            source="schedule-conflict.live.spec.ts",
+            line=208,
+            operation="auth-login",
+            phase="setup",
+        ),
+        _stage_a_operation_row(
+            source="story-viewer-memory.live.spec.ts",
+            line=465,
+            operation="auth-login",
+            phase="setup",
+        ),
+    ]
+    result = parse("".join(rows))
+    assert len(result["records"]) == 3
+    assert result["completeness"] == "unverified"
+    assert result["correlation"] == "unambiguous"
 
 
 def test_stage_a_operation_parser_caps_each_attempt_across_phases():

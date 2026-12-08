@@ -74,7 +74,7 @@ describe("NewsFormDialog defensive errors", () => {
     )
   })
 
-  it("submits an empty uploaded URL without losing the form flow", async () => {
+  it("omits image_url when uploadNewsImage returns an empty string", async () => {
     uploadNewsImageMock.mockResolvedValueOnce("")
     createNewsMock.mockResolvedValueOnce({} as never)
     const user = userEvent.setup()
@@ -89,7 +89,9 @@ describe("NewsFormDialog defensive errors", () => {
     await user.click(screen.getByRole("button", { name: /Publish/i }))
 
     await waitFor(() =>
-      expect(createNewsMock).toHaveBeenCalledWith(expect.objectContaining({ image_url: "" }))
+      expect(createNewsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "No URL", content: "Content", image_url: undefined })
+      )
     )
   })
 

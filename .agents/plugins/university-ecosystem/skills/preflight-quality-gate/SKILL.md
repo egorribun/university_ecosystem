@@ -44,7 +44,7 @@ Writes an ignored JSON report to `artifacts/fast-preflight/fast-preflight.json` 
 
 ## 3. ADR-047 Non-Negotiable Checklist
 
-- Zero new warnings, zero new inline suppressions (`# noqa`, `type: ignore`, `eslint-disable`, `@ts-ignore`, `nosemgrep`, `pytest.mark.skip`).
+- Zero new warnings, zero new inline suppressions (`# noqa`, `type: ignore`, `eslint-disable`, `@ts-ignore`, inline Semgrep suppressions, `pytest.mark.skip`).
 - Tier 0 files (including all migrations in `alembic/versions/`) require **100%** line, statement, branch, and function coverage.
 - Every `errors.*` translation key added in `app/` must exist in `app/core/localization/dictionary.py` (`uv run pytest tests/test_localization_key_coverage.py -q`).
 - Never bypass hooks with `--no-verify`; fix the underlying issue.

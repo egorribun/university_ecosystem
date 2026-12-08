@@ -88,6 +88,7 @@ export const LessonCard = memo(function LessonCard({
       onKeyDown={
         onOpen
           ? (e) => {
+              if (e.target !== e.currentTarget) return
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault()
                 onOpen()
@@ -221,18 +222,21 @@ export const LessonCard = memo(function LessonCard({
         </div>
       )}
 
-      {/* ── Delete button (hover reveal) ────────────────── */}
+      {/* ── Delete button (hover reveal, always visible on touch devices) ── */}
       {canEdit && (
         <button
+          type="button"
           id={`delete-lesson-${lesson.id}`}
           aria-label={t("schedule:aria.deleteLesson")}
           onClick={(e) => {
             e.stopPropagation()
             onDelete()
           }}
-          className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded border border-border-subtle bg-surface text-text-secondary opacity-0 transition-all duration-fast hover:bg-error-text hover:text-inverse-text group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-brand"
+          className="group/delete absolute -right-1.5 -top-1.5 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-text-secondary opacity-0 transition-opacity duration-fast [@media(hover:none)]:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
-          <DeleteIcon size={11} aria-hidden="true" />
+          <span className="flex h-6 w-6 items-center justify-center rounded border border-border-subtle bg-surface transition-colors duration-fast group-hover/delete:border-error-text group-hover/delete:bg-error-text group-hover/delete:text-inverse-text">
+            <DeleteIcon size={12} aria-hidden="true" />
+          </span>
         </button>
       )}
     </div>

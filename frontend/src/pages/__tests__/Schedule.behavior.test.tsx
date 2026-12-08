@@ -674,6 +674,42 @@ describe("Schedule page behavior", () => {
     expect(screen.queryByRole("button", { name: /reset filters/i })).not.toBeInTheDocument()
   })
 
+  it("filters past lessons encoded as ISO 8601 timestamps as well as HH:MM", async () => {
+    const isoPast = {
+      ...baseLesson,
+      id: "iso-past",
+      start_time: "1970-01-05T09:00:00",
+      end_time: "1970-01-05T10:30:00",
+    }
+    const isoFuture = {
+      ...baseLesson,
+      id: "iso-future",
+      start_time: "1970-01-05T11:15:00",
+      end_time: "1970-01-05T12:45:00",
+    }
+    const hhmmPast = {
+      ...baseLesson,
+      id: "hhmm-past",
+      start_time: "08:00",
+      end_time: "09:30",
+    }
+    const hhmmFuture = {
+      ...baseLesson,
+      id: "hhmm-future",
+      start_time: "13:00",
+      end_time: "14:30",
+    }
+    uiState.showPastLessons = false
+    scheduleState.hasToday = true
+    scheduleState.nowTick = new Date("2026-10-18T11:00:00Z")
+    scheduleState.schedule = [isoPast, isoFuture, hhmmPast, hhmmFuture]
+    scheduleState.rawSchedule = [...scheduleState.schedule]
+
+    await renderSchedule("UTC")
+
+    expect(screen.getByTestId("visible-lesson-ids")).toHaveTextContent(/^iso-future,hhmm-future$/)
+  })
+
   it("ignores stale keyboard cells and an unavailable current weekday index", async () => {
     scheduleState.hasToday = true
     scheduleState.todayIdx = 99

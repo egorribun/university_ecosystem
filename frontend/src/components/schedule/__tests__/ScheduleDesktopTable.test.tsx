@@ -97,8 +97,13 @@ let resizeObserverCallback: ResizeObserverCallback | undefined
 const resizeObserverDisconnect = vi.fn()
 
 function ContextProbe() {
-  const { addDay, activeDialog } = useSchedulePage()
-  return <div data-testid="schedule-context-probe">{`${addDay ?? ""}:${activeDialog ?? ""}`}</div>
+  const { addDay, activeDialog, selectedLesson } = useSchedulePage()
+  return (
+    <>
+      <div data-testid="schedule-context-probe">{`${addDay ?? ""}:${activeDialog ?? ""}`}</div>
+      <div data-testid="schedule-selected-lesson">{selectedLesson?.id ?? ""}</div>
+    </>
+  )
 }
 
 function baseProps(overrides: Partial<Props> = {}): Props {
@@ -349,6 +354,21 @@ describe("ScheduleDesktopTable", () => {
 
     expect(onDeleteLesson).toHaveBeenCalledTimes(1)
     expect(onDeleteLesson).toHaveBeenCalledWith("l1")
+    expect(screen.getByTestId("schedule-context-probe")).toHaveTextContent(":")
+  })
+
+  it("opens the lesson details dialog on click and keyboard activation in desktop view", async () => {
+    await renderTable(baseProps())
+
+    const firstCard = screen.getByRole("button", { name: "Linear Algebra, 09:00–10:30, 101" })
+    fireEvent.click(firstCard)
+    expect(screen.getByTestId("schedule-context-probe")).toHaveTextContent(":details")
+    expect(screen.getByTestId("schedule-selected-lesson")).toHaveTextContent("l1")
+
+    const secondCard = screen.getByRole("button", { name: "Programming, 10:40–12:10, 202" })
+    fireEvent.keyDown(secondCard, { key: "Enter" })
+    expect(screen.getByTestId("schedule-context-probe")).toHaveTextContent(":details")
+    expect(screen.getByTestId("schedule-selected-lesson")).toHaveTextContent("l2")
   })
 
   it("opens the add dialog for the selected weekday", async () => {

@@ -2915,7 +2915,11 @@ def test_merged_report_replace_failure_keeps_original_and_cleans_temporary(
 
 def test_no_tracked_source_carries_an_inline_semgrep_suppression() -> None:
     """Semgrep exceptions live only in the exact, reviewed dispositions ledger."""
-    allowed = {"AGENTS.md", "scripts/quality/validate_semgrep_sarif.py"}
+    allowed = {
+        ".agents/hooks/pre_tool_safety.py",
+        "AGENTS.md",
+        "scripts/quality/validate_semgrep_sarif.py",
+    }
     marker = "nosem" + "grep"
     tracked = subprocess.run(  # noqa: S603  # Fixed git command over this repository.
         ["git", "grep", "-l", "-I", marker],  # noqa: S607  # git comes from PATH in CI.

@@ -112,8 +112,7 @@ export function resolveProxyImageUrl(
   }
 
   // Return absolute URL or path-relative depending on origin presence
-  const resolved = url.toString()
-  return resolved.startsWith(DUMMY_BASE) ? resolved.slice(DUMMY_BASE.length) : resolved
+  return url.origin === DUMMY_BASE ? `${url.pathname}${url.search}${url.hash}` : url.toString()
 }
 
 export function addVersionParam(url?: string, version?: string | number | null): string {
@@ -127,8 +126,9 @@ export function addVersionParam(url?: string, version?: string | number | null):
     if (hasProtocol(url)) {
       return parsed.toString()
     }
-    const relative = parsed.toString()
-    return relative.startsWith(DUMMY_BASE) ? relative.slice(DUMMY_BASE.length) : relative
+    return parsed.origin === DUMMY_BASE
+      ? `${parsed.pathname}${parsed.search}${parsed.hash}`
+      : parsed.toString()
   } catch {
     const separator = url.includes("?") ? "&" : "?"
     return `${url}${separator}_v=${encodeURIComponent(value)}`
@@ -164,11 +164,10 @@ export function sanitizeUrl(url: string): string | null {
     }
 
     // Return a normalized, sanitized URL string. For relative URLs we strip the dummy base.
-    const sanitized = parsed.toString()
-    if (base === DUMMY_BASE && !hasProtocol(trimmed) && sanitized.startsWith(DUMMY_BASE)) {
-      return sanitized.slice(DUMMY_BASE.length)
+    if (base === DUMMY_BASE && !hasProtocol(trimmed) && parsed.origin === DUMMY_BASE) {
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`
     }
-    return sanitized
+    return parsed.toString()
   } catch {
     // If parsing fails, treat URL as unsafe
     return null

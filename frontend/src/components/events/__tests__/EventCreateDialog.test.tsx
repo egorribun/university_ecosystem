@@ -21,8 +21,8 @@ vi.mock("react-i18next", () => ({
 vi.mock("@/contexts/CampusTimezoneContext", () => ({
   useCampusTimezone: () => campusTimezone.current,
 }))
-// NEVER let the upload request reach MSW — module-mock the api fn directly.
-// vi.hoisted so the fn exists before the hoisted vi.mock factory runs.
+// Regression guard: EventCreateDialog must never invoke uploadEventImage eagerly
+// on file selection (where event_id would default to 0 before the event exists).
 const { uploadEventImage } = vi.hoisted(() => ({
   uploadEventImage: vi.fn<(file: File) => Promise<string>>(() =>
     Promise.resolve("https://cdn.example.com/uploaded.png")
@@ -32,6 +32,7 @@ vi.mock("@/api/events", () => ({ uploadEventImage }))
 
 import {
   EventCreateDialog,
+  EventImageAttachError,
   canSubmitEventDraft,
   createUploadGenerationCleanup,
   firstSelectedFile,
@@ -126,17 +127,12 @@ describe("EventCreateDialog", () => {
       startsAt: "2026-01-15T10:00",
       endsAt: "2026-01-15T11:00",
       normalizedLocation: "Room",
-      imageUploading: false,
-      imageUploadFailed: false,
       dateError: false,
     } as const
     expect(canSubmitEventDraft(valid)).toBe(true)
     for (const key of ["normalizedTitle", "startsAt", "endsAt", "normalizedLocation"] as const) {
       expect(canSubmitEventDraft({ ...valid, [key]: "" })).toBe(false)
     }
-    expect(canSubmitEventDraft({ ...valid, imageUploading: true })).toBe(false)
-    const failedUpload = { ...valid, imageUploadFailed: true }
-    expect(canSubmitEventDraft(failedUpload)).toBe(false)
     expect(canSubmitEventDraft({ ...valid, dateError: true })).toBe(false)
   })
 
@@ -342,115 +338,269 @@ describe("EventCreateDialog", () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it("blocks event creation after an image upload fails", async () => {
-    const user = userEvent.setup()
-    const onCreated = vi.fn()
-    uploadEventImage.mockRejectedValueOnce(new Error("upload failed"))
-
+  it("previews a selected image locally without calling uploadEventImage and forwards the File on submit", async () => {
     const urlCtor = URL as unknown as {
       createObjectURL?: (obj: unknown) => string
       revokeObjectURL?: (url: string) => void
     }
-    const previousCreate = urlCtor.createObjectURL
-    const previousRevoke = urlCtor.revokeObjectURL
-    urlCtor.createObjectURL = vi.fn(() => "blob:failed-upload")
-    urlCtor.revokeObjectURL = vi.fn()
+    const prevCreate = urlCtor.createObjectURL
+    const prevRevoke = urlCtor.revokeObjectURL
+    const createObjectURL = vi
+      .fn<(object: unknown) => string>()
+      .mockReturnValueOnce("blob:first-preview")
+      .mockReturnValueOnce("blob:second-preview")
+    const revokeObjectURL = vi.fn()
+    urlCtor.createObjectURL = createObjectURL
+    urlCtor.revokeObjectURL = revokeObjectURL
 
     try {
+      const user = userEvent.setup()
+      const onCreated = vi.fn()
+      const onClose = vi.fn()
+      render(<EventCreateDialog {...baseProps} onCreated={onCreated} onClose={onClose} />)
+
+      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      const file = new File(["x"], "banner.png", { type: "image/png" })
+      await user.upload(fileInput, file)
+
+      expect(uploadEventImage).not.toHaveBeenCalled()
+      expect(screen.getByText("events:form.imageSelected")).toBeInTheDocument()
+      expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:first-preview")
+
+      const replacement = new File(["y"], "replacement.png", { type: "image/png" })
+      await user.upload(fileInput, replacement)
+
+      expect(uploadEventImage).not.toHaveBeenCalled()
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:first-preview")
+      expect(screen.getByAltText("events:alt.preview")).toHaveAttribute(
+        "src",
+        "blob:second-preview"
+      )
+
+      await user.type(fieldByLabel("events:form.title"), "With Image")
+      await user.type(fieldByLabel("events:form.location"), "Hall C")
+      await user.type(fieldByLabel("events:form.start"), "2026-01-15T10:00")
+      await user.type(fieldByLabel("events:form.end"), "2026-01-15T12:00")
+      const submit = screen.getByRole("button", { name: "common:buttons.create" })
+      expect(submit).toBeEnabled()
+      await user.click(submit)
+
+      expect(onCreated).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "With Image",
+          location: "Hall C",
+        }),
+        { imageFile: replacement, createdEventId: null }
+      )
+      const submittedDraft = onCreated.mock.calls[0]?.[0] as Record<string, unknown>
+      expect(submittedDraft).not.toHaveProperty("image_url")
+      expect(onClose).toHaveBeenCalledOnce()
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:second-preview")
+    } finally {
+      urlCtor.createObjectURL = prevCreate
+      urlCtor.revokeObjectURL = prevRevoke
+    }
+  })
+
+  it("allows clearing a selected image and submitting without an image", async () => {
+    const urlCtor = URL as unknown as {
+      createObjectURL?: (obj: unknown) => string
+      revokeObjectURL?: (url: string) => void
+    }
+    const prevCreate = urlCtor.createObjectURL
+    const prevRevoke = urlCtor.revokeObjectURL
+    urlCtor.createObjectURL = vi.fn(() => "blob:clear-me")
+    const revokeObjectURL = vi.fn()
+    urlCtor.revokeObjectURL = revokeObjectURL
+
+    try {
+      const user = userEvent.setup()
+      const onCreated = vi.fn()
       render(<EventCreateDialog {...baseProps} onCreated={onCreated} />)
-      await user.type(fieldByLabel("events:form.title"), "Needs a cover")
-      await user.type(fieldByLabel("events:form.location"), "Campus hall")
+
+      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      await user.upload(fileInput, new File(["x"], "cover.png", { type: "image/png" }))
+      expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:clear-me")
+
+      await user.click(screen.getByRole("button", { name: "common:buttons.clear" }))
+      expect(screen.queryByAltText("events:alt.preview")).not.toBeInTheDocument()
+      expect(screen.getByText("events:form.uploadImage")).toBeInTheDocument()
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:clear-me")
+
+      await user.type(fieldByLabel("events:form.title"), "No cover")
+      await user.type(fieldByLabel("events:form.location"), "Hall D")
       await user.type(fieldByLabel("events:form.start"), "2026-01-15T10:00")
       await user.type(fieldByLabel("events:form.end"), "2026-01-15T11:00")
-      await user.upload(
-        document.querySelector<HTMLInputElement>('input[type="file"]')!,
-        new File(["image"], "cover.png", { type: "image/png" })
-      )
+      await user.click(screen.getByRole("button", { name: "common:buttons.create" }))
 
-      expect(await screen.findByRole("alert")).toHaveTextContent(
-        "events:detail.upload.errors.failed"
-      )
-      expect(screen.getByRole("button", { name: "common:buttons.create" })).toBeDisabled()
-      expect(onCreated).not.toHaveBeenCalled()
+      expect(onCreated).toHaveBeenCalledOnce()
+      expect(onCreated.mock.calls[0]).toHaveLength(1)
     } finally {
-      urlCtor.createObjectURL = previousCreate
-      urlCtor.revokeObjectURL = previousRevoke
+      urlCtor.createObjectURL = prevCreate
+      urlCtor.revokeObjectURL = prevRevoke
     }
   })
 
-  it("keeps the required-image failure after the parent hides and reopens the dialog", async () => {
-    const user = userEvent.setup()
-    const onCreated = vi.fn()
-    uploadEventImage.mockRejectedValueOnce(new Error("upload failed"))
-
+  it("reports post-create image attachment failure without locking submit or double-creating", async () => {
     const urlCtor = URL as unknown as {
       createObjectURL?: (obj: unknown) => string
       revokeObjectURL?: (url: string) => void
     }
-    const previousCreate = urlCtor.createObjectURL
-    const previousRevoke = urlCtor.revokeObjectURL
-    urlCtor.createObjectURL = vi.fn(() => "blob:reopened-failed-upload")
+    const prevCreate = urlCtor.createObjectURL
+    const prevRevoke = urlCtor.revokeObjectURL
+    urlCtor.createObjectURL = vi
+      .fn<(obj: unknown) => string>()
+      .mockReturnValueOnce("blob:attach-fail")
+      .mockReturnValueOnce("blob:attach-retry")
     urlCtor.revokeObjectURL = vi.fn()
 
     try {
-      const props = { ...baseProps, onCreated }
-      const { rerender } = render(<EventCreateDialog {...props} />)
-      await user.type(fieldByLabel("events:form.title"), "Keep the failed-upload state")
-      await user.type(fieldByLabel("events:form.location"), "Campus hall")
+      const user = userEvent.setup()
+      const onClose = vi.fn()
+      const onCreated = vi
+        .fn()
+        .mockRejectedValueOnce(new EventImageAttachError("event-uuid-7", new Error("upload boom")))
+        .mockResolvedValueOnce(undefined)
+
+      render(<EventCreateDialog {...baseProps} onCreated={onCreated} onClose={onClose} />)
+      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      const firstFile = new File(["first"], "first.png", { type: "image/png" })
+      await user.type(fieldByLabel("events:form.title"), "Event with cover")
+      await user.type(fieldByLabel("events:form.location"), "Main hall")
       await user.type(fieldByLabel("events:form.start"), "2026-01-15T10:00")
       await user.type(fieldByLabel("events:form.end"), "2026-01-15T11:00")
-      await user.upload(
-        document.querySelector<HTMLInputElement>('input[type="file"]')!,
-        new File(["image"], "cover.png", { type: "image/png" })
-      )
+      await user.upload(fileInput, firstFile)
+
+      const submit = screen.getByRole("button", { name: "common:buttons.create" })
+      await user.click(submit)
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
         "events:detail.upload.errors.failed"
       )
-      rerender(<EventCreateDialog {...props} open={false} />)
-      rerender(<EventCreateDialog {...props} open />)
+      expect(submit).toBeEnabled()
+      expect(submit).toHaveFocus()
+      expect(fieldByLabel("events:form.title")).toBeDisabled()
+      expect(onClose).not.toHaveBeenCalled()
 
-      expect(fieldByLabel("events:form.title")).toHaveValue("Keep the failed-upload state")
-      expect(screen.getByRole("alert")).toHaveTextContent("events:detail.upload.errors.failed")
-      expect(screen.getByRole("button", { name: "common:buttons.create" })).toBeDisabled()
-      expect(onCreated).not.toHaveBeenCalled()
+      const secondFile = new File(["second"], "second.png", { type: "image/png" })
+      await user.upload(fileInput, secondFile)
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+
+      await user.click(submit)
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+      expect(onCreated).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ title: "Event with cover" }),
+        { imageFile: secondFile, createdEventId: "event-uuid-7" }
+      )
     } finally {
-      urlCtor.createObjectURL = previousCreate
-      urlCtor.revokeObjectURL = previousRevoke
+      urlCtor.createObjectURL = prevCreate
+      urlCtor.revokeObjectURL = prevRevoke
     }
   })
 
-  it("rejects an empty upload URL as a missing event picture", async () => {
-    const user = userEvent.setup()
-    uploadEventImage.mockResolvedValueOnce(" ")
+  it("allows clearing the image after attachment failure and finishing with the existing event id", async () => {
     const urlCtor = URL as unknown as {
       createObjectURL?: (obj: unknown) => string
       revokeObjectURL?: (url: string) => void
     }
-    const previousCreate = urlCtor.createObjectURL
-    const previousRevoke = urlCtor.revokeObjectURL
-    urlCtor.createObjectURL = vi.fn(() => "blob:empty-upload-url")
+    const prevCreate = urlCtor.createObjectURL
+    const prevRevoke = urlCtor.revokeObjectURL
+    urlCtor.createObjectURL = vi.fn(() => "blob:drop-after-fail")
     urlCtor.revokeObjectURL = vi.fn()
 
     try {
-      render(<EventCreateDialog {...baseProps} />)
-      await user.type(fieldByLabel("events:form.title"), "Needs a usable picture")
-      await user.type(fieldByLabel("events:form.location"), "Campus hall")
+      const user = userEvent.setup()
+      const onClose = vi.fn()
+      const onCreated = vi
+        .fn()
+        .mockRejectedValueOnce(new EventImageAttachError("event-uuid-9"))
+        .mockResolvedValueOnce(undefined)
+
+      render(<EventCreateDialog {...baseProps} onCreated={onCreated} onClose={onClose} />)
+      await user.type(fieldByLabel("events:form.title"), "Drop failed cover")
+      await user.type(fieldByLabel("events:form.location"), "Hall Z")
       await user.type(fieldByLabel("events:form.start"), "2026-01-15T10:00")
       await user.type(fieldByLabel("events:form.end"), "2026-01-15T11:00")
       await user.upload(
         document.querySelector<HTMLInputElement>('input[type="file"]')!,
-        new File(["image"], "cover.png", { type: "image/png" })
+        new File(["bad"], "bad.png", { type: "image/png" })
       )
 
+      const submit = screen.getByRole("button", { name: "common:buttons.create" })
+      await user.click(submit)
       expect(await screen.findByRole("alert")).toHaveTextContent(
         "events:detail.upload.errors.failed"
       )
-      expect(screen.getByRole("button", { name: "common:buttons.create" })).toBeDisabled()
+
+      await user.click(screen.getByRole("button", { name: "common:buttons.clear" }))
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+      await user.click(submit)
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+      expect(onCreated).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ title: "Drop failed cover" }),
+        { imageFile: null, createdEventId: "event-uuid-9" }
+      )
     } finally {
-      urlCtor.createObjectURL = previousCreate
-      urlCtor.revokeObjectURL = previousRevoke
+      urlCtor.createObjectURL = prevCreate
+      urlCtor.revokeObjectURL = prevRevoke
     }
+  })
+
+  it("ignores stale submit completion or failure after the parent closes the dialog", async () => {
+    let resolveCreate!: () => void
+    let rejectCreate!: (reason: unknown) => void
+    const onCreated = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveCreate = resolve
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectCreate = reject
+          })
+      )
+    const onClose = vi.fn()
+    const user = userEvent.setup()
+
+    const { rerender } = render(
+      <EventCreateDialog {...baseProps} onCreated={onCreated} onClose={onClose} />
+    )
+    await user.type(fieldByLabel("events:form.title"), "Parent closes mid-submit")
+    await user.type(fieldByLabel("events:form.location"), "Hall P")
+    await user.type(fieldByLabel("events:form.start"), "2026-01-15T10:00")
+    await user.type(fieldByLabel("events:form.end"), "2026-01-15T11:00")
+    await user.click(screen.getByRole("button", { name: "common:buttons.create" }))
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+
+    rerender(
+      <EventCreateDialog {...baseProps} open={false} onCreated={onCreated} onClose={onClose} />
+    )
+    await act(async () => {
+      resolveCreate()
+      await Promise.resolve()
+    })
+    expect(onClose).not.toHaveBeenCalled()
+
+    rerender(<EventCreateDialog {...baseProps} open onCreated={onCreated} onClose={onClose} />)
+    await user.click(screen.getByRole("button", { name: "common:buttons.create" }))
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(2))
+
+    rerender(
+      <EventCreateDialog {...baseProps} open={false} onCreated={onCreated} onClose={onClose} />
+    )
+    await act(async () => {
+      rejectCreate(new Error("late failure"))
+      await Promise.resolve()
+    })
+    rerender(<EventCreateDialog {...baseProps} open onCreated={onCreated} onClose={onClose} />)
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
   it("describes the event dialog for assistive technology", () => {
@@ -522,209 +672,6 @@ describe("EventCreateDialog", () => {
     })
   })
 
-  it("uploads an image and stores the returned URL on the draft", async () => {
-    // jsdom's URL lacks createObjectURL/revokeObjectURL — assign directly so
-    // the component's synchronous preview path doesn't throw before the upload.
-    const urlCtor = URL as unknown as {
-      createObjectURL?: (obj: unknown) => string
-      revokeObjectURL?: (url: string) => void
-    }
-    const prevCreate = urlCtor.createObjectURL
-    const prevRevoke = urlCtor.revokeObjectURL
-    const createObjectURL = vi
-      .fn<(object: unknown) => string>()
-      .mockReturnValueOnce("blob:first-preview")
-      .mockReturnValueOnce("blob:second-preview")
-    const revokeObjectURL = vi.fn()
-    urlCtor.createObjectURL = createObjectURL
-    urlCtor.revokeObjectURL = revokeObjectURL
-
-    try {
-      const user = userEvent.setup()
-      const onCreated = vi.fn()
-      render(<EventCreateDialog {...baseProps} onCreated={onCreated} />)
-
-      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      const file = new File(["x"], "banner.png", { type: "image/png" })
-      await user.upload(fileInput, file)
-
-      const replacement = new File(["y"], "replacement.png", { type: "image/png" })
-      await user.upload(fileInput, replacement)
-
-      expect(uploadEventImage).toHaveBeenCalledTimes(2)
-      expect(revokeObjectURL).toHaveBeenCalledWith("blob:first-preview")
-      // image preview block now visible (selected label key)
-      expect(await screen.findByText("events:form.imageSelected")).toBeInTheDocument()
-
-      // fill the rest + submit to assert image_url propagated into the draft
-      await user.type(fieldByLabel("events:form.title"), "With Image")
-      await user.type(fieldByLabel("events:form.location"), "Hall C")
-      await user.type(fieldByLabel("events:form.start"), "2026-01-15T10:00")
-      await user.type(fieldByLabel("events:form.end"), "2026-01-15T11:00")
-      await user.click(screen.getByRole("button", { name: "common:buttons.create" }))
-
-      const draft = onCreated.mock.calls[0]?.[0] as Record<string, string>
-      expect(draft.image_url).toBe("https://cdn.example.com/uploaded.png")
-    } finally {
-      urlCtor.createObjectURL = prevCreate
-      urlCtor.revokeObjectURL = prevRevoke
-    }
-  })
-
-  it("reports upload failure, releases its preview Blob, and permits retry", async () => {
-    uploadEventImage.mockRejectedValueOnce(new Error("upload failed"))
-    const urlCtor = URL as unknown as {
-      createObjectURL?: (obj: unknown) => string
-      revokeObjectURL?: (url: string) => void
-    }
-    const previousCreate = urlCtor.createObjectURL
-    const previousRevoke = urlCtor.revokeObjectURL
-    const createObjectURL = vi
-      .fn<(object: unknown) => string>()
-      .mockReturnValueOnce("blob:failed-upload")
-      .mockReturnValueOnce("blob:retried-upload")
-    const revokeObjectURL = vi.fn()
-    urlCtor.createObjectURL = createObjectURL
-    urlCtor.revokeObjectURL = revokeObjectURL
-
-    try {
-      const user = userEvent.setup()
-      const onCreated = vi.fn()
-      render(<EventCreateDialog {...baseProps} onCreated={onCreated} />)
-      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-
-      await user.upload(fileInput, new File(["bad"], "failed.png", { type: "image/png" }))
-      expect(await screen.findByRole("alert")).toHaveTextContent(
-        "events:detail.upload.errors.failed"
-      )
-      expect(screen.queryByAltText("events:alt.preview")).not.toBeInTheDocument()
-      expect(screen.getByText("events:form.uploadImage")).toBeInTheDocument()
-      await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:failed-upload"))
-
-      await user.upload(fileInput, new File(["retry"], "retry.png", { type: "image/png" }))
-      expect(await screen.findByText("events:form.imageSelected")).toBeInTheDocument()
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-      expect(screen.getByAltText("events:alt.preview")).toHaveAttribute(
-        "src",
-        "https://cdn.example.com/uploaded.png"
-      )
-      await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:retried-upload"))
-
-      await user.type(fieldByLabel("events:form.title"), "Retry upload")
-      await user.type(fieldByLabel("events:form.location"), "Hall G")
-      await user.type(fieldByLabel("events:form.start"), "2026-01-15T10:00")
-      await user.type(fieldByLabel("events:form.end"), "2026-01-15T11:00")
-      await user.click(screen.getByRole("button", { name: "common:buttons.create" }))
-
-      expect(onCreated).toHaveBeenCalledWith(
-        expect.objectContaining({ image_url: "https://cdn.example.com/uploaded.png" })
-      )
-    } finally {
-      urlCtor.createObjectURL = previousCreate
-      urlCtor.revokeObjectURL = previousRevoke
-    }
-  })
-
-  it("keeps a replacement upload canonical when an earlier upload resolves after cancel", async () => {
-    let resolveFirstUpload!: (url: string) => void
-    const firstUpload = new Promise<string>((resolve) => {
-      resolveFirstUpload = resolve
-    })
-    uploadEventImage
-      .mockImplementationOnce(() => firstUpload)
-      .mockResolvedValueOnce("https://cdn.example.com/replacement.png")
-
-    const urlCtor = URL as unknown as {
-      createObjectURL?: (obj: unknown) => string
-      revokeObjectURL?: (url: string) => void
-    }
-    const previousCreate = urlCtor.createObjectURL
-    const previousRevoke = urlCtor.revokeObjectURL
-    const createObjectURL = vi
-      .fn<(object: unknown) => string>()
-      .mockReturnValueOnce("blob:stale-preview")
-      .mockReturnValueOnce("blob:replacement-preview")
-    const revokeObjectURL = vi.fn()
-    urlCtor.createObjectURL = createObjectURL
-    urlCtor.revokeObjectURL = revokeObjectURL
-
-    try {
-      const user = userEvent.setup()
-      const onCreated = vi.fn()
-      render(<EventCreateDialog {...baseProps} onCreated={onCreated} />)
-
-      const firstInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      await user.upload(firstInput, new File(["old"], "old.png", { type: "image/png" }))
-      expect(await screen.findByText("common:statuses.uploading")).toBeInTheDocument()
-      expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:stale-preview")
-
-      await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
-      await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
-      expect(screen.queryByAltText("events:alt.preview")).not.toBeInTheDocument()
-      expect(revokeObjectURL).toHaveBeenCalledWith("blob:stale-preview")
-
-      const replacementInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      await user.upload(
-        replacementInput,
-        new File(["new"], "replacement.png", { type: "image/png" })
-      )
-      await waitFor(() => expect(uploadEventImage).toHaveBeenCalledTimes(2))
-      const canonicalPreview = await screen.findByAltText("events:alt.preview")
-      const canonicalSrc = canonicalPreview.getAttribute("src")
-      expect(canonicalSrc).toContain("replacement.png")
-      expect(revokeObjectURL).toHaveBeenCalledWith("blob:replacement-preview")
-
-      await act(async () => {
-        resolveFirstUpload("https://cdn.example.com/stale.png")
-        await firstUpload
-      })
-
-      expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", canonicalSrc)
-
-      await user.type(fieldByLabel("events:form.title"), "Replacement")
-      await user.type(fieldByLabel("events:form.location"), "Hall D")
-      await user.type(fieldByLabel("events:form.start"), "2026-01-15T10:00")
-      await user.type(fieldByLabel("events:form.end"), "2026-01-15T11:00")
-      await user.click(screen.getByRole("button", { name: "common:buttons.create" }))
-
-      expect(onCreated).toHaveBeenCalledWith(
-        expect.objectContaining({ image_url: "https://cdn.example.com/replacement.png" })
-      )
-    } finally {
-      urlCtor.createObjectURL = previousCreate
-      urlCtor.revokeObjectURL = previousRevoke
-    }
-  })
-
-  it("discards an upload that finishes after the dialog was cancelled", async () => {
-    let resolveUpload!: (url: string) => void
-    const pendingUpload = new Promise<string>((resolve) => {
-      resolveUpload = resolve
-    })
-    uploadEventImage.mockImplementationOnce(() => pendingUpload)
-    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:cancelled-upload")
-    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
-    try {
-      const user = userEvent.setup()
-      render(<EventCreateDialog {...baseProps} />)
-      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      await user.upload(fileInput, new File(["img"], "late.png", { type: "image/png" }))
-      expect(await screen.findByText("common:statuses.uploading")).toBeInTheDocument()
-
-      await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
-      await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
-      await act(async () => {
-        resolveUpload("https://cdn.example.com/late.png")
-        await pendingUpload
-      })
-
-      expect(screen.queryByAltText("events:alt.preview")).not.toBeInTheDocument()
-      expect(screen.queryByText("common:statuses.uploading")).not.toBeInTheDocument()
-    } finally {
-      vi.restoreAllMocks()
-    }
-  })
-
   it("ignores a file-input change when no file was selected", () => {
     // Keep the invalid-file mutation deterministic: Stryker's `if (file)` ->
     // `if (true)` must reach the upload path without jsdom throwing because it
@@ -758,191 +705,6 @@ describe("EventCreateDialog", () => {
     }
   })
 
-  it("keeps an in-flight upload valid across ordinary draft edits", async () => {
-    let resolveUpload!: (url: string) => void
-    uploadEventImage.mockImplementationOnce(
-      () =>
-        new Promise<string>((resolve) => {
-          resolveUpload = resolve
-        })
-    )
-
-    const urlCtor = URL as unknown as {
-      createObjectURL?: (obj: unknown) => string
-      revokeObjectURL?: (url: string) => void
-    }
-    const previousCreate = urlCtor.createObjectURL
-    const previousRevoke = urlCtor.revokeObjectURL
-    urlCtor.createObjectURL = vi.fn(() => "blob:editing")
-    urlCtor.revokeObjectURL = vi.fn()
-
-    try {
-      const user = userEvent.setup()
-      render(<EventCreateDialog {...baseProps} />)
-      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      await user.upload(input, new File(["x"], "editing.png", { type: "image/png" }))
-      await user.type(fieldByLabel("events:form.title"), "Draft edit")
-
-      resolveUpload("https://cdn.example.com/editing.png")
-      await waitFor(() => expect(screen.getByText("events:form.imageSelected")).toBeInTheDocument())
-      expect(screen.queryByText("common:statuses.uploading")).not.toBeInTheDocument()
-    } finally {
-      urlCtor.createObjectURL = previousCreate
-      urlCtor.revokeObjectURL = previousRevoke
-    }
-  })
-
-  it("keeps the last uploaded image usable when a replacement upload fails", async () => {
-    const user = userEvent.setup()
-    const firstImageUrl = "https://cdn.example.com/first-image.png"
-    uploadEventImage
-      .mockResolvedValueOnce(firstImageUrl)
-      .mockRejectedValueOnce(new Error("replacement upload failed"))
-    const onCreated = vi.fn()
-    const urlCtor = URL as unknown as {
-      createObjectURL?: (obj: unknown) => string
-      revokeObjectURL?: (url: string) => void
-    }
-    const previousCreate = urlCtor.createObjectURL
-    const previousRevoke = urlCtor.revokeObjectURL
-    urlCtor.createObjectURL = vi
-      .fn<(obj: unknown) => string>()
-      .mockReturnValueOnce("blob:first-image")
-      .mockReturnValueOnce("blob:replacement-image")
-    urlCtor.revokeObjectURL = vi.fn()
-
-    try {
-      render(<EventCreateDialog {...baseProps} onCreated={onCreated} />)
-      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      await user.upload(fileInput, new File(["first"], "first.png", { type: "image/png" }))
-      await waitFor(() => expect(screen.getByText("events:form.imageSelected")).toBeInTheDocument())
-
-      await user.upload(
-        fileInput,
-        new File(["replacement"], "replacement.png", { type: "image/png" })
-      )
-      await waitFor(() => expect(uploadEventImage).toHaveBeenCalledTimes(2))
-      await waitFor(() =>
-        expect(screen.queryByText("common:statuses.uploading")).not.toBeInTheDocument()
-      )
-
-      expect(screen.getByText("events:form.imageSelected")).toBeInTheDocument()
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-      await user.type(fieldByLabel("events:form.title"), "Use last successful image")
-      await user.type(fieldByLabel("events:form.location"), "Hall M")
-      await user.type(fieldByLabel("events:form.start"), "2026-01-15T10:00")
-      await user.type(fieldByLabel("events:form.end"), "2026-01-15T11:00")
-      await user.click(screen.getByRole("button", { name: "common:buttons.create" }))
-
-      expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ image_url: firstImageUrl }))
-    } finally {
-      urlCtor.createObjectURL = previousCreate
-      urlCtor.revokeObjectURL = previousRevoke
-    }
-  })
-
-  it("does not let a stale upload clear a newer upload's pending state after reopening", async () => {
-    let resolveFirst!: (url: string) => void
-    let resolveSecond!: (url: string) => void
-    const firstUpload = new Promise<string>((resolve) => {
-      resolveFirst = resolve
-    })
-    const secondUpload = new Promise<string>((resolve) => {
-      resolveSecond = resolve
-    })
-    uploadEventImage
-      .mockImplementationOnce(() => firstUpload)
-      .mockImplementationOnce(() => secondUpload)
-
-    const urlCtor = URL as unknown as {
-      createObjectURL?: (obj: unknown) => string
-      revokeObjectURL?: (url: string) => void
-    }
-    const previousCreate = urlCtor.createObjectURL
-    const previousRevoke = urlCtor.revokeObjectURL
-    urlCtor.createObjectURL = vi
-      .fn<(obj: unknown) => string>()
-      .mockReturnValueOnce("blob:first")
-      .mockReturnValueOnce("blob:second")
-    urlCtor.revokeObjectURL = vi.fn()
-    let view: ReturnType<typeof render> | undefined
-
-    try {
-      const user = userEvent.setup()
-      view = render(<EventCreateDialog {...baseProps} />)
-      const firstInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      const firstFile = new File(["a"], "first.png", { type: "image/png" })
-      const secondFile = new File(["b"], "second.png", { type: "image/png" })
-      await user.upload(firstInput, firstFile)
-      expect(uploadEventImage).toHaveBeenCalledTimes(1)
-      expect(uploadEventImage).toHaveBeenNthCalledWith(1, firstFile)
-      expect(screen.getByRole("button", { name: "common:statuses.uploading" })).toHaveAttribute(
-        "aria-disabled",
-        "true"
-      )
-
-      // The disabled chooser must not start another request in the same dialog.
-      await user.upload(firstInput, secondFile)
-      expect(uploadEventImage).toHaveBeenCalledTimes(1)
-      expect(firstInput.files?.[0]).toBe(firstFile)
-      expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:first")
-
-      // A parent can close and reopen while the first request is still pending.
-      view.rerender(<EventCreateDialog {...baseProps} open={false} />)
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-      view.rerender(<EventCreateDialog {...baseProps} open />)
-      const secondInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      expect(screen.getByRole("button", { name: "events:form.uploadImage" })).not.toHaveAttribute(
-        "aria-disabled"
-      )
-      await user.upload(secondInput, secondFile)
-      expect(uploadEventImage).toHaveBeenCalledTimes(2)
-      expect(uploadEventImage).toHaveBeenNthCalledWith(2, secondFile)
-      expect(screen.getByText("common:statuses.uploading")).toBeInTheDocument()
-      expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:second")
-
-      await act(async () => {
-        resolveFirst("https://cdn.example.com/stale.png")
-        await firstUpload
-      })
-      expect(screen.getByText("common:statuses.uploading")).toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "common:statuses.uploading" })).toHaveAttribute(
-        "aria-disabled",
-        "true"
-      )
-      expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:second")
-
-      await act(async () => {
-        resolveSecond("https://cdn.example.com/second.png")
-        await secondUpload
-      })
-      expect(screen.queryByText("common:statuses.uploading")).not.toBeInTheDocument()
-      expect(screen.getByText("events:form.imageSelected")).toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "events:form.imageSelected" })).not.toHaveAttribute(
-        "aria-disabled"
-      )
-      expect(screen.getByAltText("events:alt.preview")).toHaveAttribute(
-        "src",
-        "https://cdn.example.com/second.png"
-      )
-    } finally {
-      try {
-        try {
-          view?.unmount()
-        } finally {
-          await act(async () => {
-            resolveFirst("https://cdn.example.com/stale.png")
-            resolveSecond("https://cdn.example.com/second.png")
-            await Promise.all([firstUpload, secondUpload])
-          })
-        }
-      } finally {
-        urlCtor.createObjectURL = previousCreate
-        urlCtor.revokeObjectURL = previousRevoke
-      }
-    }
-  })
-
   it("revokes no preview when closing without an image", () => {
     const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
     const { unmount } = render(<EventCreateDialog {...baseProps} />)
@@ -952,30 +714,31 @@ describe("EventCreateDialog", () => {
     revokeObjectURL.mockRestore()
   })
 
-  it("clears upload state when the dialog is closed and reopened", async () => {
+  it("confirms discard when only an image is selected and clears preview on discard", async () => {
     const user = userEvent.setup()
-    const { rerender } = render(<EventCreateDialog {...baseProps} />)
-    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    const onClose = vi.fn()
     const urlCtor = URL as unknown as {
       createObjectURL?: (obj: unknown) => string
       revokeObjectURL?: (url: string) => void
     }
     const previousCreate = urlCtor.createObjectURL
     const previousRevoke = urlCtor.revokeObjectURL
-    urlCtor.createObjectURL = vi.fn(() => "blob:close")
-    urlCtor.revokeObjectURL = vi.fn()
+    urlCtor.createObjectURL = vi.fn(() => "blob:discard-image")
+    const revokeObjectURL = vi.fn()
+    urlCtor.revokeObjectURL = revokeObjectURL
 
     try {
-      // Start a pending upload, then close while it is still in flight.
-      uploadEventImage.mockImplementationOnce(() => new Promise<string>(() => undefined))
+      render(<EventCreateDialog {...baseProps} onClose={onClose} />)
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
       await user.upload(input, new File(["x"], "close.png", { type: "image/png" }))
-      expect(screen.getByText("common:statuses.uploading")).toBeInTheDocument()
+      expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:discard-image")
+
       await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+      expect(screen.getByText("common:dialogs.unsavedChanges.description")).toBeInTheDocument()
       await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
 
-      rerender(<EventCreateDialog {...baseProps} open />)
-      expect(screen.getByText("events:form.uploadImage")).toBeInTheDocument()
-      expect(document.querySelector<HTMLInputElement>('input[type="file"]')).not.toBeDisabled()
+      expect(onClose).toHaveBeenCalledOnce()
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:discard-image")
     } finally {
       urlCtor.createObjectURL = previousCreate
       urlCtor.revokeObjectURL = previousRevoke
@@ -1067,50 +830,14 @@ describe("EventCreateDialog", () => {
     expect(screen.getByRole("button", { name: "common:buttons.create" })).toBeDisabled()
   })
 
-  it("blocks submission while an image upload is still pending", async () => {
-    let resolveUpload!: (url: string) => void
-    const pendingUpload = new Promise<string>((resolve) => {
-      resolveUpload = resolve
-    })
-    uploadEventImage.mockImplementationOnce(() => pendingUpload)
-
-    const urlCtor = URL as unknown as {
-      createObjectURL?: (obj: unknown) => string
-      revokeObjectURL?: (url: string) => void
-    }
-    const previousCreate = urlCtor.createObjectURL
-    const previousRevoke = urlCtor.revokeObjectURL
-    urlCtor.createObjectURL = vi.fn(() => "blob:pending")
-    urlCtor.revokeObjectURL = vi.fn()
-
-    try {
-      const user = userEvent.setup()
-      render(<EventCreateDialog {...baseProps} />)
-      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      await user.type(fieldByLabel("events:form.title"), "Pending upload")
-      await user.type(fieldByLabel("events:form.location"), "Hall pending")
-      await user.type(fieldByLabel("events:form.start"), "2026-01-15T10:00")
-      await user.type(fieldByLabel("events:form.end"), "2026-01-15T11:00")
-      await user.upload(fileInput, new File(["x"], "pending.png", { type: "image/png" }))
-      expect(screen.getByText("common:statuses.uploading")).toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "common:buttons.create" })).toBeDisabled()
-
-      resolveUpload("https://cdn.example.com/pending.png")
-      await waitFor(() => expect(screen.getByText("events:form.imageSelected")).toBeInTheDocument())
-      expect(screen.queryByText("common:statuses.uploading")).not.toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "common:buttons.create" })).toBeEnabled()
-    } finally {
-      urlCtor.createObjectURL = previousCreate
-      urlCtor.revokeObjectURL = previousRevoke
-    }
-  })
-
-  it("submits an English-only title and location through normalization", async () => {
+  it("submits an English-only event with base title, location, description, and type populated", async () => {
     const user = userEvent.setup()
     const onCreated = vi.fn()
     render(<EventCreateDialog {...baseProps} language="en" onCreated={onCreated} />)
 
     await user.type(fieldByLabel("events:form.title_en"), "Only English")
+    await user.type(fieldByLabel("events:form.description_en"), "English talk details")
+    await user.type(fieldByLabel("events:form.type_en"), "Workshop")
     await user.type(fieldByLabel("events:form.location_en"), "English room")
     await user.type(fieldByLabel("events:form.start"), "2026-01-15T10:00")
     await user.type(fieldByLabel("events:form.end"), "2026-01-15T11:00")
@@ -1119,7 +846,16 @@ describe("EventCreateDialog", () => {
     expect(submit).toBeEnabled()
     await user.click(submit)
     expect(onCreated).toHaveBeenCalledWith(
-      expect.objectContaining({ title_en: "Only English", location_en: "English room" })
+      expect.objectContaining({
+        title: "Only English",
+        title_en: "Only English",
+        description: "English talk details",
+        description_en: "English talk details",
+        event_type: "Workshop",
+        event_type_en: "Workshop",
+        location: "English room",
+        location_en: "English room",
+      })
     )
   })
 
@@ -1151,13 +887,7 @@ describe("EventCreateDialog", () => {
     expect(screen.queryByText("events:form.errors.endsBeforeStarts")).not.toBeInTheDocument()
   })
 
-  it("invalidates an upload when the dialog unmounts before the request resolves", async () => {
-    let resolveUpload!: (url: string) => void
-    const pending = new Promise<string>((resolve) => {
-      resolveUpload = resolve
-    })
-    uploadEventImage.mockImplementationOnce(() => pending)
-
+  it("revokes the preview Blob URL when unmounting with a selected image", async () => {
     const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unmounted")
     const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
     try {
@@ -1165,115 +895,13 @@ describe("EventCreateDialog", () => {
       const { unmount } = render(<EventCreateDialog {...baseProps} />)
       const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
       await user.upload(input, new File(["x"], "unmounted.png", { type: "image/png" }))
-      expect(screen.getByText("common:statuses.uploading")).toBeInTheDocument()
+      expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:unmounted")
 
       unmount()
-      await act(async () => {
-        resolveUpload("https://cdn.example.com/stale.png")
-        await pending
-      })
-
       expect(revokeObjectUrl).toHaveBeenCalledWith("blob:unmounted")
     } finally {
       createObjectUrl.mockRestore()
       revokeObjectUrl.mockRestore()
-    }
-  })
-
-  it("cancels and resets an upload when the parent closes the dialog", async () => {
-    let resolveUpload!: (url: string) => void
-    const pending = new Promise<string>((resolve) => {
-      resolveUpload = resolve
-    })
-    uploadEventImage.mockImplementationOnce(() => pending)
-
-    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:parent-close")
-    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
-    try {
-      const user = userEvent.setup()
-      const { rerender } = render(<EventCreateDialog {...baseProps} />)
-      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      await user.upload(input, new File(["x"], "parent-close.png", { type: "image/png" }))
-      expect(screen.getByText("common:statuses.uploading")).toBeInTheDocument()
-
-      // Closing through the parent bypasses the local close button, so the
-      // visibility lifecycle cleanup must invalidate and reset the upload.
-      rerender(<EventCreateDialog {...baseProps} open={false} />)
-      resolveUpload("https://cdn.example.com/stale-parent-close.png")
-      await act(async () => {
-        await pending
-      })
-
-      rerender(<EventCreateDialog {...baseProps} open />)
-      expect(screen.queryByText("common:statuses.uploading")).not.toBeInTheDocument()
-      expect(screen.getByText("events:form.uploadImage")).toBeInTheDocument()
-      expect(screen.queryByAltText("events:alt.preview")).not.toBeInTheDocument()
-      expect(revokeObjectUrl).toHaveBeenCalledWith("blob:parent-close")
-    } finally {
-      createObjectUrl.mockRestore()
-      revokeObjectUrl.mockRestore()
-    }
-  })
-
-  it("does not show a stale upload error over a replacement upload", async () => {
-    let rejectStaleUpload!: (reason: unknown) => void
-    let resolveReplacementUpload!: (url: string) => void
-    const staleUpload = new Promise<string>((_resolve, reject) => {
-      rejectStaleUpload = reject
-    })
-    const replacementUpload = new Promise<string>((resolve) => {
-      resolveReplacementUpload = resolve
-    })
-    uploadEventImage
-      .mockImplementationOnce(() => staleUpload)
-      .mockImplementationOnce(() => replacementUpload)
-
-    const urlCtor = URL as unknown as {
-      createObjectURL?: (object: unknown) => string
-      revokeObjectURL?: (url: string) => void
-    }
-    const previousCreate = urlCtor.createObjectURL
-    const previousRevoke = urlCtor.revokeObjectURL
-    const createObjectURL = vi
-      .fn<(object: unknown) => string>()
-      .mockReturnValueOnce("blob:stale-failure")
-      .mockReturnValueOnce("blob:replacement")
-    const revokeObjectURL = vi.fn()
-    urlCtor.createObjectURL = createObjectURL
-    urlCtor.revokeObjectURL = revokeObjectURL
-
-    try {
-      const user = userEvent.setup()
-      render(<EventCreateDialog {...baseProps} />)
-      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-
-      await user.upload(fileInput, new File(["old"], "old.png", { type: "image/png" }))
-      expect(await screen.findByText("common:statuses.uploading")).toBeInTheDocument()
-      await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
-      await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
-      await user.upload(
-        document.querySelector<HTMLInputElement>('input[type="file"]')!,
-        new File(["new"], "new.png", { type: "image/png" })
-      )
-      await waitFor(() => expect(uploadEventImage).toHaveBeenCalledTimes(2))
-
-      await act(async () => {
-        rejectStaleUpload(new Error("stale upload failed"))
-        await Promise.resolve()
-      })
-
-      expect(screen.getByText("common:statuses.uploading")).toBeInTheDocument()
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-      expect(revokeObjectURL).toHaveBeenCalledWith("blob:stale-failure")
-
-      await act(async () => {
-        resolveReplacementUpload("https://cdn.example.com/replacement.png")
-        await replacementUpload
-      })
-      expect(await screen.findByText("events:form.imageSelected")).toBeInTheDocument()
-    } finally {
-      urlCtor.createObjectURL = previousCreate
-      urlCtor.revokeObjectURL = previousRevoke
     }
   })
 

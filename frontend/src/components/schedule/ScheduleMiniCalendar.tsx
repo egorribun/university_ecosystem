@@ -183,16 +183,18 @@ export function ScheduleMiniCalendar({
   return (
     <div className={cn("rounded-xl border border-border-subtle bg-surface p-4", className)}>
       {/* ── Month navigation ──────────────────────────── */}
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex items-center justify-between gap-1">
         <button
           type="button"
           onClick={() => changeMonth(-1)}
           aria-label={t("common:prev")}
-          className="flex h-7 w-7 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand"
+          className="-ml-2 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand"
         >
           <ChevronLeft size={14} aria-hidden="true" />
         </button>
-        <span className="text-sm font-semibold capitalize text-text-primary">{monthLabel}</span>
+        <span className="min-w-0 truncate text-center text-sm font-semibold capitalize text-text-primary">
+          {monthLabel}
+        </span>
         {/* FEAT-71-05: quick-return to current month when navigated away */}
         {!isCurrentMonth && (
           <button
@@ -208,9 +210,11 @@ export function ScheduleMiniCalendar({
               setInternalMonth(currentDay)
               onMonthChange?.(currentDay)
             }}
-            className="ml-1 rounded-md bg-brand-solid px-2 py-0.5 text-[0.5625rem] font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:ring-2 focus-visible:ring-brand"
+            className="group/today -my-2 inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           >
-            {t("common:today")}
+            <span className="rounded-md bg-brand-solid px-2 py-1 text-[0.625rem] font-medium text-on-brand transition-colors group-hover/today:bg-brand-solid-hover">
+              {t("common:today")}
+            </span>
           </button>
         )}
         <button
@@ -221,7 +225,7 @@ export function ScheduleMiniCalendar({
           }}
           onClick={() => changeMonth(1)}
           aria-label={t("common:next")}
-          className="flex h-7 w-7 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand"
+          className="-mr-2 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand"
         >
           <ChevronRight size={14} aria-hidden="true" />
         </button>
@@ -303,10 +307,15 @@ export function ScheduleMiniCalendar({
                     const isToday = isCurrentMonth && day === todayDate
                     const fullDate = new Date(year, monthIdx, day)
                     return (
-                      <div key={day} role="gridcell" aria-colindex={colI + 1}>
+                      <div
+                        key={day}
+                        role="gridcell"
+                        aria-colindex={colI + 1}
+                        className="flex items-center justify-center"
+                      >
                         <button
                           type="button"
-                          className="sched-cal-day text-text-primary"
+                          className="sched-cal-day -m-1.5 min-h-[44px] min-w-[44px] p-1.5 bg-clip-content! after:bottom-2! text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                           data-calendar-day={day}
                           tabIndex={day === rovingDay ? 0 : -1}
                           data-today={isToday ? "true" : undefined}

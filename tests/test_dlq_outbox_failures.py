@@ -156,3 +156,19 @@ async def test_requeue_without_original_event_is_404(db_session):
         )
     ).scalar_one()
     assert unresolved.resolved_at is None
+
+
+def test_failed_outbox_event_repr_formats_event_metadata() -> None:
+    event = FailedOutboxEvent(
+        original_event_id=uuid.uuid4(),
+        event_type="news.created",
+        aggregate_type="News",
+        aggregate_id="news-42",
+        payload={"k": "v"},
+        error_message="boom",
+        retry_count=3,
+    )
+    assert repr(event) == (
+        "<FailedOutboxEvent(event_type='news.created', "
+        "aggregate=News:news-42, retries=3)>"
+    )

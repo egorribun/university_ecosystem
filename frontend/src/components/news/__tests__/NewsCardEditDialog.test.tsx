@@ -99,7 +99,7 @@ describe("NewsCardEditDialog", () => {
     expect(screen.queryByRole("img")).not.toBeInTheDocument()
   })
 
-  it("sends cleared English translations as null so the server clears them", async () => {
+  it("sends cleared English translations and absent image_url as null so the server accepts imageless edits", async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
     render(
@@ -119,7 +119,7 @@ describe("NewsCardEditDialog", () => {
         content: initialData.content,
         title_en: null,
         content_en: null,
-        image_url: "",
+        image_url: null,
       })
     })
     expect(onClose).toHaveBeenCalledOnce()

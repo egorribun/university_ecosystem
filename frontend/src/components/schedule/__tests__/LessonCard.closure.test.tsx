@@ -433,4 +433,32 @@ describe("LessonCard", () => {
     expect(title).not.toHaveAttribute("title")
     expect(title).not.toHaveAttribute("lang")
   })
+
+  it("renders a WCAG-compliant delete button that does not hijack keyboard activation", () => {
+    const onOpen = vi.fn()
+    const onDelete = vi.fn()
+    render(
+      <LessonCard
+        {...baseProps}
+        lesson={makeLesson()}
+        onOpen={onOpen}
+        onDelete={onDelete}
+        canEdit
+      />
+    )
+
+    const deleteBtn = screen.getByRole("button", { name: "schedule:aria.deleteLesson" })
+    expect(deleteBtn).toHaveAttribute("type", "button")
+    expect(deleteBtn).toHaveClass(
+      "min-h-[44px]",
+      "min-w-[44px]",
+      "[@media(hover:none)]:opacity-100"
+    )
+    expect(deleteBtn).not.toHaveClass("transition-all")
+
+    // Keyboard activation on the nested delete button must not bubble into card onOpen
+    fireEvent.keyDown(deleteBtn, { key: "Enter" })
+    fireEvent.keyDown(deleteBtn, { key: " " })
+    expect(onOpen).not.toHaveBeenCalled()
+  })
 })

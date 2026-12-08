@@ -1,4 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach, vi, type Mock } from "vitest"
+import { withExpectedConsole } from "../../tests/strictConsole"
 
 vi.mock("@sentry/react", () => ({
   captureException: vi.fn(),
@@ -8,30 +9,26 @@ vi.mock("@sentry/react", () => ({
 let captureException: Mock
 let captureMessage: Mock
 
-const originalConsoleError = console.error
-const originalConsoleWarn = console.warn
-
-beforeEach(async () => {
-  const sentry = await import("@sentry/react")
-  const { setLoggerClient } = await import("../logger")
-  captureException = sentry.captureException as unknown as Mock
-  captureMessage = sentry.captureMessage as unknown as Mock
-  captureException.mockClear()
-  captureMessage.mockClear()
-  console.error = vi.fn()
-  console.warn = vi.fn()
-  setLoggerClient({
-    captureException,
-    captureMessage,
-  })
-})
-
-afterEach(() => {
-  console.error = originalConsoleError
-  console.warn = originalConsoleWarn
-})
-
 describe("logger", () => {
+  beforeEach(async () => {
+    const sentry = await import("@sentry/react")
+    const { setLoggerClient } = await import("../logger")
+    captureException = sentry.captureException as unknown as Mock
+    captureMessage = sentry.captureMessage as unknown as Mock
+    captureException.mockClear()
+    captureMessage.mockClear()
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    setLoggerClient({
+      captureException,
+      captureMessage,
+    })
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it("captures errors and forwards them to the console", async () => {
     const { logError } = await import("../logger")
     const error = new Error("logger failure")
@@ -64,5 +61,16 @@ describe("logger", () => {
 
     expect(captureMessage).toHaveBeenCalledWith("Careful!", "warning")
     expect(console.warn).toHaveBeenCalledWith("Careful!", { context: true })
+  })
+})
+
+describe("strictConsole preservation", () => {
+  it("leaves strictConsole wrappers active after logger tests restore mocks", async () => {
+    await withExpectedConsole("error", "strict-console-error-probe", () => {
+      console.error("strict-console-error-probe")
+    })
+    await withExpectedConsole("warn", "strict-console-warn-probe", () => {
+      console.warn("strict-console-warn-probe")
+    })
   })
 })

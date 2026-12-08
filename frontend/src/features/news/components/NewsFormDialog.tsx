@@ -133,11 +133,11 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
   const onSubmit = async (data: NewsFormValues, telemetryContext: CapturedTelemetryContext) => {
     setSubmitError(null)
     try {
-      let image_url = ""
+      let image_url: string | undefined
       const image = data.image
       if (image) {
         const uploadedUrl = await telemetryContext.run(() => uploadNewsImage(image))
-        image_url = uploadedUrl || ""
+        image_url = uploadedUrl || undefined
       }
 
       await telemetryContext.run(() =>

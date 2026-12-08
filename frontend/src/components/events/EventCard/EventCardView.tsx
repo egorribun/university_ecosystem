@@ -206,47 +206,53 @@ export const EventCardView: FC<EventCardViewProps> = ({
         </div>
 
         {/* Dialogs */}
-        <Suspense fallback={null}>
-          <EventEditDialog
-            open={editOpen}
-            onClose={onEditClose}
-            draft={editDraft}
-            setDraft={setEditDraft}
-            onSave={onEditSave}
-            loading={loading}
-            imageLoading={imageLoading}
-            dateError={false}
-            normalizedTitle={
-              typeof editDraft.title === "string" || typeof editDraft.title_en === "string"
-                ? (typeof editDraft.title_en === "string" ? editDraft.title_en.trim() : "") ||
-                  (typeof editDraft.title === "string" ? editDraft.title.trim() : "")
-                : title
-            }
-            normalizedLocation={
-              typeof editDraft.location === "string" || typeof editDraft.location_en === "string"
-                ? (typeof editDraft.location_en === "string" ? editDraft.location_en.trim() : "") ||
-                  (typeof editDraft.location === "string" ? editDraft.location.trim() : "")
-                : location || ""
-            }
-            newImage={newImage}
-            setNewImage={setNewImage}
-            previewUrl={previewUrl}
+        {isAdmin && editOpen && (
+          <Suspense fallback={null}>
+            <EventEditDialog
+              open={editOpen}
+              onClose={onEditClose}
+              draft={editDraft}
+              setDraft={setEditDraft}
+              onSave={onEditSave}
+              loading={loading}
+              imageLoading={imageLoading}
+              dateError={false}
+              normalizedTitle={
+                typeof editDraft.title === "string" || typeof editDraft.title_en === "string"
+                  ? (typeof editDraft.title_en === "string" ? editDraft.title_en.trim() : "") ||
+                    (typeof editDraft.title === "string" ? editDraft.title.trim() : "")
+                  : title
+              }
+              normalizedLocation={
+                typeof editDraft.location === "string" || typeof editDraft.location_en === "string"
+                  ? (typeof editDraft.location_en === "string"
+                      ? editDraft.location_en.trim()
+                      : "") ||
+                    (typeof editDraft.location === "string" ? editDraft.location.trim() : "")
+                  : location || ""
+              }
+              newImage={newImage}
+              setNewImage={setNewImage}
+              previewUrl={previewUrl}
+            />
+          </Suspense>
+        )}
+
+        {isAdmin && confirmDeleteOpen && (
+          <ConfirmDialog
+            open={confirmDeleteOpen}
+            title={t.deleteTitle}
+            message={t.deleteDesc}
+            confirmText={t.confirm}
+            cancelText={t.cancel}
+            variant="danger"
+            onConfirm={onDeleteConfirm}
+            onCancel={onDeleteClose}
+            isLoading={loading}
           />
-        </Suspense>
+        )}
 
-        <ConfirmDialog
-          open={confirmDeleteOpen}
-          title={t.deleteTitle}
-          message={t.deleteDesc}
-          confirmText={t.confirm}
-          cancelText={t.cancel}
-          variant="danger"
-          onConfirm={onDeleteConfirm}
-          onCancel={onDeleteClose}
-          isLoading={loading}
-        />
-
-        <Snackbar open={!!error} message={error} onClose={onErrorClose} />
+        {Boolean(error) && <Snackbar open message={error} onClose={onErrorClose} />}
       </m.article>
       <CardHoverPreview preview={preview}>
         <EventQuickView

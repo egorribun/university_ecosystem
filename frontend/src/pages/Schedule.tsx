@@ -35,6 +35,7 @@ import { useLessonNotesMap } from "@/hooks/useLessonNotes"
 import api from "@/api/client"
 import {
   buildTable,
+  parseMinutes,
   resolveLessonTypeLabel,
   type LessonTypeLabelResolver,
 } from "@/components/schedule/scheduleUtils"
@@ -155,13 +156,11 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
         if (lesson.weekday !== todayDay) {
           return true
         } else {
-          const endStr = lesson.end_time
-          if (!endStr) return true
-          const [hours, minutes] = endStr.split(":").map(Number)
-          if (hours === undefined || minutes === undefined || isNaN(hours) || isNaN(minutes)) {
+          const endMinutes = parseMinutes(lesson.end_time)
+          if (endMinutes === null) {
             return true
           }
-          return hours * 60 + minutes > minutesNow
+          return endMinutes > minutesNow
         }
       })
     }

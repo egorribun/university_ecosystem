@@ -141,6 +141,26 @@ describe("addVersionParam", () => {
     expect(addVersionParam(url, null)).toBe(url)
     expect(addVersionParam(url, "")).toBe(url)
   })
+
+  it("preserves query parameters and hash fragments on relative URLs", async () => {
+    const { addVersionParam } = await import("@/utils/media")
+    expect(addVersionParam("/media/photo.png?fit=crop#hero", 7)).toBe(
+      "/media/photo.png?fit=crop&_v=7#hero"
+    )
+  })
+
+  it("does not strip host-prefix spoofed URLs matching the dummy base prefix", async () => {
+    const { addVersionParam } = await import("@/utils/media")
+    expect(addVersionParam("http://internal.placeholder.evil.com/a.png?x=1#frag", 1)).toBe(
+      "http://internal.placeholder.evil.com/a.png?x=1&_v=1#frag"
+    )
+    expect(addVersionParam("  http://internal.placeholder.evil.com/a.png?x=1#frag", 1)).toBe(
+      "http://internal.placeholder.evil.com/a.png?x=1&_v=1#frag"
+    )
+    expect(addVersionParam("  http://internal.placeholder:8080/a.png", 1)).toBe(
+      "http://internal.placeholder:8080/a.png?_v=1"
+    )
+  })
 })
 
 describe("resolveMediaUrl security and proxy helpers", () => {
@@ -229,6 +249,23 @@ describe("resolveMediaUrl security and proxy helpers", () => {
     expect(resolveProxyImageUrl("", 320, "https://api.example.com")).toBe("")
     expect(resolveProxyImageUrl("   ", 320, "https://api.example.com")).toBe("")
   })
+
+  it("preserves query parameters and hash fragments on relative proxy URLs", async () => {
+    const { resolveProxyImageUrl } = await import("@/utils/media")
+    expect(resolveProxyImageUrl("/media/photo.png?fit=crop#hero", 320, "")).toBe(
+      "/api/v1/img/media/photo.png?fit=crop&w=320#hero"
+    )
+  })
+
+  it("does not strip origins that only share the dummy base string prefix", async () => {
+    const { resolveProxyImageUrl } = await import("@/utils/media")
+    expect(
+      resolveProxyImageUrl("/media/photo.png", 320, "http://internal.placeholder.evil.com")
+    ).toBe("http://internal.placeholder.evil.com/api/v1/img/media/photo.png?w=320")
+    expect(resolveProxyImageUrl("/media/photo.png", 320, "http://internal.placeholder:8080")).toBe(
+      "http://internal.placeholder:8080/api/v1/img/media/photo.png?w=320"
+    )
+  })
 })
 
 describe("sanitizeUrl", () => {
@@ -273,6 +310,26 @@ describe("sanitizeUrl", () => {
       expect(sanitizeUrl("mailto:user@example.com")).toBe("mailto:user@example.com")
       expect(sanitizeUrl("https://evil.com/http://internal.placeholder")).toBe(
         "https://evil.com/http://internal.placeholder"
+      )
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, "window", descriptor)
+    }
+  })
+
+  it("does not strip host-prefix spoofed URLs when executed without window", async () => {
+    const { sanitizeUrl } = await import("@/utils/media")
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window")
+    Reflect.deleteProperty(globalThis, "window")
+    try {
+      expect(sanitizeUrl("/media/photo.png?fit=crop#hero")).toBe("/media/photo.png?fit=crop#hero")
+      expect(sanitizeUrl("http://internal.placeholder.evil.com/path?x=1#top")).toBe(
+        "http://internal.placeholder.evil.com/path?x=1#top"
+      )
+      expect(sanitizeUrl("/\\internal.placeholder.evil.com/path?x=1#top")).toBe(
+        "http://internal.placeholder.evil.com/path?x=1#top"
+      )
+      expect(sanitizeUrl("/\\internal.placeholder:8080/path")).toBe(
+        "http://internal.placeholder:8080/path"
       )
     } finally {
       if (descriptor) Object.defineProperty(globalThis, "window", descriptor)

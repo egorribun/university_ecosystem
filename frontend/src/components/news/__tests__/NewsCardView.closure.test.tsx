@@ -6,6 +6,11 @@ import newsStyles from "@/styles/tokens/news.css?inline"
 import type { CardPreviewTrigger } from "@/hooks/useCardHoverPreview"
 
 const transitionStore = vi.hoisted(() => ({ clearNewsHeroId: vi.fn() }))
+const overlayRenderSpies = vi.hoisted(() => ({
+  editDialog: vi.fn(),
+  confirmDialog: vi.fn(),
+  snackbar: vi.fn(),
+}))
 
 // A desktop pointer: hover previews are enabled.
 vi.mock("@/hooks/useMediaQuery", () => ({ default: () => true }))
@@ -25,8 +30,9 @@ vi.mock("@/components/ui/ConfirmDialog", () => ({
     open: boolean
     onConfirm: () => void
     onCancel: () => void
-  }) =>
-    open ? (
+  }) => {
+    overlayRenderSpies.confirmDialog({ open })
+    return open ? (
       <div role="dialog">
         <button type="button" onClick={onConfirm}>
           confirm delete
@@ -35,19 +41,30 @@ vi.mock("@/components/ui/ConfirmDialog", () => ({
           cancel delete
         </button>
       </div>
-    ) : null,
+    ) : null
+  },
 }))
 
 vi.mock("@/components/ui/Snackbar", () => ({
-  default: ({ open, message, onClose }: { open: boolean; message: string; onClose: () => void }) =>
-    open ? (
+  default: ({
+    open,
+    message,
+    onClose,
+  }: {
+    open: boolean
+    message: string
+    onClose: () => void
+  }) => {
+    overlayRenderSpies.snackbar({ open, message })
+    return open ? (
       <div role="status">
         <span>{message}</span>
         <button type="button" onClick={onClose}>
           close error
         </button>
       </div>
-    ) : null,
+    ) : null
+  },
 }))
 
 type NewsQuickViewModule = typeof import("@/components/news/NewsQuickView")
@@ -133,8 +150,9 @@ vi.mock("@/components/news/NewsCardEditDialog", () => ({
     open: boolean
     onClose: () => void
     onSuccess: () => void
-  }) =>
-    open ? (
+  }) => {
+    overlayRenderSpies.editDialog({ id, open })
+    return open ? (
       <div role="dialog" data-target-id={id}>
         <button type="button" onClick={onClose}>
           close edit
@@ -143,7 +161,8 @@ vi.mock("@/components/news/NewsCardEditDialog", () => ({
           save edit
         </button>
       </div>
-    ) : null,
+    ) : null
+  },
 }))
 
 import { NewsCardView, type NewsCardViewProps } from "@/components/news/NewsCardView"
@@ -191,6 +210,9 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.useRealTimers()
   transitionStore.clearNewsHeroId.mockReset()
+  overlayRenderSpies.editDialog.mockReset()
+  overlayRenderSpies.confirmDialog.mockReset()
+  overlayRenderSpies.snackbar.mockReset()
 })
 
 const titleLink = () => screen.getByRole("link", { name: "Campus news" })
@@ -436,5 +458,32 @@ describe("NewsCardView — interactions and optional overlays", () => {
       await Promise.resolve()
     })
     view.unmount()
+  })
+
+  it("mounts lazy edit dialog, confirm dialog, and snackbar only when active", async () => {
+    const props = createProps()
+    const { rerender } = render(<NewsCardView {...props} />)
+
+    expect(overlayRenderSpies.editDialog).not.toHaveBeenCalled()
+    expect(overlayRenderSpies.confirmDialog).not.toHaveBeenCalled()
+    expect(overlayRenderSpies.snackbar).not.toHaveBeenCalled()
+
+    rerender(<NewsCardView {...props} isAdmin editOpen={false} confirmDeleteOpen={false} />)
+    expect(overlayRenderSpies.editDialog).not.toHaveBeenCalled()
+    expect(overlayRenderSpies.confirmDialog).not.toHaveBeenCalled()
+    expect(overlayRenderSpies.snackbar).not.toHaveBeenCalled()
+
+    rerender(<NewsCardView {...props} isAdmin={false} editOpen confirmDeleteOpen />)
+    expect(overlayRenderSpies.editDialog).not.toHaveBeenCalled()
+    expect(overlayRenderSpies.confirmDialog).not.toHaveBeenCalled()
+
+    rerender(<NewsCardView {...props} isAdmin editOpen confirmDeleteOpen error="Network error" />)
+    expect(await screen.findByRole("button", { name: "save edit" })).toBeInTheDocument()
+    expect(overlayRenderSpies.editDialog).toHaveBeenCalledWith({ id: "news-1", open: true })
+    expect(overlayRenderSpies.confirmDialog).toHaveBeenCalledWith({ open: true })
+    expect(overlayRenderSpies.snackbar).toHaveBeenCalledWith({
+      open: true,
+      message: "Network error",
+    })
   })
 })

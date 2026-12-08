@@ -481,6 +481,20 @@ describe("ScheduleMiniCalendar", () => {
     expect(screen.getAllByRole("presentation")).toHaveLength(35)
     expect(screen.queryAllByRole("gridcell")).toHaveLength(0)
   })
+
+  it("enforces WCAG 44x44px minimum touch targets on navigation, Today, and day buttons", () => {
+    render(<ScheduleMiniCalendar month={new Date(2026, 6, 1)} />)
+
+    const prevButton = screen.getByRole("button", { name: "common:prev" })
+    const nextButton = screen.getByRole("button", { name: "common:next" })
+    const todayButton = screen.getByRole("button", { name: "common:today" })
+    const dayButton = screen.getByRole("button", { name: "July 15, 2026" })
+
+    for (const control of [prevButton, nextButton, todayButton, dayButton]) {
+      expect(control).toHaveAttribute("type", "button")
+      expect(control).toHaveClass("min-h-[44px]", "min-w-[44px]")
+    }
+  })
 })
 
 describe("ScheduleMiniCalendar local date rollover", () => {
