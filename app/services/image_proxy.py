@@ -25,7 +25,9 @@ from app.utils.images import (
 )
 
 try:
-    import pillow_avif  # noqa: F401 - registers AVIF handler with Pillow
+    import pillow_avif  # registers AVIF handler with Pillow
+
+    del pillow_avif
 except ImportError:
     pass
 

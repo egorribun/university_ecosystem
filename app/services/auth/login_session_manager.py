@@ -68,7 +68,9 @@ class LoginSessionManager:
             metadata["mfa_completed_at"] = now_val
             metadata["mfa_verified_at"] = now_val
             if hasattr(user, "model_copy"):
-                user = user.model_copy(update={"mfa_last_verified_at": now_val})
+                user = cast(Any, user).model_copy(
+                    update={"mfa_last_verified_at": now_val}
+                )
             else:
                 user.mfa_last_verified_at = now_val
 
@@ -167,7 +169,7 @@ class LoginSessionManager:
 
         public_user_input: Any = user
         if hasattr(user, "model_dump"):
-            public_user_input = user.model_dump(
+            public_user_input = cast(Any, user).model_dump(
                 include=set(UserOut.model_fields),
                 mode="python",
             )

@@ -43,12 +43,15 @@ def _get_sha_lock() -> asyncio.Lock:
 async def _load_script_sha(client: Any) -> str:
     """Load the Lua script once and cache its SHA1 (PERF-14-01)."""
     global _RATE_LIMIT_SHA
-    if _RATE_LIMIT_SHA is not None:
-        return _RATE_LIMIT_SHA
+    sha = _RATE_LIMIT_SHA
+    if sha is not None:
+        return sha
     async with _get_sha_lock():
-        if _RATE_LIMIT_SHA is None:
-            _RATE_LIMIT_SHA = await cast(Any, client).script_load(_RATE_LIMIT_SCRIPT)
-        return _RATE_LIMIT_SHA
+        sha = _RATE_LIMIT_SHA
+        if sha is None:
+            sha = str(await cast(Any, client).script_load(_RATE_LIMIT_SCRIPT))
+            _RATE_LIMIT_SHA = sha
+        return sha
 
 
 _RATE_LIMIT_SCRIPT = """

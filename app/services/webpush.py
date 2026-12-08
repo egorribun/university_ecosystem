@@ -44,10 +44,19 @@ from app.core.ssrf import (
 from app.models import PushSubscription, User
 
 if TYPE_CHECKING:
-    from requests.adapters import _HostParams, _PoolKwargs
+    from ssl import SSLContext
+    from typing import NotRequired, TypedDict
+
+    from requests.adapters import _HostParams
     from sqlalchemy.orm import Session
 
-    class _PinnedPoolKwargs(_PoolKwargs):
+    class _PinnedPoolKwargs(TypedDict):
+        ssl_context: NotRequired[SSLContext]
+        ca_certs: NotRequired[str]
+        ca_cert_dir: NotRequired[str]
+        cert_reqs: Literal["CERT_REQUIRED", "CERT_NONE"]
+        cert_file: NotRequired[str]
+        key_file: NotRequired[str]
         assert_hostname: str
         server_hostname: str
 
@@ -699,7 +708,7 @@ def send_web_push(sub: PushSubscription, data: dict[str, Any]) -> WebPushResult:
     locale = resolve_locale(user=user)
     normalized_payload, meta = _normalize_payload(data, locale=locale)
     ttl = _resolve_ttl(meta)
-    headers = {"TTL": str(ttl)}
+    headers: dict[str, str | int | float] = {"TTL": str(ttl)}
     urgency = meta.get("urgency")
     if urgency:
         headers["Urgency"] = str(urgency)
@@ -726,8 +735,8 @@ def send_web_push(sub: PushSubscription, data: dict[str, Any]) -> WebPushResult:
         "keys": {"p256dh": sub.p256dh, "auth": sub.auth},
     }
     session: _NoRedirectWebPushSession | None = None
+    error_stage: _WebPushErrorStage = "endpoint_url_validation"
     try:
-        error_stage: _WebPushErrorStage = "endpoint_url_validation"
         validate_public_https_url(endpoint)
         error_stage = "endpoint_host_validation"
         _reject_non_global_endpoint_host(endpoint)

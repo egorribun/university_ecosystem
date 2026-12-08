@@ -402,6 +402,7 @@ class OutboxWorker:
                     .with_for_update(skip_locked=True)
                 )
                 result = await db.execute(stmt)
+                retry_was_pending = False
                 if self.batch_size == 1:
                     selected_rows = result.all()
                     events = [row[0] for row in selected_rows]

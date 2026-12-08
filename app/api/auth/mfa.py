@@ -179,7 +179,9 @@ async def disable_email_mfa_endpoint(
     audit.log("auth.mfa.email.disabled", request, user_id=user.id, reason="revoked")
     return MfaFactorStatusOut(
         disabled=True,
-        mfa_default_method=user.mfa_default_method,
+        mfa_default_method=cast(
+            Literal["totp", "email_otp"] | None, user.mfa_default_method
+        ),
         mfa_required=bool(user.mfa_required),
     )
 
@@ -364,7 +366,9 @@ async def delete_totp_enrollment(
     await mfa.refresh_user_mfa_preferences(db, user=user)
     payload = MfaFactorStatusOut(
         disabled=bool(disabled_count),
-        mfa_default_method=user.mfa_default_method,
+        mfa_default_method=cast(
+            Literal["totp", "email_otp"] | None, user.mfa_default_method
+        ),
         mfa_required=bool(user.mfa_required),
     )
     await _commit_and_publish_mfa_revocations(db, pending)

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from hashlib import sha256
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from sqlalchemy import func, select
 
@@ -539,7 +539,9 @@ class SecureAuditService:
             import rust_ext
 
             keys_str = [key.decode("utf-8") for key in self._signing_keys]
-            rust_valid = rust_ext.verify_audit_signature(keys_str, data, digest)
+            rust_valid = cast(Any, rust_ext).verify_audit_signature(
+                keys_str, data, digest
+            )
         except (RuntimeError, ImportError, OSError, UnicodeDecodeError):
             rust_valid = False
 
@@ -1060,7 +1062,7 @@ class SecureAuditService:
                     k.decode("utf-8") if isinstance(k, bytes) else str(k)
                     for k in self._signing_keys
                 ]
-                for (agg_type, agg_id), agg_events in events_by_aggregate.items():
+                for agg_events in events_by_aggregate.values():
                     initial_prev_hash = agg_events[0].prev_hash
                     chain_tuples = []
                     for event_index, event in enumerate(agg_events):
@@ -1087,9 +1089,9 @@ class SecureAuditService:
                             )
                         )
 
-                    is_valid, failed_idx, err_msg = rust_ext.verify_event_chain(
-                        keys_str, initial_prev_hash, chain_tuples
-                    )
+                    is_valid, failed_idx, err_msg = cast(
+                        Any, rust_ext
+                    ).verify_event_chain(keys_str, initial_prev_hash, chain_tuples)
                     if not is_valid:
                         failed_id_str = (
                             str(agg_events[failed_idx].id)
@@ -1102,7 +1104,7 @@ class SecureAuditService:
             pass
 
         # Fallback pure-Python loop if Rust FFI is unavailable
-        for (agg_type, agg_id), agg_events in events_by_aggregate.items():
+        for agg_events in events_by_aggregate.values():
             current_prev_hash = agg_events[0].prev_hash
 
             for idx, event in enumerate(agg_events):

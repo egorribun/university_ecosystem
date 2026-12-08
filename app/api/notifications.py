@@ -340,16 +340,10 @@ def _serialize_notification(
     locale: str | None,
     recipient_user_id: object | None = None,
 ) -> NotificationOut:
-    if isinstance(record, Mapping):
-        getter = record.get
-    else:
-        # ``getattr`` gracefully falls back to a default value, unlike
-        # ``object.__getattribute__`` which expects only the attribute name.
-        # Using a small wrapper keeps the ``getter`` interface consistent for
-        # mapping and ORM objects alike, preventing ``TypeError`` when
-        # additional arguments are supplied (as ``dict.get`` supports).
-        def getter(key: str, default: Any = None) -> Any:
-            return getattr(record, key, default)
+    def getter(key: str, default: Any = None) -> Any:
+        if isinstance(record, Mapping):
+            return record.get(key, default)
+        return getattr(record, key, default)
 
     created_at = _ensure_utc(getter("created_at", None))
     read_at_raw = getter("read_at", None)

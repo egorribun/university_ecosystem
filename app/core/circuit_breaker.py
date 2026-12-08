@@ -16,7 +16,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from app.core import metrics as app_metrics
 from app.core.logging import get_logger
@@ -357,7 +357,7 @@ class CircuitBreaker:
         exc_type: type[BaseException] | None,
         exc_val: BaseException | None,
         exc_tb: object,
-    ) -> bool:
+    ) -> Literal[False]:
         """Exit the circuit breaker context."""
         cancelled_during_acquire = False
         while True:

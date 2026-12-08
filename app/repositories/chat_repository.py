@@ -1175,7 +1175,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                     MessageReaction.emoji == emoji,
                 )
             )
-            .options(selectinload(User.profile))
+            .options(selectinload(cast(Any, User.profile)))
             .order_by(MessageReaction.created_at.asc())
         )
         result = await self.db.execute(stmt)
