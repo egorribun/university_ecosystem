@@ -128,12 +128,20 @@ def _check_single_go_module(
             )
         timeout = min(timeout, int(remaining))
 
+    rel_path = mod_dir.relative_to(repo_root).as_posix()
+    go_work_path = repo_root / "go.work"
+    env: dict[str, str] | None = None
+    if go_work_path.is_file():
+        go_work_text = go_work_path.read_text(encoding="utf-8")
+        if f"./{rel_path}" not in go_work_text:
+            env = {"GOWORK": "off"}
+
     code, stdout, stderr = run_process(
         ["go", "vet", "./..."],
         cwd=mod_dir,
         timeout=timeout,
+        env=env,
     )
-    rel_path = mod_dir.relative_to(repo_root).as_posix()
     if deadline is not None and monotonic() >= deadline:
         return (
             f"Go Vet Deadline Exceeded in '{rel_path}': result was not available "
