@@ -9,6 +9,8 @@ import {
   RouterProvider,
   type AnyRoute,
 } from "@tanstack/react-router"
+import { hydrate as hydrateRouter } from "@tanstack/router-core/ssr/client"
+import { lazy } from "react"
 import { hydrateRoot, type Root } from "react-dom/client"
 import { renderToString } from "react-dom/server"
 import { I18nextProvider } from "react-i18next"
@@ -18,6 +20,7 @@ import { createI18nInstance } from "@/i18n/config"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { Route as AuthRoute } from "../_auth"
 import { Route as MapRoute } from "../_auth/map"
+import { Route as SettingsRoute } from "../_auth/settings"
 import { Route as MessengerRoute } from "../_auth/messenger"
 import { Route as MessengerDetailRoute } from "../_auth/messenger.$chatId"
 import { Route as PublicRoute } from "../_public"
@@ -115,8 +118,8 @@ function createHeadRouter(
     component: () => <p>Reset</p>,
   })
   const authPages = [
-    { path: "/settings", ssr: true as const },
-    { path: "/map", ssr: MapRoute.options.ssr },
+    { path: "/settings", ssr: SettingsRoute.options.ssr as "data-only" | boolean | undefined },
+    { path: "/map", ssr: MapRoute.options.ssr as "data-only" | boolean | undefined },
   ].map(({ path, ssr }) =>
     createRoute({
       getParentRoute: () => authLayout as never,
@@ -367,5 +370,82 @@ describe("AUD-147 and AUD-297 rendered head ownership", () => {
     expect(document.head.querySelectorAll("title")).toHaveLength(1)
     expect(document.head.querySelectorAll('meta[name="description"]')).toHaveLength(1)
     expect(recoverableErrors).toEqual([])
+  })
+
+  it("keeps one Settings SEO set across data-only pending hydration and lazy mount", async () => {
+    const previousBootstrap = window.$_TSR
+    const language = "en"
+    import.meta.env.SSR = true
+    const server = createHeadRouter(true, "/settings", language)
+    server.router.ssr = { manifest: undefined }
+    histories.push(server.router.history)
+    vi.stubGlobal("__ssrLangGetter__", () => language)
+    vi.stubGlobal("__ssrI18nGetter__", () => server.i18n)
+    await server.router.load()
+    const markup = renderToString(<RouterProvider router={server.router as never} />)
+
+    document.open()
+    document.write(`<!doctype html>${markup}`)
+    document.close()
+
+    import.meta.env.SSR = false
+    let releaseSettings!: () => void
+    const settingsReleased = new Promise<void>((resolve) => {
+      releaseSettings = resolve
+    })
+    const ControlledSettings = lazy(async () => {
+      await settingsReleased
+      return { default: () => <p data-testid="settings-hydrated">Settings</p> }
+    })
+    const client = createHeadRouter(false, "/settings", language)
+    histories.push(client.router.history)
+    const settingsMatchRoute = client.router.routesById["/_auth/settings"]
+    settingsMatchRoute?.update({ component: ControlledSettings } as never)
+
+    try {
+      window.$_TSR = {
+        router: {
+          manifest: undefined,
+          matches: server.router.state.matches.map((match) => ({
+            i: match.id.replaceAll("/", "#"),
+            u: match.updatedAt,
+            s: match.status,
+            ssr: match.ssr,
+            l: match.loaderData,
+          })),
+        },
+        buffer: [],
+        h: () => {},
+        e: () => {},
+        c: () => {},
+        p: (script) => script(),
+      }
+      await hydrateRouter(client.router)
+      expect(client.router.state.matches.at(-1)?.status).toBe("pending")
+
+      const recoverableErrors: string[] = []
+      await act(async () => {
+        root = hydrateRoot(document, <RouterProvider router={client.router as never} />, {
+          onRecoverableError: (error) => recoverableErrors.push(String(error)),
+        })
+      })
+      expect(recoverableErrors).toEqual([])
+      expect(document.head.querySelectorAll("title")).toHaveLength(1)
+      expect(document.title).toBe("Settings | University Ecosystem")
+
+      await act(async () => {
+        releaseSettings()
+        await settingsReleased
+      })
+      await waitFor(() =>
+        expect(document.querySelector('[data-testid="settings-hydrated"]')).toBeInTheDocument()
+      )
+      expect(recoverableErrors).toEqual([])
+      expect(document.head.querySelectorAll("title")).toHaveLength(1)
+      expect(document.title).toBe("Settings | University Ecosystem")
+    } finally {
+      if (previousBootstrap === undefined) Reflect.deleteProperty(window, "$_TSR")
+      else window.$_TSR = previousBootstrap
+    }
   })
 })

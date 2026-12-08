@@ -119,6 +119,39 @@ async function stubNotificationApi(page: Page, permission: "granted" | "denied" 
       value: serviceWorkerContainer,
     })
 
+    const originalPermissions = navigator.permissions
+    const originalQuery = originalPermissions?.query?.bind(originalPermissions)
+    const permissionState: PermissionState =
+      perm === "default" ? "prompt" : (perm as PermissionState)
+    const mockStatus = {
+      name: "notifications",
+      state: permissionState,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    } as unknown as PermissionStatus
+    Object.defineProperty(navigator, "permissions", {
+      configurable: true,
+      value: {
+        query: (descriptor: PermissionDescriptor) => {
+          if (descriptor?.name === "notifications") {
+            return Promise.resolve(mockStatus)
+          }
+          if (originalQuery) {
+            return originalQuery(descriptor)
+          }
+          return Promise.resolve({
+            state: "prompt",
+            onchange: null,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            dispatchEvent: () => false,
+          } as unknown as PermissionStatus)
+        },
+      },
+    })
+
     ;(
       window as unknown as {
         __dispatchMockPushMessage?: (data: unknown) => void
@@ -151,9 +184,12 @@ async function setupPushSubscriptionRoutes(page: Page) {
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        id: "sub-uuid-1",
+        id: "11111111-1111-4111-8111-111111111111",
+        user_id: "22222222-2222-4222-8222-222222222222",
         endpoint: "https://push.example.com/mock-endpoint",
-        topics: ["news", "events"],
+        p256dh: "dGVzdC1wMjU2ZGg",
+        auth: "dGVzdC1hdXRo",
+        topics: ["news.published", "events.published"],
         created_at: new Date().toISOString(),
       }),
     })

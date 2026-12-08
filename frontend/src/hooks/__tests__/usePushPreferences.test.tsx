@@ -1385,6 +1385,32 @@ describe("usePushPreferences", () => {
     expect(result.current.notificationPermission).toBe("default")
   })
 
+  it("does not downgrade explicit Notification.permission denied when permissions.query returns prompt", async () => {
+    installNotification("denied")
+    let resolveQuery!: (status: PermissionStatus) => void
+    const pendingQuery = new Promise<PermissionStatus>((resolve) => {
+      resolveQuery = resolve
+    })
+    ;(globalThis.navigator as any).permissions = {
+      query: vi.fn(() => pendingQuery),
+    }
+
+    const { result } = renderHook(() => usePushPreferences(), { wrapper })
+    expect(result.current.notificationPermission).toBe("denied")
+
+    await act(async () => {
+      resolveQuery({
+        state: "prompt",
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      } as unknown as PermissionStatus)
+      await pendingQuery
+    })
+
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+    expect(result.current.notificationPermission).toBe("denied")
+  })
+
   // ---- detectSubscription effect error path (lines 452-454) ----
 
   it("detectSubscription: getExistingPushSubscription throws → logWarning detectFailed (452-454)", async () => {

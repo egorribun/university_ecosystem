@@ -39,7 +39,12 @@ export function PageRouteSEO() {
       state.matches
         .slice()
         .reverse()
-        .find((match) => match.status === "success" && match.routeId.toString() in PAGE_TITLE_KEYS)
+        .find(
+          (match) =>
+            (match.status === "success" ||
+              (match.status === "pending" && match.ssr === "data-only")) &&
+            match.routeId.toString() in PAGE_TITLE_KEYS
+        )
         ?.routeId.toString(),
   })
   const { t } = useTranslation(["auth", "settings", "system", "messenger"])
