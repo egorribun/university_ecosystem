@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 from starlette.requests import HTTPConnection
 from starlette.responses import JSONResponse
-from structlog.contextvars import clear_contextvars
+from structlog.contextvars import unbind_contextvars
 
 from app.core.logging import bind_context
 from app.core.tenant import bypass_rls_ctx, tenant_id_ctx
@@ -192,4 +192,4 @@ class TenantContextMiddleware:
         finally:
             tenant_id_ctx.reset(t_token)
             bypass_rls_ctx.reset(b_token)
-            clear_contextvars()
+            unbind_contextvars("tenant_id")

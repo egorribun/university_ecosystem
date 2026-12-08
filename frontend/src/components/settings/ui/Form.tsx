@@ -18,14 +18,17 @@ type LegacySize = "small" | "medium" | "large"
 export function Button<T extends React.ElementType = "button">({
   variant,
   size,
+  color,
+  className,
   startIcon,
   endIcon,
   leadingIcon,
   trailingIcon,
   ...props
-}: Omit<GlobalButtonProps<T>, "variant" | "size"> & {
+}: Omit<GlobalButtonProps<T>, "variant" | "size" | "color"> & {
   variant?: GlobalButtonProps<T>["variant"] | LegacyVariant
   size?: GlobalButtonProps<T>["size"] | LegacySize
+  color?: "primary" | "error"
   startIcon?: React.ReactNode
   endIcon?: React.ReactNode
 }) {
@@ -48,12 +51,22 @@ export function Button<T extends React.ElementType = "button">({
     isLegacySize(size) ? (size === "small" ? "sm" : size === "medium" ? "md" : "lg") : size || "md"
   ) as GlobalButtonProps<T>["size"]
 
+  const errorClassName =
+    color === "error"
+      ? mappedVariant === "solid"
+        ? "bg-error-text text-on-brand hover:bg-error-text/90"
+        : mappedVariant === "outline"
+          ? "border-error-text/30 text-error-text hover:bg-error-bg"
+          : "text-error-text hover:bg-error-bg"
+      : undefined
+
   return (
     <GlobalButton
       variant={mappedVariant}
       size={mappedSize}
       leadingIcon={leadingIcon ?? startIcon}
       trailingIcon={trailingIcon ?? endIcon}
+      className={cn(errorClassName, className)}
       {...(props as React.ComponentPropsWithoutRef<T>)}
     />
   )

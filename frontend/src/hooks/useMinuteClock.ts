@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 
 const MINUTE_MS = 60_000
+const subscribeToHydration = () => () => undefined
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
 
 /**
  * Current time in epoch ms, refreshed once a minute. Memos that decide "live",
@@ -8,12 +11,14 @@ const MINUTE_MS = 60_000
  * the clock passes an event boundary instead of freezing at mount time.
  */
 export function useMinuteClock(): number {
-  const [now, setNow] = useState(() => Date.now())
+  const isClient = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
+  const [now, setNow] = useState(() => (isClient ? Date.now() : 0))
 
   useEffect(() => {
+    setNow(Date.now())
     const timer = window.setInterval(() => setNow(Date.now()), MINUTE_MS)
     return () => window.clearInterval(timer)
   }, [])
 
-  return now
+  return isClient ? now : 0
 }

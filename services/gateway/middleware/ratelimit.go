@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -27,6 +28,8 @@ const (
 	defaultFallbackWindow          = int64(60)
 	defaultFallbackMaxEntries      = 10_000
 	defaultFallbackCleanupInterval = 5 * time.Minute
+	defaultRedisCBThreshold        = 3
+	defaultRedisCBCooldown         = 5 * time.Second
 )
 
 // RateLimiter provides Redis-backed rate limiting with an in-memory fallback.
@@ -51,6 +54,14 @@ type RateLimiter struct {
 	cleanupClosed      bool
 	cleanupCancel      context.CancelFunc
 	cleanupDone        chan struct{}
+
+	// PERF-028: Atomic circuit breaker skipping Redis during sustained outages
+	// so callers fail fast to the bounded in-memory fallback instead of paying
+	// a 50ms Redis timeout on every request.
+	redisFailureCount atomic.Int32
+	redisOpenUntil    atomic.Int64
+	redisCBThreshold  int32
+	redisCBCooldown   time.Duration
 }
 
 var closeRedisClientFunc = func(client *redis.Client) error {
@@ -255,20 +266,22 @@ func (rl *RateLimiter) Close() error {
 func (rl *RateLimiter) Middleware(ctx context.Context) gin.HandlerFunc {
 	// RZ-W18-03: start the fallback map cleanup goroutine.
 	rl.startFallbackCleanup(ctx)
-	return func(c *gin.Context) {
-		// PERF-23-02 (audit 2026-03-25 Wave 23): Exempt health/readiness probes
-		// from rate limiting. During Redis outage the 3 req/60s fallback would
-		// block Kubernetes liveness probes → pod restarts → cascading failure.
-		if isHealthPath(c.Request.URL.Path) || isPublicStaticRead(c.Request) {
-			c.Next()
-			return
-		}
+	return rl.handleMiddleware
+}
 
-		// The front-door gate is always IP-keyed and runs before route auth.
-		// Keep its existing limit in force while authenticated requests also
-		// consume a separate, verified per-user bucket after JWT validation.
-		rl.allow(c, ctx, rl.getClientIPKey(c))
+func (rl *RateLimiter) handleMiddleware(c *gin.Context) {
+	// PERF-23-02 (audit 2026-03-25 Wave 23): Exempt health/readiness probes
+	// from rate limiting. During Redis outage the 3 req/60s fallback would
+	// block Kubernetes liveness probes → pod restarts → cascading failure.
+	if isHealthProbe(c.Request.Method, c.Request.URL.Path) || isPublicStaticRead(c.Request) {
+		c.Next()
+		return
 	}
+
+	// The front-door gate is always IP-keyed and runs before route auth.
+	// Keep its existing limit in force while authenticated requests also
+	// consume a separate, verified per-user bucket after JWT validation.
+	rl.allow(c.Request.Context(), c, rl.getClientIPKey(c))
 }
 
 // AuthenticatedMiddleware adds a per-user rate limit after Validate or Optional
@@ -276,27 +289,53 @@ func (rl *RateLimiter) Middleware(ctx context.Context) gin.HandlerFunc {
 // continue under the pre-auth IP gate only.
 func (rl *RateLimiter) AuthenticatedMiddleware(ctx context.Context) gin.HandlerFunc {
 	rl.startFallbackCleanup(ctx)
-	return func(c *gin.Context) {
-		if isHealthPath(c.Request.URL.Path) {
-			c.Next()
-			return
-		}
+	return rl.handleAuthenticatedMiddleware
+}
 
-		userIDRaw, exists := c.Get("user_id")
-		userID, isString := userIDRaw.(string)
-		claimsRaw, hasClaims := c.Get("claims")
-		claims, claimsOK := claimsRaw.(*Claims)
-		if !exists || !isString || userID == "" || !hasClaims || !claimsOK || claims == nil || claims.UserID != userID {
-			c.Next()
-			return
-		}
+func (rl *RateLimiter) handleAuthenticatedMiddleware(c *gin.Context) {
+	if isHealthProbe(c.Request.Method, c.Request.URL.Path) {
+		c.Next()
+		return
+	}
 
-		rl.allow(c, ctx, "user:"+userID)
+	userIDRaw, exists := c.Get("user_id")
+	userID, isString := userIDRaw.(string)
+	claimsRaw, hasClaims := c.Get("claims")
+	claims, claimsOK := claimsRaw.(*Claims)
+	if !exists || !isString || userID == "" || !hasClaims || !claimsOK || claims == nil || claims.UserID != userID {
+		c.Next()
+		return
+	}
+
+	rl.allow(c.Request.Context(), c, "user:"+userID)
+}
+
+func (rl *RateLimiter) isRedisCircuitOpen(now time.Time) bool {
+	openUntil := rl.redisOpenUntil.Load()
+	return openUntil > 0 && now.UnixNano() < openUntil
+}
+
+func (rl *RateLimiter) recordRedisSuccess() {
+	rl.redisFailureCount.Store(0)
+	rl.redisOpenUntil.Store(0)
+}
+
+func (rl *RateLimiter) recordRedisFailure(now time.Time) {
+	threshold := rl.redisCBThreshold
+	if threshold <= 0 {
+		threshold = defaultRedisCBThreshold
+	}
+	if rl.redisFailureCount.Add(1) >= threshold {
+		cooldown := rl.redisCBCooldown
+		if cooldown <= 0 {
+			cooldown = defaultRedisCBCooldown
+		}
+		rl.redisOpenUntil.Store(now.Add(cooldown).UnixNano())
 	}
 }
 
-func (rl *RateLimiter) allow(c *gin.Context, ctx context.Context, key string) {
-	if rl.limiter == nil {
+func (rl *RateLimiter) allow(reqCtx context.Context, c *gin.Context, key string) {
+	if rl.limiter == nil || rl.isRedisCircuitOpen(time.Now()) {
 		if rl.applyInMemoryFallback(c, key) {
 			c.Next()
 		}
@@ -306,7 +345,7 @@ func (rl *RateLimiter) allow(c *gin.Context, ctx context.Context, key string) {
 	// PERF-06 (audit 2026-03-04): Apply a tight deadline on the Redis call.
 	// Without a timeout a slow/overloaded Redis server blocks the Gin goroutine
 	// indefinitely, cascading into a connection exhaustion outage.
-	rCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	rCtx, cancel := context.WithTimeout(reqCtx, 50*time.Millisecond)
 	defer cancel()
 
 	// Apply rate limit
@@ -316,6 +355,7 @@ func (rl *RateLimiter) allow(c *gin.Context, ctx context.Context, key string) {
 		Period: time.Second,
 	})
 	if err != nil {
+		rl.recordRedisFailure(time.Now())
 		// P0-W5-04: Redis failure — apply in-memory fallback instead of fail-open.
 		// Without this, any Redis outage completely disables rate limiting and
 		// enables unlimited brute-force on auth endpoints.
@@ -324,6 +364,7 @@ func (rl *RateLimiter) allow(c *gin.Context, ctx context.Context, key string) {
 		}
 		return
 	}
+	rl.recordRedisSuccess()
 
 	// Set standard IETF draft RateLimit headers (MOD-8)
 	c.Header("RateLimit-Limit", strconv.Itoa(rl.rps))
@@ -378,21 +419,16 @@ func isPublicStaticRead(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, "/static/") && r.URL.Path != "/static/"
 }
 
-// isHealthPath returns true for Kubernetes probe and monitoring paths that must
-// bypass rate limiting to prevent cascading failures during Redis outages.
-func isHealthPath(p string) bool {
+// isHealthProbe returns true only for GET/HEAD requests to the exact
+// gateway-served Kubernetes liveness/readiness probe paths.
+func isHealthProbe(method, p string) bool {
+	if method != http.MethodGet && method != http.MethodHead {
+		return false
+	}
 	if hasUnsafePathSegments(p) {
 		return false
 	}
-	// Kubernetes probes use the canonical /health/{ready,live} endpoints.  Keep
-	// every health sub-route exempt: probes must continue to work when Redis is
-	// unavailable and the limiter is operating in its bounded in-memory fallback.
-	return p == "/health" ||
-		p == "/health/ready" ||
-		p == "/health/live" ||
-		strings.HasPrefix(p, "/health/") ||
-		p == "/readiness" ||
-		p == "/metrics"
+	return p == "/health" || p == "/health/ready" || p == "/health/live"
 }
 
 // getClientKey returns a unique key for rate limiting based on IP or user.

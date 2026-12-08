@@ -7,6 +7,8 @@ import uuid
 from typing import TYPE_CHECKING
 
 from fastapi.encoders import jsonable_encoder
+from redis.exceptions import RedisError
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.cache_versioning import news_cache_version
 from app.core.config import settings
@@ -163,6 +165,12 @@ async def warm_cache() -> None:
             # so old rows cannot be published under a newer invalidation.
             await db.rollback()
             await _warm_news(cache, db)
-        except (ConnectionError, TimeoutError, OSError):  # RZ-28-01 + PERF-25-02
+        except (
+            RedisError,
+            SQLAlchemyError,
+            ConnectionError,
+            TimeoutError,
+            OSError,
+        ):  # RZ-22-01 + RZ-28-01 + PERF-25-02
             # RZ-20-04: Narrowed — cache warmup is best-effort.
             logger.exception("Cache warmup failed")

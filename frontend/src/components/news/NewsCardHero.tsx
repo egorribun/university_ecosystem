@@ -1,4 +1,5 @@
 import SmartImage from "@/components/media/SmartImage"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { useOnlineStatus } from "@/hooks/useOnlineStatus"
 import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { formatCampusDateTime } from "@/utils/campusTimezone"
@@ -6,7 +7,15 @@ import { cn } from "@/utils/cn"
 import { formatRelativeTime } from "@/utils/date"
 import { getNewsHeroId, clearNewsHeroId } from "@/utils/newsTransition"
 import { Cloud, FileText as ArticleIcon } from "lucide-react"
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { useTranslation } from "react-i18next"
 
 interface NewsCardHeroProps {
@@ -20,6 +29,10 @@ interface NewsCardHeroProps {
   priority?: boolean
 }
 
+const subscribeToHydration = () => () => undefined
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
+
 const NewsCardHero = ({
   id,
   image_url,
@@ -30,6 +43,7 @@ const NewsCardHero = ({
 }: NewsCardHeroProps) => {
   const { t, i18n } = useTranslation(["news", "common"])
   const isOnline = useOnlineStatus()
+  const isClient = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
   const timeZone = useCampusDisplayTimezone()
   const [ready, setReady] = useState(!image_url)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -40,11 +54,11 @@ const NewsCardHero = ({
   }, [src])
 
   /* ── Back-nav view transition: set VT name via DOM ref in layout phase ──
-     useLayoutEffect fires synchronously after DOM commit but before paint/snapshot.
+     useIsomorphicLayoutEffect fires synchronously after DOM commit before paint/snapshot.
      Only the FIRST matching card gets the name — clearNewsHeroId() prevents duplicates.
      setTimeout(0) removes name AFTER VT snapshot is captured — prevents stale
      names from colliding with forward-nav transitioning prop. */
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const el = containerRef.current
     if (!el || !id) return
     const heroId = getNewsHeroId()
@@ -74,9 +88,10 @@ const NewsCardHero = ({
     [created_at, dateLocale, timeZone]
   )
   const relativeLabel = useMemo(
-    () => (created_at ? formatRelativeTime(created_at, dateLocale) : ""),
-    [created_at, dateLocale]
+    () => (isClient && created_at ? formatRelativeTime(created_at, dateLocale) : ""),
+    [isClient, created_at, dateLocale]
   )
+  const timeLabel = isClient ? relativeLabel : label
 
   return (
     <div
@@ -90,7 +105,9 @@ const NewsCardHero = ({
       <div
         className={cn(
           "absolute inset-0 bg-input-mix transition-opacity duration-base",
-          ready ? "opacity-0 pointer-events-none" : "animate-pulse opacity-100"
+          ready
+            ? "opacity-0 pointer-events-none"
+            : "animate-pulse opacity-100 motion-reduce:animate-none"
         )}
         data-testid="card-hero-shimmer"
         aria-hidden="true"
@@ -123,7 +140,7 @@ const NewsCardHero = ({
             title={label}
             className="rounded-full border border-border-subtle bg-surface px-3 py-1 text-xs font-medium text-text-primary"
           >
-            {relativeLabel}
+            {timeLabel}
           </time>
         )}
         {!isOnline && (

@@ -74,7 +74,7 @@ export function OfflineIndicator() {
             "fixed inset-x-0 bottom-24 z-toast mx-auto w-fit",
             "flex items-center gap-2 rounded-lg px-4 py-2.5",
             "text-sm font-medium shadow-md border",
-            "transition-all duration-slow ease-out animate-in fade-in slide-in-from-bottom-4",
+            "transition-all duration-slow ease-out animate-in fade-in slide-in-from-bottom-4 motion-reduce:transition-none motion-reduce:animate-none",
             isOffline
               ? "bg-(--warning-bg) border-(--warning-text)/[calc(var(--opacity-dim)*100%)] text-(--warning-text)"
               : "bg-(--success-bg) border-(--success-text)/[calc(var(--opacity-dim)*100%)] text-(--success-text)"

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
+import { useTranslation } from "react-i18next"
 import useFocusTrap, { type UseFocusTrapOptions } from "@/hooks/useFocusTrap"
 import { X } from "lucide-react"
 import { cn } from "@/utils/cn"
@@ -56,10 +57,12 @@ export function Dialog({
   className,
   bodyClassName,
   footerClassName,
-  closeLabel = "Close",
+  closeLabel,
   ariaLabel,
   initialFocus,
 }: DialogProps) {
+  const { t } = useTranslation("common")
+  const resolvedCloseLabel = closeLabel ?? t("buttons.close")
   const [portalNode, setPortalNode] = useState<HTMLElement | null>(null)
   const dialogTitleId = useId()
   const dialogSubtitleId = useId()
@@ -107,7 +110,10 @@ export function Dialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-overlay flex items-center justify-center overflow-y-auto px-fluid-x py-fluid-y"
+      className={cn(
+        "fixed inset-0 z-overlay flex items-center justify-center overflow-y-auto",
+        fullScreenOnMobile ? "p-0 sm:px-fluid-x sm:py-fluid-y" : "px-fluid-x py-fluid-y"
+      )}
       role="presentation"
     >
       <div className="absolute inset-0 bg-drawer-overlay" aria-hidden="true" onClick={onClose} />
@@ -116,14 +122,14 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={labelledBy}
-        aria-label={labelledBy ? undefined : (ariaLabel ?? closeLabel)}
+        aria-label={labelledBy ? undefined : (ariaLabel ?? resolvedCloseLabel)}
         aria-describedby={describedBy}
         className={cn(
           "relative z-surface w-full max-w-(--dialog-max-w)",
           getDialogSizeClass(size),
           fullScreenOnMobile
-            ? "h-dvh max-h-dvh overflow-y-auto rounded-none border-border-subtle bg-surface pb-6 pt-5 text-text-primary sm:h-auto sm:rounded-xl sm:border sm:px-6 sm:pb-7 sm:shadow-md"
-            : "overflow-y-auto rounded-xl border border-border-subtle bg-surface pb-6 pt-5 text-text-primary shadow-md sm:px-6 sm:pb-7",
+            ? "h-dvh max-h-dvh overflow-y-auto rounded-none border-border-subtle bg-surface px-4 pb-6 pt-5 text-text-primary sm:h-auto sm:rounded-xl sm:border sm:px-6 sm:pb-7 sm:shadow-md"
+            : "max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl border border-border-subtle bg-surface px-4 pb-6 pt-5 text-text-primary shadow-md sm:px-6 sm:pb-7",
           "focus:outline-none",
           className
         )}
@@ -147,7 +153,7 @@ export function Dialog({
             onClick={onClose}
             className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-ring-premium"
           >
-            <span className="sr-only">{closeLabel}</span>
+            <span className="sr-only">{resolvedCloseLabel}</span>
             <X className="h-4 w-4" aria-hidden />
           </button>
         </div>

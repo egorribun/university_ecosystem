@@ -121,6 +121,7 @@ _PRODUCTION_SERVICE_SECRETS = {
         "ws_hub_internal_secret",
     },
     "postgres": {"postgres_password"},
+    "postgres-databases-init": {"postgres_password"},
     "pgbouncer": {"ue_app_db_password", "ue_worker_db_password"},
     "postgres-roles-init": {
         "postgres_password",
@@ -365,3 +366,42 @@ def test_production_render_fails_when_required_secret_path_or_key_id_is_missing(
 
     assert result.returncode != 0
     assert missing_variable in result.stderr
+
+
+def test_production_postgres_bootstrap_healthcheck_and_pgbouncer_dependencies(
+    tmp_path: Path,
+) -> None:
+    """INFRA-005 & INFRA-007: secret-file postgres bootstrap, pgbouncer deps, /health/ready."""
+    overrides = _production_secret_source_overrides(tmp_path)
+    model = _rendered(
+        tmp_path,
+        "infra005-prod-bootstrap",
+        *_PRODUCTION_COMPOSE_FILES,
+        profiles=("prod",),
+        environment_overrides=overrides,
+    )
+    services = model["services"]
+
+    # INFRA-005: postgres healthcheck checks the prod superuser (university), not postgres.
+    postgres_hc = " ".join(services["postgres"]["healthcheck"]["test"])
+    assert "-U university" in postgres_hc
+    assert "-d university" in postgres_hc
+
+    # INFRA-005: postgres-databases-init uses file-backed password + university user.
+    db_init = services["postgres-databases-init"]
+    assert db_init["user"] == "999:999"
+    assert db_init["environment"]["PGUSER"] == "university"
+    assert "PGPASSWORD" not in db_init["environment"]
+    assert db_init["environment"]["PGPASSWORD_FILE"] == "/run/secrets/postgres_password"
+    assert _secret_names(db_init) == {"postgres_password"}
+    assert "PGPASSWORD_FILE" in " ".join(db_init["command"])
+
+    # INFRA-005: runtime Python services wait for PgBouncer readiness before starting.
+    for service_name in ("backend", "notifications-worker", "outbox-worker"):
+        depends_on = services[service_name]["depends_on"]
+        assert depends_on["pgbouncer"]["condition"] == "service_healthy", service_name
+
+    # INFRA-007: production backend healthcheck probes /health/ready (not /health/live).
+    backend_hc = " ".join(services["backend"]["healthcheck"]["test"])
+    assert "/health/ready" in backend_hc
+    assert "/health/live" not in backend_hc

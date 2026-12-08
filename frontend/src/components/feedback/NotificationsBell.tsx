@@ -179,8 +179,8 @@ export default function NotificationsBell() {
   const listVariants: Variants = {
     hidden: {
       opacity: 0,
-      y: -10,
-      scale: 0.95,
+      y: prefersReducedMotion ? 0 : -10,
+      scale: prefersReducedMotion ? 1 : 0.95,
     },
     visible: {
       opacity: 1,
@@ -189,19 +189,19 @@ export default function NotificationsBell() {
       transition: {
         duration: prefersReducedMotion ? 0 : 0.2,
         ease: "easeOut",
-        staggerChildren: 0.05,
+        staggerChildren: prefersReducedMotion ? 0 : 0.05,
       },
     },
     exit: {
       opacity: 0,
-      y: -10,
-      scale: 0.95,
+      y: prefersReducedMotion ? 0 : -10,
+      scale: prefersReducedMotion ? 1 : 0.95,
       transition: { duration: prefersReducedMotion ? 0 : 0.15, ease: "easeIn" },
     },
   }
 
   const itemVariants: Variants = {
-    hidden: { opacity: 0, x: -10 },
+    hidden: { opacity: 0, x: prefersReducedMotion ? 0 : -10 },
     visible: { opacity: 1, x: 0 },
   }
 

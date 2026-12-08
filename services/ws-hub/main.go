@@ -134,6 +134,9 @@ func run() error {
 		logger.ErrorContext(ctx, "Hub setup failed", "err", err)
 		return err
 	}
+	// Cancel ctx BEFORE closing SPIFFE, Redis, and NATS (LIFO defer order) so
+	// background goroutines stop before transport clients close (GO-005).
+	defer cancel()
 	mux := http.NewServeMux()
 	setupHandlers(mux, h, cfg, logger, nc, rdb, revocationRDB)
 	return runServerFunc(cfg, logger, h, mux)
@@ -173,8 +176,10 @@ func initializeTracerShutdown(ctx context.Context, cfg *config.Config, logger *s
 		return func() {}
 	}
 	return func() {
-		if err := tp.Shutdown(ctx); err != nil {
-			logger.ErrorContext(ctx, "Failed to shutdown tracer provider", "err", err)
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer shutdownCancel()
+		if err := tp.Shutdown(shutdownCtx); err != nil {
+			logger.ErrorContext(shutdownCtx, "Failed to shutdown tracer provider", "err", err)
 		}
 	}
 }

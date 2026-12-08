@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import { I18nextProvider } from "react-i18next"
 import type { i18n as I18nInstance } from "i18next"
@@ -33,20 +33,40 @@ const isSupportedLanguage = (value: unknown): value is SupportedLanguage => {
   return supportedLngs.includes(value as SupportedLanguage)
 }
 
+const readStoredLanguage = (): SupportedLanguage | null => {
+  try {
+    const stored = window.localStorage.getItem(storageKey)
+    return isSupportedLanguage(stored) ? stored : null
+  } catch {
+    // Storage can be unavailable in privacy modes; continue with SSR/fallback locale.
+    return null
+  }
+}
+
+const readCookieLanguage = (): SupportedLanguage | null => {
+  const match = document.cookie.match(/(?:^|;\s*)ue:language=(ru|en)(?:;|$)/)
+  return match ? (match[1] as SupportedLanguage) : null
+}
+
+/** Resolve SSR-matching initial language before post-hydration storage reconciliation. */
 export const resolveInitialLanguage = (instance: I18nInstance): SupportedLanguage => {
   if (typeof window === "undefined") {
     return isSupportedLanguage(instance.language) ? instance.language : fallbackLng
   }
 
+  const themeInitRan = Reflect.get(window, "__UE_THEME_INIT_SCRIPT_RAN__") === true
+  if (themeInitRan) {
+    const cookieLang = readCookieLanguage()
+    if (cookieLang) return cookieLang
+    const isStaticSpa = document.documentElement.getAttribute("data-render-mode") === "static-spa"
+    if (isStaticSpa && isSupportedLanguage(window.__UE_SELECTED_LANG__)) {
+      return window.__UE_SELECTED_LANG__
+    }
+    return fallbackLng
+  }
+
   if (isSupportedLanguage(window.__UE_SELECTED_LANG__)) return window.__UE_SELECTED_LANG__
 
-  let stored: string | null = null
-  try {
-    stored = window.localStorage.getItem(storageKey)
-  } catch {
-    // Storage can be unavailable in privacy modes; continue with browser locale.
-  }
-  if (isSupportedLanguage(stored)) return stored
   return fallbackLng
 }
 
@@ -63,6 +83,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<SupportedLanguage>(() =>
     resolveInitialLanguage(instance)
   )
+  const didReconcileStoredRef = useRef(false)
 
   useEffect(() => {
     const onLanguageChanged = (lng: string) => {
@@ -77,6 +98,21 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   }, [instance])
 
   useEffect(() => {
+    if (!didReconcileStoredRef.current) {
+      didReconcileStoredRef.current = true
+      const themeInitRan = Reflect.get(window, "__UE_THEME_INIT_SCRIPT_RAN__") === true
+      const isStaticSpa = document.documentElement.getAttribute("data-render-mode") === "static-spa"
+      const deferringToStorage = themeInitRan
+        ? !readCookieLanguage() && !isStaticSpa
+        : !isSupportedLanguage(window.__UE_SELECTED_LANG__)
+      if (deferringToStorage) {
+        const stored = readStoredLanguage()
+        if (stored && stored !== language) {
+          setLanguageState(stored)
+          return
+        }
+      }
+    }
     void instance.changeLanguage(language)
     const locale = localeMeta[language]
     // dayjs.locale(locale?.dayjsLocale) removed

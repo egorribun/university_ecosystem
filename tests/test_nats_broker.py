@@ -124,6 +124,28 @@ async def test_nats_broker_enqueue_and_publish():
 
 
 @pytest.mark.anyio
+async def test_nats_broker_publish_serializes_uuids_and_datetimes_via_orjson():
+    """BE-CORE-009: NatsTaskBroker.publish must serialize UUID and datetime payloads."""
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    broker = NatsTaskBroker()
+    mock_js = AsyncMock()
+    broker._js = mock_js
+
+    uid = uuid4()
+    when = datetime(2026, 7, 1, 9, 0, 0, tzinfo=UTC)
+    await broker.publish("events.uuid", {"id": uid, "occurred_at": when})
+
+    mock_js.publish.assert_awaited_once()
+    subject, body = mock_js.publish.call_args.args
+    assert subject == "events.uuid"
+    parsed = json.loads(body.decode("utf-8"))
+    assert parsed["id"] == str(uid)
+    assert parsed["occurred_at"] == when.isoformat()
+
+
+@pytest.mark.anyio
 async def test_nats_broker_publish_core():
     broker = NatsTaskBroker()
 

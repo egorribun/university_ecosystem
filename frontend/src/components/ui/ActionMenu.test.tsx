@@ -260,7 +260,47 @@ describe("ActionMenu — open + close", () => {
 
     fireEvent.mouseDown(document.body)
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
-    expect(document.activeElement).toBe(trigger)
+    expect(document.activeElement).not.toBe(trigger)
+  })
+
+  it("does not steal focus on outside click or when a menu item focuses another element", async () => {
+    const user = userEvent.setup()
+    let modalButton: HTMLButtonElement | null = null
+    render(
+      <>
+        <ActionMenu
+          items={[
+            {
+              label: "Open dialog",
+              onClick: () => modalButton?.focus(),
+            },
+          ]}
+        />
+        <input aria-label="Outside field" />
+        <button
+          type="button"
+          ref={(node) => {
+            modalButton = node
+          }}
+        >
+          Dialog confirm
+        </button>
+      </>
+    )
+
+    const trigger = screen.getByRole("button", { name: /open menu/i })
+    const outsideInput = screen.getByRole("textbox", { name: "Outside field" })
+    const dialogConfirm = screen.getByRole("button", { name: "Dialog confirm" })
+
+    await user.click(trigger)
+    await user.click(outsideInput)
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    expect(outsideInput).toHaveFocus()
+
+    await user.click(trigger)
+    await user.click(screen.getByRole("menuitem", { name: "Open dialog" }))
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    expect(dialogConfirm).toHaveFocus()
   })
 
   it("closes from a menu-item Escape key", async () => {

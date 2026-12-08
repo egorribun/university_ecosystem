@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sqlalchemy import update
@@ -22,6 +24,15 @@ logger = get_logger(__name__)
 _STATIC_SUBDIRS = ("avatars", "covers")
 
 
+@dataclass(frozen=True)
+class _PlannedRename:
+    source: Path
+    target: Path
+    subdir: str
+    old_url: str
+    new_url: str
+
+
 def _is_same_file(p1: Path, p2: Path) -> bool:
     try:
         return p1.samefile(p2)
@@ -29,7 +40,9 @@ def _is_same_file(p1: Path, p2: Path) -> bool:
         return False
 
 
-def _normalize_path(path: Path) -> tuple[Path, str] | None:
+def _normalize_path(
+    path: Path, *, reserved_targets: set[Path] | None = None
+) -> tuple[Path, str] | None:
     """Return new path and URL if the file name needs normalization."""
 
     if not path.is_file():
@@ -47,34 +60,79 @@ def _normalize_path(path: Path) -> tuple[Path, str] | None:
         return None
     target = path.with_name(new_name)
     counter = 1
-    while target.exists() and not _is_same_file(target, path):
+    reserved = reserved_targets or set()
+    while (target in reserved) or (target.exists() and not _is_same_file(target, path)):
         target = path.with_name(f"{new_stem}-{counter}{suffix}")
         counter += 1
     public_url = f"/static/{path.parent.name}/{target.name}"
     return target, public_url
 
 
-def _rename_files(base_dir: Path) -> tuple[dict[str, str], dict[str, str]]:
-    avatar_mapping: dict[str, str] = {}
-    cover_mapping: dict[str, str] = {}
+def _plan_renames(base_dir: Path) -> list[_PlannedRename]:
+    """Compute required static file renames without mutating the filesystem."""
+    plans: list[_PlannedRename] = []
+    reserved_targets: set[Path] = set()
     for subdir in _STATIC_SUBDIRS:
         directory = base_dir / subdir
         if not directory.exists():
             continue
-        for item in directory.iterdir():
-            result = _normalize_path(item)
+        for item in sorted(directory.iterdir()):
+            result = _normalize_path(item, reserved_targets=reserved_targets)
             if result is None:
                 continue
             target, public_url = result
-            old_url = f"/static/{subdir}/{item.name}"
-            # Rename on disk before touching the DB.
-            target.parent.mkdir(parents=True, exist_ok=True)
-            item.rename(target)
-            if subdir == "avatars":
-                avatar_mapping[old_url] = public_url
+            reserved_targets.add(target)
+            plans.append(
+                _PlannedRename(
+                    source=item,
+                    target=target,
+                    subdir=subdir,
+                    old_url=f"/static/{subdir}/{item.name}",
+                    new_url=public_url,
+                )
+            )
+    return plans
+
+
+def _rollback_renames(completed: list[tuple[Path, Path]]) -> None:
+    """Best-effort reverse atomic os.replace for already-renamed files."""
+    for source, target in reversed(completed):
+        try:
+            os.replace(target, source)
+        except OSError as exc:  # RZ-22-01: best-effort filesystem rollback
+            logger.error(
+                "Failed to roll back rename %s -> %s: %s",
+                target.name,
+                source.name,
+                exc,
+            )
+
+
+def _apply_planned_renames(
+    plans: list[_PlannedRename],
+) -> tuple[dict[str, str], dict[str, str], list[tuple[Path, Path]]]:
+    avatar_mapping: dict[str, str] = {}
+    cover_mapping: dict[str, str] = {}
+    completed: list[tuple[Path, Path]] = []
+    try:
+        for plan in plans:
+            plan.target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(plan.source, plan.target)
+            completed.append((plan.source, plan.target))
+            if plan.subdir == "avatars":
+                avatar_mapping[plan.old_url] = plan.new_url
             else:
-                cover_mapping[old_url] = public_url
-            logger.info("Renamed %s -> %s", item.name, target.name)
+                cover_mapping[plan.old_url] = plan.new_url
+            logger.info("Renamed %s -> %s", plan.source.name, plan.target.name)
+    except OSError:
+        _rollback_renames(completed)
+        raise
+    return avatar_mapping, cover_mapping, completed
+
+
+def _rename_files(base_dir: Path) -> tuple[dict[str, str], dict[str, str]]:
+    plans = _plan_renames(base_dir)
+    avatar_mapping, cover_mapping, _completed = _apply_planned_renames(plans)
     return avatar_mapping, cover_mapping
 
 
@@ -94,14 +152,24 @@ async def _update_column(
 
 async def main() -> None:
     base_dir = settings.static_dir_path
-    avatar_mapping, cover_mapping = _rename_files(base_dir)
-    combined = {**avatar_mapping, **cover_mapping}
-    if not combined:
+    plans = _plan_renames(base_dir)
+    if not plans:
         logger.info("Static assets already normalized")
         return
-    async with async_session() as session, session.begin():
-        await _update_column(session, avatar_mapping, "avatar_url")
-        await _update_column(session, cover_mapping, "cover_url")
+    avatar_mapping = {p.old_url: p.new_url for p in plans if p.subdir == "avatars"}
+    cover_mapping = {p.old_url: p.new_url for p in plans if p.subdir == "covers"}
+
+    completed: list[tuple[Path, Path]] = []
+    try:
+        async with async_session() as session, session.begin():
+            await _update_column(session, avatar_mapping, "avatar_url")
+            await _update_column(session, cover_mapping, "cover_url")
+            await session.flush()
+            _, _, completed = _apply_planned_renames(plans)
+    except Exception:  # RZ-22-01-JUSTIFIED: compensating disk rollback on DB/commit failure before re-raising
+        _rollback_renames(completed)
+        raise
+
     logger.info(
         "Updated %s avatar URLs and %s cover URLs",
         len(avatar_mapping),

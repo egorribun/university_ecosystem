@@ -146,6 +146,31 @@ describe("Button presentation and interaction states", () => {
     expect(onSubmit).toHaveBeenCalledOnce()
   })
 
+  it("hides leading and trailing icons while loading so they do not overlap the spinner", () => {
+    const { rerender } = render(
+      <Button
+        loading
+        leadingIcon={<span data-testid="lead-icon" />}
+        trailingIcon={<span data-testid="trail-icon" />}
+      >
+        Save changes
+      </Button>
+    )
+    expect(screen.getByTestId("lead-icon").parentElement).toHaveClass("opacity-0")
+    expect(screen.getByTestId("trail-icon").parentElement).toHaveClass("opacity-0")
+
+    rerender(
+      <Button
+        leadingIcon={<span data-testid="lead-icon" />}
+        trailingIcon={<span data-testid="trail-icon" />}
+      >
+        Save changes
+      </Button>
+    )
+    expect(screen.getByTestId("lead-icon").parentElement).not.toHaveClass("opacity-0")
+    expect(screen.getByTestId("trail-icon").parentElement).not.toHaveClass("opacity-0")
+  })
+
   it("lays an icon passed as a child out in the label's row", () => {
     render(
       <Button>

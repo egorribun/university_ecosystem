@@ -43,7 +43,7 @@ rename-command {{ . }} ""
 {{- end -}}
 
 {{- define "revocation-store.redis.image" -}}
-{{- printf "%s/%s:%s@%s" .Values.redis.image.registry .Values.redis.image.repository .Values.redis.image.tag .Values.redis.image.digest -}}
+{{- printf "%s/%s@%s" .Values.redis.image.registry .Values.redis.image.repository .Values.redis.image.digest -}}
 {{- end -}}
 
 {{- define "revocation-store.redis.passwordFileInitImage" -}}
@@ -52,7 +52,7 @@ rename-command {{ . }} ""
 {{- end -}}
 
 {{- define "revocation-store.redis.exporterImage" -}}
-{{- printf "%s/%s:%s@%s" .Values.redis.metrics.image.registry .Values.redis.metrics.image.repository .Values.redis.metrics.image.tag .Values.redis.metrics.image.digest -}}
+{{- printf "%s/%s@%s" .Values.redis.metrics.image.registry .Values.redis.metrics.image.repository .Values.redis.metrics.image.digest -}}
 {{- end -}}
 
 {{- define "revocation-store.redis.containerSecurityContext" -}}

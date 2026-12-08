@@ -21,7 +21,7 @@ from app.api.deps import (
 )
 from app.api.deps.etag import cached_endpoint
 from app.api.utils import save_upload
-from app.api.validation import ensure_exists, raise_http_error
+from app.api.validation import raise_http_error, raise_not_found
 from app.core.cache_versioning import (
     STORIES_GENERATION_TTL_SECONDS,
     StoriesVersionResolver,
@@ -147,7 +147,7 @@ async def update_story(
             locale,
         )
     except ValueError:
-        ensure_exists(None, "stories", locale)
+        raise_not_found("stories", locale)
 
     cache = get_cache()
     await cache.invalidate("ue:stories:list:*", _STORIES_LIST_CACHE_KEY)
@@ -173,7 +173,7 @@ async def delete_story(
 
     deleted = await service.delete_story(story_id)
     if not deleted:
-        ensure_exists(None, "stories", locale)
+        raise_not_found("stories", locale)
 
     cache = get_cache()
     await cache.invalidate("ue:stories:list:*", _STORIES_LIST_CACHE_KEY)

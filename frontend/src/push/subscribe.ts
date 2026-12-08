@@ -25,6 +25,7 @@ const pushOwnerStorage = new StorageItem<string>("push:last_owner")
 
 const SERVICE_WORKER_READY_TIMEOUT_MS = 2000
 let cachedVapidPublicKey: string | null | undefined
+let vapidPublicKeyPromise: Promise<string | null> | null = null
 
 type NormalizedTopics = string[] | undefined
 
@@ -375,18 +376,28 @@ export async function resolveVapidPublicKey(): Promise<string | null> {
     }
   }
 
-  try {
-    const serverKey = await getVapidPublicKey()
-    cachedVapidPublicKey = serverKey ?? null
-    if (!cachedVapidPublicKey && import.meta.env.DEV) {
-      logWarning("VAPID public key is not configured on the server")
-    }
-    return cachedVapidPublicKey
-  } catch (error) {
-    logWarning("Failed to fetch VAPID public key", error)
-    cachedVapidPublicKey = null
-    return null
+  if (vapidPublicKeyPromise) {
+    return vapidPublicKeyPromise
   }
+
+  const pending = (async () => {
+    try {
+      const serverKey = await getVapidPublicKey()
+      cachedVapidPublicKey = serverKey ?? null
+      if (!cachedVapidPublicKey && import.meta.env.DEV) {
+        logWarning("VAPID public key is not configured on the server")
+      }
+      return cachedVapidPublicKey
+    } catch (error) {
+      logWarning("Failed to fetch VAPID public key", error)
+      return null
+    } finally {
+      vapidPublicKeyPromise = null
+    }
+  })()
+
+  vapidPublicKeyPromise = pending
+  return pending
 }
 
 export function urlBase64ToUint8Array(base64String: string) {

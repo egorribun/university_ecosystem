@@ -4,8 +4,9 @@
  * Pattern source: components/news/NewsCardHero.tsx
  */
 
-import { memo, useLayoutEffect, useRef, useState } from "react"
+import { memo, useRef, useState, useSyncExternalStore } from "react"
 import SmartImage from "@/components/media/SmartImage"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { useOnlineStatus } from "@/hooks/useOnlineStatus"
 import { cn } from "@/utils/cn"
 import { formatCampusDate } from "@/utils/campusTimezone"
@@ -29,6 +30,10 @@ interface EventCardHeroProps {
   priority?: boolean
 }
 
+const subscribeToHydration = () => () => undefined
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
+
 const EventCardHero = ({
   id,
   imageUrl,
@@ -42,6 +47,7 @@ const EventCardHero = ({
   const { t, i18n } = useTranslation(["events", "common"])
   const timeZone = useCampusTimezone()
   const isOnline = useOnlineStatus()
+  const isClient = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
   const [loadedSource, setLoadedSource] = useState<string | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
@@ -49,9 +55,9 @@ const EventCardHero = ({
   const ready = !src || loadedSource === src
 
   /* ── Back-nav view transition: set VT name via DOM ref in layout phase ──
-     Same pattern as NewsCardHero — useLayoutEffect fires synchronously
-     after DOM commit but before paint/snapshot. */
-  useLayoutEffect(() => {
+     Same pattern as NewsCardHero — useIsomorphicLayoutEffect fires synchronously
+     after DOM commit on the client without emitting SSR warnings. */
+  useIsomorphicLayoutEffect(() => {
     if (!id) return
     const el = containerRef.current!
     const heroId = getEventsHeroId()
@@ -88,7 +94,8 @@ const EventCardHero = ({
           timeZone
         )
       : undefined
-  const relativeLabel = startsAt ? formatRelativeTime(startsAt, locale) : undefined
+  const relativeLabel = isClient && startsAt ? formatRelativeTime(startsAt, locale) : undefined
+  const timeLabel = isClient ? relativeLabel : dateLabel
   const isoDate = (() => {
     if (!startsAt) return undefined
     const parsed = new Date(startsAt)
@@ -107,7 +114,9 @@ const EventCardHero = ({
       <div
         className={cn(
           "absolute inset-0 bg-input-mix transition-opacity duration-base",
-          ready ? "opacity-0 pointer-events-none" : "animate-pulse opacity-100"
+          ready
+            ? "opacity-0 pointer-events-none"
+            : "animate-pulse opacity-100 motion-reduce:animate-none"
         )}
         data-testid="card-hero-shimmer"
         aria-hidden="true"
@@ -159,7 +168,7 @@ const EventCardHero = ({
             title={dateLabel}
             className="rounded-full border border-border-subtle bg-surface px-3 py-1 text-xs font-medium text-text-primary"
           >
-            {relativeLabel}
+            {timeLabel}
           </time>
         )}
         {!isOnline && (

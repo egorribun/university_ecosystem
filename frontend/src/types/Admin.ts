@@ -9,18 +9,19 @@ export interface FeatureFlag {
   config_path: string
 }
 
+/** Persisted security audit log entry (UUID identifiers serialized as strings). */
 export interface AuditLog {
-  id: number
-  actor_user_id?: number
-  actor_name?: string
-  subject_user_id?: number
-  subject_name?: string
+  id: string
+  actor_user_id?: string | null
+  actor_name?: string | null
+  subject_user_id?: string | null
+  subject_name?: string | null
   resource_type: string
-  resource_id?: string
+  resource_id?: string | null
   action: string
-  context?: Record<string, unknown>
-  ip_address?: string
-  user_agent?: string
+  context?: Record<string, unknown> | null
+  ip_address?: string | null
+  user_agent?: string | null
   created_at: string
   is_valid: boolean
   /** Signature format reported by the verifier; unknown future values fail closed in the UI. */

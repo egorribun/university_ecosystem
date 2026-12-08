@@ -2,7 +2,6 @@ import {
   useState,
   useEffect,
   useCallback,
-  useLayoutEffect,
   useMemo,
   useOptimistic,
   useRef,
@@ -15,6 +14,7 @@ import type { Event } from "@/types/Event"
 import type { User } from "@/types/User"
 import { useTranslation } from "react-i18next"
 import { requestPushEducation } from "@/app/pwaEvents"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 
 /** Keys for local storage */
 const regKey = (eventId: string, userId: number | string) => `event:reg:${eventId}:${userId}`
@@ -66,7 +66,7 @@ export function useEventRegistration({
   >(() => new Map())
   const [, startTransition] = useTransition()
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     activeScopeRef.current = stateScope
     return () => {
       activeScopeRef.current = null

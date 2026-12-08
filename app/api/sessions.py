@@ -42,6 +42,12 @@ def _extract_token(request: Request) -> str | None:
 
 
 def _extract_jti(request: Request) -> str | None:
+    # BE-API-003: prefer the verified active_session populated by auth deps
+    # (works for both gateway HMAC X-User-ID/X-Session-ID and direct JWT auth).
+    active_session = getattr(request.state, "active_session", None)
+    session_jti = getattr(active_session, "jti", None)
+    if isinstance(session_jti, str) and session_jti.strip():
+        return session_jti.strip()
     raw_token = _extract_token(request)
     if not raw_token:
         return None

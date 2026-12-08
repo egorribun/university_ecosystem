@@ -35,10 +35,14 @@ async def test_invalidate_for_update_full_pipeline():
         ),
     }
 
-    # Mock relationship update object
+    # Mock relationship update object (user deletion triggers full revocation)
+    from authzed.api.v1 import RelationshipUpdate
+
     mock_update = MagicMock()
+    mock_update.operation = RelationshipUpdate.OPERATION_DELETE
     mock_update.relationship.resource.object_type = "document"
     mock_update.relationship.resource.object_id = "doc-123"
+    mock_update.relationship.subject.object.object_type = "user"
     mock_update.relationship.subject.object.object_id = "user-1"
 
     mock_redis_cache = AsyncMock()
@@ -106,9 +110,13 @@ async def test_invalidate_for_update_full_pipeline():
 
 @pytest.mark.anyio
 async def test_update_diagnostics_omit_object_identifiers():
+    from authzed.api.v1 import RelationshipUpdate
+
     update = MagicMock(name="permission-update")
+    update.operation = RelationshipUpdate.OPERATION_DELETE
     update.relationship.resource.object_type = "document"
     update.relationship.resource.object_id = "private-document"
+    update.relationship.subject.object.object_type = "user"
     update.relationship.subject.object.object_id = "private-account"
     cache = {("private-account", "document", "private-document", "read"): (True, 0)}
     redis = AsyncMock()
@@ -152,10 +160,14 @@ async def test_watch_once_insecure():
     mock_stub = MagicMock()
 
     # Mock response generator for stub.Watch
+    from authzed.api.v1 import RelationshipUpdate
+
     mock_response = MagicMock()
     mock_update = MagicMock()
+    mock_update.operation = RelationshipUpdate.OPERATION_DELETE
     mock_update.relationship.resource.object_type = "document"
     mock_update.relationship.resource.object_id = "doc-789"
+    mock_update.relationship.subject.object.object_type = "user"
     mock_update.relationship.subject.object.object_id = "user-abc"
     mock_response.updates = [mock_update]
 
@@ -284,3 +296,82 @@ def test_get_watch_task_age():
         assert age is not None
         # Age should correspond to oldest timestamp (now - 10.0) -> approx 10 seconds
         assert 9.0 <= age <= 11.0
+
+
+@pytest.mark.anyio
+async def test_permission_grant_touch_evicts_caches_without_disconnecting_user():
+    """BE-CORE-005: OPERATION_TOUCH/CREATE grants must NOT disconnect user WebSockets."""
+    from authzed.api.v1 import RelationshipUpdate
+
+    cache = {
+        ("user-1", "chat", "chat-1", "read", "tenant-1", "campus-1"): (
+            False,
+            time.monotonic(),
+        ),
+    }
+    mock_update = MagicMock()
+    mock_update.operation = RelationshipUpdate.OPERATION_TOUCH
+    mock_update.relationship.resource.object_type = "chat"
+    mock_update.relationship.resource.object_id = "chat-1"
+    mock_update.relationship.subject.object.object_type = "user"
+    mock_update.relationship.subject.object.object_id = "user-1"
+
+    mock_redis_cache = AsyncMock()
+    mock_ws_client = AsyncMock()
+
+    with (
+        patch("app.deps.cache.get_cache", return_value=mock_redis_cache),
+        patch("app.services.ws_hub_client._get_client", return_value=mock_ws_client),
+        patch("app.core.metrics.record_spicedb_watch_event") as mock_record_watch,
+        patch(
+            "app.core.metrics.record_ws_hub_session_revoked"
+        ) as mock_record_revocation,
+    ):
+        await _invalidate_for_update(mock_update, cache)
+
+    assert cache == {}
+    mock_redis_cache.invalidate.assert_awaited_once_with(
+        "auth:perms:user-1*", "auth:perms:user-1"
+    )
+    mock_ws_client.publish_control_event.assert_not_awaited()
+    mock_record_watch.assert_called_once_with(event_type="update")
+    mock_record_revocation.assert_not_called()
+
+
+@pytest.mark.anyio
+async def test_non_user_subject_delete_evicts_resource_caches_without_disconnect():
+    """BE-CORE-005: deleting a non-user subject (e.g. group) must not emit WS disconnect."""
+    from authzed.api.v1 import RelationshipUpdate
+
+    cache = {
+        ("user-1", "chat", "chat-9", "read"): (True, time.monotonic()),
+        ("user-2", "chat", "chat-9", "read"): (True, time.monotonic()),
+        ("user-1", "chat", "chat-other", "read"): (True, time.monotonic()),
+    }
+    mock_update = MagicMock()
+    mock_update.operation = RelationshipUpdate.OPERATION_DELETE
+    mock_update.relationship.resource.object_type = "chat"
+    mock_update.relationship.resource.object_id = "chat-9"
+    mock_update.relationship.subject.object.object_type = "group"
+    mock_update.relationship.subject.object.object_id = "group-42"
+
+    mock_redis_cache = AsyncMock()
+    mock_ws_client = AsyncMock()
+
+    with (
+        patch("app.deps.cache.get_cache", return_value=mock_redis_cache),
+        patch("app.services.ws_hub_client._get_client", return_value=mock_ws_client),
+        patch("app.core.metrics.record_spicedb_watch_event") as mock_record_watch,
+        patch(
+            "app.core.metrics.record_ws_hub_session_revoked"
+        ) as mock_record_revocation,
+    ):
+        await _invalidate_for_update(mock_update, cache)
+
+    assert ("user-1", "chat", "chat-9", "read") not in cache
+    assert ("user-2", "chat", "chat-9", "read") not in cache
+    assert ("user-1", "chat", "chat-other", "read") in cache
+    mock_redis_cache.invalidate.assert_awaited_once_with("auth:perms:*:chat-9")
+    mock_ws_client.publish_control_event.assert_not_awaited()
+    mock_record_watch.assert_called_once_with(event_type="update")
+    mock_record_revocation.assert_not_called()

@@ -72,7 +72,10 @@ export const Route = createFileRoute("/_auth")({
             user: context.auth.isAuth ? context.auth.user : null,
             loading: context.auth.loading,
           }
-        : useAuthStore.getState(),
+        : {
+            ...useAuthStore.getState(),
+            signedOut: useLogoutNoticeStore.getState().signedOut,
+          },
       location
     ),
   component: AuthLayout,

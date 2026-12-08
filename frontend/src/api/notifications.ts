@@ -1,5 +1,6 @@
 import * as v from "valibot"
 import { isAxiosError } from "axios"
+import "@/api/client"
 
 import {
   adminGetUserTopicsApiV1PushAdminTopicsUserIdGet,
@@ -29,6 +30,7 @@ import type {
 } from "@/types/notifications"
 import { ensureValidResponse } from "./validation"
 
+/** Schema for normalized notification records returned by the API. */
 const notificationSchema = v.object({
   id: v.pipe(v.string(), v.uuid()),
   title: v.string(),
@@ -105,6 +107,7 @@ export const fetchNotificationsList = async (params?: {
       cursor: params?.cursor ?? undefined,
       limit: params?.limit,
     },
+    throwOnError: true,
   })
   return ensureValidResponse(notificationsListSchema, response.data, "GET /api/v1/notifications")
 }
@@ -266,7 +269,7 @@ export async function fetchSessionUserId(): Promise<string> {
 }
 
 export async function sendTest(): Promise<SendTestNotificationResponse> {
-  const { data } = await sendTestApiV1PushTestPost()
+  const { data } = await sendTestApiV1PushTestPost({ throwOnError: true })
   if (!data) {
     throw new Error("Failed to send test notification")
   }
@@ -274,7 +277,7 @@ export async function sendTest(): Promise<SendTestNotificationResponse> {
 }
 
 export async function getVapidPublicKey(): Promise<string | null> {
-  const { data } = await getVapidPublicKeyApiV1PushVapidPublicKeyGet()
+  const { data } = await getVapidPublicKeyApiV1PushVapidPublicKeyGet({ throwOnError: true })
   const schema = v.object({ publicKey: v.optional(v.nullable(v.string())) })
   const parsed = ensureValidResponse(schema, data, "GET /api/v1/push/vapid-public-key")
   const normalized = parsed.publicKey?.trim()
@@ -289,7 +292,7 @@ const pushTopicsSchema = v.object({
 })
 
 export async function fetchPushTopics(): Promise<PushTopicsResponse> {
-  const { data } = await getPushTopicsApiV1PushTopicsGet()
+  const { data } = await getPushTopicsApiV1PushTopicsGet({ throwOnError: true })
   const parsed = ensureValidResponse(pushTopicsSchema, data, "GET /api/v1/push/topics")
   return {
     allowed: parsed.allowed,
@@ -311,6 +314,7 @@ export async function fetchAdminUserTopics(userId: string): Promise<AdminUserTop
   // RZ-14-03: user_id is a UUID string — backend path param is now uuid.UUID, not int.
   const { data } = await adminGetUserTopicsApiV1PushAdminTopicsUserIdGet({
     path: { user_id: userId },
+    throwOnError: true,
   })
   return ensureValidResponse(adminTopicsSchema, data, `GET /api/v1/push/admin/topics/${userId}`)
 }
@@ -323,6 +327,7 @@ export async function updateAdminUserTopics(
   const { data } = await adminUpdateUserTopicsApiV1PushAdminTopicsUserIdPut({
     path: { user_id: userId },
     body: { topics },
+    throwOnError: true,
   })
   return ensureValidResponse(adminTopicsSchema, data, `PUT /api/v1/push/admin/topics/${userId}`)
 }

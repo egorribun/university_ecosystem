@@ -17,6 +17,9 @@
   {{- $applicationKeys = concat $applicationKeys (list "minio-access-key" "minio-secret-key") -}}
 {{- end -}}
 {{- $connectionKeys := list .Values.connections.databaseURLKey .Values.connections.redisBackendURLKey .Values.connections.redisGatewayURLKey (required "connections.rateLimitStorageURIKey must be set" .Values.connections.rateLimitStorageURIKey) .Values.connections.redisRevocationURLKey .Values.connections.natsURLKey .Values.connections.natsAuthTokenKey -}}
+{{- if or .Values.migrations.enabled .Values.partitionMaintenance.enabled -}}
+  {{- $connectionKeys = append $connectionKeys .Values.connections.migrationDatabaseURLKey -}}
+{{- end -}}
 {{- if and .Values.keda.enabled .Values.keda.outboxWorker.enabled .Values.keda.outboxWorker.postgresql.enabled -}}
   {{- $connectionKeys = append $connectionKeys .Values.connections.kedaPostgresqlURLKey -}}
 {{- end -}}

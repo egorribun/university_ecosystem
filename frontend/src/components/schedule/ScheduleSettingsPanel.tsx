@@ -72,10 +72,10 @@ export function ScheduleSettingsPanel({
         <BodyPortal key="schedule-settings">
           <m.div
             className="fixed inset-0 z-modal flex items-center justify-center p-4 print:hidden"
-            initial={{ opacity: 0 }}
+            initial={prefersReduced ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            transition={prefersReduced ? { duration: 0 } : { duration: 0.2 }}
           >
             {/* Scrim */}
             <div
@@ -240,7 +240,7 @@ export function ScheduleSettingsPanel({
                           className={cn(
                             "flex min-h-11 w-full items-center gap-3 rounded-lg border border-border-subtle px-4 py-3 text-left text-sm font-medium transition-colors duration-fast",
                             isHidden
-                              ? "bg-transparent text-text-secondary opacity-50"
+                              ? "bg-transparent text-text-tertiary"
                               : "bg-surface text-text-primary hover:bg-surface-hover"
                           )}
                           aria-pressed={!isHidden}
@@ -248,7 +248,7 @@ export function ScheduleSettingsPanel({
                           {isHidden ? (
                             <HiddenIcon
                               size={16}
-                              className="text-text-muted-subtle"
+                              className="text-text-tertiary"
                               aria-hidden="true"
                             />
                           ) : (
@@ -278,7 +278,7 @@ export function ScheduleSettingsPanel({
                         type="checkbox"
                         checked={compactMode}
                         onChange={toggleCompactMode}
-                        className="sched-toggle-input h-5 w-10 appearance-none rounded-full bg-surface-hover transition-colors checked:bg-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 cursor-pointer"
+                        className="sched-toggle-input h-5 w-10 appearance-none rounded-full bg-surface-hover transition-colors checked:bg-brand-solid focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 cursor-pointer"
                       />
                     </label>
                     {/* Show past lessons */}
@@ -290,7 +290,7 @@ export function ScheduleSettingsPanel({
                         type="checkbox"
                         checked={showPastLessons}
                         onChange={togglePastLessons}
-                        className="sched-toggle-input h-5 w-10 appearance-none rounded-full bg-surface-hover transition-colors checked:bg-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 cursor-pointer"
+                        className="sched-toggle-input h-5 w-10 appearance-none rounded-full bg-surface-hover transition-colors checked:bg-brand-solid focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 cursor-pointer"
                       />
                     </label>
                   </div>

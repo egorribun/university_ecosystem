@@ -293,9 +293,10 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
       <AnimatePresence>
         {svgRejected && (
           <m.div
-            initial={{ opacity: 0, y: 8 }}
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+            transition={prefersReducedMotion ? { duration: 0 } : undefined}
             className="absolute -top-10 left-3 right-3 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-sm text-error-text shadow-xs"
             role="alert"
           >
@@ -399,9 +400,10 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
           <AnimatePresence>
             {showAttachMenu && (
               <m.div
-                initial={{ opacity: 0, scale: 0.95, y: 10 }}
+                initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.95, y: 10 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95, y: 10 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 10 }}
+                transition={prefersReducedMotion ? { duration: 0 } : undefined}
                 className="absolute bottom-full left-0 mb-2 py-1 min-w-(--min-w-column) overflow-hidden rounded-lg border border-border-subtle bg-surface shadow-xs"
               >
                 {ATTACH_MENU_ITEMS.map((item) => (

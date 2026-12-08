@@ -6,6 +6,7 @@ import {
   fadeDelayStyle,
   FormControlLabel,
   securityStatusChipClassName,
+  SwitchControl,
 } from "@/components/settings/ui/Form"
 
 describe("settings Form compatibility wrappers", () => {
@@ -77,6 +78,51 @@ describe("settings Form compatibility wrappers", () => {
     expect(screen.getByTestId("trailing")).toBeInTheDocument()
     expect(screen.queryByTestId("ignored-start")).not.toBeInTheDocument()
     expect(screen.queryByTestId("ignored-end")).not.toBeInTheDocument()
+  })
+
+  it("applies destructive error styles without leaking a DOM color attribute", () => {
+    render(
+      <div>
+        <Button variant="outline" color="error">
+          Revoke all
+        </Button>
+        <Button variant="ghost" color="error">
+          Revoke one
+        </Button>
+        <Button variant="solid" color="error">
+          Delete account
+        </Button>
+        <Button>Default</Button>
+      </div>
+    )
+
+    const outlineError = screen.getByRole("button", { name: "Revoke all" })
+    const ghostError = screen.getByRole("button", { name: "Revoke one" })
+    const solidError = screen.getByRole("button", { name: "Delete account" })
+
+    expect(outlineError).not.toHaveAttribute("color")
+    expect(outlineError).toHaveClass("text-error-text", "hover:bg-error-bg")
+    expect(ghostError).not.toHaveAttribute("color")
+    expect(ghostError).toHaveClass("text-error-text", "hover:bg-error-bg")
+    expect(solidError).not.toHaveAttribute("color")
+    expect(solidError).toHaveClass("bg-error-text", "text-on-brand")
+  })
+
+  it("forwards SwitchControl toggles to onChange with checked state", () => {
+    let latestChecked = false
+    render(
+      <SwitchControl
+        checked={false}
+        inputId="notif-switch"
+        aria-label="Enable alerts"
+        onChange={(_event, checked) => {
+          latestChecked = checked
+        }}
+      />
+    )
+    const toggle = screen.getByRole("switch", { name: "Enable alerts" })
+    toggle.click()
+    expect(latestChecked).toBe(true)
   })
 
   it("clones element controls and preserves non-element controls", () => {

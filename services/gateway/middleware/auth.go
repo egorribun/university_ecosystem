@@ -48,6 +48,8 @@ const (
 	jwtMaxTokenAge                = 24 * time.Hour
 	revocationHealthCheckInterval = 500 * time.Millisecond
 	revocationHealthCheckTimeout  = 100 * time.Millisecond
+	minXFetchDelta                = 5 * time.Millisecond
+	defaultXFetchDelta            = 5 * time.Millisecond
 )
 
 // AccessTokenCookieName is the canonical cookie name shared between the
@@ -102,10 +104,12 @@ func DefaultL1CacheConfig() L1CacheConfig {
 	}
 }
 
-// cacheEntry represents a local cache entry with creation time for XFetch jitter.
+// cacheEntry represents a local cache entry with creation time and measured
+// recompute cost for XFetch probabilistic early refresh.
 type cacheEntry struct {
 	exists   bool
-	storedAt time.Time // PERF-31-02: timestamp for probabilistic early refresh
+	storedAt time.Time     // PERF-31-02: timestamp for probabilistic early refresh
+	delta    time.Duration // PERF-002: measured Redis compute duration for XFetch
 }
 
 // rsaKeySet is an immutable map of public keys published by the backend JWKS
@@ -150,15 +154,26 @@ type JWTMiddleware struct {
 	// listenOnceFunc is an internal seam for deterministic goroutine-failure
 	// testing. Production instances leave it nil and call listenOnce directly.
 	listenOnceFunc func(context.Context)
+	revocationWG   sync.WaitGroup
+	jwksWG         sync.WaitGroup
+}
+
+// Wait blocks until the background revocation listener and JWKS refresher
+// goroutines owned by this middleware have exited.
+func (m *JWTMiddleware) Wait() {
+	m.revocationWG.Wait()
+	m.jwksWG.Wait()
 }
 
 var (
 	httpDoFunc = func(client *http.Client, request *http.Request) (*http.Response, error) {
 		return client.Do(request)
 	}
-	cryptoRandReadFunc = cryptorand.Read
-	xfetchRandFunc     = secureRandomFloat64
-	parseJWTClaimsFunc = func(
+	cryptoRandReadFunc               = cryptorand.Read
+	xfetchRandFunc                   = xfetchRandomFloat64
+	xfetchState                      atomic.Uint64
+	revocationHealthySessionDuration = 1 * time.Second
+	parseJWTClaimsFunc               = func(
 		parser *jwt.Parser,
 		tokenString string,
 		claims jwt.Claims,
@@ -200,6 +215,30 @@ var (
 	})
 	metricsRegistered sync.Once
 )
+
+func init() {
+	xfetchState.Store(newXFetchSeed())
+}
+
+func newXFetchSeed() uint64 {
+	var seedBytes [8]byte
+	if _, err := cryptoRandReadFunc(seedBytes[:]); err != nil {
+		return 0x243f6a8885a308d3
+	}
+	return binary.BigEndian.Uint64(seedBytes[:])
+}
+
+// xfetchRandomFloat64 supplies lock-free, syscall-free uniform [0, 1) jitter
+// for XFetch probabilistic cache refresh without importing math/rand.
+func xfetchRandomFloat64() float64 {
+	z := xfetchState.Add(0x9e3779b97f4a7c15)
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+	z = z ^ (z >> 31)
+	const mantissaBits = 53
+	const mantissaScale = float64(uint64(1) << mantissaBits)
+	return float64(z>>(64-mantissaBits)) / mantissaScale
+}
 
 // secureRandomFloat64 supplies jitter without the weak PRNG flagged by SAST.
 // Jitter is not a security token; the deterministic midpoint fallback only
@@ -457,8 +496,10 @@ func (m *JWTMiddleware) StartJWKSRefresher(ctx context.Context, endpoint string,
 	}
 
 	jwksRefreshWG.Add(1)
+	m.jwksWG.Add(1)
 	go func() {
 		defer jwksRefreshWG.Done()
+		defer m.jwksWG.Done()
 		var nextInterval time.Duration
 		var retryCount int
 
@@ -714,7 +755,7 @@ func (m *JWTMiddleware) WarmL1Cache(ctx context.Context) {
 			return
 		}
 		for _, key := range keys {
-			m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now()})
+			m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now(), delta: defaultXFetchDelta})
 			count++
 			if count >= maxWarmupKeys {
 				break
@@ -739,7 +780,9 @@ func (m *JWTMiddleware) ListenForRevocations(ctx context.Context) {
 		return
 	}
 
+	m.revocationWG.Add(1)
 	go func() {
+		defer m.revocationWG.Done()
 		defer func() {
 			if r := recover(); r != nil {
 				slog.ErrorContext(ctx, "panic in Redis revocation listener recovered",
@@ -758,6 +801,7 @@ func (m *JWTMiddleware) ListenForRevocations(ctx context.Context) {
 				return
 			}
 
+			sessionStarted := time.Now()
 			if m.listenOnceFunc != nil {
 				m.listenOnceFunc(ctx)
 			} else {
@@ -765,6 +809,9 @@ func (m *JWTMiddleware) ListenForRevocations(ctx context.Context) {
 			}
 			if ctx.Err() != nil {
 				return
+			}
+			if time.Since(sessionStarted) >= revocationHealthySessionDuration {
+				attempt = 0
 			}
 
 			// Channel closed — Redis disconnected.
@@ -823,7 +870,7 @@ func (m *JWTMiddleware) listenOnce(ctx context.Context) {
 			// positive revocation decision immediately; never cache a negative
 			// "not revoked" result that could outlive Redis connectivity.
 			key := fmt.Sprintf("revoked:jti:%s", msg.Payload)
-			m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now()})
+			m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now(), delta: defaultXFetchDelta})
 		case <-healthTicker.C:
 			healthCtx, cancel := context.WithTimeout(ctx, revocationHealthCheckTimeout)
 			err := m.redis.Ping(healthCtx).Err()
@@ -836,19 +883,22 @@ func (m *JWTMiddleware) listenOnce(ctx context.Context) {
 }
 
 // shouldRefreshProbabilistic implements the XFetch algorithm to prevent cache
-// stampede.  Some fraction of requests will trigger a background refresh before
-// the entry's TTL expires, spreading revalidation load across time.
-// Ported from Python: app/deps/cache.py:56-92 (PERF-31-02).
-func shouldRefreshProbabilistic(storedAt time.Time, ttl time.Duration, beta float64) bool {
+// stampede. Some fraction of requests will trigger a refresh before the
+// entry's TTL expires, scaled by the measured recompute duration delta.
+// Ported from Python: app/deps/cache.py:56-92 (PERF-31-02, PERF-002).
+func shouldRefreshProbabilistic(storedAt time.Time, ttl, delta time.Duration, beta float64) bool {
 	remaining := ttl - time.Since(storedAt)
 	if remaining <= 0 {
 		return true
 	}
-	randFactor := xfetchRandFunc() // #nosec G404 — non-cryptographic use
+	if delta < minXFetchDelta {
+		delta = minXFetchDelta
+	}
+	randFactor := xfetchRandFunc()
 	if randFactor == 0 {
 		randFactor = 1e-10
 	}
-	threshold := -beta * ttl.Seconds() * math.Log(randFactor)
+	threshold := -beta * delta.Seconds() * math.Log(randFactor)
 	return remaining.Seconds() < threshold
 }
 
@@ -866,7 +916,7 @@ func (m *JWTMiddleware) checkL1Cache(key string) (exists bool, found bool) {
 			l1Misses.Inc()
 			return false, false
 		}
-		if shouldRefreshProbabilistic(entry.storedAt, m.l1TTL, 1.0) {
+		if shouldRefreshProbabilistic(entry.storedAt, m.l1TTL, entry.delta, 1.0) {
 			l1ProbRefreshes.Inc()
 			// Trigger a Redis re-check by returning "not found" in cache,
 			// but the caller will still get the correct result from Redis.
@@ -890,6 +940,7 @@ func (m *JWTMiddleware) checkSessionInRedis(ctx context.Context, key string) (bo
 	reqCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 	defer cancel()
 
+	start := time.Now()
 	exists, err := m.redis.Exists(reqCtx, key).Result()
 	if err != nil {
 		redisErrors.Inc()
@@ -897,11 +948,15 @@ func (m *JWTMiddleware) checkSessionInRedis(ctx context.Context, key string) (bo
 		// The Prometheus redisErrors counter will trigger an alert for sustained failures.
 		return false, err
 	}
+	delta := time.Since(start)
+	if delta < minXFetchDelta {
+		delta = minXFetchDelta
+	}
 
 	// Cache only positive revocation tombstones. Negative caching is unsafe:
 	// it can authenticate revoked tokens while Redis/PubSub is partitioned.
 	if exists > 0 {
-		m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now()})
+		m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now(), delta: delta})
 	} else {
 		m.l1cache.Remove(key)
 	}

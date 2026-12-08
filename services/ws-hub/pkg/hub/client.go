@@ -69,6 +69,11 @@ type Client struct {
 	registrationWG       sync.WaitGroup
 	registrationStarted  atomic.Bool
 	registrationAdmitted atomic.Bool
+	// hubIndexed records whether this client is present in Hub's secondary
+	// clientsByUserID and clientsByJTI maps (guarded exclusively by Hub.mu).
+	hubIndexed    bool
+	indexedUserID string
+	indexedJTI    string
 	// ctx / cancel are tied to this connection's lifetime.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -1422,18 +1427,54 @@ func isReplayJoinRejection(data []byte, room string) bool {
 	return false
 }
 
+// parseLeadingTypeAndRoom extracts "type" and "room" without json.Unmarshal for
+// canonical hub-marshaled JSON objects on the hot WritePump path (PERF-004).
+func parseLeadingTypeAndRoom(data []byte) (msgType, room string, fastOK bool) {
+	const typePrefix = `{"type":"`
+	if !bytes.HasPrefix(data, []byte(typePrefix)) {
+		return "", "", false
+	}
+	rest := data[len(typePrefix):]
+	typeEnd := bytes.IndexByte(rest, '"')
+	if typeEnd < 0 || bytes.IndexByte(rest[:typeEnd], '\\') >= 0 {
+		return "", "", false
+	}
+	msgType = string(rest[:typeEnd])
+	afterType := rest[typeEnd+1:]
+	const roomPrefix = `,"room":"`
+	if bytes.HasPrefix(afterType, []byte(roomPrefix)) {
+		roomRest := afterType[len(roomPrefix):]
+		roomEnd := bytes.IndexByte(roomRest, '"')
+		if roomEnd >= 0 && bytes.IndexByte(roomRest[:roomEnd], '\\') < 0 {
+			return msgType, string(roomRest[:roomEnd]), true
+		}
+		return "", "", false
+	}
+	if !bytes.Contains(afterType, []byte(`"room"`)) {
+		return msgType, "", true
+	}
+	return "", "", false
+}
+
 func queuedFrameRoom(data []byte) (string, bool) {
-	var frame struct {
-		Type string `json:"type"`
-		Room string `json:"room"`
+	msgType, room, ok := parseLeadingTypeAndRoom(data)
+	if !ok {
+		var frame struct {
+			Type string `json:"type"`
+			Room string `json:"room"`
+		}
+		if err := json.Unmarshal(data, &frame); err != nil {
+			return "", false
+		}
+		msgType, room = frame.Type, frame.Room
 	}
-	if err := json.Unmarshal(data, &frame); err != nil || frame.Room == "" {
+	if room == "" {
 		return "", false
 	}
-	if frame.Type == "error" && (isRoomAccessRevokedNotice(data, frame.Room) || isReplayJoinRejection(data, frame.Room)) {
+	if msgType == "error" && (isRoomAccessRevokedNotice(data, room) || isReplayJoinRejection(data, room)) {
 		return "", false
 	}
-	return frame.Room, true
+	return room, true
 }
 
 func (c *Client) shouldDeliverRoomFrame(room string, scoped bool) bool {
@@ -1478,12 +1519,35 @@ func (c *Client) personalizeRoomBroadcast(msg *Message, data []byte) ([]byte, er
 	if err != nil {
 		return nil, err
 	}
-	var frame map[string]any
-	if err := json.Unmarshal(data, &frame); err != nil {
-		return nil, err
-	}
-	if frame == nil {
+	return spliceResumeToken(data, resumeToken)
+}
+
+// spliceResumeToken inserts the base64url resume_token field into a pre-marshaled
+// JSON object without a map[string]any unmarshal/marshal round-trip (PERF-004).
+func spliceResumeToken(data []byte, resumeToken string) ([]byte, error) {
+	trimmed := bytes.TrimSpace(data)
+	if bytes.Equal(trimmed, []byte("null")) {
 		return nil, fmt.Errorf("broadcast frame is null")
+	}
+	if len(trimmed) < 2 || trimmed[0] != '{' || trimmed[len(trimmed)-1] != '}' {
+		return nil, fmt.Errorf("broadcast frame is not a JSON object")
+	}
+	if !bytes.Contains(trimmed, []byte(`"resume_token"`)) {
+		body := bytes.TrimSpace(trimmed[1 : len(trimmed)-1])
+		out := make([]byte, 0, len(trimmed)+len(`,"resume_token":""`)+len(resumeToken))
+		out = append(out, '{')
+		if len(body) > 0 {
+			out = append(out, body...)
+			out = append(out, ',')
+		}
+		out = append(out, `"resume_token":"`...)
+		out = append(out, resumeToken...)
+		out = append(out, `"}`...)
+		return out, nil
+	}
+	var frame map[string]any
+	if err := json.Unmarshal(trimmed, &frame); err != nil {
+		return nil, err
 	}
 	frame["resume_token"] = resumeToken
 	return hubJSONMarshalFunc(frame)
@@ -1688,7 +1752,7 @@ func (c *Client) isInRoom(room string) bool {
 // WritePump pumps messages from the hub to the session connection.
 func (c *Client) WritePump() {
 	ticker := time.NewTicker(writePumpPingInterval)
-	sessionTicker := time.NewTicker(sessionDeliveryRecheckInterval)
+	sessionTicker := time.NewTicker(nextIdleSessionRecheckInterval())
 	defer func() {
 		ticker.Stop()
 		sessionTicker.Stop()
@@ -1779,14 +1843,15 @@ func (c *Client) tryWriteQueuedMessage(
 		}
 	}()
 
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-
 	if ok {
 		if err := c.authorizeSession(c.ctx, time.Now(), true); err != nil {
 			return nil, errSessionInactive
 		}
 	}
+
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+
 	if !ok || !roomScoped || c.Hub == nil {
 		return nil, c.writeQueuedFrame(msg, ok, room, roomScoped)
 	}

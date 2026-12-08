@@ -11,6 +11,8 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { useBookmarks } from "../useBookmarks"
+import { useAuthStore } from "@/stores/useAuthStore"
+import type { User } from "@/types/User"
 
 const STORAGE_KEY = "news:bookmarks"
 const CHANNEL_NAME = "ecosystem.news.bookmarks"
@@ -69,6 +71,7 @@ afterEach(() => {
     for (const id of [...result.current.bookmarks]) result.current.toggleBookmark(id)
   })
   unmount()
+  useAuthStore.setState({ user: null, loading: true, pendingMfa: null, authOperation: false })
   localStorage.clear()
   vi.restoreAllMocks()
 })
@@ -639,5 +642,91 @@ describe("useBookmarks", () => {
     expect(result.current.isBookmarked("")).toBe(false)
     expect(setItem).not.toHaveBeenCalled()
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
+  })
+
+  it("scopes bookmarks per authenticated user and prevents cross-account leakage after logout (FE-CORE-008)", async () => {
+    await withTrackedBroadcastChannels(async () => {
+      vi.resetModules()
+      const { useAuthStore: freshAuthStore } = await import("@/stores/useAuthStore")
+      const tab = await import("../useBookmarks")
+
+      freshAuthStore.setState({ user: null, loading: false })
+      freshAuthStore.setState({ user: { id: "account-a" } as User, loading: false })
+      const { result, unmount } = renderHook(() => tab.useBookmarks())
+      const second = renderHook(() => tab.useBookmarks())
+      try {
+        act(() => result.current.toggleBookmark("article-a"))
+        expect(result.current.isBookmarked("article-a")).toBe(true)
+        expect(second.result.current.isBookmarked("article-a")).toBe(true)
+        expect(localStorage.getItem("news:bookmarks:account-a")).toContain("article-a")
+
+        // Unrelated storage key events must not clear or reset active bookmarks.
+        act(() => {
+          window.dispatchEvent(new StorageEvent("storage", { key: "unrelated:key" }))
+        })
+        expect(result.current.isBookmarked("article-a")).toBe(true)
+        second.unmount()
+
+        // Simulate explicit logout + Clear-Site-Data wiping localStorage.
+        localStorage.clear()
+        act(() => freshAuthStore.setState({ user: null, loading: false }))
+        expect(result.current.bookmarkCount).toBe(0)
+
+        // Account B signs in on the same tab: must not see or resurrect Account A's bookmark.
+        act(() => freshAuthStore.setState({ user: { id: "account-b" } as User, loading: false }))
+        expect(result.current.isBookmarked("article-a")).toBe(false)
+        expect(result.current.bookmarkCount).toBe(0)
+
+        act(() => result.current.toggleBookmark("article-b"))
+        expect([...result.current.bookmarks]).toEqual(["article-b"])
+        expect(localStorage.getItem("news:bookmarks:account-b")).toContain("article-b")
+        expect(localStorage.getItem("news:bookmarks:account-b")).not.toContain("article-a")
+        expect(localStorage.getItem("news:bookmarks:account-a")).toBeNull()
+
+        // Cross-tab BroadcastChannel operation from Account A must be ignored for Account B.
+        const publisher = new BroadcastChannel(CHANNEL_NAME)
+        try {
+          act(() => {
+            publisher.postMessage({
+              type: "bookmark-state",
+              scope: "account-a",
+              id: "leaked-a",
+              bookmarked: true,
+              clock: 99,
+              actor: "other-tab",
+            })
+            publisher.postMessage({
+              type: "bookmark-state",
+              scope: "account-b",
+              id: "shared-b",
+              bookmarked: true,
+              clock: 100,
+              actor: "other-tab",
+            })
+          })
+          await waitFor(() => expect(result.current.isBookmarked("shared-b")).toBe(true))
+          expect(result.current.isBookmarked("leaked-a")).toBe(false)
+        } finally {
+          publisher.close()
+        }
+
+        // Storage clear event wipes in-memory cache so toggling does not resurrect prior bookmarks.
+        localStorage.clear()
+        act(() => {
+          window.dispatchEvent(new StorageEvent("storage", { key: null }))
+        })
+        expect(result.current.bookmarkCount).toBe(0)
+        act(() => result.current.toggleBookmark("fresh-b"))
+        expect([...result.current.bookmarks]).toEqual(["fresh-b"])
+      } finally {
+        unmount()
+        freshAuthStore.setState({
+          user: null,
+          loading: true,
+          pendingMfa: null,
+          authOperation: false,
+        })
+      }
+    })
   })
 })

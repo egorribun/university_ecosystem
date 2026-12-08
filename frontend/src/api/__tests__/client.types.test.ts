@@ -39,12 +39,12 @@ describe("typed api client", () => {
     expect(requests).toBe(1)
     expect(result.status).toBe(200)
     expect(result.data).toStrictEqual(expectedPage)
-    expectTypeOf(result.data).toEqualTypeOf<PaginatedNews | undefined>()
+    expectTypeOf(result.data).toEqualTypeOf<PaginatedNews>()
   })
 
   it("fetchNewsItem matches schema", async () => {
     const result = await fetchNewsItem("id")
-    expectTypeOf(result.data).toMatchTypeOf<NewsOut | undefined>()
+    expectTypeOf(result.data).toEqualTypeOf<NewsOut>()
   })
 
   it("createNews payload aligns with schema", () => {

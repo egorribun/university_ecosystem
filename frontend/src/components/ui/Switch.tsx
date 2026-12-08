@@ -26,7 +26,9 @@ function SwitchImpl(
       className={cn(
         "relative inline-flex min-h-11 w-14 cursor-pointer items-center rounded-full",
         "touch-manipulation select-none transition-premium",
-        disabled ? "cursor-not-allowed opacity-medium" : "hover:scale-105 active:scale-95",
+        disabled
+          ? "cursor-not-allowed opacity-medium"
+          : "hover:scale-105 active:scale-95 motion-reduce:hover:scale-100 motion-reduce:active:scale-100",
         className
       )}
       onMouseEnter={() => !disabled && setHover(true)}
@@ -68,7 +70,7 @@ function SwitchImpl(
         initial={prefersReducedMotion ? false : { x: checked ? 28 : 0, scale: 1 }}
         animate={{
           x: checked ? 28 : 0,
-          scale: hover ? 1.1 : 1,
+          scale: hover && !prefersReducedMotion ? 1.1 : 1,
         }}
         transition={
           prefersReducedMotion ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 30 }

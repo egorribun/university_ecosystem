@@ -82,6 +82,7 @@ describe("ForgotPassword page", () => {
     expect(error).toHaveAttribute("role", "alert")
     expect(emailInput).toHaveAttribute("aria-describedby", error.id)
     expect(emailInput.closest("form")).toHaveAttribute("autocomplete", "on")
+    expect(emailInput.closest("form")).toHaveAttribute("novalidate")
     expect(screen.getByRole("button", { name: tAuth("forgot.sendLink") })).toBeDisabled()
   })
 

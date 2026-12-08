@@ -179,6 +179,10 @@ describe("MfaChallengeView — email OTP interaction", () => {
 
     rerender(<MfaChallengeView {...props} mfa={{ ...baseMfa, emailChallenge, otpChallenge }} />)
     expect(screen.getByText("OR")).toBeInTheDocument()
+    const emailFirstDigit = screen.getByLabelText(/Email code - digit 1/i)
+    const totpFirstDigit = screen.getByLabelText(/Authenticator code - digit 1/i)
+    expect(emailFirstDigit).toHaveFocus()
+    expect(totpFirstDigit).not.toHaveFocus()
     expect(
       screen.queryByText("No verification methods are available for this account.")
     ).not.toBeInTheDocument()
@@ -238,6 +242,13 @@ describe("MfaChallengeView — recovery interaction", () => {
     await user.clear(input)
     await user.click(screen.getByRole("button", { name: /Подтвердить|verify/i }))
     expect(handleRecoveryVerify).toHaveBeenCalledTimes(2)
+    const alert = screen.getByRole("alert")
+    expect(alert).toHaveTextContent(/enter a recovery code|введите резервный код/i)
+    expect(input).toHaveAttribute("aria-describedby", alert.id)
+    expect(input).toHaveAttribute("aria-invalid", "true")
+
+    await user.type(input, "A")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: /обычный код|regular verification/i }))
     expect(setShowRecoveryInput).toHaveBeenCalledWith(false)
@@ -423,6 +434,65 @@ describe("MfaChallengeView — error display", () => {
       />
     )
     expect(screen.queryByText("Email-only error")).not.toBeInTheDocument()
+  })
+
+  it("clears a TOTP error when the user starts entering a new digit", async () => {
+    const user = userEvent.setup()
+    const setMfaError = vi.fn()
+    const setMfaErrorSource = vi.fn()
+    const otpChallenge = {
+      method: "totp" as const,
+      challenge_token: "abc",
+      challenge_expires_at: "2099-01-01T00:00:00Z",
+    }
+    render(
+      <MfaChallengeView
+        {...props}
+        mfa={{
+          ...baseMfa,
+          otpChallenge,
+          mfaError: "Invalid authenticator code",
+          mfaErrorSource: "totp",
+          setMfaError,
+          setMfaErrorSource,
+        }}
+      />
+    )
+
+    await user.type(screen.getAllByRole("textbox")[0]!, "7")
+
+    expect(setMfaError).toHaveBeenCalledWith(null)
+    expect(setMfaErrorSource).toHaveBeenCalledWith(null)
+  })
+
+  it("clears an email OTP error when the user starts entering a new digit", async () => {
+    const user = userEvent.setup()
+    const setMfaError = vi.fn()
+    const setMfaErrorSource = vi.fn()
+    const emailChallenge = {
+      method: "email_otp" as const,
+      challenge_token: "abc",
+      challenge_expires_at: "2099-01-01T00:00:00Z",
+      delivery_hint: "u***@example.com",
+    }
+    render(
+      <MfaChallengeView
+        {...props}
+        mfa={{
+          ...baseMfa,
+          emailChallenge,
+          mfaError: "Invalid email code",
+          mfaErrorSource: "email_otp",
+          setMfaError,
+          setMfaErrorSource,
+        }}
+      />
+    )
+
+    await user.type(screen.getAllByRole("textbox")[0]!, "4")
+
+    expect(setMfaError).toHaveBeenCalledWith(null)
+    expect(setMfaErrorSource).toHaveBeenCalledWith(null)
   })
 })
 

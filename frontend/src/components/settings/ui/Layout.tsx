@@ -94,7 +94,7 @@ export function SessionItem({
   return (
     <div
       className={cn(
-        "group relative flex items-stretch justify-between gap-4 rounded-lg px-4 py-3",
+        "data-revoked group relative flex items-stretch justify-between gap-4 rounded-lg px-4 py-3",
         "border border-border-subtle bg-surface text-text-primary",
         "transition-colors duration-fast hover:bg-surface-hover",
         "max-sm:flex-col max-sm:items-start",

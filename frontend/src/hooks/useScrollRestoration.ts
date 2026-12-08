@@ -1,5 +1,6 @@
-import { useCallback, useLayoutEffect } from "react"
+import { useCallback } from "react"
 import { useAppShell } from "@/contexts/AppShellContext"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 
 const normalizePath = (input: string) => input.replace(/\/+$/, "") || "/"
 
@@ -18,7 +19,7 @@ export default function useScrollRestoration(currentPath: string): ScrollRestora
     restoreScrollIfNeeded,
   } = useAppShell()
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     restoreScrollIfNeeded()
   }, [restoreScrollIfNeeded, currentPath])
 

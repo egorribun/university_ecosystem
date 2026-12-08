@@ -3,7 +3,7 @@
  * Shows when next lesson starts in < 30 minutes.
  * CSS 3D card-flip on digit change. Wave 66 (Idea #13).
  */
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, useSyncExternalStore } from "react"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
@@ -108,11 +108,16 @@ function FlipDigit({ value, label }: { value: string; label: string }) {
   )
 }
 
+const subscribeToHydration = () => () => undefined
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
+
 export function FlipCountdown({ targetMinutes, onComplete, className }: FlipCountdownProps) {
   const { t } = useTranslation(["schedule"])
   const timeZone = useCampusTimezone()
-  const [secondsLeft, setSecondsLeft] = useState(() =>
-    getSecondsUntilTarget(targetMinutes, new Date(), timeZone)
+  const isClient = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(() =>
+    isClient ? getSecondsUntilTarget(targetMinutes, new Date(), timeZone) : null
   )
   const onCompleteRef = useRef(onComplete)
   useEffect(() => {
@@ -132,11 +137,12 @@ export function FlipCountdown({ targetMinutes, onComplete, className }: FlipCoun
     return () => clearInterval(id)
   }, [targetMinutes, timeZone])
 
-  const mins = Math.floor(secondsLeft / 60)
-  const secs = secondsLeft % 60
-  const minStr = padTwo(mins)
-  const secStr = padTwo(secs)
-  const isUrgent = isCountdownUrgent(secondsLeft) // Last 5 minutes (FIX-68-17)
+  const activeSeconds = isClient ? secondsLeft : null
+  const mins = activeSeconds === null ? 0 : Math.floor(activeSeconds / 60)
+  const secs = activeSeconds === null ? 0 : activeSeconds % 60
+  const minStr = activeSeconds === null ? "--" : padTwo(mins)
+  const secStr = activeSeconds === null ? "--" : padTwo(secs)
+  const isUrgent = activeSeconds !== null && isCountdownUrgent(activeSeconds) // Last 5 minutes (FIX-68-17)
 
   return (
     <div

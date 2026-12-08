@@ -523,3 +523,132 @@ async def test_consume_challenge_recovery_success_consumes_challenge(
     assert challenge.consumed_at is not None
     assert challenge.state == ChallengeState.CONSUMED
     db.flush.assert_awaited_once()
+
+
+async def test_get_challenge_rejects_locked_and_non_pending_without_consuming(
+    db_session, user_factory
+) -> None:
+    """BE-CORE-016: get_challenge must honor LOCKED/non-PENDING status and not consume."""
+    user = await user_factory()
+    issued = await issue_challenge(
+        db_session,
+        user_id=user.id,
+        challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
+        flow="login",
+        session_identifier="locked-check-session",
+        client_fingerprint="f" * 64,
+        method=MFA_METHOD_TOTP,
+    )
+    issued.challenge.locked_at = datetime.now(UTC)
+    issued.challenge.state = ChallengeState.LOCKED
+    await db_session.flush()
+
+    with pytest.raises(HTTPException) as exc_info:
+        await get_challenge(
+            db_session,
+            token=issued.challenge_token,
+            challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
+            user_id=user.id,
+            consume=True,
+        )
+
+    assert exc_info.value.status_code == 429
+    assert issued.challenge.state == ChallengeState.LOCKED
+    assert issued.challenge.consumed_at is None
+
+    # Locked by state alone (even if locked_at is unset) must also fail with 429
+    issued.challenge.locked_at = None
+    issued.challenge.state = ChallengeState.LOCKED
+    await db_session.flush()
+    with pytest.raises(HTTPException) as state_locked_exc:
+        await get_challenge(
+            db_session,
+            token=issued.challenge_token,
+            challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
+            user_id=user.id,
+        )
+    assert state_locked_exc.value.status_code == 429
+
+    # Non-PENDING state (e.g. EXPIRED without expires_at check) must fail with 400
+    issued.challenge.state = ChallengeState.EXPIRED
+    await db_session.flush()
+    with pytest.raises(HTTPException) as expired_state_exc:
+        await get_challenge(
+            db_session,
+            token=issued.challenge_token,
+            challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
+            user_id=user.id,
+        )
+    assert expired_state_exc.value.status_code == 400
+
+
+async def test_verify_totp_for_user_accepts_totp_auth_challenge_type(
+    db_session, user_factory
+) -> None:
+    """BE-CORE-016: verify_totp_for_user must accept CHALLENGE_TYPE_TOTP_AUTH."""
+    from app.auth.mfa.totp import verify_totp_for_user
+    from app.models.auth import MfaTotpEnrollment
+
+    user = await user_factory()
+    secret = pyotp.random_base32()
+    enrollment = MfaTotpEnrollment(
+        user_id=user.id,
+        secret=secret,
+        label="primary",
+        is_active=True,
+        confirmed_at=datetime.now(UTC),
+    )
+    db_session.add(enrollment)
+    await db_session.flush()
+
+    totp = pyotp.TOTP(secret)
+    fp = "a" * 64
+    sess_id = "totp-auth-flow-session"
+
+    # 1. Passing preloaded challenge with CHALLENGE_TYPE_TOTP_AUTH (e.g., from consume_challenge)
+    issued_a = await issue_challenge(
+        db_session,
+        user_id=user.id,
+        challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
+        flow="login",
+        session_identifier=sess_id,
+        client_fingerprint=fp,
+        method=MFA_METHOD_TOTP,
+    )
+    await db_session.flush()
+
+    matched_a, consumed_a = await verify_totp_for_user(
+        db_session,
+        user=user,
+        code=totp.at(time.time() - 30),
+        challenge=issued_a.challenge,
+        client_fingerprint=fp,
+        login_session_identifier=sess_id,
+    )
+    assert matched_a.id == enrollment.id
+    assert consumed_a is not None
+    assert consumed_a.state == ChallengeState.CONSUMED
+
+    # 2. Passing challenge_token directly for CHALLENGE_TYPE_TOTP_AUTH
+    issued_b = await issue_challenge(
+        db_session,
+        user_id=user.id,
+        challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
+        flow="login",
+        session_identifier=sess_id,
+        client_fingerprint=fp,
+        method=MFA_METHOD_TOTP,
+    )
+    await db_session.flush()
+
+    matched_b, consumed_b = await verify_totp_for_user(
+        db_session,
+        user=user,
+        code=totp.now(),
+        challenge_token=issued_b.challenge_token,
+        client_fingerprint=fp,
+        login_session_identifier=sess_id,
+    )
+    assert matched_b.id == enrollment.id
+    assert consumed_b is not None
+    assert consumed_b.state == ChallengeState.CONSUMED

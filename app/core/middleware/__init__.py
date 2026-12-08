@@ -16,6 +16,7 @@ from .request_id import RequestIDMiddleware, request_id_ctx
 __all__ = [
     "ContentSizeLimitMiddleware",
     "RequestIDMiddleware",
+    "ResponseHardeningMiddleware",
     "_ensure_vary_header",
     "configure_middleware",
     "http_response_hardening",
@@ -28,10 +29,19 @@ def __getattr__(name: str) -> Any:
         from .content_size import ContentSizeLimitMiddleware
 
         return ContentSizeLimitMiddleware
-    if name in {"_ensure_vary_header", "http_response_hardening"}:
-        from .response_hardening import _ensure_vary_header, http_response_hardening
+    if name in {
+        "ResponseHardeningMiddleware",
+        "_ensure_vary_header",
+        "http_response_hardening",
+    }:
+        from .response_hardening import (
+            ResponseHardeningMiddleware,
+            _ensure_vary_header,
+            http_response_hardening,
+        )
 
         return {
+            "ResponseHardeningMiddleware": ResponseHardeningMiddleware,
             "_ensure_vary_header": _ensure_vary_header,
             "http_response_hardening": http_response_hardening,
         }[name]

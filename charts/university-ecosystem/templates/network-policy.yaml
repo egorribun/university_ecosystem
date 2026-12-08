@@ -170,6 +170,18 @@ spec:
         - protocol: TCP
           port: 8080
     {{- end }}
+    {{- if .Values.internalHttpMTLS.enabled }}
+    # With internalHttpMTLS active, frontend SSR routes through the gateway so
+    # the gateway terminates SPIFFE mTLS to the backend.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "university-ecosystem.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: frontend
+      ports:
+        - protocol: TCP
+          port: {{ .Values.gateway.service.port }}
+    {{- end }}
     # Internal health-check / Prometheus scraping from the monitoring namespace.
     - from:
         - namespaceSelector:
@@ -573,6 +585,17 @@ spec:
         - protocol: TCP
           port: {{ .Values.backend.service.port }}
     {{- end }}
+    {{- if not .Values.internalHttpMTLS.enabled }}
+    # Node SSR frontend reaches the backend directly when internalHttpMTLS is disabled.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "university-ecosystem.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: frontend
+      ports:
+        - protocol: TCP
+          port: {{ .Values.backend.service.port }}
+    {{- end }}
     - from:
         - podSelector:
             matchLabels:
@@ -640,6 +663,43 @@ spec:
       ports:
         - protocol: TCP
           port: 4317
+    {{- if .Values.backend.config.eventFileScannerEnabled }}
+    # ClamAV malware scanner daemon (clamd).
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: clamav
+      ports:
+        - protocol: TCP
+          port: {{ .Values.backend.config.eventFileScannerPort | int }}
+    {{- end }}
+    {{- if .Values.backend.config.flagdHost }}
+    # OpenFeature flagd gRPC evaluation (k8s/flagd/deployment.yaml).
+    - to:
+        - podSelector:
+            matchLabels:
+              app: flagd
+      ports:
+        - protocol: TCP
+          port: {{ .Values.backend.config.flagdPort | int }}
+    {{- end }}
+    {{- if and (eq $elasticsearchClass "in-cluster") (gt (len .Values.networkPolicy.elasticsearch.namespaceSelector) 0) (gt (len .Values.networkPolicy.elasticsearch.podSelector) 0) (ne $elasticsearchPort "") }}
+    # In-cluster Elasticsearch (AUD-189): owner-declared pods on its explicit URL port.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- range $k, $v := .Values.networkPolicy.elasticsearch.namespaceSelector }}
+              {{ $k }}: {{ $v | quote }}
+              {{- end }}
+          podSelector:
+            matchLabels:
+              {{- range $k, $v := .Values.networkPolicy.elasticsearch.podSelector }}
+              {{ $k }}: {{ $v | quote }}
+              {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ $elasticsearchPort | int }}
+    {{- end }}
     # External HTTPS: HIBP, Spotify OAuth, S3 object storage.
     {{- include "university-ecosystem.httpsEgressRules" . | nindent 4 }}
     # DNS.
@@ -825,6 +885,16 @@ spec:
           port: {{ .Values.frontend.service.port }}
     {{- end }}
   egress:
+    {{- if .Values.internalHttpMTLS.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "university-ecosystem.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: gateway
+      ports:
+        - protocol: TCP
+          port: {{ .Values.gateway.service.port }}
+    {{- else }}
     - to:
         - podSelector:
             matchLabels:
@@ -833,6 +903,7 @@ spec:
       ports:
         - protocol: TCP
           port: {{ .Values.backend.service.port }}
+    {{- end }}
     # DNS for in-cluster backend service discovery.
     - to:
         - namespaceSelector:

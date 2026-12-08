@@ -45,10 +45,10 @@ def test_reference_is_keyed_by_the_server_secret(
     monkeypatch: pytest.MonkeyPatch, secret: str | bytes
 ) -> None:
     identifier = uuid4()
-    monkeypatch.setattr(module.settings, "SECRET_KEY", secret)
+    monkeypatch.setattr(module.settings, "secret_key", secret)
     keyed = log_reference("chat-message", identifier)
 
-    monkeypatch.setattr(module.settings, "SECRET_KEY", "test-secret-two")
+    monkeypatch.setattr(module.settings, "secret_key", "test-secret-two")
 
     assert log_reference("chat-message", identifier) != keyed
 
@@ -57,9 +57,9 @@ def test_str_and_bytes_secrets_derive_the_same_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     identifier = uuid4()
-    monkeypatch.setattr(module.settings, "SECRET_KEY", "test-secret-one")
+    monkeypatch.setattr(module.settings, "secret_key", "test-secret-one")
     from_str = log_reference("event-image", identifier)
-    monkeypatch.setattr(module.settings, "SECRET_KEY", b"test-secret-one")
+    monkeypatch.setattr(module.settings, "secret_key", b"test-secret-one")
 
     assert log_reference("event-image", identifier) == from_str
 
@@ -69,3 +69,20 @@ def test_reference_passes_log_redaction_unchanged() -> None:
     for _ in range(200):
         reference = log_reference("chat-message", uuid4())
         assert _redact_free_text(reference) == reference
+
+
+def test_reference_uses_symmetric_secret_key_independent_of_jwt_signing_pem(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """BE-CORE-004: log_reference must key off settings.secret_key, not RS256 SECRET_KEY."""
+    identifier = uuid4()
+    monkeypatch.setattr(module.settings, "secret_key", "symmetric-hmac-key-one")
+    monkeypatch.setattr(module.settings, "SECRET_KEY", "rsa-pem-rotation-a")
+    ref_a = log_reference("group-participant", identifier)
+
+    monkeypatch.setattr(module.settings, "SECRET_KEY", "rsa-pem-rotation-b")
+    ref_b = log_reference("group-participant", identifier)
+    assert ref_a == ref_b
+
+    monkeypatch.setattr(module.settings, "secret_key", "symmetric-hmac-key-two")
+    assert log_reference("group-participant", identifier) != ref_a

@@ -78,3 +78,48 @@ def test_example_secret_uses_explicit_cache_and_revocation_urls() -> None:
     assert "REDIS_URL" not in values
     assert values["CACHE_REDIS_URL"] != values["REVOCATION_REDIS_URL"]
     assert "jwt-rsa-private-key" in values
+
+
+def test_standalone_backend_configmap_and_network_policy_cover_production_startup() -> (
+    None
+):
+    """INFRA-015: standalone k8s/backend manifests satisfy production startup validation."""
+    configmap = yaml.safe_load(
+        (ROOT / "k8s/backend/configmap.yaml").read_text(encoding="utf-8")
+    )
+    data = configmap["data"]
+    assert data["CAMPUS_TIMEZONE"] == "Europe/Moscow"
+    assert data["MINIO_SECURE"] == "true"
+    assert data["EVENT_FILE_SCANNER_ENABLED"] == "true"
+    assert data["EVENT_FILE_SCANNER_HOST"] == "clamav"
+    assert data["EVENT_FILE_SCANNER_PORT"] == "3310"
+    assert data["TRUSTED_PROXIES"]
+
+    netpol = yaml.safe_load(
+        (ROOT / "k8s/backend/network-policy.yaml").read_text(encoding="utf-8")
+    )
+    egress = netpol["spec"]["egress"]
+    assert any(
+        peer.get("podSelector", {}).get("matchLabels", {}).get("app.kubernetes.io/name")
+        == "revocation-redis"
+        and {"protocol": "TCP", "port": 6379} in rule.get("ports", [])
+        for rule in egress
+        for peer in rule.get("to", [])
+    )
+    assert any(
+        peer.get("podSelector", {}).get("matchLabels", {}).get("app.kubernetes.io/name")
+        == "clamav"
+        and {"protocol": "TCP", "port": 3310} in rule.get("ports", [])
+        for rule in egress
+        for peer in rule.get("to", [])
+    )
+
+
+def test_fluent_bit_config_tails_kubernetes_namespace_log_pattern() -> None:
+    """INFRA-016: Fluent Bit glob matches CRI <pod>_<namespace>_<container>-<id>.log names."""
+    source = (ROOT / "k8s/logging/fluent-bit-config.yaml").read_text(encoding="utf-8")
+    assert "helm install fluent-bit fluent/fluent-bit -f this-file.yaml" not in source
+    configmap = yaml.safe_load(source)
+    fluent_conf = configmap["data"]["fluent-bit.conf"]
+    assert "/var/log/containers/*_university-ecosystem_*.log" in fluent_conf
+    assert "/var/log/containers/university-ecosystem*.log" not in fluent_conf

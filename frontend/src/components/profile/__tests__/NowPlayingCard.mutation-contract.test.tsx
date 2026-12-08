@@ -369,6 +369,25 @@ describe("NowPlayingCard mutation contracts", () => {
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40000")
   })
 
+  it("isolates aria-live track announcements from the progress and timestamp subtree", () => {
+    const { container, rerender } = render(
+      <NowPlayingCard data={makeData({ track_name: "Song A", artists: ["Band A"] })} />
+    )
+
+    const progressbar = screen.getByRole("progressbar")
+    expect(progressbar.closest("[aria-live]")).toBeNull()
+    const liveRegions = container.querySelectorAll('[aria-live="polite"]')
+    expect(liveRegions).toHaveLength(1)
+    expect(liveRegions[0]).toHaveClass("sr-only")
+    expect(liveRegions[0]).toHaveTextContent("Song A — Band A")
+
+    rerender(<NowPlayingCard data={makeData({ track_name: "Song B", artists: [] })} />)
+    expect(container.querySelector('[aria-live="polite"]')).toHaveTextContent("Song B")
+
+    rerender(<NowPlayingCard data={makeData({ track_name: "", artists: [] })} />)
+    expect(container.querySelector('[aria-live="polite"]')).toHaveTextContent("")
+  })
+
   it("handles image load/error and cleans the production-style RAF loop contract", () => {
     const callbacks: FrameRequestCallback[] = []
     const requestFrame = vi.fn((callback: FrameRequestCallback) => {

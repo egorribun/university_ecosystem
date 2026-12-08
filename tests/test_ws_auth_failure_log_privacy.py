@@ -32,13 +32,11 @@ async def test_token_infrastructure_failure_logs_only_error_type() -> None:
 @pytest.mark.asyncio
 async def test_ticket_user_resolution_failure_logs_only_error_type() -> None:
     expires_at = int((datetime.now(UTC) + timedelta(hours=1)).timestamp())
-    ticket_cache = AsyncMock()
-    ticket_cache.getdel.return_value = f"{uuid4()}:fixture-session:{expires_at}"
     revocation_cache = AsyncMock()
+    revocation_cache.getdel.return_value = f"{uuid4()}:fixture-session:{expires_at}"
     revocation_cache.exists.return_value = False
 
     with (
-        patch("app.deps.cache.get_cache_client", return_value=ticket_cache),
         patch(
             "app.api.ws.auth.get_revocation_redis_client",
             return_value=revocation_cache,

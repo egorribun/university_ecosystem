@@ -6,7 +6,13 @@ import { ExpirationPlugin } from "workbox-expiration"
 import { registerRoute } from "workbox-routing"
 import { CacheFirst, StaleWhileRevalidate } from "workbox-strategies"
 
-import { allowsStorage, getSessionCacheScope, ensureSessionIdentity } from "./api"
+import {
+  allowsStorage,
+  captureSessionFence,
+  ensureSessionIdentity,
+  ownsSession,
+  waitForIdentityWindow,
+} from "./api"
 
 const MEDIA_PRIVATE_PREFIX = "media-private:"
 const MEDIA_PUBLIC = "media-public"
@@ -18,38 +24,43 @@ export async function handleMediaRequest(
   input: RequestInfo | URL,
   event?: Event
 ): Promise<Response> {
-  const confirmed = await ensureSessionIdentity(event)
+  let confirmed = await ensureSessionIdentity(event)
+  if (!confirmed && (await waitForIdentityWindow())) {
+    confirmed = await ensureSessionIdentity(event)
+  }
   const request = input instanceof Request ? input : new Request(input)
-  const scope = confirmed ? getSessionCacheScope() : null
+  const fence = captureSessionFence()
+  const privateScope = confirmed ? fence.scope : null
   const noStore =
     request.cache === "no-store" || /\bno-store\b/i.test(request.headers.get("Cache-Control") ?? "")
-  const ownsSession = () => scope === null || getSessionCacheScope() === scope
+  const stillOwnsSession = () => ownsSession(fence.scope, fence.lineage)
   // v2 excludes legacy signed/private responses incorrectly stored as public.
   const publicCache = await self.caches.open(`${MEDIA_PUBLIC}:v2`)
   if (!noStore) {
     const publicMatch = await publicCache.match(request)
     if (publicMatch && allowsStorage(publicMatch)) return publicMatch
-    if (scope) {
-      const privateCache = await self.caches.open(`${MEDIA_PRIVATE_PREFIX}${scope}`)
+    if (privateScope) {
+      const privateCache = await self.caches.open(`${MEDIA_PRIVATE_PREFIX}${privateScope}`)
       const privateMatch = await privateCache.match(request)
-      if (privateMatch && ownsSession() && allowsStorage(privateMatch)) return privateMatch
+      if (privateMatch && (await stillOwnsSession()) && allowsStorage(privateMatch))
+        return privateMatch
     }
   }
 
   const response = await fetch(request)
-  if (!ownsSession()) return Response.error()
+  if (!(await stillOwnsSession())) return Response.error()
   if (noStore || !allowsStorage(response)) return response
 
   const cacheControl = response.headers.get("Cache-Control") ?? ""
   // A signed URL grants access; it does not make the response public.
   if (/\bpublic\b/i.test(cacheControl) && !/\bprivate\b/i.test(cacheControl)) {
     await publicCache.put(request, response.clone())
-  } else if (scope) {
-    const cacheName = `${MEDIA_PRIVATE_PREFIX}${scope}`
+  } else if (privateScope) {
+    const cacheName = `${MEDIA_PRIVATE_PREFIX}${privateScope}`
     const privateCache = await self.caches.open(cacheName)
-    if (!ownsSession()) return Response.error()
+    if (!(await stillOwnsSession())) return Response.error()
     await privateCache.put(request, response.clone())
-    if (!ownsSession()) {
+    if (!(await stillOwnsSession())) {
       await self.caches.delete(cacheName)
       return Response.error()
     }

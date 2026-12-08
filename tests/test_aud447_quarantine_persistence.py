@@ -121,11 +121,15 @@ async def test_aud447_quarantine_replaces_only_the_bytes_it_judged_unprotectable
     assert params["payload_1"] == malformed
     assert params["job_type_1"] == _AUTH_TASK
     assert params["error_message"] == _QUARANTINED_AUTH_PAYLOAD
-    # The type fence and payload CAS identify the observed auth row. Identity,
-    # status, retry budget and schedule remain outside the replacement.
+    # The type fence and payload CAS identify the observed auth row; quarantine
+    # also transitions status to failed and clears next_retry_at (BE-SVC-015).
+    assert params["status"] == "failed"
+    assert params["next_retry_at"] is None
     assert set(params) == {
         "payload",
         "error_message",
+        "status",
+        "next_retry_at",
         "updated_at",
         "job_hash_1",
         "job_type_1",

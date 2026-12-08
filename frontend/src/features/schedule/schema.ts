@@ -29,14 +29,17 @@ import * as v from "valibot"
  * offset must be a signed integer; map coords can be floats).
  */
 export const scheduleSearchSchema = v.object({
-  w: v.optional(
-    v.union([
-      v.pipe(v.number(), v.integer("Week offset must be an integer")),
-      v.pipe(
-        v.string(),
-        v.regex(/^-?\d+$/, "Week offset must be an integer"),
-        v.transform((s) => Number.parseInt(s, 10))
-      ),
-    ])
+  w: v.fallback(
+    v.optional(
+      v.union([
+        v.pipe(v.number(), v.integer("Week offset must be an integer")),
+        v.pipe(
+          v.string(),
+          v.regex(/^-?\d+$/, "Week offset must be an integer"),
+          v.transform((s) => Number.parseInt(s, 10))
+        ),
+      ])
+    ),
+    undefined
   ),
 })

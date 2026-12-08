@@ -548,4 +548,26 @@ describe("ScheduleDesktopTable", () => {
 
     expect(() => queuedCallback?.([], {} as ResizeObserver)).not.toThrow()
   })
+
+  it("computes tableRows and empty state strictly from visibleDays and uses readable row-number contrast (FE-UI-009, FE-UI-025)", async () => {
+    // Hide Monday (index 0, which has 2 lessons); only Wednesday (1 lesson) remains visible.
+    useScheduleUIStore.setState({ hiddenWeekdays: [0], compactMode: false })
+    const { unmount } = await renderTable(baseProps())
+
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    // 1 header row + 1 data row (NOT 2 rows with a trailing blank row from hidden Monday).
+    expect(grid).toHaveAttribute("aria-rowcount", "2")
+    expect(within(grid).getAllByRole("row")).toHaveLength(2)
+    expect(within(grid).getAllByRole("rowheader")).toHaveLength(1)
+    expect(within(grid).getByRole("columnheader", { name: /№/ })).toHaveClass("text-text-secondary")
+    expect(within(grid).getByRole("columnheader", { name: /№/ })).not.toHaveClass(
+      "text-text-muted-subtle"
+    )
+    unmount()
+
+    // Hide both Monday (0) and Wednesday (2) -> all visible days are empty -> EmptyState renders.
+    useScheduleUIStore.setState({ hiddenWeekdays: [0, 2], compactMode: false })
+    await renderTable(baseProps())
+    expect(screen.getByText("No lessons scheduled")).toBeInTheDocument()
+  })
 })

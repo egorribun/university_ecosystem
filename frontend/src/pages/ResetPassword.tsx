@@ -715,6 +715,7 @@ export default function ResetPassword() {
                 method="post"
                 onSubmit={handleTelemetrySubmit}
                 autoComplete="on"
+                noValidate
                 className="flex flex-col gap-6"
               >
                 <div className="flex flex-col gap-4">
@@ -726,7 +727,6 @@ export default function ResetPassword() {
                       <Input
                         id="reset-password-input"
                         {...register("password")}
-                        value={password}
                         type={showPass ? "text" : "password"}
                         onKeyUp={(event: React.KeyboardEvent<HTMLInputElement>) =>
                           setCapsPass(event.getModifierState("CapsLock"))
@@ -799,7 +799,6 @@ export default function ResetPassword() {
                       <Input
                         id="reset-confirm-input"
                         {...register("confirmPassword")}
-                        value={confirmPassword}
                         type={showConfirm ? "text" : "password"}
                         onKeyUp={(event: React.KeyboardEvent<HTMLInputElement>) =>
                           setCapsConfirm(event.getModifierState("CapsLock"))

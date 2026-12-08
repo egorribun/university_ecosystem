@@ -644,7 +644,9 @@ describe("ChatWindow motion and layout mutation contract", () => {
     )!
     expect(receivedLink).toHaveClass("border-border-subtle", "bg-page", "hover:bg-surface-hover")
     expect(receivedLink).not.toHaveClass("bg-brand")
-    expect(receivedLink.querySelector(".text-micro")).toHaveClass("opacity-medium")
+    const receivedAttachmentSize = receivedLink.querySelector(".text-micro")
+    expect(receivedAttachmentSize).toHaveClass("text-text-secondary")
+    expect(receivedAttachmentSize).not.toHaveClass("opacity-medium")
     const receivedName = screen.getByText("received.pdf")
     expect(receivedName.closest("a")).toBe(receivedLink)
     expectBaseUtility(receivedName, "color", "var(--color-text-primary)")
@@ -904,7 +906,8 @@ describe("ChatWindow motion and layout mutation contract", () => {
       const action = receivedRow.querySelector<HTMLButtonElement>(
         'button[aria-label="' + label + '"]'
       )!
-      expect(opacityClasses(action)).toEqual(["opacity-medium"])
+      expect(opacityClasses(action)).toEqual([])
+      expect(action).toHaveClass("text-(--text-secondary)")
     }
     expect(forwardedHeaders[0]!.querySelector("svg")).toHaveClass("size-3", "shrink-0")
     expect(forwardedHeaders[0]!.querySelector("svg")).toHaveAttribute("aria-hidden", "true")

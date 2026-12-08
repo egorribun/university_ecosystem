@@ -166,6 +166,7 @@ export const useAuthApi = (
   const queryClient = useQueryClient()
   const mounted = useRef(true)
   const authTransitionAttemptRef = useRef(0)
+  const authOpIdRef = useRef(0)
   const logoutFlightRef = useRef<LogoutFlight | null>(null)
   // The account on screen now: a logout that loses its browser session to
   // another tab compares it with the account it set out to sign out.
@@ -246,6 +247,7 @@ export const useAuthApi = (
       const transition = beginAuthTransition("login", { signedOut: user === null })
       if (transition.status === "denied") throw new Error(t("login.sessionChanged"))
       const ownsSession = transition.isCurrent
+      const opId = ++authOpIdRef.current
       setAuthOperation(true)
       let result: PendingMfaState | null = null
       try {
@@ -302,7 +304,6 @@ export const useAuthApi = (
         }
       } catch (error) {
         if (!ownsSession()) return null
-        setAuthOperation(false)
         if (isAxiosError(error) && error.response?.status === 423) {
           const retryAfter = error.response.headers["retry-after"]
           const seconds = retryAfter ? parseInt(retryAfter, 10) : null
@@ -315,8 +316,9 @@ export const useAuthApi = (
           throw new Error(t("login.locked"), { cause: error })
         }
         throw error
+      } finally {
+        if (mounted.current && authOpIdRef.current === opId) setAuthOperation(false)
       }
-      setAuthOperation(false)
       return result
     },
     [
@@ -468,7 +470,7 @@ export const useAuthApi = (
       const ownsSession = () =>
         mounted.current && (transition ? transition.isCurrent() : currentSession?.() === true)
       if (!ownsSession()) return false
-      let accepted = false
+      const opId = ++authOpIdRef.current
       setAuthOperation(true)
       try {
         const payload: MfaVerifyPayload = {
@@ -487,7 +489,6 @@ export const useAuthApi = (
           if (authenticatedStepUp && data.user.id !== user.id) {
             throw new Error("MFA response does not match the current account")
           }
-          accepted = true
           if (transition !== null) {
             const signingKey = extractSigningKey(data)
             // Only a brand-new server session ends a failed-rotation latch.
@@ -521,7 +522,7 @@ export const useAuthApi = (
         }
         throw error
       } finally {
-        if (accepted || ownsSession()) setAuthOperation(false)
+        if (mounted.current && authOpIdRef.current === opId) setAuthOperation(false)
       }
     },
     [
@@ -573,13 +574,12 @@ export const useAuthApi = (
     const currentSession = captureSessionEpoch()
     const ownsSession = () => mounted.current && currentSession()
     if (!ownsSession()) return
-    let accepted = false
+    const opId = ++authOpIdRef.current
     resetEtagCache()
     setAuthOperation(true)
     try {
       const profile = (await fetchCurrentUser()) as User
       if (!ownsSession()) return
-      accepted = true
       clearLogoutNotice()
       setUser(profile)
       syncPushAfterAuthentication(profile.id)
@@ -589,7 +589,7 @@ export const useAuthApi = (
         handleUnauthorized()
       }
     } finally {
-      if (accepted || ownsSession()) setAuthOperation(false)
+      if (mounted.current && authOpIdRef.current === opId) setAuthOperation(false)
     }
   }, [handleUnauthorized, resetEtagCache, setAuthOperation, setUser])
 

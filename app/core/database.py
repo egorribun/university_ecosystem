@@ -644,6 +644,22 @@ def get_read_engine() -> AsyncEngine:
     return _read_replica_engine if _read_replica_engine is not None else _engine  # type: ignore[return-value]
 
 
+async def dispose_database() -> None:
+    """Dispose initialized database engines and reset factories for clean shutdown."""
+    global _engine, _async_session, _read_replica_engine, _read_session_factory
+    with _init_lock:
+        primary = _engine
+        replica = _read_replica_engine
+        _engine = None
+        _async_session = None
+        _read_replica_engine = None
+        _read_session_factory = None
+    if replica is not None:
+        await replica.dispose()
+    if primary is not None:
+        await primary.dispose()
+
+
 async def get_db() -> AsyncGenerator[AsyncDatabaseSession]:
     # PERF-05 (audit 2026-03-04): Removed the `for _ in range(3)` retry loop.
     # FastAPI generator dependencies yield exactly once — the loop body after

@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties } from "react"
+import { useRef, type CSSProperties, type KeyboardEvent } from "react"
 import { Activity as TimelineIcon } from "lucide-react"
 import { cn } from "@/utils/cn"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -87,6 +87,25 @@ export function ActivityFeature() {
   const periodSelectorRef = useRef<HTMLDivElement>(null)
   const periodRect = useSlidingIndicator(periodSelectorRef, period)
 
+  const handlePeriodKeyDown = (index: number, event: KeyboardEvent<HTMLButtonElement>) => {
+    let nextIndex: number | null = null
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      nextIndex = (index + 1) % periodOptions.length
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      nextIndex = (index - 1 + periodOptions.length) % periodOptions.length
+    } else if (event.key === "Home") {
+      nextIndex = 0
+    } else if (event.key === "End") {
+      nextIndex = periodOptions.length - 1
+    }
+    if (nextIndex === null) return
+    event.preventDefault()
+    const nextOption = periodOptions[nextIndex]!
+    setPeriod(nextOption.value)
+    const radios = periodSelectorRef.current!.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+    radios[nextIndex]!.focus()
+  }
+
   return (
     <div className="activity-theme relative w-full overflow-x-clip py-6 sm:py-8 md:py-10 px-4 sm:px-6 md:px-10 lg:px-14">
       <div ref={contentRef} className="relative">
@@ -115,7 +134,7 @@ export function ActivityFeature() {
         <FadeSection delay="100ms">
           <div
             ref={periodSelectorRef}
-            className="relative isolate mb-6 flex w-fit items-center gap-1 rounded-full border border-border-subtle bg-surface p-1 print:hidden"
+            className="relative isolate mb-6 flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-full border border-border-subtle bg-surface p-1 print:hidden"
             role="radiogroup"
             aria-label={t("activity:a11y.periodSelector")}
           >
@@ -133,19 +152,21 @@ export function ActivityFeature() {
                 }}
               />
             )}
-            {periodOptions.map((option) => (
+            {periodOptions.map((option, index) => (
               <button
                 key={option.value}
                 data-tab-key={option.value}
                 type="button"
                 role="radio"
                 aria-checked={period === option.value}
+                tabIndex={period === option.value ? 0 : -1}
                 onClick={() => setPeriod(option.value)}
+                onKeyDown={(event) => handlePeriodKeyDown(index, event)}
                 className={cn(
                   "relative min-h-[44px] rounded-full border-0 px-4 py-1.5 text-sm font-medium transition-colors duration-rapid",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
                   period === option.value
-                    ? "text-on-brand"
+                    ? cn("text-on-brand", !periodRect && "bg-brand-solid")
                     : "bg-transparent text-text-primary hover:text-brand"
                 )}
               >

@@ -80,6 +80,7 @@ describe("stories API wrappers", () => {
     await expect(uploadStoryCover(file)).rejects.toThrow("Upload failed")
     expect(generated.uploadStoryCoverApiV1StoriesUploadCoverPost).toHaveBeenNthCalledWith(1, {
       body: { file },
+      throwOnError: true,
     })
   })
 

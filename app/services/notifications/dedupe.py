@@ -24,5 +24,7 @@ async def lock_notification_dedupe(db: AsyncDatabaseSession, dedupe_key: str) ->
     enforce a unique ``(user_id, dedupe_key)`` constraint on the parent table.
     SQLite tests run without the PostgreSQL-specific advisory lock.
     """
-    if db.get_bind().dialect.name == "postgresql":
+    get_bind = getattr(db, "get_bind", None)
+    bind = get_bind() if callable(get_bind) else None
+    if bind is not None and bind.dialect.name == "postgresql":
         await db.execute(_DEDUPE_LOCK, {"dedupe_key": dedupe_key})

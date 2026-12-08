@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
@@ -52,6 +53,7 @@ from app.schemas import schemas
 from app.schemas.dtos import UserAuthDTO, UserDTO
 from app.schemas.mappers.user_mapper import map_user_orm_to_dict
 from app.services.audit_service import AuditService
+from app.services.auth.email_change import confirm_email_change_locked
 from app.services.auth_service import AuthService
 from app.services.data_access import (
     batch_log_data_access,
@@ -60,6 +62,7 @@ from app.services.data_access import (
 from app.services.file_scanner import scan_for_malware
 from app.services.group_service import GroupService
 from app.services.notifications import create_notifications_for_users
+from app.services.user.admin_creation import create_admin_user
 from app.services.user.compliance_service import UserComplianceService
 from app.services.user.media_service import UserMediaService
 from app.services.user.profile_service import UserProfileService
@@ -146,7 +149,11 @@ def _enforce_profile_cache_integrity(request: Request) -> None:
     # remain authoritative for the returned profile.
     try:
         val = payload["expiresAt"]
+        if isinstance(val, bool):
+            raise ValueError("boolean expiresAt is invalid")
         if isinstance(val, (int, float)):
+            if not math.isfinite(val):
+                raise ValueError("non-finite expiresAt is invalid")
             expires_at = datetime.fromtimestamp(val / 1000.0, UTC)
         else:
             expires_at = datetime.fromisoformat(str(val))
@@ -156,7 +163,7 @@ def _enforce_profile_cache_integrity(request: Request) -> None:
         if datetime.now(UTC) > expires_at:
             # An expired signed envelope is a cache miss; its data is never read.
             return
-    except (ValueError, TypeError, OSError):
+    except (ValueError, TypeError, OSError, OverflowError):
         raise_validation_error("errors.profile_cache.invalid_expires_at", locale)
 
 
@@ -292,7 +299,9 @@ async def verify_email_change(
     auth_service: FromDishka[AuthService],
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
 ) -> schemas.UserOut:
-    user_dto = await auth_service.confirm_email_change(user, payload.token, request)
+    user_dto = await confirm_email_change_locked(
+        auth_service, user, payload.token, request
+    )
     return await _own_profile_out(db, user, user_dto)
 
 
@@ -450,7 +459,9 @@ async def create_user(
     from fastapi import HTTPException
 
     try:
-        user_dto = await service.create_user(data, request, user)
+        user_dto = await create_admin_user(
+            service.uow, service.audit, data, request, user
+        )
     except ValueError as exc:
         # AUD-392: password-policy violations are raised as ValueError before any
         # write.  Map them to 400 as registration does instead of an unhandled 500.

@@ -72,8 +72,12 @@ runtime_flags = RuntimeFeatureOverrides()
 
 async def _startup_database_and_di(app: FastAPI) -> None:
     """Stage 1: Core infrastructure bootstrapping."""
+    from app.core import nats_broker
+
     # RZ-5 (audit 2026-03-05): Initialize database engines and proxies
     init_database()
+    # BE-CORE-014: Bind FastAPI app so NATS task workers can resolve Dishka DI.
+    nats_broker.set_app(app)
 
     # RZ-5 (audit 2026-03-05): Fail fast in production when SPOTIFY_TOKEN_SECRET
     # is not independently configured. Using SECRET_KEY as fallback couples Spotify
@@ -563,58 +567,71 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         smtp_port=settings.smtp_port,
     )
 
+    # BE-CORE-013: Reset readiness shutdown flag on startup/hot-reload so
+    # /health/ready recovers cleanly across in-process restarts.
+    from app.api.health import reset_shutdown_flag
+
+    reset_shutdown_flag()
+
     # RZ-33-14: Clear the stop event so the scheduler works after hot-reload.
     _SCHEDULER_STOP.clear()
     _reset_closed_dishka_container(app)
+    # Remember whether lifespan started under testing so a test that temporarily
+    # overrides settings.environment="production" does not dispose the shared
+    # test-session DB engine during ASGI teardown.
+    app.state._lifespan_started_in_testing = settings.environment in {
+        "testing",
+        "test",
+    }
 
-    # 1. Bootstrapping
-    await _startup_database_and_di(app)
-    await _startup_websocket_and_flags(app)
+    try:
+        # 1. Bootstrapping
+        await _startup_database_and_di(app)
+        await _startup_websocket_and_flags(app)
 
-    # 2. Validation
-    await _validate_di_container(app)
-    await _verify_database_readiness()
-    await _handle_schema_and_extensions()
+        # 2. Validation
+        await _validate_di_container(app)
+        await _verify_database_readiness()
+        await _handle_schema_and_extensions()
 
-    # 3. Business Logic Registration
-    # TD-NEW-003 (audit 2026-03-19): Guard against duplicate listener registration.
-    # During hot-reload (uvicorn --reload) or test suites where lifespan is exercised
-    # multiple times in the same process, calling register_event_listeners() more than
-    # once accumulates duplicate handlers — events fire N times for N restarts.
-    # LOW-W19: Use `global` statement instead of globals()[...] assignment, which
-    # is an anti-pattern that bypasses the module's normal name-binding and makes
-    # the mutation invisible to static analysers and type checkers.
-    global _LISTENERS_REGISTERED
-    if not _LISTENERS_REGISTERED:
-        await register_event_listeners()
-        from app.services.event_handlers import configure_event_handlers
+        # 3. Business Logic Registration
+        # TD-NEW-003 (audit 2026-03-19): Guard against duplicate listener registration.
+        # During hot-reload (uvicorn --reload) or test suites where lifespan is exercised
+        # multiple times in the same process, calling register_event_listeners() more than
+        # once accumulates duplicate handlers — events fire N times for N restarts.
+        # LOW-W19: Use `global` statement instead of globals()[...] assignment, which
+        # is an anti-pattern that bypasses the module's normal name-binding and makes
+        # the mutation invisible to static analysers and type checkers.
+        global _LISTENERS_REGISTERED
+        if not _LISTENERS_REGISTERED:
+            await register_event_listeners()
+            from app.services.event_handlers import configure_event_handlers
 
-        configure_event_handlers()
-        _LISTENERS_REGISTERED = True
-    else:
-        _logger.debug(
-            "TD-NEW-003: Skipping event listener registration (already registered in this process)."
-        )
+            configure_event_handlers()
+            _LISTENERS_REGISTERED = True
+        else:
+            _logger.debug(
+                "TD-NEW-003: Skipping event listener registration (already registered in this process)."
+            )
 
-    # 4. Workers & Data Warming
-    await _startup_background_workers(app)
+        # 4. Workers & Data Warming
+        await _startup_background_workers(app)
 
-    from app.core.ratelimit import start_memory_cleanup_task
+        from app.core.ratelimit import start_memory_cleanup_task
 
-    start_memory_cleanup_task()
+        start_memory_cleanup_task()
 
-    if settings.environment != "testing":
+        if settings.environment != "testing":
+            try:
+                await warm_cache()
+            except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — warm cache failure is non-fatal (reviewed TD-27-04)
+                _logger.warning("Warm cache failed: %s", exc)
+
         try:
-            await warm_cache()
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — warm cache failure is non-fatal (reviewed TD-27-04)
-            _logger.warning("Warm cache failed: %s", exc)
+            await _prewarm_jwt_public_key_cache()
+        except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — JWT pre-warm failure is non-fatal (reviewed TD-27-04)
+            _logger.warning("JWT public key pre-warm failed: %s", exc)
 
-    try:
-        await _prewarm_jwt_public_key_cache()
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — JWT pre-warm failure is non-fatal (reviewed TD-27-04)
-        _logger.warning("JWT public key pre-warm failed: %s", exc)
-
-    try:
         yield
     finally:
         await _shutdown_subsystems(app)
@@ -625,8 +642,11 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
     from app.api.health import set_shutdown_flag
     from app.api.ws.presence import stop_presence_pubsub
     from app.auth.security import close_hibp_client
+    from app.core import nats_broker
+    from app.core.database import dispose_database
     from app.core.feature_flags import shutdown_feature_flags
     from app.core.ratelimit import stop_memory_cleanup_task
+    from app.core.ratelimit.strategies.base import close_shared_clients
     from app.core.spicedb import close_global_spicedb_channel
     from app.services.geolocation import shutdown_geolocation_service
 
@@ -659,6 +679,13 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
     # Register independent finalizers in reverse execution order. Callback
     # failures remain observable while later cleanup is still attempted.
     async with AsyncExitStack() as cleanup:
+        if not getattr(
+            app.state, "_lifespan_started_in_testing", False
+        ) and settings.environment not in {"testing", "test"}:
+            cleanup.push_async_callback(dispose_database)
+            cleanup.push_async_callback(close_shared_clients)
+        cleanup.callback(nats_broker.set_app, None)
+        cleanup.push_async_callback(nats_broker.broker.close)
         cleanup.push_async_callback(close_hibp_client)
         cleanup.callback(shutdown_geolocation_service)
         cleanup.callback(shutdown_observability)
@@ -676,4 +703,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
 
         # Preserve restart detection even if a provider finalizer raises.
         app.state._state.update(_DISHKA_CONTAINER_CLOSED_STATE)
-        await app.state.dishka_container.close()
+        dishka_container = getattr(app.state, "dishka_container", None)
+        if dishka_container is not None:
+            await dishka_container.close()

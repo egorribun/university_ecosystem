@@ -1290,7 +1290,7 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
   .data-revoked[data-revoked="true"] {
     border-style: dashed;
     border-color: var(--border-subtle);
-    background-color: rgb(var(--bg-surface) / var(--opacity-dim));
+    background-color: color-mix(in srgb, var(--bg-surface-hover) 50%, var(--bg-surface));
     box-shadow: none;
   }
 }

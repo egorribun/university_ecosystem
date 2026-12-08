@@ -20,6 +20,8 @@ type OtpEntryProps = {
   helperText?: string | null
   /** Level of the method title: 2 when no section heading sits above it. */
   titleLevel?: 2 | 3
+  initialFocus?: boolean
+  onErrorClear?: () => void
   onSubmit: (code: string) => Promise<void> | void
 }
 
@@ -77,8 +79,8 @@ export const shouldAutoSubmitOtp = (
   error: string | null | undefined
 ): boolean => code.length === OTP_LENGTH && !loading && !localError && !error
 
-export const shouldAutoFocusOtp = (digits: readonly string[]): boolean =>
-  digits.every((digit) => digit === "")
+export const shouldAutoFocusOtp = (digits: readonly string[], initialFocus = true): boolean =>
+  initialFocus && digits.every((digit) => digit === "")
 
 type OtpInputRefs = { current: (HTMLInputElement | null)[] }
 
@@ -89,12 +91,15 @@ export const focusOtpInput = (inputRefs: OtpInputRefs, index: number): void => {
   if (input) input.focus()
 }
 
+/** Six-digit OTP verification input group with paste distribution and optional initial focus. */
 export const OtpEntry = ({
   method = "totp",
   loading,
   error,
   helperText,
   titleLevel = 3,
+  initialFocus = true,
+  onErrorClear,
   onSubmit,
 }: OtpEntryProps) => {
   const { t } = useTranslation("auth")
@@ -125,6 +130,9 @@ export const OtpEntry = ({
 
   const handleChange = (index: number, value: string) => {
     const sanitized = sanitizeOtpDigits(value)
+    if (sanitized.length > 0) {
+      onErrorClear?.()
+    }
 
     if (sanitized.length === 0) {
       setDigits((prev) => {
@@ -183,6 +191,7 @@ export const OtpEntry = ({
     const sanitized = sanitizeOtpDigits(pastedData).slice(0, OTP_LENGTH)
 
     if (sanitized.length > 0) {
+      onErrorClear?.()
       setDigits(Array.from({ length: OTP_LENGTH }, (_, offset) => sanitized.charAt(offset)))
       const lastIndex = Math.min(sanitized.length - 1, OTP_LENGTH - 1)
       focusInput(lastIndex)
@@ -206,12 +215,12 @@ export const OtpEntry = ({
   }, [code, loading, onSubmit, localError, error])
 
   useEffect(() => {
-    // Auto-focus the first input on initial render
-    if (shouldAutoFocusOtp(digits)) {
+    // Auto-focus the first input on initial render when active
+    if (shouldAutoFocusOtp(digits, initialFocus)) {
       focusInput(0)
     }
     // We only want this on mount for the "fresh" state
-  }, [digits, focusInput])
+  }, [initialFocus, digits, focusInput])
 
   return (
     <div className="w-full">
@@ -240,7 +249,7 @@ export const OtpEntry = ({
               maxLength={1}
               value={digit}
               // eslint-disable-next-line jsx-a11y/no-autofocus
-              autoFocus={index === 0}
+              autoFocus={initialFocus && index === 0}
               // The first digit takes a code the browser or keyboard offers.
               autoComplete={index === 0 ? "one-time-code" : "off"}
               disabled={Boolean(loading)}
@@ -283,8 +292,15 @@ export const OtpEntry = ({
         ) : null}
 
         {loading && (
-          <div className="flex justify-center items-center py-4">
-            <div className="h-8 w-8 rounded-full border-4 border-(--brand-main)/[calc(var(--opacity-subtle)*100%)] border-t-(--brand-main) animate-spin" />
+          <div
+            role="status"
+            aria-label={t("mfa.otp.submitting")}
+            className="flex justify-center items-center py-4"
+          >
+            <div
+              aria-hidden="true"
+              className="h-8 w-8 rounded-full border-4 border-(--brand-main)/[calc(var(--opacity-subtle)*100%)] border-t-(--brand-main) animate-spin motion-reduce:animate-none"
+            />
           </div>
         )}
 

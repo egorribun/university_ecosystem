@@ -137,3 +137,35 @@ async def test_real_async_pool_idle_invalidation_preserves_other_checkout(monkey
             "peak_active_connections": 2,
             "failed_checkouts": 0,
         }
+
+
+@pytest.mark.asyncio
+async def test_dispose_database_disposes_primary_and_replica_and_is_idempotent(
+    monkeypatch,
+):
+    """BE-CORE-013: dispose_database disposes both engines and handles empty state."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    primary = MagicMock()
+    primary.dispose = AsyncMock()
+    replica = MagicMock()
+    replica.dispose = AsyncMock()
+
+    monkeypatch.setattr(database_module, "_engine", primary)
+    monkeypatch.setattr(database_module, "_async_session", MagicMock())
+    monkeypatch.setattr(database_module, "_read_replica_engine", replica)
+    monkeypatch.setattr(database_module, "_read_session_factory", MagicMock())
+
+    await database_module.dispose_database()
+
+    replica.dispose.assert_awaited_once_with()
+    primary.dispose.assert_awaited_once_with()
+    assert database_module._engine is None
+    assert database_module._async_session is None
+    assert database_module._read_replica_engine is None
+    assert database_module._read_session_factory is None
+
+    # Idempotent when neither engine is initialized
+    await database_module.dispose_database()
+    replica.dispose.assert_awaited_once_with()
+    primary.dispose.assert_awaited_once_with()

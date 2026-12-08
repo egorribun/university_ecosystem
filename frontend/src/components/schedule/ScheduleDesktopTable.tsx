@@ -66,8 +66,12 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
       .filter((_, i) => !hiddenWeekdays.includes(i))
   }, [weekdayBackend, weekdayLabels, hiddenWeekdays])
 
-  /* ── Build grid data ──────────────────────────────────── */
-  const tableRows = useMemo(() => buildTable(schedule, weekdayBackend), [schedule, weekdayBackend])
+  /* ── Build grid data strictly from visible weekdays ───── */
+  const visibleWeekdayBackend = useMemo(() => visibleDays.map(({ day }) => day), [visibleDays])
+  const tableRows = useMemo(
+    () => buildTable(schedule, visibleWeekdayBackend),
+    [schedule, visibleWeekdayBackend]
+  )
 
   const canEdit = user?.role === "admin" || user?.role === "teacher"
   const colCount = visibleDays.length + 1
@@ -123,7 +127,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
             <div
               role="columnheader"
               aria-colindex={1}
-              className="sched-sticky-col sched-sticky-header flex items-center justify-center border-b border-r px-2 py-3 text-xs font-medium text-text-muted-subtle"
+              className="sched-sticky-col sched-sticky-header flex items-center justify-center border-b border-r px-2 py-3 text-xs font-medium text-text-secondary"
               style={{ borderColor: "var(--sched-grid-border)" }}
             >
               {t("schedule:table.rowNumber")}
@@ -201,8 +205,8 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
 
           {/* ── Data rows ─────────────────────────────────── */}
           {tableRows.map((row, rowIdx) => {
-            const visibleCells = visibleDays.map(({ idx: originalIdx }) => ({
-              lesson: row[originalIdx] ?? null,
+            const visibleCells = visibleDays.map(({ idx: originalIdx }, colI) => ({
+              lesson: row[colI] ?? null,
               originalIdx,
             }))
 
@@ -261,13 +265,13 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
 
                   let hasBreakBefore = false
                   if (rowIdx > 0) {
-                    const prev = tableRows[rowIdx - 1]![originalIdx]!
+                    const prev = tableRows[rowIdx - 1]![colI]!
                     hasBreakBefore = minutesDiff(prev.end_time, lesson.start_time) > 0
                   }
 
                   const isConflict = conflictedIds.has(lesson.id)
                   const breakMinutes = hasBreakBefore
-                    ? minutesDiff(tableRows[rowIdx - 1]?.[originalIdx]?.end_time, lesson.start_time)
+                    ? minutesDiff(tableRows[rowIdx - 1]?.[colI]?.end_time, lesson.start_time)
                     : 0
 
                   return (

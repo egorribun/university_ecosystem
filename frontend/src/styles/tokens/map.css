@@ -80,18 +80,17 @@
   left: 0;
   z-index: 20;
   width: min(360px, calc(100vw - 32px));
-  max-height: min(380px, calc(100dvh - 120px));
+  max-height: min(380px, calc(100dvh - 180px));
   overflow-y: auto;
   padding: 16px;
   border-radius: var(--radius-sm);
   background: var(--map-card-bg);
   box-shadow: var(--raw-shadow-sm);
 }
-/* Flip panel upward on short viewports (FIX-110-03) */
+/* Constrain panel height below badge on short viewports without clipping off top */
 @media (max-height: 600px) {
   .map-weather-panel {
-    top: auto;
-    bottom: calc(100% + 8px);
+    max-height: calc(100dvh - 140px);
   }
 }
 .map-weather-panel-hourly {

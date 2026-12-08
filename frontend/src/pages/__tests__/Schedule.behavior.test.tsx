@@ -937,4 +937,47 @@ describe("Schedule page behavior", () => {
     expect(screen.getByTestId("mini-calendar")).toHaveAttribute("data-month", "8")
     expect(screen.getByTestId("mini-calendar")).toHaveAttribute("data-days", "7")
   })
+
+  it("acts on the keyboard-focused grid cell for e/Delete instead of stale selectedLesson (FE-UI-007)", async () => {
+    const secondLesson = {
+      ...baseLesson,
+      id: "lesson-99",
+      weekday: "Tuesday",
+      subject: "Discrete Math",
+    }
+    scheduleState.user = { role: "admin" }
+    scheduleState.weekdayBackend = ["Monday", "Tuesday", "Wednesday"]
+    scheduleState.weekdayLabels = ["Monday", "Tuesday", "Wednesday"]
+    scheduleState.weekdayShort = ["Mon", "Tue", "Wed"]
+    scheduleState.schedule = [baseLesson, secondLesson]
+    scheduleState.rawSchedule = [baseLesson, secondLesson]
+    pageState.selectedLesson = baseLesson
+
+    await renderSchedule()
+
+    // Focus Tuesday row 0 (secondLesson) and press 'e' -> edits secondLesson, NOT stale baseLesson.
+    expect(keyboardState.options.onSelect).toBeTypeOf("function")
+    act(() => keyboardState.options.onSelect(0, 1))
+    act(() => keyboardState.options.onEdit())
+    expect(pageState.openDialog).toHaveBeenCalledWith("edit", secondLesson)
+
+    // Press Delete on Tuesday row 0 -> requests deletion of secondLesson.
+    act(() => keyboardState.options.onDelete())
+    await waitFor(() => expect(screen.getByTestId("confirm-delete")).toBeInTheDocument())
+    fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }))
+    await waitFor(() => expect(apiMocks.delete).toHaveBeenCalledWith("/schedule/lesson-99"))
+
+    // Focus an empty cell (Wednesday row 0) -> e/Delete must NOT act on stale selectedLesson.
+    pageState.openDialog.mockClear()
+    act(() => keyboardState.options.onSelect(0, 2))
+    act(() => keyboardState.options.onEdit())
+    act(() => keyboardState.options.onDelete())
+    expect(pageState.openDialog).not.toHaveBeenCalled()
+    expect(screen.queryByTestId("confirm-delete")).not.toBeInTheDocument()
+
+    // Clearing focus via Escape restores fallback to selectedLesson.
+    act(() => keyboardState.options.onClear())
+    act(() => keyboardState.options.onEdit())
+    expect(pageState.openDialog).toHaveBeenCalledWith("edit", baseLesson)
+  })
 })

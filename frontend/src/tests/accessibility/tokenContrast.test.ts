@@ -26,6 +26,8 @@ const semantics = sheet("tokens/semantics.css")
 const components = sheet("tokens/components.css")
 const schedule = sheet("tokens/schedule.css")
 const map = sheet("tokens/map.css")
+const messenger = sheet("tokens/messenger.css")
+const activity = sheet("tokens/activity.css")
 
 /** Unconditional declarations of one selector (media/supports variants excluded). */
 function declarations(root: Root, selector: string) {
@@ -743,5 +745,21 @@ describe("owner palette decisions (2026-12-03)", () => {
     ["--primary-hover", "#1d4ed8"],
   ])("light %s is %s", (token, value) => {
     expect(hex(token, "light")).toBe(value)
+  })
+})
+
+describe.each(THEMES)("messenger online text and activity chart labels in %s mode", (theme) => {
+  it("keeps --messenger-status-online-text at least 4.5:1 on --bg-surface", () => {
+    const tokens = themeTokens(theme, [[messenger, ".messenger-theme"]])
+    const text = opaque("var(--messenger-status-online-text)", tokens)
+    const surface = opaque("var(--bg-surface)", tokens)
+    expect(contrast(text, surface)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it("keeps --activity-chart-label at least 4.5:1 on --bg-surface", () => {
+    const tokens = themeTokens(theme, [[activity, ".activity-theme"]])
+    const text = opaque("var(--activity-chart-label)", tokens)
+    const surface = opaque("var(--bg-surface)", tokens)
+    expect(contrast(text, surface)).toBeGreaterThanOrEqual(4.5)
   })
 })

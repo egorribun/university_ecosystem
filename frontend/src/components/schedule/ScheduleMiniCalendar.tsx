@@ -1,7 +1,8 @@
-import { useMemo, useState, useCallback, useEffect, useLayoutEffect, useRef } from "react"
+import { useMemo, useState, useCallback, useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { cn } from "@/utils/cn"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { useScheduleClock } from "@/hooks/useScheduleClock"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { getCampusToday } from "@/utils/campusTimezone"
@@ -101,7 +102,7 @@ export function ScheduleMiniCalendar({
       ?.focus()
   }, [year, monthIdx, focusedDate])
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!isCurrentMonth || !pendingTodayFocusRef.current) return
     pendingTodayFocusRef.current = false
     gridRef.current?.querySelector<HTMLButtonElement>('[aria-current="date"]')?.focus()

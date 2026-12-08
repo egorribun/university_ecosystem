@@ -153,6 +153,7 @@ describe("Feedback primitives", () => {
           imgProps={{ loading: "lazy", decoding: "async" }}
         />
         <CircularProgress size={32} className="custom-progress" />
+        <CircularProgress size={18} color="inherit" className="inherit-progress" />
       </>
     )
 
@@ -165,6 +166,9 @@ describe("Feedback primitives", () => {
     )
     expect(screen.getByRole("img", { name: "Profile avatar" })).toHaveAttribute("loading", "lazy")
     expect(document.querySelector(".custom-progress")).toHaveAttribute("width", "32")
+    expect(document.querySelector(".custom-progress")).toHaveClass("text-brand")
+    expect(document.querySelector(".inherit-progress")).toHaveClass("text-current")
+    expect(document.querySelector(".inherit-progress")).not.toHaveClass("text-brand")
   })
 
   it("renders skeleton variants and normalizes numeric dimensions", () => {
@@ -179,6 +183,8 @@ describe("Feedback primitives", () => {
 
     const skeletons = Array.from(container.querySelectorAll(".animate-pulse"))
     expect(skeletons).toHaveLength(4)
+    expect(skeletons[0]).toHaveClass("bg-surface-hover")
+    expect(skeletons[0]?.className).not.toContain("bg-white/")
     expect((skeletons[0] as HTMLElement).style.width).toBe("1rem")
     expect((skeletons[0] as HTMLElement).style.height).toBe("1.5rem")
     expect((skeletons[1] as HTMLElement).style.width).toBe("50%")

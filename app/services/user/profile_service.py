@@ -4,11 +4,19 @@ import uuid
 from typing import TYPE_CHECKING, cast
 
 from fastapi import Request
+from sqlalchemy import delete
+from sqlalchemy.exc import IntegrityError
 
+import app.models as models
 from app.api.validation import raise_validation_error
 from app.auth import mfa
 from app.auth.relationships import sync_group_participant
-from app.core.exceptions.domain import EntityNotFound, PermissionDenied
+from app.core.exceptions.domain import (
+    BusinessRuleViolation,
+    EntityAlreadyExists,
+    EntityNotFound,
+    PermissionDenied,
+)
 from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
 from app.core.protocols import UserLike, extract_user_id
@@ -27,6 +35,43 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 _MIN_NON_ADMIN_NAME_QUERY_LENGTH = 2
+
+# BE-API-001 defense-in-depth: strict allowlist of self-mutable profile keys
+# accepted on PUT /users/me. Explicitly excludes `created_at`, `id`, `role`,
+# `tenant_id`, `email`, `is_active`, `group_id`, and all security columns.
+_SELF_PROFILE_UPDATE_FIELDS: frozenset[str] = frozenset(
+    {
+        "full_name",
+        "about",
+        "telegram",
+        "status",
+        "achievements",
+        "department",
+        "position",
+        "dnd_enabled",
+        "dnd_start",
+        "dnd_end",
+        "timezone",
+        "institute",
+        "course",
+        "education_level",
+        "track",
+        "program",
+        "record_book_number",
+        "profile_detail",
+        "preferences",
+        "education_path",
+    }
+)
+
+
+def _is_email_uniqueness_violation(exc: IntegrityError) -> bool:
+    orig_text = str(exc.orig).lower() if exc.orig else str(exc).lower()
+    return (
+        "email" in orig_text
+        or "users_email_key" in orig_text
+        or "ux_users_lower_email" in orig_text
+    )
 
 
 class UserProfileService:
@@ -66,7 +111,12 @@ class UserProfileService:
         request: Request,
     ) -> UserDTO:
         """Update current user profile (self-update)."""
-        payload = data.model_dump(exclude_unset=True)
+        raw_payload = data.model_dump(exclude_unset=True)
+        payload = {
+            key: value
+            for key, value in raw_payload.items()
+            if key in _SELF_PROFILE_UPDATE_FIELDS
+        }
 
         # Fetch ORM user WITH child relations eager-loaded + row-locked. The
         # eager-load is required: update_user_attributes() decides INSERT-vs-
@@ -181,15 +231,39 @@ class UserProfileService:
         new_group_id = db_user.group_id
 
         self.repo.add(db_user)
-        await self.uow.flush()
+        try:
+            await self.uow.flush()
+        except IntegrityError as exc:
+            await self.uow.rollback()
+            if _is_email_uniqueness_violation(exc):
+                raise EntityAlreadyExists(
+                    "User", str(payload.get("email", db_user.email))
+                ) from exc
+            raise BusinessRuleViolation("errors.users.update_failed") from exc
         email_revocations: list[mfa.MfaSessionRevocation] = []
         if email_changed:
-            # Like a confirmed self-service change, a new address is a security
-            # boundary: advance the epoch, consume pending email-change links,
-            # and revoke every session (which also consumes reset links) while
-            # the User row lock above is held. Tombstones are published below,
-            # before the commit.
+            # SEC-006 / BE-SVC-002: an admin-replaced email is unverified and
+            # must never inherit email verification or Email OTP MFA from the
+            # previous address. Advance mfa_epoch, clear verification/email MFA,
+            # delete pending email-OTP challenges and trusted devices, refresh
+            # MFA preferences, and revoke all active sessions & pending links.
+            db_user.email_verified_at = None
+            db_user.email_mfa_enabled_at = None
+            if db_user.mfa_default_method == mfa.MFA_METHOD_EMAIL_OTP:
+                db_user.mfa_default_method = None
             db_user.mfa_epoch = int(db_user.mfa_epoch or 0) + 1
+            await self.repo.db.execute(
+                delete(models.MfaChallenge).where(
+                    models.MfaChallenge.user_id == db_user.id,
+                    models.MfaChallenge.method == mfa.MFA_METHOD_EMAIL_OTP,
+                )
+            )
+            await self.repo.db.execute(
+                delete(models.TrustedDevice).where(
+                    models.TrustedDevice.user_id == db_user.id
+                )
+            )
+            await mfa.refresh_user_mfa_preferences(self.repo.db, user=db_user)
             await mfa.invalidate_email_change_tokens(self.repo.db, user_id=db_user.id)
             email_revocations = await mfa.collect_mfa_session_revocations(
                 self.repo.db, user_id=db_user.id

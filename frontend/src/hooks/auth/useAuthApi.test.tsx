@@ -2820,4 +2820,62 @@ describe("authentication cancellation boundaries", () => {
     await pending
     expect(w.handleUnauthorized).not.toHaveBeenCalled()
   })
+
+  it.each(["login", "mfa", "refresh"] as const)(
+    "clears authOperation when cross-tab session rotation disowns an in-flight %s (FE-CORE-002)",
+    async (operation) => {
+      let resolve!: (value: unknown) => void
+      const response = new Promise<unknown>((done) => {
+        resolve = done
+      })
+      if (operation === "refresh") mocks.fetchCurrentUser.mockReturnValueOnce(response as never)
+      else mocks.apiPost.mockReturnValueOnce(response as never)
+
+      const w = makeWires()
+      const { result } = renderApi(w)
+      let pending!: Promise<unknown>
+      act(() => {
+        pending =
+          operation === "login"
+            ? result.current.login("a@b.dev", "pw")
+            : operation === "mfa"
+              ? result.current.submitMfaChallenge({ code: "123456" })
+              : result.current.refresh()
+      })
+
+      expect(w.setAuthOperation).toHaveBeenCalledWith(true)
+      // Simulate another tab rotating the shared browser session while this tab stays mounted.
+      rotateBrowserSession()
+      if (operation === "refresh") {
+        invalidateSessionEpoch()
+      }
+
+      resolve(operation === "refresh" ? fullUser() : { status: 200, data: { user: fullUser() } })
+      await pending
+
+      expect(w.setUser).not.toHaveBeenCalled()
+      expect(w.setAuthOperation).toHaveBeenLastCalledWith(false)
+    }
+  )
+
+  it("clears authOperation when cross-tab session rotation happens before a login failure (FE-CORE-002)", async () => {
+    let reject!: (reason: Error) => void
+    const response = new Promise<never>((_resolve, fail) => {
+      reject = fail
+    })
+    mocks.apiPost.mockReturnValueOnce(response)
+
+    const w = makeWires()
+    const { result } = renderApi(w)
+    let pending!: Promise<unknown>
+    act(() => {
+      pending = result.current.login("a@b.dev", "pw")
+    })
+
+    expect(w.setAuthOperation).toHaveBeenCalledWith(true)
+    rotateBrowserSession()
+    reject(new Error("401"))
+    await expect(pending).resolves.toBeNull()
+    expect(w.setAuthOperation).toHaveBeenLastCalledWith(false)
+  })
 })

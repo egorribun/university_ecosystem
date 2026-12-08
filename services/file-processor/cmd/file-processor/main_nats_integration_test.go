@@ -192,7 +192,9 @@ func TestIntegration_StartNatsSubscriberExecutesWorkflow(t *testing.T) {
 		Environment: "testing",
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	startNatsSubscriber(ctx, cfg, clientStub, logger)
+	stopNats, err := startNatsSubscriber(ctx, cfg, clientStub, logger)
+	require.NoError(t, err)
+	t.Cleanup(stopNats)
 
 	job := validIntegrationJob("integration-job-1")
 	body, err := json.Marshal(job)
@@ -227,7 +229,9 @@ func TestIntegration_StartNatsSubscriberConfiguresBoundedConsumer(t *testing.T) 
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	clientStub := &integrationTemporalClient{calls: make(chan workflow.ProcessJob, 1)}
-	require.NoError(t, startNatsSubscriber(ctx, &config.Config{NatsURL: nc.ConnectedUrl(), Environment: "testing"}, clientStub, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	stopNats, err := startNatsSubscriber(ctx, &config.Config{NatsURL: nc.ConnectedUrl(), Environment: "testing"}, clientStub, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	require.NoError(t, err)
+	t.Cleanup(stopNats)
 	info, err := js.ConsumerInfo("FILE_EVENTS", fileProcessConsumer)
 	require.NoError(t, err)
 	require.Equal(t, fileProcessMaxDeliver, info.Config.MaxDeliver)
@@ -249,7 +253,9 @@ func TestIntegration_StartNatsSubscriberTerminatesPoisonWithoutTemporal(t *testi
 	t.Cleanup(cancel)
 	calls := make(chan workflow.ProcessJob, 1)
 	clientStub := &integrationTemporalClient{calls: calls}
-	require.NoError(t, startNatsSubscriber(ctx, &config.Config{NatsURL: nc.ConnectedUrl(), Environment: "testing"}, clientStub, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	stopNats, err := startNatsSubscriber(ctx, &config.Config{NatsURL: nc.ConnectedUrl(), Environment: "testing"}, clientStub, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	require.NoError(t, err)
+	t.Cleanup(stopNats)
 	_, err = js.Publish(fileProcessSubject, []byte(`not-json`))
 	require.NoError(t, err)
 	message, err := advisory.NextMsg(10 * time.Second)
@@ -274,7 +280,9 @@ func TestIntegration_StartNatsSubscriberTerminatesSemanticPoison(t *testing.T) {
 	t.Cleanup(cancel)
 	calls := make(chan workflow.ProcessJob, 1)
 	clientStub := &integrationTemporalClient{calls: calls}
-	require.NoError(t, startNatsSubscriber(ctx, &config.Config{NatsURL: nc.ConnectedUrl(), Environment: "testing"}, clientStub, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	stopNats, err := startNatsSubscriber(ctx, &config.Config{NatsURL: nc.ConnectedUrl(), Environment: "testing"}, clientStub, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	require.NoError(t, err)
+	t.Cleanup(stopNats)
 	for _, payload := range []string{`{}`, `{"id":"generic","name":"process_uploaded_file","args":[],"kwargs":{}}`} {
 		_, err = js.Publish(fileProcessSubject, []byte(payload))
 		require.NoError(t, err)
@@ -296,7 +304,9 @@ func TestIntegration_StartNatsSubscriberDelaysTransientRedelivery(t *testing.T) 
 	callTimes := make(chan time.Time, 2)
 	clientStub := &integrationTemporalClient{calls: calls, callTimes: callTimes}
 	clientStub.failFirst.Store(true)
-	require.NoError(t, startNatsSubscriber(ctx, &config.Config{NatsURL: nc.ConnectedUrl(), Environment: "testing"}, clientStub, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	stopNats, err := startNatsSubscriber(ctx, &config.Config{NatsURL: nc.ConnectedUrl(), Environment: "testing"}, clientStub, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	require.NoError(t, err)
+	t.Cleanup(stopNats)
 	body, err := json.Marshal(validIntegrationJob("transient-job"))
 	require.NoError(t, err)
 	_, err = js.Publish(fileProcessSubject, body)
@@ -339,7 +349,9 @@ func TestIntegration_StartNatsSubscriberMigratesLegacyDurableInPlace(t *testing.
 	t.Cleanup(cancel)
 	calls := make(chan workflow.ProcessJob, 1)
 	clientStub := &integrationTemporalClient{calls: calls}
-	require.NoError(t, startNatsSubscriber(ctx, &config.Config{NatsURL: nc.ConnectedUrl(), Environment: "testing"}, clientStub, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	stopNats, err := startNatsSubscriber(ctx, &config.Config{NatsURL: nc.ConnectedUrl(), Environment: "testing"}, clientStub, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	require.NoError(t, err)
+	t.Cleanup(stopNats)
 	info, err := js.ConsumerInfo("FILE_EVENTS", fileProcessConsumer)
 	require.NoError(t, err)
 	require.Equal(t, fileProcessMaxDeliver, info.Config.MaxDeliver)

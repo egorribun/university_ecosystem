@@ -210,6 +210,7 @@ const createEventsListQueryFn =
     const requestConfig = {
       query: params,
       signal,
+      throwOnError: true as const,
       validateStatus: acceptsEventsResponseStatus,
       ...(etagKey ? { etagCacheKey: etagKey } : {}),
     }
@@ -470,6 +471,7 @@ export const useMyEventsQuery = (
       const etagKey = createMyEventsEtagKey(normalized)
       const config = {
         signal,
+        throwOnError: true as const,
         validateStatus: acceptsEventsResponseStatus,
         etagCacheKey: etagKey,
       }
@@ -540,6 +542,7 @@ export const useSuspenseMyEventsQuery = (
       const etagKey = createMyEventsEtagKey(normalized)
       const config = {
         signal,
+        throwOnError: true as const,
         validateStatus: acceptsEventsResponseStatus,
         etagCacheKey: etagKey,
       }
@@ -673,6 +676,7 @@ export const useMyEventsPageQuery = (params: MyEventsPageParams, options?: MyEve
         ...(params.dateAnchor ? { date_anchor: params.dateAnchor } : {}),
         ...(params.upcomingAfter ? { upcoming_after: params.upcomingAfter } : {}),
       }
+      // Propagate non-2xx responses as errors rather than resolving `{ data: undefined }`.
       const config = {
         query,
         headers: { "Cache-Control": "no-store", "Accept-Language": params.language },

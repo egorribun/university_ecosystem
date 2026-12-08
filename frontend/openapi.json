@@ -3961,6 +3961,7 @@
           "lesson_type": {
             "anyOf": [
               {
+                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -3972,6 +3973,7 @@
           "parity": {
             "anyOf": [
               {
+                "enum": ["odd", "even", "both"],
                 "type": "string"
               },
               {
@@ -3984,6 +3986,7 @@
           "room": {
             "anyOf": [
               {
+                "maxLength": 128,
                 "type": "string"
               },
               {
@@ -3998,12 +4001,15 @@
             "type": "string"
           },
           "subject": {
+            "maxLength": 512,
+            "minLength": 1,
             "title": "Subject",
             "type": "string"
           },
           "teacher": {
             "anyOf": [
               {
+                "maxLength": 512,
                 "type": "string"
               },
               {
@@ -4013,6 +4019,7 @@
             "title": "Teacher"
           },
           "weekday": {
+            "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"],
             "title": "Weekday",
             "type": "string"
           }
@@ -4155,6 +4162,7 @@
           "lesson_type": {
             "anyOf": [
               {
+                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -4166,6 +4174,7 @@
           "parity": {
             "anyOf": [
               {
+                "enum": ["odd", "even", "both"],
                 "type": "string"
               },
               {
@@ -4177,6 +4186,7 @@
           "room": {
             "anyOf": [
               {
+                "maxLength": 128,
                 "type": "string"
               },
               {
@@ -4200,6 +4210,8 @@
           "subject": {
             "anyOf": [
               {
+                "maxLength": 512,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -4211,6 +4223,7 @@
           "teacher": {
             "anyOf": [
               {
+                "maxLength": 512,
                 "type": "string"
               },
               {
@@ -4222,6 +4235,15 @@
           "weekday": {
             "anyOf": [
               {
+                "enum": [
+                  "monday",
+                  "tuesday",
+                  "wednesday",
+                  "thursday",
+                  "friday",
+                  "saturday",
+                  "sunday"
+                ],
                 "type": "string"
               },
               {

@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -52,6 +53,16 @@ type rsaKeySetStore struct {
 	snapshot   atomic.Pointer[rsaKeySet]
 	snapshotAt atomic.Int64
 	staleAfter time.Duration
+	refreshWG  sync.WaitGroup
+}
+
+// Wait blocks until any background JWKS refresher goroutine attached to this
+// store has exited.
+func (s *rsaKeySetStore) Wait() {
+	if s == nil {
+		return
+	}
+	s.refreshWG.Wait()
 }
 
 func newRSAKeySetStore(staleAfter ...time.Duration) *rsaKeySetStore {
@@ -193,7 +204,9 @@ func startJWKSRefresher(ctx context.Context, endpoint string, interval time.Dura
 	interval = boundedJWKSRefreshInterval(interval)
 	client := defaultJWKSHTTPClient(clients)
 
+	store.refreshWG.Add(1)
 	go func() {
+		defer store.refreshWG.Done()
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {

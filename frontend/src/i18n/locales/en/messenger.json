@@ -32,6 +32,7 @@
   "attachmentSize": "{{size, number}} KB",
   "attachFile": "File",
   "viewProfile": "View profile",
+  "groupInfo": "Group info",
   "chatActions": "Chat actions",
   "clearChat": "Clear chat",
   "deleteChat": "Delete chat",

@@ -979,7 +979,7 @@ export const ChatWindow = memo(function ChatWindow({
                                         className={
                                           message.isMe
                                             ? "text-micro font-medium text-[color:var(--text-inverse)]"
-                                            : "text-micro font-medium opacity-medium"
+                                            : "text-micro font-medium text-text-secondary"
                                         }
                                       >
                                         {t("messenger:attachmentSize", {
@@ -1070,7 +1070,7 @@ export const ChatWindow = memo(function ChatWindow({
                                     "-m-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md p-1.5 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2",
                                     message.isMe
                                       ? "opacity-hover text-[var(--text-inverse)] focus-visible:ring-[var(--text-inverse)]"
-                                      : "opacity-medium text-(--text-secondary) focus-visible:ring-brand"
+                                      : "text-(--text-secondary) focus-visible:ring-brand"
                                   )}
                                 >
                                   <Reply className="size-4" strokeWidth={2} aria-hidden="true" />
@@ -1090,7 +1090,7 @@ export const ChatWindow = memo(function ChatWindow({
                                     "-m-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md p-1.5 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2",
                                     message.isMe
                                       ? "opacity-hover text-[var(--text-inverse)] focus-visible:ring-[var(--text-inverse)]"
-                                      : "opacity-medium text-(--text-secondary) focus-visible:ring-brand"
+                                      : "text-(--text-secondary) focus-visible:ring-brand"
                                   )}
                                 >
                                   <Forward className="size-4" strokeWidth={2} aria-hidden="true" />
@@ -1225,7 +1225,7 @@ export const ChatWindow = memo(function ChatWindow({
                             }}
                             aria-label={t("messenger:reactions.add")}
                             aria-expanded={reactionPickerForId === message.id}
-                            className="-m-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-(--text-secondary) opacity-medium transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 focus-visible:ring-offset-(--bg-surface)"
+                            className="-m-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-text-secondary transition-colors hover:text-text-primary focus-visible:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 focus-visible:ring-offset-(--bg-surface)"
                           >
                             <SmilePlus className="size-4" strokeWidth={2} aria-hidden="true" />
                           </button>

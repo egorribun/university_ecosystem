@@ -71,15 +71,20 @@ describe("ScheduleSettingsPanel closure paths", () => {
     ]) {
       expect(screen.getByRole("button", { name })).toHaveClass("min-h-11", "min-w-11")
     }
-    expect(screen.getByRole("checkbox", { name: "schedule:settings.compactMode" })).toBeChecked()
-    expect(screen.getByRole("checkbox", { name: "schedule:settings.showPast" })).not.toBeChecked()
+    const compactToggle = screen.getByRole("checkbox", { name: "schedule:settings.compactMode" })
+    const pastToggle = screen.getByRole("checkbox", { name: "schedule:settings.showPast" })
+    expect(compactToggle).toBeChecked()
+    expect(compactToggle).toHaveClass("checked:bg-brand-solid")
+    expect(pastToggle).not.toBeChecked()
+    expect(pastToggle).toHaveClass("checked:bg-brand-solid")
     expect(screen.getByRole("button", { name: "Monday" })).toHaveAttribute("aria-pressed", "true")
     expect(screen.getByRole("button", { name: "Tuesday" })).toHaveAttribute("aria-pressed", "false")
+    expect(screen.getByRole("button", { name: "Tuesday" })).not.toHaveClass("opacity-50")
     expect(screen.getByRole("button", { name: "Monday" }).querySelector("svg")).toHaveClass(
       "text-brand"
     )
     expect(screen.getByRole("button", { name: "Tuesday" }).querySelector("svg")).toHaveClass(
-      "text-text-muted-subtle"
+      "text-text-tertiary"
     )
     expect(
       screen.getByRole("button", { name: "schedule:parity.even" }).querySelector("span")

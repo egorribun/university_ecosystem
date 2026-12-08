@@ -33517,6 +33517,7 @@ def test_nov14_image_pull_projection_leaves_other_paths_unchanged(path: str) -> 
 
 
 def _aud154_historical_source_bytes(path: str, actual: bytes) -> bytes:
+    actual = _w1b_helm_values_source_predecessor(path, actual)
     actual = _campus_timezone_source_predecessor(path, actual)
     actual = _nov16_chart_comment_historical_source_bytes(path, actual)
     actual = _nov14_image_pull_historical_source_bytes(path, actual)
@@ -35976,9 +35977,12 @@ def test_nov16_push_observation_rebind_preserves_exact_predecessor() -> None:
         _NOV16_LEDGER_PATH, current_ledger
     )
     assert hashlib.sha256(historical_ledger).digest() == _NOV16_LEDGER_PREVIOUS_SHA256
-    # The newer campus timezone layer restores this layer's exact input first.
+    # Newer chart layers restore this layer's exact input first.
     values = _campus_timezone_source_predecessor(
-        _NOV16_VALUES_PATH, (root / _NOV16_VALUES_PATH).read_bytes()
+        _NOV16_VALUES_PATH,
+        _w1b_helm_values_source_predecessor(
+            _NOV16_VALUES_PATH, (root / _NOV16_VALUES_PATH).read_bytes()
+        ),
     )
     assert hashlib.sha256(values).digest() == _NOV16_VALUES_CURRENT_SHA256
     historical_values = _nov16_chart_comment_historical_source_bytes(
@@ -36055,8 +36059,11 @@ def test_nov16_push_observation_projection_rejects_drift(
         actual = project_map_source(path, (root / path).read_bytes()) + b"\n"
     elif mutation.startswith("values_"):
         path = _NOV16_VALUES_PATH
-        # Start from this layer's exact input, restored by the campus timezone layer.
-        values = _campus_timezone_source_predecessor(path, (root / path).read_bytes())
+        # Start from this layer's exact input, restored by the newer chart layers.
+        values = _campus_timezone_source_predecessor(
+            path,
+            _w1b_helm_values_source_predecessor(path, (root / path).read_bytes()),
+        )
         if mutation == "values_extra":
             actual = values + b"\n"
         else:
@@ -42382,7 +42389,7 @@ def _campus_timezone_source_predecessor(path: str, actual: bytes) -> bytes:
 def test_campus_timezone_rebind_restores_exact_chart_predecessors() -> None:
     root = Path(__file__).resolve().parents[1]
     for path, (previous, current) in _CAMPUS_TIMEZONE_PINS.items():
-        live = (root / path).read_bytes()
+        live = _w1b_helm_values_source_predecessor(path, (root / path).read_bytes())
         assert hashlib.sha256(live).digest() == current
         restored = _campus_timezone_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
@@ -42420,7 +42427,9 @@ def test_campus_timezone_rebind_adds_no_identity() -> None:
 def test_campus_timezone_rejects_spoofed_source_drift(
     path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    actual = _w1b_helm_values_source_predecessor(
+        path, (Path(__file__).resolve().parents[1] / path).read_bytes()
+    )
     anchor, inserted = _CAMPUS_TIMEZONE_INSERTIONS[path]
     assert actual.count(anchor + inserted) == 1
     if mutation == "truncated":
@@ -42444,10 +42453,182 @@ def test_campus_timezone_rejects_spoofed_source_drift(
 
 @pytest.mark.parametrize("path", sorted(_CAMPUS_TIMEZONE_PINS))
 def test_campus_timezone_rejects_unrecognized_source(path: str) -> None:
-    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    actual = _w1b_helm_values_source_predecessor(
+        path, (Path(__file__).resolve().parents[1] / path).read_bytes()
+    )
     with pytest.raises(AssertionError, match="conditional disposition source"):
         _campus_timezone_source_predecessor(path, actual + b"\n")
     # The full chain rejects the same drift at its head.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _aud154_historical_source_bytes(path, actual + b"\n")
+
+
+# Wave 1b Helm values & schema source projection (owner approved 2026-12-08):
+# adds global.security.allowInsecureImages=false (INFRA-010), typed
+# backend.config.eventFileScannerHost/Port (INFRA-004), and aligns
+# backup.postgresImage with the pinned Compose/Kyverno pgvector:pg17 digest
+# (INFRA-007). No disposition or baseline identity is added or changed: the
+# inventory stays at 524 dispositions, 242 baseline entries, 27 Gitleaks
+# fingerprints and 15 Semgrep rows.
+_W1B_PG17_OLD_DIGEST = (
+    bytes.fromhex(
+        "cf 13 4a 76 7f 47 40 95 ee ba 57 e0 11 7b e8 e5"
+        " 68 e0 11 a6 3f 33 fb f2 52 f1 4c 9b 76 0f 8e 6f"
+    )
+    .hex()
+    .encode("ascii")
+)
+_W1B_PG17_NEW_DIGEST = (
+    bytes.fromhex(
+        "ac 08 53 8c 6f 8b 99 04 c3 3c 82 24 c5 e5 70 6d"
+        " be 76 0a ca 29 db 1d 09 69 72 b4 05 2c 22 a7 5d"
+    )
+    .hex()
+    .encode("ascii")
+)
+_W1B_HELM_VALUES_PINS = {
+    _CAMPUS_TIMEZONE_VALUES_PATH: (
+        _CAMPUS_TIMEZONE_PINS[_CAMPUS_TIMEZONE_VALUES_PATH][1],
+        bytes.fromhex(
+            "a9 33 e4 f3 4f 9f 8d 5f 33 46 d8 3c 7b 71 40 fb"
+            " 21 3c 4c 20 d0 60 2c 24 bd a8 7d 9a 5d 3f 13 65"
+        ),
+    ),
+    _CAMPUS_TIMEZONE_SCHEMA_PATH: (
+        _CAMPUS_TIMEZONE_PINS[_CAMPUS_TIMEZONE_SCHEMA_PATH][1],
+        bytes.fromhex(
+            "c2 96 58 ed 1a 74 98 3f 53 53 6c fb 7c 3f 9b c6"
+            " 19 b4 8c a3 23 f5 cb 15 58 f7 af 58 b9 8b e4 39"
+        ),
+    ),
+}
+_W1B_HELM_VALUES_REVERSALS = {
+    _CAMPUS_TIMEZONE_VALUES_PATH: (
+        (
+            b"  imagePullSecrets: []\n  security:\n    allowInsecureImages: false\n",
+            b"  imagePullSecrets: []\n",
+        ),
+        (
+            b'  postgresImage: "pgvector/pgvector:pg17@sha256:'
+            + _W1B_PG17_NEW_DIGEST
+            + b'"\n',
+            b'  postgresImage: "pgvector/pgvector:pg17@sha256:'
+            + _W1B_PG17_OLD_DIGEST
+            + b'"\n',
+        ),
+        (
+            b"    eventFileScannerEnabled: false\n"
+            b'    eventFileScannerHost: "clamav"\n'
+            b"    eventFileScannerPort: 3310\n",
+            b"    eventFileScannerEnabled: false\n",
+        ),
+    ),
+    _CAMPUS_TIMEZONE_SCHEMA_PATH: (
+        (
+            b'            "eventFileScannerEnabled": {\n'
+            b'              "type": "boolean"\n'
+            b"            },\n"
+            b'            "eventFileScannerHost": {\n'
+            b'              "type": "string"\n'
+            b"            },\n"
+            b'            "eventFileScannerPort": {\n'
+            b'              "type": "integer",\n'
+            b'              "minimum": 1,\n'
+            b'              "maximum": 65535\n'
+            b"            },\n",
+            b'            "eventFileScannerEnabled": {\n'
+            b'              "type": "boolean"\n'
+            b"            },\n",
+        ),
+    ),
+}
+
+
+def _w1b_helm_values_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _W1B_HELM_VALUES_PINS.get(path)
+    if pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest in {previous, _CAMPUS_TIMEZONE_PINS[path][0]}:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    historical = actual
+    for current_block, previous_block in _W1B_HELM_VALUES_REVERSALS[path]:
+        assert historical.count(current_block) == 1, message
+        historical = historical.replace(current_block, previous_block, 1)
+    assert hashlib.sha256(historical).digest() == previous, message
+    return historical
+
+
+def test_w1b_helm_values_rebind_restores_exact_chart_predecessors() -> None:
+    root = Path(__file__).resolve().parents[1]
+    for path, (previous, current) in _W1B_HELM_VALUES_PINS.items():
+        live = (root / path).read_bytes()
+        assert hashlib.sha256(live).digest() == current
+        restored = _w1b_helm_values_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert b"eventFileScannerHost" not in restored
+        assert _w1b_helm_values_source_predecessor(path, restored) == restored
+        oldest = _aud154_historical_source_bytes(path, live)
+        assert oldest == _aud154_historical_source_bytes(path, restored)
+        assert (
+            hashlib.sha256(oldest).digest() == _AUD380_CURRENT_DELTA_SOURCE_SHA256[path]
+        )
+    assert _w1b_helm_values_source_predecessor("unrelated", b"unchanged") == (
+        b"unchanged"
+    )
+
+
+def test_w1b_helm_values_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(
+        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    )
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+
+
+@pytest.mark.parametrize(
+    ("path", "block_index"),
+    [
+        (path, index)
+        for path in sorted(_W1B_HELM_VALUES_REVERSALS)
+        for index in range(len(_W1B_HELM_VALUES_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["missing", "duplicate", "changed"])
+def test_w1b_helm_values_rejects_spoofed_source_drift(
+    path: str, block_index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    current_block, _previous_block = _W1B_HELM_VALUES_REVERSALS[path][block_index]
+    assert actual.count(current_block) == 1
+    if mutation == "missing":
+        changed = actual.replace(current_block, b"", 1)
+    elif mutation == "duplicate":
+        changed = actual + current_block
+    else:
+        changed = actual.replace(
+            current_block, current_block[:-2] + b"!" + current_block[-1:], 1
+        )
+    previous, _ = _W1B_HELM_VALUES_PINS[path]
+    monkeypatch.setitem(
+        _W1B_HELM_VALUES_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _w1b_helm_values_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_W1B_HELM_VALUES_PINS))
+def test_w1b_helm_values_rejects_unrecognized_source(path: str) -> None:
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _w1b_helm_values_source_predecessor(path, actual + b"\n")
     with pytest.raises(AssertionError, match="conditional disposition source"):
         _aud154_historical_source_bytes(path, actual + b"\n")
 

@@ -124,6 +124,11 @@ describe("Switch behavior contract", () => {
       const root = input.parentElement as HTMLElement
       const [, track, thumb] = Array.from(root.children) as HTMLElement[]
 
+      expect(root).toHaveClass("motion-reduce:hover:scale-100", "motion-reduce:active:scale-100")
+      fireEvent.mouseEnter(root)
+      expect(JSON.parse(thumb?.dataset.animate ?? "{}") as Record<string, unknown>).toMatchObject({
+        scale: 1,
+      })
       expect(JSON.parse(track?.dataset.transition ?? "null")).toEqual({ duration: 0 })
       expect(JSON.parse(thumb?.dataset.initial ?? "null")).toBe(false)
       expect(JSON.parse(thumb?.dataset.transition ?? "null")).toEqual({ duration: 0 })

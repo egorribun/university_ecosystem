@@ -94,7 +94,8 @@ func TestStartNatsSubscriber_JetStreamError(t *testing.T) {
 	}
 
 	assert.NotPanics(t, func() {
-		err := startNatsSubscriber(context.Background(), cfg, nil, discardLogger())
+		stopNats, err := startNatsSubscriber(context.Background(), cfg, nil, discardLogger())
+		assert.Nil(t, stopNats)
 		assert.Error(t, err)
 	})
 }

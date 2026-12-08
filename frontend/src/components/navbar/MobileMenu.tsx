@@ -202,12 +202,11 @@ export function MobileMenu({
         <div className="mx-4 my-2 h-px bg-border-subtle" aria-hidden="true" />
 
         {/* Navigation items */}
-        <div className="flex-1 overflow-y-auto px-3 py-2">
-          <ul
-            className="flex flex-col gap-1"
-            role="navigation"
-            aria-label={t("navigation:aria.mobileMenu")}
-          >
+        <nav
+          className="flex-1 overflow-y-auto px-3 py-2"
+          aria-label={t("navigation:aria.mobileMenu")}
+        >
+          <ul className="flex flex-col gap-1">
             {menuLinks.map((item, index) => {
               const Icon = item.icon
               const active = isActive(item.to)
@@ -244,7 +243,7 @@ export function MobileMenu({
               )
             })}
           </ul>
-        </div>
+        </nav>
 
         {/* Footer */}
         <div className="border-t border-border-subtle px-6 py-4">

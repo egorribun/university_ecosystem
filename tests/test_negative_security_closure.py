@@ -122,9 +122,9 @@ async def test_ws_ticket_replay_is_rejected_after_atomic_consumption(
     redis = SimpleNamespace(
         getdel=AsyncMock(side_effect=[f"{user_id}:session-jti:{expires_at}", None])
     )
-    get_cache_client = AsyncMock(return_value=redis)
+    get_revocation_client = AsyncMock(return_value=redis)
     resolve_user = AsyncMock(return_value=(object(), "session-jti"))
-    monkeypatch.setattr("app.deps.cache.get_cache_client", get_cache_client)
+    monkeypatch.setattr(ws_auth, "get_revocation_redis_client", get_revocation_client)
     monkeypatch.setattr(ws_auth, "_resolve_user_from_ids", resolve_user)
 
     first = await ws_auth.get_user_from_ticket(ticket)

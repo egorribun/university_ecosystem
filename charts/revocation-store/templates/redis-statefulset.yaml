@@ -33,6 +33,12 @@ spec:
         prometheus.io/port: "9121"
         prometheus.io/scrape: "true"
     spec:
+      {{- with (.Values.global).imagePullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . | quote }}
+        {{- end }}
+      {{- end }}
       serviceAccountName: {{ $masterName }}
       automountServiceAccountToken: false
       securityContext:

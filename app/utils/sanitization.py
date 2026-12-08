@@ -259,19 +259,25 @@ def sanitize_url(
         if not hostname:
             return None
 
-        # Block unicode domain exploits (IDN homograph attacks)
+        # Block unicode domain exploits (IDN homograph attacks).
+        # Valid ASCII punycode domains (xn--...) already pass encode("ascii") above;
+        # any hostname raising UnicodeEncodeError contains raw non-ASCII characters.
         try:
             hostname.encode("ascii")
         except UnicodeEncodeError:
-            # Contains non-ASCII - could be IDN homograph attack
-            # Allow only if it's a proper punycode domain
-            if not hostname.startswith("xn--"):
-                return None
+            return None
 
-        # Block private/local IP addresses (SSRF protection)
+        # Block private/local/multicast/unspecified IP addresses (SSRF protection)
         try:
             ip = ip_address(hostname)
-            if ip.is_private or ip.is_loopback or ip.is_reserved or ip.is_link_local:
+            if (
+                ip.is_private
+                or ip.is_loopback
+                or ip.is_reserved
+                or ip.is_link_local
+                or ip.is_multicast
+                or ip.is_unspecified
+            ):
                 return None
         except ValueError:
             # Not an IP address, it's a hostname - that's fine

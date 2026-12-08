@@ -216,3 +216,78 @@ async def test_wildcard_cors_no_vary_injection():
     # Wildcard CORS should NOT trigger Vary injection because acao == "*"
     # When acao is "*", the middleware skips _ensure_vary_header
     # (however CORSMiddleware itself may add a Vary header)
+
+
+@pytest.mark.asyncio
+async def test_pure_asgi_response_hardening_streams_and_passes_non_http():
+    """ResponseHardeningMiddleware is pure ASGI: passes non-HTTP & never buffers body."""
+    from app.core.middleware import ResponseHardeningMiddleware
+
+    seen_scopes: list[dict] = []
+
+    async def inner_ws(scope, receive, send):
+        seen_scopes.append(scope)
+
+    ws_scope = {"type": "websocket", "path": "/ws"}
+    await ResponseHardeningMiddleware(inner_ws)(ws_scope, None, None)
+    assert seen_scopes == [ws_scope]
+
+    emitted: list[dict] = []
+
+    async def streaming_app(scope, receive, send):
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"access-control-allow-origin", b"http://example.com")],
+            }
+        )
+        await send(
+            {"type": "http.response.body", "body": b"chunk-1", "more_body": True}
+        )
+        assert len(emitted) == 2
+        await send(
+            {"type": "http.response.body", "body": b"chunk-2", "more_body": False}
+        )
+
+    async def send(msg):
+        emitted.append(msg)
+
+    scope = {
+        "type": "http",
+        "method": "OPTIONS",
+        "path": "/api/v1/stream",
+        "headers": [(b"access-control-request-headers", b"X-Custom")],
+    }
+    await ResponseHardeningMiddleware(streaming_app)(scope, None, send)
+    assert len(emitted) == 3
+    headers = {k.lower(): v for k, v in emitted[0]["headers"]}
+    assert headers[b"deprecation"] == b"true"
+    assert b"Origin" in headers[b"vary"]
+    assert b"Access-Control-Request-Method" in headers[b"vary"]
+    assert b"Access-Control-Request-Headers" in headers[b"vary"]
+
+    # OPTIONS without Access-Control-Request-Headers omits ACRH from Vary
+    emitted_no_acrh: list[dict] = []
+
+    async def send_no_acrh(msg):
+        emitted_no_acrh.append(msg)
+
+    async def options_app(scope, receive, send):
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"access-control-allow-origin", b"http://example.com")],
+            }
+        )
+        await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+    await ResponseHardeningMiddleware(options_app)(
+        {"type": "http", "method": "OPTIONS", "path": "/health", "headers": []},
+        None,
+        send_no_acrh,
+    )
+    headers_no_acrh = {k.lower(): v for k, v in emitted_no_acrh[0]["headers"]}
+    assert b"Access-Control-Request-Method" in headers_no_acrh[b"vary"]
+    assert b"Access-Control-Request-Headers" not in headers_no_acrh[b"vary"]

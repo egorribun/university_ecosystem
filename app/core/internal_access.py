@@ -97,6 +97,9 @@ class InternalAccessMiddleware:
             client_host,
             path,
         )
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
         response = JSONResponse(
             status_code=status.HTTP_403_FORBIDDEN,
             content={"detail": "Internal API access denied"},

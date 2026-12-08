@@ -362,7 +362,7 @@
       {{- fail (printf "%s.image.pullPolicy=Always is required in staging/production" $component) -}}
     {{- end -}}
   {{- end -}}
-  {{- if .Values.global.security.allowInsecureImages -}}
+  {{- if dig "security" "allowInsecureImages" false .Values.global -}}
     {{- fail "global.security.allowInsecureImages=true is forbidden in staging/production" -}}
   {{- end -}}
   {{- $expectedDependencyRepositories := dict "redis" "docker.io/redis" "redis.metrics" "docker.io/oliver006/redis_exporter" "nats" "docker.io/nats" -}}
@@ -458,6 +458,10 @@
   {{- end -}}
   {{- if not .Values.backend.config.eventFileScannerEnabled -}}
     {{- fail "backend.config.eventFileScannerEnabled=true is required in staging/production" -}}
+  {{- end -}}
+  {{- $scannerHost := lower (trim (toString .Values.backend.config.eventFileScannerHost)) -}}
+  {{- if or (not $scannerHost) (has $scannerHost (list "127.0.0.1" "localhost" "::1" "[::1]")) -}}
+    {{- fail "backend.config.eventFileScannerHost must be a non-empty, non-loopback clamd host in staging/production" -}}
   {{- end -}}
   {{- if not (has .Values.backend.config.storageBackend (list "s3" "minio")) -}}
     {{- fail "backend.config.storageBackend must be s3 or minio in staging/production" -}}

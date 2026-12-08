@@ -76,6 +76,18 @@ def _manual_tester_principal(current_user: User) -> str:
     return principal
 
 
+def _verified_session_id(request: Request) -> str:
+    """Return the authenticated session's JTI rather than raw X-Session-ID."""
+    active_session = getattr(request.state, "active_session", None)
+    jti = getattr(active_session, "jti", None)
+    if not isinstance(jti, str) or not jti.strip():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authenticated session required",
+        )
+    return jti.strip()
+
+
 def _raise_contract_error(exc: ValueError) -> None:
     if isinstance(exc, CwvConfigurationError):
         raise HTTPException(
@@ -102,6 +114,7 @@ async def create_cwv_envelope(
     current_user: Annotated[User, Depends(get_current_user_from_dishka)],
 ) -> CwvEnvelopeResponse:
     collector_principal_id = _manual_tester_principal(current_user)
+    session_id = _verified_session_id(request)
     try:
         if payload.renewal_envelope is None:
             envelope, expires_at = issue_envelope(
@@ -110,7 +123,7 @@ async def create_cwv_envelope(
                 pathname=payload.pathname,
                 device_class=payload.device_class,
                 collector_principal_id=collector_principal_id,
-                gateway_session_id=request.headers.get("x-session-id", ""),
+                gateway_session_id=session_id,
             )
         else:
             envelope, expires_at = renew_envelope(
@@ -120,7 +133,7 @@ async def create_cwv_envelope(
                 pathname=payload.pathname,
                 device_class=payload.device_class,
                 collector_principal_id=collector_principal_id,
-                gateway_session_id=request.headers.get("x-session-id", ""),
+                gateway_session_id=session_id,
             )
     except (CwvConfigurationError, CwvOriginError, CwvEnvelopeError) as exc:
         _raise_contract_error(exc)
@@ -141,13 +154,14 @@ async def ingest_cwv_observation(
     current_user: Annotated[User, Depends(get_current_user_from_dishka)],
 ) -> CwvObservationAccepted:
     collector_principal_id = _manual_tester_principal(current_user)
+    session_id = _verified_session_id(request)
     try:
         trusted = build_observation(
             _binding(),
             token=payload.envelope,
             origin=request.headers.get("origin"),
             collector_principal_id=collector_principal_id,
-            gateway_session_id=request.headers.get("x-session-id", ""),
+            gateway_session_id=session_id,
             metric=payload.metric,
             value=payload.value,
         )

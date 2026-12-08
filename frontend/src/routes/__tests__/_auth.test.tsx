@@ -259,4 +259,30 @@ describe("Auth layout session settlement", () => {
       import.meta.env.SSR = originalSSR
     }
   })
+
+  it("omits search.redirect in client beforeLoad after explicit logout (FE-CORE-004)", () => {
+    useAuthStore.setState({ user: null, loading: false })
+    useLogoutNoticeStore.getState().markSignedOut()
+    const beforeLoad = (Route.options as any).beforeLoad as (input: any) => void
+    const location = {
+      href: "http://localhost/settings?tab=security",
+      pathname: "/settings",
+      search: { tab: "security" },
+      searchStr: "?tab=security",
+      hash: "",
+      state: {},
+    }
+
+    let caught: unknown
+    try {
+      beforeLoad({
+        context: { auth: { isAuth: false, user: null, loading: false } },
+        location,
+      })
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toMatchObject({ options: { to: "/login" } })
+    expect((caught as { options?: { search?: unknown } }).options?.search).toBeUndefined()
+  })
 })

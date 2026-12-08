@@ -335,7 +335,7 @@ func TestShouldRefreshProbabilistic_ZeroRandomFactorIsSafe(t *testing.T) {
 	t.Cleanup(func() { xfetchRandFunc = oldRand })
 	xfetchRandFunc = func() float64 { return 0 }
 
-	assert.True(t, shouldRefreshProbabilistic(time.Now(), time.Minute, 1))
+	assert.True(t, shouldRefreshProbabilistic(time.Now().Add(-59950*time.Millisecond), time.Minute, 5*time.Millisecond, 1))
 }
 
 func TestValidate_RejectsTokenWithExpiredIssuedAt(t *testing.T) {

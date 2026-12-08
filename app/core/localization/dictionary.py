@@ -632,6 +632,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Запись расписания не найдена",
         "en": "Schedule entry not found",
     },
+    "errors.schedule.invalid_time_range": {
+        "ru": "Время окончания должно быть позже времени начала",
+        "en": "End time must be after start time",
+    },
     "errors.schedule.conflict": {
         "ru": "Запись расписания конфликтует с существующим событием",
         "en": "Schedule entry conflicts with an existing event",
@@ -715,6 +719,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "errors.users.create_failed": {
         "ru": "Ошибка создания пользователя",
         "en": "Failed to create user",
+    },
+    "errors.users.update_failed": {
+        "ru": "Не удалось обновить данные пользователя",
+        "en": "Failed to update user",
     },
     "errors.users.invite_required": {
         "ru": "Необходим уникальный код для регистрации преподавателя/админа",
@@ -913,6 +921,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "validation.stories.required_field": {
         "ru": "Заголовок, текст и статус истории не могут быть пустыми",
         "en": "A story's title, text and status cannot be empty",
+    },
+    "errors.stories.not_found": {
+        "ru": "История не найдена",
+        "en": "Story not found",
     },
     "errors.events.attendance_registration_failed": {
         "ru": "Не удалось зарегистрироваться на мероприятие",

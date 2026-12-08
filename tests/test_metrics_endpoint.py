@@ -224,3 +224,25 @@ def test_aud103_alert_inputs_are_real_exported_gauges():
         "outbox_pending_events_total",
     }
     assert all(family.type == "gauge" for family in families)
+
+
+def test_configure_metrics_enables_endpoint_for_loopback_allowlist_without_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """BE-CORE-012: loopback-only allowlist with empty credentials must stay enabled."""
+    from fastapi import FastAPI
+    from starlette.middleware.base import BaseHTTPMiddleware
+
+    monkeypatch.setattr(settings, "enable_metrics_endpoint", True)
+    monkeypatch.setattr(settings, "metrics_basic_auth_username", "")
+    monkeypatch.setattr(settings, "metrics_basic_auth_password", "")
+    monkeypatch.setattr(settings, "metrics_allowlist", "127.0.0.1,::1")
+
+    test_app = FastAPI()
+    metrics_module.configure_metrics(test_app)
+
+    assert getattr(test_app.state, "_metrics_configured", False) is True
+    assert any(getattr(r, "path", None) == "/metrics" for r in test_app.routes)
+    assert not issubclass(
+        metrics_module.PrometheusRequestMetricsMiddleware, BaseHTTPMiddleware
+    )

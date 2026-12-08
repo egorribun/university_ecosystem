@@ -221,13 +221,28 @@ export const StepUpDialog = ({
                   loading={verifying}
                   error={error}
                   helperText={helperText}
+                  onErrorClear={() => setError(null)}
                   onSubmit={handleOtpSubmit}
                 />
               ) : error ? (
                 <p role="alert" className="text-sm font-medium text-error-text">
                   {error}
                 </p>
-              ) : null}
+              ) : (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex flex-col items-center justify-center gap-2 py-6"
+                >
+                  <div
+                    aria-hidden="true"
+                    className="h-6 w-6 animate-spin motion-reduce:animate-none rounded-full border-2 border-border-subtle border-t-brand"
+                  />
+                  <span className="text-xs text-text-secondary">
+                    {t("common:statuses.loading")}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
           <div className="flex gap-2 justify-end px-6 pb-6 pt-2">

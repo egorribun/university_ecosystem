@@ -68,6 +68,13 @@ func TestWritePumpFailsClosedWhenDeliveryLookupFails(t *testing.T) {
 }
 
 func TestPassivePongOnlySessionClosesAfterMissedRevocationNotice(t *testing.T) {
+	oldBase, oldJitter := sessionIdleRecheckBaseInterval, sessionIdleRecheckJitterMax
+	sessionIdleRecheckBaseInterval = 50 * time.Millisecond
+	sessionIdleRecheckJitterMax = 0
+	t.Cleanup(func() {
+		sessionIdleRecheckBaseInterval = oldBase
+		sessionIdleRecheckJitterMax = oldJitter
+	})
 	h := setupTestHub()
 	store := miniredis.RunT(t)
 	redisClient := goredis.NewClient(&goredis.Options{Addr: store.Addr()})

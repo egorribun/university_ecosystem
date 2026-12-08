@@ -519,7 +519,7 @@ export function MapSidebar({
             aria-label={t("floorPlan.selectFloor")}
             className="flex flex-wrap gap-1.5"
           >
-            {building.floors.map(({ floor: flNum }) => {
+            {building.floors.map(({ floor: flNum }, index) => {
               const isActive = selectedFloor === flNum
               return (
                 <button
@@ -527,7 +527,29 @@ export function MapSidebar({
                   type="button"
                   role="radio"
                   aria-checked={isActive}
+                  tabIndex={isActive ? 0 : -1}
                   onClick={() => onFloorChange(flNum)}
+                  onKeyDown={(event) => {
+                    const floors = building.floors
+                    let nextIndex: number | null = null
+                    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+                      nextIndex = (index + 1) % floors.length
+                    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+                      nextIndex = (index - 1 + floors.length) % floors.length
+                    } else if (event.key === "Home") {
+                      nextIndex = 0
+                    } else if (event.key === "End") {
+                      nextIndex = floors.length - 1
+                    }
+                    if (nextIndex === null) return
+                    event.preventDefault()
+                    onFloorChange(floors[nextIndex]!.floor)
+                    const radios =
+                      event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>(
+                        '[role="radio"]'
+                      )
+                    radios[nextIndex]!.focus()
+                  }}
                   className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-xs font-medium transition-colors${isActive ? " map-accent-tint-medium" : ""}`}
                   style={{
                     backgroundColor: isActive ? undefined : "var(--bg-surface-hover)",
@@ -599,7 +621,7 @@ export function MapSidebar({
           aria-modal="true"
           aria-labelledby={sidebarTitleId}
           aria-describedby={sidebarDescriptionId}
-          className="fixed inset-x-0 bottom-0 z-overlay rounded-t-xl border-t border-border-subtle bg-[var(--map-sidebar-bg)] shadow-xs map-sheet-slide-up"
+          className="fixed inset-x-0 bottom-0 z-overlay flex flex-col rounded-t-xl border-t border-border-subtle bg-[var(--map-sidebar-bg)] shadow-xs map-sheet-slide-up"
           style={{
             height: `${sheetHeight}px`,
             paddingBottom: getMobileSheetSafeAreaPadding(),
@@ -607,7 +629,7 @@ export function MapSidebar({
         >
           {/* Drag handle */}
           <div
-            aria-roledescription="drag handle"
+            aria-roledescription={t("sidebar.dragHandleRole")}
             aria-label={t("sidebar.dragToResize")}
             role="slider"
             tabIndex={0}
@@ -615,7 +637,7 @@ export function MapSidebar({
             aria-valuemin={Math.round(sheetBounds.min)}
             aria-valuemax={Math.round(sheetBounds.max)}
             aria-valuenow={Math.round(sheetHeight)}
-            className="flex min-h-[44px] justify-center py-3 cursor-grab active:cursor-grabbing touch-none"
+            className="flex min-h-[44px] shrink-0 justify-center py-3 cursor-grab active:cursor-grabbing touch-none"
             onPointerDown={handleDragStart}
             onPointerMove={(e) => handleDragMove(e.clientY)}
             onPointerUp={handleDragEnd}
@@ -625,8 +647,7 @@ export function MapSidebar({
             <div className="w-10 h-1 rounded-full bg-[var(--text-tertiary)] opacity-30" />
           </div>
           <div
-            className={`${sheetReady ? "overflow-y-auto" : "overflow-hidden"} scrollbar-hide`}
-            style={{ height: `${Math.max(0, sheetHeight - 40)}px` }}
+            className={`flex-1 min-h-0 ${sheetReady ? "overflow-y-auto" : "overflow-hidden"} scrollbar-hide`}
           >
             {content}
           </div>

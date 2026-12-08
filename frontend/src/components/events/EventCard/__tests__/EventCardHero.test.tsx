@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react"
+import { renderToString } from "react-dom/server"
 import { afterEach, describe, it, expect, vi } from "vitest"
 
 const transitions = vi.hoisted(() => ({
@@ -307,5 +308,13 @@ describe("EventCardHero", () => {
 
     expect(transitions.clearEventsHeroId).not.toHaveBeenCalled()
     expect((container.firstElementChild as HTMLElement).style.viewTransitionName).toBe("")
+  })
+
+  it("renders the deterministic campus date label instead of relative time during SSR", () => {
+    formatRelativeTimeMock.mockClear()
+    const html = renderToString(<EventCardHero {...baseProps} />)
+
+    expect(formatRelativeTimeMock).not.toHaveBeenCalled()
+    expect(html).toContain(`date:${baseProps.startsAt}`)
   })
 })

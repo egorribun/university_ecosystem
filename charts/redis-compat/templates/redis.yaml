@@ -165,6 +165,12 @@ spec:
         prometheus.io/port: "9121"
         prometheus.io/scrape: "true"
     spec:
+      {{- with (.Values.global).imagePullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . | quote }}
+        {{- end }}
+      {{- end }}
       securityContext:
         {{- toYaml .Values.master.podSecurityContext | nindent 8 }}
       serviceAccountName: {{ $name }}-master

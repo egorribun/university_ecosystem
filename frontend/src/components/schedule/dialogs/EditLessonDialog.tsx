@@ -27,12 +27,15 @@ interface EditLessonDialogProps {
   refresh: () => void
 }
 
+const TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/
+
 export function isEditLessonFormValid(
   lesson: Pick<Lesson, "subject" | "start_time" | "end_time"> | null
 ): boolean {
   if (!lesson?.subject?.trim()) return false
-  const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/
-  return timePattern.test(getTimeStr(lesson)) && timePattern.test(getEndTimeStr(lesson))
+  const start = getTimeStr(lesson)
+  const end = getEndTimeStr(lesson)
+  return TIME_PATTERN.test(start) && TIME_PATTERN.test(end) && start < end
 }
 
 export function getLessonDatePart(value: string | null | undefined, now: Date): string {
@@ -163,12 +166,18 @@ export function EditLessonDialog({
   const isOpen = activeDialog === "edit"
   const [editLesson, setEditLesson] = useState<Lesson | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   const isFormValid = isEditLessonFormValid(editLesson)
+  const startTimeStr = editLesson ? getTimeStr(editLesson) : ""
+  const endTimeStr = editLesson ? getEndTimeStr(editLesson) : ""
+  const isTimeRangeInvalid =
+    TIME_PATTERN.test(startTimeStr) && TIME_PATTERN.test(endTimeStr) && startTimeStr >= endTimeStr
 
   useEffect(() => {
     if (isOpen && selectedLesson) {
       setEditLesson(selectedLesson)
+      setSaveError(null)
     }
   }, [isOpen, selectedLesson])
 
@@ -190,9 +199,9 @@ export function EditLessonDialog({
     const optimisticCacheLesson = Array.isArray(optimisticSchedule)
       ? optimisticSchedule.find((current) => current.id === optimisticId)
       : undefined
-    closeDialog()
 
     try {
+      setSaveError(null)
       setIsSaving(true)
       await api.patch(
         `/schedule/${optimisticId}`,
@@ -200,14 +209,15 @@ export function EditLessonDialog({
       )
       showSnackbar(t("schedule:snackbar.updated"))
       refresh()
+      closeDialog()
     } catch (err) {
       logError("Failed to update lesson", err)
-      showSnackbar(
+      const errorMessage =
         isAxiosError(err) && err.response?.status === 409
           ? t("schedule:lesson.conflict")
-          : t("schedule:snackbar.updateError"),
-        "error"
-      )
+          : t("schedule:snackbar.updateError")
+      setSaveError(errorMessage)
+      showSnackbar(errorMessage, "error")
       // Revert optimistic update
       if (receipt && !receipt.isCurrent()) {
         void receipt.invalidate()
@@ -355,12 +365,18 @@ export function EditLessonDialog({
                   <Input
                     id="edit-lesson-end-time"
                     type="time"
-                    value={getEndTimeStr(editLesson)}
+                    value={endTimeStr}
                     onChange={handleEndTimeChange}
                     fullWidth
                   />
                 </div>
               </div>
+              {isTimeRangeInvalid && (
+                <p role="alert" className="text-sm text-error-text">
+                  {t("schedule:form.invalidTimeRange")}
+                </p>
+              )}
+              {saveError && <p className="text-sm text-error-text">{saveError}</p>}
               <div>
                 <label
                   id="edit-lesson-parity-label"

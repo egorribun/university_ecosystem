@@ -41,7 +41,7 @@
 
     /* ── Charts ───────────────────────────────────── */
     --activity-chart-grid: color-mix(in srgb, var(--color-stone-300) 30%, transparent);
-    --activity-chart-label: var(--color-stone-500);
+    --activity-chart-label: var(--text-tertiary);
     --activity-chart-min-h: 120px;
   }
 
@@ -60,7 +60,7 @@
     --activity-heat-3: color-mix(in srgb, var(--color-emerald-500) 75%, var(--bg-surface) 25%);
     --activity-heat-4: var(--color-emerald-400);
     --activity-chart-grid: color-mix(in srgb, var(--color-graphite-600) 30%, transparent);
-    --activity-chart-label: var(--color-graphite-400);
+    --activity-chart-label: var(--text-tertiary);
   }
 }
 

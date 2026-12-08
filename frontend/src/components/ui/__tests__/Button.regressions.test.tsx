@@ -178,11 +178,11 @@ describe("Button semantic CSS", () => {
     ["disabled", true],
     ["loading", false],
   ] as const)(
-    "uses the existing opacity token while %s and restores the enabled treatment",
+    "avoids stacking opacity fading on top of disabled color tokens while %s",
     (state, nativelyDisabled) => {
       const { rerender } = render(<Button {...{ [state]: true }}>Save changes</Button>)
       const button = screen.getByRole("button", { name: "Save changes" })
-      expectUtility(button, "opacity-(--opacity-strong)", "opacity", "var(--opacity-strong)")
+      expect(button).not.toHaveClass("opacity-(--opacity-strong)")
       expect(button.matches(":disabled")).toBe(nativelyDisabled)
       expect(button).toHaveAttribute("aria-disabled", "true")
 

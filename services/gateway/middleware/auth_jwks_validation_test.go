@@ -40,15 +40,14 @@ func TestShouldRefreshProbabilistic(t *testing.T) {
 	// Case 1: remaining <= 0 (already expired)
 	storedAt := time.Now().Add(-10 * time.Minute)
 	ttl := 5 * time.Minute
-	assert.True(t, shouldRefreshProbabilistic(storedAt, ttl, 1.0))
+	assert.True(t, shouldRefreshProbabilistic(storedAt, ttl, defaultXFetchDelta, 1.0))
 
 	// Case 2: remaining > 0 (not expired yet)
 	// With storedAt = now, elapsed = 0, remaining = ttl = 5 min.
-	// Random factor Log(randFactor) will determine the threshold.
-	// We check that it runs and returns a boolean.
+	// With delta = 5ms, fresh entries should not trigger false L1 misses.
 	storedAt = time.Now()
 	ttl = 5 * time.Minute
-	res := shouldRefreshProbabilistic(storedAt, ttl, 1.0)
+	res := shouldRefreshProbabilistic(storedAt, ttl, defaultXFetchDelta, 1.0)
 	t.Logf("Probabilistic refresh result: %v", res)
 }
 

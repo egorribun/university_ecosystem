@@ -226,7 +226,7 @@ describe("ChatArea motion and delegation contract", () => {
     const header = container.querySelector(".z-deep")!
     expect(attr(header, "data-motion-initial")).toBe("false")
     expect(attr(header, "data-motion-exit")).toBe(JSON.stringify({ opacity: 0 }))
-    expect(attr(header, "data-motion-transition")).toBe("undefined")
+    expect(attr(header, "data-motion-transition")).toBe(JSON.stringify({ duration: 0 }))
   })
 
   it("keeps normal/search header motion and close/reset behaviour deterministic", () => {
@@ -388,6 +388,19 @@ describe("ChatArea motion and delegation contract", () => {
     expect(attr(offline, "data-motion-initial")).toBe(JSON.stringify({ opacity: 0, y: 5 }))
     expect(attr(offline, "data-motion-animate")).toBe(JSON.stringify({ opacity: 1, y: 0 }))
     expect(attr(offline, "data-motion-exit")).toBe(JSON.stringify({ opacity: 0, y: -5 }))
+
+    state.reduced = true
+    rerender(<ChatArea {...base} presenceMap={{ peer: { active: true, last_seen_at: null } }} />)
+    const onlineReduced = screen.getByText("messenger:online")
+    expect(attr(onlineReduced, "data-motion-initial")).toBe("false")
+    expect(attr(onlineReduced, "data-motion-exit")).toBe(JSON.stringify({ opacity: 0 }))
+    expect(attr(onlineReduced, "data-motion-transition")).toBe(JSON.stringify({ duration: 0 }))
+
+    rerender(<ChatArea {...base} presenceMap={{}} />)
+    const offlineReduced = screen.getByText("messenger:offline")
+    expect(attr(offlineReduced, "data-motion-initial")).toBe("false")
+    expect(attr(offlineReduced, "data-motion-exit")).toBe(JSON.stringify({ opacity: 0 }))
+    expect(attr(offlineReduced, "data-motion-transition")).toBe(JSON.stringify({ duration: 0 }))
   })
 
   it("keeps normal header, mobile back and menu motion values exact", () => {

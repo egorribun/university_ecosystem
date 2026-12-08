@@ -163,26 +163,53 @@ class TestRedisClusterCache:
 
     @pytest.mark.asyncio
     async def test_invalidate_exact_keys(self, cluster_cache):
-        """Invalidate deletes exact keys (no patterns)."""
+        """BE-CORE-010: Invalidate deletes exact keys per-key to avoid CROSSSLOT."""
         fake_client = AsyncMock()
         fake_client.delete = AsyncMock()
         cluster_cache._client = fake_client
 
         await cluster_cache.invalidate("key1", "key2")
-        fake_client.delete.assert_called_once_with("key1", "key2")
+        assert [c.args for c in fake_client.delete.await_args_list] == [
+            ("key1",),
+            ("key2",),
+        ]
 
     @pytest.mark.asyncio
-    async def test_invalidate_skips_patterns(self, cluster_cache):
-        """Cluster cache handles pattern keys via SCAN (TD-33-10)."""
+    async def test_invalidate_patterns_via_scan_iter_per_key(self, cluster_cache):
+        """BE-CORE-010: Cluster pattern invalidation uses scan_iter and deletes per-key."""
+
+        async def _fake_scan_iter(*, match: str, count: int):
+            assert match == "key:*"
+            assert count == 100
+            for matched in ("key:a", "key:b"):
+                yield matched
+
         fake_client = AsyncMock()
         fake_client.delete = AsyncMock()
-        # SCAN returns (cursor, matches); cursor=0 means done
-        fake_client.scan = AsyncMock(return_value=(0, []))
+        fake_client.scan_iter = MagicMock(side_effect=_fake_scan_iter)
         cluster_cache._client = fake_client
 
         await cluster_cache.invalidate("key:*", "exact:key")
-        # Exact key deleted, pattern processed via SCAN (no matches found)
-        fake_client.delete.assert_called_once_with("exact:key")
+        assert [c.args for c in fake_client.delete.await_args_list] == [
+            ("exact:key",),
+            ("key:a",),
+            ("key:b",),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_get_miss_records_redis_command_success(self, cluster_cache):
+        """PERF-011: Cluster cache miss must not count as a Redis command error."""
+        fake_client = AsyncMock()
+        fake_client.get = AsyncMock(return_value=None)
+        cluster_cache._client = fake_client
+
+        with patch("app.deps.cache.record_redis_command") as record_command:
+            result = await cluster_cache.get("absent:key")
+
+        assert result is None
+        record_command.assert_called_once()
+        assert record_command.call_args.args[0] == "get"
+        assert record_command.call_args.kwargs["success"] is True
 
     @pytest.mark.asyncio
     async def test_invalidate_empty(self, cluster_cache):
@@ -397,6 +424,60 @@ class TestTieredCacheEdgeCases:
         close_l1.assert_awaited_once_with()
         close_l2.assert_awaited_once_with()
 
+    @pytest.mark.asyncio
+    async def test_tiered_set_clamps_l1_ttl_and_normalizes_once(self):
+        """PERF-011: TieredCache.set clamps L1 TTL and avoids double normalization."""
+        from app.deps import cache as cache_mod
+
+        l1 = MemoryCache(default_ttl=60)
+        l2 = MemoryCache(default_ttl=300)
+        tiered = TieredCache(l1, l2)
+
+        with patch.object(
+            cache_mod,
+            "_normalize_payload",
+            wraps=cache_mod._normalize_payload,
+        ) as norm_spy:
+            entry = await tiered.set("item:1", {"v": 1}, ttl=300)
+
+        assert entry.ttl_seconds == 300.0
+        assert norm_spy.call_count == 1
+        l1_entry = await l1.get("item:1")
+        assert l1_entry is not None
+        assert l1_entry.ttl_seconds == 60.0
+
+        # Also cover custom non-MemoryCache L1 branch and short TTL <= l1._default_ttl
+        await tiered.set("item:short", {"v": 2}, ttl=15)
+        short_l1 = await l1.get("item:short")
+        assert short_l1 is not None
+        assert short_l1.ttl_seconds == 15.0
+
+        custom_l1 = AsyncMock()
+        custom_tiered = TieredCache(custom_l1, l2)
+        await custom_tiered.set("item:custom", {"v": 3}, ttl=45)
+        custom_l1.set.assert_awaited_once_with("item:custom", {"v": 3}, 45)
+
+    @pytest.mark.asyncio
+    async def test_cached_decorator_l1_ttl_zero_skips_l1(self):
+        """PERF-011: @cached(..., _l1_ttl=0) writes to L2 only and skips L1."""
+        l1 = MemoryCache(default_ttl=60)
+        l2 = MemoryCache(default_ttl=300)
+        tiered = TieredCache(l1, l2)
+        set_cache_backend(tiered)
+        try:
+
+            @cached(prefix="skip-l1", ttl=300, _l1_ttl=0)
+            async def compute(x: int) -> dict[str, int]:
+                return {"x": x}
+
+            assert await compute(9) == {"x": 9}
+            assert await l1.get("skip-l1:9") is None
+            l2_entry = await l2.get("skip-l1:9")
+            assert l2_entry is not None
+            assert l2_entry.payload == {"x": 9}
+        finally:
+            set_cache_backend(None)
+
 
 # ---------------------------------------------------------------------------
 # RedisCache — pattern invalidation via SCAN
@@ -526,6 +607,22 @@ class TestRedisCacheErrors:
         # Key should be invalidated
         assert await fake_redis.get("bad:json") is None
         await cache.close()
+
+    @pytest.mark.asyncio
+    async def test_get_miss_records_redis_command_success(self):
+        """PERF-011: RedisCache miss must not increment redis_command_errors_total."""
+        fake = AsyncMock()
+        fake.get = AsyncMock(return_value=None)
+        cache = RedisCache(url="redis://localhost:6379/0", default_ttl=60)
+        cache._client = fake
+
+        with patch("app.deps.cache.record_redis_command") as record_command:
+            result = await cache.get("missing:key")
+
+        assert result is None
+        record_command.assert_called_once()
+        assert record_command.call_args.args[0] == "get"
+        assert record_command.call_args.kwargs["success"] is True
 
     @pytest.mark.asyncio
     async def test_get_redis_error(self):

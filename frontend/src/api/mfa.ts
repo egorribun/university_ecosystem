@@ -22,6 +22,7 @@ import type {
   StepUpResponse,
 } from "@/types/Mfa"
 
+/** Start a TOTP enrollment session, propagating API errors to the caller. */
 export const startTotpEnrollment = async (payload?: TotpEnrollmentStartPayload) => {
   const { data } = await startTotpEnrollmentEndpointApiV1AuthMfaTotpStartPost({
     body: payload,
@@ -39,7 +40,7 @@ export const confirmTotpEnrollment = async (payload: TotpEnrollmentConfirmPayloa
 }
 
 export const listTotpEnrollments = async () => {
-  const { data } = await listTotpEnrollmentsApiV1AuthMfaTotpGet()
+  const { data } = await listTotpEnrollmentsApiV1AuthMfaTotpGet({ throwOnError: true })
   return data as MfaTotpEnrollment[]
 }
 

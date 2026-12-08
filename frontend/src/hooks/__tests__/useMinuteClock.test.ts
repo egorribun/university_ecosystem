@@ -1,4 +1,6 @@
 import { act, renderHook } from "@testing-library/react"
+import { createElement } from "react"
+import { renderToString } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useMinuteClock } from "../useMinuteClock"
 
@@ -37,5 +39,19 @@ describe("useMinuteClock", () => {
 
     expect(clearSpy).toHaveBeenCalledOnce()
     clearSpy.mockRestore()
+  })
+
+  it("returns a deterministic 0 timestamp during SSR independent of system clock", () => {
+    function Probe() {
+      return createElement("span", null, useMinuteClock())
+    }
+
+    vi.setSystemTime(new Date("2026-08-09T12:00:00.000Z"))
+    const first = renderToString(createElement(Probe))
+    vi.setSystemTime(new Date("2026-08-09T12:05:00.000Z"))
+    const second = renderToString(createElement(Probe))
+
+    expect(first).toBe("<span>0</span>")
+    expect(second).toBe(first)
   })
 })

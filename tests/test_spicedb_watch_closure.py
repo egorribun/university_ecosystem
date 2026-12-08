@@ -10,11 +10,16 @@ from app.core.spicedb_watch import _invalidate_for_update, start_permission_watc
 
 
 def _update():
+    from authzed.api.v1 import RelationshipUpdate
+
     return SimpleNamespace(
+        operation=RelationshipUpdate.OPERATION_DELETE,
         relationship=SimpleNamespace(
             resource=SimpleNamespace(object_type="document", object_id="doc-1"),
-            subject=SimpleNamespace(object=SimpleNamespace(object_id="user-1")),
-        )
+            subject=SimpleNamespace(
+                object=SimpleNamespace(object_type="user", object_id="user-1")
+            ),
+        ),
     )
 
 

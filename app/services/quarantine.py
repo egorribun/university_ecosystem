@@ -26,6 +26,10 @@ from app.utils.uuid_v7 import generate_uuid7
 _MAX_BOOTSTRAP_PAGES_PER_CALL = 100
 _MAX_CURSOR_LENGTH = 4096
 _MAX_SWEEP_BATCH = 1000
+# BE-SVC-006: Bounded lease for in-flight pending uploads. Far exceeds storage write
+# timeouts so late writes cannot slip past immediate deletion, while preventing
+# crashed or failed uploads from permanently leaking quarantine quota.
+_PENDING_RESERVATION_TTL = timedelta(minutes=15)
 
 
 class QuarantineError(RuntimeError):
@@ -241,6 +245,7 @@ class QuarantineService:
                     object_key=key,
                     size_bytes=size_bytes,
                     status="pending",
+                    expires_at=datetime.now(UTC) + _PENDING_RESERVATION_TTL,
                 )
                 session.add(reservation)
                 await session.flush()
@@ -320,9 +325,27 @@ class QuarantineService:
                                     (QuarantineReservation.status == "stored")
                                     & (QuarantineReservation.expires_at <= now)
                                 ),
+                                (
+                                    (QuarantineReservation.status == "pending")
+                                    & or_(
+                                        QuarantineReservation.expires_at <= now,
+                                        (
+                                            QuarantineReservation.expires_at.is_(None)
+                                            & (
+                                                QuarantineReservation.created_at
+                                                <= now - _PENDING_RESERVATION_TTL
+                                            )
+                                        ),
+                                    )
+                                ),
                             ),
                         )
-                        .order_by(QuarantineReservation.expires_at)
+                        .order_by(
+                            func.coalesce(
+                                QuarantineReservation.expires_at,
+                                QuarantineReservation.created_at,
+                            )
+                        )
                         .limit(limit)
                         .with_for_update(skip_locked=True)
                     )

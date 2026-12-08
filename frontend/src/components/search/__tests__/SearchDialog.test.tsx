@@ -152,7 +152,7 @@ describe("SearchDialog", () => {
     expect(screen.getByText("About physics")).toBeInTheDocument()
 
     await user.click(newsResult)
-    expect(navigateMock).toHaveBeenCalledWith({ to: "/news/n1" })
+    expect(navigateMock).toHaveBeenCalledWith({ href: "/news/n1" })
   })
 
   it("shows the no-results state when the query returns nothing", async () => {
@@ -227,7 +227,7 @@ describe("SearchDialog", () => {
     expect(items[0]).toHaveClass("bg-brand/[calc(var(--opacity-subtle)*100%)]")
     fireEvent.keyDown(input, { key: "Enter" })
 
-    expect(navigateMock).toHaveBeenCalledWith({ to: "/news/n1" })
+    expect(navigateMock).toHaveBeenCalledWith({ href: "/news/n1" })
     expect(JSON.parse(localStorage.getItem(RECENT_SEARCHES_KEY) ?? "null")).toEqual([
       "phys",
       "calculus",
@@ -271,7 +271,7 @@ describe("SearchDialog", () => {
     await user.type(screen.getByPlaceholderText("common:search.placeholder"), "phys")
     await user.click(screen.getByText("Physics News"))
 
-    expect(navigateMock).toHaveBeenCalledWith({ to: "/news/n1" })
+    expect(navigateMock).toHaveBeenCalledWith({ href: "/news/n1" })
     setItem.mockRestore()
   })
 
@@ -341,7 +341,47 @@ describe("SearchDialog", () => {
     await user.type(screen.getByPlaceholderText("common:search.placeholder"), "evil")
     await user.click(screen.getByText("External Result"))
 
-    expect(navigateMock).toHaveBeenCalledWith({ to: "/" })
+    expect(navigateMock).toHaveBeenCalledWith({ href: "/" })
+  })
+
+  it("supports Russian layout / Caps Lock Ctrl+K, preserves query+hash on navigate, and styles highlight marks", async () => {
+    const HIGHLIGHT_OPEN = "\u0000MARK_OPEN\u0000"
+    const HIGHLIGHT_CLOSE = "\u0000MARK_CLOSE\u0000"
+    queryState.data = {
+      query: "phys",
+      results: {
+        news: [
+          {
+            id: "n1",
+            type: "news",
+            title: "Physics News",
+            summary: `About ${HIGHLIGHT_OPEN}physics${HIGHLIGHT_CLOSE} lab`,
+            score: 0.9,
+            url: "/news/n1?tab=comments#top",
+          },
+        ],
+      },
+    }
+    const user = userEvent.setup()
+    render(<SearchDialog />)
+
+    act(() => {
+      fireEvent.keyDown(document, { key: "л", code: "KeyK", ctrlKey: true })
+    })
+    expect(screen.getByRole("dialog", { name: "common:search.title" })).toBeInTheDocument()
+
+    await user.type(screen.getByPlaceholderText("common:search.placeholder"), "phys")
+    const mark = document.querySelector("mark")
+    expect(mark).toHaveTextContent("physics")
+    expect(mark).toHaveClass("rounded-xs", "bg-brand-subtle", "px-0.5", "text-brand-subtle-text")
+
+    await user.click(screen.getByText("Physics News"))
+    expect(navigateMock).toHaveBeenCalledWith({ href: "/news/n1?tab=comments#top" })
+
+    act(() => {
+      fireEvent.keyDown(document, { key: "K", code: "KeyK", metaKey: true })
+    })
+    expect(screen.getByRole("dialog", { name: "common:search.title" })).toBeInTheDocument()
   })
 
   it("stays open when a nested bubble-phase listener or React onKeyDown calls preventDefault on Escape", async () => {

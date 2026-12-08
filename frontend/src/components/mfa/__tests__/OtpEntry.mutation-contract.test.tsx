@@ -100,6 +100,7 @@ describe("OtpEntry mutation contracts", () => {
     expect(shouldAutoSubmitOtp("123456", false, null, "server")).toBe(false)
     expect(shouldAutoSubmitOtp("123456", false, null, null)).toBe(true)
     expect(shouldAutoFocusOtp(["", "", "", "", "", ""])).toBe(true)
+    expect(shouldAutoFocusOtp(["", "", "", "", "", ""], false)).toBe(false)
     expect(shouldAutoFocusOtp(["1", "", "", "", "", ""])).toBe(false)
   })
 
@@ -218,20 +219,35 @@ describe("OtpEntry mutation contracts", () => {
 
     rerender(<OtpEntry onSubmit={onSubmit} loading />)
     expect(inputs().every((field) => field.disabled)).toBe(true)
+    const loadingStatus = screen.getByRole("status", { name: "mfa.otp.submitting" })
+    expect(loadingStatus.querySelector(".animate-spin")).toHaveClass("motion-reduce:animate-none")
     expect(screen.getByRole("button", { name: "mfa.otp.submit" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "mfa.otp.submit" })).toHaveAttribute(
       "data-loading",
       "true"
     )
 
-    rerender(<OtpEntry onSubmit={onSubmit} error="invalid" />)
+    const onErrorClear = vi.fn()
+    rerender(
+      <OtpEntry
+        onSubmit={onSubmit}
+        error="invalid"
+        initialFocus={false}
+        onErrorClear={onErrorClear}
+      />
+    )
     expect(screen.getByRole("group")).toHaveAttribute("aria-describedby")
     expect(inputs()[0]).toHaveAttribute("aria-invalid", "true")
     expect(screen.getByText("invalid")).toBeInTheDocument()
 
     fireEvent.paste(inputs()[0]!, { clipboardData: { getData: () => "123456" } })
+    expect(onErrorClear).toHaveBeenCalledOnce()
     await Promise.resolve()
     expect(onSubmit).not.toHaveBeenCalled()
+
+    onErrorClear.mockClear()
+    fireEvent.change(inputs()[0]!, { target: { value: "9" } })
+    expect(onErrorClear).toHaveBeenCalledOnce()
   })
 
   it("uses exact visual state classes for empty, focused, filled and error digits", async () => {

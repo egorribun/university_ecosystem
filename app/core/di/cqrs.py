@@ -22,7 +22,9 @@ from app.deps.cache import BaseCache
 from app.services.schedule_service import ScheduleService
 
 
-class CQRSProvider(Provider):
+class CQRSQueryProvider(Provider):
+    """Read-safe CQRS query handlers and QueryBus scoped to ``self.component``."""
+
     @provide(scope=Scope.REQUEST)
     def get_schedule_handler(self, db: AsyncDatabaseSession) -> GetScheduleHandler:
         return GetScheduleHandler(db=db)
@@ -38,10 +40,18 @@ class CQRSProvider(Provider):
 
     @provide(scope=Scope.REQUEST)
     def query_bus(self, container: AsyncContainer) -> QueryBus:
-        bus = QueryBus(container, middleware=[LoggingMiddleware()])
+        bus = QueryBus(
+            container,
+            middleware=[LoggingMiddleware()],
+            component=self.component,
+        )
         bus.register(GetScheduleQuery, GetScheduleHandler)
         bus.register(GetStatsQuery, GetStatsHandler)
         return bus
+
+
+class CQRSProvider(CQRSQueryProvider):
+    """Full CQRS provider (queries + primary-DB write commands)."""
 
     @provide(scope=Scope.REQUEST)
     def command_bus(self, container: AsyncContainer) -> CommandBus:

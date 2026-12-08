@@ -278,13 +278,16 @@ func TestRateLimiter_InMemoryAllow_ResetsAfterWindow(t *testing.T) {
 }
 
 func TestRateLimiter_IsHealthPath(t *testing.T) {
-	assert.True(t, isHealthPath("/health"))
-	assert.True(t, isHealthPath("/health/ready"))
-	assert.True(t, isHealthPath("/health/live"))
-	assert.True(t, isHealthPath("/health/dependencies"))
-	assert.True(t, isHealthPath("/readiness"))
-	assert.True(t, isHealthPath("/metrics"))
-	assert.False(t, isHealthPath("/api/v1/some-resource"))
+	assert.True(t, isHealthProbe(http.MethodGet, "/health"))
+	assert.True(t, isHealthProbe(http.MethodHead, "/health"))
+	assert.True(t, isHealthProbe(http.MethodGet, "/health/ready"))
+	assert.True(t, isHealthProbe(http.MethodGet, "/health/live"))
+	assert.False(t, isHealthProbe(http.MethodPost, "/health"))
+	assert.False(t, isHealthProbe(http.MethodPost, "/health/ready"))
+	assert.False(t, isHealthProbe(http.MethodGet, "/health/dependencies"))
+	assert.False(t, isHealthProbe(http.MethodGet, "/readiness"))
+	assert.False(t, isHealthProbe(http.MethodGet, "/metrics"))
+	assert.False(t, isHealthProbe(http.MethodGet, "/api/v1/some-resource"))
 }
 
 func TestRateLimiter_Middleware_InMemoryFallbackOnRedisError(t *testing.T) {
@@ -512,13 +515,13 @@ func TestIsPublicStaticRead_RejectsTraversalAndDotSegments(t *testing.T) {
 }
 
 func TestRateLimiter_IsHealthPath_RejectsTraversalAndDotSegments(t *testing.T) {
-	assert.False(t, isHealthPath(""))
-	assert.False(t, isHealthPath("/health/../api/v1/users/me"))
-	assert.False(t, isHealthPath("/health/.."))
-	assert.False(t, isHealthPath("/health/./ready"))
-	assert.False(t, isHealthPath(`/health/..\ready`))
-	assert.False(t, isHealthPath("//health/ready"))
-	assert.True(t, isHealthPath("/health/v1.0"))
+	assert.False(t, isHealthProbe(http.MethodGet, ""))
+	assert.False(t, isHealthProbe(http.MethodGet, "/health/../api/v1/users/me"))
+	assert.False(t, isHealthProbe(http.MethodGet, "/health/.."))
+	assert.False(t, isHealthProbe(http.MethodGet, "/health/./ready"))
+	assert.False(t, isHealthProbe(http.MethodGet, `/health/..\ready`))
+	assert.False(t, isHealthProbe(http.MethodGet, "//health/ready"))
+	assert.False(t, isHealthProbe(http.MethodGet, "/health/v1.0"))
 }
 
 func TestRateLimiter_Middleware_TraversalHitsRateLimit(t *testing.T) {

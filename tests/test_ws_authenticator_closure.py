@@ -125,3 +125,37 @@ async def test_successful_cookie_auth_is_returned_when_ticket_is_absent():
 
     assert result == (user, "cookie-jti", None)
     get_cookie.assert_awaited_once_with("access-token")
+
+
+@pytest.mark.asyncio
+async def test_websocket_chat_does_not_double_close_after_origin_rejection():
+    from starlette.websockets import WebSocketState
+
+    from app.api.websocket import websocket_chat
+
+    websocket = _websocket(origin="https://attacker.example", ticket="ticket")
+    websocket.application_state = WebSocketState.CONNECTING
+
+    async def _close_side_effect(*_args, **_kwargs) -> None:
+        websocket.application_state = WebSocketState.DISCONNECTED
+
+    websocket.close = AsyncMock(side_effect=_close_side_effect)
+
+    with patch(
+        "app.api.ws.authenticator._ALLOWED_WS_ORIGINS",
+        frozenset({"https://ui.example"}),
+    ):
+        await websocket_chat(websocket)
+
+    websocket.close.assert_awaited_once_with(code=1008)
+
+    # When authentication fails while socket is still open, closes once with 4001
+    open_ws = _websocket(origin="https://ui.example")
+    open_ws.application_state = WebSocketState.CONNECTING
+    open_ws.close = AsyncMock()
+    with patch(
+        "app.api.ws.authenticator._ALLOWED_WS_ORIGINS",
+        frozenset({"https://ui.example"}),
+    ):
+        await websocket_chat(open_ws)
+    open_ws.close.assert_awaited_once_with(code=4001, reason="Authentication required")

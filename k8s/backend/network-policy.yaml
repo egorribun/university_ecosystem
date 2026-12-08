@@ -80,6 +80,23 @@ spec:
       ports:
         - protocol: TCP
           port: 6379
+    # Allow dedicated durable session-revocation Redis connection
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: revocation-redis
+              app.kubernetes.io/component: master
+      ports:
+        - protocol: TCP
+          port: 6379
+    # Allow ClamAV upload malware scanning daemon (clamd)
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: clamav
+      ports:
+        - protocol: TCP
+          port: 3310
     # Allow MinIO connection (consolidated)
     - to:
         - podSelector:

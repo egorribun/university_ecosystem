@@ -81,6 +81,7 @@ var (
 	newFileActivitiesFunc     = workflow.NewFileActivities
 	startTemporalWorkerFunc   = startTemporalWorker
 	startNatsSubscriberFunc   = startNatsSubscriber
+	drainSubscriptionFunc     = func(sub *nats.Subscription) error { return sub.Drain() }
 	initSpiffeClientFunc      = initSpiffeClient
 	setupGRPCServerFunc       = setupGRPCServer
 	setupGraphQLServerFunc    = setupGraphQLServer
@@ -175,11 +176,13 @@ func runMain(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var keySet *rsaKeySetStore
 	defer func() {
 		cancel()
+		keySet.Wait()
 		logCloseError(ctx, logger, "Failed to close JWKS SPIFFE source", closeJWKS)
 	}()
-	keySet, err := initializeJWKSKeySet(ctx, cfg, rsaPublicKey, logger, jwksClient)
+	keySet, err = initializeJWKSKeySet(ctx, cfg, rsaPublicKey, logger, jwksClient)
 	if err != nil {
 		logger.ErrorContext(ctx, "Failed to initialize JWKS verification", "err", err)
 		return err
@@ -201,13 +204,17 @@ func runMain(ctx context.Context) error {
 	defer w.Stop()
 	logger.InfoContext(ctx, "Temporal Worker started", "queue", "FILE_PROCESSING_TASK_QUEUE")
 
-	if err := startNatsSubscriberFunc(ctx, cfg, c, logger, replayGuard); err != nil {
+	stopNats, err := startNatsSubscriberFunc(ctx, cfg, c, logger, replayGuard)
+	if err != nil {
 		logger.ErrorContext(ctx, "Failed to start NATS subscriber", "err", err)
 		return err
 	}
-	// Cancel background workers (NATS subscriber, JWKS refresher) before
+	// Cancel background workers and drain NATS subscriptions synchronously before
 	// closing Temporal and Redis clients during shutdown.
-	defer cancel()
+	defer func() {
+		cancel()
+		stopNats()
+	}()
 
 	spiffeClient, err := initSpiffeClientFunc(ctx, cfg, logger)
 	if err != nil {
@@ -462,8 +469,24 @@ func connectTemporal(ctx context.Context, cfg *config.Config, logger *slog.Logge
 	return nil, fmt.Errorf("unable to create Temporal client after multiple attempts: %w", err)
 }
 
+const (
+	defaultMaxConcurrentActivities    = 16
+	defaultMaxConcurrentWorkflowTasks = 32
+)
+
+func temporalWorkerOptions(cfg *config.Config) worker.Options {
+	maxActivities := defaultMaxConcurrentActivities
+	if cfg != nil && cfg.MaxConcurrentActivities > 0 {
+		maxActivities = cfg.MaxConcurrentActivities
+	}
+	return worker.Options{
+		MaxConcurrentActivityExecutionSize:     maxActivities,
+		MaxConcurrentWorkflowTaskExecutionSize: defaultMaxConcurrentWorkflowTasks,
+	}
+}
+
 func setupTemporalWorker(ctx context.Context, c client.Client, cfg *config.Config, logger *slog.Logger) (worker.Worker, *workflow.FileActivities, error) {
-	w := newWorkerFunc(c, "FILE_PROCESSING_TASK_QUEUE", worker.Options{})
+	w := newWorkerFunc(c, "FILE_PROCESSING_TASK_QUEUE", temporalWorkerOptions(cfg))
 	w.RegisterWorkflow(workflow.FileProcessingWorkflow)
 
 	minioClient, err := buildMinIOClientFunc(cfg)
@@ -510,7 +533,7 @@ func (m natsProcessDeliveryMessage) NakWithDelay(d time.Duration) error {
 }
 func (m natsProcessDeliveryMessage) Term() error { return m.msg.Term() }
 
-func startNatsSubscriber(ctx context.Context, cfg *config.Config, c client.Client, logger *slog.Logger, options ...any) error {
+func startNatsSubscriber(ctx context.Context, cfg *config.Config, c client.Client, logger *slog.Logger, options ...any) (func(), error) {
 	var replayGuard pb.CapabilityReplayGuard
 	for _, option := range options {
 		if guard, ok := option.(pb.CapabilityReplayGuard); ok {
@@ -527,14 +550,14 @@ func startNatsSubscriber(ctx context.Context, cfg *config.Config, c client.Clien
 	nc, err := connectLegacyNats(cfg.NatsURL, opts...)
 	if err != nil {
 		logger.ErrorContext(ctx, "Failed to connect to NATS (Legacy)", "err", err)
-		return fmt.Errorf("connect to NATS: %w", err)
+		return nil, fmt.Errorf("connect to NATS: %w", err)
 	}
 
 	js, err := nc.JetStream()
 	if err != nil {
 		logger.ErrorContext(ctx, "Failed to get JetStream context", "err", err)
 		nc.Close()
-		return fmt.Errorf("initialize JetStream: %w", err)
+		return nil, fmt.Errorf("initialize JetStream: %w", err)
 	}
 
 	stream, existing, err := reconcileFileProcessConsumer(js, fileProcessSubject, fileProcessConsumer)
@@ -542,7 +565,7 @@ func startNatsSubscriber(ctx context.Context, cfg *config.Config, c client.Clien
 		logger.ErrorContext(ctx, "Failed to reconcile NATS consumer", "err", err,
 			"subject", fileProcessSubject, "consumer", fileProcessConsumer)
 		nc.Close()
-		return fmt.Errorf("reconcile NATS consumer: %w", err)
+		return nil, fmt.Errorf("reconcile NATS consumer: %w", err)
 	}
 
 	var subOpts []nats.SubOpt
@@ -555,21 +578,28 @@ func startNatsSubscriber(ctx context.Context, cfg *config.Config, c client.Clien
 		subOpts = append(subOpts, nats.Durable(fileProcessConsumer), nats.MaxDeliver(fileProcessMaxDeliver))
 	}
 	subOpts = append(subOpts, nats.ManualAck())
-	_, err = js.QueueSubscribe(fileProcessSubject, fileProcessConsumer, func(msg *nats.Msg) {
+	sub, err := js.QueueSubscribe(fileProcessSubject, fileProcessConsumer, func(msg *nats.Msg) {
 		handleFileProcessDelivery(ctx, natsProcessDeliveryMessage{msg: msg}, c, logger, []byte(strings.TrimSpace(cfg.ProcessingCapabilitySecret)), replayGuard)
 	}, subOpts...)
 	if err != nil {
 		logger.ErrorContext(ctx, "Failed to subscribe to NATS queue", "err", err,
 			"subject", fileProcessSubject, "consumer", fileProcessConsumer)
 		nc.Close()
-		return fmt.Errorf("subscribe to NATS queue: %w", err)
+		return nil, fmt.Errorf("subscribe to NATS queue: %w", err)
 	}
 
-	go func() {
-		<-ctx.Done()
-		nc.Close()
-	}()
-	return nil
+	var stopOnce sync.Once
+	stopNats := func() {
+		stopOnce.Do(func() {
+			if sub != nil {
+				if drainErr := drainSubscriptionFunc(sub); drainErr != nil {
+					logger.WarnContext(ctx, "Failed to drain NATS subscription", "err", drainErr)
+				}
+			}
+			nc.Close()
+		})
+	}
+	return stopNats, nil
 }
 
 // reconcileFileProcessConsumer migrates the existing queue durable in place.
@@ -1147,8 +1177,8 @@ func setupGraphQLServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Pub
 	}
 	mux := http.NewServeMux()
 	graphqlHandler := httpJWTMiddlewareWithOptions(cfg.JWTSecret, rsaPub, logger, authOptions,
-		middleware.MaxQueryDepthMiddleware(10,
-			middleware.RequestTimeoutMiddleware(30*time.Second,
+		middleware.RequestTimeoutMiddleware(30*time.Second,
+			middleware.MaxQueryDepthMiddleware(10,
 				&relay.Handler{Schema: schema},
 			),
 		),
@@ -1160,6 +1190,10 @@ func setupGraphQLServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Pub
 		Addr:              ":" + cfg.GraphQLPort,
 		Handler:           otelhttp.NewHandler(mux, "graphql_metrics"),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      35 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 13,
 	}, nil
 }
 

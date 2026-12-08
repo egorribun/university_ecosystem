@@ -462,6 +462,8 @@ async def request_step_up(
             locale,
         )
 
+    from app.auth.mfa.email_otp import MfaOtpRejected, MfaSecurityUnavailable
+
     try:
         methods = await login_service._collect_mfa_challenges(
             user,
@@ -474,6 +476,16 @@ async def request_step_up(
     except RateLimitExceeded as exc:
         await db.rollback()
         raise _mfa_rate_limit_error(exc) from exc
+    except MfaSecurityUnavailable as exc:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "MFA service unavailable"
+        ) from exc
+    except MfaOtpRejected as exc:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "MFA request rejected"
+        ) from exc
     preferred = str(user.mfa_default_method or "")
     default_method = (
         preferred

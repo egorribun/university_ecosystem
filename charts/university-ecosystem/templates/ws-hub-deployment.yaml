@@ -19,7 +19,9 @@ metadata:
     {{- include "university-ecosystem.labels" . | nindent 4 }}
     app.kubernetes.io/component: ws-hub
 spec:
+  {{- if not .Values.wsHub.autoscaling.enabled }}
   replicas: {{ .Values.wsHub.replicaCount }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "university-ecosystem.selectorLabels" . | nindent 6 }}

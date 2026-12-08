@@ -49,6 +49,7 @@ export interface GuardUser {
 export interface GuardState {
   user: GuardUser | null
   loading: boolean
+  signedOut?: boolean
 }
 
 /**
@@ -69,6 +70,9 @@ export function evaluateAuthGuard(state: GuardState, location: ParsedLocation): 
   if (state.loading) return
   if (import.meta.env.VITE_LHCI === "true") return
   if (!state.user) {
+    if (state.signedOut) {
+      throw redirect({ to: "/login" })
+    }
     throw redirect({
       to: "/login",
       search: { redirect: location.href },

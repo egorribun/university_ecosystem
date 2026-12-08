@@ -533,18 +533,27 @@ def test_configure_metrics_placeholder_credentials():
 
 @pytest.mark.asyncio
 async def test_request_metrics_middleware_exception():
-    app = MagicMock()
-
-    async def call_next(req):
+    async def failing_app(scope, receive, send):
         raise ValueError("test-error")
 
-    middleware = metrics_core.PrometheusRequestMetricsMiddleware(app)
-    request = MagicMock()
-    request.method = "GET"
+    middleware = metrics_core.PrometheusRequestMetricsMiddleware(failing_app)
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/fail",
+        "root_path": "",
+        "headers": [],
+    }
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(_msg):
+        pass
 
     with patch("app.core.metrics._REQUEST_COUNT"):
         with pytest.raises(ValueError, match="test-error"):
-            await middleware.dispatch(request, call_next)
+            await middleware(scope, receive, send)
 
 
 def test_record_system_metrics_gputil():

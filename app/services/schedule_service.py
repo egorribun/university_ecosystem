@@ -1,6 +1,6 @@
 import uuid
 from collections.abc import Sequence
-from datetime import date, time
+from datetime import UTC, date, datetime, time
 from typing import Any
 
 from app.core.exceptions.domain import EntityNotFound
@@ -12,6 +12,17 @@ from app.services.schedule_optimizer import (
     ScheduleItemInternal,
     ScheduleOptimizerService,
 )
+
+
+class InvalidScheduleTimeRangeError(Exception):
+    """Raised when a schedule update produces end_time <= start_time."""
+
+
+def _ensure_utc(value: datetime) -> datetime:
+    """Normalize naive datetimes to UTC and convert aware datetimes to UTC."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
 
 
 def _json_value(value: Any) -> Any:
@@ -113,7 +124,10 @@ class ScheduleService:
         return await self.repo.get(schedule_id)
 
     async def update_schedule(
-        self, schedule_id: uuid.UUID | str, data: schemas.ScheduleUpdate
+        self,
+        schedule_id: uuid.UUID | str,
+        data: schemas.ScheduleUpdate,
+        actor_id: uuid.UUID | None = None,
     ) -> ScheduleDTO:
         # Acquire before loading the current row so this update uses state that
         # reflects any competing schedule mutation that committed while waiting.
@@ -123,6 +137,44 @@ class ScheduleService:
             raise ValueError(translate("errors.schedule.not_found"))
 
         update_values = data.model_dump(exclude_unset=True)
+        normalized_times: dict[str, datetime] = {}
+        for time_field in ("start_time", "end_time"):
+            raw_time = update_values.get(time_field)
+            if isinstance(raw_time, datetime):
+                utc_time = _ensure_utc(raw_time)
+                update_values[time_field] = utc_time
+                if raw_time.tzinfo is None or raw_time != utc_time:
+                    normalized_times[time_field] = utc_time
+
+        raw_start = update_values.get("start_time")
+        raw_end = update_values.get("end_time")
+        effective_start = (
+            raw_start
+            if raw_start is not None
+            else (
+                _ensure_utc(sched.start_time)
+                if isinstance(sched.start_time, datetime)
+                else sched.start_time
+            )
+        )
+        effective_end = (
+            raw_end
+            if raw_end is not None
+            else (
+                _ensure_utc(sched.end_time)
+                if isinstance(sched.end_time, datetime)
+                else sched.end_time
+            )
+        )
+        if (
+            isinstance(effective_start, datetime)
+            and isinstance(effective_end, datetime)
+            and effective_end <= effective_start
+        ):
+            raise InvalidScheduleTimeRangeError(
+                translate("errors.schedule.invalid_time_range")
+            )
+
         group_id = update_values.get("group_id", sched.group_id)
         if not await self.group_repo.get(group_id, with_for_update=True):
             raise EntityNotFound("Group", str(group_id))
@@ -135,8 +187,8 @@ class ScheduleService:
         target = ScheduleItemInternal(
             id=sched.id,
             weekday=update_values.get("weekday", sched.weekday),
-            start_time=update_values.get("start_time", sched.start_time),
-            end_time=update_values.get("end_time", sched.end_time),
+            start_time=effective_start,
+            end_time=effective_end,
             parity=update_values.get("parity", sched.parity) or "both",
             room=update_values.get("room", sched.room),
             teacher=teacher,
@@ -162,7 +214,10 @@ class ScheduleService:
         # Snapshot before the update: the repository may mutate this object.
         previous_state = schedule_state(sched)
 
-        updated = await self.repo.update(schedule_id, data)
+        update_payload = (
+            data.model_copy(update=normalized_times) if normalized_times else data
+        )
+        updated = await self.repo.update(schedule_id, update_payload)
         if updated is None:
             raise ValueError(translate("errors.schedule.not_found"))
 
@@ -179,14 +234,24 @@ class ScheduleService:
             aggregate_type="schedule",
             aggregate_id=updated.id,
             payload=payload,
+            actor_id=actor_id,
         )
         async with self.uow:
             await self.uow.commit()
         return updated
 
-    async def delete_schedule(self, schedule_id: uuid.UUID | str) -> bool:
-        sched = await self.repo.get(schedule_id)
+    async def delete_schedule(
+        self,
+        schedule_id: uuid.UUID | str,
+        actor_id: uuid.UUID | None = None,
+    ) -> bool:
+        await self.repo.lock_schedule_mutations()
+        sched = await self.repo.get_for_update_fresh(schedule_id)
         if not sched:
+            return False
+
+        deleted = await self.repo.delete(schedule_id)
+        if not deleted:
             return False
 
         payload = {
@@ -204,9 +269,9 @@ class ScheduleService:
             aggregate_type="schedule",
             aggregate_id=schedule_id,
             payload=payload,
+            actor_id=actor_id,
         )
 
-        await self.repo.delete(schedule_id)
         async with self.uow:
             await self.uow.commit()
         return True

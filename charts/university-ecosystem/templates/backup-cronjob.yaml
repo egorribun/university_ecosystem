@@ -42,7 +42,7 @@ spec:
           initContainers:
             - name: database-dump
               image: {{ .Values.backup.postgresImage | quote }}
-              imagePullPolicy: {{ ternary "Always" "IfNotPresent" (has .Values.global.environment (list "staging" "production")) }}
+              imagePullPolicy: Always
               command: ["/bin/sh", "-ec"]
               args:
                 - >-
@@ -76,7 +76,7 @@ spec:
           containers:
             - name: upload
               image: {{ .Values.backup.s3ClientImage | quote }}
-              imagePullPolicy: {{ ternary "Always" "IfNotPresent" (has .Values.global.environment (list "staging" "production")) }}
+              imagePullPolicy: Always
               command: ["/bin/sh", "-ec"]
               # The `backup:` remote is defined only by RCLONE_CONFIG_BACKUP_*;
               # no rclone.conf is read or written.

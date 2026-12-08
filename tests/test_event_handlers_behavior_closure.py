@@ -607,7 +607,12 @@ async def test_message_handlers_skip_when_message_disappears_after_membership_ch
                 MessageDeleted(message_id=message_id, chat_id=chat_id)
             )
 
-    db.get.assert_awaited_once_with(event_handlers.models.Message, message_id)
+    if kind == "sent":
+        db.get.assert_awaited_once()
+        assert db.get.await_args.args == (event_handlers.models.Message, message_id)
+        assert len(db.get.await_args.kwargs.get("options", [])) == 1
+    else:
+        db.get.assert_awaited_once_with(event_handlers.models.Message, message_id)
     broadcast.assert_not_awaited()
 
 
@@ -659,7 +664,11 @@ async def test_chat_delete_notifications_and_attachment_handlers():
     ) as invalidate:
         await event_handlers.handle_chat_deleted(deleted)
     invalidate.assert_awaited_once_with(
-        str(deleted.participant_id), str(deleted.chat_id)
+        str(deleted.participant_id),
+        str(deleted.chat_id),
+        evict_room=True,
+        event_id=deleted.event_id,
+        raise_on_failure=True,
     )
 
     await event_handlers.handle_notifications_requested(

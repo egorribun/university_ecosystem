@@ -1,4 +1,5 @@
 import { act, render, screen } from "@testing-library/react"
+import { renderToString } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 
@@ -284,5 +285,16 @@ describe("FlipCountdown", () => {
   it("applies a custom className to the timer container", () => {
     render(<FlipCountdown targetMinutes={600} className="my-custom-countdown" />)
     expect(screen.getByRole("timer")).toHaveClass("my-custom-countdown")
+  })
+
+  it("renders a deterministic placeholder during SSR regardless of system time", () => {
+    vi.setSystemTime(new Date(2026, 5, 16, 9, 59, 55))
+    const firstHtml = renderToString(<FlipCountdown targetMinutes={600} />)
+    vi.setSystemTime(new Date(2026, 5, 16, 9, 59, 58))
+    const secondHtml = renderToString(<FlipCountdown targetMinutes={600} />)
+
+    expect(firstHtml).toBe(secondHtml)
+    expect(firstHtml).toContain("<span>-</span>")
+    expect(firstHtml).not.toContain("data-urgent")
   })
 })

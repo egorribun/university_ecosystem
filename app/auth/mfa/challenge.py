@@ -531,7 +531,17 @@ async def get_challenge(
     consumed_at = challenge.consumed_at
     if consumed_at is not None and consumed_at.tzinfo is None:
         consumed_at = consumed_at.replace(tzinfo=UTC)
-    if consumed_at is not None or (expires_at is not None and expires_at <= now):
+    if challenge.locked_at is not None or challenge.state == ChallengeState.LOCKED:
+        raise_http_error(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "errors.auth.mfa_challenge_locked",
+            locale,
+        )
+    if (
+        consumed_at is not None
+        or challenge.state != ChallengeState.PENDING
+        or (expires_at is not None and expires_at <= now)
+    ):
         raise_http_error(
             status.HTTP_400_BAD_REQUEST, "errors.mfa.invalid_challenge", locale
         )

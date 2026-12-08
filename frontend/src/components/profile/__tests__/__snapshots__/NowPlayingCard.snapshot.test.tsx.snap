@@ -26,9 +26,14 @@ exports[`NowPlayingCard > matches snapshot when paused 1`] = `
       />
     </div>
     <div
-      aria-live="polite"
       class="min-w-0 flex flex-col gap-1"
     >
+      <span
+        aria-live="polite"
+        class="sr-only"
+      >
+        Test Track — Tester
+      </span>
       <h3
         class="np-title font-medium leading-tight text-text-primary text-sm transition-opacity duration-fast opacity-100"
       >
@@ -101,9 +106,14 @@ exports[`NowPlayingCard > matches snapshot when playing 1`] = `
       />
     </div>
     <div
-      aria-live="polite"
       class="min-w-0 flex flex-col gap-1"
     >
+      <span
+        aria-live="polite"
+        class="sr-only"
+      >
+        Test Track — Tester
+      </span>
       <h3
         class="np-title font-medium leading-tight text-text-primary text-sm transition-opacity duration-fast opacity-100"
       >

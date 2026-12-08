@@ -40,6 +40,7 @@ import { resolveRedirectPath } from "@/utils/redirect"
 import { loginSchema, type LoginValues } from "@/features/auth/schemas"
 import { describeRateLimit } from "@/features/auth/serverErrors"
 import { useRegistrationNoticeStore } from "@/stores/registrationNoticeStore"
+import { useAuthStore } from "@/stores/useAuthStore"
 import {
   captureActiveTelemetryContext,
   type CapturedTelemetryContext,
@@ -151,6 +152,10 @@ export function useLoginForm() {
         login(data.email, data.password, !!data.trustDevice)
       )
 
+      if (!challenge && useAuthStore.getState().user === null) {
+        return
+      }
+
       if (data.rememberEmail) {
         setSavedEmail(data.email)
       } else {
@@ -161,7 +166,7 @@ export function useLoginForm() {
         return // Handled by MFA flow
       }
 
-      navigate({ to: redirectPath, replace: true })
+      navigate({ href: redirectPath, replace: true })
     } catch (error) {
       setError("root", {
         type: "server",
@@ -313,12 +318,13 @@ export function useMfaFlow() {
       setMfaErrorSource(null)
 
       try {
-        await submitMfaChallenge({
+        const accepted = await submitMfaChallenge({
           method: "totp",
           code,
           challengeToken: otpChallenge.challenge_token,
         })
-        navigate({ to: redirectPath, replace: true })
+        if (accepted !== true) return
+        navigate({ href: redirectPath, replace: true })
       } catch (error) {
         if (error instanceof ChallengeLockedError) {
           setMfaError(error.message)
@@ -347,12 +353,13 @@ export function useMfaFlow() {
       setMfaErrorSource(null)
 
       try {
-        await submitMfaChallenge({
+        const accepted = await submitMfaChallenge({
           method: "email_otp",
           code,
           challengeToken: emailChallenge.challenge_token,
         })
-        navigate({ to: redirectPath, replace: true })
+        if (accepted !== true) return
+        navigate({ href: redirectPath, replace: true })
       } catch (error) {
         setMfaError(resolveAuthErrorMessage(error, t("auth:mfa.errors.generic")))
         setMfaErrorSource(error instanceof ChallengeLockedError ? "general" : "email_otp")
@@ -396,12 +403,13 @@ export function useMfaFlow() {
       setMfaErrorSource(null)
 
       try {
-        await submitMfaChallenge({
+        const accepted = await submitMfaChallenge({
           method: "recovery_code",
           code,
           challengeToken,
         })
-        navigate({ to: redirectPath, replace: true })
+        if (accepted !== true) return
+        navigate({ href: redirectPath, replace: true })
       } catch (error) {
         // Every recovery failure, a locked challenge included, is a banner error.
         setMfaError(resolveAuthErrorMessage(error, t("auth:mfa.errors.generic")))

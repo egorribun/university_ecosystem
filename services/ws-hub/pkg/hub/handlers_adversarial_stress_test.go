@@ -145,26 +145,26 @@ func TestAdversarial_ValidateUpgradeTicket_RevocationScenarios(t *testing.T) {
 	h.redisClient = rdb
 	h.revocationRedisClient = revRdb
 
-	// 1. Unrevoked ticket
+	// 1. Unrevoked ticket stored in revocation Redis (SEC-001).
 	ticket1 := strings.Repeat("c3", 32)
-	require.NoError(t, mr.Set(wsTicketKeyPrefix+ticket1, "alice:"+validSessionJTI+":9999999999"))
+	require.NoError(t, revMr.Set(wsTicketKeyPrefix+ticket1, "alice:"+validSessionJTI+":9999999999"))
 	identity, err := h.validateUpgradeTicketIdentity(context.Background(), ticket1)
 	require.NoError(t, err)
 	assert.Equal(t, "alice", identity.UserID)
 
-	// 2. Revoked ticket (key exists in revocation Redis)
+	// 2. Revoked ticket (ticket + revocation tombstone in revocation Redis).
 	ticket2 := strings.Repeat("d4", 32)
-	require.NoError(t, mr.Set(wsTicketKeyPrefix+ticket2, "bob:"+validSessionJTI+":9999999999"))
+	require.NoError(t, revMr.Set(wsTicketKeyPrefix+ticket2, "bob:"+validSessionJTI+":9999999999"))
 	require.NoError(t, revMr.Set(revokedJTIKeyPrefix+validSessionJTI, "1"))
 	_, err = h.validateUpgradeTicketIdentity(context.Background(), ticket2)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "ticket session is revoked")
 
-	// 3. Revocation Redis network failure / close
+	// 3. Revocation Redis network failure / close fails closed on ticket GETDEL.
 	ticket3 := strings.Repeat("e5", 32)
-	require.NoError(t, mr.Set(wsTicketKeyPrefix+ticket3, "carol:"+validSessionJTI+":9999999999"))
+	require.NoError(t, revMr.Set(wsTicketKeyPrefix+ticket3, "carol:"+validSessionJTI+":9999999999"))
 	revMr.Close() // simulate crash / network partition
 	_, err = h.validateUpgradeTicketIdentity(context.Background(), ticket3)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "session revocation check failed")
+	assert.Contains(t, err.Error(), "redis error during ticket validation")
 }

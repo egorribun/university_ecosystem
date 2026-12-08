@@ -127,9 +127,9 @@ async def get_user_from_ticket(ticket: str) -> tuple[User | None, str | None]:
             logger.warning("WS ticket rejected: invalid format (len=%d)", len(ticket))
             return None, None
 
-        from app.deps.cache import get_cache_client
-
-        redis = await get_cache_client()
+        # SEC-001: consume one-time WS upgrade tickets from the isolated,
+        # durable revocation Redis (REVOCATION_REDIS_URL), matching ws-hub.
+        redis = await get_revocation_redis_client()
         # GETDEL: atomic read + delete — prevents replay of the same ticket
         raw: str | bytes | None = await redis.getdel(f"{TICKET_KEY_PREFIX}{ticket}")
         if not raw:

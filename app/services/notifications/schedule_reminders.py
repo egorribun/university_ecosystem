@@ -34,6 +34,7 @@ from app.services.notifications.core import (
     _ROOM_LABEL_PREFIXES,
     _ensure_aware,
 )
+from app.services.notifications.dedupe import lock_notification_dedupe
 from app.services.notifications.delivery import (
     create_notifications_for_users,
     only_active_users,
@@ -476,6 +477,10 @@ async def _generate_schedule_reminders(
         defaultdict(set)
     )
     if dedupe_keys and all_user_ids:
+        # BE-SVC-014: Acquire transaction-scoped advisory locks in sorted key
+        # order before querying existing rows to serialize concurrent replicas.
+        for key in sorted(dedupe_keys):
+            await lock_notification_dedupe(db, key)
         notification_columns = (
             (
                 Notification.user_id,
@@ -556,6 +561,7 @@ async def _generate_schedule_reminders(
                     payload_data=data_payload,
                     user_ids=to_notify,
                     topic="schedule.changed",
+                    push_via_outbox_only=True,
                     user_filter=(
                         partial(
                             _active_users_in_scope, tenant=tenant, group_id=group_id

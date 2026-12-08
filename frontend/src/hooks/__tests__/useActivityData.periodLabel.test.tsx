@@ -89,4 +89,35 @@ describe("useActivityData attendance period label", () => {
     expect(result.current.attendance?.periodKey).toBe("30d")
     expect(result.current.attendance?.periodLabel).toBe("over the last 30 days")
   })
+
+  it("resolves singular _one and heatmap plural keys in English and Russian", async () => {
+    await i18n.changeLanguage("en")
+    expect(i18n.t("activity:motivation.streakDays", { count: 1 })).toBe("1 day streak")
+    expect(i18n.t("activity:sections.participation.summaryGroups", { count: 1 })).toBe("1 club")
+    expect(i18n.t("activity:sections.participation.eventsCount", { count: 1, value: 1 })).toBe(
+      "1 event"
+    )
+    expect(i18n.t("activity:heatmap.cellLabel", { date: "2026-08-01", count: 1 })).toBe(
+      "2026-08-01: 1 activity"
+    )
+    expect(i18n.t("activity:heatmap.cellLabel", { date: "2026-08-01", count: 3 })).toBe(
+      "2026-08-01: 3 activities"
+    )
+
+    await i18n.changeLanguage("ru")
+    expect(i18n.t("activity:motivation.streakDays", { count: 1 })).toBe("1 день подряд")
+    expect(i18n.t("activity:sections.participation.summaryGroups", { count: 1 })).toBe("1 кружок")
+    expect(i18n.t("activity:sections.participation.eventsCount", { count: 1, value: 1 })).toBe(
+      "1 событие"
+    )
+    expect(i18n.t("activity:heatmap.cellLabel", { date: "2026-08-01", count: 1 })).toBe(
+      "2026-08-01: 1 активность"
+    )
+    expect(i18n.t("activity:heatmap.cellLabel", { date: "2026-08-01", count: 2 })).toBe(
+      "2026-08-01: 2 активности"
+    )
+    expect(i18n.t("activity:heatmap.cellLabel", { date: "2026-08-01", count: 5 })).toBe(
+      "2026-08-01: 5 активностей"
+    )
+  })
 })

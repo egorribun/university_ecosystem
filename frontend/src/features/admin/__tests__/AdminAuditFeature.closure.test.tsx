@@ -18,11 +18,24 @@ vi.mock("@/hooks/useDebounced", () => ({
   useDebounced: <T,>(value: T) => value,
 }))
 
+const i18nState = vi.hoisted(() => ({ language: "en" }))
+const formatCampusDateSpy = vi.hoisted(() =>
+  vi.fn((value: string, preset: string, locale: string) => `${value}|${preset}|${locale}`)
+)
+vi.mock("@/utils/campusTimezone", () => ({
+  formatCampusDate: formatCampusDateSpy,
+}))
+
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, values?: { count?: number; current?: number }) =>
       values ? `${key}:${values.count ?? values.current ?? ""}` : key,
-    i18n: { language: "en", changeLanguage: () => Promise.resolve() },
+    i18n: {
+      get language() {
+        return i18nState.language
+      },
+      changeLanguage: () => Promise.resolve(),
+    },
   }),
 }))
 
@@ -100,10 +113,10 @@ vi.mock("@/api/hooks/adminAudit", () => ({
 import { AdminAuditFeature } from "@/features/admin/AdminAuditFeature"
 
 const makeLog = (overrides: Partial<AuditLog> = {}): AuditLog => ({
-  id: 1,
-  actor_user_id: 10,
+  id: "1",
+  actor_user_id: "10",
   actor_name: "Audit actor",
-  subject_user_id: 20,
+  subject_user_id: "20",
   subject_name: "Audit subject",
   resource_type: "user",
   resource_id: "resource-1",
@@ -134,6 +147,8 @@ const renderFeature = () => render(<AdminAuditFeature />)
 
 beforeEach(() => {
   motion.reduced = false
+  i18nState.language = "en"
+  formatCampusDateSpy.mockClear()
   auditQuery.result = {
     data: undefined,
     isPending: false,
@@ -154,9 +169,9 @@ describe("AdminAuditFeature closure", () => {
 
   it("covers action colors, integrity states, fallbacks, context and both motion modes", async () => {
     const logs = [
-      makeLog({ id: 1, action: "user.delete" }),
+      makeLog({ id: "1", action: "user.delete" }),
       makeLog({
-        id: 2,
+        id: "2",
         action: "user.create",
         actor_name: undefined,
         actor_user_id: undefined,
@@ -168,9 +183,9 @@ describe("AdminAuditFeature closure", () => {
         context: {},
         is_valid: false,
       }),
-      makeLog({ id: 3, action: "user.modify", context: undefined }),
-      makeLog({ id: 4, action: "user.add" }),
-      makeLog({ id: 5, action: "user.login" }),
+      makeLog({ id: "3", action: "user.modify", context: undefined }),
+      makeLog({ id: "4", action: "user.add" }),
+      makeLog({ id: "5", action: "user.login" }),
     ]
     auditQuery.result = { data: { items: logs, total: logs.length }, isPending: false }
 
@@ -181,6 +196,35 @@ describe("AdminAuditFeature closure", () => {
     expect(screen.getByText("audit.details.system")).toBeInTheDocument()
     expect(screen.getByText("SYSTEM")).toBeInTheDocument()
     expect(screen.getByTitle("audit.details.integrityInvalid")).toBeInTheDocument()
+    expect(
+      screen.getByTitle("audit.details.integrityInvalid").querySelector(".sr-only")
+    ).toHaveTextContent("audit.details.integrityInvalid")
+    expect(
+      screen.getAllByTitle("audit.details.integrityCanonicalVerified")[0]?.querySelector(".sr-only")
+    ).toHaveTextContent("audit.details.integrityCanonicalVerified")
+    expect(formatCampusDateSpy).toHaveBeenCalledWith(
+      "2026-07-31T12:00:00Z",
+      "date",
+      "en-US",
+      expect.any(String)
+    )
+
+    i18nState.language = "ru"
+    formatCampusDateSpy.mockClear()
+    rerender(<AdminAuditFeature />)
+    expect(formatCampusDateSpy).toHaveBeenCalledWith(
+      "2026-07-31T12:00:00Z",
+      "date",
+      "ru-RU",
+      expect.any(String)
+    )
+    expect(formatCampusDateSpy).toHaveBeenCalledWith(
+      "2026-07-31T12:00:00Z",
+      "time",
+      "ru-RU",
+      expect.any(String)
+    )
+    i18nState.language = "en"
     expect(screen.getByText("USER DELETE")).toBeInTheDocument()
     expect(screen.getByText("USER CREATE")).toBeInTheDocument()
     expect(screen.getByText("USER MODIFY")).toBeInTheDocument()
@@ -207,15 +251,15 @@ describe("AdminAuditFeature closure", () => {
 
   it("shows the trust limits for canonical and both legacy signature schemes", async () => {
     const logs = [
-      makeLog({ id: 10 }),
+      makeLog({ id: "10" }),
       makeLog({
-        id: 11,
+        id: "11",
         signature_scheme: "legacy_json_array_v1",
         authenticated_fields: ["actor_user_id", "context", "user_agent"],
         unauthenticated_fields: ["id", "actor_name", "subject_name"],
       }),
       makeLog({
-        id: 12,
+        id: "12",
         signature_scheme: "legacy_pipe_v1",
         authenticated_fields: ["id", "actor_user_id", "ip_address"],
         unauthenticated_fields: ["context", "user_agent", "actor_name", "subject_name"],
@@ -249,11 +293,11 @@ describe("AdminAuditFeature closure", () => {
 
   it("distinguishes invalid, unsigned and unavailable signature metadata", () => {
     const logs = [
-      makeLog({ id: 20, signature_scheme: "invalid", is_valid: false }),
-      makeLog({ id: 21, signature_scheme: "unsigned", is_valid: false }),
-      makeLog({ id: 22, signature_scheme: undefined, is_valid: true }),
-      makeLog({ id: 23, signature_scheme: "future_scheme", is_valid: true }),
-      makeLog({ id: 24, signature_scheme: "canonical_v2", authenticated_fields: undefined }),
+      makeLog({ id: "20", signature_scheme: "invalid", is_valid: false }),
+      makeLog({ id: "21", signature_scheme: "unsigned", is_valid: false }),
+      makeLog({ id: "22", signature_scheme: undefined, is_valid: true }),
+      makeLog({ id: "23", signature_scheme: "future_scheme", is_valid: true }),
+      makeLog({ id: "24", signature_scheme: "canonical_v2", authenticated_fields: undefined }),
     ]
     auditQuery.result = { data: { items: logs, total: logs.length }, isPending: false }
 
@@ -261,26 +305,29 @@ describe("AdminAuditFeature closure", () => {
 
     expect(screen.getByTitle("audit.details.integrityInvalid")).toBeInTheDocument()
     expect(screen.getByTitle("audit.details.integrityUnsigned")).toBeInTheDocument()
+    expect(
+      screen.getByTitle("audit.details.integrityUnsigned").querySelector(".sr-only")
+    ).toHaveTextContent("audit.details.integrityUnsigned")
     expect(screen.getAllByTitle("audit.details.integrityUnknown")).toHaveLength(3)
   })
 
   it("fails closed for malformed legacy metadata and shows empty-field details", async () => {
     const logs = [
-      makeLog({ id: 25, signature_scheme: "legacy_json_array_v1", is_valid: false }),
+      makeLog({ id: "25", signature_scheme: "legacy_json_array_v1", is_valid: false }),
       makeLog({
-        id: 26,
+        id: "26",
         signature_scheme: "legacy_json_array_v1",
         unauthenticated_fields: undefined,
       }),
-      makeLog({ id: 27, signature_scheme: "legacy_pipe_v1", is_valid: false }),
+      makeLog({ id: "27", signature_scheme: "legacy_pipe_v1", is_valid: false }),
       makeLog({
-        id: 28,
+        id: "28",
         signature_scheme: "legacy_pipe_v1",
         authenticated_fields: undefined,
       }),
-      makeLog({ id: 29, signature_scheme: "unsigned", is_valid: true }),
+      makeLog({ id: "29", signature_scheme: "unsigned", is_valid: true }),
       makeLog({
-        id: 30,
+        id: "30",
         signature_scheme: "canonical_v2",
         authenticated_fields: [],
         unauthenticated_fields: [],
@@ -297,6 +344,10 @@ describe("AdminAuditFeature closure", () => {
 
     await user.click(document.getElementById("audit-row-toggle-30")!)
     expect(screen.getAllByText("audit.details.noFields")).toHaveLength(2)
+    await user.click(document.getElementById("audit-row-toggle-26")!)
+    expect(screen.getAllByText("audit.details.metadataUnavailable").length).toBeGreaterThanOrEqual(
+      1
+    )
   })
 
   it("keeps the table visible while refreshing a populated page", () => {

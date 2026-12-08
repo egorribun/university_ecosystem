@@ -110,10 +110,10 @@ describe("AUD-215 admin audit query state", () => {
   })
   it("keeps cached audit rows, filters, and totals visible when a refresh fails", () => {
     const cachedLog = {
-      id: 42,
-      actor_user_id: 7,
+      id: "42",
+      actor_user_id: "7",
       actor_name: "Cached audit actor",
-      subject_user_id: 12,
+      subject_user_id: "12",
       subject_name: "Cached subject",
       resource_type: "user",
       resource_id: "user-12",

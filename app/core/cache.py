@@ -222,6 +222,9 @@ class MultiLayerCache:
                     # Populate L1 from L2
                     self.l1.set(key, value)
                     return value
+            except orjson.JSONDecodeError:  # RZ-22-01: corrupted L2 payload
+                logger.debug("Invalid L2 cache JSON payload, treating as miss")
+                return None
             except (AuthenticationError, AuthorizationError):
                 # Credential rejection is not an optional-cache network outage.
                 raise

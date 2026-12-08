@@ -1348,6 +1348,12 @@ describe("eventDetailQueryOptions.queryFn (events.ts:563-603)", () => {
         validateStatus: expect.any(Function),
       })
     )
+    const detailCall = getEventMock.mock.calls[0]?.[0] as {
+      validateStatus?: (status: number) => boolean
+    }
+    expect(detailCall.validateStatus?.(200)).toBe(true)
+    expect(detailCall.validateStatus?.(199)).toBe(false)
+    expect(detailCall.validateStatus?.(300)).toBe(false)
   })
 
   it.each([404, 503])(
@@ -2071,6 +2077,27 @@ describe("main events date-order identities", () => {
       expect(result.current.isPlaceholderData).toBe(false)
       expect(result.current.data).toBeUndefined()
       expect(result.current.events).toEqual([])
+    } finally {
+      unmount()
+      queryClient.clear()
+    }
+  })
+
+  it("passes throwOnError: true to allEvents and myEvents SDK calls (FE-CORE-007)", async () => {
+    const queryClient = freshClient()
+    allEventsMock.mockResolvedValueOnce(okPage([]))
+    myEventsMock.mockResolvedValueOnce({ status: 200, data: [] })
+
+    await prefetchEventsListQuery(queryClient, { language: "en" })
+    expect(allEventsMock).toHaveBeenCalledWith(expect.objectContaining({ throwOnError: true }))
+
+    const { result, unmount } = renderHook(
+      () => useMyEventsQuery({ language: "en", userId: "user-1" }),
+      { wrapper: makeWrapper(queryClient) }
+    )
+    try {
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+      expect(myEventsMock).toHaveBeenCalledWith(expect.objectContaining({ throwOnError: true }))
     } finally {
       unmount()
       queryClient.clear()

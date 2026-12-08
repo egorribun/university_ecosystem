@@ -353,7 +353,7 @@ class UserPushTopic(Base):
         nullable=False,
         default=lambda: datetime.now(UTC),
         server_default=func.now(),
-        onupdate=func.now(),
+        onupdate=lambda: datetime.now(UTC),
     )
 
     user = relationship("User", back_populates="push_topic_preferences", lazy="noload")

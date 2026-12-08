@@ -1081,3 +1081,139 @@ async def test_legacy_my_events_route_keeps_array_contract() -> None:
     routes = {route.path: route for route in api.router.routes}
     assert routes["/events/my"].response_model == list[schemas.EventOut]
     assert routes["/events/my/page"].response_model is schemas.PaginatedEvents
+
+
+@pytest.mark.asyncio
+async def test_create_event_enforces_spicedb_for_admin() -> None:
+    from app.auth.rbac import SpiceDBUnavailableError
+    from app.models.enums import UserRole
+
+    admin = _user(role=UserRole.ADMIN)
+    record = SimpleNamespace(id=uuid.uuid4())
+    service = MagicMock()
+    service.create_event = AsyncMock(return_value=record)
+    service.serialize_event.return_value = {"id": str(record.id)}
+    data = _event_create()
+
+    denied_checker = SimpleNamespace(check_admin=AsyncMock(return_value=False))
+    with patch.object(api, "resolve_locale", return_value="en"):
+        with pytest.raises(HTTPException) as exc:
+            await call_injected(
+                api.create_event,
+                data=data,
+                request=_request(),
+                user=admin,
+                checker=denied_checker,
+                provides={"EventService": service},
+            )
+    assert exc.value.status_code == 403
+    service.create_event.assert_not_awaited()
+
+    unavailable_checker = SimpleNamespace(
+        check_admin=AsyncMock(side_effect=SpiceDBUnavailableError("down"))
+    )
+    with patch.object(api, "resolve_locale", return_value="en"):
+        with pytest.raises(HTTPException) as exc:
+            await call_injected(
+                api.create_event,
+                data=data,
+                request=_request(),
+                user=admin,
+                checker=unavailable_checker,
+                provides={"EventService": service},
+            )
+    assert exc.value.status_code == 503
+    service.create_event.assert_not_awaited()
+
+    allowed_checker = SimpleNamespace(check_admin=AsyncMock(return_value=True))
+    with (
+        patch.object(api, "resolve_locale", return_value="en"),
+        patch.object(api, "_increment_events_list_version", AsyncMock()),
+    ):
+        result = await call_injected(
+            api.create_event,
+            data=data,
+            request=_request(),
+            user=admin,
+            checker=allowed_checker,
+            provides={"EventService": service},
+        )
+    assert result == {"id": str(record.id)}
+    allowed_checker.check_admin.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_event_mutation_endpoints_return_503_when_spicedb_unavailable() -> None:
+    from app.auth.rbac import SpiceDBUnavailableError
+
+    event = _event()
+    event_file = SimpleNamespace(
+        id=uuid.uuid4(), event_id=event.id, file_url="/static/event_files/a.pdf"
+    )
+    user = _user(role="teacher")
+    checker = SimpleNamespace(
+        check_permission=AsyncMock(side_effect=SpiceDBUnavailableError("down"))
+    )
+    db = MagicMock()
+    db.get = AsyncMock(
+        side_effect=lambda model, ident: (
+            event_file if model is api.models.EventFile else event
+        )
+    )
+    events_service = MagicMock()
+    events_service.get_event_by_id = AsyncMock(return_value=event)
+    upload = SimpleNamespace(size=10)
+
+    with patch.object(api, "resolve_locale", return_value="en"):
+        for call in (
+            lambda: call_injected(
+                api.upload_event_file,
+                event_id=event.id,
+                file=upload,
+                request=_request(),
+                user=user,
+                checker=checker,
+                provides={"AsyncDatabaseSession": db},
+            ),
+            lambda: call_injected(
+                api.upload_event_image,
+                file=upload,
+                request=_request(),
+                user=user,
+                event_id=event.id,
+                checker=checker,
+                provides={"AsyncDatabaseSession": db},
+            ),
+            lambda: call_injected(
+                api.update_event,
+                event_id=event.id,
+                data=schemas.EventUpdate(title="Updated"),
+                request=_request(),
+                user=user,
+                checker=checker,
+                provides={"AsyncDatabaseSession": db, "EventService": events_service},
+            ),
+            lambda: call_injected(
+                api.delete_event,
+                event_id=event.id,
+                request=_request(),
+                user=user,
+                checker=checker,
+                provides={"EventService": events_service},
+            ),
+            lambda: call_injected(
+                api.delete_event_file,
+                file_id=event_file.id,
+                request=_request(),
+                user=user,
+                checker=checker,
+                provides={"AsyncDatabaseSession": db},
+            ),
+        ):
+            with pytest.raises(HTTPException) as exc:
+                await call()
+            assert exc.value.status_code == 503
+            assert exc.value.detail == {
+                "error": "authz_unavailable",
+                "message": "Authorization service temporarily unavailable",
+            }

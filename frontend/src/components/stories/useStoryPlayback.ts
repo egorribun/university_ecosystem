@@ -1,4 +1,5 @@
-import { useEffectEvent, useLayoutEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 
 /**
  * Progress is published in whole steps of this many percent: 25 updates per
@@ -58,11 +59,15 @@ export function useStoryPlayback({
 }: StoryPlaybackOptions): StoryPlayback {
   const clockRef = useRef<ClockRecord>({ clockKey: null, elapsedMs: 0, runs: 0 })
   const [snapshot, setSnapshot] = useState<RunSnapshot>({ clockKey: null, ...IDLE_RUN })
-  const complete = useEffectEvent(onComplete)
+  const onCompleteRef = useRef(onComplete)
+
+  useIsomorphicLayoutEffect(() => {
+    onCompleteRef.current = onComplete
+  }, [onComplete])
 
   // A layout effect stops the clock in the commit that pauses it and restarts
   // the bar before the next paint, so a resumed bar never shows a stale frame.
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (clockKey === null || paused) return undefined
 
     const previous = clockRef.current
@@ -85,7 +90,7 @@ export function useStoryPlayback({
       const elapsedMs = readElapsed()
       if (elapsedMs >= durationMs) {
         record(elapsedMs)
-        complete()
+        onCompleteRef.current()
         return
       }
       publish(elapsedMs)

@@ -1,5 +1,6 @@
 import type { ImgHTMLAttributes } from "react"
 import { render, screen } from "@testing-library/react"
+import { renderToString } from "react-dom/server"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 vi.mock("react-i18next", () => ({
@@ -168,5 +169,18 @@ describe("NewsCardHero", () => {
       <NewsCardHero image_url="https://picsum.photos/seed/news/800/450" created_at="not-a-date" />
     )
     expect(container.querySelector("time")).toBeNull()
+  })
+
+  it("renders the deterministic campus date label instead of relative time during SSR", () => {
+    const html = renderToString(
+      <NewsCardHero
+        id="a-ssr"
+        image_url="https://picsum.photos/seed/news/800/450"
+        title="SSR Story"
+        created_at={FIXED_DATE}
+      />
+    )
+    expect(html).toContain(">15 January 2026</time>")
+    expect(html).not.toContain(">5 months ago</time>")
   })
 })

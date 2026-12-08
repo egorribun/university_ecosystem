@@ -56,10 +56,15 @@ spec:
           env:
             - name: PORT
               value: {{ .Values.frontend.service.port | quote }}
-            # Node SSR requests and JWKS discovery use the in-cluster backend;
-            # browser requests remain relative and flow through the gateway.
+            # Node SSR requests and JWKS discovery use the in-cluster backend when
+            # plaintext is enabled; with internalHttpMTLS active, route through the
+            # gateway which terminates SPIFFE mTLS to the backend.
             - name: BACKEND_ORIGIN
+              {{- if .Values.internalHttpMTLS.enabled }}
+              value: "http://{{ include "university-ecosystem.componentName" (dict "root" . "component" "gateway") }}:{{ .Values.gateway.service.port }}"
+              {{- else }}
               value: "http://{{ include "university-ecosystem.componentName" (dict "root" . "component" "backend") }}:{{ .Values.backend.service.port }}"
+              {{- end }}
             - name: JWT_ISSUER
               value: {{ required "global.jwtIssuer must be set" .Values.global.jwtIssuer | quote }}
           # TD-04 (audit Wave 12): explicit probe timing.

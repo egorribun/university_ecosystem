@@ -966,6 +966,99 @@ async def test_user_has_confirmed_interactive_factor_relationship_not_loaded(
         user_has_confirmed_interactive_factor(user)
 
 
+async def test_user_has_confirmed_interactive_factor_rejects_plain_noload_select(
+    db_session, user_factory
+):
+    """BE-CORE-003: plain SELECT under lazy='noload' must fail closed, not return False."""
+    from sqlalchemy.orm import noload, selectinload
+
+    from app.models.user_loaders import (
+        USER_AUTH_LOAD_OPTIONS,
+        USER_TOTP_RELATIONSHIP_NAMES,
+        ensure_mfa_relationships_loaded,
+    )
+
+    user = await user_factory()
+    enrollment = models.MfaTotpEnrollment(
+        user_id=user.id,
+        secret=pyotp.random_base32(),
+        is_active=True,
+        confirmed_at=datetime.now(UTC),
+    )
+    db_session.add(enrollment)
+    await db_session.commit()
+
+    # Detach and re-query with plain SELECT (lazy='noload' materializes [])
+    db_session.expunge_all()
+    plain_user = (
+        await db_session.execute(select(models.User).where(models.User.id == user.id))
+    ).scalar_one()
+    with pytest.raises(RuntimeError, match="unloaded noload totp_enrollments"):
+        user_has_confirmed_interactive_factor(plain_user)
+
+    # Re-query with unrelated load options (USER_AUTH_LOAD_OPTIONS) -> still fails closed
+    db_session.expunge_all()
+    auth_only_user = (
+        await db_session.execute(
+            select(models.User)
+            .where(models.User.id == user.id)
+            .options(*USER_AUTH_LOAD_OPTIONS)
+        )
+    ).scalar_one()
+    with pytest.raises(RuntimeError, match="unloaded noload totp_enrollments"):
+        user_has_confirmed_interactive_factor(auth_only_user)
+
+    # Explicit noload(User.totp_enrollments) -> still fails closed
+    db_session.expunge_all()
+    noload_user = (
+        await db_session.execute(
+            select(models.User)
+            .where(models.User.id == user.id)
+            .options(noload(models.User.totp_enrollments))
+        )
+    ).scalar_one()
+    with pytest.raises(RuntimeError, match="unloaded noload totp_enrollments"):
+        user_has_confirmed_interactive_factor(noload_user)
+
+    # ensure_mfa_relationships_loaded without totp_enrollments -> still fails closed
+    await ensure_mfa_relationships_loaded(db_session, noload_user, ("recovery_codes",))
+    with pytest.raises(RuntimeError, match="unloaded noload totp_enrollments"):
+        user_has_confirmed_interactive_factor(noload_user)
+
+    # Loading totp_enrollments via ensure_mfa_relationships_loaded succeeds and finds factor
+    await ensure_mfa_relationships_loaded(
+        db_session, noload_user, USER_TOTP_RELATIONSHIP_NAMES
+    )
+    assert user_has_confirmed_interactive_factor(noload_user) is True
+
+    # User with zero enrollments loaded via ensure_mfa_relationships_loaded -> cleanly False
+    empty_user = await user_factory()
+    await db_session.commit()
+    db_session.expunge_all()
+    reloaded_empty = (
+        await db_session.execute(
+            select(models.User).where(models.User.id == empty_user.id)
+        )
+    ).scalar_one()
+    with pytest.raises(RuntimeError, match="unloaded noload totp_enrollments"):
+        user_has_confirmed_interactive_factor(reloaded_empty)
+    await ensure_mfa_relationships_loaded(
+        db_session, reloaded_empty, USER_TOTP_RELATIONSHIP_NAMES
+    )
+    assert user_has_confirmed_interactive_factor(reloaded_empty) is False
+
+    # Fresh SELECT with selectinload(User.totp_enrollments) on 0-enrollment user -> cleanly False
+    db_session.expunge_all()
+    eager_empty = (
+        await db_session.execute(
+            select(models.User)
+            .where(models.User.id == empty_user.id)
+            .options(selectinload(models.User.totp_enrollments))
+        )
+    ).scalar_one()
+    assert user_has_confirmed_interactive_factor(eager_empty) is False
+
+
 async def test_user_has_confirmed_interactive_factor_non_orm():
     # Inspection error fallback
     class DummyUser:

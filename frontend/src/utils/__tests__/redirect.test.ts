@@ -124,4 +124,33 @@ describe("resolveRedirectPath (W179 SW4)", () => {
     expect(resolveRedirectPath("http://localhost")).toBe("/")
     expect(resolveRedirectPath("http://localhost/")).toBe("/")
   })
+
+  it("rejects auth routes to prevent post-login self-redirect loops (FE-CORE-005)", () => {
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { origin: "http://localhost" },
+    })
+
+    for (const loopingTarget of [
+      "/login",
+      "/login?redirect=/events",
+      "/LOGIN",
+      "/register",
+      "/forgot-password",
+      "/reset-password",
+      "/reset-password/token-123",
+      "/%6cogin",
+      "/%2e%2e/login",
+      "/events/../login",
+      "http://localhost/login",
+      "http://localhost/register?invite=1",
+    ]) {
+      expect(resolveRedirectPath(loopingTarget)).toBe("/dashboard")
+    }
+  })
+
+  it("rejects malformed percent-encoding and decoded unsafe characters in relative redirect paths", () => {
+    expect(resolveRedirectPath("/events/%ZZ")).toBe("/dashboard")
+    expect(resolveRedirectPath("/foo%5cbar")).toBe("/dashboard")
+  })
 })

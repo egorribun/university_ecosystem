@@ -133,6 +133,9 @@ async def _load_user_relationships(
             .execution_options(populate_existing=True)
         )
         set_committed_value(user, name, list(result.scalars()))
+    state = inspect(user)
+    loaded_rels: set[str] = state.info.setdefault("_mfa_loaded_relationships", set())
+    loaded_rels.update(names)
 
 
 async def ensure_mfa_relationships_loaded(

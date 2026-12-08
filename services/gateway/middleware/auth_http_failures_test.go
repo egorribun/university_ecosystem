@@ -83,7 +83,7 @@ func TestFetchJWKSKeySet_EdgeCases(t *testing.T) {
 func TestShouldRefreshProbabilistic_Expired(t *testing.T) {
 	// TTL is 1 hour, stored 2 hours ago -> expired
 	storedAt := time.Now().Add(-2 * time.Hour)
-	assert.True(t, shouldRefreshProbabilistic(storedAt, time.Hour, 1.0))
+	assert.True(t, shouldRefreshProbabilistic(storedAt, time.Hour, defaultXFetchDelta, 1.0))
 }
 
 func TestVerifySession_NilRedis(t *testing.T) {

@@ -93,6 +93,13 @@ export function EventDetailEditDialog({
     setPreviewUrl(null)
   }, [newImage])
 
+  // Reset state when dialog closes
+  const handleClose = useCallback(() => {
+    setDraft(initialDraft)
+    setNewImage(null) // triggers useEffect → revokes ObjectURL + clears previewUrl
+    onClose()
+  }, [initialDraft, onClose])
+
   const handleSave = useCallback(async () => {
     const dateRange = resolveCampusEventDateRange(draft.starts_at, draft.ends_at, campusTimezone, {
       startsAt: event.starts_at,
@@ -132,7 +139,7 @@ export function EventDetailEditDialog({
       await queryClient.invalidateQueries({ queryKey: ["events", "list"] })
 
       onSuccess(t("events:card.messages.saveSuccess"))
-      onClose()
+      handleClose()
     } catch (err) {
       logError("[EventDetailEditDialog] Save failed:", err)
       onError(t("events:card.messages.saveFailure"))
@@ -151,16 +158,9 @@ export function EventDetailEditDialog({
     queryClient,
     onSuccess,
     onError,
-    onClose,
+    handleClose,
     t,
   ])
-
-  // Reset state when dialog closes
-  const handleClose = useCallback(() => {
-    setDraft(initialDraft)
-    setNewImage(null) // triggers useEffect → revokes ObjectURL + clears previewUrl
-    onClose()
-  }, [initialDraft, onClose])
 
   // initialDraft normalizes all editable fields to strings, and the controlled
   // inputs in EventEditDialog preserve that invariant on every update.

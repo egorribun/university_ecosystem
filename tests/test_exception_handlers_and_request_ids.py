@@ -322,3 +322,27 @@ async def test_request_id_context_reset_on_inner_exception() -> None:
     with pytest.raises(RuntimeError):
         await mw(scope, _noop_receive, send)
     assert request_id_ctx.get() == ""  # finally still ran
+
+
+async def test_request_id_middleware_populates_observability_request_and_trace_ids() -> (
+    None
+):
+    from app.core import observability
+
+    seen: dict[str, str | None] = {}
+
+    async def inner(scope: dict, receive: Any, send: Any) -> None:
+        seen["request_id"] = observability.get_request_id()
+        seen["trace_id"] = observability.get_trace_id()
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    async def send(_m: dict) -> None:
+        pass
+
+    scope = _http_scope(headers=[(b"x-request-id", b"obs-corr-77")])
+    await RequestIDMiddleware(inner)(scope, _noop_receive, send)
+    assert seen["request_id"] == "obs-corr-77"
+    assert seen["trace_id"] == "obs-corr-77"
+    assert observability.get_request_id() is None
+    assert observability.get_trace_id() is None

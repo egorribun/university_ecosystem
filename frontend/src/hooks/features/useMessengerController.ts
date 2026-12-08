@@ -151,7 +151,15 @@ const mergeHydratedMessagePage = (
     const chronological = new Date(left.created_at).getTime() - new Date(right.created_at).getTime()
     return chronological || left.id.localeCompare(right.id)
   })
-  return { ...fetched, items }
+  const fetchedIds = new Set(fetched.items.map((message) => message.id))
+  const preservesOlderFrontier =
+    !cleared && current !== undefined && current.items.length > 0 && !fetchedIds.has(items[0]!.id)
+  return {
+    ...fetched,
+    items,
+    has_more: preservesOlderFrontier ? current.has_more : fetched.has_more,
+    next_cursor: preservesOlderFrontier ? current.next_cursor : fetched.next_cursor,
+  }
 }
 
 const NO_CONFIRMED_SENDS: ReadonlySet<string> = new Set()

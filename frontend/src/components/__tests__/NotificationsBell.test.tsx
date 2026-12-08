@@ -1270,7 +1270,7 @@ describe("NotificationsBell", () => {
         transition: { duration: number; ease: string }
       }
     }
-    expect(variants.hidden).toMatchObject({ opacity: 0, y: -10, scale: 0.95 })
+    expect(variants.hidden).toMatchObject({ opacity: 0, y: 0, scale: 1 })
     expect(variants.visible).toMatchObject({ opacity: 1, y: 0, scale: 1 })
     expect(variants.hidden).not.toHaveProperty("x")
     expect(variants.visible).not.toHaveProperty("x")
@@ -1278,9 +1278,9 @@ describe("NotificationsBell", () => {
     expect(variants.visible.transition.duration).toBe(0)
     expect(variants.visible.transition).toMatchObject({
       ease: "easeOut",
-      staggerChildren: 0.05,
+      staggerChildren: 0,
     })
-    expect(variants.exit).toMatchObject({ opacity: 0, y: -10, scale: 0.95 })
+    expect(variants.exit).toMatchObject({ opacity: 0, y: 0, scale: 1 })
     expect(variants.exit).not.toHaveProperty("x")
     expect(variants.exit.transition.duration).toBe(0)
     expect(variants.exit.transition.ease).toBe("easeIn")

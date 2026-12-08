@@ -180,24 +180,26 @@ export function NewsComments({
                       {getMoscowDate(comment.created_at)}
                     </time>
 
-                    {/* Owner / admin actions */}
+                    {/* Owner / admin actions (backend allows author-only edit and author/admin delete) */}
                     {(user?.id === comment.user_id || user?.role === "admin") && (
                       <div className="flex items-center gap-0.5">
-                        <button
-                          type="button"
-                          disabled={
-                            editPending || comment.id.startsWith(OPTIMISTIC_COMMENT_ID_PREFIX)
-                          }
-                          onClick={(event) => {
-                            setEditingComment({ id: comment.id, trigger: event.currentTarget })
-                            setEditingCommentText(comment.content)
-                          }}
-                          className="inline-flex size-11 items-center justify-center rounded-lg hover:bg-surface-hover text-(--text-secondary) hover:text-text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/[calc(var(--opacity-medium)*100%)]"
-                          title={t("news:actions.editComment")}
-                          aria-label={t("news:actions.editComment")}
-                        >
-                          <EditIcon size={14} />
-                        </button>
+                        {user?.id === comment.user_id && (
+                          <button
+                            type="button"
+                            disabled={
+                              editPending || comment.id.startsWith(OPTIMISTIC_COMMENT_ID_PREFIX)
+                            }
+                            onClick={(event) => {
+                              setEditingComment({ id: comment.id, trigger: event.currentTarget })
+                              setEditingCommentText(comment.content)
+                            }}
+                            className="inline-flex size-11 items-center justify-center rounded-lg hover:bg-surface-hover text-(--text-secondary) hover:text-text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/[calc(var(--opacity-medium)*100%)]"
+                            title={t("news:actions.editComment")}
+                            aria-label={t("news:actions.editComment")}
+                          >
+                            <EditIcon size={14} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={

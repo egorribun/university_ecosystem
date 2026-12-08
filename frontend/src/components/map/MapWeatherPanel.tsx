@@ -4,9 +4,10 @@
  * Opened by clicking MapWeatherBadge. Wave 108.
  */
 
-import { useEffect, useRef, type RefObject } from "react"
+import { useEffect, useId, type RefObject } from "react"
 import { AnimatePresence, m } from "framer-motion"
 import { useTranslation } from "react-i18next"
+import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import {
   Thermometer,
@@ -50,6 +51,10 @@ export function getConditionIcon(condition: WeatherCondition): LucideIcon {
   }
 }
 
+export function isHourlyPointDay(hour: number): boolean {
+  return hour >= 6 && hour < 21
+}
+
 interface MapWeatherPanelProps {
   data: MapWeatherData
   open: boolean
@@ -64,7 +69,14 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
   // incompat per W184 SW6 Gotcha) to project's `useMediaQuery` DEFAULT export.
   // Behaviour preserved: hook returns boolean (was `boolean | null`).
   const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")
-  const panelRef = useRef<HTMLDivElement>(null)
+  const titleId = useId()
+  const descId = useId()
+  const panelRef = useFocusTrap<HTMLDivElement>({
+    active: open,
+    allowOutsideClick: true,
+    escapeDeactivates: false,
+    returnFocus: true,
+  })
 
   /* ── Close on click outside ── */
   useEffect(() => {
@@ -87,7 +99,7 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
       clearTimeout(id)
       document.removeEventListener("pointerdown", handle)
     }
-  }, [open, onClose, dismissBoundaryRef])
+  }, [open, onClose, dismissBoundaryRef, panelRef])
 
   /* ── Close on Escape ── */
   useEffect(() => {
@@ -112,7 +124,7 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
       document.removeEventListener("keydown", handle)
       window.removeEventListener("keydown", handleWindow)
     }
-  }, [open, onClose])
+  }, [open, onClose, panelRef])
 
   const motionProps = prefersReduced
     ? {}
@@ -130,21 +142,28 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
           ref={panelRef}
           className="map-weather-panel border border-border-subtle"
           role="dialog"
-          aria-label={t("weather.hourlyForecast")}
+          aria-modal="true"
+          aria-labelledby={titleId}
+          aria-describedby={descId}
           {...motionProps}
         >
-          {/* Close button */}
-          <button
-            type="button"
-            onClick={onClose}
-            className="absolute top-2 right-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-[var(--bg-surface-hover)] transition-colors"
-            aria-label={t("common:buttons.close")}
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {/* Header row — keeps close button clear of stat cards */}
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 id={titleId} className="text-xs font-semibold text-text-primary">
+              {t("weather.detailsTitle")}
+            </h2>
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center rounded-lg hover:bg-[var(--bg-surface-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              aria-label={t("common:buttons.close")}
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
 
           {/* Current details grid */}
-          <div className="grid grid-cols-2 gap-3 mb-4">
+          <div id={descId} className="grid grid-cols-2 gap-3 mb-4">
             <StatCard
               icon={Thermometer}
               label={t("weather.feelsLike")}
@@ -167,7 +186,11 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
               </p>
               <div className="map-weather-panel-hourly">
                 {data.hourlyForecast.map((point) => (
-                  <HourlyColumn key={point.hour} point={point} isDay={data.isDay} />
+                  <HourlyColumn
+                    key={point.hour}
+                    point={point}
+                    isDay={isHourlyPointDay(point.hour)}
+                  />
                 ))}
               </div>
             </div>

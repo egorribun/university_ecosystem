@@ -58,6 +58,7 @@ vi.mock("@/components/media/SmartImage", () => ({
 
 const sendTypingMock = vi.hoisted(() => vi.fn())
 const prefersReducedMotionMock = vi.hoisted(() => vi.fn(() => false))
+const messageInputState = vi.hoisted(() => ({ mounts: 0 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
   default: (query: string) => {
@@ -114,18 +115,25 @@ vi.mock("@/components/messenger", () => ({
       )}
     </div>
   ),
-  MessageInput: (props: { onTyping?: () => void; onCancelReply?: () => void }) => (
-    <div data-testid="mock-message-input">
-      <button type="button" data-testid="mock-message-input-typing" onClick={props.onTyping} />
-      {props.onCancelReply && (
-        <button
-          type="button"
-          data-testid="mock-message-input-cancel-reply"
-          onClick={props.onCancelReply}
-        />
-      )}
-    </div>
-  ),
+  MessageInput: (props: { onTyping?: () => void; onCancelReply?: () => void }) => {
+    const [mountId] = (() => {
+      // Track fresh mounts so tests can verify key={selectedChatId} remounts MessageInput.
+      const id = ++messageInputState.mounts
+      return [id]
+    })()
+    return (
+      <div data-testid="mock-message-input" data-mount-id={mountId}>
+        <button type="button" data-testid="mock-message-input-typing" onClick={props.onTyping} />
+        {props.onCancelReply && (
+          <button
+            type="button"
+            data-testid="mock-message-input-cancel-reply"
+            onClick={props.onCancelReply}
+          />
+        )}
+      </div>
+    )
+  },
   TypingIndicator: () => <div data-testid="mock-typing-indicator" />,
 }))
 
@@ -839,5 +847,48 @@ describe("ChatArea — child component integration", () => {
     )
     expect(screen.getByText("messenger:offline")).toBeTruthy()
     expect(screen.queryByText("messenger:online")).toBeNull()
+  })
+
+  it("remounts MessageInput when switching selectedChatId so drafts do not leak (FE-UI-010)", () => {
+    messageInputState.mounts = 0
+    const chat1 = makeChat({ id: "chat-1" })
+    const chat2 = makeChat({ id: "chat-2" })
+    const { rerender } = render(
+      <ChatArea {...baseProps} selectedChatId={chat1.id} activeChat={chat1} />,
+      { wrapper }
+    )
+    const firstInputEl = screen.getByTestId("mock-message-input")
+    rerender(<ChatArea {...baseProps} selectedChatId={chat2.id} activeChat={chat2} />)
+    const secondInputEl = screen.getByTestId("mock-message-input")
+    expect(secondInputEl).not.toBe(firstInputEl)
+  })
+
+  it("renders Group info in the overflow menu for group chats instead of DM View profile (FE-UI-011)", () => {
+    const handleViewProfile = vi.fn()
+    const onOpenGroupInfo = vi.fn()
+    const setShowChatMenu = vi.fn()
+    const chat = makeChat({ id: "group-1" })
+    const { container } = render(
+      <ChatArea
+        {...baseProps}
+        selectedChatId={chat.id}
+        activeChat={chat}
+        activeChatDisplay={{ isGroup: true, name: "Study Group", avatar: "", memberCount: 3 }}
+        showChatMenu
+        setShowChatMenu={setShowChatMenu}
+        handleViewProfile={handleViewProfile}
+        onOpenGroupInfo={onOpenGroupInfo}
+      />,
+      { wrapper }
+    )
+
+    expect(container.querySelector("#chat-action-view-profile")).toBeNull()
+    const groupInfoBtn = container.querySelector("#chat-action-group-info")
+    expect(groupInfoBtn).toBeTruthy()
+    expect(groupInfoBtn).toHaveTextContent("messenger:groupInfo")
+    fireEvent.click(groupInfoBtn!)
+    expect(onOpenGroupInfo).toHaveBeenCalledTimes(1)
+    expect(setShowChatMenu).toHaveBeenCalledWith(false)
+    expect(handleViewProfile).not.toHaveBeenCalled()
   })
 })

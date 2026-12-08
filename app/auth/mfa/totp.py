@@ -17,6 +17,7 @@ from sqlalchemy import delete, func, select, update
 
 from app.api.validation import raise_http_error, raise_validation_error
 from app.auth.constants import (
+    CHALLENGE_TYPE_TOTP_AUTH,
     CHALLENGE_TYPE_TOTP_VERIFY,
     MFA_METHOD_TOTP,
 )
@@ -416,7 +417,10 @@ async def verify_totp_for_user(
                 loaded_challenge = await get_challenge(
                     db,
                     token=challenge_token,
-                    challenge_type=CHALLENGE_TYPE_TOTP_VERIFY,
+                    challenge_type=[
+                        CHALLENGE_TYPE_TOTP_VERIFY,
+                        CHALLENGE_TYPE_TOTP_AUTH,
+                    ],
                     user_id=user.id,
                     session_id=session_id,
                     locale=locale or "en",
@@ -432,7 +436,10 @@ async def verify_totp_for_user(
                     active_session_identifier=active_session_identifier,
                     locale=locale or "en",
                 )
-                if loaded_challenge.challenge_type != CHALLENGE_TYPE_TOTP_VERIFY:
+                if loaded_challenge.challenge_type not in {
+                    CHALLENGE_TYPE_TOTP_VERIFY,
+                    CHALLENGE_TYPE_TOTP_AUTH,
+                }:
                     span.set_attribute("mfa.result", "invalid_code")
                     span.set_status(Status(StatusCode.ERROR))
                     raise_validation_error(

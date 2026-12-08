@@ -771,3 +771,108 @@ test("server nonce flows only through the trusted Start router option", async ()
   assert.match(offlineSource, /<script nonce="__CSP_NONCE__">/u)
   assert.match(offlineSource, /addEventListener\("click"/u)
 })
+
+test("server-prod preserves multiple Set-Cookie headers, uses pipeline for static streams, and blocks .map source maps (FE-CORE-009)", async () => {
+  const serverProdSource = await readFile(new URL("./server-prod.mjs", import.meta.url), "utf8")
+  const dockerfileSource = await readFile(
+    new URL("../../frontend.Dockerfile", import.meta.url),
+    "utf8"
+  )
+
+  assert.match(serverProdSource, /getSetCookie\(\)/u)
+  assert.match(serverProdSource, /appendHeader\("set-cookie"/u)
+  assert.match(serverProdSource, /\bpipeline\(/u)
+  assert.match(serverProdSource, /ext === "\.map"/u)
+  assert.match(dockerfileSource, /find dist -type f -name '\*\.map' -delete/u)
+
+  const fixtureRoot = await mkdtemp(path.join(os.tmpdir(), "ue-server-prod-cookies-"))
+  let child
+  try {
+    await mkdir(path.join(fixtureRoot, "dist", "server"), { recursive: true })
+    await mkdir(path.join(fixtureRoot, "dist", "client", "assets"), { recursive: true })
+    await writeFile(path.join(fixtureRoot, "package.json"), '{"type":"module"}\n', "utf8")
+    await writeFile(
+      path.join(fixtureRoot, "dist", "client", "assets", "app.js.map"),
+      '{"version":3,"sources":[]}',
+      "utf8"
+    )
+    await writeFile(
+      path.join(fixtureRoot, "dist", "server", "server.js"),
+      `export default {
+  async fetch(request) {
+    const url = new URL(request.url)
+    if (url.pathname === "/login" || url.pathname === "/healthz") {
+      return new Response("ok", { status: 200, headers: { "content-type": "text/html; charset=utf-8" } })
+    }
+    if (url.pathname === "/multi-cookie") {
+      const headers = new Headers({ "content-type": "text/plain; charset=utf-8" })
+      headers.append("set-cookie", "a=1; Path=/; HttpOnly")
+      headers.append("set-cookie", "b=2; Path=/; HttpOnly")
+      return new Response("cookies-ok", { status: 200, headers })
+    }
+    return new Response("not-found", { status: 404 })
+  },
+}
+`,
+      "utf8"
+    )
+
+    const port = await new Promise((resolve, reject) => {
+      const probe = createServer()
+      probe.once("error", reject)
+      probe.listen(0, "127.0.0.1", () => {
+        const address = probe.address()
+        probe.close(() => resolve(address.port))
+      })
+    })
+
+    child = spawn(
+      process.execPath,
+      [fileURLToPath(new URL("./server-prod.mjs", import.meta.url))],
+      {
+        cwd: fixtureRoot,
+        env: { ...process.env, HOST: "127.0.0.1", PORT: String(port) },
+        stdio: ["ignore", "pipe", "pipe"],
+      }
+    )
+
+    await new Promise((resolve, reject) => {
+      let stdout = ""
+      let stderr = ""
+      const timer = setTimeout(
+        () => reject(new Error(`server startup timeout:\n${stderr}`)),
+        10_000
+      )
+      child.stdout.on("data", (chunk) => {
+        stdout += String(chunk)
+        if (stdout.includes("server-prod: listening")) {
+          clearTimeout(timer)
+          resolve()
+        }
+      })
+      child.stderr.on("data", (chunk) => {
+        stderr += String(chunk)
+      })
+      child.once("exit", (code) => {
+        clearTimeout(timer)
+        reject(new Error(`server exited early (${code}):\n${stderr}`))
+      })
+    })
+
+    const cookieResponse = await fetch(`http://127.0.0.1:${port}/multi-cookie`)
+    assert.equal(cookieResponse.status, 200)
+    assert.deepEqual(cookieResponse.headers.getSetCookie(), [
+      "a=1; Path=/; HttpOnly",
+      "b=2; Path=/; HttpOnly",
+    ])
+
+    const mapResponse = await fetch(`http://127.0.0.1:${port}/assets/app.js.map`)
+    assert.equal(mapResponse.status, 404)
+  } finally {
+    if (child && child.exitCode === null) {
+      child.kill("SIGTERM")
+      await new Promise((resolve) => child.once("exit", resolve))
+    }
+    await rm(fixtureRoot, { recursive: true, force: true })
+  }
+})

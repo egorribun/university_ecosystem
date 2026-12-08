@@ -9,7 +9,7 @@ from redis.exceptions import RedisError
 
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.deps.cache import RedisCache, get_cache
+from app.deps.cache import RedisCache, TieredCache, get_cache
 
 from .revocation import get_revocation_redis_client, revoke_with_tombstone
 
@@ -109,6 +109,8 @@ class RedisSessionBackend(SessionBackend):
 async def get_session_backend() -> SessionBackend:
     if settings.session_storage_backend == "redis":
         cache = get_cache()
+        if isinstance(cache, TieredCache):
+            cache = cache.l2
         if isinstance(cache, RedisCache):
             client = await cache._get_client()
             revocation_client = await get_revocation_redis_client()

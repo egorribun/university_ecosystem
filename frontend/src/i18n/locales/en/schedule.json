@@ -171,6 +171,7 @@
     "day": "Day",
     "startTime": "Start time",
     "endTime": "End time",
+    "invalidTimeRange": "End time must be after start time",
     "week": "Week"
   },
   "dialog": {

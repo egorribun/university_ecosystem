@@ -522,6 +522,28 @@ def test_temporal_jwks_listener_is_internal_tls_and_serves_only_jwks() -> None:
         assert "http://backend:8000/.well-known" not in squashed
 
 
+def test_ws_upgrade_rate_limit_matches_connection_header_case_insensitively() -> None:
+    """GO-002: RFC 9110 Connection tokens are case-insensitive; prevent lowercase bypass."""
+    for relative_path in EDGE_CADDYFILES:
+        squashed = _squashed_caddyfile(relative_path)
+        assert (
+            "@ws_upgrade { path /ws/* header_regexp Connection (?i)\\bupgrade\\b }"
+            in squashed
+        ), f"{relative_path} must match WS Connection upgrade header case-insensitively"
+        assert "header Connection *Upgrade*" not in squashed, (
+            f"{relative_path} must not use case-sensitive Connection *Upgrade* matcher"
+        )
+
+
+def test_edges_enable_zstd_and_gzip_response_compression() -> None:
+    """PERF-018: Both Caddy edge configs must enable zstd/gzip compression."""
+    for relative_path in EDGE_CADDYFILES:
+        content = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
+        assert re.search(r"^\s*encode\s+zstd\s+gzip\s*$", content, re.MULTILINE), (
+            f"{relative_path} must declare `encode zstd gzip`"
+        )
+
+
 def test_tls_edge_keeps_optional_acme_email_as_one_caddyfile_token() -> None:
     """An unset or empty ACME contact must not remove the email argument."""
     content = (REPO_ROOT / "services/caddy/Caddyfile").read_text(encoding="utf-8")

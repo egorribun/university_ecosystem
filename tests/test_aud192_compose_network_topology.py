@@ -538,3 +538,43 @@ def test_full_stack_frontend_ssr_is_confined_to_internal_frontend_network(
     ):
         assert "internal" in _effective_network_names(services, client_name)
         assert "internal" in _effective_network_names(services, provider_name)
+
+
+def test_base_compose_declares_every_upstream_referenced_by_mounted_caddyfile(
+    tmp_path: Path,
+) -> None:
+    """ARCH-003: every reverse_proxy upstream in Caddyfile exists in docker-compose.yml."""
+    import re
+
+    model = _rendered(tmp_path, "arch003-caddy-upstreams", BASE_COMPOSE.name)
+    services = model["services"]
+    caddy = services["caddy"]
+    caddy_networks = _network_names(caddy)
+
+    caddyfile_mount = next(
+        volume["source"]
+        for volume in caddy["volumes"]
+        if volume.get("target") == "/etc/caddy/Caddyfile"
+    )
+    caddyfile_rel = Path(caddyfile_mount).relative_to(tmp_path)
+    caddyfile_text = (ROOT / caddyfile_rel).read_text(encoding="utf-8")
+    upstreams = sorted(
+        {
+            match.group(1)
+            for match in re.finditer(
+                r"^\s*reverse_proxy\s+([a-z0-9-]+):[0-9]+",
+                caddyfile_text,
+                re.MULTILINE,
+            )
+        }
+    )
+    assert {"backend", "frontend", "gateway", "imgproxy", "minio", "ws-hub"} <= set(
+        upstreams
+    )
+    for upstream in upstreams:
+        assert upstream in services, (
+            f"Caddyfile upstream {upstream!r} missing from base compose"
+        )
+        assert caddy_networks & _network_names(services[upstream]), (
+            f"caddy shares no network with upstream {upstream!r}"
+        )

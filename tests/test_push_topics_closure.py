@@ -144,3 +144,25 @@ async def test_synchronize_user_topics_mirrors_preferences_to_subscriptions():
         ["news"],
         ["news"],
     ]
+
+
+@pytest.mark.asyncio
+async def test_user_push_topic_updated_at_readable_after_update_and_flush(
+    db_session, user_factory
+):
+    """BE-CORE-015: updating UserPushTopic + flush must not expire updated_at (MissingGreenlet)."""
+    from datetime import datetime
+
+    from app.models.notifications import UserPushTopic
+
+    user = await user_factory()
+    pref = UserPushTopic(user_id=user.id, topics=["news"])
+    db_session.add(pref)
+    await db_session.flush()
+
+    pref.topics = ["news", "events"]
+    await db_session.flush()
+
+    # Accessing updated_at synchronously after update+flush must not trigger MissingGreenlet
+    assert isinstance(pref.updated_at, datetime)
+    assert pref.updated_at.tzinfo is not None

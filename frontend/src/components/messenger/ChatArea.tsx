@@ -16,6 +16,7 @@ import {
   Search,
   Trash2,
   User,
+  Users,
   X,
 } from "lucide-react"
 import { memo, Dispatch, SetStateAction, useEffect, useRef, useState } from "react"
@@ -207,13 +208,24 @@ export const ChatArea = memo(function ChatArea({
   const chatMenuRef = useRef<HTMLDivElement>(null)
   const chatMenuToggleRef = useRef<HTMLButtonElement>(null)
   const chatMenuItems = [
-    {
-      id: "view-profile",
-      icon: User,
-      label: t("messenger:viewProfile"),
-      color: "text-brand",
-      action: handleViewProfile,
-    },
+    activeChatDisplay?.isGroup
+      ? {
+          id: "group-info",
+          icon: Users,
+          label: t("messenger:groupInfo"),
+          color: "text-brand",
+          action: () => {
+            setShowChatMenu(false)
+            openGroupInfo()
+          },
+        }
+      : {
+          id: "view-profile",
+          icon: User,
+          label: t("messenger:viewProfile"),
+          color: "text-brand",
+          action: handleViewProfile,
+        },
     ...(canManageChat
       ? [
           {
@@ -286,6 +298,7 @@ export const ChatArea = memo(function ChatArea({
                 initial={prefersReducedMotion ? false : { y: -20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={prefersReducedMotion ? { opacity: 0 } : { y: -20, opacity: 0 }}
+                transition={prefersReducedMotion ? { duration: 0 } : undefined}
                 className="z-deep flex h-(--navbar-h-base) shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-surface px-(--spacing-4)"
               >
                 {/* min-w-0 down to the title lets a long chat name truncate on
@@ -357,9 +370,10 @@ export const ChatArea = memo(function ChatArea({
                           {otherPresence?.active ? (
                             <m.p
                               key="online"
-                              initial={{ opacity: 0, y: 5 }}
+                              initial={prefersReducedMotion ? false : { opacity: 0, y: 5 }}
                               animate={{ opacity: 1, y: 0 }}
-                              exit={{ opacity: 0, y: -5 }}
+                              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -5 }}
+                              transition={prefersReducedMotion ? { duration: 0 } : undefined}
                               className="text-xs font-medium text-success-text"
                             >
                               {t("messenger:online")}
@@ -367,9 +381,10 @@ export const ChatArea = memo(function ChatArea({
                           ) : (
                             <m.p
                               key="offline"
-                              initial={{ opacity: 0, y: 5 }}
+                              initial={prefersReducedMotion ? false : { opacity: 0, y: 5 }}
                               animate={{ opacity: 1, y: 0 }}
-                              exit={{ opacity: 0, y: -5 }}
+                              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -5 }}
+                              transition={prefersReducedMotion ? { duration: 0 } : undefined}
                               className="text-xs font-medium text-text-secondary"
                             >
                               {t("messenger:offline")}
@@ -423,6 +438,7 @@ export const ChatArea = memo(function ChatArea({
                               ? { opacity: 0 }
                               : { opacity: 0, scale: 0.9, y: 10 }
                           }
+                          transition={prefersReducedMotion ? { duration: 0 } : undefined}
                           className="z-navbar absolute right-0 top-full mt-2 min-w-sidebar overflow-hidden rounded-lg border border-border-subtle bg-surface py-1 shadow-xs"
                         >
                           {chatMenuItems.map((item) => (
@@ -449,6 +465,7 @@ export const ChatArea = memo(function ChatArea({
                 initial={prefersReducedMotion ? false : { y: -20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={prefersReducedMotion ? { opacity: 0 } : { y: -20, opacity: 0 }}
+                transition={prefersReducedMotion ? { duration: 0 } : undefined}
                 className="sticky top-0 z-deep flex h-(--navbar-h-base) shrink-0 items-center border-b border-border-subtle bg-surface px-(--spacing-4)"
               >
                 <m.button
@@ -519,6 +536,7 @@ export const ChatArea = memo(function ChatArea({
           />
           <TypingIndicator users={typingUsers!} prefersReducedMotion={prefersReducedMotion} />
           <MessageInput
+            key={`message-input-${selectedChatId}`}
             onSend={handleSendMessage}
             replyingTo={replyingTo}
             onCancelReply={onCancelReply}

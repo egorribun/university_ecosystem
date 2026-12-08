@@ -214,13 +214,11 @@ async def test_update_news_success_and_missing_paths_invalidate_cache() -> None:
     updated = _news_record()
     service.update_news.return_value = updated
     service.serialize_news = MagicMock(return_value={"id": NEWS_ID})
-    cache = _cache()
     data = MagicMock()
 
-    with (
-        patch.object(news_api, "get_cache", return_value=cache),
-        patch.object(news_api, "_increment_news_list_version", new_callable=AsyncMock),
-    ):
+    with patch.object(
+        news_api, "_increment_news_list_version", new_callable=AsyncMock
+    ) as bump:
         result = await call_injected(
             handler,
             id=NEWS_ID,
@@ -233,7 +231,7 @@ async def test_update_news_success_and_missing_paths_invalidate_cache() -> None:
     service.update_news.assert_awaited_once_with(
         NEWS_ID, data, owner_user_id=uuid.UUID(int=1)
     )
-    cache.invalidate.assert_awaited_once()
+    bump.assert_awaited_once()
 
     service.update_news.side_effect = ValueError("not found")
     with pytest.raises(HTTPException) as exc_info:
@@ -249,11 +247,9 @@ async def test_update_news_success_and_missing_paths_invalidate_cache() -> None:
 
     service.update_news.side_effect = None
     service.update_news.return_value = updated
-    disabled_cache = _cache(enabled=False)
-    with (
-        patch.object(news_api, "get_cache", return_value=disabled_cache),
-        patch.object(news_api, "_increment_news_list_version", new_callable=AsyncMock),
-    ):
+    with patch.object(
+        news_api, "_increment_news_list_version", new_callable=AsyncMock
+    ) as bump_disabled:
         assert await call_injected(
             handler,
             id=NEWS_ID,
@@ -262,18 +258,16 @@ async def test_update_news_success_and_missing_paths_invalidate_cache() -> None:
             user=_admin(),
             provides={"NewsService": service},
         ) == {"id": NEWS_ID}
-    disabled_cache.invalidate.assert_not_awaited()
+    bump_disabled.assert_awaited_once()
 
 
 async def test_delete_news_success_and_missing_paths_invalidate_cache() -> None:
     handler = inspect.unwrap(news_api.delete_news)
     service = AsyncMock()
-    cache = _cache()
 
-    with (
-        patch.object(news_api, "get_cache", return_value=cache),
-        patch.object(news_api, "_increment_news_list_version", new_callable=AsyncMock),
-    ):
+    with patch.object(
+        news_api, "_increment_news_list_version", new_callable=AsyncMock
+    ) as bump:
         service.delete_news.return_value = True
         assert await call_injected(
             handler,
@@ -282,14 +276,12 @@ async def test_delete_news_success_and_missing_paths_invalidate_cache() -> None:
             user=_admin(),
             provides={"NewsService": service},
         ) == {"ok": True}
-    cache.invalidate.assert_awaited_once()
+    bump.assert_awaited_once()
 
-    disabled_cache = _cache(enabled=False)
     service.delete_news.return_value = True
-    with (
-        patch.object(news_api, "get_cache", return_value=disabled_cache),
-        patch.object(news_api, "_increment_news_list_version", new_callable=AsyncMock),
-    ):
+    with patch.object(
+        news_api, "_increment_news_list_version", new_callable=AsyncMock
+    ) as bump_none:
         assert await call_injected(
             handler,
             id=NEWS_ID,
@@ -297,7 +289,7 @@ async def test_delete_news_success_and_missing_paths_invalidate_cache() -> None:
             user=_admin(),
             provides={"NewsService": service},
         ) == {"ok": True}
-    disabled_cache.invalidate.assert_not_awaited()
+    bump_none.assert_awaited_once()
 
     service.delete_news.return_value = False
     with pytest.raises(HTTPException) as exc_info:

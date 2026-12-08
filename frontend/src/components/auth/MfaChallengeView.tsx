@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { RotateCcw } from "lucide-react"
 
@@ -23,9 +23,12 @@ type MfaChallengeViewProps = {
 const secondaryActionClassName =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-xs px-3 text-sm font-medium text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-medium"
 
+/** Multi-factor verification screen supporting email OTP, authenticator TOTP, and recovery codes. */
 export function MfaChallengeView({ activeEmail, mfa }: MfaChallengeViewProps) {
   const { t } = useTranslation("auth")
   const [recoveryCode, setRecoveryCode] = useState("")
+  const [recoveryError, setRecoveryError] = useState<string | null>(null)
+  const recoveryErrorId = useId()
 
   const {
     otpChallenge,
@@ -35,6 +38,8 @@ export function MfaChallengeView({ activeEmail, mfa }: MfaChallengeViewProps) {
     mfaError,
     mfaErrorSource,
     generalMfaError,
+    setMfaError,
+    setMfaErrorSource,
     handleOtpVerify,
     handleEmailOtpVerify,
     handleResendEmailOtp,
@@ -42,6 +47,21 @@ export function MfaChallengeView({ activeEmail, mfa }: MfaChallengeViewProps) {
     setShowRecoveryInput,
     handleRecoveryVerify,
   } = mfa
+
+  const clearEmailError =
+    mfaErrorSource === "email_otp" && mfaError
+      ? () => {
+          setMfaError(null)
+          setMfaErrorSource(null)
+        }
+      : undefined
+  const clearTotpError =
+    mfaErrorSource === "totp" && mfaError
+      ? () => {
+          setMfaError(null)
+          setMfaErrorSource(null)
+        }
+      : undefined
 
   // The recovery link that opens the code field is removed with the OTP view,
   // so focus moves to the field instead of falling back to the page.
@@ -74,10 +94,16 @@ export function MfaChallengeView({ activeEmail, mfa }: MfaChallengeViewProps) {
         {showRecoveryInput ? (
           <form
             className="flex flex-col gap-4"
+            noValidate
             onSubmit={(event) => {
               event.preventDefault()
               const value = recoveryCode.trim()
-              if (value) handleRecoveryVerify(value)
+              if (!value) {
+                setRecoveryError(t("mfa.recovery.required"))
+                return
+              }
+              setRecoveryError(null)
+              handleRecoveryVerify(value)
             }}
           >
             <div className="flex flex-col gap-1 text-center">
@@ -92,11 +118,21 @@ export function MfaChallengeView({ activeEmail, mfa }: MfaChallengeViewProps) {
               placeholder="XXXX-XXXX-XXXX-XXXX"
               autoComplete="one-time-code"
               disabled={mfaBusy}
+              error={Boolean(recoveryError)}
+              aria-describedby={recoveryError ? recoveryErrorId : undefined}
               className={cn(authInputClassName, "text-center font-mono tracking-widest")}
               aria-label={t("mfa.recovery.inputLabel")}
               value={recoveryCode}
-              onChange={(event) => setRecoveryCode(event.target.value)}
+              onChange={(event) => {
+                setRecoveryCode(event.target.value)
+                if (recoveryError) setRecoveryError(null)
+              }}
             />
+            {recoveryError ? (
+              <p id={recoveryErrorId} role="alert" className="text-center text-xs text-error-text">
+                {recoveryError}
+              </p>
+            ) : null}
             <Button
               type="submit"
               disabled={mfaBusy}
@@ -113,6 +149,7 @@ export function MfaChallengeView({ activeEmail, mfa }: MfaChallengeViewProps) {
               className={cn(authLinkClassName, "self-center text-sm")}
               onClick={() => {
                 setRecoveryCode("")
+                setRecoveryError(null)
                 setShowRecoveryInput(false)
               }}
             >
@@ -138,6 +175,7 @@ export function MfaChallengeView({ activeEmail, mfa }: MfaChallengeViewProps) {
                   loading={mfaBusy}
                   error={mfaErrorSource === "email_otp" ? mfaError : null}
                   helperText={t("mfa.email.expires")}
+                  onErrorClear={clearEmailError}
                   onSubmit={handleEmailOtpVerify}
                 />
                 <button
@@ -171,6 +209,8 @@ export function MfaChallengeView({ activeEmail, mfa }: MfaChallengeViewProps) {
                   error={mfaErrorSource === "totp" ? mfaError : null}
                   helperText={null}
                   titleLevel={2}
+                  initialFocus={!emailChallenge}
+                  onErrorClear={clearTotpError}
                   onSubmit={handleOtpVerify}
                 />
               </>

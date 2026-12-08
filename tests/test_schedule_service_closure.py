@@ -193,7 +193,7 @@ async def test_update_schedule_uses_changed_group_and_skips_empty_teacher_lookup
     optimizer = MagicMock()
     optimizer.detect_conflicts = AsyncMock(return_value=[])
     service = ScheduleService(uow, optimizer)
-    data = ScheduleUpdate(group_id=target_group_id, teacher=None, weekday="Tuesday")
+    data = ScheduleUpdate(group_id=target_group_id, teacher=None, weekday="tuesday")
 
     with patch("app.services.audit_service.get_secure_audit_service") as factory:
         factory.return_value.record_domain_event = AsyncMock()
@@ -205,7 +205,7 @@ async def test_update_schedule_uses_changed_group_and_skips_empty_teacher_lookup
         target_group_id, None
     )
     target, existing = optimizer.detect_conflicts.await_args.args
-    assert target.weekday == "Tuesday"
+    assert target.weekday == "tuesday"
     assert target.teacher is None
     assert existing == []
 

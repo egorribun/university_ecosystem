@@ -59,7 +59,7 @@
 	# Requires the caddy-ratelimit plugin (see services/caddy/Dockerfile).
 	@ws_upgrade {
 		path /ws/*
-		header Connection *Upgrade*
+		header_regexp Connection (?i)\bupgrade\b
 	}
 	rate_limit @ws_upgrade {
 		zone ws_upgrades {
@@ -113,6 +113,9 @@
 			redir * /reset-password#{http.request.uri.query} 302
 		}
 	}
+
+	# Compression
+	encode zstd gzip
 
 	# --- Multi-service routing (Wave 131 SW4 Phase 4 deploy infrastructure) -
 	# Pre-W131: a single root-level reverse_proxy sent ALL traffic to backend

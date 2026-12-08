@@ -99,7 +99,6 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
   const initialProgress = clampProgress(data.progress_ms)
   const [progress, setProgress] = useState<number>(() => initialProgress)
   const startRef = useRef<number>(Date.now() - initialProgress)
-  const rafRef = useRef<number | null>(null)
   const prevTrackIdRef = useRef<string | null>(getNowPlayingTrackKey(data.track_id))
   const prevProgressRef = useRef<number>(initialProgress)
   const prevIsPlayingRef = useRef<boolean>(data.is_playing)
@@ -147,15 +146,13 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
     if (!shouldAnimate) {
       return
     }
-    const loop = () => {
+    const tick = () => {
       const elapsed = Date.now() - startRef.current
       setProgress(clampProgress(elapsed))
-      rafRef.current = requestAnimationFrame(loop)
     }
-    rafRef.current = requestAnimationFrame(loop)
+    const intervalId = window.setInterval(tick, 1_000)
     return () => {
-      cancelAnimationFrame(rafRef.current!)
-      rafRef.current = null
+      window.clearInterval(intervalId)
     }
   }, [clampProgress, shouldAnimate])
 
@@ -199,6 +196,12 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
   const progressBarTransition = useMemo(() => {
     return getNowPlayingProgressTransition(shouldAnimate, prefersReduce, reduced)
   }, [shouldAnimate, prefersReduce, reduced])
+
+  const trackAnnouncement = data.track_name
+    ? data.artists.length > 0
+      ? `${data.track_name} — ${data.artists.join(", ")}`
+      : data.track_name
+    : ""
 
   return (
     <a
@@ -264,7 +267,10 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
             </div>
           )}
         </div>
-        <div className="min-w-0 flex flex-col gap-1" aria-live="polite">
+        <div className="min-w-0 flex flex-col gap-1">
+          <span className="sr-only" aria-live="polite">
+            {trackAnnouncement}
+          </span>
           <h3
             className={`np-title font-medium leading-tight text-text-primary text-sm transition-opacity duration-fast ${
               isNowPlayingImageVisible(imageLoaded, safeAlbumImageUrl, imageError)

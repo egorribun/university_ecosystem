@@ -86,6 +86,7 @@ describe("fetchNotificationsList", () => {
     expect(result.items[0]?.title).toBe("Hi")
     expect(gen.listNotificationsApiV1NotificationsGet).toHaveBeenCalledWith({
       query: { cursor: undefined, limit: 20 },
+      throwOnError: true,
     })
   })
 
@@ -107,6 +108,7 @@ describe("fetchNotificationsList", () => {
     await fetchNotificationsList({ limit: 5 })
     expect(gen.listNotificationsApiV1NotificationsGet).toHaveBeenCalledWith({
       query: { cursor: undefined, limit: 5 },
+      throwOnError: true,
     })
   })
 })
@@ -443,6 +445,7 @@ describe("deleteSubscription + sendTest", () => {
     expect(await sendTest()).toEqual({ sent: 2 })
     vi.mocked(gen.sendTestApiV1PushTestPost).mockResolvedValue({ data: undefined } as never)
     await expect(sendTest()).rejects.toThrow("Failed to send test notification")
+    expect(gen.sendTestApiV1PushTestPost).toHaveBeenCalledWith({ throwOnError: true })
   })
 })
 
@@ -452,6 +455,9 @@ describe("getVapidPublicKey null-normalization", () => {
       data: { publicKey: "  BJ_key  " },
     } as never)
     expect(await getVapidPublicKey()).toBe("BJ_key")
+    expect(gen.getVapidPublicKeyApiV1PushVapidPublicKeyGet).toHaveBeenCalledWith({
+      throwOnError: true,
+    })
 
     // Keep the same focused test attached to the normalized expression so
     // per-test Stryker coverage cannot reduce the contract to the happy path.
@@ -500,6 +506,7 @@ describe("fetchPushTopics defaults", () => {
       has_preferences: false,
       updated_at: null,
     })
+    expect(gen.getPushTopicsApiV1PushTopicsGet).toHaveBeenCalledWith({ throwOnError: true })
   })
 
   it("defaults an omitted topics array and optional preference metadata", async () => {
@@ -541,6 +548,7 @@ describe("admin topics", () => {
     expect(result.email).toBe("a@b.c")
     expect(gen.adminGetUserTopicsApiV1PushAdminTopicsUserIdGet).toHaveBeenCalledWith({
       path: { user_id: UUID },
+      throwOnError: true,
     })
   })
 
@@ -568,6 +576,7 @@ describe("admin topics", () => {
     expect(gen.adminUpdateUserTopicsApiV1PushAdminTopicsUserIdPut).toHaveBeenCalledWith({
       path: { user_id: UUID },
       body: { topics: ["events"] },
+      throwOnError: true,
     })
   })
 
@@ -643,6 +652,12 @@ describe("announcePlatformRelease", () => {
     await announcePlatformRelease({ version: "1.4.1", notesRu: " RU ", notesEn: "" })
     expect(gen.announcePlatformReleaseApiV1PushAdminReleasesPost).toHaveBeenLastCalledWith({
       body: { version: "1.4.1", notes_ru: "RU" },
+      throwOnError: true,
+    })
+
+    await announcePlatformRelease({ version: "1.4.2", notesEn: " EN " })
+    expect(gen.announcePlatformReleaseApiV1PushAdminReleasesPost).toHaveBeenLastCalledWith({
+      body: { version: "1.4.2", notes_en: "EN" },
       throwOnError: true,
     })
   })

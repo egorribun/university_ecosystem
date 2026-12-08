@@ -32,6 +32,7 @@
   "attachmentSize": "{{size, number}} КБ",
   "attachFile": "Файл",
   "viewProfile": "Просмотр профиля",
+  "groupInfo": "О группе",
   "chatActions": "Действия чата",
   "clearChat": "Очистить чат",
   "deleteChat": "Удалить чат",

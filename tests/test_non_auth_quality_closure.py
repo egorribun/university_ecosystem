@@ -356,7 +356,8 @@ async def test_cwv_api_create_issue_renew_and_contract_error(
     monkeypatch.setattr(cwv_api, "issue_envelope", issue)
     monkeypatch.setattr(cwv_api, "renew_envelope", renew)
     request = SimpleNamespace(
-        headers={"origin": "https://staging.example.edu", "x-session-id": "session"}
+        headers={"origin": "https://staging.example.edu", "x-session-id": "session"},
+        state=SimpleNamespace(active_session=SimpleNamespace(jti="session")),
     )
     user = SimpleNamespace(id=principal)
     issued = await cwv_api.create_cwv_envelope(
@@ -418,7 +419,8 @@ async def test_cwv_api_ingest_commits_and_maps_duplicate(
         cwv_api, "build_observation", MagicMock(return_value=_trusted_observation())
     )
     request = SimpleNamespace(
-        headers={"origin": "https://staging.example.edu", "x-session-id": "session"}
+        headers={"origin": "https://staging.example.edu", "x-session-id": "session"},
+        state=SimpleNamespace(active_session=SimpleNamespace(jti="session")),
     )
     payload = SimpleNamespace(envelope="x" * 32, metric="LCP", value=1000.0)
     db = MagicMock(

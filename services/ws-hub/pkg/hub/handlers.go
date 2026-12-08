@@ -414,15 +414,15 @@ func (h *Hub) checkJTINotRevoked(ctx context.Context, jti string) error {
 // with the same ticket, only the first succeeds. The consumed JTI is then
 // checked against revoked:jti:{jti}; lookup failure rejects the upgrade.
 func (h *Hub) validateUpgradeTicketIdentity(ctx context.Context, ticket string) (upgradeTicketIdentity, error) {
-	if h.redisClient == nil {
-		return upgradeTicketIdentity{}, fmt.Errorf("redis not available for ticket validation")
+	if h.revocationRedisClient == nil {
+		return upgradeTicketIdentity{}, fmt.Errorf("revocation redis not available for ticket validation")
 	}
 	if err := validateTicketFormat(ticket); err != nil {
 		return upgradeTicketIdentity{}, err
 	}
 
 	key := wsTicketKeyPrefix + ticket
-	raw, err := h.redisClient.GetDel(ctx, key).Result()
+	raw, err := h.revocationRedisClient.GetDel(ctx, key).Result()
 	if err == goredis.Nil {
 		return upgradeTicketIdentity{}, fmt.Errorf("ticket not found or already used")
 	}

@@ -628,4 +628,36 @@ describe("EventDetailEditDialog", () => {
     expect(onError).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
   })
+
+  it("clears the selected image and preview after saving so reopening does not re-upload it (FE-UI-013)", async () => {
+    const user = userEvent.setup()
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:uploaded-once")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.uploadEventImage.mockResolvedValue("https://cdn.example/new-cover.jpg")
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const renderWith = (open: boolean) => (
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog {...baseProps} open={open} />
+      </QueryClientProvider>
+    )
+
+    try {
+      const { rerender } = render(renderWith(true))
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      await user.upload(input, new File(["img"], "cover.png", { type: "image/png" }))
+      await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+      await waitFor(() => expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1))
+
+      // Reopen dialog and save again without choosing a new file -> upload must NOT re-run.
+      rerender(renderWith(false))
+      rerender(renderWith(true))
+      await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+      await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(2))
+      expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1)
+      expect(revokeObjectUrl).toHaveBeenCalledWith("blob:uploaded-once")
+    } finally {
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
 })

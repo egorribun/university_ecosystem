@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import secrets
 import threading
 import time
 from typing import Any, cast
@@ -77,8 +78,8 @@ if current >= limit then
     return {0, 0, retry_after_ms}
 end
 
--- 3. Record the current request with a unique member
-local member = tostring(now_ms) .. ":" .. tostring(math.random(0, 999999))
+-- 3. Record the current request with a unique member (caller-provided CSPRNG nonce)
+local member = tostring(now_ms) .. ":" .. ARGV[4]
 redis.call("ZADD", key, now_ms, member)
 
 -- 4. TTL cleanup
@@ -103,6 +104,7 @@ class RedisSlidingWindowStrategy:
         window_ms = max(int(window_seconds * 1000), 1)
         now_ms = int(time.time() * 1000)
         redis_key = f"rate-limit:{key}"
+        member_nonce = secrets.token_hex(8)
 
         try:
             try:
@@ -117,6 +119,7 @@ class RedisSlidingWindowStrategy:
                     str(limit),
                     str(now_ms),
                     str(window_ms),
+                    member_nonce,
                 )
             except NoScriptError:
                 # RZ-25-04: Invalidate under lock to prevent TOCTOU race with _load_script_sha.
@@ -131,6 +134,7 @@ class RedisSlidingWindowStrategy:
                     str(limit),
                     str(now_ms),
                     str(window_ms),
+                    member_nonce,
                 )
             result = cast(list[Any], eval_result)
         except RedisError as exc:

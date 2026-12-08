@@ -221,9 +221,10 @@ export function NewChatModal({
     <AnimatePresence>
       {open && (
         <m.div
-          initial={{ opacity: 0 }}
+          initial={prefersReducedMotion ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
+          transition={prefersReducedMotion ? { duration: 0 } : undefined}
           className="fixed inset-0 flex items-center justify-center z-modal p-4"
           role="presentation"
         >

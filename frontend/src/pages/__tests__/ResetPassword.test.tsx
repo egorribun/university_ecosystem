@@ -118,6 +118,12 @@ const renderWithToken = () =>
   })
 
 describe("ResetPassword page", () => {
+  it("renders the reset password form with noValidate so valibot owns validation", async () => {
+    await renderWithToken()
+    const passwordInput = await screen.findByLabelText(matchText(tAuth("fields.password")))
+    expect(passwordInput.closest("form")).toHaveAttribute("novalidate")
+  })
+
   afterEach(() => {
     cleanup()
   })

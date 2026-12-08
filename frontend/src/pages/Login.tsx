@@ -55,7 +55,7 @@ const Login = () => {
     if (user && !redirectedRef.current) {
       redirectedRef.current = true
       const target = resolveRedirectPath((search as { redirect?: unknown } | null)?.redirect)
-      navigate({ to: target, replace: true })
+      navigate({ href: target, replace: true })
     }
   }, [clearLogoutNotice, clearOfflineChangesDiscarded, user, navigate, search])
 

@@ -43,7 +43,7 @@
 	# The backend applies its own limiter as defense in depth.
 	@ws_upgrade {
 		path /ws/*
-		header Connection *Upgrade*
+		header_regexp Connection (?i)\bupgrade\b
 	}
 	rate_limit @ws_upgrade {
 		zone ws_upgrades {

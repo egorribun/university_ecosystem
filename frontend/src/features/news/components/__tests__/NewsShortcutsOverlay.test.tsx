@@ -61,6 +61,9 @@ describe("NewsShortcutsOverlay", () => {
     const dialog = screen.getByRole("dialog")
     expect(dialog).toHaveAccessibleName("Keyboard shortcuts")
     expect(dialog).toHaveAccessibleDescription("Press ? or Esc to close")
+    const footerHint = within(dialog).getByText("Press ? or Esc to close")
+    expect(footerHint).toHaveClass("text-text-secondary")
+    expect(footerHint.className).not.toContain("opacity-medium")
     await user.click(within(dialog).getByRole("heading"))
     expect(dialog).toBeInTheDocument()
 

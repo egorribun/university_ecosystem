@@ -39,10 +39,10 @@ export function ScheduleShortcutsOverlay({ open, onClose }: ScheduleShortcutsOve
         <BodyPortal key="schedule-shortcuts">
           <m.div
             className="fixed inset-0 z-modal flex items-center justify-center p-4 print:hidden"
-            initial={{ opacity: 0 }}
+            initial={prefersReduced ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            transition={prefersReduced ? { duration: 0 } : { duration: 0.2 }}
           >
             {/* Scrim */}
             <div

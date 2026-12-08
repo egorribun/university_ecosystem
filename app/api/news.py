@@ -95,10 +95,6 @@ async def _increment_news_list_version(cache: Any | None = None) -> None:
     await news_cache_version.increment(cache)
 
 
-def _news_item_cache_key(id: uuid.UUID | int, locale: str) -> str:
-    return f"ue:news:item:{id}:{locale}"
-
-
 @router.post(
     "",
     response_model=schemas.NewsOut,
@@ -273,9 +269,6 @@ async def update_news(
         raise_not_found("news", locale)
 
     await _increment_news_list_version()
-    cache = get_cache()
-    if cache.enabled:
-        await cache.invalidate(_news_item_cache_key(id, locale))
     serialized = service.serialize_news(updated, locale)
     return serialized
 
@@ -299,9 +292,6 @@ async def delete_news(
         raise_not_found("news", locale)
 
     await _increment_news_list_version()
-    cache = get_cache()
-    if cache.enabled:
-        await cache.invalidate(_news_item_cache_key(id, locale))
     return {"ok": True}
 
 
@@ -323,6 +313,7 @@ async def like_news(
     if not news:
         raise_not_found("news", locale)
     is_liked = await service.toggle_like(id, user.id)
+    await _increment_news_list_version()
     return {"is_liked": is_liked}
 
 
@@ -365,6 +356,7 @@ async def comment_on_news(
         raise_validation_error("errors.validation.required", locale)
 
     comment = await service.create_comment(id, user.id, content, locale=locale)
+    await _increment_news_list_version()
 
     return {
         "id": comment.id,
@@ -449,6 +441,7 @@ async def update_comment(
         raise_validation_error("errors.validation.required", locale)
     try:
         comment = await service.update_comment(comment_id, user.id, data.content)
+        await _increment_news_list_version()
         return {
             "id": comment.id,
             "content": comment.content,
@@ -480,6 +473,7 @@ async def delete_comment(
             # moderation exception needs the authoritative administrator grant.
             await ensure_admin(checker, user, request)
             await service.delete_comment(comment_id, user.id, is_admin=True)
+        await _increment_news_list_version()
         return {"ok": True}
     except LookupError:
         raise_not_found("news", locale, exact_key="errors.not_found")

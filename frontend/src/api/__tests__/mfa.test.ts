@@ -83,12 +83,12 @@ describe("api/mfa — TOTP enrollment wrappers", () => {
     })
   })
 
-  it("listTotpEnrollments returns the enrollment list (no args forwarded)", async () => {
+  it("listTotpEnrollments passes throwOnError and returns the enrollment list", async () => {
     const list = [{ id: "e1" }, { id: "e2" }]
     vi.mocked(gen.listTotpEnrollmentsApiV1AuthMfaTotpGet).mockResolvedValue(ok(list) as never)
 
     await expect(listTotpEnrollments()).resolves.toEqual(list)
-    expect(gen.listTotpEnrollmentsApiV1AuthMfaTotpGet).toHaveBeenCalledTimes(1)
+    expect(gen.listTotpEnrollmentsApiV1AuthMfaTotpGet).toHaveBeenCalledWith({ throwOnError: true })
   })
 
   it("deleteTotpEnrollment sends the enrollment id as a path param", async () => {

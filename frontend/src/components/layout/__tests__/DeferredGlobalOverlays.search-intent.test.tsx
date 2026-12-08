@@ -125,6 +125,16 @@ describe("deferred real SearchDialog shortcut intent", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
+  it("opens deferred search on Russian keyboard layout Ctrl+KeyK", async () => {
+    await renderDeferredSearch()
+    expect(readiness).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(document, { key: "л", code: "KeyK", ctrlKey: true })
+
+    await waitFor(() => expect(readiness).toHaveBeenCalledTimes(1))
+    await expectSearchFocused()
+  })
+
   it("toggles mounted search exactly once for each shortcut", async () => {
     await renderDeferredSearch()
     fireEvent.keyDown(document, { key: "x" })

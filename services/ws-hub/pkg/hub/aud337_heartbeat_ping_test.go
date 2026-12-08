@@ -335,7 +335,6 @@ func TestAUD337BatchDisconnectPathsPreserveRequestedCloseCode(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			h, _ := newAUD337Hub()
 			client, conn, _ := startAUD337ClientWithBeforePumps(t, h, 8, true, func(client *Client, writerDone <-chan struct{}) {
-				client.SessionJTI = "aud337-session-jti"
 				installAUD337WriterCancelBarrier(t, client, writerDone)
 			})
 

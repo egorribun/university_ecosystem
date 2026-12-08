@@ -41,6 +41,7 @@ describe("subscribe", () => {
     // Module mocks survive resetModules; clearAllMocks only clears their calls.
     // Each test starts without the fallback registration installed by another test.
     vi.mocked(registerServiceWorker).mockReset().mockResolvedValue(null)
+    vi.mocked(getVapidPublicKey).mockReset()
     vi.mocked(saveSubscription).mockResolvedValue({} as any)
     vi.mocked(deleteSubscription).mockResolvedValue(undefined)
 
@@ -702,15 +703,35 @@ describe("subscribe", () => {
       expect(key).toBe("api-key-456")
     })
 
-    it("caches a null result when the VAPID API fails", async () => {
+    it("does not cache null on transient VAPID fetch failure and deduplicates concurrent requests (FE-CORE-011)", async () => {
       vi.stubEnv("VITE_VAPID_PUBLIC_KEY", "")
-      vi.mocked(getVapidPublicKey).mockRejectedValue(new Error("vapid unavailable"))
+      vi.mocked(getVapidPublicKey).mockRejectedValueOnce(new Error("vapid unavailable"))
 
       await withExpectedConsole("warn", "Failed to fetch VAPID public key", () =>
         expect(mod.resolveVapidPublicKey()).resolves.toBeNull()
       )
-      await expect(mod.resolveVapidPublicKey()).resolves.toBeNull()
-      expect(getVapidPublicKey).toHaveBeenCalledTimes(1)
+
+      let resolveRetry!: (value: string | null) => void
+      vi.mocked(getVapidPublicKey).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRetry = resolve
+          })
+      )
+
+      const first = mod.resolveVapidPublicKey()
+      const second = mod.resolveVapidPublicKey()
+      expect(getVapidPublicKey).toHaveBeenCalledTimes(2)
+
+      resolveRetry("recovered-key-789")
+      await expect(Promise.all([first, second])).resolves.toEqual([
+        "recovered-key-789",
+        "recovered-key-789",
+      ])
+
+      // Subsequent calls use the cached valid key without re-fetching.
+      await expect(mod.resolveVapidPublicKey()).resolves.toBe("recovered-key-789")
+      expect(getVapidPublicKey).toHaveBeenCalledTimes(2)
     })
   })
 

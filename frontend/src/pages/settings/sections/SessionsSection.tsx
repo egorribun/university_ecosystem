@@ -105,7 +105,7 @@ export function SessionsSection({
                 session.is_current || isRevoked || revokeSessionPending || identityPending
 
               return (
-                <SessionItem key={session.id} data-revoked={isRevoked ? "true" : undefined}>
+                <SessionItem key={session.id} revoked={isRevoked}>
                   <div className="min-w-0">
                     {/* Each session is titled by its device, one level below
                         the card's title; body tracking, not the heading's. */}

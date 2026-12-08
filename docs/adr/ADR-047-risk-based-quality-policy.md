@@ -3614,3 +3614,29 @@ hosted-check or release evidence.
   No other gate, threshold, comparator, crate or advisory changes. The owner
   approved this route on 2026-12-07. This record is not scanner, hosted-check
   or release evidence.
+
+### MVP Audit Wave 1b Helm chart values & schema source projection (owner approved 2026-12-08)
+
+The owner approved a source-only predecessor projection on 2026-12-08 for
+`charts/university-ecosystem/values.yaml` and
+`charts/university-ecosystem/values.schema.json` to close three infrastructure
+audit findings without altering any security disposition or scanner baseline:
+
+- `INFRA-010`: declare `global.security.allowInsecureImages: false` explicitly
+  in `charts/university-ecosystem/values.yaml` (matching the nil-safe guard in
+  `validate-config.yaml`).
+- `INFRA-004`: declare typed `backend.config.eventFileScannerHost` (`"clamav"`)
+  and `backend.config.eventFileScannerPort` (`3310`) in `values.yaml` and
+  `values.schema.json` so staging/production deployments render explicit clamd
+  endpoints and NetworkPolicy egress rules.
+- `INFRA-007`: synchronize `backup.postgresImage` in `values.yaml` with the
+  pinned `pgvector/pgvector:pg17` digest already used by Docker Compose and
+  enforced by Kyverno `cluster-policies.yaml`.
+
+The reversible source projection `_w1b_helm_values_source_predecessor` in
+`tests/test_verify_secrets_baseline.py` restores the exact 2026-12-03
+`campusTimezone` chart predecessors before any older chain layer runs. No
+disposition, baseline finding, Gitleaks fingerprint, Semgrep row or expiry
+changes: the inventory remains 524 dispositions, 242 baseline entries, 27
+Gitleaks fingerprints and 15 Semgrep rows. This record is not scanner,
+hosted-check or release evidence.

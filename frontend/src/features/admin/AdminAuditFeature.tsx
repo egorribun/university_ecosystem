@@ -67,7 +67,7 @@ const getFieldList = (fields: unknown, unavailable: string, noFields: string) =>
   return fields.length > 0 ? fields.join(", ") : noFields
 }
 
-const Row = memo(function Row({ log }: { log: AuditLog }) {
+const Row = memo(function Row({ log, locale }: { log: AuditLog; locale: string }) {
   const [open, setOpen] = useState(false)
   const { t } = useTranslation("admin")
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
@@ -133,10 +133,10 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
         <td className="px-4 py-3">
           <div className="flex flex-col">
             <span className="text-sm font-medium text-text-primary">
-              {formatCampusDate(log.created_at, presets.auditDate, "en-US", timeZone)}
+              {formatCampusDate(log.created_at, presets.auditDate, locale, timeZone)}
             </span>
             <span className="text-xs text-text-secondary">
-              {formatCampusDate(log.created_at, presets.auditTime, "en-US", timeZone)}
+              {formatCampusDate(log.created_at, presets.auditTime, locale, timeZone)}
             </span>
           </div>
         </td>
@@ -179,6 +179,7 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
                 title={signatureTitle}
               >
                 <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                <span className="sr-only">{signatureTitle}</span>
               </div>
             ) : signatureState === "invalid" ? (
               <div
@@ -186,6 +187,7 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
                 title={signatureTitle}
               >
                 <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+                <span className="sr-only">{signatureTitle}</span>
               </div>
             ) : (
               <div
@@ -193,6 +195,7 @@ const Row = memo(function Row({ log }: { log: AuditLog }) {
                 title={signatureTitle}
               >
                 <Info className="h-4 w-4" aria-hidden="true" />
+                <span className="sr-only">{signatureTitle}</span>
               </div>
             )}
           </div>
@@ -338,7 +341,8 @@ export function AdminAuditFeature() {
     setPage(0)
   }, [debouncedResourceType, debouncedAction])
 
-  const { t } = useTranslation("admin")
+  const { t, i18n } = useTranslation("admin")
+  const locale = i18n?.language?.startsWith("ru") ? "ru-RU" : "en-US"
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   const {
@@ -436,11 +440,9 @@ export function AdminAuditFeature() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border-subtle">
-                    <AnimatePresence mode="popLayout">
-                      {logs.map((log) => (
-                        <Row key={log.id} log={log} />
-                      ))}
-                    </AnimatePresence>
+                    {logs.map((log) => (
+                      <Row key={log.id} log={log} locale={locale} />
+                    ))}
                   </tbody>
                 </table>
               </AdminTableScroll>

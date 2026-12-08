@@ -98,9 +98,11 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   const isSchedulePending = isLoading || Boolean(isIdentityUnconfirmed)
 
   // The mini-calendar navigates months on its own; its lesson dots follow the month it shows.
-  // It opens on the campus month, which differs from the browser's around midnight.
-  const [miniCalendarMonth, setMiniCalendarMonth] = useState(() =>
-    getCampusToday(nowTick, timeZone)
+  // Before user selection it derives from nowTick so SSR epoch placeholders transition cleanly.
+  const [selectedMiniCalendarMonth, setSelectedMiniCalendarMonth] = useState<Date | null>(null)
+  const miniCalendarMonth = useMemo(
+    () => selectedMiniCalendarMonth ?? getCampusToday(nowTick, timeZone),
+    [selectedMiniCalendarMonth, nowTick, timeZone]
   )
   const miniCalendarLessonDays = useMemo(
     () => lessonDaysForMonth(miniCalendarMonth),
@@ -206,6 +208,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
 
   /* ── Keyboard navigation ──────────────────────────────── */
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [focusedCell, setFocusedCell] = useState<{ row: number; col: number } | null>(null)
 
   const keyboardRows = useMemo(
     () => buildTable(displaySchedule, visibleWeekdayBackend),
@@ -214,6 +217,18 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   const todayVisibleColIdx = hasToday
     ? visibleWeekdayBackend.indexOf(weekdayBackend[todayIdx] ?? "")
     : -1
+
+  const keyboardTargetLesson = focusedCell
+    ? (keyboardRows[focusedCell.row]?.[focusedCell.col] ?? null)
+    : selectedLesson
+
+  const handleKbSelect = useCallback((row: number, col: number) => {
+    setFocusedCell({ row, col })
+  }, [])
+
+  const handleKbClear = useCallback(() => {
+    setFocusedCell(null)
+  }, [])
 
   const handleKbOpen = useCallback(
     (row: number, col: number) => {
@@ -224,10 +239,10 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   )
 
   const handleKbEdit = useCallback(() => {
-    if (selectedLesson && (user?.role === "admin" || user?.role === "teacher")) {
-      openDialog("edit", selectedLesson)
+    if (keyboardTargetLesson && (user?.role === "admin" || user?.role === "teacher")) {
+      openDialog("edit", keyboardTargetLesson)
     }
-  }, [selectedLesson, user?.role, openDialog])
+  }, [keyboardTargetLesson, user?.role, openDialog])
 
   const handleToggleShortcuts = useCallback(() => setShortcutsOpen((v) => !v), [])
 
@@ -237,10 +252,10 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   }, [])
 
   const handleKbDelete = useCallback(() => {
-    if (selectedLesson && (user?.role === "admin" || user?.role === "teacher")) {
-      requestDeleteLesson(selectedLesson.id)
+    if (keyboardTargetLesson && (user?.role === "admin" || user?.role === "teacher")) {
+      requestDeleteLesson(keyboardTargetLesson.id)
     }
-  }, [selectedLesson, user?.role, requestDeleteLesson])
+  }, [keyboardTargetLesson, user?.role, requestDeleteLesson])
 
   useScheduleKeyboardNav({
     colCount: visibleWeekdayBackend.length,
@@ -253,6 +268,8 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
       activeDialog === null &&
       !settingsOpen &&
       pendingDeleteId === null,
+    onSelect: handleKbSelect,
+    onClear: handleKbClear,
     onEdit: handleKbEdit,
     onDelete: handleKbDelete,
     onOpen: handleKbOpen,
@@ -442,7 +459,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                   lessonDays={miniCalendarLessonDays}
                   month={miniCalendarMonth}
                   nowTick={nowTick}
-                  onMonthChange={setMiniCalendarMonth}
+                  onMonthChange={setSelectedMiniCalendarMonth}
                   isLoading={isLoading}
                 />
               </FadeSection>

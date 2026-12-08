@@ -117,7 +117,7 @@ const ButtonBase = <T extends ElementType = "button">(
       ref={ref}
       className={cn(
         buttonVariants({ variant, size, fullWidth }),
-        isDisabled && "pointer-events-none opacity-(--opacity-strong)",
+        isDisabled && "pointer-events-none",
         className
       )}
       // Only an explicitly disabled button leaves the tab order. A loading one
@@ -130,7 +130,11 @@ const ButtonBase = <T extends ElementType = "button">(
       data-haptic={haptics ? (typeof haptics === "string" ? haptics : "light") : undefined}
       {...otherProps}
     >
-      {leadingIcon ? <span className="-ml-1 inline-flex items-center">{leadingIcon}</span> : null}
+      {leadingIcon ? (
+        <span className={cn("-ml-1 inline-flex items-center", loading && "opacity-0")}>
+          {leadingIcon}
+        </span>
+      ) : null}
       {/* Laid out like the icon slots, so an icon passed as a child sits in
           the row instead of stacking: preflight makes <svg> a block. */}
       <span
@@ -138,7 +142,11 @@ const ButtonBase = <T extends ElementType = "button">(
       >
         {children}
       </span>
-      {trailingIcon ? <span className="-mr-1 inline-flex items-center">{trailingIcon}</span> : null}
+      {trailingIcon ? (
+        <span className={cn("-mr-1 inline-flex items-center", loading && "opacity-0")}>
+          {trailingIcon}
+        </span>
+      ) : null}
       {loading ? (
         <span
           className="pointer-events-none absolute inset-0 flex items-center justify-center"

@@ -24,6 +24,7 @@ import (
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/extra/redisprometheus/v9"
 	"github.com/redis/go-redis/v9"
 	ginprometheus "github.com/zsais/go-gin-prometheus"
@@ -90,6 +91,9 @@ var (
 	listenAndServeH3ServerFunc = func(server *http3.Server) error { return server.ListenAndServe() }
 	shutdownH3ServerFunc       = func(server *http3.Server, ctx context.Context) error { return server.Shutdown(ctx) }
 	shutdownHTTPServerFunc     = func(server *http.Server, ctx context.Context) error { return server.Shutdown(ctx) }
+	metricsListenAddr          = ":9102"
+	listenAndServeMetricsFunc  = func(server *http.Server) error { return server.ListenAndServe() }
+	shutdownMetricsServerFunc  = func(server *http.Server, ctx context.Context) error { return server.Shutdown(ctx) }
 	setupGinPrometheusFunc     = func(router *gin.Engine) {
 		if gin.Mode() == gin.TestMode || os.Getenv("GIN_MODE") == "test" || flag.Lookup("test.v") != nil {
 			return
@@ -100,8 +104,21 @@ var (
 
 func configureGinPrometheus(router *gin.Engine) {
 	p := ginprometheus.NewPrometheus("gin")
-	p.SetListenAddress(":9102")
-	p.Use(router)
+	router.Use(p.HandlerFunc())
+}
+
+func newMetricsServer(addr string) *http.Server {
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", promhttp.Handler())
+	return &http.Server{
+		Addr:              addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 13,
+	}
 }
 
 func callInitTracer(ctx context.Context, cfg *config.Config) (*sdktrace.TracerProvider, error) {
@@ -248,6 +265,27 @@ func callShutdownHTTPServer(server *http.Server, ctx context.Context) error {
 	return fn(server, ctx)
 }
 
+func callMetricsListenAddr() string {
+	hooksMu.RLock()
+	addr := metricsListenAddr
+	hooksMu.RUnlock()
+	return addr
+}
+
+func callListenAndServeMetricsServer(server *http.Server) error {
+	hooksMu.RLock()
+	fn := listenAndServeMetricsFunc
+	hooksMu.RUnlock()
+	return fn(server)
+}
+
+func callShutdownMetricsServer(server *http.Server, ctx context.Context) error {
+	hooksMu.RLock()
+	fn := shutdownMetricsServerFunc
+	hooksMu.RUnlock()
+	return fn(server, ctx)
+}
+
 func callSetupGinPrometheus(router *gin.Engine) {
 	hooksMu.RLock()
 	fn := setupGinPrometheusFunc
@@ -279,6 +317,7 @@ func newHealthyRedisClient(ctx context.Context, redisURL string) (*redis.Client,
 // and the rate-limiter cleanup worker have stopped.
 type routerLifecycle struct {
 	once                  sync.Once
+	jwtMiddleware         *middleware.JWTMiddleware
 	rateLimiter           *middleware.RateLimiter
 	revocationRedisClient *redis.Client
 	err                   error
@@ -286,6 +325,9 @@ type routerLifecycle struct {
 
 func (lifecycle *routerLifecycle) Close() error {
 	lifecycle.once.Do(func() {
+		if lifecycle.jwtMiddleware != nil {
+			lifecycle.jwtMiddleware.Wait()
+		}
 		var closeErrors []error
 		if lifecycle.rateLimiter != nil {
 			if err := callCloseRateLimiter(lifecycle.rateLimiter); err != nil {
@@ -552,6 +594,34 @@ func isPublicCSPReportRoute(subPath, method string) bool {
 	return method == http.MethodPost && subPath == "/csp-report"
 }
 
+// isPublicReadRoute matches only backend-verified anonymous GET/HEAD endpoints
+// (ARCH-001) without weakening any protected sibling or mutation route.
+func isPublicReadRoute(subPath, method string) bool {
+	if method != http.MethodGet && method != http.MethodHead {
+		return false
+	}
+	switch subPath {
+	case "/news", "/groups", "/stories", "/schedule/ics", "/push/vapid-public-key":
+		return true
+	}
+	if rest, ok := strings.CutPrefix(subPath, "/news/"); ok {
+		return isSinglePathSegment(rest) || isNewsInteractionsSubPath(rest)
+	}
+	if rest, ok := strings.CutPrefix(subPath, "/schedule/"); ok {
+		return isSinglePathSegment(rest)
+	}
+	return false
+}
+
+func isSinglePathSegment(rest string) bool {
+	return rest != "" && !strings.Contains(rest, "/")
+}
+
+func isNewsInteractionsSubPath(rest string) bool {
+	id, ok := strings.CutSuffix(rest, "/interactions")
+	return ok && isSinglePathSegment(id)
+}
+
 // configureJWKSBackendTLS presents the SPIFFE client identity only when the JWKS
 // endpoint is the internal backend origin. Public JWKS URLs keep ordinary
 // certificate verification because the internal trust bundle does not sign them.
@@ -725,6 +795,13 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	}
 	lifecycle.rateLimiter = rateLimiter
 	router.Use(rateLimiter.Middleware(ctx))
+	router.Use(func(c *gin.Context) {
+		if hasUnsafeRequestPath(c.Request.URL) {
+			c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": "endpoint not found"})
+			return
+		}
+		c.Next()
+	})
 
 	// Prometheus
 	callSetupGinPrometheus(router)
@@ -766,6 +843,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		jwtIssuer = middleware.DefaultJWTIssuer
 	}
 	jwtMiddleware := middleware.NewJWTMiddlewareWithConfigAndIssuer(cfg.JWTSecret, cfg.JWKSPublicKeyPEM, revocationRedisClient, middleware.DefaultL1CacheConfig(), jwtAudience, jwtIssuer)
+	lifecycle.jwtMiddleware = jwtMiddleware
 	// PERF-W17-02: Pre-populate L1 cache from Redis to avoid cold-start thundering herd.
 	jwtMiddleware.WarmL1Cache(ctx)
 	jwtMiddleware.ListenForRevocations(ctx)
@@ -788,14 +866,16 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		w.WriteHeader(http.StatusBadGateway)
 	}
 	wsProxyFn := handlers.ProxyHandler(wsProxy, internalSecret)
-	ticketAuthFn := jwtMiddleware.Validate(ctx)
+	validateAuthFn := jwtMiddleware.Validate(ctx)
+	optionalAuthFn := jwtMiddleware.Optional(ctx)
+	publicOptionalAuthFn := callOptionalAuthHandler(jwtMiddleware, ctx)
 	authenticatedRateLimitFn := rateLimiter.AuthenticatedMiddleware(ctx)
 	wsPathProxyFn := func(c *gin.Context) {
 		// Gin does not permit a static /ws/ticket route beside /ws/*path. Keep
 		// the wildcard but dispatch only the exact ticket path to the authenticated
 		// backend; every other /ws/* route remains owned by ws-hub.
 		if c.Param("path") == "/ticket" {
-			ticketAuthFn(c)
+			validateAuthFn(c)
 			if c.IsAborted() {
 				return
 			}
@@ -839,15 +919,16 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 			if (subPath == "/campus/config" && c.Request.Method == http.MethodGet) ||
 				strings.HasPrefix(subPath, "/auth/") || isPublicPasswordRecoveryRoute(subPath, c.Request.Method) ||
 				isPublicCSPReportRoute(subPath, c.Request.Method) ||
+				isPublicReadRoute(subPath, c.Request.Method) ||
 				(strings.HasPrefix(subPath, "/img/") &&
 					(c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead)) {
-				// Auth routes and the campus config read use optional JWT.
-				// Public media reads also need optional JWT so browser image tags can
-				// reach the backend's positive-prefix S3 image proxy without a token.
-				jwtMiddleware.Optional(ctx)(c)
+				// Auth routes, public catalog/schedule/news/VAPID reads, and the
+				// campus config read use optional JWT. Public media reads also use
+				// optional JWT so browser image tags can reach the backend proxy.
+				optionalAuthFn(c)
 			} else {
 				// All other v1 routes: require JWT
-				jwtMiddleware.Validate(ctx)(c)
+				validateAuthFn(c)
 			}
 			if c.IsAborted() {
 				return
@@ -859,7 +940,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 			fileFn(c)
 		})
 		api.Any("/admin/*path", func(c *gin.Context) {
-			jwtMiddleware.Validate(ctx)(c)
+			validateAuthFn(c)
 			if c.IsAborted() {
 				return
 			}
@@ -870,7 +951,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 			proxyFn(c)
 		})
 		api.Any("/public/*path", func(c *gin.Context) {
-			callOptionalAuthHandler(jwtMiddleware, ctx)(c)
+			publicOptionalAuthFn(c)
 			if c.IsAborted() {
 				return
 			}
@@ -899,8 +980,12 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	return router, nil
 }
 
-func hasUnsafeNoRoutePathSegments(p string) bool {
+func hasUnsafePathValue(p string) bool {
 	if p == "" || strings.ContainsRune(p, 0) || strings.Contains(p, "\\") || strings.Contains(p, "//") {
+		return true
+	}
+	lower := strings.ToLower(p)
+	if strings.Contains(lower, "%2e") || strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") || strings.Contains(lower, "%00") {
 		return true
 	}
 	for _, seg := range strings.Split(p, "/") {
@@ -911,15 +996,78 @@ func hasUnsafeNoRoutePathSegments(p string) bool {
 	return false
 }
 
-func isBlockedNoRoutePath(rawPath string) bool {
-	if hasUnsafeNoRoutePathSegments(rawPath) {
+func hasUnsafeRequestPath(u *url.URL) bool {
+	if u == nil || hasUnsafePathValue(u.Path) {
 		return true
 	}
+	return u.RawPath != "" && hasUnsafePathValue(u.RawPath)
+}
+
+func isBlockedNoRoutePath(rawPath string) bool {
 	cleaned := strings.ToLower(path.Clean(rawPath))
 	return cleaned == "/graphql" ||
 		strings.HasPrefix(cleaned, "/graphql/") ||
 		cleaned == "/api" ||
-		strings.HasPrefix(cleaned, "/api/")
+		strings.HasPrefix(cleaned, "/api/") ||
+		cleaned == "/health" ||
+		strings.HasPrefix(cleaned, "/health/") ||
+		cleaned == "/readiness" ||
+		strings.HasPrefix(cleaned, "/readiness/") ||
+		cleaned == "/metrics" ||
+		strings.HasPrefix(cleaned, "/metrics/")
+}
+
+func startH3Server(wg *sync.WaitGroup, cfg *config.Config, router *gin.Engine, logger *slog.Logger) *http3.Server {
+	if !cfg.H3Enabled {
+		return nil
+	}
+	tlsConfig, err := prepareTLSConfig(cfg, logger)
+	if err != nil {
+		logger.ErrorContext(context.Background(), "Failed to prepare TLS config for HTTP/3 listener", "err", err)
+		return nil
+	}
+	h3Addr := ":" + cfg.H3Port
+	h3Server := &http3.Server{
+		Addr:            h3Addr,
+		Handler:         router,
+		TLSConfig:       http3.ConfigureTLSConfig(tlsConfig),
+		EnableDatagrams: true,
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		logger.InfoContext(context.Background(), "Starting HTTP/3 QUIC listener", "addr", h3Addr)
+		if err := callListenAndServeH3Server(h3Server); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.ErrorContext(context.Background(), "HTTP/3 QUIC listener error", "err", err)
+		}
+	}()
+	return h3Server
+}
+
+func startMetricsServer(wg *sync.WaitGroup, logger *slog.Logger) *http.Server {
+	metricsSrv := newMetricsServer(callMetricsListenAddr())
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if err := callListenAndServeMetricsServer(metricsSrv); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.ErrorContext(context.Background(), "Metrics server error", "err", err)
+		}
+	}()
+	return metricsSrv
+}
+
+func shutdownManagedServers(shutdownCtx context.Context, logger *slog.Logger, srv, metricsSrv *http.Server, h3Server *http3.Server) {
+	if h3Server != nil {
+		if err := callShutdownH3Server(h3Server, shutdownCtx); err != nil {
+			logger.ErrorContext(shutdownCtx, "HTTP/3 server forced to shutdown", "err", err)
+		}
+	}
+	if err := callShutdownHTTPServer(srv, shutdownCtx); err != nil {
+		logger.ErrorContext(shutdownCtx, "Server forced to shutdown", "err", err)
+	}
+	if err := callShutdownMetricsServer(metricsSrv, shutdownCtx); err != nil {
+		logger.ErrorContext(shutdownCtx, "Metrics server forced to shutdown", "err", err)
+	}
 }
 
 func runServer(cfg *config.Config, router *gin.Engine, logger *slog.Logger, signalChannels ...chan os.Signal) error {
@@ -940,34 +1088,17 @@ func runServer(cfg *config.Config, router *gin.Engine, logger *slog.Logger, sign
 		MaxHeaderBytes: 1 << 13,
 	}
 
-	// HTTP/3 QUIC Listener (UDP 8443)
-	var h3Server *http3.Server
-	if cfg.H3Enabled {
-		tlsConfig, err := prepareTLSConfig(cfg, logger)
-		if err != nil {
-			logger.ErrorContext(context.Background(), "Failed to prepare TLS config for HTTP/3 listener", "err", err)
-		} else {
-			h3Addr := ":" + cfg.H3Port
-			h3Server = &http3.Server{
-				Addr:            h3Addr,
-				Handler:         router,
-				TLSConfig:       http3.ConfigureTLSConfig(tlsConfig),
-				EnableDatagrams: true,
-			}
-			go func() {
-				logger.InfoContext(context.Background(), "Starting HTTP/3 QUIC listener", "addr", h3Addr)
-				if err := callListenAndServeH3Server(h3Server); err != nil && !errors.Is(err, http.ErrServerClosed) {
-					logger.ErrorContext(context.Background(), "HTTP/3 QUIC listener error", "err", err)
-				}
-			}()
-		}
-	}
+	var serverWG sync.WaitGroup
+	metricsSrv := startMetricsServer(&serverWG, logger)
+	h3Server := startH3Server(&serverWG, cfg, router, logger)
 
 	// RZ-31-01: Replace os.Exit(1) with channel-based error propagation so that
 	// all defers in main() execute (OTEL flush, gRPC close, Sentry drain).
 	// os.Exit bypasses defers in ALL goroutines — traces and error reports are lost.
 	serverErr := make(chan error, 1)
+	serverWG.Add(1)
 	go func() {
+		defer serverWG.Done()
 		logger.InfoContext(context.Background(), "Starting API Gateway", "addr", addr, "backend", cfg.BackendURL)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.ErrorContext(context.Background(), "HTTP server error", "err", err)
@@ -995,15 +1126,8 @@ func runServer(cfg *config.Config, router *gin.Engine, logger *slog.Logger, sign
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()
 
-	if h3Server != nil {
-		if err := callShutdownH3Server(h3Server, shutdownCtx); err != nil {
-			logger.ErrorContext(context.Background(), "HTTP/3 server forced to shutdown", "err", err)
-		}
-	}
-
-	if err := callShutdownHTTPServer(srv, shutdownCtx); err != nil {
-		logger.ErrorContext(context.Background(), "Server forced to shutdown", "err", err)
-	}
+	shutdownManagedServers(shutdownCtx, logger, srv, metricsSrv, h3Server)
+	serverWG.Wait()
 
 	logger.InfoContext(context.Background(), "Server exiting")
 	return runErr

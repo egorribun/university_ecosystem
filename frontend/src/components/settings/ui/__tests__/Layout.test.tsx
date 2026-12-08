@@ -79,7 +79,9 @@ describe("settings layout primitives", () => {
     expect(screen.getByTestId("fallback-title")).toHaveClass("text-base")
     expect(screen.getByTestId("caption")).toHaveClass("text-xs")
     expect(screen.getByTestId("fallback-subtitle")).toHaveClass("text-sm")
+    expect(screen.getByTestId("active-session")).toHaveClass("data-revoked")
     expect(screen.getByTestId("active-session")).toHaveAttribute("data-revoked", "false")
+    expect(screen.getByTestId("revoked-session")).toHaveClass("data-revoked")
     expect(screen.getByTestId("revoked-session")).toHaveAttribute("data-revoked", "true")
     expect(screen.getByTestId("revoked-session")).toHaveStyle({ transform: "translateY(0)" })
     const separators = screen.getAllByRole("separator")
@@ -149,6 +151,19 @@ describe("settings layout primitives", () => {
     const button = screen.getByRole("button", { name: "No subtitle" })
     expect(button.closest("h3")?.parentElement?.querySelector("p")).toBeNull()
     expect(button).not.toHaveAttribute("aria-describedby")
+  })
+
+  it("blocks expansion when disableExpansion is set on a collapsed accordion", async () => {
+    const user = userEvent.setup()
+    render(
+      <AccordionSection title="Locked section" disableExpansion>
+        <span>Hidden body</span>
+      </AccordionSection>
+    )
+    const button = screen.getByRole("button", { name: "Locked section" })
+    expect(button).toHaveAttribute("aria-disabled", "true")
+    await user.click(button)
+    expect(button).toHaveAttribute("aria-expanded", "false")
   })
 
   it("supports tab clicks, roving focus, and all ARIA keyboard directions", async () => {

@@ -198,6 +198,50 @@ beforeEach(() => {
 })
 
 describe("ActivityFeature closure", () => {
+  it("applies a solid active fallback before the sliding indicator measures and supports radiogroup keyboard navigation", () => {
+    state.indicator = null
+    render(<ActivityFeature />)
+
+    const group = screen.getByRole("radiogroup", { name: "activity:a11y.periodSelector" })
+    expect(group).toHaveClass("max-w-full", "overflow-x-auto")
+
+    const radio30 = screen.getByRole("radio", { name: "30 days" })
+    const radio90 = screen.getByRole("radio", { name: "90 days" })
+    expect(radio90).toHaveClass("bg-brand-solid", "text-on-brand")
+    expect(radio90).toHaveAttribute("tabindex", "0")
+    expect(radio30).not.toHaveClass("bg-brand-solid")
+    expect(radio30).toHaveAttribute("tabindex", "-1")
+
+    radio90.focus()
+    fireEvent.keyDown(radio90, { key: "ArrowRight" })
+    expect(state.setPeriod).toHaveBeenLastCalledWith("30d")
+    expect(radio30).toHaveFocus()
+
+    fireEvent.keyDown(radio30, { key: "ArrowDown" })
+    expect(state.setPeriod).toHaveBeenLastCalledWith("90d")
+    expect(radio90).toHaveFocus()
+
+    fireEvent.keyDown(radio90, { key: "ArrowLeft" })
+    expect(state.setPeriod).toHaveBeenLastCalledWith("30d")
+    expect(radio30).toHaveFocus()
+
+    fireEvent.keyDown(radio30, { key: "ArrowUp" })
+    expect(state.setPeriod).toHaveBeenLastCalledWith("90d")
+    expect(radio90).toHaveFocus()
+
+    fireEvent.keyDown(radio90, { key: "Home" })
+    expect(state.setPeriod).toHaveBeenLastCalledWith("30d")
+    expect(radio30).toHaveFocus()
+
+    fireEvent.keyDown(radio30, { key: "End" })
+    expect(state.setPeriod).toHaveBeenLastCalledWith("90d")
+    expect(radio90).toHaveFocus()
+
+    state.setPeriod.mockClear()
+    fireEvent.keyDown(radio90, { key: "Enter" })
+    expect(state.setPeriod).not.toHaveBeenCalled()
+  })
+
   it("renders loaded conditional sections and selects a period", () => {
     state.indicator = { left: 4, top: 2, width: 60, height: 40 }
     const { rerender } = render(<ActivityFeature />)

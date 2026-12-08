@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.websockets import WebSocketState
 
 from app.api.ws.auth import (
     _resolve_user_from_ids,
@@ -226,7 +227,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
 
     if not user or not session_jti:
         logger.warning("WebSocket auth failed - no valid credentials")
-        await websocket.close(code=4001, reason="Authentication required")
+        if getattr(websocket, "application_state", None) != WebSocketState.DISCONNECTED:
+            await websocket.close(code=4001, reason="Authentication required")
         return
 
     # Connect and register — may reject if per-user limit is reached

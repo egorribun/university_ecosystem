@@ -247,6 +247,7 @@
     "close": "Close sidebar",
     "emptyState": "Select a building or room to see details",
     "dragToResize": "Drag to resize panel",
+    "dragHandleRole": "drag handle",
     "roomFree": "Free",
     "roomBusy": "Busy until {{time}}"
   },
@@ -285,6 +286,7 @@
     "wind": "Wind",
     "humidity": "Humidity",
     "uvIndex": "UV",
+    "detailsTitle": "Weather details",
     "hourlyForecast": "Next 12 hours",
     "speedUnit": "m/s"
   },

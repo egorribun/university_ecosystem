@@ -208,6 +208,7 @@ export default function ForgotPassword() {
               <form
                 onSubmit={handleTelemetrySubmit}
                 autoComplete="on"
+                noValidate
                 className="flex flex-col gap-6"
               >
                 <div className="flex flex-col gap-2">
@@ -216,10 +217,8 @@ export default function ForgotPassword() {
                   </label>
                   <Input
                     id="forgot-email-input"
-                    {...register("email")}
-                    value={email}
+                    {...register("email", { onBlur: onBlurEmail })}
                     type="email"
-                    onBlur={onBlurEmail}
                     autoComplete="email"
                     error={!!errors.email}
                     aria-describedby={errors.email?.message ? "forgot-email-error" : undefined}

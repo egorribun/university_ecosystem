@@ -40,6 +40,10 @@ import { EventDetailEditDialog } from "@/components/events/EventDetailEditDialog
 
 export default function EventDetail() {
   const { id } = useParams({ strict: false }) as { id: string }
+  return <EventDetailContent key={id} id={id} />
+}
+
+function EventDetailContent({ id }: { id: string }) {
   const navigate = useNavigate()
   const router = useRouter()
   const { user } = useAuth()

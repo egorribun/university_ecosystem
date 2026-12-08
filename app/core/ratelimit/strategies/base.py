@@ -44,3 +44,14 @@ def set_rate_limit_client_factory(factory: _RedisFactory | None) -> None:
     with _shared_clients_guard:
         _redis_factory = _create_redis_pool if factory is None else factory
         _shared_clients.clear()
+
+
+async def close_shared_clients() -> None:
+    """Close and clear all cached shared rate-limit Redis clients (BE-CORE-013)."""
+    with _shared_clients_guard:
+        clients = list(_shared_clients.values())
+        _shared_clients.clear()
+    for client in clients:
+        aclose = getattr(client, "aclose", None)
+        if aclose is not None:
+            await aclose()

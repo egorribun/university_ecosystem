@@ -945,7 +945,14 @@ class S3Storage(StorageBackend):
             async with asyncio.timeout(_S3_READ_TIMEOUT):  # RZ-29-01
                 async with self._build_aioboto3_client() as s3:
                     await s3.delete_object(Bucket=self.bucket, Key=key)
-        except (ConnectionError, TimeoutError, OSError):
+        except (
+            BotoConnectionError,
+            HTTPClientError,
+            ClientError,
+            ConnectionError,
+            TimeoutError,
+            OSError,
+        ):  # RZ-22-01
             # RZ-20-04: Narrowed — S3 delete is best-effort (fire-and-forget).
             # Object keys and provider exception messages may contain private
             # user data. Durable callers verify object absence and retry.
@@ -968,7 +975,7 @@ class S3Storage(StorageBackend):
             # must propagate — the isinstance check ensures ONLY 404 is swallowed.
             if isinstance(exc, ClientError):
                 error_code = exc.response.get("Error", {}).get("Code", "")
-                if error_code in ("404", "NoSuchKey"):
+                if error_code in ("404", "NoSuchKey", "NotFound"):
                     return False
             raise
 
@@ -1000,12 +1007,19 @@ class S3Storage(StorageBackend):
                         return bytes(content)
         except ClientError as exc:
             error_code = exc.response.get("Error", {}).get("Code")
-            if error_code in ("404", "NoSuchKey"):
+            if error_code in ("404", "NoSuchKey", "NotFound"):
                 raise FileNotFoundError(
                     f"S3 file not found: {file_url_or_path}"
                 ) from exc
             raise
-        except (FileNotFoundError, OSError, ConnectionError) as exc:
+        except (
+            FileNotFoundError,
+            OSError,
+            ConnectionError,
+            TimeoutError,
+            BotoConnectionError,
+            HTTPClientError,
+        ) as exc:  # RZ-22-01
             # RZ-20-04: Narrowed — S3 read errors. Converts to FileNotFoundError
             # for uniform caller interface.
             logger.error("s3_read_failed")

@@ -14,6 +14,7 @@ from typing import Literal
 from urllib.parse import unquote
 
 from PIL import Image
+from redis.exceptions import RedisError
 
 from app.core.config import settings
 from app.core.logging import get_logger
@@ -185,7 +186,13 @@ async def get_transformed_image(
             if " " in source_path or not await backend.exists(source_path):
                 try:
                     await redis_client.delete(redis_key)
-                except (ConnectionError, TimeoutError, OSError, RuntimeError) as exc:
+                except (
+                    RedisError,
+                    ConnectionError,
+                    TimeoutError,
+                    OSError,
+                    RuntimeError,
+                ) as exc:  # RZ-22-01
                     logger.warning("Redis stale image eviction failed: %s", exc)
                 if " " not in source_path:
                     raise ValueError(f"Could not load image: {path}")
@@ -208,15 +215,22 @@ async def get_transformed_image(
                     try:
                         await redis_client.delete(redis_key)
                     except (
+                        RedisError,
                         ConnectionError,
                         TimeoutError,
                         OSError,
                         RuntimeError,
-                    ) as d_exc:
+                    ) as d_exc:  # RZ-22-01
                         logger.warning("Redis corrupt image eviction failed: %s", d_exc)
                 else:
                     return data, mime
-    except (ConnectionError, TimeoutError, OSError, RuntimeError) as exc:
+    except (
+        RedisError,
+        ConnectionError,
+        TimeoutError,
+        OSError,
+        RuntimeError,
+    ) as exc:  # RZ-22-01
         # RZ-20-04: Narrowed from bare Exception — Redis unavailability.
         logger.warning("Redis cache read failed (%s)", type(exc).__name__)
     needs_transform = format_preference != "original" or width is not None
@@ -276,7 +290,13 @@ async def get_transformed_image(
             redis_client = await get_cache_client()
             payload = _cache_encode(transformed_data, mime)
             await redis_client.set(redis_key, payload, ex=_CACHE_TTL)
-        except (ConnectionError, TimeoutError, OSError, RuntimeError) as exc:
+        except (
+            RedisError,
+            ConnectionError,
+            TimeoutError,
+            OSError,
+            RuntimeError,
+        ) as exc:  # RZ-22-01
             # RZ-20-04: Narrowed — Redis write failure is non-fatal.
             logger.warning("Redis cache write failed (%s)", type(exc).__name__)
 

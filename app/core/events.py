@@ -887,6 +887,19 @@ class EventEmitterMixin:
         object.__setattr__(self, "_pending_domain_events", [])
 
 
+def _normalize_json_value(value: Any) -> Any:
+    """Recursively convert UUID/datetime values into stdlib JSON-serializable types."""
+    if isinstance(value, UUID):
+        return str(value)
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, (list, tuple)):
+        return [_normalize_json_value(item) for item in value]
+    if isinstance(value, dict):
+        return {str(k): _normalize_json_value(v) for k, v in value.items()}
+    return value
+
+
 def capture_domain_events(
     session: Session, flush_context: Any, instances: Any = None
 ) -> None:
@@ -925,7 +938,7 @@ def capture_domain_events(
                     event_data, "EVENT_VERSION", 1
                 ),  # DEBT-02: schema version
                 **{
-                    k: str(v) if isinstance(v, UUID) else v
+                    k: _normalize_json_value(v)
                     for k, v in event_data.__dict__.items()
                     if k not in ("event_id", "occurred_at", "metadata")
                 },
@@ -946,7 +959,11 @@ def capture_domain_events(
                 "event_id": event_data.event_id,
                 "occurred_at": event_data.occurred_at.isoformat(),
                 "correlation_id": event_data.metadata.correlation_id,
-                "user_id": event_data.metadata.user_id,
+                "user_id": (
+                    str(event_data.metadata.user_id)
+                    if event_data.metadata.user_id is not None
+                    else None
+                ),
             }
             if event_data.metadata.tenant_id is not None:
                 metadata["tenant_id"] = event_data.metadata.tenant_id

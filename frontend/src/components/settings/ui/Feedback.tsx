@@ -186,7 +186,7 @@ export function Skeleton({
     <div
       aria-busy="true"
       className={cn(
-        "animate-pulse motion-reduce:animate-none bg-white/[calc(var(--opacity-subtle)*100%)] dark:bg-white/[calc(var(--opacity-dim)*100%)]",
+        "animate-pulse motion-reduce:animate-none bg-surface-hover",
         variant === "circular"
           ? "rounded-full"
           : variant === "rounded"
@@ -205,6 +205,7 @@ export function Skeleton({
 
 export function CircularProgress({
   size = 24,
+  color,
   className = "",
 }: {
   size?: number
@@ -213,7 +214,11 @@ export function CircularProgress({
 }) {
   return (
     <Loader2
-      className={cn("animate-spin motion-reduce:animate-none text-brand", className)}
+      className={cn(
+        "animate-spin motion-reduce:animate-none",
+        color === "inherit" ? "text-current" : "text-brand",
+        className
+      )}
       width={size}
       height={size}
       aria-hidden="true"

@@ -164,7 +164,7 @@ describe("MessageInput motion and DOM contract", () => {
     )
   })
 
-  it("uses no animation values in reduced-motion mode", () => {
+  it("uses no animation values in reduced-motion mode", async () => {
     state.reduced = true
     render(
       <MessageInput
@@ -179,6 +179,20 @@ describe("MessageInput motion and DOM contract", () => {
     expect(attr(send, "data-motion-while-hover")).toBe("undefined")
     expect(attr(send, "data-motion-while-tap")).toBe("undefined")
     expect(screen.getByText('messenger:replyingTo|{"name":"Alice"}')).toBeInTheDocument()
+
+    fireEvent.click(attach)
+    const menu = document.querySelector(".absolute.bottom-full")!
+    expect(attr(menu, "data-motion-initial")).toBe("false")
+    expect(attr(menu, "data-motion-exit")).toBe(JSON.stringify({ opacity: 0 }))
+    expect(attr(menu, "data-motion-transition")).toBe(JSON.stringify({ duration: 0 }))
+
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    const svgFile = new File(["<svg></svg>"], "bad.svg", { type: "image/svg+xml" })
+    fireEvent.change(fileInput, { target: { files: [svgFile] } })
+    const alert = await screen.findByRole("alert")
+    expect(attr(alert, "data-motion-initial")).toBe("false")
+    expect(attr(alert, "data-motion-exit")).toBe(JSON.stringify({ opacity: 0 }))
+    expect(attr(alert, "data-motion-transition")).toBe(JSON.stringify({ duration: 0 }))
   })
 
   it("keeps attachment menu animation, item colors and accept contracts stable", () => {

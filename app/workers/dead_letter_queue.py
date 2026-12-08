@@ -585,9 +585,11 @@ class DeadLetterQueue:
             if row is None or not should_quarantine(row.payload):
                 return False
 
-            values: dict[str, str] = {
+            values: dict[str, Any] = {
                 "payload": _QUARANTINED_AUTH_PAYLOAD,
                 "error_message": _QUARANTINED_AUTH_PAYLOAD,
+                "status": JobStatus.FAILED.value,
+                "next_retry_at": None,
             }
             predicates = [
                 DeadLetterJob.job_hash == job_hash,
@@ -716,6 +718,21 @@ class DeadLetterQueue:
                                 success_count += 1
                                 if circuit_breaker:
                                     circuit_breaker.record_success(admission)
+                            except AuthEmailPayloadError:
+                                # BE-SVC-015: Quarantined/expired auth payloads are
+                                # permanently unreplayable; mark FAILED without tripping
+                                # the circuit breaker for healthy DLQ jobs.
+                                failed_count += 1
+                                job.status = JobStatus.FAILED.value
+                                job.next_retry_at = None
+                                job.payload = _QUARANTINED_AUTH_PAYLOAD
+                                job.error_message = _QUARANTINED_AUTH_PAYLOAD
+                                job.updated_at = datetime.now(UTC)
+                                await self.session.flush()
+                                logger.warning(
+                                    "DB DLQ auth job %d quarantined and marked permanently failed",
+                                    job.id,
+                                )
                             except Exception as exc:  # RZ-22-01-JUSTIFIED: DB DLQ worker job execution error must be handled during automated replay
                                 failed_count += 1
                                 if circuit_breaker:

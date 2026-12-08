@@ -172,10 +172,11 @@ export const ActionMenu = ({
   const triggerRef = useRef<HTMLButtonElement>(null)
   const pendingFocusRef = useRef<PendingFocus>(null)
 
-  const handleClose = useCallback(() => {
+  const handleClose = useCallback((restoreFocus = false) => {
     setIsOpen(false)
-    const trigger = triggerRef.current
-    focusElementIfPresent(trigger)
+    if (restoreFocus) {
+      focusElementIfPresent(triggerRef.current)
+    }
   }, [])
 
   const handleToggle = (event: MouseEvent) => {
@@ -193,7 +194,7 @@ export const ActionMenu = ({
     if (event.key === "Escape" && isOpen) {
       event.preventDefault()
       event.stopPropagation()
-      handleClose()
+      handleClose(true)
     } else if (event.key === "ArrowDown" && isOpen) {
       event.preventDefault()
       focusFirstEnabledMenuItem(menuRef.current, event.currentTarget)
@@ -235,7 +236,7 @@ export const ActionMenu = ({
       menuItems[menuItems.length - 1]!.focus()
     } else if (event.key === "Escape") {
       event.preventDefault()
-      handleClose()
+      handleClose(true)
     }
   }
 

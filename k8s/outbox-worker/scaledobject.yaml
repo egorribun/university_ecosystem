@@ -38,26 +38,10 @@ spec:
   triggers:
     - type: nats-jetstream
       metadata:
-        natsServerMonitoringEndpoint: "http://nats.university-ecosystem.svc.cluster.local:8222"
-        account: "$SYS"
+        natsServerMonitoringEndpoint: "nats.university-ecosystem.svc.cluster.local:8222"
+        useHttps: "false"
+        account: "$G"
         stream: "OUTBOX_EVENTS"
         consumer: "outbox-cdc-worker"
         lagThreshold: "50"
         activationLagThreshold: "0"
-      authenticationRef:
-        name: outbox-worker-trigger-auth-nats
----
-# TriggerAuthentication referencing backend-secrets for NATS token.
-apiVersion: keda.sh/v1alpha1
-kind: TriggerAuthentication
-metadata:
-  name: outbox-worker-trigger-auth-nats
-  namespace: university-ecosystem
-  labels:
-    app.kubernetes.io/name: outbox-worker
-    app.kubernetes.io/component: event-processing
-spec:
-  secretTargetRef:
-    - parameter: natsToken
-      name: backend-secrets
-      key: NATS_AUTH_TOKEN

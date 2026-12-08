@@ -260,12 +260,13 @@ describe("MapSidebar mutation contracts", () => {
     expect(dialog.style.height).toBe("400px")
     expect(getMobileSheetSafeAreaPadding()).toBe("env(safe-area-inset-bottom, 0px)")
     expect(dialog.style.boxShadow).toBe("")
-    expect(dialog).toHaveClass("border-t", "border-border-subtle", "shadow-xs")
+    expect(dialog).toHaveClass("flex", "flex-col", "border-t", "border-border-subtle", "shadow-xs")
+    expect(handle).toHaveAttribute("aria-roledescription", "sidebar.dragHandleRole")
     expect(handle).toHaveAttribute("aria-valuemin", "100")
     expect(handle).toHaveAttribute("aria-valuemax", "720")
     expect(handle).toHaveAttribute("aria-valuenow", "400")
-    expect(scrollArea).toHaveClass("overflow-hidden", "scrollbar-hide")
-    expect(scrollArea.style.height).toBe("360px")
+    expect(scrollArea).toHaveClass("flex-1", "min-h-0", "overflow-hidden", "scrollbar-hide")
+    expect(scrollArea.style.height).toBe("")
     act(() => vi.advanceTimersByTime(260))
     expect(scrollArea).toHaveClass("overflow-y-auto")
   })
@@ -612,6 +613,7 @@ describe("MapSidebar mutation contracts", () => {
     const floorTwo = screen.getByRole("radio", { name: "2" })
 
     expect(floorOne).toHaveAttribute("aria-checked", "false")
+    expect(floorOne).toHaveAttribute("tabindex", "-1")
     expect(floorOne).not.toHaveClass("map-accent-tint-medium")
     expect(floorOne.className).toBe(
       "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-xs font-medium transition-colors"
@@ -622,11 +624,48 @@ describe("MapSidebar mutation contracts", () => {
     })
     expect(floorOne).toHaveClass("min-h-[44px]", "min-w-[44px]")
     expect(floorTwo).toHaveAttribute("aria-checked", "true")
+    expect(floorTwo).toHaveAttribute("tabindex", "0")
     expect(floorTwo).toHaveClass("map-accent-tint-medium")
     expect(floorTwo.className).toBe(
       "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-xs font-medium transition-colors map-accent-tint-medium"
     )
     expectInlineStyle(floorTwo, { color: "var(--_bldg-text)" })
+  })
+
+  it("supports arrow, Home, and End keyboard navigation on the floor radiogroup", () => {
+    const onFloorChange = vi.fn()
+    render(<MapSidebar {...baseProps} selectedFloor={2} onFloorChange={onFloorChange} />)
+    const floorOne = screen.getByRole("radio", { name: "1" })
+    const floorTwo = screen.getByRole("radio", { name: "2" })
+
+    floorTwo.focus()
+    fireEvent.keyDown(floorTwo, { key: "ArrowRight" })
+    expect(onFloorChange).toHaveBeenLastCalledWith(1)
+    expect(floorOne).toHaveFocus()
+
+    fireEvent.keyDown(floorOne, { key: "ArrowDown" })
+    expect(onFloorChange).toHaveBeenLastCalledWith(2)
+    expect(floorTwo).toHaveFocus()
+
+    fireEvent.keyDown(floorTwo, { key: "ArrowLeft" })
+    expect(onFloorChange).toHaveBeenLastCalledWith(1)
+    expect(floorOne).toHaveFocus()
+
+    fireEvent.keyDown(floorOne, { key: "ArrowUp" })
+    expect(onFloorChange).toHaveBeenLastCalledWith(2)
+    expect(floorTwo).toHaveFocus()
+
+    fireEvent.keyDown(floorTwo, { key: "Home" })
+    expect(onFloorChange).toHaveBeenLastCalledWith(1)
+    expect(floorOne).toHaveFocus()
+
+    fireEvent.keyDown(floorOne, { key: "End" })
+    expect(onFloorChange).toHaveBeenLastCalledWith(2)
+    expect(floorTwo).toHaveFocus()
+
+    onFloorChange.mockClear()
+    fireEvent.keyDown(floorTwo, { key: "Enter" })
+    expect(onFloorChange).not.toHaveBeenCalled()
   })
 
   it("keeps the mobile sheet scroll area dimensions and classes stable", () => {
@@ -637,8 +676,11 @@ describe("MapSidebar mutation contracts", () => {
     expect(dialog).toHaveAttribute("aria-modal", "true")
     expect(dialog).toHaveAttribute("aria-labelledby")
     expect(dialog).toHaveAttribute("aria-describedby")
+    expect(dialog).toHaveClass("flex", "flex-col")
+    expect(scrollArea.className).toContain("flex-1")
+    expect(scrollArea.className).toContain("min-h-0")
     expect(scrollArea.className).toContain("overflow-hidden")
     expect(scrollArea.className).toContain("scrollbar-hide")
-    expect(scrollArea.style.height).toBe("360px")
+    expect(scrollArea.style.height).toBe("")
   })
 })

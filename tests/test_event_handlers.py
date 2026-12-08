@@ -238,8 +238,15 @@ async def test_handle_chat_deleted(monkeypatch):
         "app.services.ws_hub_client.invalidate_ws_hub_cache", mock_invalidate
     )
 
-    await handle_chat_deleted(ChatDeleted(chat_id="chat1", participant_id="p1"))
-    mock_invalidate.assert_called_once_with("p1", "chat1")
+    event = ChatDeleted(chat_id="chat1", participant_id="p1")
+    await handle_chat_deleted(event)
+    mock_invalidate.assert_called_once_with(
+        "p1",
+        "chat1",
+        evict_room=True,
+        event_id=event.event_id,
+        raise_on_failure=True,
+    )
 
 
 @pytest.mark.asyncio

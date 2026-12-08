@@ -20,6 +20,7 @@ func TestLoad_ReturnsDefaultValues(t *testing.T) {
 		"FP_TEMPORAL_TLS_DISABLED", "FP_ENVIRONMENT",
 		"FP_JWT_AUDIENCE", "FP_JWT_ISSUER", "FP_JWKS_URL",
 		"FP_JWKS_REFRESH_INTERVAL", "FP_JWT_ACTIVE_KID", "FP_REVOCATION_REDIS_URL",
+		"FP_MAX_CONCURRENT_ACTIVITIES",
 	}
 	originalEnvVars := make(map[string]string, len(fpEnvVars))
 	for _, key := range fpEnvVars {
@@ -60,6 +61,7 @@ func TestLoad_ReturnsDefaultValues(t *testing.T) {
 	assert.Equal(t, defaultJWKSRefreshIntervalSeconds, cfg.JWKSRefreshInterval)
 	assert.Equal(t, "primary", cfg.JWTActiveKID)
 	assert.Empty(t, cfg.RevocationRedisURL)
+	assert.Equal(t, 16, cfg.MaxConcurrentActivities)
 }
 
 // TD-33-12: Use FP_ prefix — SetEnvPrefix("FP") in Load() requires it.
@@ -73,6 +75,7 @@ func TestLoad_ReadsEnvironmentVariables(t *testing.T) {
 	t.Setenv("FP_JWKS_REFRESH_INTERVAL", "60")
 	t.Setenv("FP_JWT_ACTIVE_KID", "release-2026")
 	t.Setenv("FP_REVOCATION_REDIS_URL", "redis://:secret@revocation:6379/0")
+	t.Setenv("FP_MAX_CONCURRENT_ACTIVITIES", "20")
 
 	cfg, err := Load()
 	assert.NoError(t, err)
@@ -85,6 +88,7 @@ func TestLoad_ReadsEnvironmentVariables(t *testing.T) {
 	assert.Equal(t, 60, cfg.JWKSRefreshInterval)
 	assert.Equal(t, "release-2026", cfg.JWTActiveKID)
 	assert.Equal(t, "redis://:secret@revocation:6379/0", cfg.RevocationRedisURL)
+	assert.Equal(t, 20, cfg.MaxConcurrentActivities)
 }
 
 func TestValidateJWKSConfigRejectsUnsafeEndpointAndInterval(t *testing.T) {

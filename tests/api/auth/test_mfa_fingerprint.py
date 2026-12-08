@@ -68,3 +68,30 @@ class TestMfaFingerprintBinding:
         req_b.headers = {"user-agent": "AttackerBot/1.0"}
 
         assert extract_request_fingerprint(req_a) != extract_request_fingerprint(req_b)
+
+    def test_extract_request_fingerprint_uses_symmetric_secret_key_not_jwt_pem(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """BE-CORE-004: RS256 SECRET_KEY rotation must not invalidate MFA fingerprints."""
+        from unittest.mock import MagicMock
+
+        from app.core import fingerprint as fp_module
+
+        req = MagicMock()
+        req.client = MagicMock()
+        req.client.host = "1.2.3.4"
+        req.headers = {"user-agent": "TestBrowser/1.0"}
+
+        monkeypatch.setattr(fp_module.settings, "secret_key", "symmetric-fp-key-1")
+        monkeypatch.setattr(fp_module.settings, "SECRET_KEY", "rsa-pem-v1")
+        fp_v1 = extract_request_fingerprint(req)
+
+        monkeypatch.setattr(fp_module.settings, "SECRET_KEY", "rsa-pem-v2")
+        fp_v2 = extract_request_fingerprint(req)
+        assert fp_v1 == fp_v2
+
+        monkeypatch.setattr(fp_module.settings, "secret_key", b"symmetric-fp-key-1")
+        assert extract_request_fingerprint(req) == fp_v1
+
+        monkeypatch.setattr(fp_module.settings, "secret_key", "symmetric-fp-key-2")
+        assert extract_request_fingerprint(req) != fp_v1

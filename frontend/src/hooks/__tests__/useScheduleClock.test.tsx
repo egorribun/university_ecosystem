@@ -1,4 +1,5 @@
 import { act, renderHook } from "@testing-library/react"
+import { renderToString } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useScheduleClock } from "../useScheduleClock"
 
@@ -150,5 +151,19 @@ describe("useScheduleClock", () => {
     }
     expect(vi.getTimerCount()).toBe(timersBefore)
     expect(removeListener.mock.calls.some(([type]) => type === "visibilitychange")).toBe(true)
+  })
+
+  it("returns a deterministic epoch instant during SSR independent of system clock", () => {
+    function Probe() {
+      return <span>{useScheduleClock().getTime()}</span>
+    }
+
+    vi.setSystemTime(new Date("2026-07-15T09:30:00.000Z"))
+    const first = renderToString(<Probe />)
+    vi.setSystemTime(new Date("2026-07-15T09:35:00.000Z"))
+    const second = renderToString(<Probe />)
+
+    expect(first).toBe("<span>0</span>")
+    expect(second).toBe(first)
   })
 })

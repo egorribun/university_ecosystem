@@ -60,15 +60,20 @@ vi.mock("@/components/mfa/OtpEntry", () => ({
     error,
     helperText,
     onSubmit,
+    onErrorClear,
   }: {
     loading?: boolean
     error?: string | null
     helperText?: string | null
     onSubmit: (code: string) => Promise<void> | void
+    onErrorClear?: () => void
   }) => (
     <div data-testid="otp-entry">
       {error && <p>{error}</p>}
       {helperText && <p>{helperText}</p>}
+      <button type="button" onClick={() => onErrorClear?.()}>
+        otp-clear-error
+      </button>
       <button type="button" disabled={loading} onClick={() => void onSubmit("123456")}>
         otp-submit
       </button>
@@ -160,6 +165,29 @@ const deferred = <T,>() => {
 }
 
 describe("StepUpDialog closure", () => {
+  it("renders a loading indicator while requireMfa is initializing and clears error via OtpEntry", async () => {
+    const pendingChallenge = deferred<PendingMfaState | null>()
+    auth.value.requireMfa.mockReturnValue(pendingChallenge.promise)
+    auth.value.submitMfaChallenge.mockResolvedValueOnce(false)
+
+    renderDialog()
+    const loading = screen.getByRole("status")
+    expect(loading).toHaveTextContent("common:statuses.loading")
+    expect(loading.querySelector(".animate-spin")).toHaveClass("motion-reduce:animate-none")
+
+    await act(async () => {
+      pendingChallenge.resolve(makePending())
+      await pendingChallenge.promise
+    })
+
+    expect(await screen.findByTestId("otp-entry")).toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: "otp-submit" }))
+    expect(await screen.findByText("mfa.stepUp.verifyFailed")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "otp-clear-error" }))
+    expect(screen.queryByText("mfa.stepUp.verifyFailed")).not.toBeInTheDocument()
+  })
+
   it("returns null while closed, reports a missing challenge, and handles Escape", async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()

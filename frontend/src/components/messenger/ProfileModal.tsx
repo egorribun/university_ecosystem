@@ -67,9 +67,10 @@ export function ProfileModal({ user, loading, error, onClose }: ProfileModalProp
       {isOpen && (
         <BodyPortal key="profile-modal" className="messenger-theme">
           <m.div
-            initial={{ opacity: 0 }}
+            initial={prefersReducedMotion ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={prefersReducedMotion ? { duration: 0 } : undefined}
             className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay p-4"
             role="presentation"
             onClick={onClose}

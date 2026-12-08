@@ -528,3 +528,76 @@ def test_production_deploy_branch_turns_internal_mtls_on() -> None:
         "  fi\n"
     )
     assert production_block in script
+
+
+def _network_policy(resources: list[dict[str, Any]], suffix: str) -> dict[str, Any]:
+    matches = [
+        resource
+        for resource in resources
+        if resource.get("kind") == "NetworkPolicy"
+        and resource["metadata"]["name"].endswith(suffix)
+    ]
+    assert len(matches) == 1, suffix
+    return matches[0]
+
+
+def _peer_components(
+    rules: list[dict[str, Any]], direction_key: str
+) -> list[tuple[str, int]]:
+    results: list[tuple[str, int]] = []
+    for rule in rules:
+        ports = [
+            int(p["port"]) for p in rule.get("ports", []) if p.get("protocol") == "TCP"
+        ]
+        for peer in rule.get(direction_key, []):
+            component = (
+                peer.get("podSelector", {})
+                .get("matchLabels", {})
+                .get("app.kubernetes.io/component")
+            )
+            if component:
+                for port in ports:
+                    results.append((component, port))
+    return results
+
+
+def test_flag_off_allows_frontend_ssr_ingress_to_backend() -> None:
+    """INFRA-002: plaintext staging/dev allows frontend SSR to reach backend symmetrically."""
+    resources = _render_staging(release_name="university-ecosystem")
+
+    frontend_env = _env(_main_container(_deployment(resources, "-frontend")))
+    assert frontend_env["BACKEND_ORIGIN"] == "http://university-ecosystem-backend:8000"
+
+    frontend_policy = _network_policy(resources, "-frontend-policy")["spec"]
+    backend_policy = _network_policy(resources, "-backend-policy")["spec"]
+    assert ("backend", 8000) in _peer_components(frontend_policy["egress"], "to")
+    assert ("frontend", 8000) in _peer_components(backend_policy["ingress"], "from")
+
+
+def test_flag_on_routes_frontend_ssr_through_gateway_with_symmetric_network_policies() -> (
+    None
+):
+    """INFRA-002: with internalHttpMTLS enabled, frontend SSR reaches backend via gateway."""
+    resources = _render_staging(
+        *_enabled_args(
+            "--set-string",
+            "global.environment=production",
+            "--set-string",
+            "ingress.issuer.kind=ClusterIssuer",
+            "--set-string",
+            "ingress.issuer.name=letsencrypt-prod",
+        ),
+        release_name="university-ecosystem",
+    )
+
+    frontend_env = _env(_main_container(_deployment(resources, "-frontend")))
+    assert frontend_env["BACKEND_ORIGIN"] == "http://university-ecosystem-gateway:8080"
+
+    frontend_policy = _network_policy(resources, "-frontend-policy")["spec"]
+    gateway_policy = _network_policy(resources, "-gateway-policy")["spec"]
+    backend_policy = _network_policy(resources, "-backend-policy")["spec"]
+
+    assert ("gateway", 8080) in _peer_components(frontend_policy["egress"], "to")
+    assert ("backend", 8000) not in _peer_components(frontend_policy["egress"], "to")
+    assert ("frontend", 8080) in _peer_components(gateway_policy["ingress"], "from")
+    assert ("frontend", 8000) not in _peer_components(backend_policy["ingress"], "from")

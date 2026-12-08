@@ -38,14 +38,26 @@ function hasUnsafeRedirectChars(value: string): boolean {
 
 const ENCODED_CONTROL_CHAR_PATTERN = /%(?:0[0-9a-f]|1[0-9a-f]|7f)/iu
 const ENCODED_LEADING_SLASH_OR_BACKSLASH_PATTERN = /^\/%(?:2f|5c|25(?:2f|5c))/iu
+const AUTH_ROUTE_SEGMENTS = new Set(["login", "register", "forgot-password", "reset-password"])
 
 function isSafeRedirectPathname(pathname: string): boolean {
-  return (
-    pathname.startsWith("/") &&
-    !pathname.startsWith("//") &&
-    !ENCODED_LEADING_SLASH_OR_BACKSLASH_PATTERN.test(pathname) &&
-    !ENCODED_CONTROL_CHAR_PATTERN.test(pathname)
-  )
+  if (
+    !pathname.startsWith("/") ||
+    pathname.startsWith("//") ||
+    ENCODED_LEADING_SLASH_OR_BACKSLASH_PATTERN.test(pathname) ||
+    ENCODED_CONTROL_CHAR_PATTERN.test(pathname)
+  ) {
+    return false
+  }
+  try {
+    const normalized = new URL(pathname, "https://redirect.invalid").pathname
+    const decoded = decodeURIComponent(normalized)
+    if (hasUnsafeRedirectChars(decoded)) return false
+    const firstSegment = decoded.split("/")[1]!.toLowerCase()
+    return !AUTH_ROUTE_SEGMENTS.has(firstSegment)
+  } catch {
+    return false
+  }
 }
 
 export function resolveRedirectPath(redirect: unknown, fallback = "/dashboard"): string {
@@ -79,7 +91,9 @@ export function resolveRedirectPath(redirect: unknown, fallback = "/dashboard"):
     ) {
       return fallback
     }
-    if (typeof window !== "undefined" && url.origin !== window.location.origin) {
+    const expectedOrigin =
+      typeof window !== "undefined" ? window.location.origin : globalThis.__ssrOriginGetter__?.()
+    if (!expectedOrigin || url.origin !== expectedOrigin) {
       return fallback
     }
     return `${url.pathname}${url.search}${url.hash}`

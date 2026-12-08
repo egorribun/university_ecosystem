@@ -53,8 +53,18 @@ vi.mock("@/components/settings", () => ({
   SectionSubtitle: ({ children }: { children?: ReactNode }) => <p>{children}</p>,
   SectionCard: ({ children }: { children?: ReactNode }) => <section>{children}</section>,
   SectionTitle: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
-  SessionItem: ({ children, ...props }: { children?: ReactNode; [key: string]: unknown }) => (
-    <article {...props}>{children}</article>
+  SessionItem: ({
+    children,
+    revoked,
+    ...props
+  }: {
+    children?: ReactNode
+    revoked?: boolean
+    [key: string]: unknown
+  }) => (
+    <article data-revoked-prop={String(Boolean(revoked))} {...props}>
+      {children}
+    </article>
   ),
 }))
 
@@ -153,6 +163,10 @@ describe("SessionsSection closure paths", () => {
     expect(screen.getByText(/settings:sessions\.ipUnknown/)).toBeInTheDocument()
     expect(screen.queryByTestId("session-revoke-current")).not.toBeInTheDocument()
     expect(screen.queryByTestId("session-revoke-revoked")).not.toBeInTheDocument()
+    const articles = screen.getAllByRole("article")
+    expect(articles[0]).toHaveAttribute("data-revoked-prop", "false")
+    expect(articles[1]).toHaveAttribute("data-revoked-prop", "true")
+    expect(articles[2]).toHaveAttribute("data-revoked-prop", "false")
 
     fireEvent.click(screen.getByTestId("session-revoke-active"))
     fireEvent.click(screen.getByRole("button", { name: "settings:sessions.revokeAll" }))

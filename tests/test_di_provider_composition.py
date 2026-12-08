@@ -29,11 +29,17 @@ def test_container_registers_domain_and_read_replica_providers_then_overrides() 
         "ReadReplicaProvider",
     ]
     assert [provider.component for provider in providers[:8]] == [""] * 8
-    # The read replica re-registers the user, content, chat and CQRS services.
+    # The read replica re-registers user, content, chat and read-only CQRS queries.
     read_side = providers[9:13]
     assert [provider.component for provider in read_side] == [READ_COMPONENT] * 4
-    assert [_provided(provider) for provider in read_side] == [
-        _provided(providers[index]) for index in (3, 4, 5, 6)
+    assert [_provided(provider) for provider in read_side[:3]] == [
+        _provided(providers[index]) for index in (3, 4, 5)
+    ]
+    assert type(read_side[3]).__name__ == "CQRSQueryProvider"
+    assert _provided(read_side[3]) == [
+        "<class 'app.cqrs.bus.QueryBus'>",
+        "<class 'app.cqrs.queries.GetScheduleHandler'>",
+        "<class 'app.cqrs.queries.GetStatsHandler'>",
     ]
     # Last registration wins in dishka, so test overrides must come last.
     assert len(providers) == 14

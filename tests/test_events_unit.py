@@ -53,12 +53,16 @@ async def test_create_event_success(mock_user, mock_request):
     # serialize_event is synchronous
     mock_events.serialize_event.return_value = {"id": "test"}
 
+    mock_checker = MagicMock()
+    mock_checker.check_admin = AsyncMock(return_value=True)
+
     with patch("app.api.events.resolve_locale", return_value="en"):
         result = await call_injected(
             create_event,
             data=data,
             request=mock_request,
             user=mock_user,
+            checker=mock_checker,
             provides={"EventService": mock_events},
         )
 

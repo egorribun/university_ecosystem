@@ -370,8 +370,12 @@ async def handle_message_sent(event: MessageSent) -> None:
         if member_id is None:
             return
 
-        # 1. Fetch the message.
-        message = await db.get(models.Message, event.message_id)
+        # 1. Fetch the message (eager-load attachments since Message.attachments is lazy="noload").
+        message = await db.get(
+            models.Message,
+            event.message_id,
+            options=[selectinload(models.Message.attachments)],
+        )
         if not message:
             logger.error(
                 "chat_message_notify_failed",
@@ -518,16 +522,25 @@ async def handle_message_deleted(event: MessageDeleted) -> None:
 
 
 async def handle_chat_deleted(event: ChatDeleted) -> None:
-    """Invalidate ws-hub auth cache for a deleted chat participant.
+    """Invalidate ws-hub auth cache and evict room for a deleted chat participant.
 
     RED-04 (audit 2026-03-14): Called by OutboxWorker from the stored ChatDeleted
     event, providing at-least-once delivery semantics.  If the immediate best-effort
     call in delete_chat() already succeeded, this is a no-op (ws-hub invalidation
     is idempotent).  If it failed, OutboxWorker retries until success.
     """
+    if event.chat_id is None or event.participant_id is None:
+        raise ValueError("chat deletion event is missing its identifiers")
+
     from app.services.ws_hub_client import invalidate_ws_hub_cache
 
-    await invalidate_ws_hub_cache(str(event.participant_id), str(event.chat_id))
+    await invalidate_ws_hub_cache(
+        str(event.participant_id),
+        str(event.chat_id),
+        evict_room=True,
+        event_id=event.event_id,
+        raise_on_failure=True,
+    )
     logger.debug(
         "ws-hub cache invalidated via outbox: chat=%s participant=%s",
         event.chat_id,

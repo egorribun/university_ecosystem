@@ -657,4 +657,23 @@ describe("EventDetail", () => {
     expect(cancelAnimationFrame).toHaveBeenCalledWith(1)
     expect(() => frameCallback?.(0)).not.toThrow()
   })
+
+  it("resets local dialog/snackbar state and remounts body when navigating to another event id (FE-UI-013)", () => {
+    mocks.id = "event-1"
+    const { rerender } = render(<EventDetail />)
+
+    fireEvent.click(screen.getByRole("button", { name: "body success" }))
+    expect(screen.getByRole("status")).toHaveTextContent("body success")
+
+    // Navigate to event-2 -> snackbar and local dialog state must reset cleanly.
+    mocks.id = "event-2"
+    mocks.detail = {
+      data: { ...event, id: "event-2", title: "Second event" },
+      isLoading: false,
+      error: null,
+    }
+    rerender(<EventDetail />)
+
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+  })
 })

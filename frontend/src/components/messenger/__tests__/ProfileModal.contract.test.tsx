@@ -105,6 +105,13 @@ describe("ProfileModal contracts", () => {
     mocks.mediaQuery.mockReturnValue(true)
     render(<ProfileModal user={baseUser} loading={false} error={null} onClose={() => {}} />)
 
+    const overlay = mocks.motion.mock.calls.find(
+      ([tag, props]) => tag === "div" && props.role === "presentation"
+    )
+    expect(overlay?.[1]).toMatchObject({
+      initial: false,
+      transition: { duration: 0 },
+    })
     const dialog = mocks.motion.mock.calls.find(
       ([tag, props]) => tag === "div" && props.role === "dialog"
     )

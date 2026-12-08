@@ -36,6 +36,8 @@ const SAMPLE_COMMENTS: NewsComment[] = [
 ]
 
 const adminUser = { id: "u1", role: "admin" } as Pick<User, "id" | "role">
+const authorUser = { id: "u2", role: "student" } as Pick<User, "id" | "role">
+const secondAuthorUser = { id: "u3", role: "student" } as Pick<User, "id" | "role">
 
 const baseProps = {
   comments: SAMPLE_COMMENTS,
@@ -63,7 +65,13 @@ describe("NewsComments", () => {
         throw new Error("action failed")
       }
       render(
-        <NewsComments {...baseProps} addComment={fail} updateComment={fail} deleteComment={fail} />
+        <NewsComments
+          {...baseProps}
+          user={action === "edit" ? authorUser : adminUser}
+          addComment={fail}
+          updateComment={fail}
+          deleteComment={fail}
+        />
       )
       if (action === "post") {
         const composer = screen.getByLabelText("news:form.commentAriaLabel")
@@ -120,7 +128,7 @@ describe("NewsComments", () => {
   it("keeps whitespace comments disabled and supports cancelling an empty edit", async () => {
     const user = userEvent.setup()
     const addComment = vi.fn()
-    render(<NewsComments {...baseProps} addComment={addComment} />)
+    render(<NewsComments {...baseProps} user={authorUser} addComment={addComment} />)
 
     const textarea = screen.getByLabelText("news:form.commentAriaLabel")
     await user.type(textarea, "   ")
@@ -144,9 +152,9 @@ describe("NewsComments", () => {
   it("returns keyboard focus to the same comment's Edit button on cancel", async () => {
     const user = userEvent.setup()
     const updateComment = vi.fn()
-    render(<NewsComments {...baseProps} updateComment={updateComment} />)
+    render(<NewsComments {...baseProps} user={secondAuthorUser} updateComment={updateComment} />)
 
-    const editButton = screen.getAllByRole("button", { name: "news:actions.editComment" })[1]!
+    const editButton = screen.getByRole("button", { name: "news:actions.editComment" })
     editButton.focus()
     await user.keyboard("{Enter}")
     const editor = screen.getByRole("textbox", { name: "news:form.editCommentAriaLabel" })
@@ -171,7 +179,7 @@ describe("NewsComments", () => {
   it("enters inline edit mode and saves an update", async () => {
     const user = userEvent.setup()
     const updateComment = vi.fn()
-    render(<NewsComments {...baseProps} updateComment={updateComment} />)
+    render(<NewsComments {...baseProps} user={authorUser} updateComment={updateComment} />)
     await user.click(screen.getAllByLabelText("news:actions.editComment")[0]!)
     const editBox = screen.getByLabelText("news:form.editCommentAriaLabel")
     await user.type(editBox, " (edited)")
@@ -197,7 +205,7 @@ describe("NewsComments", () => {
 
   it("shows warning and error character-count thresholds for new and edited comments", async () => {
     const user = userEvent.setup()
-    render(<NewsComments {...baseProps} />)
+    render(<NewsComments {...baseProps} user={authorUser} />)
 
     const newComment = screen.getByLabelText("news:form.commentAriaLabel")
     fireEvent.change(newComment, { target: { value: "x".repeat(400) } })
@@ -222,7 +230,7 @@ describe("NewsComments", () => {
     const user = userEvent.setup()
     const updateComment = vi.fn()
     const t = vi.fn((key: string) => key)
-    render(<NewsComments {...baseProps} updateComment={updateComment} t={t} />)
+    render(<NewsComments {...baseProps} user={authorUser} updateComment={updateComment} t={t} />)
 
     const editButton = screen.getAllByLabelText("news:actions.editComment")[0]!
     const deleteButton = screen.getAllByLabelText("news:actions.deleteComment")[0]!
@@ -352,5 +360,12 @@ describe("NewsComments", () => {
     const busyRetryButton = screen.getByRole("button", { name: "common:statuses.tryAgain" })
     expect(busyRetryButton).toBeDisabled()
     expect(busyRetryButton).toHaveAttribute("aria-busy", "true")
+  })
+
+  it("hides the Edit button for non-author admins while keeping Delete moderation (FE-UI-012)", () => {
+    render(<NewsComments {...baseProps} user={adminUser} />)
+
+    expect(screen.queryByLabelText("news:actions.editComment")).not.toBeInTheDocument()
+    expect(screen.getAllByLabelText("news:actions.deleteComment")).toHaveLength(2)
   })
 })

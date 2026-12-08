@@ -82,8 +82,8 @@ func TestIntegration_L1CacheXFetchProbabilisticRefresh(t *testing.T) {
 
 	const (
 		sessionCount = 100
-		l1TTL        = 500 * time.Millisecond
-		sleepDur     = 400 * time.Millisecond // 80% of l1TTL elapsed → remaining=100ms
+		l1TTL        = 50 * time.Millisecond
+		sleepDur     = 49 * time.Millisecond // remaining ≈ 1ms vs minXFetchDelta 5ms -> e^-0.2 ≈ 81.9%
 	)
 
 	// Build JWTMiddleware with short L1 TTL via NewJWTMiddlewareWithConfig

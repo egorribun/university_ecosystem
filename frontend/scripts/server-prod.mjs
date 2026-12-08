@@ -41,7 +41,7 @@
 import { randomBytes } from "node:crypto"
 import { createReadStream, lstatSync, readFileSync, realpathSync } from "node:fs"
 import { createServer } from "node:http"
-import { Readable } from "node:stream"
+import { Readable, pipeline } from "node:stream"
 import { createGzip } from "node:zlib"
 import path from "node:path"
 import process from "node:process"
@@ -159,6 +159,7 @@ function serveStatic(req, res, urlPath) {
   }
   const normalizedUrlPath = `/${relative.split(path.sep).join("/")}`
   const ext = path.extname(realFilePath).toLowerCase()
+  if (ext === ".map") return false
   const contentType = CONTENT_TYPES[ext] ?? "application/octet-stream"
   const isHtml = contentType.toLowerCase().includes("text/html")
   const nonce = isHtml ? randomBytes(16).toString("base64") : undefined
@@ -208,16 +209,15 @@ function serveStatic(req, res, urlPath) {
     res.end()
     return true
   }
-  const stream = createReadStream(realFilePath)
-  const reportStaticReadError = (err) => {
-    console.error("server-prod: read error for static file", realFilePath, err)
-    if (!res.writableEnded) res.end()
-  }
-  stream.on("error", reportStaticReadError)
-  const bodyStream = isHtml ? stream.pipe(createCspNoncePlaceholderTransform(nonce)) : stream
-  if (bodyStream !== stream) bodyStream.on("error", reportStaticReadError)
-  if (compress) bodyStream.pipe(createGzip()).pipe(res)
-  else bodyStream.pipe(res)
+  const streams = [createReadStream(realFilePath)]
+  if (isHtml) streams.push(createCspNoncePlaceholderTransform(nonce))
+  if (compress) streams.push(createGzip())
+  streams.push(res)
+  pipeline(streams, (err) => {
+    if (err && err.code !== "ERR_STREAM_PREMATURE_CLOSE") {
+      console.error("server-prod: read error for static file", realFilePath, err)
+    }
+  })
   return true
 }
 
@@ -262,7 +262,13 @@ async function pipeWebResponse(webResponse, res, extraHeaders) {
   res.statusCode = webResponse.status
   res.statusMessage = webResponse.statusText
   for (const [name, value] of webResponse.headers) {
+    if (name.toLowerCase() === "set-cookie") continue
     res.setHeader(name, value)
+  }
+  const setCookies =
+    typeof webResponse.headers.getSetCookie === "function" ? webResponse.headers.getSetCookie() : []
+  for (const cookie of setCookies) {
+    res.appendHeader("set-cookie", cookie)
   }
   // Caller-provided headers (for example Server-Timing for SSR observability).
   // Append AFTER copying upstream
