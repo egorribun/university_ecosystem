@@ -311,13 +311,13 @@ describe("Switch", () => {
 
     expect({ baselineDigest, interactiveDigest, checkedDigest, disabledDigest }).toEqual({
       baselineDigest: expectedDigest(
-        "9b0d_6f89_3366_754b_2cc5_d659_ebc7_2421_4f15_8121_de2a_b8a0_4eb5_26c0_242d_33d0"
+        "ff2d_a13d_c974_2002_2013_9486_a240_49b6_977e_fdfd_7d90_e9b9_c29e_bf4c_d4e0_6a2a"
       ),
       interactiveDigest: expectedDigest(
-        "9e1f_13e6_0065_8266_0351_5360_12c7_9e74_c34c_e7d6_9946_a68c_a246_a0ea_856c_37de"
+        "ba31_ac2a_64ba_5218_f5d6_4d3f_baa9_3a83_0d6a_d78f_28d0_62c3_23b5_2cf9_42e2_cbb4"
       ),
       checkedDigest: expectedDigest(
-        "f9c3_fb26_3d11_1b97_661e_cb4e_c533_e4d3_00b2_541e_bed6_dfd2_e6f8_eb52_d599_6ddb"
+        "2034_e8ca_305f_5afe_9bdc_795f_3fbf_bb68_fca7_f720_a10c_8a8c_1576_b774_226c_216b"
       ),
       disabledDigest: expectedDigest(
         "697d_2462_56e6_7ad0_5dd1_deda_544d_8852_a836_d202_d19e_0815_3149_ad5f_3087_60e7"

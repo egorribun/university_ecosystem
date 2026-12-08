@@ -238,7 +238,7 @@ describe("absolute dates across the dashboard, news and admin surfaces", () => {
       longDate: "1 декабря 2026 г. в 23:46",
       otherDate: "2 декабря 2026 г. в 02:46",
       bulletDay: "01",
-      auditDate: "Dec 1",
+      auditDate: "1 дек.",
       auditTime: "23:46:00",
     },
     {
@@ -247,7 +247,7 @@ describe("absolute dates across the dashboard, news and admin surfaces", () => {
       longDate: "2 декабря 2026 г. в 02:46",
       otherDate: "1 декабря 2026 г. в 23:46",
       bulletDay: "02",
-      auditDate: "Dec 2",
+      auditDate: "2 дек.",
       auditTime: "02:46:00",
     },
   ])("shows one calendar date: $case", async (expected) => {
@@ -294,7 +294,7 @@ describe("absolute dates across the dashboard, news and admin surfaces", () => {
     const detail = within(region("news detail"))
     expect(detail.getAllByText(browserDate)).toHaveLength(3)
     const audit = within(region("admin audit"))
-    expect(audit.getByText("Dec 2")).toBeInTheDocument()
+    expect(audit.getByText("2 дек.")).toBeInTheDocument()
     expect(audit.getByText("01:46:00")).toBeInTheDocument()
 
     // The dashboard bullet keeps its existing "authoritative zone only" placeholder.

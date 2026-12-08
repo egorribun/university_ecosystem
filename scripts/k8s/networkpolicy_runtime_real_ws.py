@@ -190,6 +190,16 @@ def ws_deployment(
             raise ValueError("rendered credential reference missing")
     if env.get("SPIFFE_ENABLED") == "true":
         raise ValueError("SPIFFE workload fixture required")
+    if "replicas" not in deployment["spec"]:
+        hpa = find(resources, "HorizontalPodAutoscaler", "probe-a-ws-hub")
+        min_replicas = hpa.get("spec", {}).get("minReplicas")
+        if (
+            isinstance(min_replicas, bool)
+            or not isinstance(min_replicas, int)
+            or min_replicas < 2
+        ):
+            raise ValueError("ws-hub HPA minReplicas must be an integer >= 2")
+        deployment["spec"]["replicas"] = min_replicas
     container["image"] = image
     container["imagePullPolicy"] = "Never"
     template["metadata"].setdefault("annotations", {})[

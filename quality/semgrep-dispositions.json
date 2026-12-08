@@ -54,7 +54,7 @@
         },
         {
           "path": ".github/workflows/dependency-review.yml",
-          "sha256": "d8da2a2f21e2ebb09695ca5c669ed30460221c76bdacdcab5bcb5b680954ded3"
+          "sha256": "80df4fb780806340a914f5028703efe9e413ed935903aea75ceb947602682e4c"
         }
       ],
       "context": {
@@ -222,7 +222,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "6912eb70a4fd97c15f6deeb51b2ca39999ac3ce40173212104b983033c95a86c"
+          "sha256": "d4e4626802196a36fe94268fd13c9d8d83361db8c40b7c3cc9586b2ed5ee94c0"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -250,7 +250,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "6912eb70a4fd97c15f6deeb51b2ca39999ac3ce40173212104b983033c95a86c"
+          "sha256": "d4e4626802196a36fe94268fd13c9d8d83361db8c40b7c3cc9586b2ed5ee94c0"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -278,7 +278,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "6912eb70a4fd97c15f6deeb51b2ca39999ac3ce40173212104b983033c95a86c"
+          "sha256": "d4e4626802196a36fe94268fd13c9d8d83361db8c40b7c3cc9586b2ed5ee94c0"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -306,7 +306,7 @@
       "companions": [
         {
           "path": "app/core/observability.py",
-          "sha256": "8b9f652a6c6d3ea3944803c1fb02a31f590fda6737cecc8a1c5994571aae5d96"
+          "sha256": "c830b4c124decbc76a5d147cdf7bd605efece28657ee89bfeae1e9996360bb3a"
         },
         {
           "path": "app/core/otel_logging.py",
@@ -314,7 +314,7 @@
         },
         {
           "path": "app/worker.py",
-          "sha256": "88ef2cc68d61f91111f9057a9e4daa1db5000fea072308090ba1e028c016156b"
+          "sha256": "70dc91b05420d0bdfb0f0b8a31099bd3fb72fafa4d74a16ff2e670b5a324f81b"
         },
         {
           "path": "tests/test_logging_redos_aud380.py",
@@ -394,7 +394,7 @@
       "companions": [
         {
           "path": "app/services/user/compliance_service.py",
-          "sha256": "c64cc4013ea8c5eda52e9695cf72793337ef2e1174a30b85275e107362dfead1"
+          "sha256": "1c441fede4ace7a46a6b807789cedd54367569e3df917d3523082f303c086a7b"
         },
         {
           "path": "app/services/auth_service.py",
@@ -406,7 +406,7 @@
         },
         {
           "path": "app/schemas/users.py",
-          "sha256": "eb17967c411175fce1105b6723fba9bfcfdd3bd92363f550663779a263734b59"
+          "sha256": "f536099d6cb1c6602306497df1315d4051069f98ce9e0171ec6936ff350bc6ea"
         },
         {
           "path": "app/schemas/identity.py",
@@ -438,7 +438,7 @@
         },
         {
           "path": "frontend/src/utils/trustedTypes.ts",
-          "sha256": "b06112ab37c5655b0faa7e106484d03b9f9cb20a78177b7c49f9838ba3f53197"
+          "sha256": "99380e10651be8def9a4e1af4ea90833572cf20acbec952f8840b1f5f1f6a3e7"
         },
         {
           "path": "frontend/src/utils/htmlText.ts",
@@ -450,11 +450,11 @@
         },
         {
           "path": "frontend/WASM_SOURCE_PROVENANCE.json",
-          "sha256": "bca370ca768bceee8d6670c3625733ecca7a1d9d9c4482d5f31636227fae359e"
+          "sha256": "5fe29b38a604d7ecb51756e2daac33c1b47863d8b2cff21fd64fd2d6e0f221fc"
         },
         {
           "path": "frontend/wasm-sanitizer/src/lib.rs",
-          "sha256": "91eb2a042d5495b52b6537ee0cad8ef258afe421316f9309f650f0b63d6c4293"
+          "sha256": "672a88d44bbb6d3a18ed55156a170470244089ada432868d74e94d804c6d58e7"
         },
         {
           "path": "frontend/wasm-sanitizer/Cargo.toml",
@@ -470,11 +470,11 @@
         },
         {
           "path": "frontend/wasm-sanitizer/pkg/wasm_sanitizer.js",
-          "sha256": "51c27462afd5807aa11124745e71f79edf173d58466bc15f1d673fe0d5d65acd"
+          "sha256": "dd6bf26c464fde2e1b08f91ee62c6bce2ecec328d2ca2ec40093a5a294384745"
         },
         {
           "path": "frontend/wasm-sanitizer/pkg/wasm_sanitizer_bg.wasm",
-          "sha256": "4746d43226ab01ec8b78997531014325ee8a881a87336ced1a770e0139e680e7"
+          "sha256": "ef3c64388c114502bc59d44e1b4831fcc7e2708c4cba1917ce96fb1c8e20c45c"
         },
         {
           "path": "frontend/package.json",

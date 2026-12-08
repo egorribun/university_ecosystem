@@ -16,7 +16,10 @@ from typing import Any
 
 from scripts.quality.dast_privacy import prepare_target
 from scripts.quality.zap_evidence_pipeline import prepare_publication
-from scripts.quality.zap_findings_gate import evaluate_alerts
+from scripts.quality.zap_findings_gate import (
+    evaluate_alerts,
+    validate_zap_dispositions,
+)
 from scripts.quality.zap_report_binding import verify_payload
 from scripts.quality.zap_run_provenance import (
     ScannerExitError,
@@ -43,6 +46,7 @@ SOURCE_FILES = (
     ".github/workflows/dast.yml",
     ".zap/rules.tsv",
     ".zap/image.txt",
+    "quality/zap-dispositions.json",
     *(f"scripts/quality/{name}.py" for name in MODULES),
 )
 PUBLIC_FILES = ("zap-results.sarif", "zap-evidence.txt")
@@ -135,6 +139,10 @@ def verify_source(root: Path, env: dict[str, str]) -> dict[str, Any]:
             raise ValueError("ZAP source differs from event commit")
         hashes[relative] = _digest(payload)
         contents[relative] = payload
+    validate_zap_dispositions(
+        root / ".zap/rules.tsv",
+        root / "quality/zap-dispositions.json",
+    )
     image = contents[".zap/image.txt"].decode().strip()
     identity = _identity(
         {

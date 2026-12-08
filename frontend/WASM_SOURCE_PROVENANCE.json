@@ -3,18 +3,18 @@
   "source_files": [
     {
       "path": "rust-crypto/Cargo.lock",
-      "size": 21964,
-      "sha256": "599e4bf3cbda05d4d21902400df816ac4a01582ba7ecab47b47b50a6df9e74d5"
+      "size": 21988,
+      "sha256": "c9c663ab81a77793ceca1d176ec58789647d0957aec2b60eb5d7bc574a72fc3d"
     },
     {
       "path": "rust-crypto/Cargo.toml",
-      "size": 955,
-      "sha256": "4dcaec80c89f22120a4cf125b2e6f8b52e029791506189ba73299216e1bf7c87"
+      "size": 1031,
+      "sha256": "e33a6d71b7081d616ad60c6dd1e00599aff67dba5fc28fc06d66644473c2fa6b"
     },
     {
       "path": "rust-crypto/src/lib.rs",
-      "size": 6897,
-      "sha256": "778f2e11b8ee1956551e676d02e3d1edf3d2a1d884f7393693bde8fb68d7a975"
+      "size": 8909,
+      "sha256": "a7f9ebdc0543a4bf3909dbe0e02d718974688c960b77b1c8326444909a5baf3d"
     },
     {
       "path": "wasm-sanitizer/Cargo.lock",
@@ -28,11 +28,11 @@
     },
     {
       "path": "wasm-sanitizer/src/lib.rs",
-      "size": 12534,
-      "sha256": "91eb2a042d5495b52b6537ee0cad8ef258afe421316f9309f650f0b63d6c4293"
+      "size": 9945,
+      "sha256": "672a88d44bbb6d3a18ed55156a170470244089ada432868d74e94d804c6d58e7"
     }
   ],
-  "source_tree_sha256": "cbde411d9b5ed0e8a1afcf9a87c1d248537110b11bf6c6668d01a45c4c3758ab",
+  "source_tree_sha256": "6ac611345988b87337c82de3a2338ea4c21909121d5b0590ec732aab2ebbb3fa",
   "packages": {
     "rust-crypto/pkg/package.json": {
       "size": 306,
@@ -47,24 +47,24 @@
       "sha256": "c99cb6611ba6a04492e139eabf1886f935f9f5b1b7595c117cbe8b1b2325d72c"
     },
     "rust-crypto/pkg/uni_wasm_crypto_bg.wasm": {
-      "size": 45507,
-      "sha256": "8e08cb00d8eab4d406a88a1eed5b48a9c31db065ea860808e7b039c802158af0"
+      "size": 50779,
+      "sha256": "c628f7b992b33014ce56de318f006a545d8e38687002f22d211be7c1e24ccc6b"
     },
     "wasm-sanitizer/pkg/package.json": {
       "size": 338,
       "sha256": "2da51c9fb435b4c999756646a862bc972a579f78b2d26550126548bfa77e7344"
     },
     "wasm-sanitizer/pkg/wasm_sanitizer.d.ts": {
-      "size": 2021,
-      "sha256": "a417f6beebf9caac5bce607eeb8067b4875d25f83024866bbe49d37f5e5edac1"
+      "size": 1788,
+      "sha256": "9a5e3853f4ff4e17033895eb7180b7c77e97fd326391a66ff0a51ff213a2f7d6"
     },
     "wasm-sanitizer/pkg/wasm_sanitizer.js": {
-      "size": 8751,
-      "sha256": "51c27462afd5807aa11124745e71f79edf173d58466bc15f1d673fe0d5d65acd"
+      "size": 7780,
+      "sha256": "dd6bf26c464fde2e1b08f91ee62c6bce2ecec328d2ca2ec40093a5a294384745"
     },
     "wasm-sanitizer/pkg/wasm_sanitizer_bg.wasm": {
-      "size": 793914,
-      "sha256": "4746d43226ab01ec8b78997531014325ee8a881a87336ced1a770e0139e680e7"
+      "size": 791957,
+      "sha256": "ef3c64388c114502bc59d44e1b4831fcc7e2708c4cba1917ce96fb1c8e20c45c"
     }
   }
 }

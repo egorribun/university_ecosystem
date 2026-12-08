@@ -29,7 +29,7 @@ fn pbkdf2_parity_rfc7914() {
 #[wasm_bindgen_test]
 fn pbkdf2_public_api_enforces_the_cost_boundary() {
     for iterations in [0, 1, 2, 999, 1_000_001] {
-        let error = pbkdf2_derive("pw", "salt", iterations, 32)
+        let error = pbkdf2_derive("pw".into(), "salt".into(), iterations, 32)
             .expect_err("out-of-range PBKDF2 cost must be rejected");
         assert_eq!(
             error.as_string().as_deref(),
@@ -40,7 +40,7 @@ fn pbkdf2_public_api_enforces_the_cost_boundary() {
     let mut expected = [0_u8; 32];
     pbkdf2::pbkdf2_hmac::<sha2::Sha256>(b"pw", b"salt", 1_000, &mut expected);
     assert_eq!(
-        pbkdf2_derive("pw", "salt", 1_000, 32).expect("valid minimum cost"),
+        pbkdf2_derive("pw".into(), "salt".into(), 1_000, 32).expect("valid minimum cost"),
         hex::encode(expected)
     );
 }
@@ -49,7 +49,7 @@ fn pbkdf2_public_api_enforces_the_cost_boundary() {
 fn hmac_parity_rfc4231_tc2() {
     // RFC 4231 §4.3 (TC2): key="Jefe", data="what do ya want for nothing?".
     assert_eq!(
-        hmac_sha256_sign("Jefe", "what do ya want for nothing?"),
+        hmac_sha256_sign("Jefe".into(), "what do ya want for nothing?".into()),
         "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843" // pragma: allowlist secret
     );
 }
@@ -57,7 +57,7 @@ fn hmac_parity_rfc4231_tc2() {
 #[wasm_bindgen_test]
 fn hmac_base64_parity_rfc4231_tc2() {
     assert_eq!(
-        hmac_sha256_sign_base64("Jefe", "what do ya want for nothing?"),
+        hmac_sha256_sign_base64("Jefe".into(), "what do ya want for nothing?".into()),
         "W9zBRr9gdU5qBCQmCJV1x1oAPwidJzmDnexYuWTsOEM=" // pragma: allowlist secret
     );
 }
@@ -79,7 +79,7 @@ fn hmac_base64_is_canonical_and_matches_hex_digest() {
     ];
 
     for (key, message, expected_hex) in vectors {
-        let base64 = hmac_sha256_sign_base64(&key, message);
+        let base64 = hmac_sha256_sign_base64(key.clone(), message.into());
         let decoded = Base64::decode_vec(&base64).expect("standard padded Base64 output");
 
         assert_eq!(base64.len(), 44, "SHA-256 Base64 output has 44 chars");
@@ -89,7 +89,7 @@ fn hmac_base64_is_canonical_and_matches_hex_digest() {
             base64,
             "encoding is canonical"
         );
-        assert_eq!(hex::encode(&decoded), hmac_sha256_sign(&key, message));
+        assert_eq!(hex::encode(&decoded), hmac_sha256_sign(key, message.into()));
         if let Some(expected_hex) = expected_hex {
             assert_eq!(hex::encode(&decoded), expected_hex);
         }
@@ -100,7 +100,7 @@ fn hmac_base64_is_canonical_and_matches_hex_digest() {
 #[wasm_bindgen_test]
 fn scrypt_parity_rfc7914_vector1() {
     // RFC 7914 §12 vector 1: P="" S="" N=16 r=1 p=1 dkLen=64.
-    let out = scrypt_derive(b"", b"", 16, 1, 1, 64).expect("valid params");
+    let out = scrypt_derive(Vec::new(), Vec::new(), 16, 1, 1, 64).expect("valid params");
     assert_eq!(
         hex::encode(out),
         "77d6576238657b203b19ca42c18a0497f16b4844e3074ae8dfdffa3fede21442fcd0069ded0948f8326a753a0fc81f17e8d3e0fb2e0d3628cf35e20c38d18906" // pragma: allowlist secret
@@ -111,19 +111,19 @@ fn scrypt_parity_rfc7914_vector1() {
 fn scrypt_invalid_r_returns_err() {
     // r=0 is rejected by ScryptParams::new → scrypt_derive maps to Err(JsValue).
     // This exercises the actual JsValue error mapping in the browser.
-    assert!(scrypt_derive(b"pw", b"salt", 16, 0, 1, 64).is_err());
+    assert!(scrypt_derive(b"pw".into(), b"salt".into(), 16, 0, 1, 64).is_err());
 }
 
 #[wasm_bindgen_test]
 fn scrypt_rejects_degenerate_costs_without_panicking() {
-    let error =
-        scrypt_derive(b"pw", b"salt", 0, 1, 1, 32).expect_err("zero scrypt cost must be rejected");
+    let error = scrypt_derive(b"pw".into(), b"salt".into(), 0, 1, 1, 32)
+        .expect_err("zero scrypt cost must be rejected");
     assert_eq!(
         error.as_string().as_deref(),
         Some("Invalid scrypt params: N must be a non-zero power of two")
     );
     for n in [1, 2, 4, 8] {
-        let error = scrypt_derive(b"pw", b"salt", n, 1, 1, 32)
+        let error = scrypt_derive(b"pw".into(), b"salt".into(), n, 1, 1, 32)
             .expect_err("scrypt cost below the floor must be rejected");
         assert_eq!(
             error.as_string().as_deref(),

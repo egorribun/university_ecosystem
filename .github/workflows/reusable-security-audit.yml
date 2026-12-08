@@ -69,23 +69,28 @@ jobs:
           policy_paths=(
             ".github/workflows"
             ".github/scripts"
+            ".github/actions"
             ".github/CODEOWNERS"
             ".github/actionlint.yaml"
             ".github/codeql/codeql-config.yml"
             ".github/dependency-review-config.yml"
             ".checkov.yml"
             ".gitleaks.toml"
+            ".gitleaksignore"
             ".semgrep.yml"
             ".semgrepignore"
+            ".squawk.toml"
             ".trivyignore"
             ".trivyignore.yaml"
             ".zap/rules.tsv"
+            ".zap/image.txt"
             "budget.json"
             "quality/quality-contract.json"
             "quality/release-required-checks.json"
             "quality/ci-check-catalog.json"
             "quality/security-false-positive-dispositions.json"
             "quality/semgrep-dispositions.json"
+            "quality/zap-dispositions.json"
             "quality/coverage-source-policy.json"
             "quality/mutation-exclusions.json"
             "security/audit-allowlist.yaml"
@@ -209,22 +214,27 @@ jobs:
           policy_paths=(
             ".github/workflows"
             ".github/scripts"
+            ".github/actions"
             ".github/CODEOWNERS"
             ".github/actionlint.yaml"
             ".github/codeql/codeql-config.yml"
             ".github/dependency-review-config.yml"
             ".checkov.yml"
+            ".gitleaksignore"
             ".semgrep.yml"
             ".semgrepignore"
+            ".squawk.toml"
             ".trivyignore"
             ".trivyignore.yaml"
             ".zap/rules.tsv"
+            ".zap/image.txt"
             "budget.json"
             "quality/quality-contract.json"
             "quality/release-required-checks.json"
             "quality/ci-check-catalog.json"
             "quality/security-false-positive-dispositions.json"
             "quality/semgrep-dispositions.json"
+            "quality/zap-dispositions.json"
             "quality/coverage-source-policy.json"
             "quality/mutation-exclusions.json"
             "security/audit-allowlist.yaml"
@@ -305,7 +315,7 @@ jobs:
           python-version: ${{ inputs.python-version }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
@@ -501,7 +511,7 @@ jobs:
         run: node scripts/generate-react-compiler-final-lock-candidate.mjs
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: "uv.lock"

@@ -335,6 +335,37 @@ describe("sanitizeUrl", () => {
       if (descriptor) Object.defineProperty(globalThis, "window", descriptor)
     }
   })
+
+  it("percent-encodes HTML metacharacters while preserving ampersands in query strings", async () => {
+    const { sanitizeUrl } = await import("@/utils/media")
+
+    const absolute = sanitizeUrl("https://example.com/p?a=1&b='\"<>#f'\"<>")
+    expect(absolute).toBe("https://example.com/p?a=1&b=%27%22%3C%3E#f%27%22%3C%3E")
+    expect(absolute).not.toMatch(/[<>"']/)
+    expect(absolute).toContain("?a=1&b=")
+
+    const blobUrl = sanitizeUrl("blob:https://example.com/preview?a=1&b='\"<>#h'\"<>")
+    expect(blobUrl).toBe("blob:https://example.com/preview?a=1&b=%27%22%3C%3E#h%27%22%3C%3E")
+    expect(blobUrl).not.toMatch(/[<>"']/)
+
+    const mailtoUrl = sanitizeUrl('mailto:user@example.com?subject=<tag>&body=\'"x"')
+    expect(mailtoUrl).toBe("mailto:user@example.com?subject=%3Ctag%3E&body=%27%22x%22")
+    expect(mailtoUrl).not.toMatch(/[<>"']/)
+  })
+
+  it("percent-encodes HTML metacharacters on relative URLs without window while keeping query ampersands", async () => {
+    const { sanitizeUrl } = await import("@/utils/media")
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window")
+    Reflect.deleteProperty(globalThis, "window")
+    try {
+      const relative = sanitizeUrl("/media/photo.png?fit=crop&q='1'&t=\"2\"#<x>'y'")
+      expect(relative).toBe("/media/photo.png?fit=crop&q=%271%27&t=%222%22#%3Cx%3E%27y%27")
+      expect(relative).not.toMatch(/[<>"']/)
+      expect(relative).toContain("?fit=crop&q=")
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, "window", descriptor)
+    }
+  })
 })
 
 describe("media URL edge cases", () => {

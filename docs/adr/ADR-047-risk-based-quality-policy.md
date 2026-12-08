@@ -3640,3 +3640,62 @@ disposition, baseline finding, Gitleaks fingerprint, Semgrep row or expiry
 changes: the inventory remains 524 dispositions, 242 baseline entries, 27
 Gitleaks fingerprints and 15 Semgrep rows. This record is not scanner,
 hosted-check or release evidence.
+
+### MVP Audit Wave 1c owner-approved rebinds & RustSec retirement (owner approved 2026-12-08)
+
+The owner explicitly approved Packages A, B, C (excluding `.agents/hooks/*`)
+and the retirement of the `native/rust_ext` `serde_json 1.0.151` advisory
+exception on 2026-12-08:
+
+- **Package A (Semgrep companion hardening):**
+  - `frontend/src/utils/trustedTypes.ts` (Semgrep row 15, policy record `441`):
+    enforce strict Trusted Types policy sanitization (`RUST-003`).
+  - `app/schemas/users.py` (Semgrep row 14, policy record `434`): reject
+    immutable `created_at` and unknown nested `preferences` keys while
+    preserving exact OpenAPI v1 schema compatibility (`BE-API-001`).
+  - `app/services/user/compliance_service.py` (Semgrep row 14, policy record
+    `431`): pass `original_email` into full GDPR erasure across all PII tables
+    and route admin creation through `create_admin_user` (`BE-SVC-003`).
+  - `app/core/observability.py` (Semgrep row 11, policy record `475`) and
+    `app/worker.py` (Semgrep row 11, policy record `415`): harden telemetry and
+    worker shutdown lifecycles (`BE-CORE-011/013/014/018/031`).
+- **Package B (WASM sanitizer/crypto hardening & deterministic rebuild):**
+  - `frontend/wasm-sanitizer/src/lib.rs` (Semgrep row 15, policy record `445`):
+    remove unsound unused `sanitize_rich_text_raw` (`RUST-002`).
+  - `frontend/rust-crypto/` & `native/rust_ext/`: enforce Scrypt DoS/OOM caps
+    and complete `zeroize` cleanup (`RUST-004/005`).
+  - Deterministic Linux Docker `wasm-builder` rebuild regenerating
+    `frontend/wasm-sanitizer/pkg/wasm_sanitizer.js` (policy record `449`),
+    `frontend/wasm-sanitizer/pkg/wasm_sanitizer_bg.wasm` (policy record `450`),
+    and `frontend/WASM_SOURCE_PROVENANCE.json` (policy record `444`).
+- **Package C (CI supply-chain hardening, ZAP fail-closed gate & approved action pins):**
+  - `.github/workflows/dependency-review.yml` (Semgrep row 2, policy record
+    `374`): harden dependency review scope (`CI-001`).
+  - `.github/workflows/deploy.yml` (Semgrep rows 8, 9, 10, policy record `476`)
+    and `.github/workflows/reusable-backend-tests.yml`: apply owner-approved
+    PR #1787 action bumps (`astral-sh/setup-uv` `v10.3.3` -> `v10.4.0`,
+    `aws-actions/configure-aws-credentials` `v6.3.0` -> `v6.3.1`, holding
+    `github/codeql-action/*` at `v4.39.3` and `trufflehog` at `v3.99.9`),
+    enforce `uv sync --frozen --group dev` (`CI-006`), and introduce
+    fail-closed `quality/zap-dispositions.json` (expiry `2027-01-10`, `CI-002`).
+  - `.agents/hooks/*` remains completely untouched per owner decision.
+- **RustSec `RUSTSEC-2026-0659` (`serde_json`) retirement:**
+  - Upgrade `serde_json` from `1.0.151` to `1.0.157` in
+    `native/rust_ext/Cargo.lock`, set `ignore = []` in
+    `native/rust_ext/deny.toml`, and set `cargo.advisories: []` in
+    `security/audit-allowlist.yaml` so zero Rust advisories remain ignored.
+
+Exactly eleven existing Semgrep companion digests in
+`quality/semgrep-dispositions.json` and their corresponding eleven
+`public_integrity_digest` identities in
+`quality/security-false-positive-dispositions.json` (records `374`, `415`,
+`431`, `434`, `441`, `444`, `445`, `449`, `450`, `475` and `476`) are rebound
+one-to-one. Only the SHA-1 `identity.hashed_secret_bytes` fields change; every
+path, detector type, category, owner, review date, evidence string and expiry
+(`2027-01-10`) is preserved unchanged. A newest `_mvp_w1c` layer in
+`tests/test_verify_secrets_baseline.py` heads the historical chain ahead of
+`_serde_json`, restoring the exact predecessor ledger, policy records, text
+sources and binary WASM seal (`_ProjectedDigest`). No identity is added and no
+expiry is extended: the inventory remains 524 dispositions, 242 baseline
+entries, 27 Gitleaks fingerprints and 15 Semgrep rows. This record is not
+scanner, hosted-check or release evidence.

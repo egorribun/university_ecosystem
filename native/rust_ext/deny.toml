@@ -9,15 +9,10 @@ db-urls = ["https://github.com/rustsec/advisory-db"]
 # cargo-deny 0.22 narrowed the default to "workspace"; keep failing on
 # unmaintained advisories for every crate in the graph, as before.
 unmaintained = "all"
-# Owner decision 2026-12-07: RUSTSEC-2026-0649 and RUSTSEC-2026-0650 affect
-# serde_json < 1.0.157. In rust_ext it arrives only through the dev-dependency
-# bench harness (criterion -> serde_json) and is not linked into the extension
-# module; 1.0.157 failed the Rust Native Optimizer Regression Gate (run
-# 47822411977, batch_detect_conflicts/500 ratio 1.145). Remove by 2027-01-10.
-ignore = [
-  { id = "RUSTSEC-2026-0649", reason = "dev-only criterion->serde_json bench chain, not linked; owner-approved 2026-12-07 (remove by 2027-01-10)" },
-  { id = "RUSTSEC-2026-0650", reason = "dev-only criterion->serde_json bench chain, not linked; owner-approved 2026-12-07 (remove by 2027-01-10)" },
-]
+# Owner decision 2026-12-08: retired the temporary 2026-12-07 RUSTSEC-2026-0649
+# and RUSTSEC-2026-0650 exceptions by extending serde_json 1.0.157 to
+# native/rust_ext/Cargo.lock (also addressing RUSTSEC-2026-0659).
+ignore = []
 
 [licenses]
 allow = [

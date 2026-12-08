@@ -130,7 +130,7 @@ async def test_admin_delete_user(mock_uow, monkeypatch):
     mock_current_user.id = uuid.uuid4()
 
     target_user_id = uuid.uuid4()
-    mock_db_user = User(id=target_user_id)
+    mock_db_user = User(id=target_user_id, email="target@example.com")
     mock_uow.users.get_orm_for_anonymization.return_value = mock_db_user
 
     mock_anonymize = AsyncMock()
@@ -148,7 +148,9 @@ async def test_admin_delete_user(mock_uow, monkeypatch):
     assert res["deleted"] is True
     mock_anonymize.assert_called_once()
     mock_revoke.assert_called_once_with(target_user_id)
-    mock_uow.users.delete_sensitive_data.assert_called_once_with(target_user_id)
+    mock_uow.users.delete_sensitive_data.assert_called_once_with(
+        target_user_id, original_email="target@example.com"
+    )
     mock_uow.commit.assert_called_once()
 
 

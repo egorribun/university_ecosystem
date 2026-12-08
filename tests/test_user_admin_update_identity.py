@@ -94,6 +94,12 @@ async def test_admin_null_identity_preserves_mixed_updates(
         group_id=old_group_id,
         profile=SimpleNamespace(full_name="Original Name"),
         mfa_epoch=3,
+        mfa_default_method=None,
+        email_verified_at=None,
+        email_mfa_enabled_at=None,
+        mfa_required=False,
+        totp_enrollments=[],
+        webauthn_credentials=[],
     )
     repo = MagicMock()
     repo.db = AsyncMock()
@@ -150,7 +156,10 @@ async def test_admin_null_identity_preserves_mixed_updates(
         assert executed == []
     else:
         assert db_user.mfa_epoch == 4
-        assert len(executed) == 3
-        assert executed[0].startswith("UPDATE email_change_tokens")
-        assert executed[1].startswith("UPDATE password_reset_tokens")
-        assert "FROM active_sessions" in executed[2]
+        assert db_user.email_verified_at is None
+        assert db_user.email_mfa_enabled_at is None
+        assert any(stmt.startswith("DELETE FROM mfa_challenges") for stmt in executed)
+        assert any(stmt.startswith("DELETE FROM trusted_devices") for stmt in executed)
+        assert any(stmt.startswith("UPDATE email_change_tokens") for stmt in executed)
+        assert any(stmt.startswith("UPDATE password_reset_tokens") for stmt in executed)
+        assert any("FROM active_sessions" in stmt for stmt in executed)

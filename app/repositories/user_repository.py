@@ -682,8 +682,13 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         # is flushed with the caller's commit in the same transaction.
         return self._to_dto(user)
 
-    async def delete_sensitive_data(self, user_id: uuid.UUID | str) -> None:
-        """Cleanup user-related transient records (sessions, challenges, etc)."""
+    async def delete_sensitive_data(
+        self,
+        user_id: uuid.UUID | str,
+        *,
+        original_email: str | None = None,
+    ) -> None:
+        """Erase all transient and PII records associated with a deleted user."""
         if isinstance(user_id, str):
             try:
                 user_id = uuid.UUID(user_id)
@@ -711,6 +716,44 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
                     models.DataAccessLog.subject_user_id == user_id,
                 )
             )
+        )
+        await self.db.execute(
+            delete(models.EmailChangeToken).where(
+                models.EmailChangeToken.user_id == user_id
+            )
+        )
+        await self.db.execute(
+            delete(models.LoginHistory).where(models.LoginHistory.user_id == user_id)
+        )
+        normalized_email = original_email.strip().lower() if original_email else ""
+        if normalized_email:
+            failed_login_filter: Any = or_(
+                models.FailedLoginAttempt.user_id == user_id,
+                func.lower(models.FailedLoginAttempt.email) == normalized_email,
+            )
+        else:
+            failed_login_filter = models.FailedLoginAttempt.user_id == user_id
+        await self.db.execute(
+            delete(models.FailedLoginAttempt).where(failed_login_filter)
+        )
+        await self.db.execute(
+            delete(models.TrustedDevice).where(models.TrustedDevice.user_id == user_id)
+        )
+        await self.db.execute(
+            delete(models.PushSubscription).where(
+                models.PushSubscription.user_id == user_id
+            )
+        )
+        await self.db.execute(
+            delete(models.UserPushTopic).where(models.UserPushTopic.user_id == user_id)
+        )
+        await self.db.execute(
+            delete(models.PasswordResetToken).where(
+                models.PasswordResetToken.user_id == user_id
+            )
+        )
+        await self.db.execute(
+            delete(models.RecoveryCode).where(models.RecoveryCode.user_id == user_id)
         )
 
     # RZ-12 (audit 2026-03-05): Hard-cap at 200. The old default of 2000 was an

@@ -294,6 +294,95 @@ def test_be_api_011_schedule_schemas_enforce_constraints() -> None:
             start_time=now,
             end_time=datetime(2026, 9, 1, 11, 0),
         )
+    # Empty / oversized text fields and invalid weekday/parity on create & update
+    with pytest.raises(ValidationError):
+        schemas.ScheduleCreate(
+            group_id=uuid.uuid4(),
+            subject="",
+            weekday="monday",
+            start_time=now,
+            end_time=now + timedelta(hours=1),
+        )
+    with pytest.raises(ValidationError):
+        schemas.ScheduleCreate(
+            group_id=uuid.uuid4(),
+            subject="A" * 513,
+            weekday="monday",
+            start_time=now,
+            end_time=now + timedelta(hours=1),
+        )
+    with pytest.raises(ValidationError):
+        schemas.ScheduleCreate(
+            group_id=uuid.uuid4(),
+            subject="Math",
+            teacher="T" * 513,
+            weekday="monday",
+            start_time=now,
+            end_time=now + timedelta(hours=1),
+        )
+    with pytest.raises(ValidationError):
+        schemas.ScheduleCreate(
+            group_id=uuid.uuid4(),
+            subject="Math",
+            room="R" * 129,
+            weekday="monday",
+            start_time=now,
+            end_time=now + timedelta(hours=1),
+        )
+    with pytest.raises(ValidationError):
+        schemas.ScheduleCreate(
+            group_id=uuid.uuid4(),
+            subject="Math",
+            lesson_type="L" * 51,
+            weekday="monday",
+            start_time=now,
+            end_time=now + timedelta(hours=1),
+        )
+    valid_create = schemas.ScheduleCreate(
+        group_id=uuid.uuid4(),
+        subject="Math",
+        teacher="Prof",
+        room="101",
+        lesson_type="lecture",
+        weekday="monday",
+        parity=None,
+        start_time=now,
+        end_time=now + timedelta(hours=1),
+    )
+    assert valid_create.room == "101"
+    # ScheduleUpdate validation branches
+    assert (
+        schemas.ScheduleUpdate(
+            subject="Physics",
+            teacher="Dr",
+            room="202",
+            lesson_type="lab",
+            weekday="tuesday",
+            parity="odd",
+        ).weekday
+        == "tuesday"
+    )
+    assert (
+        schemas.ScheduleUpdate(
+            subject=None,
+            teacher=None,
+            room=None,
+            lesson_type=None,
+            weekday=None,
+            parity=None,
+        ).subject
+        is None
+    )
+    with pytest.raises(ValidationError):
+        schemas.ScheduleUpdate(weekday="Funday")
+    with pytest.raises(ValidationError):
+        schemas.ScheduleUpdate(parity="every")
+    with pytest.raises(ValidationError):
+        schemas.ScheduleUpdate(subject="")
+    with pytest.raises(ValidationError):
+        schemas.ScheduleUpdate(room="X" * 129)
+    with pytest.raises(ValidationError):
+        schemas.ScheduleUpdate.model_validate("not-a-mapping")
 
 
 def test_be_api_012_group_dto_preserves_course_faculty_and_null_created_at() -> None:

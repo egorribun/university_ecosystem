@@ -1084,19 +1084,20 @@ def configure_metrics(app: FastAPI) -> None:
     # incremental migration: legacy metrics stay untouched, new code uses OTEL API.
     try:
         from opentelemetry.exporter.prometheus import PrometheusMetricReader
-        from opentelemetry.metrics import set_meter_provider
+        from opentelemetry.metrics import get_meter_provider, set_meter_provider
         from opentelemetry.sdk.metrics import MeterProvider
         from opentelemetry.sdk.resources import Resource
 
-        _otel_resource = Resource.create({"service.name": "university-backend"})
-        _otel_reader = PrometheusMetricReader()
-        _otel_provider = MeterProvider(
-            resource=_otel_resource, metric_readers=[_otel_reader]
-        )
-        set_meter_provider(_otel_provider)
-        logger.info(
-            "OTEL Metrics bridge initialized — new metrics use OTEL API, exposed via /metrics"
-        )
+        if not isinstance(get_meter_provider(), MeterProvider):
+            _otel_resource = Resource.create({"service.name": "university-backend"})
+            _otel_reader = PrometheusMetricReader()
+            _otel_provider = MeterProvider(
+                resource=_otel_resource, metric_readers=[_otel_reader]
+            )
+            set_meter_provider(_otel_provider)
+            logger.info(
+                "OTEL Metrics bridge initialized — new metrics use OTEL API, exposed via /metrics"
+            )
     except ImportError:
         logger.debug(
             "opentelemetry-exporter-prometheus not installed — OTEL metrics bridge skipped"

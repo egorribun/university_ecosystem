@@ -5,8 +5,6 @@ export function sanitize_html_basic(html: string): string;
 
 export function sanitize_rich_text(html: string): string;
 
-export function sanitize_rich_text_raw(ptr: number, len: number): string;
-
 export function strip_html(html: string): string;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
@@ -15,13 +13,11 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly sanitize_html_basic: (a: number, b: number) => [number, number];
     readonly sanitize_rich_text: (a: number, b: number) => [number, number];
-    readonly sanitize_rich_text_raw: (a: number, b: number) => [number, number, number, number];
     readonly strip_html: (a: number, b: number) => [number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
-    readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

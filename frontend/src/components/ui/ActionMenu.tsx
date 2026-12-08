@@ -184,10 +184,13 @@ export const ActionMenu = ({
     setIsOpen((prev) => !prev)
   }
 
-  const handleItemClick = (item: ActionMenuItem) => (event: MouseEvent) => {
+  const handleItemClick = (item: ActionMenuItem) => (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
+    const clickedItem = event.currentTarget
     item.onClick()
-    handleClose()
+    const active = document.activeElement
+    const focusMovedElsewhere = active !== document.body && active !== clickedItem
+    handleClose(!focusMovedElsewhere)
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement | HTMLDivElement>) => {

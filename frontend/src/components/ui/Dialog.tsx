@@ -62,7 +62,7 @@ export function Dialog({
   initialFocus,
 }: DialogProps) {
   const { t } = useTranslation("common")
-  const resolvedCloseLabel = closeLabel ?? t("buttons.close")
+  const resolvedCloseLabel = closeLabel ?? (t("buttons.close") || "Close")
   const [portalNode, setPortalNode] = useState<HTMLElement | null>(null)
   const dialogTitleId = useId()
   const dialogSubtitleId = useId()

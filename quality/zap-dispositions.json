@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "dispositions": [
+    {
+      "rule_id": "10015",
+      "action": "IGNORE",
+      "owner": "egorribun",
+      "approved": "2026-03-13",
+      "expires": "2027-01-10",
+      "reason": "API responses use per-endpoint Cache-Control headers rather than a blanket header."
+    },
+    {
+      "rule_id": "10017",
+      "action": "IGNORE",
+      "owner": "egorribun",
+      "approved": "2026-03-13",
+      "expires": "2027-01-10",
+      "reason": "External font and icon CDN assets are loaded via SRI-validated links."
+    },
+    {
+      "rule_id": "10027",
+      "action": "IGNORE",
+      "owner": "egorribun",
+      "approved": "2026-03-13",
+      "expires": "2027-01-10",
+      "reason": "Production builds disable source maps and strip development comments (MOD-P0-05)."
+    },
+    {
+      "rule_id": "10054",
+      "action": "IGNORE",
+      "owner": "egorribun",
+      "approved": "2026-03-13",
+      "expires": "2027-01-10",
+      "reason": "HttpOnly session cookies enforce SameSite=Lax; ZAP emits false positives on loopback dev."
+    },
+    {
+      "rule_id": "10055-6",
+      "action": "HOOK",
+      "owner": "egorribun",
+      "approved": "2026-11-21",
+      "expires": "2027-01-10",
+      "reason": "ADR-047 accepted risk for style-src unsafe-inline; zap_origin_evidence.py lowers only 10055-6 while the exact style-src directive holds."
+    },
+    {
+      "rule_id": "10063",
+      "action": "IGNORE",
+      "owner": "egorribun",
+      "approved": "2026-03-13",
+      "expires": "2027-01-10",
+      "reason": "Permissions-Policy is enforced; deprecated Feature-Policy header is intentionally omitted."
+    },
+    {
+      "rule_id": "10106",
+      "action": "IGNORE",
+      "owner": "egorribun",
+      "approved": "2026-11-19",
+      "expires": "2027-01-10",
+      "reason": "ADR-047 CI DAST stand runs on loopback HTTP; production terminates TLS in Caddy with HSTS."
+    },
+    {
+      "rule_id": "10202",
+      "action": "HOOK",
+      "owner": "egorribun",
+      "approved": "2026-11-21",
+      "expires": "2027-01-10",
+      "reason": "ADR-047 script-submitted forms carry data-csrf=header and send double-submit CSRF headers; zap_runner.py configures ignore attribute."
+    },
+    {
+      "rule_id": "20012",
+      "action": "HOOK",
+      "owner": "egorribun",
+      "approved": "2026-11-21",
+      "expires": "2027-01-10",
+      "reason": "ADR-047 script-submitted forms carry data-csrf=header and send double-submit CSRF headers; zap_runner.py configures ignore attribute."
+    },
+    {
+      "rule_id": "40012",
+      "action": "WARN",
+      "owner": "egorribun",
+      "approved": "2026-03-13",
+      "expires": "2027-01-10",
+      "reason": "Reflected XSS alerts are reviewed against enforced Trusted Types policy (MOD-W4)."
+    },
+    {
+      "rule_id": "40014",
+      "action": "WARN",
+      "owner": "egorribun",
+      "approved": "2026-03-13",
+      "expires": "2027-01-10",
+      "reason": "Persistent XSS alerts are reviewed against enforced Trusted Types policy (MOD-W4)."
+    },
+    {
+      "rule_id": "40026",
+      "action": "IGNORE",
+      "owner": "egorribun",
+      "approved": "2026-11-16",
+      "expires": "2027-01-10",
+      "reason": "ADR-047 headless DOM XSS scanner does not terminate in CI; Trusted Types blocks browser DOM sinks."
+    },
+    {
+      "rule_id": "90022",
+      "action": "IGNORE",
+      "owner": "egorribun",
+      "approved": "2026-03-13",
+      "expires": "2027-01-10",
+      "reason": "Health endpoints intentionally report bounded service readiness state."
+    }
+  ]
+}

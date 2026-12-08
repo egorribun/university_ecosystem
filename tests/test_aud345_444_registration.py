@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
@@ -30,6 +31,14 @@ def _payload(email: str, **overrides: str) -> dict[str, str]:
     }
     payload.update(overrides)
     return payload
+
+
+def _problem_without_trace_id(response: Any) -> dict[str, Any]:
+    """Return an RFC 7807 error payload stripped of per-request trace_id."""
+    body = dict(response.json())
+    trace_id = body.pop("trace_id", None)
+    assert isinstance(trace_id, str) and trace_id
+    return body
 
 
 async def test_registration_response_hides_email_and_preserves_existing_credentials(
@@ -82,7 +91,7 @@ async def test_duplicate_does_not_bypass_invalid_invitation_validation(
         "/auth/register", json=_payload("free-invite@example.com", **options)
     )
     assert occupied.status_code == available.status_code == 400
-    assert occupied.json() == available.json()
+    assert _problem_without_trace_id(occupied) == _problem_without_trace_id(available)
     # The reason and its machine-readable code, identical for both addresses.
     assert available.json()["detail"] == translate(
         "errors.users.invalid_invite", locale="en"
@@ -140,7 +149,7 @@ async def test_internal_roles_are_rejected_for_occupied_and_available_email(
         "/auth/register", json=_payload(fresh, role=role)
     )
     assert existing.status_code == available.status_code == 400
-    assert existing.json() == available.json()
+    assert _problem_without_trace_id(existing) == _problem_without_trace_id(available)
     assert await db_session.scalar(select(func.count()).select_from(models.User)) == 1
     account = await db_session.scalar(
         select(models.User).where(models.User.email == occupied)
@@ -162,7 +171,9 @@ async def test_public_privileged_roles_require_a_matching_active_invite(
         "/auth/register", json=_payload(occupied, role=role)
     )
     assert missing.status_code == occupied_missing.status_code == 400
-    assert missing.json() == occupied_missing.json()
+    assert _problem_without_trace_id(missing) == _problem_without_trace_id(
+        occupied_missing
+    )
     wrong_role = "admin" if role == "teacher" else "teacher"
     db_session.add_all(
         [
@@ -201,7 +212,7 @@ async def test_missing_group_is_rejected_for_occupied_and_available_email(
         json=_payload("group-available@example.com", group_id=missing_group),
     )
     assert existing.status_code == available.status_code == 400
-    assert existing.json() == available.json()
+    assert _problem_without_trace_id(existing) == _problem_without_trace_id(available)
     assert await db_session.scalar(select(func.count()).select_from(models.User)) == 1
 
     group = models.Group(name="AUD345 Group")
@@ -370,7 +381,9 @@ async def test_password_policy_applies_equally_to_new_and_existing_email(
         "/auth/register", json=_payload("policy-rejected@example.com")
     )
     assert occupied_error.status_code == available_error.status_code == 400
-    assert occupied_error.json() == available_error.json()
+    assert _problem_without_trace_id(occupied_error) == _problem_without_trace_id(
+        available_error
+    )
 
 
 async def test_driver_cause_and_pgcode_identify_postgres_email_constraint(

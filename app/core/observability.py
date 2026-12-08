@@ -83,12 +83,12 @@ except Exception:  # RZ-22-01-JUSTIFIED: optional dependency — sentry_sdk may 
 
 
 from app.core.config import settings
+from app.core.middleware.request_id import request_id_ctx
 from app.core.otel_logging import RedactingLoggingHandler as LoggingHandler
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
 
-_logging_configured = False
 _otel_configured = False
 _otel_shutdown = False
 _sqlalchemy_instrumented = False
@@ -122,20 +122,24 @@ def _otel_sdk_disabled() -> bool:
     return value is not None and value.strip().lower() in _OTEL_SDK_DISABLED_VALUES
 
 
-def get_request_id() -> str | None:
-    return _request_id_ctx.get(None)
-
-
-def get_trace_id() -> str | None:
-    return _trace_id_ctx.get(None)
-
-
-def _resolve_current_trace_id() -> str | None:
+def _active_span_trace_id() -> str | None:
     span = trace.get_current_span()
     span_context = span.get_span_context()
     if span_context is not None and span_context.is_valid:
         return f"{span_context.trace_id:032x}"
-    return get_trace_id() or get_request_id()
+    return None
+
+
+def get_request_id() -> str | None:
+    return _request_id_ctx.get(None) or (request_id_ctx.get("") or None)
+
+
+def get_trace_id() -> str | None:
+    return _trace_id_ctx.get(None) or _active_span_trace_id()
+
+
+def _resolve_current_trace_id() -> str | None:
+    return _active_span_trace_id() or _trace_id_ctx.get(None) or get_request_id()
 
 
 from app.core.logging import (  # noqa: E402
@@ -309,7 +313,7 @@ def _configure_otel(engine: AsyncEngine) -> TracerProvider | None:
                 )
             )
 
-            meter_readers = []
+            meter_readers: list[Any] = []
             if settings.enable_otel_metrics:
                 metric_exporter_kwargs: dict[str, Any] = {"timeout": 0.75}
                 if settings.otel_exporter_otlp_endpoint:
@@ -321,6 +325,17 @@ def _configure_otel(engine: AsyncEngine) -> TracerProvider | None:
                 metric_exporter = OTLPMetricExporter(**metric_exporter_kwargs)
                 reader = PeriodicExportingMetricReader(metric_exporter)
                 meter_readers.append(reader)
+
+            if getattr(settings, "enable_metrics_endpoint", False) is True:
+                try:
+                    from opentelemetry.exporter.prometheus import PrometheusMetricReader
+                except ImportError:
+                    _logger.debug(
+                        "opentelemetry-exporter-prometheus not installed; "
+                        "skipping PrometheusMetricReader in unified OTEL MeterProvider"
+                    )
+                else:
+                    meter_readers.append(PrometheusMetricReader())
 
             meter_provider = MeterProvider(
                 resource=resource, metric_readers=meter_readers
@@ -698,7 +713,8 @@ def get_periodic_task_metrics(
         deleted_total=deleted,
         duration_seconds=duration,
     )
-    _periodic_task_metrics[metric_key] = metrics
+    if registry is None:
+        _periodic_task_metrics[metric_key] = metrics
     return metrics
 
 
@@ -774,11 +790,9 @@ def configure_worker_observability(
     """Configure logging and telemetry for standalone worker processes."""
 
     _configure_logging()
-    if settings.enable_otel:
-        # Resource is already created in _configure_otel
-        tracer_provider = _configure_otel(engine) if engine else None
-        if tracer_provider:
-            trace.set_tracer_provider(tracer_provider)
+    if settings.enable_otel and engine is not None:
+        # Resource and global tracer provider are registered inside _configure_otel.
+        _configure_otel(engine)
 
     if worker_name:
         _logger.info("Worker %s observability configured", worker_name)

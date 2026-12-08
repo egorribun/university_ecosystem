@@ -101,50 +101,6 @@ fn strip_unsafe_markers(value: String) -> String {
     value.replace(['\0', '\u{feff}'], "")
 }
 
-#[wasm_bindgen]
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub fn sanitize_rich_text_raw(ptr: *const u8, len: usize) -> Result<String, String> {
-    if ptr.is_null() {
-        return Err(String::from("Null pointer"));
-    }
-
-    // A raw pointer received by a native caller has no provenance or length
-    // metadata that Rust can validate safely.  Refuse native execution rather
-    // than creating an unchecked slice and risking undefined memory reads.
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let _ = (ptr, len);
-        return Err(String::from(
-            "Raw pointer sanitization is supported only on wasm32",
-        ));
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    {
-        const WASM_PAGE_SIZE: usize = 65_536;
-        let mem_size = core::arch::wasm32::memory_size::<0>()
-            .checked_mul(WASM_PAGE_SIZE)
-            .ok_or_else(|| String::from("WASM memory size overflow"))?;
-        let start = ptr as usize;
-        let end = start
-            .checked_add(len)
-            .ok_or_else(|| String::from("Pointer/length overflow"))?;
-        if start > mem_size || end > mem_size {
-            return Err(String::from("Out of bounds pointer/length"));
-        }
-
-        // The arithmetic checks above establish that the range lies inside
-        // the active linear memory before this one unavoidable FFI read.
-        let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
-        let s = std::str::from_utf8(slice).map_err(|e| format!("Invalid UTF-8: {}", e))?;
-
-        return Ok(sanitize_rich_text(s));
-    }
-
-    #[allow(unreachable_code)]
-    Err(String::from("Raw pointer sanitization is unavailable"))
-}
-
 // Native unit tests (testing session 9). #[wasm_bindgen] leaves the functions
 // callable as plain Rust on a non-wasm target, and ammonia is a native crate,
 // so these exercise the exact sanitization code paths the browser runs. The
@@ -309,20 +265,6 @@ mod tests {
     }
 
     #[test]
-    fn test_raw_pointer_null_and_utf8() {
-        let res = sanitize_rich_text_raw(std::ptr::null(), 10);
-        assert!(res.is_err());
-
-        let invalid_utf8 = [0, 159, 146, 150]; // invalid starting byte
-        let res = sanitize_rich_text_raw(invalid_utf8.as_ptr(), invalid_utf8.len());
-        assert!(res.is_err());
-
-        let valid_utf8 = b"<p>hello</p>";
-        let res = sanitize_rich_text_raw(valid_utf8.as_ptr(), valid_utf8.len());
-        assert!(res.is_err(), "native raw-pointer calls must fail closed");
-    }
-
-    #[test]
     fn sanitizers_strip_null_bytes_and_bom() {
         let input = "\u{feff}<p>safe\0 text</p>";
         for output in [
@@ -376,16 +318,5 @@ mod wasm_tests {
     fn test_strip() {
         let out = strip_html("<p>Hello <b>world</b></p>");
         assert_eq!(out, "Hello world", "wasm strip: {}", out);
-    }
-    #[wasm_bindgen_test]
-    fn test_raw_pointer_wasm_oob() {
-        // Test null pointer
-        let res = sanitize_rich_text_raw(std::ptr::null(), 10);
-        assert!(res.is_err());
-
-        // Test pointer out of bounds
-        let out_of_bounds_ptr = 999_999_999 as *const u8;
-        let res = sanitize_rich_text_raw(out_of_bounds_ptr, 100);
-        assert!(res.is_err());
     }
 }

@@ -93,7 +93,10 @@ async def test_message_sent_event_for_another_chat_is_not_notified(
             MessageSent(message_id=message_id, chat_id=event_chat_id)
         )
 
-    db.get.assert_awaited_once_with(event_handlers.models.Message, message_id)
+    assert db.get.await_count == 1
+    assert db.get.await_args is not None
+    assert db.get.await_args.args == (event_handlers.models.Message, message_id)
+    assert "options" in db.get.await_args.kwargs
     repository.get_by_id.assert_not_awaited()
     notify.assert_not_called()
     db.commit.assert_not_awaited()

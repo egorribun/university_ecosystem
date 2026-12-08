@@ -2345,6 +2345,8 @@ async def test_aud447_invalid_retained_rows_fail_without_partial_payload_or_publ
             assert set(parameters) == {
                 "payload",
                 "error_message",
+                "status",
+                "next_retry_at",
                 "updated_at",
                 "job_hash_1",
                 "job_type_1",
@@ -2352,6 +2354,8 @@ async def test_aud447_invalid_retained_rows_fail_without_partial_payload_or_publ
             }
             assert parameters["payload"] == _QUARANTINED_AUTH_PAYLOAD
             assert parameters["error_message"] == _QUARANTINED_AUTH_PAYLOAD
+            assert parameters["status"] == "failed"
+            assert parameters["next_retry_at"] is None
             assert parameters["job_type_1"] == name
             if (
                 parameters["job_hash_1"] != job.job_hash
@@ -2364,6 +2368,8 @@ async def test_aud447_invalid_retained_rows_fail_without_partial_payload_or_publ
             # instance receives the complete replacement, not partial JSON edits.
             job.payload = parameters["payload"]
             job.error_message = parameters["error_message"]
+            job.status = parameters["status"]
+            job.next_retry_at = parameters["next_retry_at"]
             return SimpleNamespace(rowcount=1)
 
         monkeypatch.setattr(
@@ -2434,10 +2440,11 @@ async def test_aud447_invalid_retained_rows_fail_without_partial_payload_or_publ
         assert job.retry_count == 1
     else:
         assert await apply_boundary() == (0, 1)
-        assert job.status == "pending"
+        assert job.status == "failed"
+        assert job.next_retry_at is None
         assert job.retry_count == 2
         # The quarantined payload is unreadable auth work: error scrubbing
-        # fails closed to the fixed tombstone rather than retaining diagnostics.
+        # fails closed to the fixed tombstone and permanently stops replay.
         assert job.error_message == _QUARANTINED_AUTH_PAYLOAD
     assert js.publish.await_count == 0
     if boundary == "dedup":

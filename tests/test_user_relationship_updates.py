@@ -46,7 +46,8 @@ def test_update_attributes_creates_all_nested_children() -> None:
             "full_name": "Ann",  # profile_fields create (49)
             "profile": {"about": "hi"},  # profile-dict branch
             "course": 2,  # education_fields create (70-72)
-            "some_core_field": "x",  # else: setattr on user (87)
+            "is_active": False,  # allowlisted direct user field
+            "some_core_field": "x",  # unlisted direct field must be ignored
         },
     )
     assert isinstance(user.preferences, models.UserPreferences)
@@ -57,7 +58,42 @@ def test_update_attributes_creates_all_nested_children() -> None:
     assert user.profile.about == "hi"
     assert isinstance(user.education_path, models.EducationPath)
     assert user.education_path.course == 2
-    assert user.some_core_field == "x"
+    assert user.is_active is False
+    assert not hasattr(user, "some_core_field")
+
+
+def test_update_attributes_handles_none_and_dict_nested_edge_branches() -> None:
+    user = models.User(
+        id=uuid.uuid4(),
+        email="edge-branches@example.test",
+        hashed_password=ANONYMIZED_USER_CREDENTIAL,
+    )
+    update_user_attributes(
+        user,
+        {
+            "profile_detail": None,
+            "education_path": {"program": "Applied Math"},
+        },
+    )
+    assert user.profile is None
+    assert isinstance(user.education_path, models.EducationPath)
+    assert user.education_path.program == "Applied Math"
+
+    update_user_attributes(
+        user,
+        {
+            "education_path": "ignored-non-dict",
+        },
+    )
+    assert user.education_path is not None
+
+    update_user_attributes(
+        user,
+        {
+            "education_path": None,
+        },
+    )
+    assert user.education_path is None
 
 
 def test_nested_updates_ignore_fields_outside_child_allowlists() -> None:

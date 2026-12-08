@@ -314,4 +314,8 @@ describe("LanguageContext browser branches", () => {
 
     expect(resolveInitialLanguage(i18n)).toBe("en")
   })
+
+  it("falls back to the default language in browser when i18n language is unsupported", () => {
+    expect(resolveInitialLanguage({ language: "de" } as I18nInstance)).toBe("ru")
+  })
 })

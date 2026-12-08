@@ -480,15 +480,11 @@ describe("Login page", () => {
     // OtpEntry auto-submits on complete
     await screen.findByText(/Invalid verification code|Неверный код/i)
 
-    // After error, user clears input and types new code
-    // Note: OtpEntry component auto-clears on error via useEffect, but mfaError prop stays set
-    // which blocks auto-submit. We need to wait for the input to be cleared, then type new code
-    // and click the button manually since auto-submit is blocked
+    // After error, OtpEntry auto-clears the inputs; typing the retry code clears
+    // the stale error banner via onErrorClear and auto-submits once complete.
     await waitFor(() => expect(otpInputs[0]!).toHaveValue(""))
     await user.click(otpInputs[0]!)
     await user.keyboard("123456")
-    // Must click button since error prop blocks auto-submit
-    await user.click(screen.getByRole("button", { name: /Verify|Подтвердить/i }))
     await waitFor(() => expect(screen.getByText("Welcome!")).toBeInTheDocument())
   }, 15000)
 

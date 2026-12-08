@@ -31,7 +31,9 @@ def _cache_with_unavailable_bucket(monkeypatch, case):
         js = JetStreamContext(conn=None)
         js.stream_info = AsyncMock(side_effect=_missing_stream())
         monkeypatch.setattr(
-            nats_broker, "broker", SimpleNamespace(is_connected=True, js=js)
+            nats_broker,
+            "broker",
+            SimpleNamespace(is_connected=True, js=js, close=AsyncMock()),
         )
     else:
         js = SimpleNamespace(

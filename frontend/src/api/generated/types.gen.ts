@@ -2310,7 +2310,7 @@ export type ScheduleCreate = {
   /**
    * Parity
    */
-  parity?: "odd" | "even" | "both" | null
+  parity?: string | null
   /**
    * Room
    */
@@ -2330,7 +2330,7 @@ export type ScheduleCreate = {
   /**
    * Weekday
    */
-  weekday: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday"
+  weekday: string
 }
 
 /**
@@ -2406,7 +2406,7 @@ export type ScheduleUpdate = {
   /**
    * Parity
    */
-  parity?: "odd" | "even" | "both" | null
+  parity?: string | null
   /**
    * Room
    */
@@ -2426,8 +2426,7 @@ export type ScheduleUpdate = {
   /**
    * Weekday
    */
-  weekday?:
-    "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | null
+  weekday?: string | null
 }
 
 /**

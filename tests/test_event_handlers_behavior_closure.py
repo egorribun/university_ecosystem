@@ -298,12 +298,16 @@ async def test_active_provider_projection_failure_keeps_outbox_event_retryable(
     selection_result.scalars.return_value.all.return_value = [stored_event]
     pending_result = MagicMock()
     pending_result.scalar_one.return_value = 1
+    persist_result = MagicMock()
+    persist_result.scalar_one_or_none.return_value = stored_event
     outbox_db = AsyncMock()
     outbox_db.execute.side_effect = [
         selection_result,
         pending_result,
+        persist_result,
         selection_result,
         pending_result,
+        persist_result,
     ]
     monkeypatch.setattr(outbox_module, "async_session", lambda: _session(outbox_db))
 
@@ -847,8 +851,13 @@ async def test_audit_only_producers_have_explicit_durable_acknowledgement(
     selected.scalars.return_value.all.return_value = stored_events
     pending = MagicMock()
     pending.scalar_one.return_value = len(stored_events)
+    persist_results = []
+    for event in stored_events:
+        row_result = MagicMock()
+        row_result.scalar_one_or_none.return_value = event
+        persist_results.append(row_result)
     outbox_db = AsyncMock()
-    outbox_db.execute.side_effect = [selected, pending]
+    outbox_db.execute.side_effect = [selected, pending, *persist_results]
     monkeypatch.setattr(outbox_module, "async_session", lambda: _session(outbox_db))
 
     processed = await outbox_module.OutboxWorker(
@@ -862,7 +871,7 @@ async def test_audit_only_producers_have_explicit_durable_acknowledgement(
     )
     dispatched_types = [call.args[0].event_type for call in acknowledge.await_args_list]
     assert sorted(dispatched_types) == sorted(audit_only)
-    outbox_db.commit.assert_awaited_once()
+    assert outbox_db.commit.await_count == len(stored_events)
 
 
 @pytest.mark.asyncio
@@ -1094,8 +1103,10 @@ async def test_message_sent_nats_failure_keeps_outbox_row_retryable(monkeypatch)
     selection.scalars.return_value.all.return_value = [stored_event]
     pending = MagicMock()
     pending.scalar_one.return_value = 1
+    persist_row = MagicMock()
+    persist_row.scalar_one_or_none.return_value = stored_event
     outbox_db = AsyncMock()
-    outbox_db.execute = AsyncMock(side_effect=[selection, pending])
+    outbox_db.execute = AsyncMock(side_effect=[selection, pending, persist_row])
     outbox_db.commit = AsyncMock()
     outbox_db.add = MagicMock()
     monkeypatch.setattr(outbox_module, "async_session", lambda: _session(outbox_db))

@@ -105,12 +105,11 @@ def test_security_core_enables_ip_fallback_only_for_development_mode():
 
 def test_csrf_contract_uses_exemptions_and_cookie_settings():
     app = MagicMock()
-    csrf_value = "csrf-test-value"
     settings = SimpleNamespace(
         cookie_secure=True,
         cookie_samesite="strict",
         access_token_expire_minutes=17,
-        csrf_hmac_secret=csrf_value,
+        csrf_hmac_secret="csrf-test-secret",
     )
 
     setup._configure_csrf_middleware(app, settings)
@@ -125,7 +124,7 @@ def test_csrf_contract_uses_exemptions_and_cookie_settings():
         cookie_secure=True,
         cookie_samesite="strict",
         cookie_max_age=1020,
-        csrf_hmac_secret=csrf_value,
+        csrf_hmac_secret="csrf-test-secret",
     )
 
 

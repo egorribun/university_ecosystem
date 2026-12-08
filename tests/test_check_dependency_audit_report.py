@@ -913,11 +913,16 @@ def test_pip_allowlist_rejects_timestamp_expiry(tmp_path: Path) -> None:
     assert "expires must use YYYY-MM-DD" in result.stderr
 
 
-# Owner decision 2026-12-07 (ADR-047): native/rust_ext keeps serde_json 1.0.151
-# behind the criterion bench harness; only these two exact entries exist.
+# Owner decision 2026-12-08: native/rust_ext upgraded to serde_json 1.0.157
+# (addressing RUSTSEC-2026-0649, RUSTSEC-2026-0650, and RUSTSEC-2026-0659);
+# all temporary cargo advisory allowances are retired.
 _REPOSITORY_ALLOWLIST = REPOSITORY_ROOT / "security" / "audit-allowlist.yaml"
 _NATIVE_LOCKFILE = "native/rust_ext/Cargo.lock"
-_SERDE_JSON_ADVISORIES = ("RUSTSEC-2026-0649", "RUSTSEC-2026-0650")
+_SERDE_JSON_ADVISORIES = (
+    "RUSTSEC-2026-0649",
+    "RUSTSEC-2026-0650",
+    "RUSTSEC-2026-0659",
+)
 
 
 def _serde_json_report() -> dict[str, Any]:
@@ -931,34 +936,9 @@ def _serde_json_report() -> dict[str, Any]:
     )
 
 
-def test_repository_cargo_allowlist_is_exactly_the_native_serde_json_exception() -> (
-    None
-):
+def test_repository_cargo_allowlist_is_empty() -> None:
     policy = yaml.safe_load(_REPOSITORY_ALLOWLIST.read_text(encoding="utf-8"))
-    entries = policy["cargo"]["advisories"]
-    assert set(policy["cargo"]) == {"advisories"}
-    assert [
-        {key: value for key, value in entry.items() if key != "reason"}
-        for entry in entries
-    ] == [
-        {
-            "id": identifier,
-            "package": "serde_json",
-            "version": "1.0.151",
-            "lockfile": _NATIVE_LOCKFILE,
-            "owner": "egorribun",
-            "expires": dt.date(2027, 1, 10),
-        }
-        for identifier in _SERDE_JSON_ADVISORIES
-    ]
-    for entry in entries:
-        reason = entry["reason"]
-        assert "Owner decision 2026-12-07" in reason
-        assert "criterion -> serde_json" in reason
-        assert "not linked into the extension module" in reason
-        assert "47822411977" in reason
-        assert "47827798309" in reason
-        assert "Remove by 2027-01-10" in reason
+    assert policy["cargo"] == {"advisories": []}
     assert policy["pip"] == {"advisories": []}
 
     workflow = yaml.safe_load(
@@ -969,20 +949,11 @@ def test_repository_cargo_allowlist_is_exactly_the_native_serde_json_exception()
     assert _NATIVE_LOCKFILE in workflow["env"]["RUST_AUDIT_LOCKFILES"].splitlines()
 
 
-def test_repository_cargo_allowlist_approves_only_the_native_lockfile(
+def test_repository_cargo_allowlist_rejects_serde_json_advisories_for_all_lockfiles(
     tmp_path: Path,
 ) -> None:
-    accepted = _run_validator(
-        tmp_path,
-        "cargo",
-        payload=_serde_json_report(),
-        scanner_status=1,
-        allowlist_path=_REPOSITORY_ALLOWLIST,
-        lockfile=_NATIVE_LOCKFILE,
-    )
-    assert accepted.returncode == 0, accepted.stderr
-
     for lockfile in (
+        _NATIVE_LOCKFILE,
         "frontend/rust-crypto/Cargo.lock",
         "frontend/wasm-sanitizer/Cargo.lock",
         "native/rust_ext/fuzz/Cargo.lock",
@@ -1005,17 +976,6 @@ def test_repository_cargo_allowlist_approves_only_the_native_lockfile(
             lockfile=lockfile,
         )
         assert clean.returncode == 0, (lockfile, clean.stderr)
-
-    upgraded = _run_validator(
-        tmp_path,
-        "cargo",
-        payload=_cargo_report([]),
-        scanner_status=0,
-        allowlist_path=_REPOSITORY_ALLOWLIST,
-        lockfile=_NATIVE_LOCKFILE,
-    )
-    assert upgraded.returncode != 0
-    assert "dormant Rust advisory allowances" in upgraded.stderr
 
 
 def test_enforcing_rust_gates_pass_the_exact_lockfile_scoped_allowlist() -> None:

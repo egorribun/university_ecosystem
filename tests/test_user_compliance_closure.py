@@ -66,7 +66,7 @@ def _user_create(**overrides):
 async def test_delete_user_data_success_anonymizes_revokes_logs_and_refreshes():
     repo = _repo()
     user_id = uuid4()
-    orm_user = SimpleNamespace(id=user_id, profile=None)
+    orm_user = SimpleNamespace(id=user_id, email="self@example.com", profile=None)
     updated = SimpleNamespace(email=f"deleted+{user_id}@deleted.example.com")
     repo.get_orm_for_anonymization.return_value = orm_user
     repo.get.return_value = updated
@@ -89,7 +89,9 @@ async def test_delete_user_data_success_anonymizes_revokes_logs_and_refreshes():
     assert result.anonymized_email == updated.email
     anonymize.assert_awaited_once_with(orm_user)
     revoke.assert_awaited_once_with(user_id)
-    repo.delete_sensitive_data.assert_awaited_once_with(user_id)
+    repo.delete_sensitive_data.assert_awaited_once_with(
+        user_id, original_email="self@example.com"
+    )
     log.assert_awaited_once()
 
 
@@ -123,8 +125,9 @@ async def test_register_user_runs_hibp_check_when_enabled():
 @pytest.mark.asyncio
 async def test_create_user_accepts_valid_invite_and_runs_hibp_check():
     repo = _repo()
-    repo.get_invite_code.return_value = SimpleNamespace()
-    repo.create.return_value = SimpleNamespace(id=uuid4())
+    invite = SimpleNamespace(is_active=True, is_used=False, role="student")
+    repo.get_invite_code.return_value = invite
+    repo.create_with_invite.return_value = SimpleNamespace(id=uuid4())
     service = UserComplianceService(_Uow(repo), audit=MagicMock())
     admin = SimpleNamespace(role="admin")
     untrusted_avatar = "https://media.example.invalid/avatars/other-owner.png"
@@ -132,15 +135,15 @@ async def test_create_user_accepts_valid_invite_and_runs_hibp_check():
 
     with (
         patch(
-            "app.services.user.compliance_service.settings.password_hibp_check_enabled",
+            "app.services.user.admin_creation.settings.password_hibp_check_enabled",
             True,
         ),
         patch(
-            "app.services.user.compliance_service.validate_password_hibp",
+            "app.services.user.admin_creation.validate_password_hibp",
             new=AsyncMock(),
         ) as hibp,
         patch(
-            "app.services.user.compliance_service.get_password_hash",
+            "app.services.user.admin_creation.get_password_hash",
             new=AsyncMock(return_value="hashed"),
         ),
     ):
@@ -156,7 +159,8 @@ async def test_create_user_accepts_valid_invite_and_runs_hibp_check():
 
     repo.get_invite_code.assert_awaited_once_with("INVITE")
     hibp.assert_awaited_once_with("Password-123!")
-    created_user = repo.create.await_args.args[0]
+    created_user = repo.create_with_invite.await_args.args[0]
+    assert repo.create_with_invite.await_args.args[1] is invite
     assert "avatar_url" not in created_user
     assert "cover_url" not in created_user
 

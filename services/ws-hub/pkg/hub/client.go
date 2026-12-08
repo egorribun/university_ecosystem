@@ -1431,7 +1431,7 @@ func isReplayJoinRejection(data []byte, room string) bool {
 // canonical hub-marshaled JSON objects on the hot WritePump path (PERF-004).
 func parseLeadingTypeAndRoom(data []byte) (msgType, room string, fastOK bool) {
 	const typePrefix = `{"type":"`
-	if !bytes.HasPrefix(data, []byte(typePrefix)) {
+	if data == nil || !bytes.HasPrefix(data, []byte(typePrefix)) {
 		return "", "", false
 	}
 	rest := data[len(typePrefix):]

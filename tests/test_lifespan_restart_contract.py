@@ -240,6 +240,7 @@ async def test_shutdown_subsystems_handles_missing_dishka_container():
 async def test_shutdown_skips_pool_disposal_when_lifespan_started_in_testing() -> None:
     """Do not dispose shared test DB pools if a test flips environment to production."""
     app = FastAPI()
+    app.state._lifespan_db_initialized = True
     app.state._lifespan_started_in_testing = True
 
     with (

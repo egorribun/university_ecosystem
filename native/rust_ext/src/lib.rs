@@ -1219,9 +1219,10 @@ pub fn verify_audit_signature(
                 let mut mac =
                     Hmac::<Sha256>::new_from_slice(key_bytes.as_slice()).map_err(hmac_key_error)?;
                 mac.update(log_data.as_bytes());
-                let computed = mac.finalize().into_bytes();
+                // Retain CtOutput so digest/zeroize wipes the MAC tag on drop.
+                let computed = mac.finalize();
 
-                let key_match = computed.as_slice().ct_eq(&sig_bytes);
+                let key_match = computed.as_bytes().as_slice().ct_eq(&sig_bytes);
                 matched |= key_match;
             }
             // Match Python's hmac.hexdigest() lowercase representation.
@@ -1300,9 +1301,10 @@ pub fn verify_event_chain(
                     let mut mac = Hmac::<Sha256>::new_from_slice(key_bytes.as_slice())
                         .map_err(hmac_key_error)?;
                     mac.update(data.as_bytes());
-                    let computed = mac.finalize().into_bytes();
+                    // Retain CtOutput so digest/zeroize wipes the MAC tag on drop.
+                    let computed = mac.finalize();
 
-                    let key_match = computed.as_slice().ct_eq(&sig_bytes);
+                    let key_match = computed.as_bytes().as_slice().ct_eq(&sig_bytes);
                     hash_valid |= key_match;
                 }
 
@@ -3680,6 +3682,10 @@ mod tests {
 
     #[test]
     fn test_empirical_key_zeroization_behavior() {
+        fn assert_zeroize_on_drop<T: zeroize::ZeroizeOnDrop>() {}
+        assert_zeroize_on_drop::<Sha256>();
+        assert_zeroize_on_drop::<hmac::digest::CtOutput<Hmac<Sha256>>>();
+
         // Verify the wrapper invokes Zeroize during Drop without reading a
         // buffer after its owner has been deallocated (which would be UB).
         let zeroized = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));

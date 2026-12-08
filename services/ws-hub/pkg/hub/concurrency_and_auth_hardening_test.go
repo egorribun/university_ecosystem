@@ -424,4 +424,37 @@ func TestHub_SecondaryIndexesAndAdmissionWatcherLifecycle(t *testing.T) {
 		// Direct call to runAuthCacheAdmission when stopped hits early exit after timer tick.
 		h.runAuthCacheAdmission(context.Background(), true)
 	})
+
+	t.Run("parseLeadingTypeAndRoom safely rejects nil frames", func(t *testing.T) {
+		msgType, room, ok := parseLeadingTypeAndRoom(nil)
+		assert.Empty(t, msgType)
+		assert.Empty(t, room)
+		assert.False(t, ok)
+	})
+
+	t.Run("handleRegister replaces existing client with same ID and unindexes previous", func(t *testing.T) {
+		h := setupTestHub()
+		ctx := context.Background()
+
+		c1, _ := newRevocationTestClient(h, "dup-id", "user-old", "jti-old", "websocket")
+		t.Cleanup(c1.cancel)
+		c2, _ := newRevocationTestClient(h, "dup-id", "user-new", "jti-new", "websocket")
+		t.Cleanup(c2.cancel)
+
+		h.handleRegister(ctx, c1)
+		assert.True(t, c1.hubIndexed)
+		assert.Equal(t, 1, h.indexedClients)
+
+		// Re-registering the same pointer does not double-index.
+		h.handleRegister(ctx, c1)
+		assert.Equal(t, 1, h.indexedClients)
+
+		// Registering a distinct client with the same ID unindexes c1 and indexes c2.
+		h.handleRegister(ctx, c2)
+		assert.False(t, c1.hubIndexed)
+		assert.True(t, c2.hubIndexed)
+		assert.Equal(t, 1, h.indexedClients)
+		assert.Empty(t, h.clientsByUserID["user-old"])
+		assert.Contains(t, h.clientsByUserID["user-new"], c2)
+	})
 }

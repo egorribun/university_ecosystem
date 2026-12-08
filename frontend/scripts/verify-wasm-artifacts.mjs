@@ -14,14 +14,7 @@ const ARTIFACTS = [
     packageName: "wasm-sanitizer",
     jsFile: "wasm_sanitizer.js",
     wasmFile: "wasm_sanitizer_bg.wasm",
-    exports: [
-      "default",
-      "initSync",
-      "sanitize_rich_text",
-      "sanitize_html_basic",
-      "strip_html",
-      "sanitize_rich_text_raw",
-    ],
+    exports: ["default", "initSync", "sanitize_rich_text", "sanitize_html_basic", "strip_html"],
     placeholderPatterns: [
       {
         pattern: /function\s+sanitize_rich_text\s*\([^)]*\)\s*\{\s*return\s+\w+\s*;\s*\}/,

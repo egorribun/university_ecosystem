@@ -67,6 +67,9 @@ export const resolveInitialLanguage = (instance: I18nInstance): SupportedLanguag
 
   if (isSupportedLanguage(window.__UE_SELECTED_LANG__)) return window.__UE_SELECTED_LANG__
 
+  const stored = readStoredLanguage()
+  if (stored) return stored
+
   return fallbackLng
 }
 

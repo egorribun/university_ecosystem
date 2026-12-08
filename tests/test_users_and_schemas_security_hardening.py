@@ -23,6 +23,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException, Request
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -140,8 +141,10 @@ async def test_be_api_001_update_user_profile_excludes_created_at() -> None:
     uow.__aexit__ = AsyncMock(return_value=None)
     service = UserProfileService(uow, MagicMock(), AsyncMock())
 
-    update_model = schemas.UserProfileUpdate.model_validate(
-        {"full_name": "Updated", "created_at": None}
+    update_model = schemas.UserProfileUpdate.model_construct(
+        full_name="Updated",
+        created_at=None,
+        _fields_set={"full_name", "created_at"},
     )
     with patch(
         "app.services.user.profile_service.attach_pending_email",
@@ -153,6 +156,80 @@ async def test_be_api_001_update_user_profile_excludes_created_at() -> None:
 
     assert db_user.created_at == original_created_at
     assert db_user.profile.full_name == "Updated"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"created_at": None},
+        {"created_at": "2026-01-01T00:00:00Z"},
+        {"full_name": "Allowed", "created_at": None},
+        {"unknown_field": "x"},
+        {"role": "admin"},
+        {"preferences": {"created_at": None}},
+        {"preferences": {"created_at": "2026-01-01T00:00:00Z"}},
+        {"preferences": {"timezone": "UTC", "unknown_pref": True}},
+    ],
+)
+def test_be_api_001_user_profile_update_rejects_created_at_and_extra_keys(
+    payload: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError):
+        schemas.UserProfileUpdate.model_validate(payload)
+
+
+def test_be_api_001_user_profile_update_allows_valid_inputs_and_user_out_keeps_orm_prefs() -> (
+    None
+):
+    valid = schemas.UserProfileUpdate.model_validate(
+        {"preferences": {"timezone": "UTC", "dnd_enabled": False}}
+    )
+    assert valid.preferences is not None
+    assert valid.preferences.timezone == "UTC"
+
+    none_prefs = schemas.UserProfileUpdate.model_validate({"preferences": None})
+    assert none_prefs.preferences is None
+
+    from_attrs = schemas.UserProfileUpdate.model_validate(
+        SimpleNamespace(full_name="Attr User")
+    )
+    assert from_attrs.full_name == "Attr User"
+
+    pref_model = schemas.UserPreferencesBase(timezone="UTC")
+    with_model_prefs = schemas.UserProfileUpdate(preferences=pref_model)
+    assert with_model_prefs.preferences is not None
+    assert with_model_prefs.preferences.timezone == "UTC"
+
+    user_id = uuid4()
+    orm_prefs = models.UserPreferences(
+        user_id=user_id,
+        dnd_enabled=False,
+        timezone="UTC",
+    )
+    orm_user = SimpleNamespace(
+        id=user_id,
+        email="orm@example.com",
+        role=UserRole.STUDENT,
+        group_id=None,
+        is_active=True,
+        mfa_required=False,
+        mfa_default_method=None,
+        mfa_last_verified_at=None,
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        email_verified_at=None,
+        email_mfa_enabled_at=None,
+        profile=None,
+        education_path=None,
+        preferences=orm_prefs,
+        spotify=None,
+        spotify_is_connected=False,
+        totp_enrollments=[],
+        pending_email=None,
+        recovery_codes=[],
+    )
+    serialized = schemas.UserOut.model_validate(orm_user)
+    assert serialized.preferences is not None
+    assert serialized.preferences.timezone == "UTC"
 
 
 def test_be_api_002_password_fields_preserve_leading_and_trailing_whitespace() -> None:

@@ -57,12 +57,18 @@ def svc(repo: AsyncMock) -> UserComplianceService:
 
 @pytest.fixture
 def fast_hash(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services.user import admin_creation
+
     monkeypatch.setattr(
         compliance_module, "get_password_hash", AsyncMock(return_value="hashed")
     )
     monkeypatch.setattr(
         compliance_module.settings, "password_hibp_check_enabled", False
     )
+    monkeypatch.setattr(
+        admin_creation, "get_password_hash", AsyncMock(return_value="hashed")
+    )
+    monkeypatch.setattr(admin_creation.settings, "password_hibp_check_enabled", False)
 
 
 def _user_create(**overrides) -> schemas.UserCreate:
@@ -273,17 +279,17 @@ async def test_create_user_teacher_requires_invite(svc, repo, fast_hash):
 @pytest.mark.asyncio
 async def test_create_user_success(svc, repo, fast_hash):
     created = MagicMock()
-    repo.create.return_value = created
+    repo.create_with_invite.return_value = created
     result = await svc.create_user(
         _user_create(), request=_request(), current_user=_admin()
     )
     assert result is created
-    repo.create.assert_awaited_once()
+    repo.create_with_invite.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_create_user_integrity_error_on_email(svc, repo, fast_hash):
-    repo.create.side_effect = IntegrityError(
+    repo.create_with_invite.side_effect = IntegrityError(
         "INSERT", {}, Exception("duplicate key value violates users_email_key")
     )
     with pytest.raises(EntityAlreadyExists):
@@ -293,7 +299,7 @@ async def test_create_user_integrity_error_on_email(svc, repo, fast_hash):
 
 @pytest.mark.asyncio
 async def test_create_user_integrity_error_other_constraint(svc, repo, fast_hash):
-    repo.create.side_effect = IntegrityError(
+    repo.create_with_invite.side_effect = IntegrityError(
         "INSERT", {}, Exception("foreign key constraint groups_fk failed")
     )
     with pytest.raises(BusinessRuleViolation):

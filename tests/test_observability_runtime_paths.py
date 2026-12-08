@@ -286,7 +286,7 @@ def test_configure_worker_observability():
         )
         mock_configure_logging.assert_called_once_with()
         mock_conf_otel.assert_called_once_with(engine)
-        mock_trace.set_tracer_provider.assert_called_once_with(tracer_provider)
+        mock_trace.set_tracer_provider.assert_not_called()
         mock_logger.info.assert_called_once_with(
             "Worker %s observability configured", "test_worker"
         )

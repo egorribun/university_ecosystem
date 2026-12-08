@@ -76,6 +76,7 @@ async def _startup_database_and_di(app: FastAPI) -> None:
 
     # RZ-5 (audit 2026-03-05): Initialize database engines and proxies
     init_database()
+    app.state._lifespan_db_initialized = True
     # BE-CORE-014: Bind FastAPI app so NATS task workers can resolve Dishka DI.
     nats_broker.set_app(app)
 
@@ -679,9 +680,11 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
     # Register independent finalizers in reverse execution order. Callback
     # failures remain observable while later cleanup is still attempted.
     async with AsyncExitStack() as cleanup:
-        if not getattr(
-            app.state, "_lifespan_started_in_testing", False
-        ) and settings.environment not in {"testing", "test"}:
+        if (
+            getattr(app.state, "_lifespan_db_initialized", False)
+            and not getattr(app.state, "_lifespan_started_in_testing", False)
+            and settings.environment not in {"testing", "test"}
+        ):
             cleanup.push_async_callback(dispose_database)
             cleanup.push_async_callback(close_shared_clients)
         cleanup.callback(nats_broker.set_app, None)

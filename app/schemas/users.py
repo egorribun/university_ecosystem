@@ -240,6 +240,11 @@ class DataDeletionOut(BaseModel):
     anonymized_email: EmailStr
 
 
+_ALLOWED_PREFERENCE_UPDATE_KEYS: frozenset[str] = frozenset(
+    {"dnd_enabled", "dnd_start", "dnd_end", "timezone"}
+)
+
+
 class UserProfileUpdate(UserProfileBase, UserPreferencesBase, UserEducationBase):
     full_name: str | None = Field(default=None, max_length=256)
     profile_detail: UserProfileBase | None = None
@@ -248,12 +253,24 @@ class UserProfileUpdate(UserProfileBase, UserPreferencesBase, UserEducationBase)
 
     @model_validator(mode="before")
     @classmethod
-    def _reject_email_mutation(cls, data: Any) -> Any:
-        if isinstance(data, dict) and "email" in data:
-            raise ValueError(
-                "Email cannot be changed through the profile endpoint; "
-                "use /users/me/email"
-            )
+    def _reject_immutable_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            if "email" in data:
+                raise ValueError(
+                    "Email cannot be changed through the profile endpoint; "
+                    "use /users/me/email"
+                )
+            if "created_at" in data:
+                raise ValueError(
+                    "created_at cannot be modified through the profile endpoint"
+                )
+            preferences = data.get("preferences")
+            if isinstance(preferences, dict):
+                forbidden = sorted(set(preferences) - _ALLOWED_PREFERENCE_UPDATE_KEYS)
+                if forbidden:
+                    raise ValueError(
+                        "Unsupported preference fields: " + ", ".join(forbidden)
+                    )
         return data
 
 

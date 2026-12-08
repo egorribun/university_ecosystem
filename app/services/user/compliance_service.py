@@ -149,13 +149,14 @@ class UserComplianceService:
             raise BusinessRuleViolation("errors.users.cannot_delete_self")
 
         # Perform anonymization
+        original_email = getattr(db_user, "email", None)
         old_avatar_url = db_user.profile.avatar_url if db_user.profile else None
         old_cover_url = db_user.profile.cover_url if db_user.profile else None
         await anonymize_user_data(db_user)
         # W136 SW2: revoke active sessions through Redis pub/sub BEFORE
         # delete_sensitive_data DROPs the rows so gateway picks up revocation.
         await self._revoke_user_sessions(db_user.id)
-        await self.repo.delete_sensitive_data(db_user.id)
+        await self.repo.delete_sensitive_data(db_user.id, original_email=original_email)
 
         async with self.uow:
             await self.uow.commit()
@@ -278,13 +279,14 @@ class UserComplianceService:
         if not db_user:
             raise EntityNotFound("User", user_identity)
 
+        original_email = getattr(db_user, "email", None)
         old_avatar_url = db_user.profile.avatar_url if db_user.profile else None
         old_cover_url = db_user.profile.cover_url if db_user.profile else None
         await anonymize_user_data(db_user)
         # W136 SW2: revoke active sessions through Redis pub/sub BEFORE
         # delete_sensitive_data DROPs the rows so gateway picks up revocation.
         await self._revoke_user_sessions(db_user.id)
-        await self.repo.delete_sensitive_data(db_user.id)
+        await self.repo.delete_sensitive_data(db_user.id, original_email=original_email)
 
         await log_data_access(
             self.repo.db,
@@ -406,48 +408,25 @@ class UserComplianceService:
             await self.uow.rollback()
             raise BusinessRuleViolation("errors.users.create_failed") from exc
 
-    @auditable(SecurityEvent.ADMIN_USER_CREATE)
     async def create_user(
         self,
         data: schemas.UserCreate,
         request: Request,
         current_user: UserLike,
     ) -> UserDTO:
-        # RZ-W19-06 (audit 2026-03-24 Wave 19): use UserRole enum instead of
-        # hardcoded string literals for role comparison.
-        if getattr(current_user, "role", None) != UserRole.ADMIN:
-            raise PermissionDenied()
-
-        if data.invite_code:
-            code_obj = await self.repo.get_invite_code(data.invite_code)
-            if not code_obj:
-                raise BusinessRuleViolation("errors.users.invalid_invite_code")
-        elif data.role in [UserRole.TEACHER]:
-            raise BusinessRuleViolation("errors.users.invite_code_required")
-
-        if settings.password_hibp_check_enabled:
-            await validate_password_hibp(data.password)
-        hashed = await get_password_hash(data.password)
-
-        user_data = data.model_dump(
-            exclude={
-                "invite_code",
-                "password",
-                "spotify_connected",
-                "avatar_url",
-                "cover_url",
-            }
-        )
-        user_data["hashed_password"] = hashed
+        from app.services.user.admin_creation import create_admin_user
 
         try:
-            user = await self.repo.create(user_data)
-            async with self.uow:
-                await self.uow.commit()
-            return user
-        except IntegrityError as exc:
-            await self.uow.rollback()
-            error_str = str(exc.orig).lower() if exc.orig else str(exc).lower()
-            if "email" in error_str or "users_email_key" in error_str:
-                raise EntityAlreadyExists("User", data.email) from exc
-            raise BusinessRuleViolation("errors.users.create_failed") from exc
+            return await create_admin_user(
+                self.uow, self.audit, data, request, current_user
+            )
+        except PermissionDenied:
+            actor_id = getattr(current_user, "id", None)
+            self.audit.log(
+                SecurityEvent.ACCESS_DENIED,
+                request=request,
+                user_id=actor_id,
+                reason="permission_denied",
+                action=str(SecurityEvent.ADMIN_USER_CREATE),
+            )
+            raise

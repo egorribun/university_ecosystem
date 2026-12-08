@@ -239,3 +239,104 @@ def test_aud381_gate_scripts_are_owner_protected() -> None:
         assert path in protected_case
     assert "quality/ @egorribun" in owners.splitlines()
     assert "quality/*" in protected_case
+
+
+def test_ci001_extended_security_policy_boundaries_are_protected() -> None:
+    """Active local actions, scanner/hook configs, and gate helpers are owner-protected."""
+
+    source = WORKFLOW_PATH.read_text(encoding="utf-8")
+    protected_case = source.split('case "$path" in', 1)[1].split(
+        'protected_paths+=("$path")', 1
+    )[0]
+    protected_patterns = {
+        pattern.strip()
+        for pattern in re.sub(
+            r"\\\r?\n[ \t]*", "", protected_case.split(")", 1)[0]
+        ).split("|")
+    }
+    owners = (ROOT / ".github" / "CODEOWNERS").read_text(encoding="utf-8")
+    owner_entries = {
+        tuple(line.split())
+        for line in owners.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+
+    expected_pairs = (
+        (".github/actions/*", "/.github/actions/"),
+        (".agents/hooks.json", "/.agents/hooks.json"),
+        (".gitleaksignore", "/.gitleaksignore"),
+        (".zap/image.txt", "/.zap/image.txt"),
+        (".squawk.toml", "/.squawk.toml"),
+        (".husky/*", "/.husky/"),
+        ("package.json", "/package.json"),
+        ("package-lock.json", "/package-lock.json"),
+        ("tools/*", "/tools/"),
+        ("scripts/quality/zap_workflow.py", "scripts/quality/zap_workflow.py"),
+        (
+            "scripts/quality/zap_evidence_pipeline.py",
+            "scripts/quality/zap_evidence_pipeline.py",
+        ),
+        (
+            "scripts/quality/zap_origin_evidence.py",
+            "scripts/quality/zap_origin_evidence.py",
+        ),
+        (
+            "scripts/quality/zap_report_binding.py",
+            "scripts/quality/zap_report_binding.py",
+        ),
+        (
+            "scripts/quality/zap_run_provenance.py",
+            "scripts/quality/zap_run_provenance.py",
+        ),
+        ("scripts/quality/zap_runner.py", "scripts/quality/zap_runner.py"),
+        (
+            "scripts/quality/zap_sarif_producer.py",
+            "scripts/quality/zap_sarif_producer.py",
+        ),
+        (
+            "scripts/quality/select_coverage_producer_artifacts.py",
+            "scripts/quality/select_coverage_producer_artifacts.py",
+        ),
+        (
+            "scripts/quality/select_same_run_artifact_cli.py",
+            "scripts/quality/select_same_run_artifact_cli.py",
+        ),
+        (
+            "scripts/quality/verify_dependency_review_scope.py",
+            "scripts/quality/verify_dependency_review_scope.py",
+        ),
+    )
+    for workflow_pattern, codeowners_pattern in expected_pairs:
+        assert workflow_pattern in protected_patterns
+        assert (codeowners_pattern, "@egorribun") in owner_entries
+
+    assert "app/main.py" not in protected_patterns
+    assert "scripts/*" not in protected_patterns
+    assert "tests/*" not in protected_patterns
+
+    dependency_review = (
+        ROOT / ".github" / "workflows" / "dependency-review.yml"
+    ).read_text(encoding="utf-8")
+    assert '".github/actions/node-actions-coverage"' in dependency_review
+
+    reusable_security = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "reusable-security-audit.yml").read_text(
+            encoding="utf-8"
+        )
+    )
+    for job_name in ("policy-integrity", "pip-audit"):
+        policy_step = next(
+            step
+            for step in reusable_security["jobs"][job_name]["steps"]
+            if step.get("name")
+            == "Verify security policy inputs against protected base"
+        )
+        run_script = str(policy_step["run"])
+        for protected_path in (
+            ".github/actions",
+            ".gitleaksignore",
+            ".zap/image.txt",
+            ".squawk.toml",
+            "quality/zap-dispositions.json",
+        ):
+            assert f'"{protected_path}"' in run_script

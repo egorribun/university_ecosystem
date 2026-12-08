@@ -748,22 +748,30 @@ dependency list of 1.0.151; it adds only the optional `foldhash` dependency,
 which no crate here enables, so the `dependencies` lists of the lock records
 are unchanged.
 
-`native/rust_ext/Cargo.lock` stays on `serde_json` 1.0.151. In that crate
-`serde_json` arrives only through the dev-dependency bench harness (`criterion`
-→ `serde_json`) and is not linked into the extension module, and with 1.0.157
-the required Rust Native Optimizer Regression Gate rejected
-`batch_detect_conflicts/500` in runs 47822411977 and 47827798309. On 2026-12-07
-the owner approved restoring the exact 1.0.151 lock record and an exact advisory
-exception for both IDs, scoped to that lockfile in the vulnerability gate and
-recorded in the shared Cargo Deny configuration, to be removed by 2027-01-10;
-see the
+`native/rust_ext/Cargo.lock` initially stayed on `serde_json` 1.0.151 on
+2026-12-07 because in that crate `serde_json` arrives only through the
+dev-dependency bench harness (`criterion` → `serde_json`), is not linked into
+the extension module, and with 1.0.157 the required Rust Native Optimizer
+Regression Gate rejected `batch_detect_conflicts/500` in runs 47822411977 and
+47827798309. On 2026-12-07 the owner approved restoring the exact 1.0.151 lock
+record under a temporary advisory exception for `RUSTSEC-2026-0649` and
+`RUSTSEC-2026-0650`; see the
 [ADR-047 record](adr/ADR-047-risk-based-quality-policy.md#native-rust_ext-keeps-serde_json-10151-under-an-exact-cargo-audit-allowlist-owner-approved-2026-12-07).
+
+Extension, 2026-12-08: following publication of
+[RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659) (also
+affecting `serde_json` before 1.0.157), owner egorribun explicitly approved
+extending the exact `serde_json 1.0.157` cooldown exception to
+`native/rust_ext/Cargo.lock` (using the same verified version and checksum as
+the two WASM lockfiles) and retiring the temporary advisory exceptions in
+`native/rust_ext/deny.toml` (`ignore = []`) and `security/audit-allowlist.yaml`
+(`cargo.advisories = []`). The cooldown expiry for `serde_json 1.0.157` across
+all three lockfiles remains `2026-12-14T03:08:15.108030Z`.
 
 No other crate receives a cooldown exception, and the global maturity rule
 remains unchanged. The yanked `pin-project-lite` 0.2.17 stays locked: Cargo
 Deny reports it as a warning, and its successor 0.2.19 is taken only after it
-matures. Apart from the native `rust_ext` advisory exception recorded in
-ADR-047, no advisory suppression, scanner bypass, merge or deployment is
+matures. No advisory suppression, scanner bypass, merge or deployment is
 authorized by this exception. All required hosted checks remain mandatory on
 the final source.
 

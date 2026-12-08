@@ -4,10 +4,9 @@
  * Opened by clicking MapWeatherBadge. Wave 108.
  */
 
-import { useEffect, useId, type RefObject } from "react"
+import { useEffect, useId, useRef, type RefObject } from "react"
 import { AnimatePresence, m } from "framer-motion"
 import { useTranslation } from "react-i18next"
-import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import {
   Thermometer,
@@ -51,7 +50,7 @@ export function getConditionIcon(condition: WeatherCondition): LucideIcon {
   }
 }
 
-export function isHourlyPointDay(hour: number): boolean {
+function isHourlyPointDay(hour: number): boolean {
   return hour >= 6 && hour < 21
 }
 
@@ -69,14 +68,8 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
   // incompat per W184 SW6 Gotcha) to project's `useMediaQuery` DEFAULT export.
   // Behaviour preserved: hook returns boolean (was `boolean | null`).
   const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")
-  const titleId = useId()
   const descId = useId()
-  const panelRef = useFocusTrap<HTMLDivElement>({
-    active: open,
-    allowOutsideClick: true,
-    escapeDeactivates: false,
-    returnFocus: true,
-  })
+  const panelRef = useRef<HTMLDivElement>(null)
 
   /* ── Close on click outside ── */
   useEffect(() => {
@@ -142,16 +135,13 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
           ref={panelRef}
           className="map-weather-panel border border-border-subtle"
           role="dialog"
-          aria-modal="true"
-          aria-labelledby={titleId}
+          aria-label={t("weather.hourlyForecast")}
           aria-describedby={descId}
           {...motionProps}
         >
           {/* Header row — keeps close button clear of stat cards */}
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 id={titleId} className="text-xs font-semibold text-text-primary">
-              {t("weather.detailsTitle")}
-            </h2>
+            <h2 className="text-xs font-semibold text-text-primary">{t("weather.detailsTitle")}</h2>
             <button
               type="button"
               onClick={onClose}

@@ -5,6 +5,11 @@ const SCHEME_PATTERN = /^([a-z][a-z0-9+.-]*):/i
 const ALLOWED_MEDIA_SCHEMES = new Set(["http:", "https:", "blob:", "data:"])
 const ALLOWED_URL_PROTOCOLS = new Set(["http:", "https:", "blob:", "mailto:", "tel:"])
 
+const stripDummyBase = (url: URL): string => url.toString().slice(DUMMY_BASE.length)
+
+const encodeHtmlUrlMetachars = (value: string): string =>
+  value.replaceAll("<", "%3C").replaceAll(">", "%3E").replaceAll('"', "%22").replaceAll("'", "%27")
+
 // eslint-disable-next-line security/detect-unsafe-regex -- linear pattern, no backtracking risk
 const hasProtocol = (value: string) => /^(?:https?:)?\/\//i.test(value)
 
@@ -112,7 +117,7 @@ export function resolveProxyImageUrl(
   }
 
   // Return absolute URL or path-relative depending on origin presence
-  return url.origin === DUMMY_BASE ? `${url.pathname}${url.search}${url.hash}` : url.toString()
+  return url.origin === DUMMY_BASE ? stripDummyBase(url) : url.toString()
 }
 
 export function addVersionParam(url?: string, version?: string | number | null): string {
@@ -126,9 +131,7 @@ export function addVersionParam(url?: string, version?: string | number | null):
     if (hasProtocol(url)) {
       return parsed.toString()
     }
-    return parsed.origin === DUMMY_BASE
-      ? `${parsed.pathname}${parsed.search}${parsed.hash}`
-      : parsed.toString()
+    return parsed.origin === DUMMY_BASE ? stripDummyBase(parsed) : parsed.toString()
   } catch {
     const separator = url.includes("?") ? "&" : "?"
     return `${url}${separator}_v=${encodeURIComponent(value)}`
@@ -164,10 +167,11 @@ export function sanitizeUrl(url: string): string | null {
     }
 
     // Return a normalized, sanitized URL string. For relative URLs we strip the dummy base.
-    if (base === DUMMY_BASE && !hasProtocol(trimmed) && parsed.origin === DUMMY_BASE) {
-      return `${parsed.pathname}${parsed.search}${parsed.hash}`
-    }
-    return parsed.toString()
+    const normalized =
+      base === DUMMY_BASE && !hasProtocol(trimmed) && parsed.origin === DUMMY_BASE
+        ? stripDummyBase(parsed)
+        : parsed.toString()
+    return encodeHtmlUrlMetachars(normalized)
   } catch {
     // If parsing fails, treat URL as unsafe
     return null

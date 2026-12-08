@@ -52,6 +52,7 @@ jobs:
                       ".github/workflows"
                       ".github/dependency-review-config.yml"
                       ".github/actions/dependency-review-capture"
+                      ".github/actions/node-actions-coverage"
                       "go.work"
                       "scripts/quality/verify_dependency_review_scope.py"
                       "tests/test_verify_dependency_review_scope.py"

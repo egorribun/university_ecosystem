@@ -1255,6 +1255,10 @@ def test_configure_metrics_credential_and_otel_branches(monkeypatch) -> None:
     metrics.configure_metrics(app)
     assert app.state._metrics_configured is True
 
+    class _FakeMeterProvider:
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
     monkeypatch.setattr(settings, "metrics_basic_auth_username", "operator")
     monkeypatch.setattr(settings, "metrics_basic_auth_password", "different-secret")
     app = FastAPI()
@@ -1267,15 +1271,13 @@ def test_configure_metrics_credential_and_otel_branches(monkeypatch) -> None:
                 )
             },
         ),
-        patch.object(
-            otel_sdk_metrics,
-            "MeterProvider",
-            MagicMock(return_value=MagicMock()),
-        ),
+        patch.object(otel_sdk_metrics, "MeterProvider", _FakeMeterProvider),
+        patch("opentelemetry.metrics.get_meter_provider", return_value=object()),
         patch.object(otel_resources.Resource, "create", return_value=MagicMock()),
-        patch("opentelemetry.metrics.set_meter_provider"),
+        patch("opentelemetry.metrics.set_meter_provider") as set_provider,
     ):
         metrics.configure_metrics(app)
+    set_provider.assert_called_once()
     assert app.state._metrics_configured is True
 
     app = FastAPI()
@@ -1288,6 +1290,7 @@ def test_configure_metrics_credential_and_otel_branches(monkeypatch) -> None:
                 )
             },
         ),
+        patch("opentelemetry.metrics.get_meter_provider", return_value=object()),
         patch.object(
             otel_resources.Resource, "create", side_effect=RuntimeError("otel")
         ),

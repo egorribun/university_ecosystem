@@ -172,12 +172,12 @@ def has_correct_fallback_claim(document: str, limiter_source: str) -> bool:
         and "HTTP 429" in document
         and FRONT_DOOR_DOC_CLAIM in document
         and AUTHENTICATED_USER_DOC_CLAIM in document
-        and "isHealthPath(c.Request.URL.Path)" in front_door_body
+        and "isHealthProbe(c.Request.Method, c.Request.URL.Path)" in front_door_body
         and "isPublicStaticRead(c.Request)" in front_door_body
-        and "rl.allow(c, ctx, rl.getClientIPKey(c))" in front_door_body
+        and "rl.allow(c.Request.Context(), c, rl.getClientIPKey(c))" in front_door_body
         and "after Validate or Optional" in limiter_source
         and "claims.UserID != userID" in authenticated_body
-        and 'rl.allow(c, ctx, "user:"+userID)' in authenticated_body
+        and 'rl.allow(c.Request.Context(), c, "user:"+userID)' in authenticated_body
         and "http.StatusTooManyRequests" in fallback_body
         and "double Redis+memory failure" not in document
     )
@@ -261,7 +261,8 @@ class DocsSourceAlignmentTests(unittest.TestCase):
 
         self.assertIn("Cache only positive revocation tombstones.", auth_source)
         self.assertIn(
-            "shouldRefreshProbabilistic(entry.storedAt, m.l1TTL, 1.0)", auth_source
+            "shouldRefreshProbabilistic(entry.storedAt, m.l1TTL, entry.delta, 1.0)",
+            auth_source,
         )
         self.assertIn("m.redis.Exists(reqCtx, key)", auth_source)
         self.assertTrue(has_current_cache_metric_names(readme, auth_source))
@@ -285,7 +286,9 @@ class DocsSourceAlignmentTests(unittest.TestCase):
 
         self.assertTrue(has_correct_fallback_claim(security_doc, limiter_source))
         self.assertIn("rl.getClientIPKey(c)", limiter_source)
-        self.assertIn('rl.allow(c, ctx, "user:"+userID)', limiter_source)
+        self.assertIn(
+            'rl.allow(c.Request.Context(), c, "user:"+userID)', limiter_source
+        )
         self.assertIn("if rl.limiter == nil", limiter_source)
         self.assertIn("if err != nil", limiter_source)
         revocation_source = read(ROOT / "services/gateway/middleware/auth.go")

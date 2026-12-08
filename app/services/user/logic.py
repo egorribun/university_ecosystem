@@ -175,20 +175,16 @@ async def anonymize_user_data(user: models.User) -> str:
         )
 
     user.email = anonymized_email
+    user.pending_email = None
+    user.email_verified_at = None
+    user.email_mfa_enabled_at = None
     user.hashed_password = ANONYMIZED_USER_CREDENTIAL
     user.is_active = False
     user.mfa_required = False
     user.mfa_default_method = None
     user.mfa_last_verified_at = None
-
-    # Clear nested relationships
-    if user.profile:
-        user.profile.status = "deleted"
-        user.profile.about = None
-        user.profile.telegram = None
-        user.profile.achievements = None
-        user.profile.position = None
-        user.profile.department = None
+    current_mfa_epoch: int = getattr(user, "mfa_epoch", 0) or 0
+    user.mfa_epoch = current_mfa_epoch + 1
 
     if user.education_path:
         user.education_path.institute = None

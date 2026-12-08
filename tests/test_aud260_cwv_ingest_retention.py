@@ -105,7 +105,10 @@ async def test_ingest_prunes_one_ordered_batch_and_keeps_retention_boundary(
         return await execute(statement, *args, **kwargs)
 
     monkeypatch.setattr(db_session, "execute", _record_execute)
-    request = SimpleNamespace(headers={"origin": "https://staging.example"})
+    request = SimpleNamespace(
+        headers={"origin": "https://staging.example"},
+        state=SimpleNamespace(active_session=SimpleNamespace(jti="cwv-session-jti")),
+    )
     payload = CwvObservationRequest(envelope="e" * 32, metric="LCP", value=120.0)
     response = await call_injected(
         cwv_api.ingest_cwv_observation,
@@ -160,7 +163,12 @@ async def test_rejected_observation_does_not_start_retention_cleanup(
         await call_injected(
             cwv_api.ingest_cwv_observation,
             CwvObservationRequest(envelope="e" * 32, metric="LCP", value=120.0),
-            SimpleNamespace(headers={"origin": "https://staging.example"}),
+            SimpleNamespace(
+                headers={"origin": "https://staging.example"},
+                state=SimpleNamespace(
+                    active_session=SimpleNamespace(jti="cwv-session-jti")
+                ),
+            ),
             current_user=SimpleNamespace(id=uuid.uuid4()),
             provides={"AsyncDatabaseSession": db},
         )

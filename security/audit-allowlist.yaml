@@ -20,32 +20,4 @@ pip:
 # advisory id, crate, crate version and repository-relative lockfile; see
 # scripts/check_dependency_audit_report.py.
 cargo:
-  advisories:
-    - id: RUSTSEC-2026-0649
-      package: serde_json
-      version: "1.0.151"
-      lockfile: native/rust_ext/Cargo.lock
-      owner: egorribun
-      expires: 2027-01-10
-      reason: |
-        Owner decision 2026-12-07. In native/rust_ext serde_json arrives only
-        through the dev-dependency bench harness (criterion -> serde_json) and
-        is not linked into the extension module. serde_json 1.0.157 failed the
-        Rust Native Optimizer Regression Gate twice (runs 47822411977 and
-        47827798309, batch_detect_conflicts/500 ratios 1.145 and 1.141 against
-        the 1.10 threshold). Remove by 2027-01-10 or once a criterion/serde_json
-        combination passes the gate (ADR-047, 2026-12-07).
-    - id: RUSTSEC-2026-0650
-      package: serde_json
-      version: "1.0.151"
-      lockfile: native/rust_ext/Cargo.lock
-      owner: egorribun
-      expires: 2027-01-10
-      reason: |
-        Owner decision 2026-12-07. In native/rust_ext serde_json arrives only
-        through the dev-dependency bench harness (criterion -> serde_json) and
-        is not linked into the extension module. serde_json 1.0.157 failed the
-        Rust Native Optimizer Regression Gate twice (runs 47822411977 and
-        47827798309, batch_detect_conflicts/500 ratios 1.145 and 1.141 against
-        the 1.10 threshold). Remove by 2027-01-10 or once a criterion/serde_json
-        combination passes the gate (ADR-047, 2026-12-07).
+  advisories: []

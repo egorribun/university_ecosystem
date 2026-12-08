@@ -1195,8 +1195,15 @@ func (h *Hub) handleRegister(runCtx context.Context, client *Client) {
 		}
 		return
 	}
+	if len(h.Clients) > 0 {
+		if prev, exists := h.Clients[client.ID]; exists && prev != client {
+			h.unindexClientLocked(prev)
+		}
+	}
 	h.Clients[client.ID] = client
-	h.indexClientLocked(client)
+	if !client.hubIndexed {
+		h.indexClientLocked(client)
+	}
 	client.registrationAdmitted.Store(true)
 	ActiveConnections.Inc()
 	h.mu.Unlock()
