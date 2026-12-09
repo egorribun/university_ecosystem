@@ -89,7 +89,7 @@ alembic-check: db-validate
 
 generate-api:
 	# Keep the tracked schema and propagate exporter failures before generation.
-	uv run --frozen python -c "import json, os, pathlib, secrets; \
+	python3 -c "import json, os, pathlib, secrets; \
 	os.environ.setdefault('ENVIRONMENT', 'testing'); \
 	os.environ.setdefault('DATABASE_URL', 'sqlite+aiosqlite:///:memory:'); \
 	os.environ.setdefault('SECRET_KEY', secrets.token_urlsafe(32)); \
@@ -157,7 +157,7 @@ verify-all: lint backend-typecheck frontend-test backend-test
 # all lanes independent, writes an ignored aggregate report, and fails closed
 # when any lane cannot be launched, fails, or times out.
 fast-preflight:
-	uv run --frozen python scripts/fast_preflight.py
+	uv run python scripts/fast_preflight.py
 
 # MOD-W15-09 (audit 2026-03-23 Wave 15): Developer-facing quality gates
 # that mirror what CI runs, so issues can be caught locally before push.

@@ -1014,9 +1014,7 @@ async def test_fastapi_ratelimit_additional_coverage(monkeypatch):
 
     monkeypatch.setattr(settings, "rate_limit_storage_backend", "redis")
     monkeypatch.setattr(settings, "rate_limit_storage_uri", "redis://localhost:6379/0")
-    with patch(
-        "app.core.ratelimit.fastapi.RedisSlidingWindowStrategy"
-    ) as mock_redis_strategy:
+    with patch("app.core.ratelimit.fastapi._get_redis_strategy") as mock_redis_strategy:
         mock_instance = MagicMock()
         mock_instance.check = AsyncMock(
             return_value=ratelimit_module.RateLimitInfo(
