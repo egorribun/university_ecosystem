@@ -58,13 +58,14 @@ const BODY_PATH =
 const OUTER_ACCENT_PATH = "M 260.0,528.7 L 392.6,373.0 Q 413.0,349.0 444.5,349.2 L 804.0,351.0"
 const INNER_ACCENT_PATH = "M 312.9,515.8 L 409.8,400.1 Q 427.5,379.0 455.0,379.1 L 804.0,381.0"
 
-/** Resolve the pre-i18n boot status label from the pre-hydration language hint. */
+/** Resolve the pre-i18n boot status label from the SSR i18n store or browser language hint. */
 function resolveBootLoadingLabel(): string {
+  const ssrLang = globalThis.__ssrI18nGetter__?.()?.language
   const browserLang =
     typeof window !== "undefined"
       ? (window as Window & { __UE_SELECTED_LANG__?: string }).__UE_SELECTED_LANG__
       : undefined
-  const normalized = (browserLang ?? "").trim().toLowerCase()
+  const normalized = (ssrLang ?? browserLang ?? "").trim().toLowerCase()
   return normalized.startsWith("en") ? "Loading" : "Загрузка"
 }
 

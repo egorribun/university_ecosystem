@@ -122,7 +122,7 @@ spec:
             - name: http
               containerPort: {{ .Values.backend.service.port }}
               protocol: TCP
-          {{- if ne .Values.backend.config.environment "development" }}
+          {{- if ne .Values.global.environment "development" }}
           lifecycle:
             preStop:
               exec:

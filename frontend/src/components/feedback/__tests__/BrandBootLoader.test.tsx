@@ -305,15 +305,26 @@ describe("BrandBootLoader", () => {
     expect(screen.getByText("Загрузка")).toBeVisible()
   })
 
-  it("renders the default status label during SSR when window is unavailable", async () => {
+  it("renders the SSR request language when window is unavailable and falls back to Russian", async () => {
     vi.stubGlobal("window", undefined)
     vi.resetModules()
     try {
       const { BrandBootLoader: ServerBrandBootLoader } = await import("../BrandBootLoader")
-      const html = renderToString(<ServerBrandBootLoader />)
 
-      expect(html).toContain('aria-label="Загрузка"')
-      expect(html).toContain("<span>Загрузка</span>")
+      vi.stubGlobal("__ssrI18nGetter__", () => ({ language: "en" }))
+      const enHtml = renderToString(<ServerBrandBootLoader />)
+      expect(enHtml).toContain('aria-label="Loading"')
+      expect(enHtml).toContain("<span>Loading</span>")
+
+      vi.stubGlobal("__ssrI18nGetter__", () => undefined)
+      const fallbackHtml = renderToString(<ServerBrandBootLoader />)
+      expect(fallbackHtml).toContain('aria-label="Загрузка"')
+      expect(fallbackHtml).toContain("<span>Загрузка</span>")
+
+      vi.stubGlobal("__ssrI18nGetter__", undefined)
+      const defaultHtml = renderToString(<ServerBrandBootLoader />)
+      expect(defaultHtml).toContain('aria-label="Загрузка"')
+      expect(defaultHtml).toContain("<span>Загрузка</span>")
     } finally {
       vi.unstubAllGlobals()
       vi.resetModules()

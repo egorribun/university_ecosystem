@@ -73,7 +73,7 @@ test.describe("Visual regression — desktop (1280×720)", () => {
     const { login } = await useMockApi(page)
     await login(page)
 
-    await waitForVisualReady(page, "main h1, main")
+    await waitForVisualReady(page, "main h1")
 
     await expect(page).toHaveScreenshot("vr-desktop-dashboard.png", SNAPSHOT_OPTS)
   })
@@ -84,7 +84,7 @@ test.describe("Visual regression — desktop (1280×720)", () => {
 
     await page.goto("/events")
     await page.waitForURL(/\/events$/)
-    await waitForVisualReady(page, "main h1, main")
+    await waitForVisualReady(page, "main h1")
 
     await expect(page).toHaveScreenshot("vr-desktop-events.png", SNAPSHOT_OPTS)
   })
@@ -95,7 +95,7 @@ test.describe("Visual regression — desktop (1280×720)", () => {
 
     await page.goto("/messenger")
     await page.waitForURL(/\/messenger$/)
-    await waitForVisualReady(page, "main")
+    await waitForVisualReady(page, "main h1")
 
     await expect(page).toHaveScreenshot("vr-desktop-chat.png", SNAPSHOT_OPTS)
   })
@@ -106,7 +106,7 @@ test.describe("Visual regression — desktop (1280×720)", () => {
 
     await page.goto("/settings")
     await page.waitForURL(/\/settings$/)
-    await waitForVisualReady(page, '[data-testid="settings-root"], main')
+    await waitForVisualReady(page, '[data-testid="settings-root"]')
 
     await expect(page).toHaveScreenshot("vr-desktop-profile.png", SNAPSHOT_OPTS)
   })
@@ -117,7 +117,7 @@ test.describe("Visual regression — desktop (1280×720)", () => {
 
     await page.goto("/schedule")
     await page.waitForURL(/\/schedule$/)
-    await waitForVisualReady(page, "main h1, main")
+    await waitForVisualReady(page, "main h1")
 
     await expect(page).toHaveScreenshot("vr-desktop-schedule.png", SNAPSHOT_OPTS)
   })
@@ -141,7 +141,7 @@ test.describe("Visual regression — mobile (375×812)", () => {
     const { login } = await useMockApi(page)
     await login(page)
 
-    await waitForVisualReady(page, "main h1, main")
+    await waitForVisualReady(page, "main h1")
 
     await expect(page).toHaveScreenshot("vr-mobile-dashboard.png", SNAPSHOT_OPTS)
   })
@@ -152,7 +152,7 @@ test.describe("Visual regression — mobile (375×812)", () => {
 
     await page.goto("/events")
     await page.waitForURL(/\/events$/)
-    await waitForVisualReady(page, "main h1, main")
+    await waitForVisualReady(page, "main h1")
 
     await expect(page).toHaveScreenshot("vr-mobile-events.png", SNAPSHOT_OPTS)
   })
@@ -163,7 +163,7 @@ test.describe("Visual regression — mobile (375×812)", () => {
 
     await page.goto("/messenger")
     await page.waitForURL(/\/messenger$/)
-    await waitForVisualReady(page, "main")
+    await waitForVisualReady(page, "main h1")
 
     await expect(page).toHaveScreenshot("vr-mobile-chat.png", SNAPSHOT_OPTS)
   })
@@ -174,7 +174,7 @@ test.describe("Visual regression — mobile (375×812)", () => {
 
     await page.goto("/settings")
     await page.waitForURL(/\/settings$/)
-    await waitForVisualReady(page, '[data-testid="settings-root"], main')
+    await waitForVisualReady(page, '[data-testid="settings-root"]')
 
     await expect(page).toHaveScreenshot("vr-mobile-profile.png", SNAPSHOT_OPTS)
   })
@@ -185,7 +185,7 @@ test.describe("Visual regression — mobile (375×812)", () => {
 
     await page.goto("/schedule")
     await page.waitForURL(/\/schedule$/)
-    await waitForVisualReady(page, "main h1, main")
+    await waitForVisualReady(page, "main h1")
 
     await expect(page).toHaveScreenshot("vr-mobile-schedule.png", SNAPSHOT_OPTS)
   })

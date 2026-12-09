@@ -35,7 +35,7 @@ test.describe("Visual regression tests", () => {
     const { login } = await useMockApi(page)
     await login(page)
 
-    await waitForVisualReady(page, "main h1, main")
+    await waitForVisualReady(page, "main h1")
 
     await expect(page).toHaveScreenshot("dashboard.png", {
       maxDiffPixelRatio: 0.005, // 0.5% threshold
@@ -49,7 +49,7 @@ test.describe("Visual regression tests", () => {
 
     await page.goto("/news")
     await page.waitForURL(/\/news$/)
-    await waitForVisualReady(page, "main h1, main")
+    await waitForVisualReady(page, "main h1")
 
     await expect(page).toHaveScreenshot("news-list.png", {
       maxDiffPixelRatio: 0.005, // 0.5% threshold
@@ -63,7 +63,7 @@ test.describe("Visual regression tests", () => {
 
     await page.goto("/schedule")
     await page.waitForURL(/\/schedule$/)
-    await waitForVisualReady(page, "main h1, main")
+    await waitForVisualReady(page, "main h1")
 
     await expect(page).toHaveScreenshot("schedule.png", {
       maxDiffPixelRatio: 0.005, // 0.5% threshold
@@ -77,7 +77,7 @@ test.describe("Visual regression tests", () => {
 
     await page.goto("/messenger")
     await page.waitForURL(/\/messenger$/)
-    await waitForVisualReady(page, "main")
+    await waitForVisualReady(page, "main h1")
 
     await expect(page).toHaveScreenshot("messenger.png", {
       maxDiffPixelRatio: 0.005, // 0.5% threshold
@@ -91,7 +91,7 @@ test.describe("Visual regression tests", () => {
 
     await page.goto("/settings")
     await page.waitForURL(/\/settings$/)
-    await waitForVisualReady(page, '[data-testid="settings-root"], main')
+    await waitForVisualReady(page, '[data-testid="settings-root"]')
 
     await expect(page).toHaveScreenshot("profile.png", {
       maxDiffPixelRatio: 0.005, // 0.5% threshold

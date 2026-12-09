@@ -129,7 +129,7 @@ Snapshot снят под владельцем схемы: роль прилож�
   `frontend/wasm-sanitizer`, `native/rust_ext`) до `2026-12-14 03:08 UTC` (временный allowlist снят 2026-12-08).
   Закрыты 2026-12-08 по истечении окна: Caddy `OpenSSL 3.5.10-r0`/`apk-tools 3.0.11-r0`, frontend `OpenSSL 3.5.10-r0`,
   BusyBox `1.37.0-r31`/`r32`, `minimatch 11.0.10` (ранее: `semver 3.1.3` и `cross-spawn 7.1.2`). Запись 483 перепривязана к baseline (2026-12-01).
-- Созревшие обновления Dependabot (`#1786` 31 пакет frontend, `#1787` 6/10 Actions, `#1788`–`#1790` Go) интегрированы 2026-12-08; из #1752 отложены
+- Созревшие обновления Dependabot (`#1786` 31 пакет frontend, `#1787` 6/10 Actions, `#1788`–`#1790` Go с удержанием `go-spiffe v2.9.0`/`go-jose v4.1.7`) интегрированы 2026-12-08; из #1752 отложены
   `codeql-action` и `TruffleHog`; `cargo-deny-action 2.1.4` принят с явным `unmaintained = "all"`;
   `webtransport-go 0.14.0` принят в ws-hub после 2026-12-06 08:39 UTC. Смена роли на admin и обратно через API отклоняется:
   admin-права SpiceDB выдаёт оператор (ADR-008, 2026-12-02).
