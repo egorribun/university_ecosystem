@@ -5276,4 +5276,28 @@ mod recurring_schedule_regressions {
             vec![(Some(1), Some(2))]
         );
     }
+
+    #[test]
+    fn sweep_day_bucket_skips_overlapping_intervals_with_disjoint_parity() {
+        let mut bucket = vec![
+            FastInterval {
+                index: 0,
+                day: 0,
+                parity_mask: PARITY_ODD,
+                start: 1_000,
+                end: 2_000,
+            },
+            FastInterval {
+                index: 1,
+                day: 0,
+                parity_mask: PARITY_EVEN,
+                start: 1_500,
+                end: 2_500,
+            },
+        ];
+        let mut pairs = Vec::new();
+        let outcome = sweep_day_bucket_into(&mut bucket, &mut pairs, MAX_CONFLICT_PAIRS);
+        assert!(outcome.is_ok());
+        assert!(pairs.is_empty());
+    }
 }
