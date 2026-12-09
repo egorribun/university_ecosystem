@@ -381,19 +381,28 @@ export function MapLibreMapComponent({
   useEffect(() => {
     let raf = 0
     let cancelled = false
+    let applied = false
     let polls = 0
     const MAX_READY_POLLS = 600
     let subscribedMap: ReturnType<NonNullable<MapRef["getMap"]>> | null = null
     let loadHandler: (() => void) | null = null
 
     const onReady = (map: NonNullable<ReturnType<NonNullable<MapRef["getMap"]>>>) => {
-      if (cancelled) return
+      if (cancelled || applied) return
 
       // Keep the initial canvas resize, but do not interrupt gestures when a
       // theme or time-of-day change reruns this readiness effect.
       if (!resizedMapInstancesRef.current.has(map)) {
         map.resize()
         resizedMapInstancesRef.current.add(map)
+      }
+
+      applied = true
+      cancelAnimationFrame(raf)
+      if (subscribedMap && loadHandler && typeof subscribedMap.off === "function") {
+        subscribedMap.off("load", loadHandler)
+        subscribedMap = null
+        loadHandler = null
       }
 
       // Sky/fog atmosphere
@@ -417,7 +426,7 @@ export function MapLibreMapComponent({
     }
 
     const check = () => {
-      if (cancelled) return
+      if (cancelled || applied) return
       const map = mapRef?.current?.getMap()
 
       if (map && map.loaded()) {
@@ -425,11 +434,10 @@ export function MapLibreMapComponent({
         return
       }
 
-      if (map && typeof map.once === "function") {
+      if (map && !subscribedMap && typeof map.once === "function") {
         subscribedMap = map
         loadHandler = () => onReady(map)
         map.once("load", loadHandler)
-        return
       }
 
       if (polls >= MAX_READY_POLLS) return
@@ -595,9 +603,9 @@ export function MapLibreMapComponent({
         )}
       </Map>
 
-      {/* Premium map controls — mobile: centered bottom strip, desktop: right column.
-          Controls stay at bottom:12px — mobile bottom sheet (fixed z-50) overlays them naturally. */}
-      <div className="absolute z-10 map-controls-positioner" style={{ bottom: 12 }}>
+      {/* Premium map controls — mobile: centered bottom strip, desktop: top-right column
+          (keeps bottom-right building А unobstructed at 1440px while mobile keeps thumb reach). */}
+      <div className="absolute z-10 map-controls-positioner">
         {mapRef && (
           <MapControls
             mapRef={mapRef}

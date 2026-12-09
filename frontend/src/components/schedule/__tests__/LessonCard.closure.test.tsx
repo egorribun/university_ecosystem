@@ -112,6 +112,7 @@ describe("LessonCard", () => {
     )
 
     const card = screen.getByRole("button", { name: /Linear Algebra/ })
+    expect(card).not.toHaveAttribute("aria-label")
     expect(card).toHaveAttribute("aria-current", "time")
     expect(card).toHaveAttribute("title", "schedule:lesson.conflict")
     expect(screen.getByText("schedule:lesson.conflict")).toBeInTheDocument()
@@ -289,9 +290,16 @@ describe("LessonCard", () => {
   })
 
   it("matches composite lesson types to their accent", () => {
-    const { container } = render(<LessonCard {...baseProps} lesson={makeLesson()} />)
+    const { container } = render(<LessonCard {...baseProps} lesson={makeLesson()} isConflict />)
 
-    expect(container.firstElementChild).toHaveClass("sched-accent-lecture")
+    expect(container.firstElementChild).toHaveClass("sched-conflict")
+    expect(container.firstElementChild?.getAttribute("aria-label")).toContain(
+      "schedule:lesson.conflict"
+    )
+    const { container: normalContainer } = render(
+      <LessonCard {...baseProps} lesson={makeLesson()} />
+    )
+    expect(normalContainer.firstElementChild).toHaveClass("sched-accent-lecture")
   })
 
   it.each([

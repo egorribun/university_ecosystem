@@ -447,7 +447,9 @@ describe("MapLibreMap", () => {
     expect(translationState.namespaces).toContain("map")
     expect(renderedOverlayProps.controls.length).toBeGreaterThan(0)
     expect(renderedOverlayProps.controls.every((props) => props.mapRef !== undefined)).toBe(true)
-    expect(document.querySelector(".map-controls-positioner")).toHaveStyle({ bottom: "12px" })
+    const controlsPositioner = document.querySelector(".map-controls-positioner")
+    expect(controlsPositioner).toHaveClass("absolute", "z-10", "map-controls-positioner")
+    expect(controlsPositioner).not.toHaveAttribute("style")
     const attribution = screen.getByRole("link", { name: "© OpenStreetMap" })
     expect(attribution).toHaveAttribute("href", "https://www.openstreetmap.org/copyright")
     expect(attribution).toHaveAttribute("target", "_blank")
@@ -1617,6 +1619,26 @@ describe("MapLibreMap", () => {
       expect(mapWithoutOff.resize).not.toHaveBeenCalled()
       expect(mapWithoutOff.setSky).not.toHaveBeenCalled()
       expect(mapWithoutOff.flyTo).not.toHaveBeenCalled()
+
+      // When map.loaded() turns true on a subsequent poll after map.once("load")
+      // was registered, onReady runs once and unregisters the stale load handler.
+      const lateOff = vi.fn()
+      let lateLoadHandler: (() => void) | undefined
+      const lateOnce = vi.fn((event: string, handler: () => void) => {
+        if (event === "load") lateLoadHandler = handler
+      })
+      const lateMap = { ...makeMap(), once: lateOnce, off: lateOff }
+      lateMap.loaded.mockReturnValue(false)
+      render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(lateMap)} />)
+      frames.runFrame()
+      expect(lateLoadHandler).toBeDefined()
+      lateMap.loaded.mockReturnValue(true)
+      frames.runFrame()
+      expect(lateOff).toHaveBeenCalledExactlyOnceWith("load", lateLoadHandler)
+      expect(lateMap.resize).toHaveBeenCalledOnce()
+      // Firing the stale load callback afterwards is a no-op (applied guard).
+      act(() => lateLoadHandler?.())
+      expect(lateMap.resize).toHaveBeenCalledOnce()
     } finally {
       frames.restore()
     }

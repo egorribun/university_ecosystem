@@ -520,12 +520,15 @@
   }
 }
 
-/* ── Controls positioner — mobile: centered, desktop: right-aligned ── */
+/* ── Controls positioner — mobile: centered bottom strip, desktop: top-right column ── */
 .map-controls-positioner {
-  right: 16px; /* desktop default */
+  top: 12px;
+  right: 16px; /* desktop default: clears Building А pin at bottom-right */
 }
 @media (max-width: 640px) {
   .map-controls-positioner {
+    top: auto;
+    bottom: 12px;
     right: auto;
     left: 50%;
     transform: translateX(-50%);

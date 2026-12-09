@@ -99,14 +99,18 @@ export const LessonCard = memo(function LessonCard({
       role={onOpen ? "button" : undefined}
       tabIndex={onOpen ? 0 : undefined}
       aria-current={isCurrent ? "time" : undefined}
-      aria-label={[
-        lesson.subject,
-        `${getTimeStr(lesson)}–${getEndTimeStr(lesson)}`,
-        lesson.room,
-        isConflict ? t("schedule:lesson.conflict") : null,
-      ]
-        .filter(Boolean)
-        .join(", ")}
+      aria-label={
+        onOpen
+          ? undefined
+          : [
+              lesson.subject,
+              `${getTimeStr(lesson)}–${getEndTimeStr(lesson)}`,
+              lesson.room,
+              isConflict ? t("schedule:lesson.conflict") : null,
+            ]
+              .filter(Boolean)
+              .join(", ")
+      }
       className={cn(
         "sched-card-item sched-lesson-card group relative flex min-w-0 flex-col rounded-lg border border-border-subtle bg-surface transition-colors duration-fast hover:border-border-strong print:break-inside-avoid",
         onOpen && "cursor-pointer",
