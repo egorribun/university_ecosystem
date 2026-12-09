@@ -240,10 +240,14 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                         role="gridcell"
                         tabIndex={-1}
                         aria-colindex={colI + 2}
-                        aria-label={t("schedule:table.emptyCell", {
-                          day: visibleDays[colI]!.label,
-                          row: rowIdx + 1,
-                        })}
+                        aria-label={
+                          rowIdx === 0
+                            ? undefined
+                            : t("schedule:table.emptyCell", {
+                                day: visibleDays[colI]!.label,
+                                row: rowIdx + 1,
+                              })
+                        }
                         className={cn(
                           "sched-grid-cell sched-day-snap flex items-center justify-center border-b outline-none",
                           isTodayCol && "sched-today-col"
@@ -253,9 +257,11 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                         {/* Empty cells stay blank: no placeholder blocks that
                             read as loading skeletons. Lessons fill a day from
                             the first row down, so an empty first cell means
-                            the whole day is free; it carries one quiet label. */}
+                            the whole day is free; it carries one quiet label
+                            whose visible text also serves as its accessible name
+                            (WCAG 2.5.3 label-content-name-mismatch). */}
                         {rowIdx === 0 && (
-                          <span aria-hidden="true" className="text-xs text-text-tertiary">
+                          <span className="text-xs text-text-tertiary">
                             {t("schedule:table.emptyDay")}
                           </span>
                         )}

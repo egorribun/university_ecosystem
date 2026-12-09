@@ -299,11 +299,15 @@ describe("ScheduleDesktopTable", () => {
   it("places lessons in their correct day columns", async () => {
     await renderTable(baseProps())
 
-    // LessonCard has no role (onOpen not passed) → query by accessible label.
-    // aria-label = [subject, "HH:MM–HH:MM", room].join(", ") with an en-dash.
-    expect(screen.getByLabelText("Linear Algebra, 09:00–10:30, 101")).toBeInTheDocument()
-    expect(screen.getByLabelText("Programming, 10:40–12:10, 202")).toBeInTheDocument()
-    expect(screen.getByLabelText("Databases, 13:00–14:30, 303")).toBeInTheDocument()
+    // Desktop cards pass onOpen → role="button" whose accessible name comes from
+    // visible content (WCAG 2.5.3 label-content-name-mismatch).
+    expect(
+      screen.getByRole("button", { name: /09:00–10:30.*Linear Algebra.*101/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /10:40–12:10.*Programming.*202/ })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /13:00–14:30.*Databases.*303/ })).toBeInTheDocument()
 
     expect(screen.getByText("Linear Algebra")).toBeInTheDocument()
     expect(screen.getByText("Programming")).toBeInTheDocument()
@@ -330,23 +334,25 @@ describe("ScheduleDesktopTable", () => {
   it("marks a conflicted lesson with the conflict label, title, and indicator", async () => {
     await renderTable(baseProps({ conflictedIds: new Set(["l1"]) }))
 
-    const conflictCard = screen.getByLabelText(
-      "Linear Algebra, 09:00–10:30, 101, Schedule conflict"
-    )
+    const conflictCard = screen.getByRole("button", {
+      name: /Linear Algebra.*Schedule conflict/,
+    })
     expect(conflictCard).toBeInTheDocument()
     expect(conflictCard).toHaveAttribute("title", "Schedule conflict")
     expect(conflictCard.className).toContain("sched-conflict")
     expect(within(conflictCard).getByText("Schedule conflict")).toBeInTheDocument()
 
-    // Non-conflicted lesson keeps the plain label (no ", Schedule conflict" suffix).
-    expect(screen.getByLabelText("Programming, 10:40–12:10, 202")).toBeInTheDocument()
+    // Non-conflicted lesson keeps the plain visible name without Schedule conflict.
+    const cleanCard = screen.getByRole("button", { name: /Programming.*202/ })
+    expect(cleanCard).toBeInTheDocument()
+    expect(within(cleanCard).queryByText("Schedule conflict")).toBeNull()
   })
 
   it("fires onDeleteLesson with the lesson id when an admin clicks delete", async () => {
     const onDeleteLesson = vi.fn()
     await renderTable(baseProps({ user: { role: "admin" } as Props["user"], onDeleteLesson }))
 
-    const targetCard = screen.getByLabelText("Linear Algebra, 09:00–10:30, 101")
+    const targetCard = screen.getByRole("button", { name: /Linear Algebra.*101/ })
     const deleteBtn = within(targetCard).getByRole("button", { name: "Delete lesson" })
     expect(deleteBtn).toHaveAttribute("id", "delete-lesson-l1")
 
@@ -360,12 +366,12 @@ describe("ScheduleDesktopTable", () => {
   it("opens the lesson details dialog on click and keyboard activation in desktop view", async () => {
     await renderTable(baseProps())
 
-    const firstCard = screen.getByRole("button", { name: "Linear Algebra, 09:00–10:30, 101" })
+    const firstCard = screen.getByRole("button", { name: /Linear Algebra.*101/ })
     fireEvent.click(firstCard)
     expect(screen.getByTestId("schedule-context-probe")).toHaveTextContent(":details")
     expect(screen.getByTestId("schedule-selected-lesson")).toHaveTextContent("l1")
 
-    const secondCard = screen.getByRole("button", { name: "Programming, 10:40–12:10, 202" })
+    const secondCard = screen.getByRole("button", { name: /Programming.*202/ })
     fireEvent.keyDown(secondCard, { key: "Enter" })
     expect(screen.getByTestId("schedule-context-probe")).toHaveTextContent(":details")
     expect(screen.getByTestId("schedule-selected-lesson")).toHaveTextContent("l2")
@@ -424,11 +430,11 @@ describe("ScheduleDesktopTable", () => {
     // compactMode false (beforeEach) → note indicator <span title="Has a note"> renders.
     expect(screen.getAllByTitle("Has a note")).toHaveLength(1)
 
-    const l1Card = screen.getByLabelText("Linear Algebra, 09:00–10:30, 101")
+    const l1Card = screen.getByRole("button", { name: /Linear Algebra.*101/ })
     expect(within(l1Card).getByTitle("Has a note")).toBeInTheDocument()
 
     // l2/l3 not in notesMap → notesMap.get(...) ?? false → no indicator.
-    const l2Card = screen.getByLabelText("Programming, 10:40–12:10, 202")
+    const l2Card = screen.getByRole("button", { name: /Programming.*202/ })
     expect(within(l2Card).queryByTitle("Has a note")).toBeNull()
   })
 
@@ -452,13 +458,14 @@ describe("ScheduleDesktopTable", () => {
     expect(within(grid).getByRole("columnheader", { name: /monday/ })).toBeInTheDocument()
   })
 
-  it("labels empty grid cells with the translated 'No lesson' aria-label", async () => {
-    // One Monday lesson → row 0 Monday filled, the other 5 day-columns empty.
+  it("labels empty grid cells with WCAG-aligned accessible names", async () => {
+    // One Monday lesson → row 0 Monday filled, the other 5 day-columns are free days.
     await renderTable(baseProps({ schedule: [LESSON_MON_1], rawSchedule: [LESSON_MON_1] }))
 
     const grid = screen.getByRole("grid", { name: "Schedule" })
-    // 1 row × 6 day columns = 6 gridcells; 1 lesson + 5 empty (aria-label "No lesson").
-    expect(within(grid).getAllByRole("gridcell", { name: "No lesson" })).toHaveLength(5)
+    // Row 0 free-day cells expose their visible "No lessons" text directly as
+    // their accessible name (WCAG 2.5.3 label-content-name-mismatch).
+    expect(within(grid).getAllByRole("gridcell", { name: "No lessons" })).toHaveLength(5)
     // The filled Monday cell carries the stable keyboard-nav id (W120 SW3).
     expect(grid.querySelector("#sched-cell-0-0")).not.toBeNull()
   })
@@ -469,25 +476,29 @@ describe("ScheduleDesktopTable", () => {
     await renderTable(baseProps())
 
     const grid = screen.getByRole("grid", { name: "Schedule" })
-    const emptyCells = within(grid).getAllByRole("gridcell", { name: "No lesson" })
-    expect(emptyCells).toHaveLength(9)
+    const blankCells = within(grid).getAllByRole("gridcell", { name: "No lesson" })
+    const freeDayCells = within(grid).getAllByRole("gridcell", { name: "No lessons" })
+    expect(blankCells).toHaveLength(5)
+    expect(freeDayCells).toHaveLength(4)
     // The stage-2 review read the old grey placeholder blocks as loading
     // skeletons: no empty cell renders a placeholder surface any more.
     expect(grid.querySelector(".sched-empty-cell")).toBeNull()
     expect(declarationsFor(".sched-empty-cell").size).toBe(0)
-    for (const cell of emptyCells) {
+    for (const cell of [...blankCells, ...freeDayCells]) {
       expect(cell).not.toHaveAttribute("aria-busy")
       expect(cell.querySelector("[class*='skeleton']")).toBeNull()
     }
 
-    // A free day shows "No lessons" once, in its first row; the cell's own
-    // label already names it for assistive technology.
+    // A free day shows "No lessons" once, in its first row, and uses that
+    // visible text directly as its accessible name (no mismatched aria-label).
     const freeDayLabels = within(grid).getAllByText("No lessons")
     expect(freeDayLabels).toHaveLength(4)
     for (const [index, label] of freeDayLabels.entries()) {
-      expect(label).toHaveAttribute("aria-hidden", "true")
+      expect(label).not.toHaveAttribute("aria-hidden")
       expect(label).toHaveClass("text-xs", "text-text-tertiary")
-      expect(label.parentElement).toBe(grid.querySelector(`#sched-cell-0-${[1, 3, 4, 5][index]}`))
+      const cell = grid.querySelector(`#sched-cell-0-${[1, 3, 4, 5][index]}`)
+      expect(label.parentElement).toBe(cell)
+      expect(cell).not.toHaveAttribute("aria-label")
     }
 
     // Wednesday's second row is empty but the day has a lesson: it stays blank.
@@ -506,7 +517,7 @@ describe("ScheduleDesktopTable", () => {
   it("forwards compact preference and omits the expanded lesson details", async () => {
     useScheduleUIStore.setState({ hiddenWeekdays: [], compactMode: true })
     await renderTable(baseProps())
-    const card = screen.getByLabelText("Linear Algebra, 09:00–10:30, 101")
+    const card = screen.getByRole("button", { name: /Linear Algebra/ })
     expect(card).toHaveClass("gap-1", "p-2.5")
     expect(within(card).getByRole("heading", { name: "Linear Algebra" })).toHaveClass(
       "text-xs",
@@ -534,7 +545,7 @@ describe("ScheduleDesktopTable", () => {
     const currentCell = document.getElementById("sched-cell-0-0")
     expect(currentCell).toBeInTheDocument()
     expect(document.getElementById("sched-cell-0-1")).toHaveClass("sched-today-col")
-    expect(screen.getByLabelText("Linear Algebra, 09:00–10:30, 101")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Linear Algebra.*101/ })).toBeInTheDocument()
     expect(resizeObserverDisconnect).not.toHaveBeenCalled()
   })
 
