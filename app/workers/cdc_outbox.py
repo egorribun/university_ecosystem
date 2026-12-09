@@ -608,7 +608,11 @@ class CdcOutboxWorker:
             except json.JSONDecodeError:
                 metadata_ = {}
 
-        known_fields = {f.name for f in dataclasses.fields(event_cls)}
+        known_fields = {
+            f.name
+            for f in dataclasses.fields(event_cls)
+            if f.name not in {"event_id", "occurred_at", "metadata"}
+        }
         safe_payload = {k: v for k, v in raw_payload.items() if k in known_fields}
 
         try:

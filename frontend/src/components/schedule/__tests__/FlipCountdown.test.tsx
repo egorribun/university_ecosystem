@@ -131,7 +131,7 @@ describe("FlipCountdown", () => {
     expect(container.querySelector(".sched-flip-top-flap span")).toHaveTextContent("5")
     expect(container.querySelector(".sched-flip-bottom-flap span")).toHaveTextContent("4")
     act(() => {
-      vi.advanceTimersByTime(499)
+      vi.advanceTimersByTime(749)
     })
     expect(container.querySelector(".sched-flip-active")).toBeInTheDocument()
     act(() => {
@@ -162,6 +162,11 @@ describe("FlipCountdown", () => {
     expect(onComplete).not.toHaveBeenCalled()
     act(() => {
       vi.advanceTimersByTime(1000)
+    })
+    expect(onComplete).toHaveBeenCalledTimes(1)
+    // Additional ticks at 0s must not re-fire onComplete.
+    act(() => {
+      vi.advanceTimersByTime(3000)
     })
     expect(onComplete).toHaveBeenCalledTimes(1)
     expect(screen.getByRole("timer")).toHaveAttribute(
@@ -296,5 +301,27 @@ describe("FlipCountdown", () => {
     expect(firstHtml).toBe(secondHtml)
     expect(firstHtml).toContain("<span>-</span>")
     expect(firstHtml).not.toContain("data-urgent")
+  })
+
+  it("returns early without scheduling an interval when mounted after the target time", () => {
+    const onComplete = vi.fn()
+    const setIntervalSpy = vi.spyOn(globalThis, "setInterval")
+
+    try {
+      // System time is 09:59:55 (599m 55s); target 500m (08:20) has already passed.
+      render(<FlipCountdown targetMinutes={500} onComplete={onComplete} />)
+
+      expect(setIntervalSpy).not.toHaveBeenCalled()
+      expect(screen.getByRole("timer")).toHaveAttribute(
+        "aria-label",
+        "schedule:countdown.ariaLabel:0:0"
+      )
+      expect(screen.getByRole("timer")).not.toHaveAttribute("data-urgent")
+
+      act(() => vi.advanceTimersByTime(3000))
+      expect(onComplete).not.toHaveBeenCalled()
+    } finally {
+      setIntervalSpy.mockRestore()
+    }
   })
 })

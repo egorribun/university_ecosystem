@@ -476,9 +476,15 @@ async def test_c1_04_process_batch_isolates_invalid_mfa_dlq_and_preserves_batch(
     events_result.scalars.return_value.all.return_value = [good_event, poison_mfa]
     count_result = MagicMock()
     count_result.scalar_one.return_value = 2
+    good_row_result = MagicMock()
+    good_row_result.scalar_one_or_none.return_value = good_event
+    poison_row_result = MagicMock()
+    poison_row_result.scalar_one_or_none.return_value = poison_mfa
 
     db = MagicMock()
-    db.execute = AsyncMock(side_effect=[events_result, count_result])
+    db.execute = AsyncMock(
+        side_effect=[events_result, count_result, good_row_result, poison_row_result]
+    )
     db.commit = AsyncMock()
     db.add = MagicMock()
 
@@ -488,8 +494,8 @@ async def test_c1_04_process_batch_isolates_invalid_mfa_dlq_and_preserves_batch(
 
     worker = OutboxWorker(batch_size=10, max_retries=5)
 
-    async def fake_dispatch(se: StoredEvent) -> None:
-        if se is poison_mfa:
+    async def fake_dispatch(se: object) -> None:
+        if getattr(se, "id", None) == poison_mfa.id:
             raise PermanentOutboxError("bad delivery")
 
     with (
@@ -503,7 +509,7 @@ async def test_c1_04_process_batch_isolates_invalid_mfa_dlq_and_preserves_batch(
     assert good_event.processed_at is not None
     assert poison_mfa.error_count == 5
     assert poison_mfa.processed_at is None
-    db.commit.assert_awaited_once()
+    assert db.commit.await_count == 2
 
 
 # ---------------------------------------------------------------------------

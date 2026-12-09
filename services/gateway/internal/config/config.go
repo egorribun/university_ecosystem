@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
+	"github.com/university-ecosystem/gateway/middleware"
 )
 
 // getEnvFloat64 reads a float64 from the given environment variable, returning
@@ -96,6 +97,7 @@ type Config struct {
 	SpiffeMyID            string
 	FileProcessorSpiffeID string
 	BackendSpiffeID       string
+	WsHubSpiffeID         string
 	// InternalHTTPMTLSEnabled (INTERNAL_HTTP_MTLS_ENABLED) turns on SPIFFE mTLS for
 	// the token-bearing backend HTTP hops (AUD-373). It is deliberately separate
 	// from SPIFFE_ENABLED, which also switches the file-processor gRPC transport.
@@ -155,7 +157,7 @@ func loadFromEnvironmentChecked() (*Config, error) {
 	environment := getEnv("VITE_ENVIRONMENT", "development")
 	jwtIssuer, issuerSet := os.LookupEnv("JWT_ISSUER")
 	if issuerSet {
-		jwtIssuer = trimJWTIssuerWhitespace(jwtIssuer)
+		jwtIssuer = middleware.TrimJWTIssuerWhitespace(jwtIssuer)
 	} else {
 		switch strings.ToLower(strings.TrimSpace(environment)) {
 		case "staging", "production":
@@ -212,6 +214,7 @@ func loadFromEnvironmentChecked() (*Config, error) {
 		SpiffeMyID:              getEnv("SPIFFE_MY_ID", "spiffe://university.ecosystem/ns/default/sa/gateway"),
 		FileProcessorSpiffeID:   getEnv("FILE_PROCESSOR_SPIFFE_ID", "spiffe://university.ecosystem/ns/default/sa/file-processor"),
 		BackendSpiffeID:         getEnv("BACKEND_SPIFFE_ID", "spiffe://university.ecosystem/ns/default/sa/app"),
+		WsHubSpiffeID:           getEnv("WSHUB_SPIFFE_ID", "spiffe://university.ecosystem/ns/default/sa/ws-hub"),
 		InternalHTTPMTLSEnabled: internalHTTPMTLSEnabled,
 		H3Enabled:               getEnvBool("GATEWAY_H3_ENABLED", true),
 		H3Port:                  getEnv("GATEWAY_H3_PORT", "8443"),
@@ -286,22 +289,8 @@ func validateRequestSettings(cfg *Config) error {
 	return nil
 }
 
-// isJWTIssuerStripWhitespace matches the fixed whitespace set used by Python str.strip.
-func isJWTIssuerStripWhitespace(r rune) bool {
-	return r >= '\u0009' && r <= '\u000d' ||
-		r >= '\u001c' && r <= '\u0020' ||
-		r == '\u0085' || r == '\u00a0' || r == '\u1680' ||
-		r >= '\u2000' && r <= '\u200a' ||
-		r == '\u2028' || r == '\u2029' || r == '\u202f' ||
-		r == '\u205f' || r == '\u3000'
-}
-
-func trimJWTIssuerWhitespace(issuer string) string {
-	return strings.TrimFunc(issuer, isJWTIssuerStripWhitespace)
-}
-
 func validateJWTIssuer(issuer string) error {
-	normalized := trimJWTIssuerWhitespace(issuer)
+	normalized := middleware.TrimJWTIssuerWhitespace(issuer)
 	if normalized == "" {
 		return fmt.Errorf("JWT_ISSUER must not be empty")
 	}

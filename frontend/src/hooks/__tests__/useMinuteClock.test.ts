@@ -54,4 +54,67 @@ describe("useMinuteClock", () => {
     expect(first).toBe(`<span>${Date.parse("2026-08-09T12:00:00.000Z")}</span>`)
     expect(second).toBe(first)
   })
+
+  it("shares a single timer across concurrent subscribers and stops only after the last unmounts", () => {
+    const setSpy = vi.spyOn(window, "setInterval")
+    const clearSpy = vi.spyOn(window, "clearInterval")
+    const first = renderHook(() => useMinuteClock())
+    const second = renderHook(() => useMinuteClock())
+
+    expect(setSpy).toHaveBeenCalledOnce()
+    expect(first.result.current).toBe(Date.parse(START))
+    expect(second.result.current).toBe(Date.parse(START))
+
+    first.unmount()
+    expect(clearSpy).not.toHaveBeenCalled()
+
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+    expect(second.result.current).toBe(Date.parse("2026-08-09T12:01:00.000Z"))
+
+    second.unmount()
+    expect(clearSpy).toHaveBeenCalledOnce()
+    setSpy.mockRestore()
+    clearSpy.mockRestore()
+  })
+
+  it("skips notifying subscribers when the interval fires within the same minute", () => {
+    let renderCount = 0
+    const { result, unmount } = renderHook(() => {
+      renderCount += 1
+      return useMinuteClock()
+    })
+    const initialRenders = renderCount
+    expect(result.current).toBe(Date.parse(START))
+
+    act(() => {
+      vi.advanceTimersByTime(30_000)
+      vi.setSystemTime(new Date("2026-08-09T12:00:05.000Z"))
+      vi.advanceTimersByTime(30_000)
+    })
+
+    expect(result.current).toBe(Date.parse(START))
+    expect(renderCount).toBe(initialRenders)
+    unmount()
+  })
+
+  it("uses a no-op subscription when disabled", () => {
+    const setSpy = vi.spyOn(window, "setInterval")
+    const clearSpy = vi.spyOn(window, "clearInterval")
+    const { result, unmount } = renderHook(() => useMinuteClock(false))
+
+    expect(result.current).toBe(Date.parse(START))
+    expect(setSpy).not.toHaveBeenCalled()
+
+    act(() => {
+      vi.advanceTimersByTime(120_000)
+    })
+    expect(result.current).toBe(Date.parse(START))
+
+    unmount()
+    expect(clearSpy).not.toHaveBeenCalled()
+    setSpy.mockRestore()
+    clearSpy.mockRestore()
+  })
 })

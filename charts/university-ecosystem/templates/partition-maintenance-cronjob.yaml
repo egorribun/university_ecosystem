@@ -51,6 +51,7 @@ spec:
             # revocation Redis NetworkPolicy, as for the migration Job.
             {{ printf "%s-revocation-redis-client" .Release.Name }}: "true"
         spec:
+          serviceAccountName: {{ .Release.Name }}-partition-maintenance
           automountServiceAccountToken: false
           restartPolicy: Never
           securityContext:

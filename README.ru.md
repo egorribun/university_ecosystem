@@ -24,7 +24,7 @@
 
 > Бейджи покрытия показывают целевые значения политики из [`quality/quality-contract.json`](quality/quality-contract.json), а не текущую сертификацию. Подтверждения контрольных точек приведены в [текущем статусе](docs/superpowers/plans/STATUS.md), а состояние публикации — в [панели качества](docs/testing/dashboard.md); сборку подтверждает только свежий CI/release-артефакт с точным SHA.
 
-**University Ecosystem** — это высокопроизводительная полиглотная микросервисная платформа, созданная для объединения и автоматизации всех сфер университетской жизни. От расписания в реальном времени и навигации по кемпусу до корпоративной безопасности и автоматических воркфлоу.
+**University Ecosystem** — это высокопроизводительная полиглотная микросервисная платформа, созданная для объединения и автоматизации всех сфер университетской жизни. От расписания в реальном времени и навигации по кампусу до корпоративной безопасности и автоматических воркфлоу.
 
 [Документация](docs/README.md) • [Инструкция по деплою](docs/DEPLOY.md) • [Тестирование](TESTING.md) • [Безопасность](SECURITY.md) • [Вклад в проект](docs/CONTRIBUTING.md)
 
@@ -40,8 +40,8 @@
 - 🔒 **Управление правами на основе отношений (ReBAC)** – Гранулярный доступ на базе **SpiceDB** (Zanzibar architecture) и флаги фичей **OpenFeature** + **flagd**.
 - 🖼️ **Медиа-процессинг и воркфлоу** – Асинхронная обработка файлов и оптимизация изображений через **Go file-processor**, **Temporal.io** и S3-совместимое хранилище **SeaweedFS**; бэкенд может требовать проверку загрузок через настроенный сервис `clamd`.
 - ⚡ **Кэш отзыва сессий Gateway** – Локальный L1-кэш хранит только положительные tombstone-записи отзыва и с помощью вероятностного раннего обновления XFetch распределяет повторные проверки Redis. Это снижает риск одновременных обновлений, но не гарантирует отсутствие cache stampede.
-- 🗺️ **Векторный поиск и навигация** – Семантический поиск по контенту и навигация по кемпусу с использованием **pgvector** и эмбеддингов.
-- 📊 **Комплексный мониторинг (Observability)** – Сквозная трассировка (**OTEL + Tempo**), метрики (**Prometheus**), профилирование (**Pyroscope**) и централизованные логи (**Grafana Loki + Fluent Bit**).
+- 🗺️ **Векторный поиск и навигация** – Семантический поиск по контенту и навигация по кампусу с использованием **pgvector** и эмбеддингов.
+- 📊 **Комплексный мониторинг (Observability)** – Сквозная трассировка (**OTEL + Tempo**), метрики (**Prometheus**), профилирование (**Pyroscope**) и централизованные логи (**Grafana Loki + Alloy/Fluent Bit**).
 
 ## ⚡ Производительность и Бенчмарки
 
@@ -182,26 +182,29 @@ sequenceDiagram
     actor ClientA as 📱 Клиент A
     actor ClientB as 📱 Клиент B
     participant Caddy as 🔒 Caddy Edge
+    participant Backend as 🐍 Gateway / Backend + Outbox
     participant WSHub as 📡 Go WS-Hub
     participant NATS as 📨 NATS Broker
-    participant Redis as ⚡ Valkey (Кэш тикетов)
+    participant Redis as ⚡ Valkey (Тикеты и отзыв сессий)
 
     ClientA->>Caddy: GET /ws/chat?ticket=<одноразовый тикет> (Запрос Upgrade)
     Caddy->>WSHub: Проксирование Upgrade на /ws
     WSHub->>WSHub: Пречек Origin, rate limit и макс. клиентов
-    WSHub->>Redis: GETDEL одноразового тикета
+    WSHub->>Redis: GETDEL одноразового тикета и проверка отзыва сессии
     Redis-->>WSHub: Тикет валиден (пользователь, JTI)
-    ClientA->>WSHub: Кадр сообщения чата (Защита <60 КБ)
-    WSHub->>NATS: Публикация в NATS Subject (chat.{room})
-    NATS-->>WSHub: Доставка кадра подписанным нодам WS-Hub
-    WSHub-->>ClientB: Рассылка кадра соединениям получателя
+    ClientA->>WSHub: Только управляющие кадры: join / leave / heartbeat_ping (Защита <60 КБ)
+    ClientA->>Caddy: POST /api/v1/chats/{chat_id}/messages (JWT + CSRF)
+    Caddy->>Backend: Проверка JWT, подпись X-Internal-Signature (HMAC), запись в БД + Outbox
+    Backend->>NATS: Outbox-воркер публикует событие в NATS Subject (chat.{room})
+    NATS-->>WSHub: Доставка доверенного события подписанным нодам WS-Hub
+    WSHub-->>ClientB: Рассылка кадра авторизованным соединениям комнаты
 ```
 
 ## 🛠️ Технологический стек
 
 | Слой | Технологии | Роль | Целевой порог / текущие доказательства |
 | :--- | :--- | :--- | :---: |
-| **Frontend** | React 19, Vite 8/Rolldown, Valibot, Framer Motion, TanStack | Matte UX, доступность (WCAG 2.2 AA), PWA | Цель политики: 100%; нужны свежие SHA-доказательства |
+| **Frontend** | React 19, Vite 8/Rolldown, Valibot, Framer Motion, TanStack | Плоский минималистичный UI (Flat Minimal, ADR-057), доступность (WCAG 2.2 AA), PWA | Цель политики: 100%; нужны свежие SHA-доказательства |
 | **Backend API** | FastAPI, Python 3.14, Dishka DI, SQLAlchemy 2.0 | Основная бизнес-логика, REST API | Цель политики: 100%; нужны свежие SHA-доказательства |
 | **Микросервисы** | Go 1.26, NATS, gRPC, Temporal Go SDK | WebSocket-обмен сообщениями и обработка медиа | Цель политики: 100%; нужны свежие SHA-доказательства |
 | **Производительность**| Rust, PyO3, Rayon, Maturin | Нативное вычисление расписания и HMAC | Цель политики: 100%; нужны свежие SHA-доказательства |

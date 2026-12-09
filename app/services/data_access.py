@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import Request
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from app.core.database import async_session
 from app.core.protocols import AsyncDatabaseSession
@@ -136,50 +136,80 @@ async def export_access_logs_stream(
     end_at: datetime | None = None,
     actor_user_id: uuid.UUID | None = None,
     subject_user_id: uuid.UUID | None = None,
+    batch_size: int = 1000,
+    max_rows: int = 100_000,
 ) -> AsyncIterable[str]:
     start = _normalize_time(start_at)
     end = _normalize_time(end_at)
-    stmt = select(DataAccessLog).order_by(DataAccessLog.created_at.desc())
+    base_stmt = select(DataAccessLog)
     if start is not None:
-        stmt = stmt.where(DataAccessLog.created_at >= start)
+        base_stmt = base_stmt.where(DataAccessLog.created_at >= start)
     if end is not None:
-        stmt = stmt.where(DataAccessLog.created_at <= end)
+        base_stmt = base_stmt.where(DataAccessLog.created_at <= end)
     if actor_user_id is not None:
-        stmt = stmt.where(DataAccessLog.actor_user_id == actor_user_id)
+        base_stmt = base_stmt.where(DataAccessLog.actor_user_id == actor_user_id)
     if subject_user_id is not None:
-        stmt = stmt.where(DataAccessLog.subject_user_id == subject_user_id)
-
-    # Safety cap to prevent unbounded streaming
-    stmt = stmt.limit(100_000)
+        base_stmt = base_stmt.where(DataAccessLog.subject_user_id == subject_user_id)
 
     # Write header
     yield "created_at,actor_user_id,subject_user_id,resource_type,resource_id,action,ip_address,user_agent,context\n"
 
     repo = AuditRepository(db)
 
-    stream = await db.stream(stmt.execution_options(yield_per=1000))
-    async for row in stream.scalars():
-        dto = repo._to_dto(row)
+    def _sanitize_csv(val: Any) -> Any:
+        if isinstance(val, str) and val.startswith(("=", "+", "-", "@")):
+            return f"\t{val}"
+        return val
 
-        buffer = io.StringIO()
-        writer = csv.writer(buffer)
+    # BE-SVC-025: Keyset-paginated batches avoid PgBouncer-incompatible
+    # server-side cursors (db.stream) and cannot leak cursors on disconnect.
+    emitted = 0
+    cursor_created_at: datetime | None = None
+    cursor_id: uuid.UUID | None = None
 
-        def _sanitize_csv(val: Any) -> Any:
-            if isinstance(val, str) and val.startswith(("=", "+", "-", "@")):
-                return f"\t{val}"
-            return val
+    while emitted < max_rows:
+        page_limit = min(batch_size, max_rows - emitted)
+        page_stmt = base_stmt.order_by(
+            DataAccessLog.created_at.desc(), DataAccessLog.id.desc()
+        ).limit(page_limit)
+        if cursor_created_at is not None and cursor_id is not None:
+            page_stmt = page_stmt.where(
+                or_(
+                    DataAccessLog.created_at < cursor_created_at,
+                    and_(
+                        DataAccessLog.created_at == cursor_created_at,
+                        DataAccessLog.id < cursor_id,
+                    ),
+                )
+            )
 
-        writer.writerow(
-            [
-                dto.created_at.isoformat() if dto.created_at else None,
-                dto.actor_user_id,
-                dto.subject_user_id,
-                _sanitize_csv(dto.resource_type),
-                _sanitize_csv(dto.resource_id),
-                _sanitize_csv(dto.action),
-                dto.ip_address,
-                _sanitize_csv(dto.user_agent),
-                _sanitize_csv(json.dumps(dto.context) if dto.context else ""),
-            ]
-        )
-        yield buffer.getvalue()
+        rows = (await db.execute(page_stmt)).scalars().all()
+        if not rows:
+            break
+
+        for row in rows:
+            dto = repo._to_dto(row)
+
+            buffer = io.StringIO()
+            writer = csv.writer(buffer)
+            writer.writerow(
+                [
+                    dto.created_at.isoformat() if dto.created_at else None,
+                    dto.actor_user_id,
+                    dto.subject_user_id,
+                    _sanitize_csv(dto.resource_type),
+                    _sanitize_csv(dto.resource_id),
+                    _sanitize_csv(dto.action),
+                    dto.ip_address,
+                    _sanitize_csv(dto.user_agent),
+                    _sanitize_csv(json.dumps(dto.context) if dto.context else ""),
+                ]
+            )
+            yield buffer.getvalue()
+            emitted += 1
+
+        if len(rows) < page_limit:
+            break
+        last_row = rows[-1]
+        cursor_created_at = last_row.created_at
+        cursor_id = last_row.id

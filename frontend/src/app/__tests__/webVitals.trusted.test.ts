@@ -66,6 +66,7 @@ describe("trusted field CWV transport", () => {
     vi.stubGlobal("fetch", fetchMock)
 
     expect(initWebVitals(env)).toBe(true)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce())
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
       "/api/v1/cwv/envelope",
@@ -222,6 +223,7 @@ describe("trusted field CWV transport", () => {
     vi.stubGlobal("fetch", fetchMock)
 
     expect(initWebVitals(env)).toBe(true)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce())
     expect(fetchMock.mock.calls[0]![1]).toEqual(
       expect.objectContaining({
         headers: {
@@ -235,18 +237,20 @@ describe("trusted field CWV transport", () => {
     vi.clearAllMocks()
     document.cookie = "csrf_token=%E0%A4%A; path=/"
     expect(initWebVitals(env)).toBe(true)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce())
     expect(fetchMock.mock.calls[0]![1]).toEqual(
       expect.objectContaining({ headers: { "Content-Type": "application/json" } })
     )
   })
 
-  it("trims cookie segments before locating the CSRF token", () => {
+  it("trims cookie segments before locating the CSRF token", async () => {
     document.cookie = "other=value; path=/"
     document.cookie = "csrf_token=bound%20token; path=/"
     const fetchMock = vi.fn().mockRejectedValue(new Error("offline"))
     vi.stubGlobal("fetch", fetchMock)
 
     expect(initWebVitals(env)).toBe(true)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce())
     expect(fetchMock.mock.calls[0]![1]).toEqual(
       expect.objectContaining({
         headers: {
@@ -288,6 +292,7 @@ describe("trusted field CWV transport", () => {
     const fetchMock = vi.fn().mockRejectedValue(new Error("offline"))
     vi.stubGlobal("fetch", fetchMock)
     expect(initWebVitals({ ...env, VITE_WEB_VITALS_ENDPOINT: "/api/v1/cwv///" })).toBe(true)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce())
 
     expect(fetchMock.mock.calls[0]![0]).toBe("/api/v1/cwv/envelope")
   })
@@ -357,12 +362,13 @@ describe("trusted field CWV transport", () => {
     expect(isTrustedEnvelopeFresh(Number.NaN, now)).toBe(false)
   })
 
-  it("binds a desktop envelope when the initial viewport is wider than mobile", () => {
+  it("binds a desktop envelope when the initial viewport is wider than mobile", async () => {
     vi.mocked(window.matchMedia).mockReturnValue({ matches: false } as MediaQueryList)
     const fetchMock = vi.fn().mockRejectedValue(new Error("offline"))
     vi.stubGlobal("fetch", fetchMock)
 
     expect(initWebVitals(env)).toBe(true)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce())
 
     expect(JSON.parse(fetchMock.mock.calls[0]![1]!.body as string)).toEqual({
       pathname: "/",
@@ -434,6 +440,7 @@ describe("trusted field CWV transport", () => {
     vi.stubGlobal("fetch", fetchMock)
 
     expect(initWebVitals(env)).toBe(true)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce())
     vi.mocked(onLCP).mock.calls[0]![0]({ name: "LCP", value: 2200 } as never)
     vi.mocked(onFCP).mock.calls[0]![0]({ name: "CLS", value: 0.05 } as never)
     expect(fetchMock).toHaveBeenCalledOnce()
@@ -488,5 +495,50 @@ describe("trusted field CWV transport", () => {
 
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     await expect(Promise.resolve()).resolves.toBeUndefined()
+  })
+
+  it("bootstraps CSRF cookie before posting envelope and observations in production", async () => {
+    vi.stubEnv("MODE", "production")
+    document.cookie = "csrf_token=; Max-Age=0; path=/"
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = String(input)
+      if (url === "/api/v1/auth/csrf-cookie") {
+        document.cookie = "csrf_token=bootstrapped-token; path=/"
+        return new Response(null, { status: 204 })
+      }
+      if (url === "/api/v1/cwv/envelope") {
+        return new Response(
+          JSON.stringify({
+            envelope: "csrf-envelope",
+            expires_at: new Date(Date.now() + 300_000).toISOString(),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      }
+      return new Response(null, { status: 202 })
+    })
+    vi.stubGlobal("fetch", fetchMock)
+
+    try {
+      expect(initWebVitals(env)).toBe(true)
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+      expect(fetchMock.mock.calls[0]![0]).toBe("/api/v1/auth/csrf-cookie")
+      expect(fetchMock.mock.calls[1]![0]).toBe("/api/v1/cwv/envelope")
+      expect((fetchMock.mock.calls[1]![1] as RequestInit).headers).toEqual(
+        expect.objectContaining({ "X-CSRF-Token": "bootstrapped-token" })
+      )
+
+      // Clear cookie before observation to verify observations also re-bootstrap CSRF.
+      document.cookie = "csrf_token=; Max-Age=0; path=/"
+      vi.mocked(onLCP).mock.calls[0]![0]({ name: "LCP", value: 1800 } as never)
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4))
+      expect(fetchMock.mock.calls[2]![0]).toBe("/api/v1/auth/csrf-cookie")
+      expect(fetchMock.mock.calls[3]![0]).toBe("/api/v1/cwv/observations")
+      expect((fetchMock.mock.calls[3]![1] as RequestInit).headers).toEqual(
+        expect.objectContaining({ "X-CSRF-Token": "bootstrapped-token" })
+      )
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })

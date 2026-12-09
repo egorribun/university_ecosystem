@@ -29,11 +29,8 @@ from app.core.cache_versioning import (
 from app.core.config import settings
 from app.core.di.read_replica import READ_COMPONENT
 from app.core.localization import (
-    DEFAULT_LOCALE,
-    SUPPORTED_LOCALES,
     resolve_locale,
 )
-from app.core.logging import get_logger
 from app.core.ratelimit import sensitive_route_limit
 from app.deps.cache import get_cache
 from app.schemas import schemas
@@ -44,13 +41,9 @@ from app.services.story_service import (
     StoryService,
 )
 
-logger = get_logger(__name__)
-
-
 router = APIRouter(prefix="/stories", tags=["stories"])
 
 _STORIES_LIST_CACHE_KEY = "stories:list"
-_CACHE_LOCALES: tuple[str, ...] = tuple(sorted({DEFAULT_LOCALE, *SUPPORTED_LOCALES}))
 
 
 stories_version_resolver = StoriesVersionResolver()

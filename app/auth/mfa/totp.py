@@ -54,9 +54,13 @@ logger = get_logger(__name__)
 _tracer = trace.get_tracer(__name__)
 
 _TOTP_SECRET_LENGTH = 32
-_TOTP_VALID_WINDOW = settings.mfa_totp_initial_skew_windows
 _TOTP_DIGITS = 6
 _MAX_ACTIVE_TOTP_ENROLLMENTS = 1
+
+
+def _default_totp_valid_window() -> int:
+    return int(settings.mfa_totp_initial_skew_windows)
+
 
 TOTP_ENROLLMENT_PENDING_ERROR = (
     "A TOTP enrollment is already pending. "
@@ -98,7 +102,7 @@ def verify_totp(secret: str, code: str, *, window: int | None = None) -> bool:
         )
         return False
     totp = pyotp.TOTP(secret, digits=_TOTP_DIGITS)
-    valid_window = _TOTP_VALID_WINDOW if window is None else window
+    valid_window = _default_totp_valid_window() if window is None else window
 
     result = totp.verify(
         normalized,
@@ -130,8 +134,8 @@ def _ct_match_totp_timecode(
     secret: str, code: str, *, valid_window: int | None = None
 ) -> int | None:
     """Return the matching RFC 6238 counter after evaluating every skew window."""
-    window = _TOTP_VALID_WINDOW if valid_window is None else valid_window
-    normalized = "".join(ch for ch in code if ch.isdigit())
+    window = _default_totp_valid_window() if valid_window is None else valid_window
+    normalized = "".join(ch for ch in code if "0" <= ch <= "9")
     if len(normalized) != _TOTP_DIGITS:
         return None
     totp_obj = pyotp.TOTP(secret, digits=_TOTP_DIGITS)
@@ -256,7 +260,15 @@ async def complete_totp_enrollment(
             span.set_attribute("mfa.result", "invalid_code")
             span.set_status(Status(StatusCode.ERROR))
             raise_validation_error("errors.mfa.invalid_code", "en")
-        if not verify_totp(str(locked_enrollment.secret), code):
+        # SEC-007: enforce dedicated enrollment confirmation budget before
+        # testing the code so brute-force confirmation guesses are bounded
+        # without consuming the separate login verification attempt budget.
+        await _enforce_totp_attempt_budget(
+            user_id=locked_user.id, locale="en", scope="enroll"
+        )
+
+        matched_timecode = _ct_match_totp_timecode(str(locked_enrollment.secret), code)
+        if matched_timecode is None:
             span.set_attribute("mfa.result", "invalid_code")
             span.set_status(Status(StatusCode.ERROR))
             raise_validation_error("errors.mfa.invalid_code", "en")

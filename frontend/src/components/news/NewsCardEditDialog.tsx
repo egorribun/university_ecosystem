@@ -110,6 +110,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
         image: null,
       })
       setImagePreview(null)
+      setSubmissionError(null)
     }
   }, [open, initialData, reset])
 

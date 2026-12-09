@@ -53,6 +53,7 @@ export function ForwardModal({
     active: open,
     onDeactivate: onClose,
     initialFocus: false,
+    escapeDeactivates: false,
     returnFocus: true,
   })
 
@@ -97,6 +98,7 @@ export function ForwardModal({
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
+            aria-describedby={`${titleId}-desc`}
             initial={prefersReducedMotion ? false : { scale: 0.95, opacity: 0, y: 20 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.95, opacity: 0, y: 20 }}
@@ -105,6 +107,9 @@ export function ForwardModal({
             // backdrop, so pointer hits reach the destinations (see NewChatModal).
             className="relative w-full max-w-[28rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary"
           >
+            <p id={`${titleId}-desc`} className="sr-only">
+              {t("messenger:forwardTo")}
+            </p>
             <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
               <h3 id={titleId} className="text-lg font-semibold tracking-tight text-text-primary">
                 {t("messenger:forwardTo")}

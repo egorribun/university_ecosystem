@@ -9,10 +9,7 @@ DEFAULT_LOCALE = "en"
 def normalize_locale(locale: str | None) -> str:
     """Return a supported locale code, falling back to the default."""
 
-    candidate = (locale or "").strip().lower()
-    if candidate in SUPPORTED_LOCALES:
-        return candidate
-    return DEFAULT_LOCALE
+    return _normalize_locale(locale) or DEFAULT_LOCALE
 
 
 def localized_text(

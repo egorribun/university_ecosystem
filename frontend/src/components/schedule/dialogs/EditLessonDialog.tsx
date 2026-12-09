@@ -161,6 +161,7 @@ export function EditLessonDialog({
 }: EditLessonDialogProps) {
   const { t } = useTranslation(["schedule", "common"])
   const dialogTitleId = useId()
+  const dialogDescriptionId = useId()
   const { activeDialog, closeDialog, selectedLesson, showSnackbar } = useSchedulePage()
 
   const isOpen = activeDialog === "edit"
@@ -271,8 +272,12 @@ export function EditLessonDialog({
       maxWidth="sm"
       fullWidth
       ariaLabelledBy={dialogTitleId}
+      ariaDescribedBy={dialogDescriptionId}
     >
       <DialogTitle id={dialogTitleId}>{t("schedule:dialog.editTitle")}</DialogTitle>
+      <p id={dialogDescriptionId} className="sr-only">
+        {t("schedule:dialog.editDescription")}
+      </p>
       <form onSubmit={handleSubmit}>
         <DialogContent className="space-y-5 pt-4">
           {editLesson && (

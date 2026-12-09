@@ -1,13 +1,7 @@
 import uuid
 from datetime import datetime, time
 
-from pydantic import ConfigDict
-
-from app.schemas.base import SecureBaseModel
-
-
-class DTOModel(SecureBaseModel):
-    model_config = ConfigDict(from_attributes=True, frozen=True)
+from app.schemas.dtos.base import DTOModel
 
 
 class GroupDTO(DTOModel):

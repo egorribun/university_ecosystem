@@ -53,13 +53,11 @@ export function Dialog({
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   useEffect(() => {
-    if (open) {
-      document.body.style.overflow = "hidden"
-    } else {
-      document.body.style.overflow = ""
-    }
+    if (!open) return
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = "hidden"
     return () => {
-      document.body.style.overflow = ""
+      document.body.style.overflow = previousOverflow
     }
   }, [open])
 

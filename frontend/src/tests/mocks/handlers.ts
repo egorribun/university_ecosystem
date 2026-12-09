@@ -13,11 +13,6 @@ import type {
   TotpEnrollmentStart,
 } from "@/types/Mfa"
 
-type RegisterPayload = {
-  email?: string
-  [key: string]: unknown
-}
-
 type ResetPasswordPayload = {
   token?: string
   [key: string]: unknown
@@ -242,7 +237,7 @@ const createBaseEvents = (): Event[] => {
 
 export const testEvents: Event[] = createBaseEvents()
 
-export const setTestEvents = (events: Event[]) => {
+const setTestEvents = (events: Event[]) => {
   testEvents.splice(0, testEvents.length, ...events)
 }
 
@@ -487,7 +482,11 @@ export const handlers = [
     if (!(testUser.totp_enrollments?.length ?? 0) && testUser.mfa_default_method === "totp") {
       testUser.mfa_default_method = null
     }
-    return HttpResponse.json({ disabled: true })
+    return HttpResponse.json({
+      disabled: true,
+      mfa_default_method: testUser.mfa_default_method ?? null,
+      mfa_required: testUser.mfa_required ?? false,
+    })
   }),
   http.post("*/auth/mfa/step-up", () => {
     if (!stepUpChallenge) {
@@ -655,11 +654,8 @@ export const handlers = [
     })
   }),
   http.post("*/auth/register", async ({ request }) => {
-    const body = (await request.json()) as RegisterPayload
-    if (body.email === "taken@example.com") {
-      return HttpResponse.json({ detail: "Email already used" }, { status: 400 })
-    }
-    return HttpResponse.json({ status: "ok", id: "550e8400-e29b-41d4-a716-446655440001", ...body })
+    await request.json().catch(() => null)
+    return HttpResponse.json({ status: "ok" })
   }),
   http.post("*/auth/login", async ({ request }) => {
     const raw = await request.text()
@@ -704,8 +700,16 @@ export const handlers = [
   http.get("*/spotify/now-playing", () =>
     HttpResponse.json({
       is_playing: false,
-      item: null,
+      track_id: null,
+      track_name: null,
+      artists: [],
+      album_name: null,
+      album_image_url: null,
+      track_url: null,
+      preview_url: null,
+      duration_ms: null,
       progress_ms: 0,
+      fetched_at: nowIso(),
     })
   ),
   http.get("https://api.pwnedpasswords.com/range/:prefix", () =>

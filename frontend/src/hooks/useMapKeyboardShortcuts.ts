@@ -62,8 +62,8 @@ export function useMapKeyboardShortcuts(deps: MapKeyboardDeps): void {
         return
       }
 
-      // F: toggle fullscreen (preventDefault avoids Firefox quick-find)
-      if (e.key === "f" || e.key === "F") {
+      // F: toggle fullscreen (e.code handles Russian/non-Latin keyboard layouts)
+      if (e.code === "KeyF" || e.key === "f" || e.key === "F") {
         e.preventDefault()
         onToggleFullscreen()
         return

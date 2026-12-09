@@ -239,13 +239,10 @@ func TestTargetedWildcardInvalidationPropagatesDeleteFailure(t *testing.T) {
 }
 
 func TestTargetedInvalidationBlocksPublicationAfterRedisDelete(t *testing.T) {
-	for _, mode := range []string{"room", "user", "urn-user"} {
+	for _, mode := range []string{"room", "user"} {
 		t.Run(mode, func(t *testing.T) {
 			mr, rc := newMiniredisClient(t)
 			userID, roomID := rdUser, rdRoom
-			if mode == "urn-user" {
-				userID, roomID = "urn:uuid:"+rdUser, "urn:uuid:"+rdRoom
-			}
 			key := userID + ":" + roomID
 			require.NoError(t, mr.Set("auth:perms:"+key, "1"))
 			deleted, release := make(chan struct{}), make(chan struct{})
@@ -336,27 +333,32 @@ func TestTargetedInvalidationOverlappingBarriers(t *testing.T) {
 	}
 }
 
-func TestInvalidationBarrierAcceptsUUIDEncodings(t *testing.T) {
-	for _, encode := range []func(string) string{
-		func(id string) string { return id },
-		func(id string) string { return strings.ReplaceAll(id, "-", "") },
-		func(id string) string { return "{" + id + "}" },
-		func(id string) string { return "urn:uuid:" + id },
+func TestInvalidationBarrierRejectsNonCanonicalUUIDEncodings(t *testing.T) {
+	// Canonical lowercase hyphenated UUIDs are accepted and fenced by the barrier.
+	t.Run("canonical", func(t *testing.T) {
+		require.True(t, isValidUUID(rdUser))
+		require.True(t, isValidUUID(rdRoom))
+		client := mustNewTestAuthClient(t, "http://unused.invalid", "", nil)
+		client.invalidations = map[string]int{rdUser + ":": 1}
+		require.True(t, client.invalidationActive(rdUser, rdUser+":"+rdRoom))
+		require.False(t, client.invalidationActive(rdRoom2, rdRoom2+":"+rdRoom))
+		client.invalidations = map[string]int{rdUser + ":" + rdRoom: 1}
+		require.True(t, client.invalidationActive(rdUser, rdUser+":"+rdRoom))
+		require.False(t, client.invalidationActive(rdUser, rdUser+":"+rdRoom2))
+	})
+	// GO-008: non-canonical UUID aliases (uppercase, 32-hex, braced, urn:uuid:)
+	// are rejected before cache lookup/invalidation to prevent key aliasing.
+	for _, invalid := range []string{
+		"",
+		"550E8400-E29B-41D4-A716-446655440000",
+		strings.ReplaceAll(rdUser, "-", ""),
+		"{" + rdUser + "}",
+		"urn:uuid:" + rdUser,
+		"urn:uuid:invalid",
+		rdUser + ":extra",
+		"*",
+		rdUser + "?admin=true",
 	} {
-		userID, roomID := encode(rdUser), encode(rdRoom)
-		t.Run(userID, func(t *testing.T) {
-			require.True(t, isValidUUID(userID))
-			require.True(t, isValidUUID(roomID))
-			client := mustNewTestAuthClient(t, "http://unused.invalid", "", nil)
-			client.invalidations = map[string]int{userID + ":": 1}
-			require.True(t, client.invalidationActive(userID, userID+":"+roomID))
-			require.False(t, client.invalidationActive(rdRoom2, rdRoom2+":"+roomID))
-			client.invalidations = map[string]int{userID + ":" + roomID: 1}
-			require.True(t, client.invalidationActive(userID, userID+":"+roomID))
-			require.False(t, client.invalidationActive(userID, userID+":"+rdRoom2))
-		})
-	}
-	for _, invalid := range []string{"", "urn:uuid:invalid", rdUser + ":extra", "*", rdUser + "?admin=true"} {
 		client := mustNewTestAuthClient(t, "http://unused.invalid", "", nil)
 		require.False(t, isValidUUID(invalid))
 		require.False(t, client.CanJoinRoom(context.Background(), invalid, rdRoom))

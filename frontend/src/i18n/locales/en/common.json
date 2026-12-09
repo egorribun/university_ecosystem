@@ -115,6 +115,10 @@
   "select": {
     "placeholder": "Select..."
   },
+  "placeholders": {
+    "email": "name@university.edu",
+    "inviteCode": "ABCD-1234"
+  },
   "aria": {
     "like": "Like",
     "unlike": "Unlike",

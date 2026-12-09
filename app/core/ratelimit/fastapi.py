@@ -11,10 +11,9 @@ from app.core.logging import get_logger
 from app.core.ratelimit.contract import RateLimitStrategy
 from app.core.ratelimit.delay import ProgressiveDelayTracker
 from app.core.ratelimit.exceptions import RateLimitExceeded, RateLimitStorageUnavailable
-from app.core.ratelimit.logic import enforce_rate_limit
+from app.core.ratelimit.logic import _get_redis_strategy, enforce_rate_limit
 from app.core.ratelimit.policy import uses_ip_bucket
 from app.core.ratelimit.strategies.memory import MemorySlidingWindowStrategy
-from app.core.ratelimit.strategies.redis import RedisSlidingWindowStrategy
 from app.core.ratelimit.utils import (
     extract_user_id_for_ratelimit,
     parse_rate_limit,
@@ -67,7 +66,7 @@ def sensitive_route_limit(
         try:
             strategy: RateLimitStrategy
             if settings.rate_limit_storage_backend == "redis":
-                strategy = RedisSlidingWindowStrategy(settings.rate_limit_storage_uri)
+                strategy = _get_redis_strategy(settings.rate_limit_storage_uri)
             else:
                 strategy = MemorySlidingWindowStrategy("sensitive")
 

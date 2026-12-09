@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import inspect
 import uuid
-from typing import TYPE_CHECKING
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import attributes as orm_attributes
 
 from app.core.config import Settings
@@ -213,14 +216,57 @@ async def upsert_user_topics(
         allowed_topics=allowed_topics,
         settings_obj=settings_obj,
     )
+    topics_list = list(normalized)
+    now = datetime.now(UTC)
+    get_bind = getattr(db, "get_bind", None)
+    bind = (
+        get_bind()
+        if callable(get_bind) and not inspect.iscoroutinefunction(get_bind)
+        else None
+    )
+    dialect_name = getattr(getattr(bind, "dialect", None), "name", None)
+    if dialect_name in {"postgresql", "sqlite"}:
+        stmt: Any
+        if dialect_name == "sqlite":
+            from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+            stmt = (
+                sqlite_insert(UserPushTopic)
+                .values(user_id=user_id, topics=topics_list, updated_at=now)
+                .on_conflict_do_update(
+                    index_elements=["user_id"],
+                    set_={"topics": topics_list, "updated_at": now},
+                )
+            )
+        else:
+            stmt = (
+                pg_insert(UserPushTopic)
+                .values(user_id=user_id, topics=topics_list, updated_at=now)
+                .on_conflict_do_update(
+                    index_elements=["user_id"],
+                    set_={"topics": topics_list, "updated_at": now},
+                )
+            )
+        await db.execute(stmt)
+        # Keep any ORM-loaded UserPushTopic instance in the session identity map
+        # synchronized with the Core ON CONFLICT upsert.
+        sync_session = getattr(db, "sync_session", None)
+        identity_map = getattr(sync_session, "identity_map", None)
+        if identity_map is not None:
+            for obj in list(identity_map.values()):
+                if isinstance(obj, UserPushTopic) and obj.user_id == user_id:
+                    orm_attributes.set_committed_value(obj, "topics", list(topics_list))
+                    orm_attributes.set_committed_value(obj, "updated_at", now)
+        return topics_list
+
     existing = (
         await db.execute(select(UserPushTopic).where(UserPushTopic.user_id == user_id))
     ).scalar_one_or_none()
     if existing is None:
-        db.add(UserPushTopic(user_id=user_id, topics=list(normalized)))
+        db.add(UserPushTopic(user_id=user_id, topics=topics_list))
     else:
-        existing.topics = list(normalized)
-    return list(normalized)
+        existing.topics = topics_list
+    return topics_list
 
 
 async def synchronize_user_topics(

@@ -1,6 +1,7 @@
 import secrets
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
@@ -544,8 +545,8 @@ class LoginHistory(Base, UUID7PrimaryKeyMixin, UserFK):
     # TD-2 (audit 2026-02-26): Changed from String(20) to Numeric(9,6) to enable
     # PostGIS spatial queries and correct numeric comparisons.
     # Numeric(9,6) supports ±179.999999° without floating-point imprecision.
-    latitude: Mapped[float | None] = mapped_column(Numeric(9, 6), nullable=True)
-    longitude: Mapped[float | None] = mapped_column(Numeric(9, 6), nullable=True)
+    latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
     status: Mapped[str] = mapped_column(
         String(20), nullable=False
     )  # success, failed, locked

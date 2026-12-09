@@ -29,7 +29,7 @@ Welcome to the **University Ecosystem Platform** contribution guide. Please foll
   - Run `npm run test --prefix frontend` (Vitest suite covering pages, hooks, components, and i18n translation parity).
   - Translation tests in `src/tests/pageTranslations.test.tsx` verify localized copy across `en` and `ru`.
 - **Validation**: Frontend schemas use **Valibot**; no application code imports Zod. A Zod compatibility shim remains only as a React Compiler dependency override in `frontend/package.json` ([ADR-048](adr/ADR-048-react-compiler-schema-compatibility.md)).
-- **Bundle Budget**: Frontend main JS chunk must stay under **500 KB** (enforced in CI via bundle analysis).
+- **Bundle Budget**: Frontend main JS chunk must stay under **500 KiB** (enforced in CI via bundle analysis).
 
 ### ⚡ Local Fast Preflight
 

@@ -140,7 +140,10 @@ async def issue_ws_upgrade_ticket(
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"error": "ws_ticket_service_unavailable"},
+            detail={
+                "error": "ws_ticket_service_unavailable",
+                "message": "WebSocket ticket service is temporarily unavailable",
+            },
         ) from None
 
     logger.debug("Issued WS upgrade ticket", user_ref=log_reference("ws-user", user_id))

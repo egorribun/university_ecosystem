@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import type { ButtonHTMLAttributes, ReactNode } from "react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Event } from "@/types/Event"
 import { EventsList } from "../EventsList"
 
@@ -53,6 +53,10 @@ const makeProps = () => ({
 
 beforeEach(() => {
   vi.stubGlobal("IntersectionObserver", vi.fn())
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe("AUD-260 My Events page controls", () => {

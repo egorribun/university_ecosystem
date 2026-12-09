@@ -6,40 +6,7 @@
  */
 
 @layer components {
-  /* ── Button Ripple ───────────────────────────────────────── */
-  /* CSS-only ripple effect. No JS required. Activates on :active. */
-  .btn-ripple {
-    position: relative;
-    overflow: hidden;
-  }
-
-  .btn-ripple::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    background: radial-gradient(
-      circle at var(--ripple-x, 50%) var(--ripple-y, 50%),
-      color-mix(in srgb, white calc(var(--opacity-dim) * 100%), transparent) 0%,
-      transparent 60%
-    );
-    opacity: 0;
-    transform: scale(0);
-    transition:
-      opacity 0.1s ease-out,
-      transform 0.4s var(--ease-premium);
-  }
-
-  .btn-ripple:active::after {
-    opacity: 1;
-    transform: scale(2.5);
-    transition:
-      opacity 0s,
-      transform 0s;
-  }
-
-  /* ── Input Focus Glow ────────────────────────────────────── */
+  /* ── Input Focus Ring ────────────────────────────────────── */
   .input-focus-glow {
     transition:
       box-shadow var(--motion-duration-fast) var(--ease-premium),
@@ -47,33 +14,7 @@
   }
 
   .input-focus-glow:focus-visible {
-    box-shadow:
-      0 0 0 4px
-        color-mix(in srgb, var(--primary-main) calc(var(--opacity-subtle) * 100%), transparent),
-      var(--raw-shadow-sm);
-  }
-
-  /* ── Card Hover Lift ─────────────────────────────────────── */
-  .card-hover-lift {
-    transition:
-      transform var(--motion-duration-base) var(--ease-premium),
-      box-shadow var(--motion-duration-base) var(--ease-premium),
-      border-color var(--motion-duration-base) var(--ease-premium);
-  }
-
-  .card-hover-lift:hover {
-    transform: translateY(calc(-1 * var(--space-1)));
-    box-shadow: var(--raw-shadow-premium-lift);
-    border-color: color-mix(
-      in srgb,
-      var(--primary-main) calc(var(--opacity-soft) * 100%),
-      transparent
-    );
-  }
-
-  .card-hover-lift:active {
-    transform: translateY(calc(-1 * var(--space-05)));
-    transition-duration: var(--motion-duration-instant);
+    box-shadow: var(--raw-shadow-focus);
   }
 
   /* ── Checkbox Celebration ────────────────────────────────── */
@@ -147,22 +88,6 @@
 
   .skeleton-morph-content[data-loaded="true"] {
     opacity: 1;
-  }
-
-  /* ── Theme Transition Enhancement ────────────────────────── */
-  @keyframes theme-pulse {
-    0% {
-      transform: scale(0);
-      opacity: 0.5;
-    }
-    100% {
-      transform: scale(4);
-      opacity: 0;
-    }
-  }
-
-  .theme-pulse-wave {
-    animation: theme-pulse 0.6s var(--ease-premium) forwards;
   }
 
   /* ── Stagger Helper ──────────────────────────────────────── */

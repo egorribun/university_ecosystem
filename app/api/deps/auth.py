@@ -200,7 +200,8 @@ async def _resolve_current_user(
     await fingerprint_service.validate_fingerprint(user, session, db, redis_service)
 
     # 6. Post-validation updates (MFA TTL, Last Seen sync)
-    await security_service.handle_mfa_ttl(session)
+    if await security_service.handle_mfa_ttl(session) is True:
+        await redis_service.invalidate_session_cache(jti)
     await security_service.sync_last_seen(session, cached_session=bool(cached_session))
 
     request.state.active_session = session

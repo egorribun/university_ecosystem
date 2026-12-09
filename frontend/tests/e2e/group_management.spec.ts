@@ -144,30 +144,44 @@ test.describe("Group Chat Management", () => {
 
     // 3. Chat API mocks — registered before navigation so they're active
     //    when the initial React Query fetch fires.
+    let currentGroup = {
+      ...CREATED_GROUP,
+      participants: [...CREATED_GROUP.participants],
+    }
+    const renamePayloads: Array<{ name?: string }> = []
+    const addedParticipantPayloads: Array<{ user_ids?: string[]; user_id?: string }> = []
+    const kickedParticipantIds: string[] = []
 
-    // GET  /api/chats  → empty list (no existing chats)
+    // GET  /api/chats  → empty list until group created
     // POST /api/chats  → group creation returns the new group
+    let groupCreated = false
     await page.route(CHAT_COLLECTION_MATCH, async (route) => {
       if (route.request().method() === "POST") {
+        groupCreated = true
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify(CREATED_GROUP),
+          body: JSON.stringify(currentGroup),
         })
       } else {
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify({ items: [], has_more: false, next_cursor: null }),
+          body: JSON.stringify({
+            items: groupCreated ? [currentGroup] : [],
+            has_more: false,
+            next_cursor: null,
+          }),
         })
       }
     })
 
     await page.route(GROUP_CREATE_MATCH, async (route) => {
+      groupCreated = true
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(CREATED_GROUP),
+        body: JSON.stringify(currentGroup),
       })
     })
 
@@ -193,10 +207,19 @@ test.describe("Group Chat Management", () => {
     // DELETE /api/chats/{id} → group deletion
     await page.route(groupDetailMatch, async (route) => {
       if (route.request().method() === "PATCH") {
+        const body = JSON.parse(route.request().postData() ?? "{}") as { name?: string }
+        renamePayloads.push(body)
+        if (typeof body.name === "string" && body.name.trim()) {
+          currentGroup = {
+            ...currentGroup,
+            name: body.name.trim(),
+            updated_at: new Date().toISOString(),
+          }
+        }
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify({ status: "ok" }),
+          body: JSON.stringify(currentGroup),
         })
       } else if (route.request().method() === "DELETE") {
         await route.fulfill({
@@ -208,7 +231,7 @@ test.describe("Group Chat Management", () => {
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify(CREATED_GROUP),
+          body: JSON.stringify(currentGroup),
         })
       }
     })
@@ -235,15 +258,39 @@ test.describe("Group Chat Management", () => {
 
     // Add participant
     await page.route(groupParticipantsMatch, async (route) => {
+      if (route.request().method() === "POST") {
+        const body = JSON.parse(route.request().postData() ?? "{}") as {
+          user_ids?: string[]
+          user_id?: string
+        }
+        addedParticipantPayloads.push(body)
+        const idsToAdd = body.user_ids ?? (body.user_id ? [body.user_id] : [])
+        for (const id of idsToAdd) {
+          const candidate = SEARCH_RESULTS.find((u) => u.id === id)
+          if (candidate && !currentGroup.participants.some((p) => p.id === id)) {
+            currentGroup = {
+              ...currentGroup,
+              participants: [...currentGroup.participants, asChatParticipant(candidate)],
+            }
+          }
+        }
+      }
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ status: "ok" }),
+        body: JSON.stringify(currentGroup),
       })
     })
 
     // Kick participant (Member Two)
     await page.route(memberTwoParticipantMatch, async (route) => {
+      if (route.request().method() === "DELETE") {
+        kickedParticipantIds.push(MEMBER_TWO_ID)
+        currentGroup = {
+          ...currentGroup,
+          participants: currentGroup.participants.filter((p) => p.id !== MEMBER_TWO_ID),
+        }
+      }
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -314,6 +361,12 @@ test.describe("Group Chat Management", () => {
 
     // Save (aria-label = common:buttons.save = "Сохранить").
     await page.getByLabel("Сохранить").click()
+    await expect
+      .poll(() => renamePayloads.map((payload) => payload.name))
+      .toContain("Супер Группа v2")
+    await expect(infoPanel.getByRole("heading", { name: "Супер Группа v2" })).toBeVisible({
+      timeout: 5_000,
+    })
 
     // 16. Add a member.
     //     Button text = t("messenger:addMember") = "Добавить участников".
@@ -327,6 +380,15 @@ test.describe("Group Chat Management", () => {
     // Wait for search result and click.
     await page.getByRole("button", { name: "Member Three" }).click()
     expect(userSearchQueries).toContain("Three")
+    await expect
+      .poll(() =>
+        addedParticipantPayloads.some(
+          (payload) =>
+            payload.user_id === MEMBER_THREE.id || payload.user_ids?.includes(MEMBER_THREE.id)
+        )
+      )
+      .toBe(true)
+    await expect(infoPanel.getByText("Member Three")).toBeVisible({ timeout: 5_000 })
 
     // 17. Kick Member Two.
     //     Button has aria-label = t("messenger:removeMember", { name: "Member Two" }) = "Удалить Member Two".
@@ -337,6 +399,8 @@ test.describe("Group Chat Management", () => {
     await expect(removeDialog).toBeVisible({ timeout: 5_000 })
     await removeDialog.getByRole("button", { name: "Удалить" }).click()
     await expect(removeDialog).not.toBeVisible()
+    await expect.poll(() => kickedParticipantIds).toContain(MEMBER_TWO_ID)
+    await expect(infoPanel.getByText("Member Two")).toHaveCount(0)
 
     // 18. Close the panel.
     await page.getByLabel("Закрыть").click()

@@ -417,10 +417,14 @@ func setupHubWithRevocation(ctx context.Context, cfg *config.Config, logger *slo
 	return h, nil
 }
 
+const redisHealthPingTimeout = 2 * time.Second
+
 type redisPingCache struct {
 	mu      sync.Mutex
 	err     error
 	updated time.Time
+	logger  *slog.Logger
+	name    string
 }
 
 func (c *redisPingCache) ping(ctx context.Context, rdb *redis.Client, ttl time.Duration) string {
@@ -428,22 +432,41 @@ func (c *redisPingCache) ping(ctx context.Context, rdb *redis.Client, ttl time.D
 		return "not configured"
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if time.Since(c.updated) > ttl {
-		c.err = healthRedisPingFunc(ctx, rdb)
-		c.updated = time.Now()
+	if !c.updated.IsZero() && time.Since(c.updated) <= ttl {
+		err := c.err
+		c.mu.Unlock()
+		if err != nil {
+			return "unhealthy"
+		}
+		return ""
 	}
-	if c.err != nil {
-		return c.err.Error()
+	c.mu.Unlock()
+
+	pingCtx, cancel := context.WithTimeout(ctx, redisHealthPingTimeout)
+	err := healthRedisPingFunc(pingCtx, rdb)
+	cancel()
+
+	c.mu.Lock()
+	c.err = err
+	c.updated = time.Now()
+	c.mu.Unlock()
+
+	if err != nil {
+		if c.logger != nil {
+			c.logger.WarnContext(ctx, "Readiness Redis ping failed", "dependency", c.name, "err", err)
+		}
+		return "unhealthy"
 	}
 	return ""
 }
 
 func newReadinessHandler(h *hub.Hub, logger *slog.Logger, nc *nats.Conn, rdb *redis.Client, revocationRDB *redis.Client) http.HandlerFunc {
-	var appCache, revCache redisPingCache
+	appCache := redisPingCache{logger: logger, name: "redis"}
+	revCache := redisPingCache{logger: logger, name: "revocation_redis"}
 	const redisCacheTTL = 5 * time.Second
 
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
 		checks := map[string]string{}
 		if !healthNATSConnectedFunc(nc) {
 			checks["nats"] = "disconnected"

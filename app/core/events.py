@@ -11,10 +11,9 @@ import dataclasses
 from abc import ABC
 from collections import defaultdict
 from collections.abc import Callable, Coroutine
-from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 from uuid import UUID, uuid4
 
 from app.core.logging import get_logger
@@ -77,6 +76,17 @@ class DomainEvent(ABC):  # noqa: B024
         """Return the event type name (backward compatibility)."""
         return self.EVENT_TYPE
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Self:
+        """Deserialize from stored payload, consuming only schema metadata."""
+        data.pop("_schema_version", 1)
+        known = {
+            f.name
+            for f in dataclasses.fields(cls)
+            if f.name not in ("event_id", "occurred_at", "metadata")
+        }
+        return cls(**{k: v for k, v in data.items() if k in known})
+
 
 # ── Event Registry ────────────────────────────────────────────────────────────
 
@@ -122,18 +132,6 @@ class UserCreated(DomainEvent):
 
     EVENT_TYPE: ClassVar[str] = "user.created"
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> UserCreated:
-        """Deserialize from stored payload, handling schema migrations."""
-        data.pop("_schema_version", 1)
-        # Add migration logic here when EVENT_VERSION is incremented
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
-
 
 @register_domain_event
 @dataclass
@@ -147,18 +145,6 @@ class UserUpdated(DomainEvent):
 
     EVENT_TYPE: ClassVar[str] = "user.updated"
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> UserUpdated:
-        """Deserialize from stored payload, handling schema migrations."""
-        data.pop("_schema_version", 1)
-        # Add migration logic here when EVENT_VERSION is incremented
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
-
 
 @register_domain_event
 @dataclass
@@ -170,18 +156,6 @@ class UserDeleted(DomainEvent):
     user_id: UUID | None = None
 
     EVENT_TYPE: ClassVar[str] = "user.deleted"
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> UserDeleted:
-        """Deserialize from stored payload, handling schema migrations."""
-        data.pop("_schema_version", 1)
-        # Add migration logic here when EVENT_VERSION is incremented
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
 
 
 # Auth Events
@@ -197,18 +171,6 @@ class UserLoggedIn(DomainEvent):
 
     EVENT_TYPE: ClassVar[str] = "auth.login"
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> UserLoggedIn:
-        """Deserialize from stored payload, handling schema migrations."""
-        data.pop("_schema_version", 1)
-        # Add migration logic here when EVENT_VERSION is incremented
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
-
 
 @register_domain_event
 @dataclass
@@ -222,18 +184,6 @@ class MfaEnabled(DomainEvent):
 
     EVENT_TYPE: ClassVar[str] = "auth.mfa_enabled"
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> MfaEnabled:
-        """Deserialize from stored payload, handling schema migrations."""
-        data.pop("_schema_version", 1)
-        # Add migration logic here when EVENT_VERSION is incremented
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
-
 
 @register_domain_event
 @dataclass
@@ -243,11 +193,6 @@ class MfaEmailDeliveryRequested(DomainEvent):
     EVENT_VERSION: ClassVar[int] = 1
     delivery_id: UUID | None = None
     EVENT_TYPE: ClassVar[str] = "auth.mfa_email.requested"
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> MfaEmailDeliveryRequested:
-        data.pop("_schema_version", 1)
-        return cls(delivery_id=data.get("delivery_id"))
 
 
 # Schedule & Grade Domain Events (M4 / R4)
@@ -271,16 +216,6 @@ class ScheduleCreated(DomainEvent):
 
     EVENT_TYPE: ClassVar[str] = "SCHEDULE_CREATED"
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> ScheduleCreated:
-        data.pop("_schema_version", 1)
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
-
 
 @register_domain_event
 @dataclass
@@ -296,16 +231,6 @@ class ScheduleUpdated(DomainEvent):
     current_state: dict[str, Any] = field(default_factory=dict)
 
     EVENT_TYPE: ClassVar[str] = "SCHEDULE_UPDATED"
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> ScheduleUpdated:
-        data.pop("_schema_version", 1)
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
 
 
 @register_domain_event
@@ -323,17 +248,6 @@ class ScheduleDeleted(DomainEvent):
 
     EVENT_TYPE: ClassVar[str] = "SCHEDULE_DELETED"
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> ScheduleDeleted:
-        with suppress(KeyError):
-            del data["_schema_version"]
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
-
 
 @register_domain_event
 @dataclass
@@ -348,8 +262,7 @@ class NotificationDeadLetterRetried(DomainEvent):
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> NotificationDeadLetterRetried:
-        with suppress(KeyError):
-            del data["_schema_version"]
+        data.pop("_schema_version", 1)
         return cls(batch_count=int(data.get("batch_count", 0)))
 
 
@@ -366,8 +279,7 @@ class NotificationDeadLetterPurged(DomainEvent):
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> NotificationDeadLetterPurged:
-        with suppress(KeyError):
-            del data["_schema_version"]
+        data.pop("_schema_version", 1)
         return cls(batch_count=int(data.get("batch_count", 0)))
 
 
@@ -387,16 +299,6 @@ class GradeAssigned(DomainEvent):
 
     EVENT_TYPE: ClassVar[str] = "GRADE_ASSIGNED"
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> GradeAssigned:
-        data.pop("_schema_version", 1)
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
-
 
 @register_domain_event
 @dataclass
@@ -414,16 +316,6 @@ class GradeModified(DomainEvent):
 
     EVENT_TYPE: ClassVar[str] = "GRADE_MODIFIED"
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> GradeModified:
-        data.pop("_schema_version", 1)
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
-
 
 # Event Events
 @register_domain_event
@@ -440,18 +332,6 @@ class EventCreated(DomainEvent):
 
     EVENT_TYPE: ClassVar[str] = "event.created"
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> EventCreated:
-        """Deserialize from stored payload, handling schema migrations."""
-        data.pop("_schema_version", 1)
-        # Add migration logic here when EVENT_VERSION is incremented
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
-
 
 @register_domain_event
 @dataclass
@@ -464,18 +344,6 @@ class EventUpdated(DomainEvent):
     title: str = ""
 
     EVENT_TYPE: ClassVar[str] = "event.updated"
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> EventUpdated:
-        """Deserialize from stored payload, handling schema migrations."""
-        data.pop("_schema_version", 1)
-        # Add migration logic here when EVENT_VERSION is incremented
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
 
 
 @register_domain_event
@@ -490,18 +358,6 @@ class EventRegistration(DomainEvent):
 
     EVENT_TYPE: ClassVar[str] = "event.registration"
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> EventRegistration:
-        """Deserialize from stored payload, handling schema migrations."""
-        data.pop("_schema_version", 1)
-        # Add migration logic here when EVENT_VERSION is incremented
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
-
 
 @register_domain_event
 @dataclass
@@ -515,18 +371,6 @@ class NewsCreated(DomainEvent):
     locale: str | None = None
 
     EVENT_TYPE: ClassVar[str] = "news.created"
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> NewsCreated:
-        """Deserialize from stored payload, handling schema migrations."""
-        data.pop("_schema_version", 1)
-        # Add migration logic here when EVENT_VERSION is incremented
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
 
 
 @register_domain_event
@@ -573,18 +417,6 @@ class NewsUpdated(DomainEvent):
 
     EVENT_TYPE: ClassVar[str] = "news.updated"
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> NewsUpdated:
-        """Deserialize from stored payload, handling schema migrations."""
-        data.pop("_schema_version", 1)
-        # Add migration logic here when EVENT_VERSION is incremented
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
-
 
 # Notification Events
 @register_domain_event
@@ -608,18 +440,6 @@ class MessageSent(DomainEvent):
             if value is not None and not isinstance(value, UUID):
                 setattr(self, field_name, UUID(str(value)))
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> MessageSent:
-        """Deserialize from stored payload, handling schema migrations."""
-        data.pop("_schema_version", 1)
-        # Add migration logic here when EVENT_VERSION is incremented
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
-
 
 @register_domain_event
 @dataclass
@@ -641,17 +461,6 @@ class MessageEdited(DomainEvent):
             self.message_id = UUID(str(message_id))
         if chat_id is not None and not isinstance(chat_id, UUID):
             self.chat_id = UUID(str(chat_id))
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> MessageEdited:
-        """Deserialize only the event's declared fields."""
-        data.pop("_schema_version", 1)
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
 
 
 @register_domain_event
@@ -675,17 +484,6 @@ class MessageDeleted(DomainEvent):
         if chat_id is not None and not isinstance(chat_id, UUID):
             self.chat_id = UUID(str(chat_id))
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> MessageDeleted:
-        """Deserialize only the event's declared fields."""
-        data.pop("_schema_version", 1)
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
-
 
 @register_domain_event
 @dataclass
@@ -702,17 +500,6 @@ class ChatParticipantRemoved(DomainEvent):
     user_id: UUID | None = None
 
     EVENT_TYPE: ClassVar[str] = "chat.participant_removed"
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> ChatParticipantRemoved:
-        """Deserialize only the event's declared fields."""
-        data.pop("_schema_version", 1)
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
 
 
 @register_domain_event
@@ -746,18 +533,6 @@ class ChatDeleted(DomainEvent):
 
     EVENT_TYPE: ClassVar[str] = "chat.deleted"
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> ChatDeleted:
-        """Deserialize from stored payload, handling schema migrations."""
-        data.pop("_schema_version", 1)
-        # Add migration logic here when EVENT_VERSION is incremented
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
-
 
 @register_domain_event
 @dataclass
@@ -782,17 +557,6 @@ class AttachmentCleanupRequested(DomainEvent):
 
     EVENT_TYPE: ClassVar[str] = "chat.attachment_cleanup_requested"
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> AttachmentCleanupRequested:
-        """Deserialize from stored payload, handling schema migrations."""
-        data.pop("_schema_version", 1)
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
-
 
 @register_domain_event
 @dataclass
@@ -806,18 +570,6 @@ class NotificationSent(DomainEvent):
     notification_type: str = ""
 
     EVENT_TYPE: ClassVar[str] = "notification.sent"
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> NotificationSent:
-        """Deserialize from stored payload, handling schema migrations."""
-        data.pop("_schema_version", 1)
-        # Add migration logic here when EVENT_VERSION is incremented
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
 
 
 @register_domain_event
@@ -837,17 +589,6 @@ class NotificationsRequested(DomainEvent):
     payload_data: dict[str, Any] | None = None
 
     EVENT_TYPE: ClassVar[str] = "notification.delivery_requested"
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> NotificationsRequested:
-        """Deserialize from stored payload, handling schema migrations."""
-        data.pop("_schema_version", 1)
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
 
 
 class EventEmitterMixin:
@@ -1042,12 +783,15 @@ async def register_event_listeners() -> None:
     from sqlalchemy import event as sa_event
     from sqlalchemy.orm import Session
 
-    sa_event.listen(Session, "after_flush", capture_domain_events)
+    if not sa_event.contains(Session, "after_flush", capture_domain_events):
+        sa_event.listen(Session, "after_flush", capture_domain_events)
     # HIGH-W19: persist collected events only after the flush is fully complete.
-    sa_event.listen(Session, "after_flush_postexec", _persist_captured_events)
+    if not sa_event.contains(Session, "after_flush_postexec", _persist_captured_events):
+        sa_event.listen(Session, "after_flush_postexec", _persist_captured_events)
     # W205 SW-A: before_commit catch-all for events recorded after their last flush
     # (no subsequent flush fires → after_flush never sees them). See capture_on_commit.
-    sa_event.listen(Session, "before_commit", capture_on_commit)
+    if not sa_event.contains(Session, "before_commit", capture_on_commit):
+        sa_event.listen(Session, "before_commit", capture_on_commit)
     logger.info("Domain event persistence listeners registered.")
 
 

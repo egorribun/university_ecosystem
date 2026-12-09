@@ -9,7 +9,7 @@
     --fs-activity-card-title: clamp(1.05rem, 1.8vw, 1.25rem);
 
     /* ── Card surface ─────────────────────────────── */
-    --activity-card-bg: color-mix(in srgb, var(--bg-surface) 96%, var(--color-emerald-50) 4%);
+    --activity-card-bg: var(--bg-surface);
 
     /* ── Status accent colors ─────────────────────── */
     --activity-present-accent: var(--color-emerald-500);
@@ -47,7 +47,7 @@
 
   /* ── Dark Theme Overrides ──────────────────────── */
   .dark .activity-theme {
-    --activity-card-bg: color-mix(in srgb, var(--bg-surface) 95%, var(--color-emerald-900) 5%);
+    --activity-card-bg: var(--bg-surface);
     --activity-timeline-line: color-mix(in srgb, var(--color-graphite-600) 50%, transparent);
     --activity-skeleton-bg: color-mix(
       in srgb,
@@ -145,7 +145,7 @@
 .activity-heatmap-cell {
   width: 12px;
   height: 12px;
-  border-radius: var(--radius-xs, 2px);
+  border-radius: 2px;
   transition: opacity 0.15s ease;
 }
 
@@ -200,7 +200,7 @@
 
 .activity-comparative-card {
   background: var(--activity-card-bg);
-  border-radius: var(--radius-xl, 1rem);
+  border-radius: 1rem;
   padding: 1rem 1.25rem;
   transition:
     transform 0.2s var(--ease-premium, ease-out),

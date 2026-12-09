@@ -262,7 +262,7 @@ describe("Schedule Google Calendar export — AUD-066", () => {
     expect(url.searchParams.get("details")).toBe("Type: Lecture")
     expect(url.searchParams.get("ctz")).toBe("Europe/Istanbul")
     expect(target).toBe("_blank")
-    expect(features).toBe("noopener")
+    expect(features).toBe("noopener,noreferrer")
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
   })
 
@@ -336,7 +336,7 @@ describe("Schedule Google Calendar export — AUD-066", () => {
     expect(open).toHaveBeenCalledWith(
       expect.stringContaining("https://calendar.google.com/calendar/r/eventedit?"),
       "_blank",
-      "noopener"
+      "noopener,noreferrer"
     )
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
   })

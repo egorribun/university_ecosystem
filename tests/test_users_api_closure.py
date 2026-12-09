@@ -622,6 +622,8 @@ async def test_admin_user_list_uses_the_authenticated_subject_for_full_profiles(
             request: Request,
             current_user: UserDTO | None = None,
             filters: schemas.UserSearchFilter | None = None,
+            *,
+            is_admin: bool | None = None,
         ) -> list[UserDTO]:
             return self.users
 

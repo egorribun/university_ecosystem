@@ -553,7 +553,7 @@ export default function InstallPrompt() {
           >
             <div className="flex items-center gap-3 rounded-lg border border-border-subtle bg-surface-raised py-2 pl-4 pr-2 text-text-primary shadow-md">
               <RefreshCw
-                className="h-5 w-5 shrink-0 text-brand animate-spin-slow motion-reduce:animate-none"
+                className="h-5 w-5 shrink-0 text-brand animate-spin motion-reduce:animate-none"
                 aria-hidden="true"
               />
               <div className="flex-1 min-w-0">

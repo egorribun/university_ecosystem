@@ -365,7 +365,9 @@ async def test_get_user_from_ticket_resolve_user_edge_cases(
     # 4. Naive datetime support for expires_at (Line 244)
     naive_session = MagicMock()
     naive_session.user_id = active_user.id
-    naive_session.expires_at = datetime.now() + timedelta(hours=1)  # Naive
+    naive_session.expires_at = (datetime.now(UTC) + timedelta(hours=1)).replace(
+        tzinfo=None
+    )  # Naive UTC
     naive_session.revoked_at = None
     mock_session_repo.get_by_jti = AsyncMock(return_value=naive_session)
     with (
@@ -672,7 +674,9 @@ async def test_get_user_from_token_db_failures() -> None:
     # Case F: Naive datetime support (Line 86)
     naive_session = MagicMock()
     naive_session.user_id = mock_db_user.id
-    naive_session.expires_at = datetime.now() + timedelta(hours=1)  # Naive
+    naive_session.expires_at = (datetime.now(UTC) + timedelta(hours=1)).replace(
+        tzinfo=None
+    )  # Naive UTC
     naive_session.revoked_at = None
     mock_session_repo.get_by_jti = AsyncMock(return_value=naive_session)
     with (

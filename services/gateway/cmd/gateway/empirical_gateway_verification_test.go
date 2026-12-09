@@ -115,7 +115,7 @@ func TestEmpirical_Gateway_AltSvcAndIngress(t *testing.T) {
 		assert.Empty(t, resp.Header.Get("Alt-Svc"))
 	})
 
-	t.Run("Proxy /ws and /webtransport to ws-hub", func(t *testing.T) {
+	t.Run("Proxy /ws to ws-hub", func(t *testing.T) {
 		jwtSecret, hmacSecret := empiricalTestSecrets()
 		cfg := &config.Config{
 			Port:               "8080",
@@ -146,14 +146,5 @@ func TestEmpirical_Gateway_AltSvcAndIngress(t *testing.T) {
 		//nolint:errcheck
 		defer resWS.Body.Close()
 		assert.Equal(t, http.StatusOK, resWS.StatusCode)
-
-		// /webtransport route proxy check
-		reqWT, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/webtransport?ticket=aabbcc", nil)
-		require.NoError(t, err)
-		resWT, err := http.DefaultClient.Do(reqWT)
-		require.NoError(t, err)
-		//nolint:errcheck
-		defer resWT.Body.Close()
-		assert.Equal(t, http.StatusOK, resWT.StatusCode)
 	})
 }

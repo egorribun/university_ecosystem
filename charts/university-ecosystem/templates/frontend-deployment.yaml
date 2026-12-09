@@ -38,6 +38,8 @@ spec:
         fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
+      # Allow preStop endpoint drain (10s) plus Node SSR 30s drain window before SIGKILL.
+      terminationGracePeriodSeconds: 45
       containers:
         - name: frontend
           image: {{ include "university-ecosystem.image" (dict "root" . "image" .Values.frontend.image) | quote }}
@@ -53,6 +55,10 @@ spec:
             - name: http
               containerPort: {{ .Values.frontend.service.port }}
               protocol: TCP
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "sleep 10"]
           env:
             - name: PORT
               value: {{ .Values.frontend.service.port | quote }}

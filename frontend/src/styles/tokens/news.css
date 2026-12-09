@@ -42,16 +42,6 @@
     margin-block-start: 0;
   }
 
-  /* Drop cap — first letter of first paragraph */
-  .news-article-body .news-dropcap::first-letter {
-    float: left;
-    font-size: var(--fs-news-dropcap);
-    line-height: 0.8;
-    padding-right: 0.1em;
-    font-weight: 600;
-    color: var(--color-brand);
-  }
-
   /* Pull-quote blockquote */
   .news-pullquote,
   .news-article-body blockquote {

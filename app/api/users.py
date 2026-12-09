@@ -25,7 +25,10 @@ from fastapi.responses import Response
 
 import app.models as models
 from app.api import deps
-from app.api.auth.password_rejection import coded_password_rejection
+from app.api.auth.password_rejection import (
+    coded_password_rejection,
+    password_rejected_detail,
+)
 from app.api.deps import (
     get_current_admin_user_from_dishka,
     get_current_user_full,
@@ -38,10 +41,11 @@ from app.api.openapi_responses import (
     UNAUTHENTICATED,
     combine,
 )
-from app.api.validation import raise_validation_error
+from app.api.validation import raise_http_error, raise_validation_error
 from app.auth.mfa import count_remaining_recovery_codes
 from app.auth.rbac import PermissionChecker, SpiceDBUnavailableError
 from app.auth.relationships import sync_group_participant
+from app.auth.security import PasswordPolicyError
 from app.core.config import settings
 from app.core.di.read_replica import READ_COMPONENT
 from app.core.localization import resolve_locale
@@ -456,16 +460,18 @@ async def create_user(
     service: FromDishka[UserComplianceService],
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> schemas.UserOut:
-    from fastapi import HTTPException
-
     try:
         user_dto = await create_admin_user(
             service.uow, service.audit, data, request, user
         )
+    except PasswordPolicyError as exc:
+        raise HTTPException(
+            status_code=400, detail=password_rejected_detail(str(exc), exc)
+        ) from exc
     except ValueError as exc:
-        # AUD-392: password-policy violations are raised as ValueError before any
-        # write.  Map them to 400 as registration does instead of an unhandled 500.
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        locale = resolve_locale(request=request, user=user)
+        logger.debug("Admin create_user validation failed: %s", exc)
+        raise_http_error(400, "errors.common.bad_request", locale)
     # Best-effort SpiceDB group sync after the create commit.
     await sync_group_participant(user_dto.id, None, data.group_id)
     return schemas.UserOut.model_validate(user_dto)
@@ -502,10 +508,12 @@ async def get_users(
     Full profiles require the SpiceDB admin permission as well as the role column;
     an unreachable authorization service degrades to the public view.
     """
+    is_admin = await _is_spicedb_admin(checker, current_user)
     users = await service.get_users(
         request,
         current_user,
         filters=filters,
+        is_admin=is_admin,
     )
 
     # Log data access for each fetched user
@@ -521,7 +529,7 @@ async def get_users(
     ]
     bg.add_task(batch_log_data_access, db, entries=log_entries, request=request)
 
-    if not await _is_spicedb_admin(checker, current_user):
+    if not is_admin:
         # Force strict serialization to public schema for non-admins
         return [
             schemas.UserPublicOut.model_validate(u, from_attributes=True) for u in users

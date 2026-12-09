@@ -9,13 +9,14 @@ from typing import Annotated
 
 from dishka import FromComponent
 from dishka.integrations.fastapi import inject
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 import app.models as models
 from app.api.validation import raise_not_found
 from app.core.di.read_replica import READ_COMPONENT
 from app.core.localization import resolve_locale, translate
 from app.core.protocols import AsyncDatabaseSession
+from app.core.ratelimit import sensitive_route_limit
 from app.schemas.dtos import ScheduleDTO
 from app.services.ical import generate_schedule_ics
 from app.services.schedule_service import ScheduleService
@@ -30,7 +31,12 @@ def _build_filename(group: models.Group) -> str:
     return f"schedule-{safe_name}.ics"
 
 
-@router.get("/ics", response_class=Response, response_model=None)
+@router.get(
+    "/ics",
+    response_class=Response,
+    response_model=None,
+    dependencies=[Depends(sensitive_route_limit())],
+)
 @inject
 # nosec: public_endpoint
 async def download_schedule_ics(
@@ -53,6 +59,7 @@ async def download_schedule_ics(
     headers = {
         "Content-Disposition": f'attachment; filename="{filename}"',
         "Cache-Control": "no-cache",
+        "Vary": "Accept-Language",
     }
     if locale:
         headers["Content-Language"] = locale

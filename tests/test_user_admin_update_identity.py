@@ -99,7 +99,6 @@ async def test_admin_null_identity_preserves_mixed_updates(
         email_mfa_enabled_at=None,
         mfa_required=False,
         totp_enrollments=[],
-        webauthn_credentials=[],
     )
     repo = MagicMock()
     repo.db = AsyncMock()

@@ -527,13 +527,13 @@ describe("LivePushToasts", () => {
     expect((toastMotion?.transition as Record<string, unknown>).type).toBeUndefined()
     const progressMotion = motionCapture.divProps.find((props) => {
       const initial = props.initial
-      return typeof initial === "object" && initial !== null && "width" in initial
+      return typeof initial === "object" && initial !== null && "scaleX" in initial
     })
     expect(progressMotion).toEqual(
       expect.objectContaining({
-        className: "absolute bottom-0 left-0 h-0.5 bg-current text-brand",
-        initial: { width: "100%" },
-        animate: { width: "0%" },
+        className: "absolute bottom-0 left-0 h-0.5 w-full origin-left bg-current text-brand",
+        initial: { scaleX: 1 },
+        animate: { scaleX: 0 },
         transition: { duration: 6, ease: "linear" },
       })
     )
@@ -571,7 +571,7 @@ describe("LivePushToasts", () => {
       expect(
         motionCapture.divProps.some((props) => {
           const initial = props.initial
-          return typeof initial === "object" && initial !== null && "width" in initial
+          return typeof initial === "object" && initial !== null && "scaleX" in initial
         })
       ).toBe(false)
 

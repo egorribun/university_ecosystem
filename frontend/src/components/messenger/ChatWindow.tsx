@@ -194,6 +194,9 @@ const SCROLL_KEYS: ReadonlySet<string> = new Set([
   " ",
 ])
 
+// Stable fallback handler shared across standalone/Storybook ChatWindow renders.
+const NOOP = () => undefined
+
 export const ChatWindow = memo(function ChatWindow({
   messages,
   isGroupChat = false,
@@ -225,12 +228,12 @@ export const ChatWindow = memo(function ChatWindow({
   // render.  Event handlers must remain total when ChatWindow is used in
   // Storybook/standalone contexts; keeping the no-op boundary outside JSX
   // also makes every interaction deterministic for keyboard and pointer input.
-  const handleEditingContentChange = onEditingContentChange ?? (() => undefined)
-  const handleEditMessage = onEditMessage ?? (() => undefined)
-  const handleSaveEdit = onSaveEdit ?? (() => undefined)
-  const handleCancelEdit = onCancelEdit ?? (() => undefined)
-  const handleDeleteMessage = onDeleteMessage ?? (() => undefined)
-  const handleToggleReaction = onToggleReaction ?? (() => undefined)
+  const handleEditingContentChange = onEditingContentChange ?? NOOP
+  const handleEditMessage = onEditMessage ?? NOOP
+  const handleSaveEdit = onSaveEdit ?? NOOP
+  const handleCancelEdit = onCancelEdit ?? NOOP
+  const handleDeleteMessage = onDeleteMessage ?? NOOP
+  const handleToggleReaction = onToggleReaction ?? NOOP
   // Wave 206 — which message's emoji picker is open (null = none). The "+react"
   // affordance toggles it; selecting an emoji or clicking outside / Escape closes.
   const [reactionPickerForId, setReactionPickerForId] = useState<string | null>(null)
@@ -1303,7 +1306,7 @@ export const ChatWindow = memo(function ChatWindow({
           }
           whileHover={prefersReducedMotion ? undefined : { scale: 1.05 }}
           whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
-          className="absolute bottom-4 right-4 z-10 inline-flex size-11 items-center justify-center rounded-full border border-border-subtle bg-surface text-text-primary shadow-xs transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+          className="absolute bottom-4 right-4 z-surface inline-flex size-11 items-center justify-center rounded-full border border-border-subtle bg-surface text-text-primary shadow-xs transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
         >
           <ArrowDown className="size-5" strokeWidth={2.5} aria-hidden="true" />
         </m.button>

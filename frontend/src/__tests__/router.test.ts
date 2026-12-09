@@ -1,6 +1,6 @@
 /**
  * Wave 126 polish — unit tests for `src/router.ts:getRouter()` factory's
- * SSR auth context flow.
+ * SSR auth context and dehydration flow.
  *
  * Verifies the contract introduced in W126 SW3 + SW4: per-request auth
  * state set by `src/server.ts` via `node:async_hooks` AsyncLocalStorage,
@@ -59,7 +59,7 @@ describe("router.getRouter() — Wave 126 SSR auth context", { timeout: 60000 },
     }
   })
 
-  it("keeps the module-level server router request-independent", async () => {
+  it("does not allocate a module-level server router on import and scopes nonces to getRouter()", async () => {
     vi.stubEnv("SSR", true)
     const globals = globalThis as typeof globalThis & {
       __ssrNonceGetter__?: () => string | undefined
@@ -72,7 +72,7 @@ describe("router.getRouter() — Wave 126 SSR auth context", { timeout: 60000 },
       vi.resetModules()
       const freshRouterModule = await import("../router")
       expect(nonceGetter).not.toHaveBeenCalled()
-      expect(freshRouterModule.router.options.ssr).toBeUndefined()
+      expect("router" in freshRouterModule).toBe(false)
       expect(freshRouterModule.getRouter().options.ssr).toEqual({
         nonce: "request-scoped-nonce",
       })

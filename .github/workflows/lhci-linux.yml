@@ -136,11 +136,8 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Install wasm-pack
-        # W142 polish-v3 — taiki-e/install-action wasm-pack tool resolution
-        # broken: drager/wasm-pack 404 since v0.14.0 moved to rustwasm/
-        # wasm-pack; install-action hardcodes old repo. Pinned rustwasm
-        # canonical curl URL (HTTPS rustwasm.github.io, official installer).
-        # Same fix as W141 polish-v2 visual-audit.yml + W142 chromatic.yml.
+        # Use the SHA-pinned taiki-e/install-action release for wasm-pack@0.15.0
+        # instead of downloading an unverified external installer script.
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: wasm-pack@0.15.0

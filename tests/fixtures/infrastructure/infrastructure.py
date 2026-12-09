@@ -178,12 +178,6 @@ async def configure_rate_limit(_rate_limit_redis_client):
     ratelimit_module.set_rate_limit_client_factory(None)
 
 
-@pytest_asyncio.fixture(autouse=True)
-async def reset_sensitive_rate_limiter(_rate_limit_redis_client):
-    await _rate_limit_redis_client.flushall()
-    yield
-
-
 @pytest.fixture
 def mock_background_tasks(monkeypatch):
     """Mock out background tasks and migrations."""

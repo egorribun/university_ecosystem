@@ -57,6 +57,7 @@ describe("Service Worker - Offline Storage & Sync", () => {
     if (onlineSpy) {
       onlineSpy.mockRestore()
     }
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
 
     // Reset fakeIndexedDB state synchronously to avoid hangs on deleteDatabase due to locks

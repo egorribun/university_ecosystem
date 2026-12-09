@@ -1,4 +1,5 @@
 import { expect, test } from "./test"
+import type { Page } from "@playwright/test"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import path from "node:path"
@@ -11,13 +12,10 @@ import path from "node:path"
  *   - Mobile  375×812  (iPhone-style)
  *
  * Strategy:
- *   - Inject axe-less AXE_SOURCE not needed here; we only call toHaveScreenshot.
  *   - Mocked API so no real backend required.
- *   - Chromium + Windows only (cross-browser font rendering diverges; mobile-
- *     webkit snapshot variance caused false-fails in Wave 115 baseline work).
- *   - Clock frozen to a fixed date so any date-dependent UI is deterministic.
- *   - `waitForLoadState('networkidle')` + 1500ms settle covers Framer Motion
- *     animations and React Query hydration (pattern from visual.spec.ts).
+ *   - Chromium on Windows, plus Linux when VISUAL_LINUX_E2E=true (matching visual.spec.ts).
+ *   - Clock frozen and timezone pinned to UTC so date-dependent UI is deterministic.
+ *   - Deterministic readiness waits on __APP_HYDRATED, document.fonts.ready, and visible content.
  */
 
 // Read axe source path for future a11y integration — not used here but keeps
@@ -38,7 +36,20 @@ const SNAPSHOT_OPTS = {
   animations: "disabled" as const,
 }
 
-const SETTLE_MS = 1500
+const SKIP_PLATFORM =
+  process.platform !== "win32" &&
+  !(process.platform === "linux" && process.env.VISUAL_LINUX_E2E === "true")
+
+async function waitForVisualReady(page: Page, contentSelector: string): Promise<void> {
+  await page.waitForFunction(() => window.__APP_HYDRATED === true)
+  await expect(page.locator(contentSelector).first()).toBeVisible({ timeout: 15_000 })
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    )
+  })
+}
 
 // ─── Desktop viewport ──────────────────────────────────────────────────────
 test.describe("Visual regression — desktop (1280×720)", () => {
@@ -46,9 +57,12 @@ test.describe("Visual regression — desktop (1280×720)", () => {
     ({ browserName }) => browserName !== "chromium",
     "Snapshot baselines are Chromium-only (font rendering varies across engines)"
   )
-  test.skip(process.platform !== "win32", "Snapshot baselines are checked-in for Windows only")
+  test.skip(
+    SKIP_PLATFORM,
+    "Visual baselines run on Windows, and on Linux only with VISUAL_LINUX_E2E=true"
+  )
 
-  test.use({ viewport: { width: 1280, height: 720 } })
+  test.use({ viewport: { width: 1280, height: 720 }, timezoneId: "UTC" })
 
   test.beforeEach(async ({ page }) => {
     // Freeze clock to a deterministic date so date-dependent widgets are stable.
@@ -59,8 +73,7 @@ test.describe("Visual regression — desktop (1280×720)", () => {
     const { login } = await useMockApi(page)
     await login(page)
 
-    await page.waitForLoadState("networkidle")
-    await page.waitForTimeout(SETTLE_MS)
+    await waitForVisualReady(page, "main h1, main")
 
     await expect(page).toHaveScreenshot("vr-desktop-dashboard.png", SNAPSHOT_OPTS)
   })
@@ -71,8 +84,7 @@ test.describe("Visual regression — desktop (1280×720)", () => {
 
     await page.goto("/events")
     await page.waitForURL(/\/events$/)
-    await page.waitForLoadState("networkidle")
-    await page.waitForTimeout(SETTLE_MS)
+    await waitForVisualReady(page, "main h1, main")
 
     await expect(page).toHaveScreenshot("vr-desktop-events.png", SNAPSHOT_OPTS)
   })
@@ -83,8 +95,7 @@ test.describe("Visual regression — desktop (1280×720)", () => {
 
     await page.goto("/messenger")
     await page.waitForURL(/\/messenger$/)
-    await page.waitForLoadState("networkidle")
-    await page.waitForTimeout(SETTLE_MS)
+    await waitForVisualReady(page, "main")
 
     await expect(page).toHaveScreenshot("vr-desktop-chat.png", SNAPSHOT_OPTS)
   })
@@ -95,8 +106,7 @@ test.describe("Visual regression — desktop (1280×720)", () => {
 
     await page.goto("/settings")
     await page.waitForURL(/\/settings$/)
-    await page.waitForLoadState("networkidle")
-    await page.waitForTimeout(SETTLE_MS)
+    await waitForVisualReady(page, '[data-testid="settings-root"], main')
 
     await expect(page).toHaveScreenshot("vr-desktop-profile.png", SNAPSHOT_OPTS)
   })
@@ -107,8 +117,7 @@ test.describe("Visual regression — desktop (1280×720)", () => {
 
     await page.goto("/schedule")
     await page.waitForURL(/\/schedule$/)
-    await page.waitForLoadState("networkidle")
-    await page.waitForTimeout(SETTLE_MS)
+    await waitForVisualReady(page, "main h1, main")
 
     await expect(page).toHaveScreenshot("vr-desktop-schedule.png", SNAPSHOT_OPTS)
   })
@@ -117,9 +126,12 @@ test.describe("Visual regression — desktop (1280×720)", () => {
 // ─── Mobile viewport ───────────────────────────────────────────────────────
 test.describe("Visual regression — mobile (375×812)", () => {
   test.skip(({ browserName }) => browserName !== "chromium", "Snapshot baselines are Chromium-only")
-  test.skip(process.platform !== "win32", "Snapshot baselines are checked-in for Windows only")
+  test.skip(
+    SKIP_PLATFORM,
+    "Visual baselines run on Windows, and on Linux only with VISUAL_LINUX_E2E=true"
+  )
 
-  test.use({ viewport: { width: 375, height: 812 } })
+  test.use({ viewport: { width: 375, height: 812 }, timezoneId: "UTC" })
 
   test.beforeEach(async ({ page }) => {
     await page.clock.install({ time: new Date("2026-06-27T10:00:00Z") })
@@ -129,8 +141,7 @@ test.describe("Visual regression — mobile (375×812)", () => {
     const { login } = await useMockApi(page)
     await login(page)
 
-    await page.waitForLoadState("networkidle")
-    await page.waitForTimeout(SETTLE_MS)
+    await waitForVisualReady(page, "main h1, main")
 
     await expect(page).toHaveScreenshot("vr-mobile-dashboard.png", SNAPSHOT_OPTS)
   })
@@ -141,8 +152,7 @@ test.describe("Visual regression — mobile (375×812)", () => {
 
     await page.goto("/events")
     await page.waitForURL(/\/events$/)
-    await page.waitForLoadState("networkidle")
-    await page.waitForTimeout(SETTLE_MS)
+    await waitForVisualReady(page, "main h1, main")
 
     await expect(page).toHaveScreenshot("vr-mobile-events.png", SNAPSHOT_OPTS)
   })
@@ -153,8 +163,7 @@ test.describe("Visual regression — mobile (375×812)", () => {
 
     await page.goto("/messenger")
     await page.waitForURL(/\/messenger$/)
-    await page.waitForLoadState("networkidle")
-    await page.waitForTimeout(SETTLE_MS)
+    await waitForVisualReady(page, "main")
 
     await expect(page).toHaveScreenshot("vr-mobile-chat.png", SNAPSHOT_OPTS)
   })
@@ -165,8 +174,7 @@ test.describe("Visual regression — mobile (375×812)", () => {
 
     await page.goto("/settings")
     await page.waitForURL(/\/settings$/)
-    await page.waitForLoadState("networkidle")
-    await page.waitForTimeout(SETTLE_MS)
+    await waitForVisualReady(page, '[data-testid="settings-root"], main')
 
     await expect(page).toHaveScreenshot("vr-mobile-profile.png", SNAPSHOT_OPTS)
   })
@@ -177,8 +185,7 @@ test.describe("Visual regression — mobile (375×812)", () => {
 
     await page.goto("/schedule")
     await page.waitForURL(/\/schedule$/)
-    await page.waitForLoadState("networkidle")
-    await page.waitForTimeout(SETTLE_MS)
+    await waitForVisualReady(page, "main h1, main")
 
     await expect(page).toHaveScreenshot("vr-mobile-schedule.png", SNAPSHOT_OPTS)
   })

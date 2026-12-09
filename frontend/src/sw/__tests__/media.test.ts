@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const { registerRouteMock, getSessionHashMock, fetchMock, publicCache, privateCache, cachesMock } =
   vi.hoisted(() => {
@@ -91,6 +91,10 @@ beforeEach(() => {
   fetchMock.mockResolvedValue(new Response("network", { status: 200 }))
   vi.stubGlobal("self", { caches: cachesMock })
   vi.stubGlobal("fetch", fetchMock)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe("service-worker media cache", () => {

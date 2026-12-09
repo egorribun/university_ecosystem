@@ -10,7 +10,10 @@ import { Skeleton } from "@/components/ui/Skeleton"
  */
 export const EventCardSkeleton: FC = () => {
   return (
-    <div className="events-card-container flex h-full w-full flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-xs">
+    <div
+      aria-busy="true"
+      className="events-card-container flex h-full w-full flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-xs"
+    >
       <Skeleton rounded={false} className="h-48 w-full shrink-0 sm:h-52" />
 
       <div className="flex flex-1 flex-col gap-2.5 p-4 pt-3">

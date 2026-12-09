@@ -37,4 +37,5 @@ uv run python -c "import pathlib, yaml; [list(yaml.safe_load_all(f.read_text(enc
 helm dependency build charts/university-ecosystem
 helm lint charts/university-ecosystem --strict --set-string global.environment=development
 helm lint charts/revocation-store --strict
+helm lint charts/redis-compat --strict
 ```

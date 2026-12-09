@@ -310,4 +310,52 @@ describe("ScheduleMobileView", () => {
 
     expect(screen.queryByRole("tabpanel")).not.toBeInTheDocument()
   })
+
+  it.each([
+    { prefersReduced: true, behavior: "instant" },
+    { prefersReduced: false, behavior: "smooth" },
+  ])(
+    "scrolls the newly mounted day panel with $behavior behavior when switching day tabs",
+    async ({ prefersReduced, behavior }) => {
+      const user = userEvent.setup()
+      prefersReducedMock.mockReturnValue(prefersReduced)
+      const calls: Array<{ id: string; role: string | null; arg: unknown }> = []
+      const scrollSpy = vi
+        .spyOn(HTMLElement.prototype, "scrollIntoView")
+        .mockImplementation(function (this: HTMLElement, arg?: boolean | ScrollIntoViewOptions) {
+          calls.push({ id: this.id, role: this.getAttribute("role"), arg })
+        })
+
+      try {
+        renderView()
+        calls.length = 0
+
+        await user.click(screen.getByRole("tab", { name: /Tue/ }))
+
+        expect(calls).toContainEqual({
+          id: "day-tab-tuesday",
+          role: "tab",
+          arg: { behavior, block: "nearest", inline: "nearest" },
+        })
+        expect(calls).toContainEqual({
+          id: "day-panel-tuesday",
+          role: "tabpanel",
+          arg: { behavior, block: "start" },
+        })
+      } finally {
+        scrollSpy.mockRestore()
+      }
+    }
+  )
+
+  it("opens lesson details when a lesson details button is activated", async () => {
+    const user = userEvent.setup()
+    renderView(baseProps, true)
+
+    await user.click(
+      screen.getByRole("button", { name: "schedule:lesson.details: Linear Algebra" })
+    )
+
+    expect(screen.getByTestId("schedule-context-probe")).toHaveTextContent(":details")
+  })
 })

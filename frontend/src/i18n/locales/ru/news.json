@@ -155,6 +155,8 @@
     "deleteNews": "Удалить новость",
     "shareNews": "Поделиться новостью",
     "bookmarkNews": "Сохранить новость",
-    "removeBookmark": "Убрать из сохранённых"
+    "removeBookmark": "Убрать из сохранённых",
+    "completedTask": "Выполненная задача",
+    "incompleteTask": "Невыполненная задача"
   }
 }

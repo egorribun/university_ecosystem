@@ -361,8 +361,13 @@ test("live MapLibre wheel and pinch zoom have no long task at or above 50 ms", a
       "wheel and pinch zoom must not create a main-thread long task of 50 ms or more"
     ).toEqual([])
   } finally {
-    await touchSession.send("Emulation.setTouchEmulationEnabled", { enabled: false })
-    await touchSession.detach()
+    try {
+      await touchSession
+        .send("Emulation.setTouchEmulationEnabled", { enabled: false })
+        .catch(() => undefined)
+    } finally {
+      await touchSession.detach().catch(() => undefined)
+    }
   }
 })
 

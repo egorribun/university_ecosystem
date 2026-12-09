@@ -204,5 +204,5 @@ class MessageDispatcher:
 
         else:
             await websocket.send_json(
-                {"type": "error", "message": f"Unknown message type: {msg_type}"}
+                {"type": "error", "message": "Unknown message type"}
             )

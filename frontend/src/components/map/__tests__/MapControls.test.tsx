@@ -98,7 +98,7 @@ describe("MapControls", () => {
 
   it("uses zero-duration camera transitions when prefers-reduced-motion is enabled", async () => {
     const user = userEvent.setup()
-    const map = { easeTo: vi.fn(), flyTo: vi.fn() }
+    const map = { zoomIn: vi.fn(), zoomOut: vi.fn(), easeTo: vi.fn(), flyTo: vi.fn() }
     const ref = {
       current: { getMap: vi.fn(() => map) },
     } as unknown as MutableRefObject<MapRef | null>
@@ -108,10 +108,14 @@ describe("MapControls", () => {
 
     try {
       render(<MapControls mapRef={ref} />)
+      await user.click(screen.getByRole("button", { name: "zoom.in" }))
+      await user.click(screen.getByRole("button", { name: "zoom.out" }))
       await user.click(screen.getByRole("button", { name: "controls.compass" }))
       await user.click(screen.getByRole("button", { name: "controls.pitchToggle" }))
       await user.click(screen.getByRole("button", { name: "zoom.reset" }))
 
+      expect(map.zoomIn).toHaveBeenCalledExactlyOnceWith({ duration: 0 })
+      expect(map.zoomOut).toHaveBeenCalledExactlyOnceWith({ duration: 0 })
       expect(map.easeTo).toHaveBeenNthCalledWith(1, { bearing: 0, duration: 0 })
       expect(map.easeTo).toHaveBeenNthCalledWith(2, { pitch: 0, duration: 0 })
       expect(map.flyTo).toHaveBeenCalledWith(expect.objectContaining({ duration: 0 }))

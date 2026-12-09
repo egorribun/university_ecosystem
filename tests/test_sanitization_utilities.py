@@ -177,9 +177,7 @@ def test_sanitize_path_traversal_blocked(tmp_path):
 def test_sanitize_path_exact_base_dir(tmp_path):
     """Path that resolves to base_dir itself is accepted."""
     result = sanitize_path(".", tmp_path)
-    # Either accepted (equals base) or None depending on impl
-    # The impl returns non-None if user_path == base
-    assert result is not None or result is None  # not throwing
+    assert result == tmp_path.resolve()
 
 
 def test_sanitize_path_os_error_returns_none(tmp_path):

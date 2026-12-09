@@ -432,7 +432,7 @@ class StaticFSStorage(StorageBackend):
                 decision.wait()
                 if abort.is_set():
                     remove_owned_target(target)
-            except Exception:
+            except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — remove partial owned target before propagating
                 if owned and target is not None:
                     remove_owned_target(target)
                 raise

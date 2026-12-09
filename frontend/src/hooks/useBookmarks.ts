@@ -139,9 +139,28 @@ function replaceRecords(next: Map<string, BookmarkRecord>): boolean {
   return true
 }
 
-function persistMergedState(): boolean {
-  const changed = replaceRecords(mergeRecords(bookmarkRecords, loadFromStorage(activeScope)))
-  lamportClock = Math.max(lamportClock, highestClock(bookmarkRecords))
+const MAX_BOOKMARK_TOMBSTONES = 500
+
+function pruneTombstones(records: Map<string, BookmarkRecord>): Map<string, BookmarkRecord> {
+  const tombstones: Array<[string, BookmarkRecord]> = []
+  for (const entry of records.entries()) {
+    if (!entry[1].bookmarked) tombstones.push(entry)
+  }
+  if (tombstones.length <= MAX_BOOKMARK_TOMBSTONES) return records
+  tombstones.sort((a, b) => a[1].clock - b[1].clock)
+  const excess = tombstones.length - MAX_BOOKMARK_TOMBSTONES
+  const pruned = new Map(records)
+  for (let i = 0; i < excess; i++) {
+    pruned.delete(tombstones[i]![0])
+  }
+  return pruned
+}
+
+function writeBookmarkRecords(): void {
+  const bounded = pruneTombstones(bookmarkRecords)
+  if (bounded !== bookmarkRecords) {
+    replaceRecords(bounded)
+  }
   try {
     if (typeof localStorage !== "undefined") {
       localStorage.setItem(
@@ -152,6 +171,14 @@ function persistMergedState(): boolean {
   } catch {
     // RZ-31-03: Safari private browsing guard
   }
+}
+
+function persistMergedState(): boolean {
+  const changed = replaceRecords(
+    pruneTombstones(mergeRecords(bookmarkRecords, loadFromStorage(activeScope)))
+  )
+  lamportClock = Math.max(lamportClock, highestClock(bookmarkRecords))
+  writeBookmarkRecords()
   return changed
 }
 
@@ -190,12 +217,21 @@ function getServerSnapshot(): Set<string> {
 function subscribe(listener: () => void): () => void {
   if (listeners.length === 0) {
     window.addEventListener("storage", handleStorageEvent)
+    ensureChannel()
   }
   listeners.push(listener)
   return () => {
     listeners = listeners.filter((l) => l !== listener)
     if (listeners.length === 0) {
       window.removeEventListener("storage", handleStorageEvent)
+      if (channel) {
+        try {
+          channel.close()
+        } catch {
+          // Ignore close errors in restricted environments.
+        }
+        channel = null
+      }
     }
   }
 }
@@ -239,12 +275,17 @@ function broadcastUpdate(operation: BookmarkOperation) {
 function toggleBookmarkState(id: string) {
   if (!v.safeParse(BookmarkIdSchema, id).success) return
 
-  // Merge the latest durable state before computing a new desired value. This
-  // also prevents a tab that missed a channel event from writing a stale list.
-  const mergedDurableState = persistMergedState()
+  // Merge the latest durable state once before computing the new desired value,
+  // avoiding redundant localStorage reads/writes per click.
+  const mergedDurableState = replaceRecords(
+    mergeRecords(bookmarkRecords, loadFromStorage(activeScope))
+  )
   const highestObservedClock = Math.max(lamportClock, highestClock(bookmarkRecords))
   if (highestObservedClock >= Number.MAX_SAFE_INTEGER) {
-    if (mergedDurableState) emitChange()
+    if (mergedDurableState) {
+      writeBookmarkRecords()
+      emitChange()
+    }
     return
   }
   const operation: BookmarkOperation = {
@@ -257,14 +298,38 @@ function toggleBookmarkState(id: string) {
   }
   lamportClock = operation.clock
   replaceRecords(
-    mergeRecords(
-      bookmarkRecords,
-      new Map([[id, { bookmarked: operation.bookmarked, clock: operation.clock, actor: actorId }]])
+    pruneTombstones(
+      mergeRecords(
+        bookmarkRecords,
+        new Map([
+          [id, { bookmarked: operation.bookmarked, clock: operation.clock, actor: actorId }],
+        ])
+      )
     )
   )
-  persistMergedState()
+  writeBookmarkRecords()
   broadcastUpdate(operation)
   emitChange()
+}
+
+export function toggleNewsBookmark(id: string): void {
+  toggleBookmarkState(id)
+}
+
+/**
+ * Granular selector hook so individual cards subscribe only to their own
+ * bookmark membership instead of re-rendering every card in a feed.
+ */
+export function useIsBookmarked(id: string): boolean {
+  useEffect(() => {
+    ensureChannel()
+  }, [])
+
+  return useSyncExternalStore(
+    subscribe,
+    () => bookmarkSet.has(id),
+    () => false
+  )
 }
 
 /**

@@ -125,20 +125,16 @@ describe("settings layout primitives", () => {
     expect(collapsedButton).toHaveClass("after:absolute", "after:inset-0")
     expect(collapsedButton).toHaveAttribute("aria-expanded", "false")
     expect(panelOf(collapsedButton)).toHaveAttribute("hidden")
-    expect(panelOf(collapsedButton)).toHaveStyle({ maxHeight: "0px" })
     await user.click(collapsedButton)
     expect(collapsedButton).toHaveAttribute("aria-expanded", "true")
     expect(panelOf(collapsedButton)).not.toHaveAttribute("hidden")
-    expect(panelOf(collapsedButton)).toHaveStyle({ maxHeight: "2000px" })
     await user.click(collapsedButton)
     expect(collapsedButton).toHaveAttribute("aria-expanded", "false")
     expect(panelOf(collapsedButton)).toHaveAttribute("hidden")
-    expect(panelOf(collapsedButton)).toHaveStyle({ maxHeight: "0px" })
 
     const expandedButton = screen.getByRole("button", { name: "Expanded" })
     expect(expandedButton).toHaveAttribute("aria-expanded", "true")
     expect(panelOf(expandedButton)).not.toHaveAttribute("hidden")
-    expect(panelOf(expandedButton)).toHaveStyle({ maxHeight: "2000px" })
   })
 
   it("does not create an empty subtitle element", () => {

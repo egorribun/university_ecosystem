@@ -33,7 +33,7 @@ function escapeVCardComponent(value: string): string {
 }
 
 function sanitizeAchievementUrl(value: string | undefined): string | undefined {
-  if (!value || /\p{Cc}/u.test(value)) return undefined
+  if (!value || /\p{Cc}/u.test(value) || value.startsWith("//")) return undefined
 
   try {
     const parsed = new URL(value, "https://achievement.invalid/")

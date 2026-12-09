@@ -89,6 +89,7 @@ export const TextField = React.forwardRef<
               }
               disabled={disabled}
               placeholder={placeholder}
+              error={error}
               rows={rows}
               id={controlId}
               aria-describedby={helperText ? helperId : undefined}

@@ -200,8 +200,8 @@
 	# Service worker — must be on same origin, no cache, with broad scope.
 	handle /sw.js {
 		reverse_proxy frontend:3000
-		header Service-Worker-Allowed "/"
-		header Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+		header >Service-Worker-Allowed "/"
+		header >Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
 	}
 
 	# The default deployment has one frontend service. Any future canary must

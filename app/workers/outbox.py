@@ -268,9 +268,15 @@ class OutboxWorker:
             except (
                 OSError,
                 ConnectionError,
+                TimeoutError,
                 asyncpg.ConnectionDoesNotExistError,
+                asyncpg.CannotConnectNowError,
             ) as e:  # RZ-22-01: narrowed — DB/network reconnect
-                logger.warning("OutboxWorker listen connection lost, retrying: %s", e)
+                logger.warning(
+                    "OutboxWorker listen connection lost (%s), retrying: %s",
+                    type(e).__name__,
+                    e,
+                )
                 await asyncio.sleep(5)
 
     def _on_notification(self, *args: Any) -> None:

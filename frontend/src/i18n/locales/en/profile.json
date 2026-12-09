@@ -12,7 +12,8 @@
     "copyEmail": "Copy email",
     "copyTelegram": "Copy Telegram handle",
     "openEmail": "Open email",
-    "openTelegram": "Open Telegram"
+    "openTelegram": "Open Telegram",
+    "avatarFallback": "User avatar"
   },
   "menu": {
     "copy": "Copy",

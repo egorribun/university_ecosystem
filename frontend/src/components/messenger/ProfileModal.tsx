@@ -63,10 +63,11 @@ export function ProfileModal({ user, loading, error, onClose }: ProfileModalProp
   })
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <BodyPortal key="profile-modal" className="messenger-theme">
+    <BodyPortal className="messenger-theme">
+      <AnimatePresence>
+        {isOpen && (
           <m.div
+            key="profile-modal"
             initial={prefersReducedMotion ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -80,6 +81,7 @@ export function ProfileModal({ user, loading, error, onClose }: ProfileModalProp
               role="dialog"
               aria-modal="true"
               aria-labelledby={titleId}
+              aria-describedby={`${titleId}-desc`}
               initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.92, y: 20 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.92, opacity: 0, y: 20 }}
@@ -87,6 +89,9 @@ export function ProfileModal({ user, loading, error, onClose }: ProfileModalProp
               className="z-modal w-full max-w-[28rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary md:max-w-[32rem]"
               onClick={(event) => event.stopPropagation()}
             >
+              <span id={`${titleId}-desc`} className="sr-only">
+                {t("messenger:profile")}
+              </span>
               <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
                 <h3 id={titleId} className="min-w-0 truncate text-lg font-semibold tracking-tight">
                   {user?.full_name || t("messenger:profile")}
@@ -178,7 +183,7 @@ export function ProfileModal({ user, loading, error, onClose }: ProfileModalProp
                           <a
                             href={safeAvatarHref}
                             target="_blank"
-                            rel="noreferrer"
+                            rel="noopener noreferrer"
                             className="rounded-md border border-border-subtle p-4 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                           >
                             <p className="mb-1 text-xs font-medium text-text-secondary">
@@ -196,8 +201,8 @@ export function ProfileModal({ user, loading, error, onClose }: ProfileModalProp
               </div>
             </m.div>
           </m.div>
-        </BodyPortal>
-      )}
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
+    </BodyPortal>
   )
 }

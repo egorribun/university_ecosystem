@@ -32,9 +32,9 @@ import {
   captureSessionEpoch,
   getBrowserSessionGeneration,
   getSessionEpoch,
-  isCurrentBrowserSession,
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
+import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { hasActiveProfileBootstrap } from "@/hooks/auth/profileBootstrapActivity"
 import { pickPrivateListControls, type PrivateListControls } from "./privateListControls"
 
@@ -452,7 +452,7 @@ export const useMyEventsQuery = (
   const effectiveEnabled = enabled && normalized.userId != null
 
   const placeholderData = useMemo(() => {
-    if (typeof window === "undefined") return undefined
+    if (typeof window === "undefined" || normalized.userId == null) return undefined
     // StorageItem#get is itself fail-closed (including blocked browser storage
     // getters). Keeping this read path free of a second catch makes the
     // persistence contract single-owner and preserves the typed fallback.
@@ -846,7 +846,8 @@ function createEventNavigationStore(queryClient: QueryClient, sessionIsCurrent: 
 
 export function useEventNavigation(currentId: string): EventNav {
   const queryClient = useQueryClient()
-  const sessionIsCurrent = typeof window === "undefined" || isCurrentBrowserSession()
+  const [, , currentBrowserSession] = useSessionIdentity()
+  const sessionIsCurrent = typeof window === "undefined" || currentBrowserSession !== false
 
   const store = useMemo(
     () => createEventNavigationStore(queryClient, sessionIsCurrent),

@@ -163,10 +163,12 @@ export function useEmailMfa({ setSnackbar, openStepUpFor }: UseEmailMfaOptions) 
   }, [])
 
   const handleDisableEmailMfa = useCallback(() => {
+    if (emailMfaBusy) return
     const isCurrent = captureOperation()
     if (!isCurrent()) return
     openStepUpFor(async () => {
       if (!isCurrent()) return
+      setEmailMfaBusy(true)
       try {
         await disableEmailMfa()
         if (!isCurrent()) return
@@ -189,9 +191,11 @@ export function useEmailMfa({ setSnackbar, openStepUpFor }: UseEmailMfaOptions) 
           text: resolveMessage(error, "settings:security.snackbar.emailMfaDisableFailed"),
           severity: "error",
         })
+      } finally {
+        if (isCurrent()) setEmailMfaBusy(false)
       }
     })
-  }, [captureOperation, openStepUpFor, refreshUser, resolveMessage, setSnackbar, t])
+  }, [captureOperation, emailMfaBusy, openStepUpFor, refreshUser, resolveMessage, setSnackbar, t])
 
   return {
     emailChallenge,

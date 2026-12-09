@@ -73,7 +73,7 @@ async def log_all_events(event: DomainEvent) -> None:
 async def handle_user_created(event: UserCreated) -> None:
     """Handle user creation events."""
     logger.info(
-        "New user registered: user_id=%d",
+        "New user registered: user_id=%s",
         event.user_id,
     )
     # Could trigger:
@@ -85,7 +85,7 @@ async def handle_user_created(event: UserCreated) -> None:
 async def handle_user_logged_in(event: UserLoggedIn) -> None:
     """Handle successful login events."""
     logger.debug(
-        "User login: user_id=%d, ip=%s",
+        "User login: user_id=%s, ip=%s",
         event.user_id,
         event.ip_address or "unknown",
     )
@@ -97,7 +97,7 @@ async def handle_user_logged_in(event: UserLoggedIn) -> None:
 async def handle_mfa_enabled(event: MfaEnabled) -> None:
     """Handle MFA enablement events."""
     logger.info(
-        "MFA enabled: user_id=%d, method=%s",
+        "MFA enabled: user_id=%s, method=%s",
         event.user_id,
         event.method,
     )
@@ -214,7 +214,7 @@ async def handle_news_comment_created_notification(event: NewsCommentCreated) ->
 async def handle_event_registration(event: EventRegistration) -> None:
     """Handle event registration events."""
     logger.debug(
-        "Event registration: event_id=%d, user_id=%d",
+        "Event registration: event_id=%s, user_id=%s",
         event.event_id_entity,
         event.user_id,
     )
@@ -227,7 +227,7 @@ async def handle_event_registration(event: EventRegistration) -> None:
 async def handle_notification_sent(event: NotificationSent) -> None:
     """Handle notification sent events."""
     logger.debug(
-        "Notification sent: notification_id=%s, user_id=%d, type=%s",
+        "Notification sent: notification_id=%s, user_id=%s, type=%s",
         event.notification_id,
         event.user_id,
         event.notification_type,

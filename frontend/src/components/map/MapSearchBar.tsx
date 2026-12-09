@@ -1,12 +1,4 @@
-import {
-  useState,
-  useMemo,
-  useCallback,
-  useRef,
-  useId,
-  useImperativeHandle,
-  type KeyboardEvent,
-} from "react"
+import { useState, useMemo, useCallback, useRef, useId, type KeyboardEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { Search, X } from "lucide-react"
 import { cn } from "@/utils/cn"
@@ -249,10 +241,6 @@ export function MapSearchBar({
     [isOpen, query, results, options, activeIdx, handleSelect]
   )
 
-  // useImperativeHandle runs after the input is committed, so the local DOM
-  // ref is populated even though it is nullable during render.
-  useImperativeHandle(searchInputRef, () => inputRef.current!)
-
   const isExpanded = isOpen && options.length > 0
   const showNoResults = isOpen && query.trim() !== "" && options.length === 0
   const activeOptionId =
@@ -356,9 +344,11 @@ export function MapSearchBar({
                 role="option"
                 aria-selected={activeIdx === globalIdx}
                 type="button"
+                tabIndex={-1}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleSelect(r)}
                 onPointerEnter={() => setActiveIdx(globalIdx)}
-                className="w-full flex items-center gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--map-accent-icon)] focus-visible:outline-none"
+                className="w-full min-h-11 flex items-center gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--map-accent-icon)] focus-visible:outline-none"
                 style={
                   activeIdx === globalIdx
                     ? { backgroundColor: "var(--bg-surface-hover)" }
@@ -387,9 +377,11 @@ export function MapSearchBar({
                 role="option"
                 aria-selected={activeIdx === globalIdx}
                 type="button"
+                tabIndex={-1}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleSelect(r)}
                 onPointerEnter={() => setActiveIdx(globalIdx)}
-                className="w-full flex items-center gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--map-accent-icon)] focus-visible:outline-none"
+                className="w-full min-h-11 flex items-center gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--map-accent-icon)] focus-visible:outline-none"
                 style={
                   activeIdx === globalIdx
                     ? { backgroundColor: "var(--bg-surface-hover)" }

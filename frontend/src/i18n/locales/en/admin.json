@@ -101,6 +101,7 @@
   "audit": {
     "title": "Secure Audit Logs",
     "subtitle": "Audit activity with explicit signature and field trust information.",
+    "empty": "No audit logs found.",
     "filters": {
       "resourceType": "Resource Type",
       "action": "Action"

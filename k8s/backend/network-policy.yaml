@@ -42,11 +42,14 @@ spec:
       ports:
         - protocol: TCP
           port: 8000
-    # Allow Prometheus scraping
+    # Allow Prometheus scraping (AND semantics — both namespace and pod selectors must match)
     - from:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
       ports:
         - protocol: TCP
           port: 8000

@@ -1,4 +1,4 @@
-import { useRef, useMemo, useCallback, useState } from "react"
+import { useRef, useMemo, useCallback, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { m } from "framer-motion"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -82,6 +82,7 @@ export function ScheduleMobileView({
   const { nextWeek, previousWeek } = useScheduleUIActions()
   const weekOffset = useWeekOffset()
   const dayCardRefs = useRef<(HTMLDivElement | null)[]>([])
+  const pendingDayScrollRef = useRef<number | null>(null)
   const hiddenWeekdays = useHiddenWeekdays()
   const visibleDayIndices = useMemo(
     () =>
@@ -129,17 +130,32 @@ export function ScheduleMobileView({
     [schedule, weekdayBackend]
   )
 
-  /* ── Scroll to day section ───────────────────────────── */
+  /* ── Scroll to day section (immediately if already mounted, or after DayColumn mounts) ── */
   const scrollToDay = useCallback(
     (idx: number) => {
+      if (idx === activeDayIdx) {
+        dayCardRefs.current[idx]?.scrollIntoView({
+          behavior: prefersReduced ? "instant" : "smooth",
+          block: "start",
+        })
+        return
+      }
+      pendingDayScrollRef.current = idx
       setActiveDayIdx(idx)
-      dayCardRefs.current[idx]?.scrollIntoView({
-        behavior: prefersReduced ? "instant" : "smooth",
-        block: "start",
-      })
     },
-    [prefersReduced]
+    [activeDayIdx, prefersReduced]
   )
+
+  useEffect(() => {
+    const behavior: ScrollBehavior = prefersReduced ? "instant" : "smooth"
+    const activeDay = activeDayIdx >= 0 ? weekdayBackend[activeDayIdx] : undefined
+    const activeTab = activeDay ? document.getElementById(`day-tab-${activeDay}`) : null
+    activeTab?.scrollIntoView({ behavior, block: "nearest", inline: "nearest" })
+    if (pendingDayScrollRef.current === activeDayIdx) {
+      pendingDayScrollRef.current = null
+      dayCardRefs.current[activeDayIdx]?.scrollIntoView({ behavior, block: "start" })
+    }
+  }, [activeDayIdx, prefersReduced, weekdayBackend])
 
   // Arrow key navigation between day tabs
   const handleTabKeyDown = useCallback(

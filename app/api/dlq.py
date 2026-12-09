@@ -286,6 +286,7 @@ async def list_dlq_jobs(
     db: Annotated[AsyncDatabaseSession, FromComponent(READ_COMPONENT)],
     status: str | None = None,
     limit: int = Query(default=20, ge=1, le=500),
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
     locale: str = Depends(get_locale),
     _: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> DLQJobsListResponse:
@@ -307,7 +308,7 @@ async def list_dlq_jobs(
             )
         query = query.where(DeadLetterJob.status == status)
 
-    query = query.order_by(DeadLetterJob.created_at.desc()).limit(limit)
+    query = query.order_by(DeadLetterJob.created_at.desc()).offset(offset).limit(limit)
     result = await db.execute(query)
     jobs = result.scalars().all()
 
@@ -371,7 +372,7 @@ async def retry_dlq_job(
 
     if not job:
         raise_not_found(
-            "dlq_job", locale, resource_id=job_id, exact_key="errors.events.not_found"
+            "dlq_job", locale, resource_id=job_id, exact_key="errors.dlq.not_found"
         )
 
     if job.status == JobStatus.COMPLETED.value:
@@ -435,6 +436,7 @@ async def list_outbox_failures(
     db: Annotated[AsyncDatabaseSession, FromComponent(READ_COMPONENT)],
     include_resolved: bool = False,
     limit: int = Query(default=20, ge=1, le=500),
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
     _: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> OutboxFailuresListResponse:
     condition = [] if include_resolved else [FailedOutboxEvent.resolved_at.is_(None)]
@@ -444,6 +446,7 @@ async def list_outbox_failures(
                 select(FailedOutboxEvent)
                 .where(*condition)
                 .order_by(FailedOutboxEvent.failed_at.desc())
+                .offset(offset)
                 .limit(limit)
             )
         )
@@ -500,7 +503,7 @@ async def requeue_outbox_failure(
             "dlq_job",
             locale,
             resource_id=failure_id,
-            exact_key="errors.events.not_found",
+            exact_key="errors.dlq.not_found",
         )
     if failure.resolved_at is not None:
         raise_conflict("errors.dlq.already_resolved", locale)
@@ -517,7 +520,7 @@ async def requeue_outbox_failure(
             "dlq_job",
             locale,
             resource_id=failure_id,
-            exact_key="errors.events.not_found",
+            exact_key="errors.dlq.not_found",
         )
     failure.resolved_at = datetime.now(UTC)
     failure.resolution_note = "requeued by administrator"

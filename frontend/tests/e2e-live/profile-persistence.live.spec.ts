@@ -541,6 +541,9 @@ test("profile save updates Settings in place without a page reload or profile re
 
     const savedProfile = await readOwnerProfile(page)
     expect(savedProfile.full_name).toBe(updatedName)
+
+    await test.step("R62 Settings Account 720x450 reflow and 44x44 touch targets in RU and EN", () =>
+      verifySettingsAccountReflowAt720x450(page, liveBaseUrl))
   } finally {
     try {
       if (registrationAttempted) {
@@ -551,3 +554,75 @@ test("profile save updates Settings in place without a page reload or profile re
     }
   }
 })
+
+// Keep helpers below the live declarations: their line numbers identify diagnostic evidence.
+async function verifySettingsAccountReflowAt720x450(
+  page: Page,
+  liveBaseUrl: string
+): Promise<void> {
+  const previousViewport = page.viewportSize()
+  try {
+    await page.setViewportSize({ width: 720, height: 450 })
+    for (const locale of ["ru", "en"] as const) {
+      await page.context().addCookies([{ name: "ue:language", value: locale, url: liveBaseUrl }])
+      await page.evaluate((lang) => {
+        localStorage.setItem("ue:language", lang)
+      }, locale)
+      await page.goto("/settings?tab=account")
+      await page.waitForFunction(() => window.__APP_HYDRATED === true)
+      await expect(page.locator("html")).toHaveAttribute("lang", locale)
+      const root = page.locator('[data-testid="settings-root"]')
+      await expect(root).toBeVisible()
+
+      const metrics = await page.evaluate(() => {
+        const overflowPx = Math.max(
+          0,
+          Math.round(document.documentElement.scrollWidth - window.innerWidth)
+        )
+        const settingsRoot = document.querySelector('[data-testid="settings-root"]')
+        const smallTargets: Array<{ tag: string; text: string; width: number; height: number }> = []
+        if (settingsRoot) {
+          const interactive = settingsRoot.querySelectorAll<HTMLElement>(
+            'button, a[href], input:not([type="hidden"]), select, textarea, [role="tab"]'
+          )
+          for (const element of interactive) {
+            const style = getComputedStyle(element)
+            if (style.display === "none" || style.visibility === "hidden") continue
+            const rect = element.getBoundingClientRect()
+            if (rect.width === 0 || rect.height === 0) continue
+            if (rect.width < 44 || rect.height < 44) {
+              smallTargets.push({
+                tag: element.tagName.toLowerCase(),
+                text: (
+                  element.getAttribute("aria-label") ||
+                  element.textContent ||
+                  element.id ||
+                  ""
+                )
+                  .trim()
+                  .slice(0, 40),
+                width: Math.round(rect.width),
+                height: Math.round(rect.height),
+              })
+            }
+          }
+        }
+        return { overflowPx, smallTargets }
+      })
+
+      expect(
+        metrics.overflowPx,
+        `R62 /settings?tab=account (${locale}) must not overflow horizontally at 720x450`
+      ).toBeLessThanOrEqual(1)
+      expect(
+        metrics.smallTargets,
+        `R62 /settings?tab=account (${locale}) interactive targets must meet 44x44px at 720x450`
+      ).toEqual([])
+    }
+  } finally {
+    await page.context().addCookies([{ name: "ue:language", value: "ru", url: liveBaseUrl }])
+    if (previousViewport) {
+      await page.setViewportSize(previousViewport)
+    }
+  }
+}

@@ -398,6 +398,7 @@ export const ChatArea = memo(function ChatArea({
 
                 <div className="flex shrink-0 items-center gap-1.5">
                   <m.button
+                    type="button"
                     id="chat-search-toggle"
                     aria-label={t("messenger:searchMessages")}
                     whileHover={prefersReducedMotion ? undefined : { scale: 1.05 }}

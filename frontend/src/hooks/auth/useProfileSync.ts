@@ -1227,7 +1227,7 @@ export const useProfileSync = (
     return () => {
       mountedRef.current = false
     }
-  })
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -1399,7 +1399,7 @@ export const useProfileSync = (
       }
       cachedUserRef.current = null
     }
-  })
+  }, [queryClient])
 
   useEffect(() => {
     // The LHCI identity is synthetic and must not be cleared by the normal

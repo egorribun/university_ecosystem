@@ -16,6 +16,7 @@
 import {
   useState,
   useEffect,
+  useId,
   useRef,
   useCallback,
   useMemo,
@@ -106,6 +107,8 @@ interface SearchDialogProps {
 
 export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
   const { t } = useTranslation(["common"])
+  const dialogTitleId = useId()
+  const dialogDescriptionId = useId()
   const navigate = useNavigate()
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const [open, setOpen] = useState(false)
@@ -257,8 +260,15 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
-            aria-label={t("common:search.title")}
+            aria-labelledby={dialogTitleId}
+            aria-describedby={dialogDescriptionId}
           >
+            <h2 id={dialogTitleId} className="sr-only">
+              {t("common:search.title")}
+            </h2>
+            <span id={dialogDescriptionId} className="sr-only">
+              {t("common:search.inputLabel")}
+            </span>
             {/* Search Input */}
             <div className="flex items-center gap-3 border-b border-border-subtle p-4">
               <Search className="h-5 w-5 shrink-0 text-(--text-tertiary)" aria-hidden="true" />

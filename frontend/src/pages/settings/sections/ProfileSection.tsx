@@ -130,7 +130,7 @@ export function ProfileSection({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
         <Avatar
           src={avatarSrc}
-          alt={user?.full_name || "avatar"}
+          alt={user?.full_name || t("profile:aria.avatarFallback")}
           className="size-20 shrink-0"
           imgProps={{
             onError: handleAvatarError,

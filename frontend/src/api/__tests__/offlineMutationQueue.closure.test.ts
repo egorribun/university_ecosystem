@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const offline = vi.hoisted(() => ({
   storePendingMutation: vi.fn(),
@@ -31,6 +31,10 @@ beforeEach(() => {
   vi.stubGlobal("navigator", {})
   localStorage.clear()
   acceptBrowserSessionGeneration()
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe("enqueueOfflineMutation", () => {
@@ -99,18 +103,18 @@ describe("enqueueOfflineMutation", () => {
   })
 
   it("does not post work when a service worker exists without an active controller", async () => {
-    const postMessage = vi.fn()
+    const register = vi.fn()
     vi.stubGlobal("navigator", {
       serviceWorker: {
         controller: null,
-        ready: Promise.resolve({ sync: { register: vi.fn() } }),
+        ready: Promise.resolve({ sync: { register } }),
       },
     })
 
     await enqueueOfflineMutation(mutation)
 
     expect(offline.storePendingMutation).toHaveBeenCalledOnce()
-    expect(postMessage).not.toHaveBeenCalled()
+    expect(register).not.toHaveBeenCalled()
   })
 
   it("registers a background sync when the service worker exposes sync", async () => {

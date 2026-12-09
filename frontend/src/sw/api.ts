@@ -114,9 +114,14 @@ export async function ensureSessionIdentity(event?: Event): Promise<boolean> {
         resolve(currentSessionScope === data.sessionScope)
       } else resolve(false)
     }
-    client.postMessage({ type: SERVICE_WORKER_MESSAGE_TYPES.REQUEST_API_SESSION_CACHE_KEY }, [
-      channel.port2,
-    ])
+    try {
+      client.postMessage({ type: SERVICE_WORKER_MESSAGE_TYPES.REQUEST_API_SESSION_CACHE_KEY }, [
+        channel.port2,
+      ])
+    } catch {
+      clearTimeout(timer)
+      resolve(false)
+    }
   }).finally(() => {
     clearTimeout(timer)
     channel.port1.close()

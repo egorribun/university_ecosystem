@@ -137,6 +137,8 @@ export function useEventCardLogic({
   // Live/soon/ended depend on the current time, so the memos re-run on a minute tick.
   const clock = useMinuteClock()
 
+  const activeLocale = i18n?.language || "en-US"
+
   const timeStatus = useMemo(() => {
     const now = new Date(clock)
     const start = parseDate(starts_at)
@@ -146,10 +148,10 @@ export function useEventCardLogic({
 
     const diffMs = start.getTime() - now.getTime()
     if (diffMs > 0 && diffMs < 24 * 60 * 60 * 1000) {
-      return { status: "soon" as const, timeText: formatRelativeTime(start, "en-US") }
+      return { status: "soon" as const, timeText: formatRelativeTime(start, activeLocale) }
     }
     return { status: "none" as const }
-  }, [starts_at, ends_at, clock])
+  }, [starts_at, ends_at, clock, activeLocale])
 
   const eventEnded = useMemo(() => {
     const end = parseDate(ends_at)

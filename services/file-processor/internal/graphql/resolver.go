@@ -283,6 +283,8 @@ type ProcessFileInput struct {
 }
 
 // RZ-W19-17: use UUID instead of nanosecond timestamp to avoid collisions.
+// GO-021 / ARCH-021: return raw UUID because StartWorkflowOptions adds the single
+// "file-process-" prefix consistently across GraphQL, gRPC, and NATS ingresses.
 func generateID() string {
-	return fmt.Sprintf("file-process-%s", uuid.New().String())
+	return uuid.New().String()
 }

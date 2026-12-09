@@ -159,7 +159,7 @@ export function LoginCredentialForm({ form }: LoginCredentialFormProps) {
                 required
                 error={!!errors.password}
                 aria-describedby={errors.password ? "login-password-error" : undefined}
-                className={authInputClassName}
+                className={caps ? `${authInputClassName} pr-24` : authInputClassName}
               />
               {caps ? (
                 <span className="absolute inset-y-0 right-4 flex items-center text-xs font-medium text-warning-text">

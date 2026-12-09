@@ -740,10 +740,10 @@ function StoriesAdminSession({
                       </div>
                       <figcaption className="border-t border-border-subtle px-4 py-3">
                         <h4 className="text-sm font-semibold text-text-primary">
-                          {formState.titleRu || "Title"}
+                          {formState.titleRu || t("stories:form.previewTitleFallback")}
                         </h4>
                         <p className="line-clamp-2 text-sm text-text-secondary">
-                          {formState.shortTextRu || "Text"}
+                          {formState.shortTextRu || t("stories:form.previewTextFallback")}
                         </p>
                       </figcaption>
                     </figure>

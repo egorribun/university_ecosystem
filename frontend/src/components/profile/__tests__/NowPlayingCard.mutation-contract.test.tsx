@@ -307,11 +307,12 @@ describe("NowPlayingCard mutation contracts", () => {
     expect(screen.queryByRole("img")).toBeNull()
   })
 
-  it("keeps the independent reduced-motion guards exact for card and image", () => {
-    state.mediaValues = [true, false]
+  it("keeps the reduced-motion guard exact for card and image without duplicate queries", () => {
+    state.mediaValues = [true]
     const first = render(<NowPlayingCard data={makeData()} />)
     const firstCard = first.container.querySelector(".nowplaying--spotify")!
     const firstImage = screen.getByRole("img")
+    expect(state.mediaCalls).toEqual(["(prefers-reduced-motion: reduce)"])
     expect(firstCard).toHaveAttribute("data-motion-while-hover", "{}")
     expect(firstCard).not.toHaveAttribute("tabindex")
     expect(firstImage).not.toHaveStyle({ transform: "scale(1.012)" })
@@ -320,21 +321,13 @@ describe("NowPlayingCard mutation contracts", () => {
     expect(firstImage).not.toHaveStyle({ transform: "scale(1.02)" })
     first.unmount()
 
-    state.mediaValues = [false, true]
+    state.mediaValues = [false]
     state.mediaCallIndex = 0
-    const second = render(<NowPlayingCard data={makeData()} />)
-    const secondCard = second.container.querySelector(".nowplaying--spotify")!
-    const secondImage = screen.getByRole("img")
-    expect(secondCard).toHaveAttribute("data-motion-while-hover", "{}")
-    expect(secondCard).not.toHaveAttribute("tabindex")
-    expect(secondImage).not.toHaveStyle({ transform: "scale(1.012)" })
-    second.unmount()
-
-    state.mediaValues = [false, false]
-    state.mediaCallIndex = 0
+    state.mediaCalls.length = 0
     render(<NowPlayingCard data={makeData()} />)
     const normalCard = document.querySelector(".nowplaying--spotify")!
     const normalImage = screen.getByRole("img")
+    expect(state.mediaCalls).toEqual(["(prefers-reduced-motion: reduce)"])
     expect(normalCard).toHaveAttribute("data-motion-while-hover", '{"y":-1,"scale":1.002}')
     // No press gesture: framer would make the card a second tab stop inside the link.
     expect(normalCard).toHaveAttribute("data-motion-while-tap", "undefined")

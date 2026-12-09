@@ -86,7 +86,11 @@ def _verify_gateway_identity_signature(
     expected = hmac.new(
         internal_secret.encode(), payload.encode(), hashlib.sha256
     ).hexdigest()
-    if not signature or not secrets.compare_digest(expected, signature):
+    if (
+        not signature
+        or not signature.isascii()
+        or not secrets.compare_digest(expected, signature)
+    ):
         logger.warning("GraphQL gateway identity signature verification failed")
         raise_unauthorized(
             resolve_locale(request=request), "errors.auth.credentials_invalid"

@@ -64,6 +64,7 @@ spec:
         fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 30
       containers:
         - name: outbox-worker
           image: {{ include "university-ecosystem.image" (dict "root" . "image" .Values.outboxWorker.image) | quote }}

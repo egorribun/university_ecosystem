@@ -49,7 +49,7 @@ func TestFileProcessSyncHandler_RejectsMissingCapabilityWhenConfigured(t *testin
 		c.Set("user_id", "u-1")
 		c.Set("session_id", "session-1")
 		c.Next()
-	}, FileProcessSyncHandler(context.Background(), &grpc.ClientConn{}, client, nil, []byte(gatewayCapabilityKey)))
+	}, FileProcessSyncHandler(&grpc.ClientConn{}, client, nil, []byte(gatewayCapabilityKey)))
 
 	request := httptest.NewRequest(http.MethodPost, "/sync", bytes.NewBufferString(`{"id":"550e8400-e29b-41d4-a716-446655440000","type":"image_resize","source_key":"users/u-1/src.png","dest_key":"users/u-1/dst.png"}`))
 	request.Header.Set("Content-Type", "application/json")
@@ -71,7 +71,7 @@ func TestFileProcessSyncHandler_ForwardsVerifiedCapabilityMetadata(t *testing.T)
 		c.Set("user_id", "u-1")
 		c.Set("session_id", "session-1")
 		c.Next()
-	}, FileProcessSyncHandler(context.Background(), &grpc.ClientConn{}, client, nil, []byte(gatewayCapabilityKey)))
+	}, FileProcessSyncHandler(&grpc.ClientConn{}, client, nil, []byte(gatewayCapabilityKey)))
 
 	request := httptest.NewRequest(http.MethodPost, "/sync", bytes.NewBufferString(`{"id":"550e8400-e29b-41d4-a716-446655440000","type":"image_resize","source_key":"users/u-1/src.png","dest_key":"users/u-1/dst.png"}`))
 	request.Header.Set("Content-Type", "application/json")
@@ -95,7 +95,7 @@ func TestFileProcessSyncHandler_RejectsCapabilityForDifferentIdentity(t *testing
 		c.Set("user_id", "u-2")
 		c.Set("session_id", "session-2")
 		c.Next()
-	}, FileProcessSyncHandler(context.Background(), &grpc.ClientConn{}, client, nil, []byte(gatewayCapabilityKey)))
+	}, FileProcessSyncHandler(&grpc.ClientConn{}, client, nil, []byte(gatewayCapabilityKey)))
 
 	request := httptest.NewRequest(http.MethodPost, "/sync", bytes.NewBufferString(`{"id":"550e8400-e29b-41d4-a716-446655440000","type":"image_resize","source_key":"users/u-1/src.png","dest_key":"users/u-1/dst.png"}`))
 	request.Header.Set("Content-Type", "application/json")
@@ -112,7 +112,7 @@ func TestFileProcessSyncHandler_RejectsCapabilityWithoutAuthenticatedIdentity(t 
 	req := &pb.ProcessFileRequest{Id: "550e8400-e29b-41d4-a716-446655440000", Type: "image_resize", SourceKey: "users/u-1/src.png", DestKey: "users/u-1/dst.png"}
 	token := gatewayCapabilityToken(t, req, "u-1", "session-1")
 	router := gin.New()
-	router.POST("/sync", FileProcessSyncHandler(context.Background(), &grpc.ClientConn{}, client, nil, []byte(gatewayCapabilityKey)))
+	router.POST("/sync", FileProcessSyncHandler(&grpc.ClientConn{}, client, nil, []byte(gatewayCapabilityKey)))
 
 	request := httptest.NewRequest(http.MethodPost, "/sync", bytes.NewBufferString(`{"id":"550e8400-e29b-41d4-a716-446655440000","type":"image_resize","source_key":"users/u-1/src.png","dest_key":"users/u-1/dst.png"}`))
 	request.Header.Set("Content-Type", "application/json")

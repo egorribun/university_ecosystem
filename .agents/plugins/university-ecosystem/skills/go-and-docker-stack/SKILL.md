@@ -11,6 +11,8 @@ Windows hosts without CGO cannot produce authoritative `-race` evidence locally.
 
 ```powershell
 docker run --rm -v "${PWD}:/workspace" -w /workspace/services/ws-hub docker.io/library/golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0 bash -c 'CGO_ENABLED=1 go test -race ./...'
+# Matches the SHA-pinned golangci/golangci-lint-action (v2.14.0) in .github/workflows/reusable-go-tests.yml.
+# When pulling directly in Docker, verify or pin the image digest from your trusted registry.
 docker run --rm -v "${PWD}:/workspace" -w /workspace/services/ws-hub golangci/golangci-lint:v2.14.0 golangci-lint run --config /workspace/.golangci.yml --timeout 5m
 ```
 
@@ -34,4 +36,4 @@ Always use `bash -c` (not a login shell) so the container's Go `PATH` is preserv
   - File processor: `grpc_health_probe -addr=:50051`
   - Prometheus: `/-/healthy` | Grafana: `/api/health` | imgproxy: `imgproxy health`
   - Temporal: `BIND_ON_IP=0.0.0.0` on Compose bridge network.
-- Never commit raw `docker compose -f docker-compose.full.yml` invocations in scripts/hooks (blocked by `.husky/pre-commit`); use `start-docker.ps1` for the full local stand.
+- Never commit raw `docker compose -f docker-compose.full.yml` invocations in scripts/hooks (blocked by `.husky/pre-commit`); use `bash scripts/dc.sh <args>` / `pwsh scripts/dc.ps1 <args>` for safe cwd-independent Compose commands (preserving the ADR-042 legacy MinIO volume guard) and `start-docker.ps1` for the full local stand.

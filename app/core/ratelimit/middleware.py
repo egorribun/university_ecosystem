@@ -11,6 +11,7 @@ from starlette.responses import JSONResponse, Response
 from app.core.exceptions.handlers import asgi_json_problem
 from app.core.localization import resolve_locale
 from app.core.logging import get_logger
+from app.core.ratelimit.circuit_breaker import get_circuit_breaker
 from app.core.ratelimit.contract import RateLimitStrategy
 from app.core.ratelimit.models import EndpointRateLimit, RateLimitInfo
 from app.core.ratelimit.policy import uses_ip_bucket
@@ -92,22 +93,15 @@ class RateLimitMiddleware:
             f"{base_identifier}:{path_pattern}" if path_pattern else base_identifier
         )
 
-        try:
-            # Compatibility shim: call an internal method that tests might monkeypatch.
-            # In regular operation, this just proxies to the strategy.
-            info = await self._check_limit(identifier, path_limit, path_window)
-        except Exception:  # RZ-22-01-JUSTIFIED: fail-closed auth — falls back to stricter in-memory limiter (reviewed TD-27-04)
-            # HIGH-05 (audit 2026-03-11): Fail-CLOSED with in-memory fallback.
-            # Previous fail-open behavior allowed rate limit bypass if Redis was down.
-            # We now switch to a local memory strategy with stricter limits (50%).
-            if self._storage_backend == "redis":
-                logger.warning(
-                    "Redis rate limiting unavailable, falling back to in-memory (fail-closed)"
+        if self._storage_backend == "redis":
+            cb = get_circuit_breaker()
+            admission = cb.admit_request()
+            if not admission.allowed:
+                logger.debug(
+                    "Rate limit circuit open, falling back to in-memory (fail-closed)",
+                    extra={"state": cb.state.name},
                 )
-                _rate_limit_fallback_total.labels(
-                    reason="redis_unavailable"
-                ).inc()  # PERF-27-03
-                # Stricter local limit to prevent resource exhaustion during Redis outage
+                _rate_limit_fallback_total.labels(reason="circuit_open").inc()
                 fallback_limit = max(path_limit // 2, 1)
                 fallback_strategy = MemorySlidingWindowStrategy(
                     f"{self._namespace}:fallback"
@@ -122,6 +116,40 @@ class RateLimitMiddleware:
                         path,
                     )
             else:
+                try:
+                    # Compatibility shim: call an internal method that tests might monkeypatch.
+                    # In regular operation, this just proxies to the strategy.
+                    info = await self._check_limit(identifier, path_limit, path_window)
+                except Exception:  # RZ-22-01-JUSTIFIED: fail-closed auth — falls back to stricter in-memory limiter (reviewed TD-27-04)
+                    cb.record_failure(admission)
+                    logger.warning(
+                        "Redis rate limiting unavailable, falling back to in-memory (fail-closed)"
+                    )
+                    _rate_limit_fallback_total.labels(
+                        reason="redis_unavailable"
+                    ).inc()  # PERF-27-03
+                    # Stricter local limit to prevent resource exhaustion during Redis outage
+                    fallback_limit = max(path_limit // 2, 1)
+                    fallback_strategy = MemorySlidingWindowStrategy(
+                        f"{self._namespace}:fallback"
+                    )
+                    info = await fallback_strategy.check(
+                        identifier, fallback_limit, path_window
+                    )
+                    if not info.allowed:
+                        logger.error(
+                            "Rate limit exceeded (fallback-mode): identifier=%s, path=%s",
+                            identifier,
+                            path,
+                        )
+                else:
+                    cb.record_success(admission)
+                finally:
+                    cb.abandon_request(admission)
+        else:
+            try:
+                info = await self._check_limit(identifier, path_limit, path_window)
+            except Exception:  # RZ-22-01-JUSTIFIED: fail-closed auth — double-failure path returns 503 (reviewed TD-27-04)
                 # RZ-27-03: Double-failure path (Redis + memory). Fail-closed with
                 # 503 to prevent rate-limit bypass. Log at ERROR for alerting.
                 logger.error(

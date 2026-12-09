@@ -288,6 +288,7 @@ describe("EventDetail", () => {
   })
 
   afterEach(() => {
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
     window.history.replaceState(null, "", "/")
   })
@@ -605,6 +606,7 @@ describe("EventDetail", () => {
   })
 
   it("updates the Firefox reading-progress fallback on scroll", () => {
+    vi.stubGlobal("CSS", { supports: () => false })
     let frameCallback: FrameRequestCallback | undefined
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       frameCallback = callback
@@ -636,6 +638,7 @@ describe("EventDetail", () => {
   })
 
   it("ignores unavailable navigation and a detached progress element", () => {
+    vi.stubGlobal("CSS", { supports: () => false })
     let frameCallback: FrameRequestCallback | undefined
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       frameCallback = callback

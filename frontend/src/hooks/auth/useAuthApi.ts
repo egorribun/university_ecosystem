@@ -156,7 +156,7 @@ export const useAuthApi = (
   setUser: (value: SetUserArg) => void,
   updatePendingMfa: (value: PendingMfaState | null, options?: { broadcast?: boolean }) => void,
   handleUnauthorized: (options?: HandleUnauthorizedOptions) => void,
-  updateSessionSigningKey: (value: string | null) => void,
+  updateSessionSigningKey: (value: string | null) => Promise<void> | void,
   authOperation: boolean,
   setAuthOperation: (value: boolean) => void,
   resetEtagCache: () => void,
@@ -286,7 +286,7 @@ export const useAuthApi = (
           // A failed-rotation latch ends only with a brand-new server session,
           // before the key install moves this transition's epoch.
           if (signingKey !== null) transition.confirmSignIn()
-          updateSessionSigningKey(signingKey)
+          await Promise.resolve(updateSessionSigningKey(signingKey)).catch(() => undefined)
           // RED-02 (audit Wave 11): increment epoch AFTER replacing or clearing the session key.
           // Any HMAC computations that started under the previous session see the epoch
           // change and discard their results, preventing cross-session data leakage.
@@ -493,7 +493,7 @@ export const useAuthApi = (
             const signingKey = extractSigningKey(data)
             // Only a brand-new server session ends a failed-rotation latch.
             if (signingKey !== null) transition.confirmSignIn()
-            updateSessionSigningKey(signingKey)
+            await Promise.resolve(updateSessionSigningKey(signingKey)).catch(() => undefined)
             incrementSessionEpoch() // RED-02 Wave 11: bump after replacing or clearing the session key
             clearLogoutStateForSignIn()
           }

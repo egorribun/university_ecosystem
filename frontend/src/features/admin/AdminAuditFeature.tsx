@@ -150,7 +150,7 @@ const Row = memo(function Row({ log, locale }: { log: AuditLog; locale: string }
                 {log.actor_name || t("audit.details.system")}
               </span>
               <span className="truncate font-mono text-xs text-text-secondary">
-                {log.actor_user_id || "SYSTEM"}
+                {log.actor_user_id || t("audit.details.system")}
               </span>
             </div>
           </div>
@@ -162,7 +162,7 @@ const Row = memo(function Row({ log, locale }: { log: AuditLog; locale: string }
               getActionColor(log.action)
             )}
           >
-            {log.action.replace(/\./g, " ").toUpperCase()}
+            {log.action.replace(/\./g, " ")}
           </span>
         </td>
         <td className="px-4 py-3">
@@ -440,14 +440,20 @@ export function AdminAuditFeature() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border-subtle">
-                    {logs.map((log) => (
-                      <Row key={log.id} log={log} locale={locale} />
-                    ))}
+                    {logs.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="p-12 text-center text-sm text-text-secondary">
+                          {t("audit.empty")}
+                        </td>
+                      </tr>
+                    ) : (
+                      logs.map((log) => <Row key={log.id} log={log} locale={locale} />)
+                    )}
                   </tbody>
                 </table>
               </AdminTableScroll>
 
-              <div className="flex items-center justify-between border-t border-border-subtle px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle px-4 py-3">
                 <div className="text-sm text-text-secondary" aria-live="polite">
                   {t("audit.pagination.total", { count: total })}
                 </div>

@@ -85,7 +85,6 @@ export const getNowPlayingTrackTime = (ms: number): string => {
 
 export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: NowPlaying }) {
   const prefersReduce = useMediaQuery("(prefers-reduced-motion: reduce)")
-  const reduced = useMediaQuery("(prefers-reduced-motion: reduce)")
   const duration = data.duration_ms ?? 0
   const { t } = useTranslation(["profile"])
   const [imageLoaded, setImageLoaded] = useState(false)
@@ -138,7 +137,7 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
     isTest,
     data.is_playing,
     prefersReduce,
-    reduced,
+    prefersReduce,
     duration
   )
 
@@ -194,8 +193,8 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
   }, [safeAlbumImageUrl])
 
   const progressBarTransition = useMemo(() => {
-    return getNowPlayingProgressTransition(shouldAnimate, prefersReduce, reduced)
-  }, [shouldAnimate, prefersReduce, reduced])
+    return getNowPlayingProgressTransition(shouldAnimate, prefersReduce, prefersReduce)
+  }, [shouldAnimate, prefersReduce])
 
   const trackAnnouncement = data.track_name
     ? data.artists.length > 0
@@ -220,9 +219,9 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
           "nowplaying--spotify w-full grid items-center gap-x-4 gap-y-2 px-2 py-2 rounded-md relative transition-colors duration-fast hover:bg-surface-hover"
         )}
         style={{ gridTemplateColumns: "auto 1fr" }}
-        initial={getNowPlayingInitial(isTest, prefersReduce, reduced)}
+        initial={getNowPlayingInitial(isTest, prefersReduce, prefersReduce)}
         animate={{ y: 0, opacity: 1, scale: 1 }}
-        whileHover={prefersReduce || reduced ? {} : { y: -1, scale: 1.002 }}
+        whileHover={prefersReduce ? {} : { y: -1, scale: 1.002 }}
         transition={getNowPlayingTransition(isTest)}
       >
         <div className="relative w-14 h-14 rounded-md overflow-hidden border border-border-subtle">
@@ -242,7 +241,7 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
                   : "opacity-0"
               )}
               style={
-                shouldUseNowPlayingImageHover(prefersReduce, reduced)
+                shouldUseNowPlayingImageHover(prefersReduce, prefersReduce)
                   ? {
                       transform: "scale(1.012)",
                       transition:
@@ -251,12 +250,12 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
                   : undefined
               }
               onMouseEnter={(e) => {
-                if (shouldUseNowPlayingImageHover(prefersReduce, reduced)) {
+                if (shouldUseNowPlayingImageHover(prefersReduce, prefersReduce)) {
                   e.currentTarget.style.transform = "scale(1.02)"
                 }
               }}
               onMouseLeave={(e) => {
-                if (shouldUseNowPlayingImageHover(prefersReduce, reduced)) {
+                if (shouldUseNowPlayingImageHover(prefersReduce, prefersReduce)) {
                   e.currentTarget.style.transform = "scale(1.012)"
                 }
               }}
@@ -271,13 +270,7 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
           <span className="sr-only" aria-live="polite">
             {trackAnnouncement}
           </span>
-          <h3
-            className={`np-title font-medium leading-tight text-text-primary text-sm transition-opacity duration-fast ${
-              isNowPlayingImageVisible(imageLoaded, safeAlbumImageUrl, imageError)
-                ? "opacity-100"
-                : "opacity-0"
-            }`}
-          >
+          <h3 className="np-title font-medium leading-tight text-text-primary text-sm transition-opacity duration-fast opacity-100">
             {data.track_name || "—"}
           </h3>
           <p className="np-art text-sm text-text-secondary truncate">{data.artists.join(", ")}</p>

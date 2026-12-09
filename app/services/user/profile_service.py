@@ -151,6 +151,8 @@ class UserProfileService:
         request: Request,
         current_user: UserDTO | None = None,
         filters: schemas.UserSearchFilter | None = None,
+        *,
+        is_admin: bool | None = None,
     ) -> list[UserDTO]:
         filters = filters or schemas.UserSearchFilter()
 
@@ -163,11 +165,20 @@ class UserProfileService:
             name_query = filters.search
         name_query = (name_query.strip() or None) if name_query else None
 
-        # AUD-201: match the add-member UI's two-character minimum before
+        # AUD-201 / SEC-005: match the add-member UI's two-character minimum before
         # any repository query, including cursor-based continuation requests.
+        # Enforce both the DB role gate and the SpiceDB-verified `is_admin` decision.
         if (
             current_user
             and current_user.role != "admin"
+            and (
+                name_query is None or len(name_query) < _MIN_NON_ADMIN_NAME_QUERY_LENGTH
+            )
+        ):
+            raise PermissionDenied()
+        if (
+            current_user
+            and is_admin is False
             and (
                 name_query is None or len(name_query) < _MIN_NON_ADMIN_NAME_QUERY_LENGTH
             )

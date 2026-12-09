@@ -269,7 +269,7 @@ describe("ProfileModal", () => {
     const avatarLink = screen.getByRole("link", { name: /messenger:viewAvatar/ })
     expect(avatarLink).toHaveAttribute("href", "/avatar.png")
     expect(avatarLink).toHaveAttribute("target", "_blank")
-    expect(avatarLink).toHaveAttribute("rel", "noreferrer")
+    expect(avatarLink).toHaveAttribute("rel", "noopener noreferrer")
     expect(document.querySelector('[data-status="online"]')).toBeInTheDocument()
     expect(document.querySelector(".messenger-online-indicator")).toBeInTheDocument()
 

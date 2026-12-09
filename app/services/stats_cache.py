@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import copy
 import uuid
-from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING
 
 from app.deps.cache import BaseCache, CacheEntry, get_cache
 
@@ -98,6 +97,3 @@ async def invalidate_user_stats_cache(
         keys
     ):  # pragma: no branch - user/kind/default period invariants make this non-empty
         await backend.invalidate(*keys)
-
-
-F = TypeVar("F", bound=Callable[..., Any])

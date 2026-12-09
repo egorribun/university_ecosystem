@@ -389,7 +389,9 @@ func (rl *RateLimiter) allow(reqCtx context.Context, c *gin.Context, key string)
 	c.Next()
 }
 
-func hasUnsafePathSegments(p string) bool {
+// HasUnsafePathSegments reports whether p is empty or contains null bytes,
+// backslashes, empty segments, or dot traversal segments.
+func HasUnsafePathSegments(p string) bool {
 	if p == "" || strings.ContainsRune(p, 0) || strings.Contains(p, "\\") || strings.Contains(p, "//") {
 		return true
 	}
@@ -413,7 +415,7 @@ func isPublicStaticRead(r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
-	if hasUnsafePathSegments(r.URL.Path) {
+	if HasUnsafePathSegments(r.URL.Path) {
 		return false
 	}
 	return strings.HasPrefix(r.URL.Path, "/static/") && r.URL.Path != "/static/"
@@ -425,25 +427,10 @@ func isHealthProbe(method, p string) bool {
 	if method != http.MethodGet && method != http.MethodHead {
 		return false
 	}
-	if hasUnsafePathSegments(p) {
+	if HasUnsafePathSegments(p) {
 		return false
 	}
 	return p == "/health" || p == "/health/ready" || p == "/health/live"
-}
-
-// getClientKey returns a unique key for rate limiting based on IP or user.
-func (rl *RateLimiter) getClientKey(c *gin.Context) string {
-	// TD-W5-04: Safe type assertion — avoid panic if context value has unexpected type.
-	if userIDRaw, exists := c.Get("user_id"); exists {
-		if userID, ok := userIDRaw.(string); ok && userID != "" {
-			return "user:" + userID
-		}
-	}
-
-	// Fall back to IP address.
-	// We rely on Gin's ClientIP() which is safer and respects TrustedProxies.
-	// Manual parsing of X-Forwarded-For is insecure as it's easily spoofable.
-	return rl.getClientIPKey(c)
 }
 
 func (rl *RateLimiter) getClientIPKey(c *gin.Context) string {

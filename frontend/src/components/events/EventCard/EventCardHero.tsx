@@ -149,10 +149,7 @@ const EventCardHero = ({
       <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-decor flex flex-wrap items-center gap-2 *:pointer-events-auto">
         {timeStatus === "live" && (
           <div className="flex items-center gap-1.5 rounded-full bg-error-bg px-2.5 py-1 text-xs font-medium text-error-text">
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-error-text opacity-75" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-error-text" />
-            </span>
+            <span className="inline-flex h-2 w-2 rounded-full bg-error-text" aria-hidden="true" />
             {t("events:card.statuses.live")}
           </div>
         )}

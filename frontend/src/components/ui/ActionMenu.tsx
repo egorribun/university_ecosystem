@@ -345,7 +345,7 @@ export const ActionMenu = ({
           triggerClassName
         )}
       >
-        {trigger ?? <MoreVertIcon fontSize="small" aria-hidden="true" />}
+        {trigger ?? <MoreVertIcon className="size-4" aria-hidden="true" />}
       </button>
 
       {/* One wrapper in both shapes keeps the menu at the same tree position,

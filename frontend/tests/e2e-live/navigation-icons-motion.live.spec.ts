@@ -166,8 +166,8 @@ test("navigation micro-interactions stay short and honour reduced motion in RU a
           .map((part) =>
             part.endsWith("ms") ? Number.parseFloat(part) : Number.parseFloat(part) * 1000
           )
-      // The shared transition-fast utility names "all" but only changes paint properties,
-      // so explicitly named layout properties are what make a transition reflow.
+      // Navigation controls must transition only paint/compositor properties; "all" and
+      // explicitly named layout properties are both rejected to prevent reflow regressions.
       const layoutProperty =
         /^(?:width|height|min-|max-|top|right|bottom|left|inset|margin|padding|font-size|line-height|gap|flex-basis|grid-template|border-width)/u
       const controls = [
@@ -193,7 +193,7 @@ test("navigation micro-interactions stay short and honour reduced motion in RU a
               if (duration + delay > maxMs) {
                 problems.push(id + ": " + property + " lasts " + (duration + delay) + " ms")
               }
-              if (layoutProperty.test(property)) {
+              if (property === "all" || layoutProperty.test(property)) {
                 problems.push(id + ": transitions layout property " + property)
               }
             })

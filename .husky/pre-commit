@@ -22,30 +22,31 @@ set -eu
 # Exemptions: documentation files (*.md), helper scripts themselves, memory
 # files, audit docs — these legitimately reference the pattern as historical
 # context, wrap it, or document its problems.
-STAGED=$(git diff --cached --name-only --diff-filter=ACMR)
-OFFENDERS=""
-for FILE in $STAGED; do
-  case "$FILE" in
-    scripts/dc.sh|scripts/dc.ps1) continue ;;
-    # W180 polish-v2 — docker-compose.full.yml IS the file the pattern points to;
-    # it legitimately contains the pattern in its Usage header comment (line 2)
-    # + various W170 SW4 / W179 SW6 historical comment blocks. Hook should NOT
-    # block edits to the compose file itself (which would force --no-verify for
-    # every legitimate compose edit + violate W141 anti-pattern #15 hook
-    # discipline). Helper-script enforcement applies to OTHER files invoking
-    # the pattern, NOT the compose file itself.
-    docker-compose.full.yml) continue ;;
-    *.md) continue ;;
-    docs/*|memory/*) continue ;;
-    .husky/pre-commit) continue ;;
-  esac
-  if [ -f "$FILE" ] && grep -q "docker compose -f docker-compose.full.yml" "$FILE" 2>/dev/null; then
-    OFFENDERS="${OFFENDERS}  - ${FILE}\n"
-  fi
-done
+OFFENDERS=$(
+  git diff --cached --name-only --diff-filter=ACMR | while IFS= read -r FILE; do
+    [ -n "$FILE" ] || continue
+    case "$FILE" in
+      scripts/dc.sh|scripts/dc.ps1) continue ;;
+      # W180 polish-v2 — docker-compose.full.yml IS the file the pattern points to;
+      # it legitimately contains the pattern in its Usage header comment (line 2)
+      # + various W170 SW4 / W179 SW6 historical comment blocks. Hook should NOT
+      # block edits to the compose file itself (which would force --no-verify for
+      # every legitimate compose edit + violate W141 anti-pattern #15 hook
+      # discipline). Helper-script enforcement applies to OTHER files invoking
+      # the pattern, NOT the compose file itself.
+      docker-compose.full.yml) continue ;;
+      *.md) continue ;;
+      docs/*|memory/*) continue ;;
+      .husky/pre-commit) continue ;;
+    esac
+    if git show ":$FILE" 2>/dev/null | grep -Fq "docker compose -f docker-compose.full.yml"; then
+      printf '  - %s\n' "$FILE"
+    fi
+  done
+)
 if [ -n "$OFFENDERS" ]; then
   printf "ERROR: Raw 'docker compose -f docker-compose.full.yml' found in staged file(s):\n" >&2
-  printf "%b" "$OFFENDERS" >&2
+  printf "%s\n" "$OFFENDERS" >&2
   printf "\nUse helper wrappers (W170 SW4 + W179 SW6):\n" >&2
   echo "  bash scripts/dc.sh <args>     # POSIX/Git Bash" >&2
   echo "  pwsh scripts/dc.ps1 <args>    # PowerShell" >&2
@@ -58,6 +59,8 @@ fi
 npm --prefix frontend run lint-staged
 if command -v pre-commit >/dev/null 2>&1; then
   pre-commit run --hook-stage pre-commit
+elif [ -x .venv/bin/pre-commit ]; then
+  ./.venv/bin/pre-commit run --hook-stage pre-commit
 elif [ -x .venv/Scripts/pre-commit.exe ]; then
   ./.venv/Scripts/pre-commit.exe run --hook-stage pre-commit
 else

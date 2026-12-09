@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Engine, event, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -414,10 +415,14 @@ def _setup_pool_health_monitoring(engine: AsyncEngine) -> None:
     if hasattr(pool.dispatch, "checkout_failed"):
         event.listen(pool, "checkout_failed", _on_checkout_failed)
 
+    raw_overflow = getattr(pool, "overflow", lambda: "N/A")()
+    clamped_overflow = (
+        max(0, raw_overflow) if isinstance(raw_overflow, int) else raw_overflow
+    )
     logger.info(
         "Pool health monitoring enabled (size=%s, overflow=%s)",
         getattr(pool, "size", lambda: "N/A")(),
-        getattr(pool, "overflow", lambda: "N/A")(),
+        clamped_overflow,
     )
 
 
@@ -445,6 +450,7 @@ def create_session_factory(
     replica_url = getattr(current_settings, "database_read_replica_url", None)
     if replica_url:
         read_replica_engine = create_async_engine(replica_url, **engine_kwargs)
+        _setup_slow_query_logging(read_replica_engine, current_settings)
         _setup_pool_health_monitoring(read_replica_engine)
         logger.info("Read replica engine configured")
 
@@ -602,6 +608,8 @@ def init_database(current_settings: Settings | None = None) -> None:
     if _engine is not None and current_settings is None:
         return
 
+    old_primary: AsyncEngine | None = None
+    old_replica: AsyncEngine | None = None
     with _init_lock:
         # Re-check inside the lock (double-checked locking) so that a second
         # concurrent caller that passed the fast-path does not create a second
@@ -609,6 +617,8 @@ def init_database(current_settings: Settings | None = None) -> None:
         if _engine is not None and current_settings is None:
             return
 
+        old_primary = _engine
+        old_replica = _read_replica_engine
         s = current_settings or settings
         _engine, _async_session, _read_replica_engine = create_session_factory(s)
 
@@ -638,10 +648,21 @@ def init_database(current_settings: Settings | None = None) -> None:
             "Database initialised: %s (replica: %s)", _masked_url, _masked_replica
         )
 
+    for replaced in (old_replica, old_primary):
+        if replaced is not None:
+            sync_replaced = getattr(replaced, "sync_engine", None)
+            if sync_replaced is not None:
+                sync_replaced.dispose()
+
 
 def get_read_engine() -> AsyncEngine:
     """Get the engine for read operations (replica if available, otherwise primary)."""
-    return _read_replica_engine if _read_replica_engine is not None else _engine  # type: ignore[return-value]
+    if _read_replica_engine is None and _engine is None:
+        init_database()
+    resolved = _read_replica_engine if _read_replica_engine is not None else _engine
+    if resolved is None:
+        raise RuntimeError("Database engine could not be initialized.")
+    return resolved
 
 
 async def dispose_database() -> None:
@@ -704,7 +725,9 @@ async def check_replication_lag() -> float | None:
     except (
         OSError,
         ConnectionError,
-    ):  # RZ-25-01 + RZ-22-01: narrowed — DB/network errors
+        TimeoutError,
+        SQLAlchemyError,
+    ):  # RZ-25-01 + RZ-22-01: narrowed — DB/network/timeout errors
         logger.warning("Failed to check replication lag", exc_info=True)
         return None
 

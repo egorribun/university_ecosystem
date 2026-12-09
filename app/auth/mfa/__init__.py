@@ -73,8 +73,6 @@ from app.models import MfaTotpEnrollment, RecoveryCode
 
 
 def _utcnow() -> datetime.datetime:
-    import datetime
-
     return datetime.datetime.now(datetime.UTC)
 
 

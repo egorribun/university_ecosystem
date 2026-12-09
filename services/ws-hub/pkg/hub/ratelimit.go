@@ -51,9 +51,14 @@ func (b *wsUpgradeBucket) allowCurrent(capacity, ratePerSec float64) (bool, bool
 	return true, false
 }
 
+const defaultMaxWSUpgradeBuckets = 65536
+
 // WSUpgradeRateLimiter holds per-IP buckets and runs periodic GC.
 type WSUpgradeRateLimiter struct {
 	buckets     sync.Map      // map[string]*wsUpgradeBucket
+	insertMu    sync.Mutex    // guards bucketCount and new-entry insertion cap
+	bucketCount int           // tracked number of buckets created via bucketFor
+	maxBuckets  int           // maximum distinct IP buckets (defaults to defaultMaxWSUpgradeBuckets)
 	capacity    float64       // max burst (initial tokens)
 	ratePerSec  float64       // steady-state refill rate
 	idleTimeout time.Duration // GC: remove buckets idle longer than this
@@ -68,6 +73,7 @@ type WSUpgradeRateLimiter struct {
 // windowSec:  replenishment window (e.g. 60 → full refill in 60 s, i.e. 1/6 tok/s).
 func NewWSUpgradeRateLimiter(capacity int, windowSec int) *WSUpgradeRateLimiter {
 	l := &WSUpgradeRateLimiter{
+		maxBuckets:  defaultMaxWSUpgradeBuckets,
 		capacity:    float64(capacity),
 		ratePerSec:  float64(capacity) / float64(windowSec),
 		idleTimeout: 5 * time.Minute,
@@ -87,28 +93,53 @@ func (l *WSUpgradeRateLimiter) startGC() {
 	})
 }
 
+func (l *WSUpgradeRateLimiter) effectiveMaxBuckets() int {
+	if l.maxBuckets > 0 {
+		return l.maxBuckets
+	}
+	return defaultMaxWSUpgradeBuckets
+}
+
 // Allow returns true if the request from ip should be permitted.
 func (l *WSUpgradeRateLimiter) Allow(ip string) bool {
 	return l.allowFromBucket(ip, l.bucketFor(ip))
 }
 
 func (l *WSUpgradeRateLimiter) bucketFor(ip string) *wsUpgradeBucket {
-	raw, _ := l.buckets.LoadOrStore(ip, &wsUpgradeBucket{
+	if raw, ok := l.buckets.Load(ip); ok {
+		return raw.(*wsUpgradeBucket)
+	}
+	return l.createBucketFor(ip)
+}
+
+func (l *WSUpgradeRateLimiter) createBucketFor(ip string) *wsUpgradeBucket {
+	l.insertMu.Lock()
+	defer l.insertMu.Unlock()
+	if raw, ok := l.buckets.Load(ip); ok {
+		return raw.(*wsUpgradeBucket)
+	}
+	if l.bucketCount >= l.effectiveMaxBuckets() {
+		return nil
+	}
+	candidate := &wsUpgradeBucket{
 		tokens:   l.capacity,
 		lastRefr: time.Now(),
-	})
-	return raw.(*wsUpgradeBucket)
+	}
+	l.buckets.Store(ip, candidate)
+	l.bucketCount++
+	return candidate
 }
 
 // allowFromBucket also handles a bucket retired after the initial map lookup.
 func (l *WSUpgradeRateLimiter) allowFromBucket(ip string, bucket *wsUpgradeBucket) bool {
-	for {
+	for bucket != nil {
 		allowed, retired := bucket.allowCurrent(l.capacity, l.ratePerSec)
 		if !retired {
 			return allowed
 		}
 		bucket = l.bucketFor(ip)
 	}
+	return false
 }
 
 // expireBucket holds the same lock used by admission through map removal.
@@ -118,7 +149,13 @@ func (l *WSUpgradeRateLimiter) expireBucket(key any, b *wsUpgradeBucket, now tim
 	defer b.mu.Unlock()
 	if now.Sub(b.lastRefr) > l.idleTimeout {
 		b.retired = true
-		l.buckets.CompareAndDelete(key, b)
+		if l.buckets.CompareAndDelete(key, b) {
+			l.insertMu.Lock()
+			if l.bucketCount > 0 {
+				l.bucketCount--
+			}
+			l.insertMu.Unlock()
+		}
 	}
 }
 

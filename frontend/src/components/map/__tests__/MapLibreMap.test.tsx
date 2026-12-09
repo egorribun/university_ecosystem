@@ -354,7 +354,6 @@ describe("MapLibreMap", () => {
       width: "100%",
       height: "100%",
       minHeight: "inherit",
-      borderRadius: 12,
     })
     expect(renderedMapProps.current.attributionControl).toBe(false)
     expect(renderedMapProps.current.maxPitch).toBe(70)
@@ -1550,6 +1549,103 @@ describe("MapLibreMap", () => {
       act(() => frame?.(0))
 
       expect(map.setSky).toHaveBeenCalledOnce()
+    } finally {
+      requestFrame.mockRestore()
+      cancelFrame.mockRestore()
+    }
+  })
+
+  it("subscribes to map.once('load') when unloaded and runs readiness when load fires", () => {
+    const frames = captureReadinessFrames()
+    let loadHandler: (() => void) | undefined
+    const once = vi.fn((event: string, handler: () => void) => {
+      if (event === "load") loadHandler = handler
+    })
+    const off = vi.fn()
+    const map = { ...makeMap(), once, off }
+    map.loaded.mockReturnValue(false)
+
+    try {
+      render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} />)
+      frames.runFrame()
+
+      expect(once).toHaveBeenCalledExactlyOnceWith("load", expect.any(Function))
+      expect(map.resize).not.toHaveBeenCalled()
+      expect(map.flyTo).not.toHaveBeenCalled()
+
+      act(() => loadHandler?.())
+
+      expect(map.resize).toHaveBeenCalledOnce()
+      expect(map.setSky).toHaveBeenCalledOnce()
+      expect(map.flyTo).toHaveBeenCalledExactlyOnceWith(CAMPUS_INTRO_FLIGHT)
+    } finally {
+      frames.restore()
+    }
+  })
+
+  it("unregisters map.off('load') on unmount before load and ignores late load callbacks", () => {
+    const frames = captureReadinessFrames()
+    let registeredWithOff: (() => void) | undefined
+    const onceWithOff = vi.fn((event: string, handler: () => void) => {
+      if (event === "load") registeredWithOff = handler
+    })
+    const off = vi.fn()
+    const mapWithOff = { ...makeMap(), once: onceWithOff, off }
+    mapWithOff.loaded.mockReturnValue(false)
+
+    let registeredWithoutOff: (() => void) | undefined
+    const onceWithoutOff = vi.fn((event: string, handler: () => void) => {
+      if (event === "load") registeredWithoutOff = handler
+    })
+    const mapWithoutOff = { ...makeMap(), once: onceWithoutOff }
+    mapWithoutOff.loaded.mockReturnValue(false)
+
+    try {
+      const first = render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(mapWithOff)} />)
+      frames.runFrame()
+      expect(registeredWithOff).toBeDefined()
+
+      first.unmount()
+      expect(off).toHaveBeenCalledExactlyOnceWith("load", registeredWithOff)
+
+      const second = render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(mapWithoutOff)} />)
+      frames.runFrame()
+      expect(registeredWithoutOff).toBeDefined()
+
+      second.unmount()
+      act(() => registeredWithoutOff?.())
+      expect(mapWithoutOff.resize).not.toHaveBeenCalled()
+      expect(mapWithoutOff.setSky).not.toHaveBeenCalled()
+      expect(mapWithoutOff.flyTo).not.toHaveBeenCalled()
+    } finally {
+      frames.restore()
+    }
+  })
+
+  it("stops readiness polling after reaching MAX_READY_POLLS when the map never loads", () => {
+    let pendingFrame: FrameRequestCallback | undefined
+    const requestFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      pendingFrame = cb
+      return 1
+    })
+    const cancelFrame = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => undefined)
+    const map = makeMap()
+    map.loaded.mockReturnValue(false)
+
+    try {
+      render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} />)
+
+      for (let i = 0; i < 605; i += 1) {
+        const nextFrame = pendingFrame
+        pendingFrame = undefined
+        if (!nextFrame) break
+        act(() => nextFrame(0))
+      }
+
+      // Initial mount frame + 600 retries, then stops on poll #600.
+      expect(requestFrame).toHaveBeenCalledTimes(601)
+      expect(pendingFrame).toBeUndefined()
+      expect(map.resize).not.toHaveBeenCalled()
     } finally {
       requestFrame.mockRestore()
       cancelFrame.mockRestore()

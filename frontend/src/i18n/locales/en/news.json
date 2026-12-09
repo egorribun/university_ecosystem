@@ -155,6 +155,8 @@
     "deleteNews": "Delete news",
     "shareNews": "Share this news",
     "bookmarkNews": "Bookmark this news",
-    "removeBookmark": "Remove bookmark"
+    "removeBookmark": "Remove bookmark",
+    "completedTask": "Completed task",
+    "incompleteTask": "Incomplete task"
   }
 }

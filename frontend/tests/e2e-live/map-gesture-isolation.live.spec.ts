@@ -317,7 +317,7 @@ test("live mobile map keeps pinch and one-finger pan inside the map", async ({
         { id: 1, x: centerX + 24, y: centerY, force: 1 },
       ],
     })
-    await page.waitForTimeout(60)
+    await waitForAnimationFrames(page, 2)
     await touchSession!.send("Input.dispatchTouchEvent", {
       type: "touchMove",
       touchPoints: [
@@ -325,7 +325,7 @@ test("live mobile map keeps pinch and one-finger pan inside the map", async ({
         { id: 1, x: centerX + 52, y: centerY, force: 1 },
       ],
     })
-    await page.waitForTimeout(60)
+    await waitForAnimationFrames(page, 2)
     await touchSession!.send("Input.dispatchTouchEvent", {
       type: "touchMove",
       touchPoints: [
@@ -353,12 +353,12 @@ test("live mobile map keeps pinch and one-finger pan inside the map", async ({
       type: "touchStart",
       touchPoints: [{ id: 0, x: panOrigin.x, y: panOrigin.y, force: 1 }],
     })
-    await page.waitForTimeout(60)
+    await waitForAnimationFrames(page, 2)
     await touchSession!.send("Input.dispatchTouchEvent", {
       type: "touchMove",
       touchPoints: [{ id: 0, x: panOrigin.x, y: panOrigin.y + 70, force: 1 }],
     })
-    await page.waitForTimeout(60)
+    await waitForAnimationFrames(page, 2)
     await touchSession!.send("Input.dispatchTouchEvent", {
       type: "touchMove",
       touchPoints: [{ id: 0, x: panOrigin.x, y: panOrigin.y + 145, force: 1 }],
@@ -373,10 +373,31 @@ test("live mobile map keeps pinch and one-finger pan inside the map", async ({
     expect(await readPagePosition(page)).toEqual(pagePositionBeforePan)
     await expectPagePositionStableForFrames(page, pagePositionBeforePan, "pan")
   } finally {
-    await touchSession!.send("Emulation.setTouchEmulationEnabled", { enabled: false })
-    await touchSession!.detach()
+    try {
+      await touchSession!
+        .send("Emulation.setTouchEmulationEnabled", { enabled: false })
+        .catch(() => undefined)
+    } finally {
+      await touchSession!.detach().catch(() => undefined)
+    }
   }
 })
+
+async function waitForAnimationFrames(page: Page, frameCount: number): Promise<void> {
+  await page.evaluate(
+    (count) =>
+      new Promise<void>((resolve) => {
+        let remaining = count
+        const step = () => {
+          remaining -= 1
+          if (remaining <= 0) resolve()
+          else requestAnimationFrame(step)
+        }
+        requestAnimationFrame(step)
+      }),
+    frameCount
+  )
+}
 
 // Arm before dispatch so the browser, not the test runner, captures the first
 // animation frame after the actual wheel or touchend event.

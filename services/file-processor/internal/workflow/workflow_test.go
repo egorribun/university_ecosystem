@@ -97,12 +97,11 @@ func TestGetValidatedDimension_ErrorsOnExceedingLimit(t *testing.T) {
 
 func TestProcessJob_StructFieldsAreAccessible(t *testing.T) {
 	job := ProcessJob{
-		ID:          "job-123",
-		Type:        "resize",
-		SourceKey:   "source/image.jpg",
-		DestKey:     "dest/image.jpg",
-		Options:     map[string]interface{}{"width": 100},
-		CallbackURL: "http://callback.example.com",
+		ID:        "job-123",
+		Type:      "resize",
+		SourceKey: "source/image.jpg",
+		DestKey:   "dest/image.jpg",
+		Options:   map[string]interface{}{"width": 100},
 	}
 
 	assert.Equal(t, "job-123", job.ID)
@@ -110,7 +109,6 @@ func TestProcessJob_StructFieldsAreAccessible(t *testing.T) {
 	assert.Equal(t, "source/image.jpg", job.SourceKey)
 	assert.Equal(t, "dest/image.jpg", job.DestKey)
 	assert.Equal(t, 100, job.Options["width"])
-	assert.Equal(t, "http://callback.example.com", job.CallbackURL)
 }
 
 func TestProcessResult_StructFieldsAreAccessible(t *testing.T) {

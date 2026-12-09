@@ -531,9 +531,23 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         self, start_date: datetime | None = None, end_date: datetime | None = None
     ) -> tuple[Sequence[Any], Sequence[str]]:
         """Fetch raw news data for high-performance Polars analytics."""
-        likes_count = func.count(func.distinct(models.NewsLike.id)).label("likes_count")
-        comments_count = func.count(func.distinct(models.NewsComment.id)).label(
-            "comments_count"
+        # PERF-032: Pre-aggregate likes and comments in independent subqueries
+        # to eliminate the NewsLike x NewsComment cartesian join explosion.
+        likes_subq = (
+            select(
+                models.NewsLike.news_id.label("news_id"),
+                func.count(models.NewsLike.id).label("likes_count"),
+            )
+            .group_by(models.NewsLike.news_id)
+            .subquery()
+        )
+        comments_subq = (
+            select(
+                models.NewsComment.news_id.label("news_id"),
+                func.count(models.NewsComment.id).label("comments_count"),
+            )
+            .group_by(models.NewsComment.news_id)
+            .subquery()
         )
 
         stmt = (
@@ -541,13 +555,14 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
                 models.News.id,
                 models.News.title,
                 models.News.created_at,
-                likes_count,
-                comments_count,
+                func.coalesce(likes_subq.c.likes_count, 0).label("likes_count"),
+                func.coalesce(comments_subq.c.comments_count, 0).label(
+                    "comments_count"
+                ),
                 func.date_trunc("day", models.News.created_at).label("date"),
             )
-            .outerjoin(models.NewsLike, models.NewsLike.news_id == models.News.id)
-            .outerjoin(models.NewsComment, models.NewsComment.news_id == models.News.id)
-            .group_by(models.News.id)
+            .outerjoin(likes_subq, likes_subq.c.news_id == models.News.id)
+            .outerjoin(comments_subq, comments_subq.c.news_id == models.News.id)
         )
         if start_date:
             stmt = stmt.where(models.News.created_at >= start_date)

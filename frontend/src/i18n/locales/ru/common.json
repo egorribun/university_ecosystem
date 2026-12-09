@@ -61,6 +61,10 @@
   "select": {
     "placeholder": "Выберите..."
   },
+  "placeholders": {
+    "email": "name@university.edu",
+    "inviteCode": "ABCD-1234"
+  },
   "dialogs": {
     "unsavedChanges": {
       "title": "Отменить изменения?",

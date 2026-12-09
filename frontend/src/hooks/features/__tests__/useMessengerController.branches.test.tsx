@@ -3822,4 +3822,35 @@ describe("useMessengerController — uncovered arms of the messenger projection"
 
     expect(result.current.moreChatsError).toBe(false)
   })
+
+  it("falls back to id localeCompare when hydrated or older pages contain an invalid timestamp", async () => {
+    seedChat("chat-1")
+    mocks.chatApi.getMessages
+      .mockResolvedValueOnce({
+        items: [
+          message("msg-z", { created_at: "not-a-date" }),
+          message("msg-b", { created_at: "2026-10-30T10:00:00.000Z" }),
+        ],
+        has_more: true,
+        next_cursor: "cursor-older",
+      })
+      .mockResolvedValueOnce({
+        items: [message("msg-a", { created_at: "2026-10-30T09:00:00.000Z" })],
+        has_more: false,
+        next_cursor: null,
+      })
+
+    const { HookWrapper } = createQueryHarness()
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+
+    await waitFor(() => expect(result.current.messages).toHaveLength(2))
+    expect(result.current.messages.map((item) => item.id)).toEqual(["msg-b", "msg-z"])
+
+    await act(async () => {
+      await result.current.handleLoadOlderMessages()
+    })
+
+    await waitFor(() => expect(result.current.messages).toHaveLength(3))
+    expect(result.current.messages.map((item) => item.id)).toEqual(["msg-a", "msg-b", "msg-z"])
+  })
 })

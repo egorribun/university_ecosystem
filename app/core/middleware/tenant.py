@@ -165,7 +165,9 @@ class TenantContextMiddleware:
                     {"detail": "credentials_invalid"}, status_code=401
                 )
                 if "access_token_v2" in request.cookies:
-                    response.delete_cookie("access_token_v2", path="/")
+                    from app.services.auth.login_service import LoginService
+
+                    LoginService.clear_access_token_cookie(response)
                 await response(scope, receive, send)
                 return
             # Only absent credentials bootstrap through operator authority.

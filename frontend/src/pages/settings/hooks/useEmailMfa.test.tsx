@@ -532,4 +532,31 @@ describe("useEmailMfa", () => {
       severity: "error",
     })
   })
+
+  it("ignores handleDisableEmailMfa while another email MFA request is busy", async () => {
+    const pending = deferred<typeof challenge>()
+    mocks.startEmailMfaEnablement.mockReturnValueOnce(pending.promise)
+    const openStepUpFor = vi.fn()
+    const { result } = renderHook(() => useEmailMfa({ setSnackbar: vi.fn(), openStepUpFor }))
+
+    let startPromise!: Promise<void>
+    act(() => {
+      startPromise = result.current.handleStartEmailMfa()
+    })
+    expect(result.current.emailMfaBusy).toBe(true)
+
+    try {
+      act(() => {
+        result.current.handleDisableEmailMfa()
+      })
+      expect(openStepUpFor).not.toHaveBeenCalled()
+    } finally {
+      await act(async () => {
+        pending.resolve(challenge)
+        await startPromise
+      })
+    }
+
+    expect(result.current.emailMfaBusy).toBe(false)
+  })
 })

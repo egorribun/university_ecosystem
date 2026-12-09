@@ -70,6 +70,7 @@ export function NewChatModal({
     active: open,
     onDeactivate: onClose,
     initialFocus: false,
+    escapeDeactivates: false,
     returnFocus: true,
   })
 
@@ -276,33 +277,58 @@ export function NewChatModal({
                   role="tablist"
                   aria-label={t("messenger:modeToggle")}
                 >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={!isGroupMode}
-                    onClick={() => setMode("dm")}
-                    className={`min-h-[44px] rounded-md px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                      !isGroupMode
-                        ? "bg-surface text-text-primary shadow-xs"
-                        : "text-text-secondary hover:text-text-primary"
-                    }`}
-                  >
-                    {t("messenger:modeDirect")}
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={isGroupMode}
-                    onClick={() => setMode("group")}
-                    className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-md px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                      isGroupMode
-                        ? "bg-surface text-text-primary shadow-xs"
-                        : "text-text-secondary hover:text-text-primary"
-                    }`}
-                  >
-                    <Users className="size-4" strokeWidth={2.25} aria-hidden="true" />
-                    {t("messenger:modeGroup")}
-                  </button>
+                  {(["dm", "group"] as const).map((tabMode) => {
+                    const selected = tabMode === "group" ? isGroupMode : !isGroupMode
+                    return (
+                      <button
+                        key={tabMode}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        tabIndex={selected ? 0 : -1}
+                        onClick={() => setMode(tabMode)}
+                        onKeyDown={(event) => {
+                          if (
+                            event.key !== "ArrowLeft" &&
+                            event.key !== "ArrowRight" &&
+                            event.key !== "Home" &&
+                            event.key !== "End"
+                          ) {
+                            return
+                          }
+                          event.preventDefault()
+                          const tabs =
+                            event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>(
+                              '[role="tab"]'
+                            )
+                          const nextMode =
+                            event.key === "Home"
+                              ? "dm"
+                              : event.key === "End"
+                                ? "group"
+                                : isGroupMode
+                                  ? "dm"
+                                  : "group"
+                          setMode(nextMode)
+                          tabs[nextMode === "dm" ? 0 : 1]!.focus()
+                        }}
+                        className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-md px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                          selected
+                            ? "bg-surface text-text-primary shadow-xs"
+                            : "text-text-secondary hover:text-text-primary"
+                        }`}
+                      >
+                        {tabMode === "group" ? (
+                          <>
+                            <Users className="size-4" strokeWidth={2.25} aria-hidden="true" />
+                            {t("messenger:modeGroup")}
+                          </>
+                        ) : (
+                          t("messenger:modeDirect")
+                        )}
+                      </button>
+                    )
+                  })}
                 </div>
               )}
 

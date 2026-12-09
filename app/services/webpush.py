@@ -96,13 +96,6 @@ _sync_engine: Engine | None = None
 _Session: sessionmaker[Session] | None = None
 _sync_init_lock = Lock()
 
-# TD-002 / PERF-001: Cap concurrent outgoing WebPush HTTP connections to prevent
-# self-DoS when broadcasting to large subscriber lists (e.g. 500+ recipients).
-# Without a semaphore, asyncio.gather fires all connections simultaneously,
-# exhausting the connection pool and triggering APNS/GCM rate-limit bans.
-# 50 concurrent slots provide high throughput (~50 msg/s) without flooding.
-_PUSH_DELIVERY_SEMAPHORE = asyncio.Semaphore(50)
-
 
 class _PinnedHTTPSAdapter(HTTPAdapter):
     """Route one HTTPS origin to an address validated immediately beforehand."""
@@ -442,9 +435,6 @@ def _log_event(event: str, *, level: int = logging.INFO, **fields: Any) -> None:
         extra["endpoint"] = _mask_endpoint(str(extra["endpoint"]))
     extra["event"] = event
     logger.log(level, "webpush.%s", event, extra=extra)
-    root_logger = logging.getLogger()
-    if root_logger is not logger:  # type: ignore[comparison-overlap]
-        root_logger.log(level, "webpush.%s", event, extra={**extra})
 
 
 def _current_local_time(user: User | None = None) -> time:
@@ -1051,7 +1041,6 @@ async def process_push_results(results: list[WebPushResult]) -> None:
     if not gone_results and not sent_results:
         return
 
-    await _ensure_async_sessionmaker()
     # A competing topic update can deadlock with a batch of subscription rows.
     # Retry only the rolled-back, idempotent database work, never the send.
     attempt = 0

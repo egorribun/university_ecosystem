@@ -59,7 +59,8 @@ on:
         type: string
         default: "3"
 
-permissions: read-all
+permissions:
+  contents: read
 
 concurrency:
   group: build-orchestrated-linux-${{ github.ref }}

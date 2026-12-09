@@ -419,8 +419,9 @@ const MAX_OPTIMAL_SLOT_ITEMS: usize = 2500;
 const MAX_AVAILABLE_BLOCKS: usize = 256;
 const MAX_SLOT_HOURS_PER_BLOCK: usize = 24;
 const MAX_SLOT_CANDIDATES: usize = 4_096;
-// Rayon scheduling overhead dominates small/medium sweep-line batches; keep
-// those calls local while retaining the bounded pool for large workloads.
+// Small batches avoid heap bucket/sort overhead via a stack-allocated pairwise
+// scan; medium batches stay local; large workloads use the bounded Rayon pool.
+const SMALL_CONFLICT_THRESHOLD: usize = 24;
 const PARALLEL_CONFLICT_THRESHOLD: usize = 512;
 const PARITY_ODD: u8 = 0b01;
 const PARITY_EVEN: u8 = 0b10;
@@ -523,56 +524,148 @@ fn get_rayon_pool() -> PyResult<&'static rayon::ThreadPool> {
     }
 }
 
+#[derive(Clone, Copy)]
 struct FastInterval {
     index: u32,
+    day: u8,
     parity_mask: u8,
     start: u32,
     end: u32,
 }
 
+impl FastInterval {
+    const EMPTY: Self = Self {
+        index: 0,
+        day: 0,
+        parity_mask: 0,
+        start: 0,
+        end: 0,
+    };
+}
+
+enum FastItemParse {
+    Skip,
+    Valid(FastInterval),
+    Fallback,
+}
+
+#[inline]
+fn fast_weekday_day(raw: &str) -> Option<u8> {
+    match raw {
+        "monday" => Some(0),
+        "tuesday" => Some(1),
+        "wednesday" => Some(2),
+        "thursday" => Some(3),
+        "friday" => Some(4),
+        "saturday" => Some(5),
+        "sunday" => Some(6),
+        _ => parse_weekday(raw).map(Weekday::number_days_from_monday),
+    }
+}
+
+#[inline]
+fn fast_parity_mask(raw: &str) -> Option<u8> {
+    match raw {
+        "both" => Some(PARITY_BOTH),
+        "odd" => Some(PARITY_ODD),
+        "even" => Some(PARITY_EVEN),
+        _ => parse_standard_parity(raw).map(|parity| parity as u8),
+    }
+}
+
+#[inline]
+fn parse_fast_interval(index: u32, item: &ScheduleItem) -> FastItemParse {
+    if item.start_time >= item.end_time {
+        return FastItemParse::Skip;
+    }
+    let Some(day) = fast_weekday_day(&item.weekday) else {
+        return FastItemParse::Fallback;
+    };
+    let Some(parity_mask) = fast_parity_mask(&item.parity) else {
+        return FastItemParse::Fallback;
+    };
+    let (start, end) = if item.start_time >= 0 && item.end_time <= 86_400 {
+        (item.start_time as u32, item.end_time as u32)
+    } else {
+        let (window_start, window_end) = recurring_time_window(item);
+        if window_end > 86_400 {
+            return FastItemParse::Fallback;
+        }
+        (window_start as u32, window_end as u32)
+    };
+    FastItemParse::Valid(FastInterval {
+        index,
+        day,
+        parity_mask,
+        start,
+        end,
+    })
+}
+
+fn try_batch_detect_small(items: &[ScheduleItem]) -> Option<Vec<(u32, u32)>> {
+    let mut slots = [FastInterval::EMPTY; SMALL_CONFLICT_THRESHOLD];
+    let mut len = 0usize;
+    for (idx, item) in items.iter().enumerate() {
+        match parse_fast_interval(idx as u32, item) {
+            FastItemParse::Skip => {}
+            FastItemParse::Valid(slot) => {
+                slots[len] = slot;
+                len += 1;
+            }
+            FastItemParse::Fallback => return None,
+        }
+    }
+
+    let active = &slots[..len];
+    let mut pairs = Vec::new();
+    for left_pos in 0..active.len() {
+        let left = active[left_pos];
+        for right in &active[left_pos + 1..] {
+            if left.day == right.day
+                && left.start < right.end
+                && right.start < left.end
+                && (left.parity_mask & right.parity_mask) != 0
+            {
+                pairs.push((left.index, right.index));
+            }
+        }
+    }
+    Some(pairs)
+}
+
 fn try_build_fast_buckets(items: &[ScheduleItem]) -> Option<[Vec<FastInterval>; 7]> {
     let mut buckets: [Vec<FastInterval>; 7] = std::array::from_fn(|_| Vec::new());
     for (idx, item) in items.iter().enumerate() {
-        if item.start_time >= item.end_time {
-            continue;
+        match parse_fast_interval(idx as u32, item) {
+            FastItemParse::Skip => {}
+            FastItemParse::Valid(slot) => buckets[usize::from(slot.day)].push(slot),
+            FastItemParse::Fallback => return None,
         }
-        let weekday = parse_weekday(&item.weekday)?;
-        let parity_mask = parse_standard_parity(&item.parity)? as u8;
-        let (start, end) = recurring_time_window(item);
-        if end > 86_400 {
-            return None;
-        }
-        buckets[usize::from(weekday.number_days_from_monday())].push(FastInterval {
-            index: idx as u32,
-            parity_mask,
-            start: start as u32,
-            end: end as u32,
-        });
     }
     Some(buckets)
 }
 
-fn sweep_day_bucket(
+fn sweep_day_bucket_into(
     bucket: &mut [FastInterval],
-    remaining_cap: usize,
-) -> PyResult<Vec<(u32, u32)>> {
+    pairs: &mut Vec<(u32, u32)>,
+    max_pairs: usize,
+) -> PyResult<()> {
     bucket.sort_unstable_by_key(|slot| slot.start);
-    let mut pairs = Vec::new();
     for left_pos in 0..bucket.len() {
-        let left = &bucket[left_pos];
+        let left = bucket[left_pos];
         for right in &bucket[left_pos + 1..] {
             if right.start >= left.end {
                 break;
             }
             if (left.parity_mask & right.parity_mask) != 0 {
-                if pairs.len() == remaining_cap {
+                if pairs.len() == max_pairs {
                     return Err(conflict_pairs_cap_error());
                 }
                 pairs.push(ordered_pair(left.index, right.index));
             }
         }
     }
-    Ok(pairs)
+    Ok(())
 }
 
 fn batch_detect_fast(
@@ -582,15 +675,18 @@ fn batch_detect_fast(
     let mut pairs = Vec::new();
     if item_count < PARALLEL_CONFLICT_THRESHOLD {
         for bucket in &mut buckets {
-            let mut day_pairs = sweep_day_bucket(bucket, MAX_CONFLICT_PAIRS - pairs.len())?;
-            pairs.append(&mut day_pairs);
+            sweep_day_bucket_into(bucket, &mut pairs, MAX_CONFLICT_PAIRS)?;
         }
     } else {
         let pool = get_rayon_pool()?;
         let day_results: PyResult<Vec<Vec<(u32, u32)>>> = pool.install(|| {
             buckets
                 .par_iter_mut()
-                .map(|bucket| sweep_day_bucket(bucket, MAX_CONFLICT_PAIRS))
+                .map(|bucket| {
+                    let mut day_pairs = Vec::new();
+                    sweep_day_bucket_into(bucket, &mut day_pairs, MAX_CONFLICT_PAIRS)?;
+                    Ok(day_pairs)
+                })
                 .collect()
         });
         for mut day_pairs in day_results? {
@@ -778,10 +874,21 @@ pub fn batch_detect_conflicts(
                 )));
             }
 
-            let pair_indices = match try_build_fast_buckets(&items) {
-                Some(buckets) => batch_detect_fast(buckets, items.len())?,
-                None => batch_detect_general(&items)?,
+            let pair_indices = if items.len() <= SMALL_CONFLICT_THRESHOLD {
+                match try_batch_detect_small(&items) {
+                    Some(pairs) => pairs,
+                    None => batch_detect_general(&items)?,
+                }
+            } else {
+                match try_build_fast_buckets(&items) {
+                    Some(buckets) => batch_detect_fast(buckets, items.len())?,
+                    None => batch_detect_general(&items)?,
+                }
             };
+
+            if pair_indices.is_empty() {
+                return Ok(Vec::new());
+            }
 
             Ok(pair_indices
                 .into_iter()
@@ -2974,6 +3081,124 @@ mod tests {
         }
         let err_result = batch_detect_conflicts(huge_items);
         assert!(err_result.is_err());
+
+        // Exercise small fast-path skip/fallback and medium (>24) fast-bucket skip/fallback.
+        let mut small_with_skip = vec![
+            item1.clone(),
+            ScheduleItem {
+                id: Some(99),
+                weekday: "monday".to_string(),
+                start_time: 2000,
+                end_time: 1000,
+                parity: "both".to_string(),
+            },
+            item2.clone(),
+        ];
+        assert_eq!(
+            batch_detect_conflicts(small_with_skip.clone())
+                .unwrap()
+                .len(),
+            1
+        );
+        small_with_skip.push(ScheduleItem {
+            id: Some(100),
+            weekday: "custom-day".to_string(),
+            start_time: 1000,
+            end_time: 2000,
+            parity: "both".to_string(),
+        });
+        assert_eq!(batch_detect_conflicts(small_with_skip).unwrap().len(), 1);
+
+        // Exercise all canonical fast-path weekdays, parities, non-canonical
+        // fallback parsers, negative/epoch-offset/overnight timestamps, and
+        // same-day non-overlapping / opposite-parity branches for 100% coverage.
+        let canonical_week: Vec<ScheduleItem> = [
+            ("monday", "both", 1000i64, 2000i64),
+            ("monday", "both", 3000, 4000),
+            ("monday", "both", 100, 500),
+            ("tuesday", "odd", 1000, 2000),
+            ("tuesday", "even", 1000, 2000),
+            ("wednesday", "even", 1000, 2000),
+            ("thursday", "BOTH", 86_400 + 1000, 86_400 + 2000),
+            ("friday", "odd", -3600, -1800),
+            ("saturday", "even", 1000, 2000),
+            ("sunday", "both", 1000, 2000),
+            ("Monday", "both", 5000, 6000),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(
+            |(idx, (weekday, parity, start_time, end_time))| ScheduleItem {
+                id: Some(idx as i32),
+                weekday: weekday.to_string(),
+                start_time,
+                end_time,
+                parity: parity.to_string(),
+            },
+        )
+        .collect();
+        assert!(batch_detect_conflicts(canonical_week).unwrap().is_empty());
+
+        // Exercise custom parity and overnight spillover fallbacks from small path.
+        let custom_parity_items = vec![
+            item1.clone(),
+            ScheduleItem {
+                id: Some(101),
+                weekday: "monday".to_string(),
+                start_time: 1000,
+                end_time: 2000,
+                parity: "biweekly-custom".to_string(),
+            },
+        ];
+        assert_eq!(
+            batch_detect_conflicts(custom_parity_items).unwrap().len(),
+            1
+        );
+        let overnight_items = vec![
+            ScheduleItem {
+                id: Some(102),
+                weekday: "monday".to_string(),
+                start_time: 85_000,
+                end_time: 87_000,
+                parity: "both".to_string(),
+            },
+            ScheduleItem {
+                id: Some(103),
+                weekday: "tuesday".to_string(),
+                start_time: 100,
+                end_time: 500,
+                parity: "both".to_string(),
+            },
+        ];
+        assert_eq!(batch_detect_conflicts(overnight_items).unwrap().len(), 1);
+
+        let mut medium_items: Vec<ScheduleItem> = (0..26i32)
+            .map(|i| ScheduleItem {
+                id: Some(i),
+                weekday: "wednesday".to_string(),
+                start_time: i64::from(i) * 1000,
+                end_time: i64::from(i) * 1000 + 500,
+                parity: "both".to_string(),
+            })
+            .collect();
+        medium_items.push(ScheduleItem {
+            id: Some(999),
+            weekday: "wednesday".to_string(),
+            start_time: 500,
+            end_time: 500,
+            parity: "both".to_string(),
+        });
+        assert!(batch_detect_conflicts(medium_items.clone())
+            .unwrap()
+            .is_empty());
+        medium_items.push(ScheduleItem {
+            id: Some(1000),
+            weekday: "custom-medium".to_string(),
+            start_time: 100,
+            end_time: 200,
+            parity: "both".to_string(),
+        });
+        assert!(batch_detect_conflicts(medium_items).unwrap().is_empty());
     }
 
     #[test]

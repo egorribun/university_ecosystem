@@ -387,7 +387,7 @@ export const ensureCsrfCookie = (): Promise<void> => {
   // build time, so this branch tree-shakes from prod (verifiable via
   // `grep -l "MODE === \"test\"" dist/client/assets/*.js` returning empty).
   if (import.meta.env.MODE === "test") return Promise.resolve()
-  if (document.cookie.includes("csrf_token=")) return Promise.resolve()
+  if (hasReadableCsrfCookie()) return Promise.resolve()
   if (_csrfBootstrapPromise) return _csrfBootstrapPromise
   _csrfBootstrapPromise = fetch("/api/v1/auth/csrf-cookie", {
     method: "GET",

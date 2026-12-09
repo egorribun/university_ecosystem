@@ -76,6 +76,7 @@ describe("ForwardModal contracts", () => {
       active: true,
       onDeactivate: onClose,
       initialFocus: false,
+      escapeDeactivates: false,
       returnFocus: true,
     })
   })

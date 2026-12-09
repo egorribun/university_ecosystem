@@ -71,8 +71,10 @@ async def test_logout_success_bearer(async_client, user_factory, db_session):
     assert session.revoked_at is not None
     assert session.signing_key is not None
 
-    # Execute: Logout without being logged in
+    # Execute: Logout without being logged in (refresh anonymous CSRF handshake
+    # so signed-CSRF environments match the cleared session cookie).
     async_client.cookies.delete("access_token_v2")
+    await async_client.get("/auth/csrf-cookie")
     response = await async_client.post("/auth/logout")
 
     # Assert: Should still return 200 for idempotency/privacy

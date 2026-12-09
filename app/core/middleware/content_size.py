@@ -125,20 +125,9 @@ class ContentSizeLimitMiddleware:
         # temp file on disk when data exceeds max_size — a blocking open() syscall.
         # Run construction in a thread pool to keep the event loop responsive.
         _threshold = self._MEM_BUFFER_THRESHOLD
-        # Fast-path for data knowing length is small (RAM only without spooled threads)
-        cl_header = request.headers.get("content-length")
-        if cl_header is not None and int(cl_header) <= _threshold:
-            chunks: list[bytes] = []
-            async for chunk in request.stream():
-                chunks.append(chunk)
-            body_bytes = b"".join(chunks)
-            if len(body_bytes) > self._max_bytes:
-                # Should not happen if cl_header exists, but keep safety parity
-                await self._send_payload_error(request, send)
-                return None, True
-            return self._build_replay(request, body_bytes), False
 
-        # Slow-path for chunked data or huge files
+        # Stream chunked / unknown-length bodies into RAM up to _threshold,
+        # spilling to a SpooledTemporaryFile above that.
         buffer = bytearray()
         tmpfile: Any = None
         accumulated = 0

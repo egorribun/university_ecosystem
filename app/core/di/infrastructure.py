@@ -101,6 +101,8 @@ class InfrastructureProvider(Provider):
             str(settings.cache_redis_url),
             decode_responses=False,
             max_connections=20,
+            socket_timeout=2.0,
+            socket_connect_timeout=2.0,
         )
         try:
             yield FraudDetectionService(redis_client=client)

@@ -662,6 +662,29 @@ describe("login", () => {
     ).rejects.toBe(error)
   })
 
+  it("completes login cleanly when updating the session signing key rejects", async () => {
+    const w = makeWires({
+      updateSessionSigningKey: vi.fn().mockRejectedValueOnce(new Error("keystore unavailable")),
+    })
+    mocks.apiPost.mockResolvedValueOnce({
+      status: 200,
+      data: { user: fullUser(), session: { signing_key: "sk-reject" } },
+    })
+    const { result } = renderApi(w)
+
+    let out: unknown = "unset"
+    await act(async () => {
+      out = await result.current.login("a@b.dev", "pw")
+    })
+
+    expect(out).toBeNull()
+    expect(w.updateSessionSigningKey).toHaveBeenCalledWith("sk-reject")
+    expect(mocks.incrementSessionEpoch).toHaveBeenCalled()
+    expect(w.setUser).toHaveBeenCalledWith(expect.objectContaining({ id: "u-1" }))
+    expect(w.updatePendingMfa).toHaveBeenCalledWith(null)
+    expect(w.setAuthOperation).toHaveBeenLastCalledWith(false)
+  })
+
   it("re-throws non-423 errors unchanged (line 198)", async () => {
     useLogoutNoticeStore.setState({ notice: "server-unconfirmed" })
     const w = makeWires()
@@ -2634,6 +2657,33 @@ describe("login MFA browser-session boundary", () => {
 
     expect(w.updateSessionSigningKey).toHaveBeenCalledWith("sk-login")
     expect(w.setUser).toHaveBeenCalledWith(expect.objectContaining({ id: "u-1" }))
+  })
+
+  it("completes login MFA verification cleanly when updating the session signing key rejects", async () => {
+    const w = makeWires({
+      updateSessionSigningKey: vi.fn().mockRejectedValueOnce(new Error("keystore unavailable")),
+    })
+    mocks.apiPost.mockResolvedValueOnce({
+      status: 200,
+      data: { user: fullUser(), session: { signing_key: "sk-mfa-reject" } },
+    })
+    const { result } = renderApi(w)
+
+    let verified = false
+    await act(async () => {
+      verified = await result.current.submitMfaChallenge({
+        method: "totp",
+        code: "123456",
+        challengeToken: "ct-login",
+      })
+    })
+
+    expect(verified).toBe(true)
+    expect(w.updateSessionSigningKey).toHaveBeenCalledWith("sk-mfa-reject")
+    expect(mocks.incrementSessionEpoch).toHaveBeenCalled()
+    expect(w.setUser).toHaveBeenCalledWith(expect.objectContaining({ id: "u-1" }))
+    expect(w.updatePendingMfa).toHaveBeenCalledWith(null)
+    expect(w.setAuthOperation).toHaveBeenLastCalledWith(false)
   })
 })
 

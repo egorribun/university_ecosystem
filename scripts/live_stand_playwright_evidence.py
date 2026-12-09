@@ -2201,8 +2201,8 @@ _PLAYWRIGHT_HTTP_STATUS_CHECKS = {
         "topics-cleanup-retry",
     )
 }
-# Keep the existing hard output bound as the closed check set grows.
-_PLAYWRIGHT_HTTP_STATUS_LIMIT = 104
+# Match TS MAX_RECORDS (2 projects × closed check set × 2 attempts = 132).
+_PLAYWRIGHT_HTTP_STATUS_LIMIT = 2 * len(_PLAYWRIGHT_HTTP_STATUS_CHECKS) * 2
 
 
 _PLAYWRIGHT_RETRY_DECISION_LINE = re.compile(

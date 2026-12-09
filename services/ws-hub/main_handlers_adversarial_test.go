@@ -105,7 +105,7 @@ func TestAdversarial_RedisPingCache_TTLAndConcurrency(t *testing.T) {
 	// Wait for TTL expiry
 	time.Sleep(150 * time.Millisecond) // bound: wait for redis ping cache TTL expiry
 
-	// Post-TTL ping must now fail with simulated network outage
+	// Post-TTL ping must now fail with redacted static unhealthy status
 	statusExpired := cache.ping(ctx, rdb, ttl)
-	assert.Equal(t, "simulated network outage", statusExpired, "Expired cache must re-query and return error")
+	assert.Equal(t, "unhealthy", statusExpired, "Expired cache must re-query and return redacted status")
 }

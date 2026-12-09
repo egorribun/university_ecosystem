@@ -1,14 +1,73 @@
-# MOD-31-01: golangci-lint config for file-processor.
-# `exhaustive` catches unchecked enum additions that silently fall through switch
-# statements. `gosec` catches common Go security anti-patterns.
+# Aligned with repository root .golangci.yml (GO-024).
 version: "2"
+
+run:
+  timeout: 5m
+  concurrency: 4
+
 linters:
+  default: none
   enable:
-    - exhaustive
-    - govet
     - errcheck
-    - staticcheck
     - gosec
+    - govet
+    - staticcheck
+    - exhaustive
+    - godot
+    - noctx
+    - bodyclose
+    - contextcheck
+    - cyclop
+    - gocognit
+    - misspell
+    - revive
+    - unconvert
+    - unused
+
   settings:
     exhaustive:
       default-signifies-exhaustive: true
+
+    errcheck:
+      check-blank: true
+
+    gosec:
+      excludes:
+        - G104
+
+    cyclop:
+      max-complexity: 15
+
+    gocognit:
+      min-complexity: 30
+
+    revive:
+      rules:
+        - name: exported
+          severity: warning
+        - name: var-naming
+          severity: warning
+
+  exclusions:
+    paths:
+      - vendor
+      - gen
+      - mocks
+    rules:
+      - path: "_test\\.go"
+        linters:
+          - godot
+          - revive
+          - errcheck
+          - gosec
+          - gocognit
+          - cyclop
+          - noctx
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+formatters:
+  enable:
+    - gofmt

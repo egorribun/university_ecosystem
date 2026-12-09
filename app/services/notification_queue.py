@@ -82,6 +82,7 @@ async def _lock_dead_lettered_jobs(
             NotificationQueueJob.id.in_(job_ids),
             NotificationQueueJob.dead_lettered.is_(True),
         )
+        .order_by(NotificationQueueJob.id)
         .with_for_update()
     )
     jobs = list(result.scalars().all())

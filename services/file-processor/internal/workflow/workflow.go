@@ -37,9 +37,8 @@ type ProcessJob struct {
 	// workflow. The proof is verified at the transport boundary and must not be
 	// persisted in durable Temporal history; the exact object-bound keys are
 	// carried as the already-authorized job fields instead.
-	Capability  string                 `json:"capability"`
-	Options     map[string]interface{} `json:"options"`
-	CallbackURL string                 `json:"callback_url,omitempty"`
+	Capability string                 `json:"capability"`
+	Options    map[string]interface{} `json:"options"`
 }
 
 // ProcessResult represents the result of a processing job.

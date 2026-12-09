@@ -77,6 +77,7 @@ function EventDetailContent({ id }: { id: string }) {
     initialRegistered: event?.is_registered ?? false,
     initialParticipantCount: event?.participant_count ?? 0,
     initialQrToken: event?.my_qr_token ?? undefined,
+    qrStorage: "memory",
   })
 
   /* ── Registration window ──
@@ -108,6 +109,13 @@ function EventDetailContent({ id }: { id: string }) {
   /* ── Firefox fallback: JS-driven reading progress bar ── */
   const progressRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    if (
+      typeof CSS !== "undefined" &&
+      typeof CSS.supports === "function" &&
+      CSS.supports("animation-timeline", "scroll()")
+    ) {
+      return
+    }
     let ticking = false
     let pendingFrame: number | null = null
     const onScroll = () => {

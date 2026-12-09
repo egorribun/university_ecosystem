@@ -127,6 +127,28 @@ describe("queryClient — IDB persister", () => {
     await expect(persister.persistClient(makeClient())).rejects.toBe(boom)
   })
 
+  it("estimates non-finite numbers and non-JSON array entries without failing persistence", async () => {
+    const persister = createIDBPersister("non-json-values")
+    const client = makeClient({
+      clientState: {
+        queries: [
+          {
+            queryKey: ["mixed"],
+            queryHash: '["mixed"]',
+            dehydratedAt: 1,
+            state: {
+              data: [Number.NaN, Number.POSITIVE_INFINITY, () => undefined, Symbol("ignored")],
+            },
+          },
+        ] as never,
+        mutations: [],
+      },
+    })
+
+    await expect(persister.persistClient(client)).resolves.toBeUndefined()
+    expect(idbSet).toHaveBeenCalledWith("non-json-values", client)
+  })
+
   it("falls back to the default quota when storage estimation rejects", async () => {
     // Import a fresh module after installing the rejecting browser API so the
     // lazy quota resolver exercises its asynchronous catch contract directly.

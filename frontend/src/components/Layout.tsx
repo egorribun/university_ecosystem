@@ -84,7 +84,7 @@ const Layout = ({ children, className }: LayoutProps) => {
             animate={{ height: "auto", opacity: 1 }}
             exit={prefersReducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
             transition={prefersReducedMotion ? { duration: 0 } : undefined}
-            className="sticky top-0 z-sticky flex w-full items-center justify-center gap-2 bg-warning-bg py-1 text-badge font-semibold uppercase tracking-wider text-warning-text"
+            className="sticky top-0 z-sticky flex w-full items-center justify-center gap-2 bg-warning-bg py-1 text-badge font-semibold text-warning-text"
           >
             <WifiOff className="size-(--size-icon-sm)" aria-hidden="true" />
             <span>{t("offlineIndicator.offline")}</span>

@@ -259,6 +259,7 @@ def test_build_schedule_reminder_message():
 @pytest.mark.asyncio
 async def test_generate_schedule_reminders(monkeypatch):
     db = AsyncMock()
+    db.get_bind = MagicMock(return_value=None)
     # Mock schedules
     mock_schedule = Schedule()
     mock_schedule.id = "s1"

@@ -61,7 +61,6 @@ def nats_server():
 
 
 @pytest.mark.asyncio
-@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 async def test_nats_dlq_integration_flow(nats_server, db_session) -> None:
     port = nats_server.get_exposed_port(4222)
     host = nats_server.get_container_host_ip()

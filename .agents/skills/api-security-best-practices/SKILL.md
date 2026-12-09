@@ -10,7 +10,7 @@ date_added: "2026-02-27"
 
 ## Overview
 
-Guide developers in building secure APIs by implementing authentication, authorization, input validation, rate limiting, and protection against common vulnerabilities. This skill covers security patterns for REST, GraphQL, and WebSocket APIs.
+Guide developers in building secure APIs by implementing authentication, authorization, input validation, rate limiting, and protection against common vulnerabilities. **University Ecosystem repo override:** use Valibot (`valibot`, never `zod`) for frontend validation, Argon2id (never `bcrypt`) for password hashing, and REST/WebSocket (no FastAPI GraphQL in MVP v1.0.0 per ADR-046).
 
 ## When to Use This Skill
 

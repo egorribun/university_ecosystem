@@ -25,11 +25,12 @@ from app.auth.schemas import (
     TotpEnrollmentStartIn,
     TotpEnrollmentStartOut,
 )
+from app.core.config import settings
 from app.core.fingerprint import extract_request_fingerprint
 from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
-from app.core.ratelimit import RateLimitExceeded
+from app.core.ratelimit import RateLimitExceeded, sensitive_route_limit
 from app.models import User
 from app.models.auth import MfaTotpEnrollment
 from app.schemas.schemas import (
@@ -232,7 +233,10 @@ async def start_totp_enrollment_endpoint(
 @router.post(
     "/mfa/totp/confirm",
     response_model=MfaTotpEnrollmentOut,
-    dependencies=[Depends(require_fresh_mfa)],
+    dependencies=[
+        Depends(require_fresh_mfa),
+        Depends(sensitive_route_limit(limit_value=settings.rate_limit_auth_mfa)),
+    ],
 )
 @inject
 async def confirm_totp_enrollment(

@@ -1193,10 +1193,9 @@ describe("useEventRegistration (branches)", () => {
     expect(result.current.qrToken).toBeUndefined()
   })
 
-  it("keeps loading until every concurrent operation in the current scope settles", async () => {
+  it("guards against duplicate concurrent register submissions in the same scope", async () => {
     const requestA = deferred<{ data: { qr_token: string } }>()
-    const requestB = deferred<{ data: { qr_token: string } }>()
-    mockPost.mockReturnValueOnce(requestA.promise).mockReturnValueOnce(requestB.promise)
+    mockPost.mockReturnValueOnce(requestA.promise)
     const { result } = renderHook(() =>
       useEventRegistration({
         eventId,
@@ -1211,23 +1210,17 @@ describe("useEventRegistration (branches)", () => {
       void result.current.register()
     })
     expect(result.current.isLoading).toBe(true)
+    expect(mockPost).toHaveBeenCalledTimes(1)
 
     await act(async () => {
       requestA.resolve({ data: { qr_token: "qr-A" } })
       await requestA.promise
       await Promise.resolve()
     })
-    expect(result.current.isLoading).toBe(true)
-
-    await act(async () => {
-      requestB.resolve({ data: { qr_token: "qr-B" } })
-      await requestB.promise
-      await Promise.resolve()
-    })
     expect(result.current.isLoading).toBe(false)
     expect(result.current.isRegistered).toBe(true)
-    expect(result.current.participantCount).toBe(4)
-    expect(result.current.qrToken).toBe("qr-B")
+    expect(result.current.participantCount).toBe(3)
+    expect(result.current.qrToken).toBe("qr-A")
   })
 
   it("settles a pending registration after unmount without side effects", async () => {
@@ -1944,5 +1937,116 @@ describe("useEventRegistration (branches)", () => {
     expect(result.current.registration.qrToken).toBe("captured-action-qr")
     expect(result.current.registration.isLoading).toBe(false)
     expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBe("1")
+  })
+
+  it("clears a persisted QR token on logout and ignores storage removal failures", async () => {
+    mockPost.mockResolvedValue({ data: { qr_token: "logout-qr" } })
+    const initialProps: HookProps = {
+      eventId,
+      user: mockUser,
+      initialRegistered: false,
+    }
+    const { result, rerender } = renderHook((props: HookProps) => useEventRegistration(props), {
+      initialProps,
+    })
+
+    await act(async () => {
+      await result.current.register()
+    })
+    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBe("logout-qr")
+
+    rerender({ ...initialProps, user: null })
+    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBeNull()
+
+    // Re-register and verify a failing removeItem on logout is swallowed cleanly.
+    rerender(initialProps)
+    await act(async () => {
+      await result.current.register()
+    })
+    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBe("logout-qr")
+
+    const removeSpy = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new Error("storage remove failed")
+    })
+    try {
+      expect(() => rerender({ ...initialProps, user: null })).not.toThrow()
+      expect(removeSpy).toHaveBeenCalledWith(`event:qr:${eventId}:123`)
+    } finally {
+      removeSpy.mockRestore()
+    }
+  })
+
+  it("ignores a duplicate unregister call while an unregister request is already in flight", async () => {
+    const pendingDelete = deferred<{ data: null }>()
+    mockDelete.mockReturnValueOnce(pendingDelete.promise)
+
+    const { result } = renderHook(() =>
+      useEventRegistration({
+        eventId,
+        user: mockUser,
+        initialRegistered: true,
+        initialParticipantCount: 5,
+      })
+    )
+
+    act(() => {
+      void result.current.unregister()
+      void result.current.unregister()
+    })
+    expect(mockDelete).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      pendingDelete.resolve({ data: null })
+      await pendingDelete.promise
+    })
+
+    expect(result.current.isRegistered).toBe(false)
+    expect(result.current.participantCount).toBe(4)
+    expect(result.current.isLoading).toBe(false)
+  })
+
+  it("retains remaining pending operation tokens for a scope when one of two settles", async () => {
+    const firstReq = deferred<{ data: { qr_token: string } }>()
+    const secondReq = deferred<{ data: { qr_token: string } }>()
+    mockPost
+      .mockReturnValueOnce(firstReq.promise)
+      .mockResolvedValueOnce({ data: { qr_token: "scope-b-qr" } })
+      .mockReturnValueOnce(secondReq.promise)
+
+    const initialProps: HookProps = {
+      eventId: "event-a",
+      user: mockUser,
+      initialRegistered: false,
+    }
+    const { result, rerender } = renderHook((props: HookProps) => useEventRegistration(props), {
+      initialProps,
+    })
+    const registerScopeA = result.current.register
+
+    act(() => {
+      void registerScopeA()
+    })
+
+    rerender({ eventId: "event-b", user: mockUser, initialRegistered: false })
+    await act(async () => {
+      await result.current.register()
+    })
+
+    // Start a second operation against the captured scope A while the first is still pending.
+    act(() => {
+      void registerScopeA()
+    })
+    expect(mockPost).toHaveBeenCalledTimes(3)
+
+    await act(async () => {
+      firstReq.resolve({ data: { qr_token: "scope-a-1" } })
+      await firstReq.promise
+    })
+    await act(async () => {
+      secondReq.resolve({ data: { qr_token: "scope-a-2" } })
+      await secondReq.promise
+    })
+
+    expect(result.current.isLoading).toBe(false)
   })
 })

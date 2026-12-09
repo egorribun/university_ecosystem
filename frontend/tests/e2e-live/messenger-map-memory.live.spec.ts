@@ -94,6 +94,9 @@ test("map open-close cycles reach a heap plateau without listener growth", async
       await expect(page.getByTestId("map-loading-placeholder")).toHaveCount(0)
     })
     expectMemoryPlateau(measured, "map")
+
+    await test.step("R86 mobile drawer and navbar compact-on-scroll cycles reach a heap plateau", () =>
+      verifyDrawerAndNavbarMemoryPlateau(page, cdp, testInfo.project.name))
   } finally {
     await cdp.detach()
   }
@@ -177,4 +180,39 @@ function expectMemoryPlateau({ snapshots, retainedHeap }: MeasuredCycles, surfac
       earlyMax
     )
   }
+}
+
+async function verifyDrawerAndNavbarMemoryPlateau(
+  page: Page,
+  cdp: CDPSession,
+  project: string
+): Promise<void> {
+  if (project === "mobile") {
+    const trigger = page.locator('button[aria-controls="mobile-drawer"]')
+    const drawer = page.locator('#mobile-drawer[role="dialog"]')
+    await expect(trigger).toBeVisible()
+    const drawerMeasured = await measureOpenCloseCycles(page, cdp, async () => {
+      await trigger.click()
+      await expect(drawer).toBeVisible()
+      await page.keyboard.press("Escape")
+      await expect(drawer).toBeHidden()
+    })
+    expectMemoryPlateau(drawerMeasured, "mobile-drawer")
+  }
+
+  await page.goto("/news")
+  await expectRussianLightDocument(page, "/news")
+  const scrollRange = await page.evaluate(
+    () => document.documentElement.scrollHeight - window.innerHeight
+  )
+  expect(scrollRange, "seeded News scrolls past the navbar compact threshold").toBeGreaterThan(180)
+  const targetScrollY = Math.min(scrollRange, 360)
+
+  const navbarMeasured = await measureOpenCloseCycles(page, cdp, async () => {
+    await page.evaluate((y) => window.scrollTo(0, y), targetScrollY)
+    await page.waitForFunction(() => window.scrollY >= 72)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.waitForFunction(() => window.scrollY === 0)
+  })
+  expectMemoryPlateau(navbarMeasured, "navbar-compact-scroll")
 }

@@ -408,6 +408,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
               >
                 {ATTACH_MENU_ITEMS.map((item) => (
                   <button
+                    type="button"
                     id={`chat-attach-type-${item.id}`}
                     key={item.id}
                     onClick={() => handleAttachmentClick(item.id)}

@@ -181,7 +181,9 @@
     "teacherLabel": "Teacher",
     "roomLabel": "Room",
     "editTitle": "Edit lesson",
-    "addTitle": "Add lesson"
+    "editDescription": "Update the lesson details and schedule.",
+    "addTitle": "Add lesson",
+    "addDescription": "Fill in the details to add a new lesson to the schedule."
   },
   "buttons": {
     "edit": "Edit",

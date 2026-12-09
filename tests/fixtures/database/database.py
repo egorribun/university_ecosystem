@@ -7,21 +7,13 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
-from sqlalchemy.ext.compiler import compiles
 
 import app.models  # noqa: F401
 from app.core import database
 from app.core.database import Base, init_database
-
-
-@compiles(JSONB, "sqlite")
-def _compile_jsonb_sqlite(_element, _compiler, **_kwargs):
-    return "TEXT"
-
 
 _TEST_DATABASE_NAME = re.compile(r"(?:^test|[-_]test(?:[-_]|$))", re.IGNORECASE)
 
@@ -579,13 +571,13 @@ async def prepare_database() -> AsyncIterator[tuple[URL, AsyncEngine]]:
         ]
 
         now = datetime.now(UTC)
-        # Cover the previous, current, and next calendar month to handle
-        # tests that use timestamps near month boundaries.
-        months = [
-            now - timedelta(days=32),  # prev month
-            now,  # current month
-            now + timedelta(days=32),  # next month
-        ]
+        # Cover the previous, current, and next calendar month accurately on
+        # every day of the year (avoiding +-32-day offsets that skip February
+        # on Jan 31 or Mar 1-2).
+        first_of_month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        prev_month = (first_of_month - timedelta(days=1)).replace(day=1)
+        next_month = (first_of_month + timedelta(days=32)).replace(day=1)
+        months = [prev_month, first_of_month, next_month]
 
         async with engine.execution_options(
             isolation_level="AUTOCOMMIT"

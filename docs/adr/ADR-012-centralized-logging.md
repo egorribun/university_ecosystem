@@ -4,7 +4,7 @@
 Accepted (Wave 32, 2026-03-26)
 
 ## Context
-All services produce JSON-structured logs (backend: structlog/orjson, Go services: slog, frontend: nginx JSON access logs). Logs are currently only available via `kubectl logs`, making cross-service debugging time-consuming. PII redaction is already enforced at the application layer (RZ-29-02).
+All services produce JSON-structured logs (backend: structlog/orjson, Go services: slog, frontend: originally nginx JSON access logs; since Wave 131 the frontend runs Node 24 SSR via `frontend/scripts/server-prod.mjs` + `server-request-log.mjs` behind Caddy, emitting structured JSON request logs). Logs are currently only available via `kubectl logs`, making cross-service debugging time-consuming. PII redaction is already enforced at the application layer (RZ-29-02).
 
 ## Decision
 Adopt **Grafana Loki** as the log aggregation backend with **Fluent Bit** as the Kubernetes DaemonSet-based log collector and **Grafana Alloy** as the Docker Compose collector.

@@ -81,4 +81,4 @@ def test_batch_detect_conflicts_uses_parity_aware_sweep_without_atomic_rmw_storm
     assert "AtomicBool" not in prod_source
     assert "fn parse_standard_parity(" in prod_source
     assert "fn try_build_fast_buckets(" in prod_source
-    assert "fn sweep_day_bucket(" in prod_source
+    assert "fn sweep_day_bucket_into(" in prod_source

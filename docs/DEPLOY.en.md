@@ -346,7 +346,7 @@ PY
 
 ## Docker image
 
-- `frontend.Dockerfile` uses separate stages for Rust/WASM compilation, build/runtime dependency installation, and the TanStack Start SSR build. The final image uses the digest-pinned `node:24.21.0-alpine` reference, runs as the unprivileged `node` user, and contains only production dependencies, WASM packages, `dist/`, and the SSR launcher.
+- `frontend.Dockerfile` uses separate stages for Rust/WASM compilation, build/runtime dependency installation, and the TanStack Start SSR build. The final image uses the digest-pinned `node:24.21.0-alpine` reference, runs as the unprivileged `app` user (UID `10001`), and contains only production dependencies, WASM packages, `dist/`, and the SSR launcher.
 - `VITE_BACKEND_ORIGIN` remains the frontend build-time fallback. Node SSR first reads the runtime `BACKEND_ORIGIN`, so one immutable image works with different Compose/Helm service names; the chart and Compose already provide the internal backend address. Browser API requests stay same-origin and flow through the gateway.
 - Static files and SSR are served by `frontend/scripts/server-prod.mjs`: hashed files in `assets/` receive `Cache-Control: public, max-age=31536000, immutable`, while HTML receives `no-cache`/`no-store`.
 - The container listens on port `3000` on the internal `frontend_net`; Compose publishes Caddy on host ports `80` and `443`. The local full-Compose Caddyfile serves the app on `:80` without an HTTPS redirect; production browser access must use HTTPS. Caddy proxies requests to `frontend:3000`. Docker health checks `/healthz` inside the container, while `start-docker.ps1` separately verifies the rendered `/login` route through Caddy.
@@ -407,8 +407,8 @@ them when addresses change. If an external load balancer sits before Caddy,
 configure Caddy to trust only that real upstream and verify the sanitized
 forwarded chain.
 
-For Helm, set gateway.config.trustedProxies and wsHub.config.trustedProxies to
-the real ingress source IPs/CIDRs. Set backend.env.TRUSTED_PROXIES to the
+For Helm, set `gateway.config.trustedProxies` and `wsHub.config.trustedProxies` to
+the real ingress source IPs/CIDRs. Set `backend.config.trustedProxies` to the
 Gateway and any upstream hops remaining in the sanitized chain. NetworkPolicy
 selectors restrict reachability but do not configure application header trust.
 Never use guessed addresses or a cluster-wide/private CIDR. Staging values

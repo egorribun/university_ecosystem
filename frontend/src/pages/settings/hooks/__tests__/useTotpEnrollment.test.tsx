@@ -116,6 +116,7 @@ const renderTotpHook = (openStepUpFor = vi.fn()) => {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  acceptBrowserSessionGeneration()
   campus.displayZone = "Europe/Moscow"
   mocks.loading = false
   mocks.user = {
@@ -691,5 +692,32 @@ describe("useTotpEnrollment — cancel and disable", () => {
       mfa_required: false,
     })
     expect(updateUser?.(null)).toBeNull()
+  })
+
+  it("ignores handleDisableTotp while a TOTP request is already busy", async () => {
+    const pending = deferred<TotpEnrollmentStart>()
+    mocks.startTotpEnrollment.mockReturnValueOnce(pending.promise)
+    const openStepUpFor = vi.fn()
+    const { result } = renderTotpHook(openStepUpFor)
+
+    let startPromise!: Promise<void>
+    act(() => {
+      startPromise = result.current.handleStartTotp()
+    })
+    expect(result.current.totpBusy).toBe(true)
+
+    try {
+      act(() => {
+        result.current.handleDisableTotp("totp-1")
+      })
+      expect(openStepUpFor).not.toHaveBeenCalled()
+    } finally {
+      await act(async () => {
+        pending.resolve(draft())
+        await startPromise
+      })
+    }
+
+    expect(result.current.totpBusy).toBe(false)
   })
 })

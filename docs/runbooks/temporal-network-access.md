@@ -57,7 +57,8 @@ A source-bound runtime proof on a separately recorded source snapshot passed in 
 7233 connected, five JWT denial controls passed, and the `jwks` peer was refused
 on each of the nine internal ports listed above. The file processor used
 `default:write` to process a permissioned workflow; a traversal job was rejected
-before any MinIO request. Both built-in scanner workflow-start markers appeared,
+before any S3/object-storage request (the Compose `minio` service runs SeaweedFS
+per [ADR-042](../adr/ADR-042-seaweedfs-default-object-storage.md)). Both built-in scanner workflow-start markers appeared,
 with no fatal marker. This confirms scanner startup markers, not scanner polling.
 
 The proof does not cover unlisted ports or a live pprof check on 7936. It is bound

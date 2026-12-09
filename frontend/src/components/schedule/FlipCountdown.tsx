@@ -74,8 +74,8 @@ function FlipDigit({ value, label }: { value: string; label: string }) {
       setCurrent(value)
       currentRef.current = value
       setFlipping(true)
-      // Duration synced with CSS --sched-flip-duration (FIX-69-03)
-      const FLIP_DURATION_MS = 500
+      // Duration synced with CSS bottom flap (0.25s delay + 0.5s duration = 750ms)
+      const FLIP_DURATION_MS = 750
       return createFlipResetCleanup(() => setFlipping(false), FLIP_DURATION_MS)
     }
   }, [value])
@@ -127,12 +127,19 @@ export function FlipCountdown({ targetMinutes, onComplete, className }: FlipCoun
   /* FIX-67-06: setInterval(1000) replaces rAF — countdown only needs 1fps.
      Pauses when tab hidden (Page Visibility API) to save battery. */
   useEffect(() => {
-    setSecondsLeft(getSecondsUntilTarget(targetMinutes, new Date(), timeZone))
+    const initial = getSecondsUntilTarget(targetMinutes, new Date(), timeZone)
+    setSecondsLeft(initial)
+    if (shouldCompleteCountdown(initial)) {
+      return
+    }
     const id = setInterval(() => {
       if (!shouldTickCountdown(document.visibilityState)) return
       const next = getSecondsUntilTarget(targetMinutes, new Date(), timeZone)
-      if (shouldCompleteCountdown(next)) invokeCountdownCompletion(onCompleteRef.current)
       setSecondsLeft(next)
+      if (shouldCompleteCountdown(next)) {
+        invokeCountdownCompletion(onCompleteRef.current)
+        clearInterval(id)
+      }
     }, 1000)
     return () => clearInterval(id)
   }, [targetMinutes, timeZone])

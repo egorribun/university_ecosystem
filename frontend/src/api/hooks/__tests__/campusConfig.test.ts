@@ -4,6 +4,7 @@ import { fetchCampusTimezone } from "@/api/hooks/campusConfig"
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   vi.restoreAllMocks()
 })
 
@@ -40,7 +41,6 @@ describe("fetchCampusTimezone", () => {
   })
 
   it("uses the runtime backend origin during SSR and returns null for HTTP failures", async () => {
-    const originalWindow = globalThis.window
     vi.stubGlobal("window", undefined)
     vi.stubEnv("BACKEND_ORIGIN", "https://backend.example/edge/")
     const fetchMock = vi
@@ -52,17 +52,12 @@ describe("fetchCampusTimezone", () => {
       .mockResolvedValueOnce({ ok: false, json: async () => ({ campus_timezone: "UTC" }) })
     vi.stubGlobal("fetch", fetchMock)
 
-    try {
-      await expect(fetchCampusTimezone()).resolves.toBe("Europe/Istanbul")
-      await expect(fetchCampusTimezone()).resolves.toBeNull()
-      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-        "https://backend.example/edge/api/v1/campus/config",
-        "https://backend.example/edge/api/v1/campus/config",
-      ])
-    } finally {
-      vi.stubGlobal("window", originalWindow)
-      vi.unstubAllEnvs()
-    }
+    await expect(fetchCampusTimezone()).resolves.toBe("Europe/Istanbul")
+    await expect(fetchCampusTimezone()).resolves.toBeNull()
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "https://backend.example/edge/api/v1/campus/config",
+      "https://backend.example/edge/api/v1/campus/config",
+    ])
   })
 
   it("aborts at the standard API deadline and stays unavailable on timeout", async () => {

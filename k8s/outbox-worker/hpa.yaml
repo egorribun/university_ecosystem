@@ -7,7 +7,7 @@
 #
 # For non-KEDA legacy clusters, this standalone HPA scales based on the
 # outbox_pending_events_total Prometheus gauge published by each worker pod.
-# See: k8s/outbox-worker/prometheus-adapter-rule.yaml (companion config)
+# Configure Prometheus Adapter to expose outbox_pending_events_total via custom.metrics.k8s.io.
 #
 # Tuning:
 #   averageValue: "100" — each replica should handle ≤100 pending events.

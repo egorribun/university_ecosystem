@@ -12,7 +12,7 @@ on:
         required: true
         type: string
 
-permissions: read-all
+permissions: {}
 
 # There is one canonical producer for all promotable image sets. Serializing the
 # producer also prevents two different source SHAs from racing registry writes.

@@ -116,9 +116,9 @@ describe("AdminAudit page", () => {
 
     expect(await screen.findByText(/Secure Audit Logs/i)).toBeInTheDocument()
     expect(await screen.findByText("John Doe")).toBeInTheDocument()
-    expect(await screen.findByText("USER LOGIN")).toBeInTheDocument()
+    expect(await screen.findByText("user login")).toBeInTheDocument()
     expect(await screen.findByText("Admin")).toBeInTheDocument()
-    expect(await screen.findByText("USER DELETE")).toBeInTheDocument()
+    expect(await screen.findByText("user delete")).toBeInTheDocument()
   })
 
   it("expands log details", async () => {

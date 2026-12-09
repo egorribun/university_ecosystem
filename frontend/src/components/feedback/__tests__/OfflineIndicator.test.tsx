@@ -248,12 +248,12 @@ describe("OfflineIndicator", () => {
       "border",
       "text-sm",
       "font-medium",
-      "transition-all",
+      "transition-opacity",
       "duration-slow",
       "ease-out",
-      "animate-in",
-      "fade-in",
-      "slide-in-from-bottom-4"
+      "animate-fade-in",
+      "motion-reduce:transition-none",
+      "motion-reduce:animate-none"
     )
     // A flat status pill in sentence case at the medium weight, without blur.
     expect(toast.className).not.toMatch(/uppercase|tracking-widest|blur|shadow-2xl/u)

@@ -4,7 +4,6 @@ import { CardHoverPreview } from "@/components/ui/CardHoverPreview"
 import { useCardHoverPreview } from "@/hooks/useCardHoverPreview"
 import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { cn } from "@/utils/cn"
-import { m } from "framer-motion"
 import { FC, Suspense, lazy, useState, useCallback } from "react"
 import NewsCardContent from "./NewsCardContent"
 import NewsCardHero from "./NewsCardHero"
@@ -122,7 +121,7 @@ export const NewsCardView: FC<NewsCardViewProps> = ({
 
   return (
     <>
-      <m.article
+      <article
         {...preview.cardProps}
         onMouseLeave={handleTransitionReset}
         onPointerDown={handlePointerDown}
@@ -213,7 +212,7 @@ export const NewsCardView: FC<NewsCardViewProps> = ({
         )}
 
         {Boolean(error) && <Snackbar open message={error} onClose={onErrorClose} />}
-      </m.article>
+      </article>
       <CardHoverPreview preview={preview}>
         <NewsQuickView
           createdAt={created_at}

@@ -8,6 +8,7 @@ from fastapi import Request, Response, status
 
 from app.auth import mfa
 from app.auth import schemas as auth_schemas
+from app.auth.mfa.email_otp import OTP_MAX_FAILED_ATTEMPTS
 from app.core.config import settings
 
 if TYPE_CHECKING:
@@ -220,8 +221,8 @@ class MfaCoordinator:
                     challenge_token=issued.challenge_token,
                     challenge_expires_at=issued.expires_at,
                     attempt_count=0,
-                    attempt_limit=5,
-                    remaining_attempts=5,
+                    attempt_limit=OTP_MAX_FAILED_ATTEMPTS,
+                    remaining_attempts=OTP_MAX_FAILED_ATTEMPTS,
                     delivery_hint=issued.delivery_hint,
                     resend_available_at=issued.resend_available_at,
                     revision=issued.revision,

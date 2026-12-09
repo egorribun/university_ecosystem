@@ -131,7 +131,8 @@
     },
     "dialogs": {
       "edit": {
-        "title": "Edit event"
+        "title": "Edit event",
+        "description": "Update the event details, schedule, and cover image."
       },
       "delete": {
         "title": "Delete event?",

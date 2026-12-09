@@ -193,8 +193,7 @@ describe("AdminAuditFeature closure", () => {
     const { rerender } = renderFeature()
 
     expect(screen.getAllByRole("row")).toHaveLength(6)
-    expect(screen.getByText("audit.details.system")).toBeInTheDocument()
-    expect(screen.getByText("SYSTEM")).toBeInTheDocument()
+    expect(screen.getAllByText("audit.details.system")).toHaveLength(2)
     expect(screen.getByTitle("audit.details.integrityInvalid")).toBeInTheDocument()
     expect(
       screen.getByTitle("audit.details.integrityInvalid").querySelector(".sr-only")
@@ -225,11 +224,11 @@ describe("AdminAuditFeature closure", () => {
       expect.any(String)
     )
     i18nState.language = "en"
-    expect(screen.getByText("USER DELETE")).toBeInTheDocument()
-    expect(screen.getByText("USER CREATE")).toBeInTheDocument()
-    expect(screen.getByText("USER MODIFY")).toBeInTheDocument()
-    expect(screen.getByText("USER ADD")).toBeInTheDocument()
-    expect(screen.getByText("USER LOGIN")).toBeInTheDocument()
+    expect(screen.getByText("user delete")).toBeInTheDocument()
+    expect(screen.getByText("user create")).toBeInTheDocument()
+    expect(screen.getByText("user modify")).toBeInTheDocument()
+    expect(screen.getByText("user add")).toBeInTheDocument()
+    expect(screen.getByText("user login")).toBeInTheDocument()
 
     const expandButtons = screen.getAllByRole("button", { name: "audit.table.expandRow" })
     await user.click(expandButtons[0]!)

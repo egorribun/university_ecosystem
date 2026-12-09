@@ -281,10 +281,12 @@ export function useTotpEnrollment({
 
   const handleDisableTotp = useCallback(
     (enrollmentId: string) => {
+      if (totpBusy) return
       const isCurrent = captureOperation()
       if (!isCurrent()) return
       const action = async () => {
         if (!isCurrent()) return
+        setTotpBusy(true)
         try {
           const data = await deleteTotpEnrollment(enrollmentId)
           if (!isCurrent()) return
@@ -307,6 +309,8 @@ export function useTotpEnrollment({
             text: resolveDetailMessage(error, t("settings:security.snackbar.totpDisableFailed")),
             severity: "error",
           })
+        } finally {
+          if (isCurrent()) setTotpBusy(false)
         }
       }
       openStepUpFor(action)
@@ -319,6 +323,7 @@ export function useTotpEnrollment({
       setSnackbar,
       setUser,
       t,
+      totpBusy,
       user?.id,
     ]
   )

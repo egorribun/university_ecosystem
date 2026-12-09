@@ -129,6 +129,7 @@ func TestProcessFile_SuccessThreadsOptionsAndPrefix(t *testing.T) {
 	assert.Equal(t, "STARTED", jobRes.Status())
 	assert.Nil(t, jobRes.ResultURL())
 	assert.True(t, strings.HasPrefix(capturedOptions.ID, "file-process-"))
+	assert.False(t, strings.HasPrefix(capturedOptions.ID, "file-process-file-process-"))
 	assert.Equal(t, "FILE_PROCESSING_TASK_QUEUE", capturedOptions.TaskQueue)
 	assert.Equal(t, 640, capturedJob.Options["width"])
 	assert.Equal(t, 480, capturedJob.Options["height"])

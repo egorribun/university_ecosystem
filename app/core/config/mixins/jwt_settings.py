@@ -6,7 +6,7 @@ import os
 import warnings
 from functools import cached_property
 
-from pydantic import ValidationInfo, field_validator
+from pydantic import ValidationInfo, field_validator, model_validator
 
 from app.core.config.base import (
     _DEVELOPMENT_ENVIRONMENTS,
@@ -95,7 +95,33 @@ class JwtSettingsMixin:
     @field_validator("algorithm")
     @classmethod
     def _validate_algorithm(cls, v: str, info: ValidationInfo) -> str:
-        """Prohibit HS256 in non-development environments.
+        """Normalize JWT signing algorithm and reject the insecure 'none' algorithm."""
+        alg = v.strip().upper()
+        if not alg or alg == "NONE":
+            raise ValueError(
+                f"Unsupported JWT signing algorithm {v!r}; 'none' is prohibited."
+            )
+        return alg
+
+    @field_validator("algorithm", mode="after")
+    @classmethod
+    def validate_jwt_algorithm(cls, v: str) -> str:
+        alg = v.strip().upper()
+        if alg == "RS256":
+            pass
+        elif alg == "HS256" and os.environ.get(
+            "ENVIRONMENT", "development"
+        ).strip().lower() not in {"test", "testing"}:
+            warnings.warn(
+                "HS256 is not recommended for production. "
+                "Use RS256 with a dedicated public/private key pair.",
+                stacklevel=2,
+            )
+        return alg
+
+    @model_validator(mode="after")
+    def _validate_jwt_algorithm_for_environment(self) -> JwtSettingsMixin:
+        """Prohibit HS256 in non-development environments using resolved settings.environment.
 
         HS256 uses a shared secret: any party that can *verify* a token can
         also *forge* one. RS256 separates the signing key (private) from the
@@ -104,15 +130,17 @@ class JwtSettingsMixin:
         verifier into using a public RSA key as an HMAC secret.
         (RZ-3: audit 2026-02-26)
         """
-        env = str(
-            info.data.get("environment")
-            or os.environ.get("ENVIRONMENT", "development")
-            or "development"
-        ).lower()
-        # Explicitly enumerate environments that require asymmetric signing.
-        # This prevents a staging deployment that accidentally loads ENVIRONMENT=development
-        # from bypassing the HS256 guard (RZ-3: audit 2026-03-02).
-        _NON_HMAC_ENVS = frozenset(
+        env = (
+            str(
+                getattr(self, "environment", None)
+                or os.environ.get("ENVIRONMENT", "development")
+                or "development"
+            )
+            .strip()
+            .lower()
+        )
+        alg = self.algorithm.strip().upper()
+        _non_hmac_envs = frozenset(
             {
                 "production",
                 "prod",
@@ -123,30 +151,14 @@ class JwtSettingsMixin:
             }
         )
         if (
-            env in _NON_HMAC_ENVS or env not in _DEVELOPMENT_ENVIRONMENTS
-        ) and v.upper() == "HS256":
+            env in _non_hmac_envs or env not in _DEVELOPMENT_ENVIRONMENTS
+        ) and alg == "HS256":
             raise ValueError(
                 f"HS256 is prohibited in non-local environments (env={env!r}). "
                 "Use RS256 with a dedicated RSA key pair "
                 "(set ALGORITHM=RS256 and JWT_PRIVATE_KEY_PATH=.secrets/jwt_rs256.pem)."
             )
-        return v
-
-    @field_validator("algorithm", mode="after")
-    @classmethod
-    def validate_jwt_algorithm(cls, v: str) -> str:
-        if v.upper() == "RS256":
-            # Just informational logging; logic handles public/private keys
-            pass
-        elif v.upper() == "HS256" and os.environ.get(
-            "ENVIRONMENT", "development"
-        ).strip().lower() not in {"test", "testing"}:
-            warnings.warn(
-                "HS256 is not recommended for production. "
-                "Use RS256 with a dedicated public/private key pair.",
-                stacklevel=2,
-            )
-        return v.upper()
+        return self
 
     @field_validator("jwt_audience")
     @classmethod

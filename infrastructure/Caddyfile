@@ -214,8 +214,8 @@
 	# header so the SW can claim a wider scope than its file location.
 	handle /sw.js {
 		reverse_proxy frontend:3000
-		header Service-Worker-Allowed "/"
-		header Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+		header >Service-Worker-Allowed "/"
+		header >Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
 	}
 
 	# Wave 131 SW4 — Phase 4 deploy infrastructure: default handle now points

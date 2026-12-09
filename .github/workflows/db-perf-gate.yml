@@ -6,7 +6,8 @@ on:
             - "alembic/**"
             - "scripts/db_explain_check.py"
 
-permissions: read-all
+permissions:
+    contents: read
 
 concurrency:
     group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}

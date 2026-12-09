@@ -238,7 +238,7 @@ describe("cryptoWorker wrapper", () => {
     expect(resolved).toBe(true)
   })
 
-  it("uses the no-op worker fallback when Worker is unavailable", async () => {
+  it("rejects immediately when Worker is unavailable instead of hanging 30s", async () => {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, "Worker")
     vi.unstubAllGlobals()
     Reflect.deleteProperty(globalThis, "Worker")
@@ -253,8 +253,7 @@ describe("cryptoWorker wrapper", () => {
         iterations: 1,
       })
 
-      vi.advanceTimersByTime(30000)
-      await expect(pending).rejects.toThrow("Crypto worker timeout after 30000ms (op: PBKDF2)")
+      await expect(pending).rejects.toThrow("Crypto worker is unavailable (op: PBKDF2)")
     } finally {
       if (descriptor) Object.defineProperty(globalThis, "Worker", descriptor)
     }
@@ -434,5 +433,131 @@ describe("cryptoWorker wrapper lifecycle", () => {
     await expect(settled).resolves.toStrictEqual({
       error: "Crypto worker message deserialization failed",
     })
+  })
+
+  it("recreates the worker after an onerror crash and rejects immediately when Worker is unavailable", async () => {
+    vi.resetModules()
+    vi.useFakeTimers()
+    mockWorkerConstructor.mockClear()
+    vi.stubGlobal("Worker", MockWorker)
+    const { cryptoWorker } = await import("../cryptoWorker")
+    expect(mockWorkerConstructor).toHaveBeenCalledTimes(1)
+
+    const crashedPending = cryptoWorker.pbkdf2({
+      value: "a",
+      salt: "b",
+      keySize: 128,
+      iterations: 1,
+    })
+    const crashedSettled = crashedPending.catch((err: Error) => err.message)
+    mockWorker.onerror(new ErrorEvent("error", { message: "OOM" }))
+    await expect(crashedSettled).resolves.toContain("Crypto worker crashed")
+
+    // Subsequent call should lazily spawn a fresh worker instance.
+    const recoveredPending = cryptoWorker.pbkdf2({
+      value: "c",
+      salt: "d",
+      keySize: 128,
+      iterations: 1,
+    })
+    expect(mockWorkerConstructor).toHaveBeenCalledTimes(2)
+    const { id } = mockWorker.postMessage.mock.calls.at(-1)![0] as { id: string }
+    mockWorker.onmessage({ data: { id, result: "recovered" } } as MessageEvent)
+    await expect(recoveredPending).resolves.toBe("recovered")
+
+    // Without global Worker, calls reject immediately instead of hanging 30s.
+    vi.resetModules()
+    vi.stubGlobal("Worker", undefined)
+    const { cryptoWorker: noWorker } = await import("../cryptoWorker")
+    await expect(
+      noWorker.pbkdf2({ value: "a", salt: "b", keySize: 128, iterations: 1 })
+    ).rejects.toThrow("Crypto worker is unavailable")
+  })
+
+  it("terminates crashed workers, tolerates terminate errors, and ignores stale worker resets", async () => {
+    const instances: Array<{
+      postMessage: ReturnType<typeof vi.fn>
+      terminate: ReturnType<typeof vi.fn>
+      onmessage: ((event: MessageEvent) => void) | null
+      onerror: ((event: ErrorEvent) => void) | null
+      onmessageerror: ((event: MessageEvent) => void) | null
+    }> = []
+
+    class TerminatableWorker {
+      postMessage = vi.fn()
+      terminate = vi.fn()
+      onmessage: ((event: MessageEvent) => void) | null = null
+      onerror: ((event: ErrorEvent) => void) | null = null
+      onmessageerror: ((event: MessageEvent) => void) | null = null
+
+      constructor() {
+        instances.push(this)
+      }
+    }
+
+    vi.resetModules()
+    vi.useFakeTimers()
+    vi.stubGlobal("Worker", TerminatableWorker)
+    const { cryptoWorker } = await import("../cryptoWorker")
+    expect(instances).toHaveLength(1)
+
+    // 1. Active worker crashes and terminate() succeeds.
+    const firstWorker = instances[0]!
+    const firstPending = cryptoWorker.pbkdf2({
+      value: "a",
+      salt: "b",
+      keySize: 128,
+      iterations: 1,
+    })
+    const firstSettled = firstPending.catch((err: Error) => err.message)
+    firstWorker.onerror?.(new ErrorEvent("error", { message: "crash-1" }))
+    await expect(firstSettled).resolves.toBe("Crypto worker crashed: crash-1")
+    expect(firstWorker.terminate).toHaveBeenCalledTimes(1)
+
+    // 2. Next call spawns a replacement worker; a stale onerror on the old worker
+    // must not terminate the old worker again or clear the replacement worker.
+    const secondPending = cryptoWorker.pbkdf2({
+      value: "b",
+      salt: "c",
+      keySize: 128,
+      iterations: 1,
+    })
+    expect(instances).toHaveLength(2)
+    const secondWorker = instances[1]!
+    const secondSettled = secondPending.catch((err: Error) => err.message)
+    firstWorker.onerror?.(new ErrorEvent("error", { message: "stale-crash" }))
+    await expect(secondSettled).resolves.toBe("Crypto worker crashed: stale-crash")
+    expect(firstWorker.terminate).toHaveBeenCalledTimes(1)
+    expect(secondWorker.terminate).not.toHaveBeenCalled()
+
+    // Replacement worker is still active (no third instance spawned).
+    const thirdPending = cryptoWorker.pbkdf2({
+      value: "c",
+      salt: "d",
+      keySize: 128,
+      iterations: 1,
+    })
+    expect(instances).toHaveLength(2)
+
+    // 3. Active worker crashes and terminate() throws — error is swallowed and recovery works.
+    secondWorker.terminate.mockImplementationOnce(() => {
+      throw new Error("already terminated")
+    })
+    const thirdSettled = thirdPending.catch((err: Error) => err.message)
+    secondWorker.onerror?.(new ErrorEvent("error", { message: "crash-2" }))
+    await expect(thirdSettled).resolves.toBe("Crypto worker crashed: crash-2")
+    expect(secondWorker.terminate).toHaveBeenCalledTimes(1)
+
+    const fourthPending = cryptoWorker.pbkdf2({
+      value: "d",
+      salt: "e",
+      keySize: 128,
+      iterations: 1,
+    })
+    expect(instances).toHaveLength(3)
+    const thirdWorker = instances[2]!
+    const { id } = thirdWorker.postMessage.mock.calls[0]![0] as { id: string }
+    thirdWorker.onmessage?.({ data: { id, result: "ok" } } as MessageEvent)
+    await expect(fourthPending).resolves.toBe("ok")
   })
 })

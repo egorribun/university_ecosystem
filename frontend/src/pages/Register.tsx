@@ -288,7 +288,7 @@ const Register = () => {
                 disabled={controlsDisabled}
                 error={!!errors.email}
                 aria-describedby={errors.email ? "register-email-error" : undefined}
-                placeholder="name@university.edu"
+                placeholder={t("common:placeholders.email")}
                 className={authInputClassName}
               />
               {/* Empty until there is an error, and then out of the flex flow,
@@ -331,7 +331,7 @@ const Register = () => {
                   disabled={controlsDisabled}
                   error={!!errors.invite_code}
                   aria-describedby={errors.invite_code ? "register-invite-error" : undefined}
-                  placeholder="ABCD-1234"
+                  placeholder={t("common:placeholders.inviteCode")}
                   className={authInputClassName}
                 />
                 {errors.invite_code && (

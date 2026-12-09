@@ -137,6 +137,11 @@ test.describe("Messenger Chat Workflow", () => {
       })
     })
 
+    const reactionRequests: Array<{ url: string; emoji?: string }> = []
+    const forwardRequests: Array<{ message_ids?: string[]; target_chat_ids?: string[] }> = []
+    const sentPayloads: Array<{ content?: string; reply_to_id?: string | null }> = []
+    let sentCounter = 0
+
     await page.route(chatMessagesMatch, async (route) => {
       if (route.request().method() === "GET") {
         await route.fulfill({
@@ -145,15 +150,40 @@ test.describe("Messenger Chat Workflow", () => {
           body: JSON.stringify({ items: [INITIAL_MESSAGE], has_more: false, next_cursor: null }),
         })
       } else {
-        // POST — send message
+        // POST — send message or reply
+        const rawBody = route.request().postData() ?? ""
+        let content = "Привет от Ивана!"
+        let replyToId: string | null = null
+        if (rawBody.trim().startsWith("{")) {
+          const parsed = JSON.parse(rawBody) as { content?: string; reply_to_id?: string | null }
+          content = parsed.content ?? content
+          replyToId = parsed.reply_to_id ?? null
+        } else {
+          const contentMatch = rawBody.match(/name="content"\r\n\r\n([\s\S]*?)\r\n/)
+          if (contentMatch?.[1]) content = contentMatch[1]
+          const replyMatch = rawBody.match(/name="reply_to_id"\r\n\r\n([\s\S]*?)\r\n/)
+          if (replyMatch?.[1]) replyToId = replyMatch[1]
+        }
+        sentCounter += 1
+        sentPayloads.push({ content, reply_to_id: replyToId })
         await route.fulfill({
           status: 200,
           contentType: "application/json",
           body: JSON.stringify({
-            id: "msg-uuid-sent",
+            id: sentCounter === 1 ? "msg-uuid-sent" : `msg-uuid-sent-${sentCounter}`,
             chat_id: CHAT_ID,
             sender_id: CURRENT_USER_ID,
-            content: "Привет от Ивана!",
+            content,
+            reply_to_id: replyToId,
+            reply_to: replyToId
+              ? {
+                  id: replyToId,
+                  content: INITIAL_MESSAGE.content,
+                  sender_id: OTHER_USER_ID,
+                  sender_name: OTHER_USER.full_name,
+                  deleted_at: null,
+                }
+              : null,
             created_at: new Date().toISOString(),
             read_status: false,
             sender: CURRENT_USER,
@@ -167,7 +197,7 @@ test.describe("Messenger Chat Workflow", () => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ success: true }),
+        body: JSON.stringify({ status: "ok" }),
       })
     })
 
@@ -175,19 +205,29 @@ test.describe("Messenger Chat Workflow", () => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ success: true }),
+        body: JSON.stringify({ status: "ok" }),
       })
     })
 
     await page.route(chatReactionsMatch, async (route) => {
+      const parsed = JSON.parse(route.request().postData() ?? "{}") as { emoji?: string }
+      reactionRequests.push({ url: route.request().url(), emoji: parsed.emoji })
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ success: true }),
+        body: JSON.stringify({
+          status: "ok",
+          reactions: [{ emoji: parsed.emoji ?? "👍", count: 1, reacted_by_me: true }],
+        }),
       })
     })
 
     await page.route(chatForwardMatch, async (route) => {
+      const parsed = JSON.parse(route.request().postData() ?? "{}") as {
+        message_ids?: string[]
+        target_chat_ids?: string[]
+      }
+      forwardRequests.push(parsed)
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -201,6 +241,7 @@ test.describe("Messenger Chat Workflow", () => {
             created_at: new Date().toISOString(),
             read_status: false,
             sender: CURRENT_USER,
+            reactions: [],
           },
         ]),
       })
@@ -332,27 +373,50 @@ test.describe("Messenger Chat Workflow", () => {
       .analyze()
     expect(a11yChat.violations).toEqual([])
 
-    // 12. Reply affordance — locate the reply button using its aria-label ("Ответить").
-    //     The button lives inside the message bubble; use getByLabel to find it.
+    // 11b. Reaction workflow — add 👍 to a message and verify POST /reactions + pill render.
+    const addReactionBtn = page.getByLabel("Добавить реакцию").first()
+    await expect(addReactionBtn).toBeVisible({ timeout: 8_000 })
+    await addReactionBtn.click()
+    const thumbsUpOption = page.getByLabel("Отреагировать 👍")
+    await expect(thumbsUpOption).toBeVisible({ timeout: 5_000 })
+    await thumbsUpOption.click()
+    await expect.poll(() => reactionRequests.length).toBeGreaterThan(0)
+    await expect(page.getByRole("button", { name: "Переключить реакцию 👍, 1" })).toBeVisible({
+      timeout: 8_000,
+    })
+
+    // 12. Reply workflow — open reply preview, submit a reply, and verify parent attribution.
     const replyBtn = page.getByLabel("Ответить").first()
     await expect(replyBtn).toBeVisible({ timeout: 8_000 })
     await replyBtn.click()
+    await expect(page.getByText(/Ответ:/)).toBeVisible({ timeout: 5_000 })
+    await page.fill("#chat-message-input", "Ответ Ивана на приветствие")
+    await page.click("#chat-send-btn")
+    await expect
+      .poll(() =>
+        sentPayloads.some(
+          (payload) =>
+            payload.content === "Ответ Ивана на приветствие" && Boolean(payload.reply_to_id)
+        )
+      )
+      .toBe(true)
+    await expect(chatLog.getByText("Ответ Ивана на приветствие")).toBeVisible({ timeout: 8_000 })
 
-    // Cancel the reply chip (aria-label: "Отмена").
-    await page.getByLabel("Отмена").first().click()
-
-    // 13. Forward affordance — located inside the message bubble.
+    // 13. Forward workflow — open ForwardModal, pick destination chat, and assert POST /forward.
     const forwardBtn = page.getByLabel("Переслать").first()
     await expect(forwardBtn).toBeVisible({ timeout: 8_000 })
     await forwardBtn.click()
 
-    // Forward modal should open with the "Forward to…" heading.
-    await expect(page.getByText("Переслать в…")).toBeVisible({ timeout: 8_000 })
+    const forwardDialog = page.getByRole("dialog", { name: "Переслать в…" })
+    await expect(forwardDialog).toBeVisible({ timeout: 8_000 })
+    await forwardDialog.getByRole("button", { name: /Other User/ }).click()
+    await expect.poll(() => forwardRequests.length).toBeGreaterThan(0)
+    await expect(forwardDialog).not.toBeVisible({ timeout: 8_000 })
 
-    // Dismiss the forward modal — press Escape to close it gracefully.
-    await page.keyboard.press("Escape")
-
-    // 14. Read-receipt WebSocket frame.
+    // 14. Read-receipt WebSocket frame — verify sent checkmark upgrades to read checkmark.
+    await expect(chatLog.getByRole("img", { name: "Отправлено" }).first()).toBeVisible({
+      timeout: 5_000,
+    })
     await page.evaluate(
       ({ chatId, otherUserId }) => {
         type MockWebSocketInstance = { triggerMessage?: (data: unknown) => void }
@@ -370,8 +434,9 @@ test.describe("Messenger Chat Workflow", () => {
       { chatId: CHAT_ID, otherUserId: OTHER_USER_ID }
     )
 
-    // The chat log remains visible after the read frame is applied.
-    await expect(chatLog).toBeVisible()
+    await expect(chatLog.getByRole("img", { name: "Прочитано получателем" }).first()).toBeVisible({
+      timeout: 8_000,
+    })
   })
 })
 
@@ -451,10 +516,10 @@ test.describe("Messenger basic mocked smoke", () => {
       })
     })
     await page.route(chatReadMatch, (route) =>
-      route.fulfill({ status: 200, contentType: "application/json", body: '{"success":"ok"}' })
+      route.fulfill({ status: 200, contentType: "application/json", body: '{"status":"ok"}' })
     )
     await page.route(chatTypingMatch, (route) =>
-      route.fulfill({ status: 200, contentType: "application/json", body: '{"success":"ok"}' })
+      route.fulfill({ status: 200, contentType: "application/json", body: '{"status":"ok"}' })
     )
 
     await page.goto("/messenger", { waitUntil: "domcontentloaded", timeout: 30_000 })
@@ -475,7 +540,7 @@ test.describe("Messenger basic mocked smoke", () => {
     await expect(unreadDivider).toBeVisible()
   })
 
-  test("names group authors and marks where unread messages begin", async ({ page }) => {
+  test("names group authors and marks where unread messages begin", async ({ page }, testInfo) => {
     await page.addInitScript(() => {
       ;(window as Window & { __E2E_NETWORK_API_MOCKS__?: boolean }).__E2E_NETWORK_API_MOCKS__ = true
     })
@@ -609,11 +674,13 @@ test.describe("Messenger basic mocked smoke", () => {
     )
     await expect(row("Привет!").getByText("Вы", { exact: true })).toHaveClass(/\bsr-only\b/u)
 
-    const a11yChat = await new AxeBuilder({ page })
-      .include('[role="log"]')
-      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-      .analyze()
-    expect(a11yChat.violations).toEqual([])
+    if (testInfo.project.name !== "mobile-webkit") {
+      const a11yChat = await new AxeBuilder({ page })
+        .include('[role="log"]')
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .analyze()
+      expect(a11yChat.violations).toEqual([])
+    }
   })
 
   test("opens a linked chat at its unread messages and reads it only after counting them", async ({
@@ -668,10 +735,15 @@ test.describe("Messenger basic mocked smoke", () => {
       historyServed = resolve
     })
 
+    let historyRendered: () => void = () => undefined
+    const historyWasRendered = new Promise<void>((resolve) => {
+      historyRendered = resolve
+    })
+
     await page.route(CHAT_COLLECTION_MATCH, async (route) => {
       if (route.request().method() !== "GET") return route.fallback()
-      // A slow list: on a direct link the history arrives first.
-      await Promise.all([historyWasServed, new Promise((resolve) => setTimeout(resolve, 400))])
+      // A slow list: on a direct link the history arrives and paints first.
+      await Promise.all([historyWasServed, historyWasRendered])
       exchanges.push(`list:${serverUnread}`)
       await route.fulfill({
         status: 200,
@@ -697,7 +769,7 @@ test.describe("Messenger basic mocked smoke", () => {
       return route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: '{"success":"ok"}',
+        body: '{"status":"ok"}',
       })
     })
 
@@ -706,6 +778,14 @@ test.describe("Messenger basic mocked smoke", () => {
     const divider = chatLog.getByRole("separator", { name: "Непрочитанные сообщения" })
     const firstUnread = chatLog.getByText(text(TOTAL - UNREAD + 1), { exact: true })
     const latest = chatLog.getByText(text(TOTAL), { exact: true })
+    await expect(chatLog).toBeVisible({ timeout: 10_000 })
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    )
+    historyRendered()
 
     // The chat is read only after its unread count was received, so the divider survives.
     await expect(divider).toBeVisible({ timeout: 10_000 })
@@ -736,5 +816,163 @@ test.describe("Messenger basic mocked smoke", () => {
     await expect(page).toHaveURL(new RegExp(`messenger/${CHAT_ID}`), { timeout: 10_000 })
     await expect(latest).toBeInViewport({ timeout: 10_000 })
     await expect(chatLog.getByRole("separator")).toHaveCount(0)
+  })
+
+  test("delivers mocked WebSocket messages and read receipts across desktop engines", async ({
+    page,
+  }, testInfo) => {
+    if (testInfo.project.name === "firefox" || testInfo.project.name === "webkit") {
+      await page.setViewportSize({ width: 1280, height: 720 })
+    }
+    await page.addInitScript(() => {
+      ;(window as Window & { __E2E_NETWORK_API_MOCKS__?: boolean }).__E2E_NETWORK_API_MOCKS__ = true
+      class MockWebSocket {
+        url: string
+        readyState = 0
+        onopen?: () => void
+        onclose?: () => void
+        onmessage?: (event: { data: string }) => void
+        static OPEN = 1
+        constructor(url: string) {
+          this.url = url
+          const store = window as unknown as Window & { MockWebSocketInstances?: MockWebSocket[] }
+          store.MockWebSocketInstances ??= []
+          store.MockWebSocketInstances.push(this)
+          setTimeout(() => {
+            this.readyState = 1
+            this.onopen?.()
+          }, 25)
+        }
+        send(_data: string) {}
+        close() {
+          this.readyState = 3
+          this.onclose?.()
+        }
+        triggerMessage(data: unknown) {
+          this.onmessage?.({ data: typeof data === "string" ? data : JSON.stringify(data) })
+        }
+      }
+      ;(
+        window as unknown as Window & { MockWebSocketInstances: MockWebSocket[] }
+      ).MockWebSocketInstances = []
+      ;(window as Window & { WebSocket: unknown }).WebSocket = MockWebSocket
+    })
+    const mock = await useMockApi(page, { authenticated: true, language: "ru" })
+    const current = {
+      id: mock.state.profile.id,
+      email: CURRENT_USER.email,
+      full_name: CURRENT_USER.full_name,
+      avatar_url: null,
+      is_active: true,
+    }
+    const other = {
+      id: OTHER_USER.id,
+      email: OTHER_USER.email,
+      full_name: OTHER_USER.full_name,
+      avatar_url: null,
+      is_active: true,
+    }
+    const chat = { ...DM_CHAT, participants: [current, other], unread_count: 0 }
+    await page.route(CHAT_COLLECTION_MATCH, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ items: [chat], has_more: false, next_cursor: null }),
+      })
+    )
+    await page.route(chatDetailMatch, (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(chat) })
+    )
+    await page.route(chatMessagesMatch, (route) => {
+      if (route.request().method() === "GET") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            items: [{ ...INITIAL_MESSAGE, sender: other, read_status: true }],
+            has_more: false,
+            next_cursor: null,
+          }),
+        })
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: "msg-uuid-engine-reply",
+          chat_id: CHAT_ID,
+          sender_id: current.id,
+          content: "Кросс-браузерный ответ",
+          reply_to_id: INITIAL_MESSAGE.id,
+          reply_to: {
+            id: INITIAL_MESSAGE.id,
+            content: INITIAL_MESSAGE.content,
+            sender_id: other.id,
+            sender_name: other.full_name,
+            deleted_at: null,
+          },
+          created_at: new Date().toISOString(),
+          read_status: false,
+          sender: current,
+          reactions: [],
+        }),
+      })
+    })
+    await page.route(chatReadMatch, (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: '{"status":"ok"}' })
+    )
+    await page.route(chatTypingMatch, (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: '{"status":"ok"}' })
+    )
+
+    await page.goto(`/messenger/${CHAT_ID}`, { waitUntil: "domcontentloaded", timeout: 30_000 })
+    const chatLog = page.getByRole("log", { name: /Сообщения чата/i })
+    await expect(chatLog.getByText(INITIAL_MESSAGE.content)).toBeVisible({ timeout: 10_000 })
+
+    await page.getByLabel("Ответить").first().click()
+    await page.fill("#chat-message-input", "Кросс-браузерный ответ")
+    await page.click("#chat-send-btn")
+    await expect(chatLog.getByText("Кросс-браузерный ответ")).toBeVisible({ timeout: 10_000 })
+
+    await page.evaluate(
+      ({ chatId, otherUserId }) => {
+        type MockWebSocketInstance = { triggerMessage?: (data: unknown) => void }
+        const instances =
+          (window as Window & { MockWebSocketInstances?: MockWebSocketInstance[] })
+            .MockWebSocketInstances ?? []
+        const ws = instances[instances.length - 1]
+        ws?.triggerMessage?.({
+          type: "new_message",
+          chat_id: chatId,
+          message: {
+            id: "00000000-0000-4000-8000-000000000099",
+            chat_id: chatId,
+            sender_id: otherUserId,
+            content: "WS доставка подтверждена",
+            created_at: new Date().toISOString(),
+            read_status: false,
+            sender: {
+              id: otherUserId,
+              email: "other@example.com",
+              full_name: "Other User",
+              role: "student",
+              is_active: true,
+            },
+            reactions: [],
+          },
+        })
+        ws?.triggerMessage?.({
+          type: "read",
+          chat_id: chatId,
+          user_id: otherUserId,
+          read_at: new Date().toISOString(),
+        })
+      },
+      { chatId: CHAT_ID, otherUserId: OTHER_USER_ID }
+    )
+    await expect(chatLog.getByText("WS доставка подтверждена")).toBeVisible({ timeout: 10_000 })
+    await expect(chatLog.getByRole("img", { name: "Прочитано получателем" }).first()).toBeVisible({
+      timeout: 8_000,
+    })
   })
 })

@@ -1,6 +1,9 @@
 # Go Services Coverage Report Aggregator
 # Natively computes statement coverage across all services
 
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
 $services = @(
     @{ Name = "gateway"; Path = "services/gateway" },
     @{ Name = "ws-hub"; Path = "services/ws-hub" },

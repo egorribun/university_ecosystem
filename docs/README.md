@@ -66,11 +66,13 @@ This scoped decision does not imply full scan coverage, general CI or release ac
   - Other coverage floors remain until Q3.
 - Key MVP decisions:
   - [ADR-049 MapLibre lazy-chunk budget](adr/ADR-049-maplibre-lazy-chunk-budget.md)
+  - [ADR-050 security-release cooldown exceptions](adr/ADR-050-security-release-cooldown-exceptions.md)
   - [ADR-051 migration baseline squash](adr/ADR-051-mvp-migration-baseline-squash.md)
   - [ADR-052 backend SPIFFE transport](adr/ADR-052-backend-spiffe-transport.md)
   - [ADR-053 single-organization authentication](adr/ADR-053-operator-scoped-mvp-authentication.md)
   - [ADR-054 Docker Compose deployment target](adr/ADR-054-mvp-docker-compose-deployment-target.md)
   - [ADR-055 retention under tenant RLS](adr/ADR-055-retention-cleanup-under-tenant-rls.md)
+  - [ADR-056 account lockout keyed on email](adr/ADR-056-account-lockout-keyed-on-email.md)
   - [ADR-057 flat, minimal design system](adr/ADR-057-flat-minimal-design-system.md)
 - Testing guides:
   - [quality dashboard](testing/dashboard.md)

@@ -58,7 +58,7 @@ describe("ExportDropdown", () => {
     render(<ExportDropdown googleCalendarUrl={calendarUrl} />)
     await user.click(screen.getByRole("button", { name: /schedule:toolbar.export/ }))
     await user.click(screen.getByRole("menuitem", { name: "schedule:export.googleCalendar" }))
-    expect(openSpy).toHaveBeenCalledWith(calendarUrl, "_blank", "noopener")
+    expect(openSpy).toHaveBeenCalledWith(calendarUrl, "_blank", "noopener,noreferrer")
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
   })
 
@@ -168,7 +168,7 @@ describe("ExportDropdown", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "true")
 
     await user.keyboard("{Enter}")
-    expect(openSpy).toHaveBeenCalledWith(calendarUrl, "_blank", "noopener")
+    expect(openSpy).toHaveBeenCalledWith(calendarUrl, "_blank", "noopener,noreferrer")
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
   })

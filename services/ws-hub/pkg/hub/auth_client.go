@@ -366,12 +366,12 @@ func (c *InternalAPIAuthClient) invalidateRoomAuthorizationCache(ctx context.Con
 	return c.deleteSharedAuthKeysByPattern(ctx, "auth:perms:"+userID+":*", 100)
 }
 
-// isValidUUID accepts the UUID encodings supported by uuid.Parse.
-// Rejects empty strings, non-UUID garbage, and injection payloads before
-// they can reach the query string or the cache key.
+// isValidUUID accepts only canonical lowercase hyphenated UUID strings.
+// Rejects empty strings, non-UUID garbage, and non-canonical aliases
+// (uppercase, 32-hex, braced, or urn:uuid:) that would alias L1/L2 cache keys.
 func isValidUUID(s string) bool {
-	_, err := uuid.Parse(s)
-	return err == nil
+	parsed, err := uuid.Parse(s)
+	return err == nil && parsed.String() == s
 }
 
 // doRequest performs the actual HTTP check against the backend.

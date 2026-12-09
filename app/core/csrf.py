@@ -268,7 +268,9 @@ class CSRFMiddleware:
         csrf_hmac_secret: str = "",
     ) -> None:
         self._app = app
-        self._exempt: tuple[str, ...] = tuple(exempt_prefixes)
+        self._exempt: tuple[str, ...] = tuple(
+            "/" if p == "/" else p.rstrip("/") for p in exempt_prefixes if p
+        )
         self._cookie_secure = cookie_secure
         self._cookie_samesite = cookie_samesite
         # RZ-F-08 (audit 2026-03-07): Explicit Max-Age prevents the CSRF token
@@ -295,14 +297,12 @@ class CSRFMiddleware:
             # may not review logs for hours, leaving the app vulnerable to
             # subdomain fixation attacks (OWASP CSRF Cheat Sheet).
             from app.core.config import settings as _csrf_settings
+            from app.core.config.base import _DEVELOPMENT_ENVIRONMENTS
 
             _csrf_env: str = getattr(
                 _csrf_settings, "environment", "production"
             ).lower()
-            _csrf_dev_envs: frozenset[str] = frozenset(
-                {"development", "local", "testing", "test"}
-            )
-            if _csrf_env not in _csrf_dev_envs:
+            if _csrf_env not in _DEVELOPMENT_ENVIRONMENTS:
                 raise RuntimeError(
                     "CSRF_HMAC_SECRET must be configured in non-development environments. "
                     "Unsigned CSRF fallback is NOT acceptable in production "
@@ -346,7 +346,10 @@ class CSRFMiddleware:
             return
 
         # Configurable exemptions (internal routes, OAuth callbacks, etc.).
-        if self._exempt and path.startswith(self._exempt):
+        if self._exempt and any(
+            prefix == "/" or path == prefix or path.startswith(f"{prefix}/")
+            for prefix in self._exempt
+        ):
             await self._app(scope, receive, send)
             return
 

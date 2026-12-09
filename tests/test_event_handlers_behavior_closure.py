@@ -52,8 +52,8 @@ async def test_simple_event_handlers_accept_normal_and_optional_payloads():
 
     assert info.call_args_list == [
         call("Domain event: %s (id=%s)", logged.event_type, logged.event_id),
-        call("New user registered: user_id=%d", created.user_id),
-        call("MFA enabled: user_id=%d, method=%s", mfa.user_id, mfa.method),
+        call("New user registered: user_id=%s", created.user_id),
+        call("MFA enabled: user_id=%s, method=%s", mfa.user_id, mfa.method),
         call(
             "Event created: event_id=%s, organizer=%s, title=%s",
             event.event_id_entity,
@@ -62,14 +62,14 @@ async def test_simple_event_handlers_accept_normal_and_optional_payloads():
         ),
     ]
     assert debug.call_args_list == [
-        call("User login: user_id=%d, ip=%s", login.user_id, "unknown"),
+        call("User login: user_id=%s, ip=%s", login.user_id, "unknown"),
         call(
-            "Event registration: event_id=%d, user_id=%d",
+            "Event registration: event_id=%s, user_id=%s",
             registration.event_id_entity,
             registration.user_id,
         ),
         call(
-            "Notification sent: notification_id=%s, user_id=%d, type=%s",
+            "Notification sent: notification_id=%s, user_id=%s, type=%s",
             notification.notification_id,
             notification.user_id,
             notification.notification_type,

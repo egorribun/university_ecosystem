@@ -42,7 +42,11 @@ async def _login(client: AsyncClient, email: str) -> dict[str, str]:
         data={"username": email, "password": _TEST_PASSWORD},
         headers={"Content-Type": "application/x-www-form-urlencoded"},
     )
+    assert resp.status_code == 200
     token = resp.cookies.get("access_token_v2") or ""
+    client.cookies.delete("access_token_v2")
+    csrf_refresh = await client.get("/auth/csrf-cookie")
+    assert csrf_refresh.status_code == 200
     return {"Authorization": f"Bearer {token}", "X-Query-Budget": "15"}
 
 
@@ -358,9 +362,9 @@ class TestSessionsAPI:
         user = await user_factory(hashed_password=hashed, is_active=True)
         headers = await _login(async_client, user.email)
 
-        resp = await async_client.get("/sessions", headers=headers)
-        # May return list or object with sessions key
-        assert resp.status_code in (200, 404)
+        resp = await async_client.get("/auth/sessions", headers=headers)
+        assert resp.status_code == 200
+        assert isinstance(resp.json(), list)
 
 
 # ===========================================================================
@@ -370,15 +374,14 @@ class TestSessionsAPI:
 
 class TestHealthAPI:
     @pytest.mark.asyncio
-    async def test_health_endpoint(self, async_client: AsyncClient):
-        resp = await async_client.get("/health")
-        # May be 200 or redirect depending on router setup
-        assert resp.status_code in (200, 307, 404)
+    async def test_health_endpoint(self, root_client: AsyncClient):
+        resp = await root_client.get("/health/live")
+        assert resp.status_code == 200
 
     @pytest.mark.asyncio
-    async def test_readiness(self, async_client: AsyncClient):
-        resp = await async_client.get("/health/ready")
-        assert resp.status_code in (200, 307, 404, 503)
+    async def test_readiness(self, root_client: AsyncClient):
+        resp = await root_client.get("/health/ready")
+        assert resp.status_code == 200
 
 
 # ===========================================================================

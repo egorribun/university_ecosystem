@@ -487,7 +487,7 @@ async function renderWithProviders(ui: ReactNode, options: RenderOptions = {}) {
   const { initialPath = "/", initialLanguage = "en" } = options
   localStorage.setItem("ue:language", initialLanguage)
   document.documentElement.setAttribute("lang", initialLanguage)
-  void i18n.changeLanguage(initialLanguage)
+  await i18n.changeLanguage(initialLanguage)
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: 1_000_000 },
@@ -516,10 +516,17 @@ async function renderWithProviders(ui: ReactNode, options: RenderOptions = {}) {
   return { user, client, ...result }
 }
 
+const originalResizeObserverDescriptor = Object.getOwnPropertyDescriptor(
+  globalThis,
+  "ResizeObserver"
+)
+const originalElementScrollToDescriptor = Object.getOwnPropertyDescriptor(
+  HTMLElement.prototype,
+  "scrollTo"
+)
+
 beforeAll(() => {
   ;(globalThis as any).ResizeObserver = MockResizeObserver
-  vi.spyOn(window, "open").mockImplementation(() => null)
-  vi.spyOn(window, "confirm").mockReturnValue(true)
   if (!(HTMLElement.prototype as any).scrollTo) {
     ;(HTMLElement.prototype as any).scrollTo = () => {}
   }
@@ -538,6 +545,8 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
+  vi.spyOn(window, "open").mockImplementation(() => null)
+  vi.spyOn(window, "confirm").mockReturnValue(true)
   localStorage.clear()
   localStorage.setItem("ue:language", "en")
   document.documentElement.setAttribute("lang", "en")
@@ -558,17 +567,24 @@ afterEach(() => {
     const client = clients.pop()
     client?.clear()
   }
+  vi.restoreAllMocks()
 })
 
 afterAll(() => {
   CSSStyleDeclaration.prototype.setProperty = originalSetProperty
+  if (originalResizeObserverDescriptor) {
+    Object.defineProperty(globalThis, "ResizeObserver", originalResizeObserverDescriptor)
+  } else {
+    Reflect.deleteProperty(globalThis, "ResizeObserver")
+  }
+  if (originalElementScrollToDescriptor) {
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", originalElementScrollToDescriptor)
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollTo")
+  }
 })
 
-// Wave 114 polish: retry covers a pre-existing flake where under parallel
-// load the i18n.changeLanguage → languageChanged → React state → re-render
-// chain misses the default 1s `findByText` retry window. All tests in the
-// describe switch language mid-render, so the retry applies uniformly.
-describe("page translations", { retry: 2 }, () => {
+describe("page translations", () => {
   it("switches activity page translations", async () => {
     const { user } = await renderWithProviders(<UserActivity />)
 

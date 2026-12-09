@@ -2,11 +2,13 @@ import { cleanup, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest"
 import type { ContextType } from "react"
 import { QueryClient } from "@tanstack/react-query"
+import { http, HttpResponse } from "msw"
 import Events from "@/pages/Events"
 import { AuthContext } from "@/contexts/AuthContext"
 import type { Event } from "@/types/Event"
 import { useAuthStore } from "@/stores/useAuthStore"
-import { testUser, setTestEvents } from "../mocks/handlers"
+import { testUser } from "../mocks/handlers"
+import { server } from "../mocks/server"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 
 vi.mock("../../components/EventCard", () => ({
@@ -70,17 +72,27 @@ const authValue: AuthContextValue = {
 // IntersectionObserver is polyfilled but layout isn't computed). This keeps
 // the meaningful assertion (cards render from the cached page) without
 // depending on removed chrome.
-// Retry 2 — `setTestEvents` mutates the shared msw handler module and
-// other event-related tests may interleave under vitest parallel scheduling,
-// occasionally leaving stale events visible on initial render. The
-// retry-on-failure pattern mirrors the pageTranslations fix (Wave 114
-// polish). 5 consecutive full-suite runs post-fix saw no hits in the
-// retry slot.
-describe("Events initial feed", { retry: 2 }, () => {
+describe("Events initial feed", () => {
   beforeEach(() => {
     useAuthStore.setState({ user: testUser, loading: false })
     const events = Array.from({ length: 15 }, (_, index) => buildEvent(index + 1))
-    setTestEvents(events)
+    server.use(
+      http.get("*/events", ({ request }) => {
+        const url = new URL(request.url)
+        const limitRaw = Number(url.searchParams.get("limit") ?? "")
+        const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : 20
+        const slice = events.slice(0, limit)
+        const hasMore = slice.length < events.length
+        return HttpResponse.json({
+          items: slice,
+          total: events.length,
+          limit,
+          cursor: null,
+          next_cursor: hasMore ? JSON.stringify({ id: slice.at(-1)?.id }) : null,
+          has_more: hasMore,
+        })
+      })
+    )
   })
 
   afterEach(() => {

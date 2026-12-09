@@ -22,9 +22,9 @@ func TestTrimJWTIssuerWhitespaceMatchesPythonStripSet(t *testing.T) {
 	}
 	for _, whitespace := range pythonStripWhitespace {
 		input := string(whitespace) + "issuer" + string(whitespace)
-		require.Equal(t, "issuer", trimJWTIssuerWhitespace(input), "U+%04X", whitespace)
+		require.Equal(t, "issuer", TrimJWTIssuerWhitespace(input), "U+%04X", whitespace)
 	}
-	require.Equal(t, "\ufeffissuer\ufeff", trimJWTIssuerWhitespace("\ufeffissuer\ufeff"))
+	require.Equal(t, "\ufeffissuer\ufeff", TrimJWTIssuerWhitespace("\ufeffissuer\ufeff"))
 }
 
 func TestValidate_JWTIssuerNormalizationMatchesPythonForRealTokens(t *testing.T) {

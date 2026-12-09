@@ -369,7 +369,7 @@ export function AdminUsersFeature() {
                       <p className="truncate text-sm text-text-secondary" title={user.email}>
                         {user.email}
                       </p>
-                      <div className="mt-2 flex items-center gap-2">
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
                         <span className={ROLE_BADGE_CLASS}>{roleOptions[user.role]}</span>
                         {user.role !== "teacher" && user.role !== "admin" && (
                           <select
@@ -377,7 +377,7 @@ export function AdminUsersFeature() {
                             onChange={(event) =>
                               void handleGroupChange(user.id, event.target.value)
                             }
-                            className={SELECT_CLASS}
+                            className={cn(SELECT_CLASS, "max-w-full min-w-0")}
                             aria-label={t("users.table.groupFor", { name: user.full_name })}
                           >
                             <option value="">-</option>

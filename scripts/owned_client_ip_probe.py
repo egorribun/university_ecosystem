@@ -51,7 +51,7 @@ _CSRF_PATH = "/api/v1/auth/csrf-cookie"
 _CASES = (
     ("login", "/api/v1/auth/login/json", 60, 60, 45.0),
     ("register", "/api/v1/auth/register", 5, 5, 45.0),
-    ("mfa", "/api/v1/auth/mfa/verify", 5, 200, 45.0),
+    ("mfa", "/api/v1/auth/mfa/verify", 60, 200, 45.0),
     ("forgot", "/api/v1/password/forgot", 3, 3, 45.0),
     ("ws_hub", "/ws/chat", 120, None, 5.0),
 )

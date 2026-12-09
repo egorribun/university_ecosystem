@@ -108,17 +108,6 @@ func TestGateway_AltSvcHeaderAndWSWebTransportRoutes(t *testing.T) {
 	defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	// 5. Test proxying /webtransport route to ws-hub
-	req, err = http.NewRequestWithContext(t.Context(), http.MethodGet, gatewayServer.URL+"/webtransport?ticket=test-ticket-456", nil)
-	require.NoError(t, err)
-
-	resp, err = http.DefaultClient.Do(req)
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-	defer func() { assert.NoError(t, resp.Body.Close()) }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
 func TestPrepareTLSConfig_SelfSignedGeneration(t *testing.T) {

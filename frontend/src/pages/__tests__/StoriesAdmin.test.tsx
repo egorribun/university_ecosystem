@@ -1094,8 +1094,8 @@ describe("StoriesAdmin", () => {
 
     fireEvent.change(coverInput, { target: { files: [] } })
     fireEvent.change(coverInput, { target: { files: [firstFile] } })
-    expect(screen.getByText("Title")).toBeInTheDocument()
-    expect(screen.getByText("Text")).toBeInTheDocument()
+    expect(screen.getByText("stories:form.previewTitleFallback")).toBeInTheDocument()
+    expect(screen.getByText("stories:form.previewTextFallback")).toBeInTheDocument()
     fireEvent.change(coverInput, { target: { files: [secondFile] } })
     expect(revokeObjectUrl).toHaveBeenCalledWith("blob:first-cover")
 

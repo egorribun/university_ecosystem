@@ -3585,22 +3585,22 @@ def test_live_playwright_http_status_deduplicates_and_bounds_records() -> None:
         for status in range(100, 600)
     )
     assert live_stand._live_playwright_http_statuses(output) == [
-        ("desktop", "admin-users", status) for status in range(100, 204)
+        ("desktop", "admin-users", status) for status in range(100, 232)
     ]
 
 
 def test_live_playwright_http_status_discards_rows_after_the_closed_cap() -> None:
     output = "".join(
         f"UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status={status}\n"
-        for status in range(100, 205)
+        for status in range(100, 233)
     )
-    output += "UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=205 private-url\n"
+    output += "UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=233 private-url\n"
     records = live_stand._live_playwright_http_statuses(output)
-    assert len(records) == 104
+    assert len(records) == 132
     assert records[0] == ("desktop", "admin-users", 100)
-    assert records[-1] == ("desktop", "admin-users", 203)
-    assert ("desktop", "admin-users", 204) not in records
-    assert ("desktop", "admin-users", 205) not in records
+    assert records[-1] == ("desktop", "admin-users", 231)
+    assert ("desktop", "admin-users", 232) not in records
+    assert ("desktop", "admin-users", 233) not in records
 
 
 def test_live_playwright_http_status_retains_retry_after_eight_initial_records() -> (

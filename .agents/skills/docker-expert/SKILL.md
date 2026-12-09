@@ -285,7 +285,7 @@ services:
 # Multi-architecture builds
 docker buildx create --name multiarch-builder --use
 docker buildx build --platform linux/amd64,linux/arm64 \
-  -t myapp:latest --push .
+  -t myapp:1.0.0 --push .
 ```
 
 ### Build Cache Optimization

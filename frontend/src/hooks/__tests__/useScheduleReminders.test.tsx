@@ -1,13 +1,15 @@
 import { renderHook, act } from "@testing-library/react"
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from "vitest"
 
-const { idbGet, idbSet, logError, campus } = vi.hoisted(() => ({
+const { idbGet, idbSet, idbKeys, idbDel, logError, campus } = vi.hoisted(() => ({
   idbGet: vi.fn(),
   idbSet: vi.fn(),
+  idbKeys: vi.fn(),
+  idbDel: vi.fn(),
   logError: vi.fn(),
   campus: { timeZone: "UTC" as string | null },
 }))
-vi.mock("idb-keyval", () => ({ get: idbGet, set: idbSet }))
+vi.mock("idb-keyval", () => ({ get: idbGet, set: idbSet, keys: idbKeys, del: idbDel }))
 vi.mock("@/app/logger", () => ({ logError }))
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
@@ -18,6 +20,8 @@ vi.mock("@/contexts/CampusTimezoneContext", () => ({
 
 import { useScheduleReminders, type ReminderPrefs } from "@/hooks/useScheduleReminders"
 import type { Lesson } from "@/components/schedule/scheduleUtils"
+import { useAuthStore } from "@/stores/useAuthStore"
+import type { User } from "@/types/User"
 
 const notifications: Array<{ title: string; options?: NotificationOptions }> = []
 let requestPermissionMock: Mock<() => Promise<NotificationPermission>>
@@ -63,6 +67,8 @@ function setBrowserZone(timeZone: string) {
 beforeEach(() => {
   idbGet.mockReset().mockResolvedValue(undefined)
   idbSet.mockReset().mockResolvedValue(undefined)
+  idbKeys.mockReset().mockResolvedValue([])
+  idbDel.mockReset().mockResolvedValue(undefined)
   logError.mockReset()
   notifications.length = 0
   requestPermissionMock = vi.fn<() => Promise<NotificationPermission>>(async () => "granted")
@@ -783,5 +789,83 @@ describe("useScheduleReminders on the campus clock", () => {
       await vi.advanceTimersByTimeAsync(1)
     })
     expect(notifications).toHaveLength(1)
+  })
+
+  it("scopes reminded keys per authenticated user and prunes only stale keys for that scope", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-06-15T10:00:00.000Z"))
+    useAuthStore.setState({ user: { id: "user-42" } as User })
+    idbKeys.mockResolvedValueOnce([
+      42,
+      "schedule:reminder-prefs",
+      "schedule:reminded-today:other-user:2020-01-01",
+      "schedule:reminded-today:user-42:2026-06-15",
+      "schedule:reminded-today:user-42:2020-01-01",
+    ])
+
+    try {
+      const { unmount } = renderHook(() => useScheduleReminders([]))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+
+      expect(idbGet).toHaveBeenCalledWith("schedule:reminded-today:user-42:2026-06-15")
+      expect(idbDel).toHaveBeenCalledExactlyOnceWith("schedule:reminded-today:user-42:2020-01-01")
+      unmount()
+    } finally {
+      useAuthStore.setState({ user: null })
+    }
+  })
+
+  it("ignores IndexedDB key enumeration failures while pruning stale reminder keys", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-06-15T10:00:00.000Z"))
+    idbKeys.mockRejectedValueOnce(new Error("keys unavailable"))
+
+    const { result, unmount } = renderHook(() => useScheduleReminders([]))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(result.current.prefs.minutesBefore).toBe(15)
+    expect(idbDel).not.toHaveBeenCalled()
+    unmount()
+  })
+
+  it("keeps reminders enabled and schedules lessons with positive overrides when default minutesBefore is 0", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-06-15T10:00:00.000Z"))
+    MockNotification.permission = "granted"
+    const stored: ReminderPrefs = {
+      minutesBefore: 0,
+      overrides: { muted: 0, boosted: 10 },
+    }
+    idbGet.mockImplementation((key: string) =>
+      Promise.resolve(key === "schedule:reminder-prefs" ? stored : undefined)
+    )
+
+    const { result, unmount } = renderHook(() =>
+      useScheduleReminders([
+        lesson({ id: "muted", start_time: "10:15" }),
+        lesson({ id: "boosted", start_time: "10:15" }),
+      ])
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(result.current.isEnabled).toBe(true)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5 * 60_000 + 100)
+    })
+
+    expect(notifications).toEqual([
+      expect.objectContaining({
+        title: "schedule:reminder.title",
+        options: expect.objectContaining({ tag: "lesson-boosted" }),
+      }),
+    ])
+    unmount()
   })
 })

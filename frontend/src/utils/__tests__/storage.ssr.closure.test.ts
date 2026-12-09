@@ -1,4 +1,9 @@
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.resetModules()
+})
 
 describe("storage utilities in SSR", () => {
   it("keep all operations inert when window is unavailable", async () => {

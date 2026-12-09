@@ -198,7 +198,7 @@ export function ExportDropdown({
       onClick: googleCalendarUrl
         ? () => {
             // Prepare a draft for the first eligible lesson of the filtered selected week.
-            window.open(googleCalendarUrl, "_blank", "noopener")
+            window.open(googleCalendarUrl, "_blank", "noopener,noreferrer")
             triggerRef.current?.focus()
             setOpen(false)
           }

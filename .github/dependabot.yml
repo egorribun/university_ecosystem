@@ -62,8 +62,8 @@ updates:
       prefix: "build"
       include: "scope"
     ignore:
-      # semgrep (security group) requires jsonschema <4.26; the pin and its
-      # stubs move together once semgrep accepts 4.26.
+      # Keep jsonschema and types-jsonschema aligned with the 4.25.x pin in
+      # pyproject.toml until contract validators are upgraded together.
       - dependency-name: "jsonschema"
         versions: [">=4.26"]
       - dependency-name: "types-jsonschema"

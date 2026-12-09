@@ -121,7 +121,7 @@ export default function NotificationsBell() {
   // Relative times ("5 minutes ago") advance only while the panel is open.
   const now = useScheduleClock(isOpen)
   const displayTimeZone = useCampusDisplayTimezone()
-  const dateLocale = i18n.language === "ru" ? "ru-RU" : "en-US"
+  const dateLocale = i18n.language.toLowerCase().startsWith("ru") ? "ru-RU" : "en-US"
 
   // Update position when opening
   useEffect(() => {

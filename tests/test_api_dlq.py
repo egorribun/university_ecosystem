@@ -58,6 +58,9 @@ async def _login_admin(async_client, user_factory, password="StrongAdminPass123!
     )
     assert login_response.status_code == 200
     token = login_response.cookies.get("access_token_v2")
+    async_client.cookies.delete("access_token_v2")
+    csrf_refresh = await async_client.get("/auth/csrf-cookie")
+    assert csrf_refresh.status_code == 200
     return admin, token
 
 

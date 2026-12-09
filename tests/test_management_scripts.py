@@ -136,8 +136,11 @@ def test_rename_files_real_fs(tmp_path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_normalize_static_main(mock_db_session) -> None:
-    base_dir = Path("/tmp/static")  # noqa: S108
+async def test_normalize_static_main(mock_db_session, tmp_path: Path) -> None:
+    avatars_dir = tmp_path / "avatars"
+    avatars_dir.mkdir()
+    old_file = avatars_dir / "Unsafe Name_123.png"
+    old_file.write_bytes(b"content")
 
     # Override session.begin to be a MagicMock so it behaves as a synchronous context manager
     mock_db_session.begin = MagicMock()
@@ -152,16 +155,14 @@ async def test_normalize_static_main(mock_db_session) -> None:
             "app.management.normalize_static.async_session",
             return_value=mock_db_session,
         ),
-        patch("app.management.normalize_static._rename_files") as mock_rename,
     ):
-        mock_settings.static_dir_path = base_dir
-        mock_rename.return_value = (
-            {"/static/avatars/old.png": "/static/avatars/new.png"},
-            {},
-        )
+        mock_settings.static_dir_path = tmp_path
 
         await normalize_static_main()
         mock_db_session.execute.assert_called_once()
+        mock_db_session.flush.assert_awaited_once()
+        assert (avatars_dir / "unsafe-name_123.png").exists()
+        assert not old_file.exists()
 
 
 # ===========================================================================

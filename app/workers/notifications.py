@@ -131,7 +131,9 @@ async def start_notifications_scheduler(
 
     async def _stop_task(task: asyncio.Task[None]) -> None:
         if task.done():
-            with suppress(Exception, asyncio.CancelledError):
+            with suppress(
+                Exception, asyncio.CancelledError
+            ):  # RZ-22-01-JUSTIFIED: task teardown — retrieve finished task exception safely
                 task.result()
             return
         task.cancel()

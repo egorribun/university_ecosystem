@@ -22,8 +22,8 @@ We chose **Argon2id** as our password hashing algorithm.
 - **PBKDF2**: Legacy, not memory-hard.
 
 ## Consequences
-- Slightly higher memory usage during login (~64MB default)
-- Requires `argon2-cffi` or `passlib` dependency
+- Slightly higher memory usage during login (originally estimated at ~64 MB; production runtime in `app/auth/security.py` is configured to time cost 3, memory 32 MiB / 32768 KiB, parallelism 4)
+- Requires `argon2-cffi` exclusively (`passlib` is not used)
 - Migration script needed if switching from bcrypt
 
 ## References

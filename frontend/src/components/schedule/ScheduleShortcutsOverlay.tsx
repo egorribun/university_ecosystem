@@ -34,10 +34,11 @@ export function ScheduleShortcutsOverlay({ open, onClose }: ScheduleShortcutsOve
   })
 
   return (
-    <AnimatePresence>
-      {open && (
-        <BodyPortal key="schedule-shortcuts">
+    <BodyPortal>
+      <AnimatePresence>
+        {open && (
           <m.div
+            key="schedule-shortcuts"
             className="fixed inset-0 z-modal flex items-center justify-center p-4 print:hidden"
             initial={prefersReduced ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -57,6 +58,7 @@ export function ScheduleShortcutsOverlay({ open, onClose }: ScheduleShortcutsOve
               role="dialog"
               aria-modal="true"
               aria-labelledby="sched-shortcuts-title"
+              aria-describedby="sched-shortcuts-description"
               className="relative w-full max-w-[24rem] overflow-hidden rounded-xl border border-border-subtle bg-surface p-6 shadow-xs"
               initial={prefersReduced ? false : { scale: 0.95, y: 8 }}
               animate={{ scale: 1, y: 0 }}
@@ -65,6 +67,9 @@ export function ScheduleShortcutsOverlay({ open, onClose }: ScheduleShortcutsOve
                 prefersReduced ? { duration: 0 } : { type: "spring", stiffness: 400, damping: 30 }
               }
             >
+              <p id="sched-shortcuts-description" className="sr-only">
+                {t("schedule:shortcuts.title")}
+              </p>
               {/* Header */}
               <div className="mb-5 flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -107,8 +112,8 @@ export function ScheduleShortcutsOverlay({ open, onClose }: ScheduleShortcutsOve
               </dl>
             </m.div>
           </m.div>
-        </BodyPortal>
-      )}
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
+    </BodyPortal>
   )
 }

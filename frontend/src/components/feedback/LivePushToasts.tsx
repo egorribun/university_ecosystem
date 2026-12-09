@@ -46,8 +46,10 @@ const VALID_SEVERITIES: readonly SnackbarSeverity[] = [
 ] as const
 
 const MAX_BUFFER_SIZE = 20
+const MAX_TOAST_QUEUE = 20
 const LEGACY_BUFFER_STORAGE_KEY = "livePushToastBuffer"
 const MAX_SEEN_TOAST_IDS = 256
+const TOAST_NAMESPACES = ["notifications", "common"] as const
 
 /** @internal Browser snapshot used by the visibility subscription. */
 export function getDocumentVisibility(): DocumentVisibilityState {
@@ -367,7 +369,7 @@ export function createToastEnqueueCallback(
 }
 
 export default function LivePushToasts() {
-  const { t } = useTranslation(Array.of("notifications", "common"))
+  const { t } = useTranslation(TOAST_NAMESPACES)
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const identitySnapshot = useSyncExternalStore(
     subscribeToPushIdentity,
@@ -388,7 +390,12 @@ export default function LivePushToasts() {
   const [enqueue] = useState<(toast: ActiveToast, ownerId: string, ownerRevision: number) => void>(
     () => (toast: ActiveToast, ownerId: string, ownerRevision: number) => {
       createToastEnqueueCallback(seenToastIdsRef, (entry) => {
-        setQueue((prev) => [...prev, entry])
+        setQueue((prev) => {
+          const next = [...prev, entry]
+          return next.length > MAX_TOAST_QUEUE
+            ? [next[0]!, ...next.slice(-(MAX_TOAST_QUEUE - 1))]
+            : next
+        })
       })(toast, ownerId, ownerRevision)
     }
   )
@@ -622,9 +629,12 @@ export default function LivePushToasts() {
             {!prefersReducedMotion && (
               <div className="absolute bottom-0 left-0 right-0 h-0.5 overflow-hidden bg-border-subtle">
                 <m.div
-                  className={cn("absolute bottom-0 left-0 h-0.5 bg-current", severityIconColor)}
-                  initial={{ width: "100%" }}
-                  animate={{ width: "0%" }}
+                  className={cn(
+                    "absolute bottom-0 left-0 h-0.5 w-full origin-left bg-current",
+                    severityIconColor
+                  )}
+                  initial={{ scaleX: 1 }}
+                  animate={{ scaleX: 0 }}
                   transition={getToastProgressTransition()}
                 />
               </div>

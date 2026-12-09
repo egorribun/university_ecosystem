@@ -30,7 +30,7 @@ func TestNewRateLimiter_ReportsRedisCloseFailure(t *testing.T) {
 	assert.Contains(t, err.Error(), "failed to close Redis client")
 }
 
-func TestRateLimiter_GetClientKey_ReturnsUserIDWhenAuthenticated(t *testing.T) {
+func TestRateLimiter_GetClientIPKey_ReturnsIPWhenNotAuthenticated(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	rateLimiter := &RateLimiter{
@@ -40,29 +40,7 @@ func TestRateLimiter_GetClientKey_ReturnsUserIDWhenAuthenticated(t *testing.T) {
 	router := gin.New()
 	var capturedKey string
 	router.GET("/test", func(c *gin.Context) {
-		c.Set("user_id", "user-123")
-		capturedKey = rateLimiter.getClientKey(c)
-		c.Status(http.StatusOK)
-	})
-
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/test", nil)
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, request)
-
-	assert.Equal(t, "user:user-123", capturedKey)
-}
-
-func TestRateLimiter_GetClientKey_ReturnsIPWhenNotAuthenticated(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	rateLimiter := &RateLimiter{
-		rps: 100,
-	}
-
-	router := gin.New()
-	var capturedKey string
-	router.GET("/test", func(c *gin.Context) {
-		capturedKey = rateLimiter.getClientKey(c)
+		capturedKey = rateLimiter.getClientIPKey(c)
 		c.Status(http.StatusOK)
 	})
 
@@ -74,7 +52,7 @@ func TestRateLimiter_GetClientKey_ReturnsIPWhenNotAuthenticated(t *testing.T) {
 	assert.Contains(t, capturedKey, "ip:")
 }
 
-func TestRateLimiter_GetClientKey_UsesXForwardedFor(t *testing.T) {
+func TestRateLimiter_GetClientIPKey_UsesXForwardedFor(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	rateLimiter := &RateLimiter{
@@ -89,7 +67,7 @@ func TestRateLimiter_GetClientKey_UsesXForwardedFor(t *testing.T) {
 
 	var capturedKey string
 	router.GET("/test", func(c *gin.Context) {
-		capturedKey = rateLimiter.getClientKey(c)
+		capturedKey = rateLimiter.getClientIPKey(c)
 		c.Status(http.StatusOK)
 	})
 
@@ -102,7 +80,7 @@ func TestRateLimiter_GetClientKey_UsesXForwardedFor(t *testing.T) {
 	assert.Equal(t, "ip:10.0.0.1", capturedKey)
 }
 
-func TestRateLimiter_GetClientKey_TrimsWhitespaceFromForwardedIP(t *testing.T) {
+func TestRateLimiter_GetClientIPKey_TrimsWhitespaceFromForwardedIP(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	rateLimiter := &RateLimiter{
@@ -117,7 +95,7 @@ func TestRateLimiter_GetClientKey_TrimsWhitespaceFromForwardedIP(t *testing.T) {
 
 	var capturedKey string
 	router.GET("/test", func(c *gin.Context) {
-		capturedKey = rateLimiter.getClientKey(c)
+		capturedKey = rateLimiter.getClientIPKey(c)
 		c.Status(http.StatusOK)
 	})
 
@@ -130,7 +108,7 @@ func TestRateLimiter_GetClientKey_TrimsWhitespaceFromForwardedIP(t *testing.T) {
 	assert.Equal(t, "ip:172.16.0.1", capturedKey)
 }
 
-func TestRateLimiter_GetClientKey_DoesNotTrustSpoofedForwardedIPFromPrivatePeer(t *testing.T) {
+func TestRateLimiter_GetClientIPKey_DoesNotTrustSpoofedForwardedIPFromPrivatePeer(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	rateLimiter := &RateLimiter{rps: 100}
@@ -143,7 +121,7 @@ func TestRateLimiter_GetClientKey_DoesNotTrustSpoofedForwardedIPFromPrivatePeer(
 
 	var capturedKey string
 	router.GET("/test", func(c *gin.Context) {
-		capturedKey = rateLimiter.getClientKey(c)
+		capturedKey = rateLimiter.getClientIPKey(c)
 		c.Status(http.StatusOK)
 	})
 
@@ -157,7 +135,7 @@ func TestRateLimiter_GetClientKey_DoesNotTrustSpoofedForwardedIPFromPrivatePeer(
 	assert.Equal(t, "ip:10.41.2.7", capturedKey)
 }
 
-func TestRateLimiter_GetClientKey_UsesClientIPFromConfiguredTrustedProxyChain(t *testing.T) {
+func TestRateLimiter_GetClientIPKey_UsesClientIPFromConfiguredTrustedProxyChain(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	rateLimiter := &RateLimiter{rps: 100}
@@ -169,7 +147,7 @@ func TestRateLimiter_GetClientKey_UsesClientIPFromConfiguredTrustedProxyChain(t 
 
 	var capturedKey string
 	router.GET("/test", func(c *gin.Context) {
-		capturedKey = rateLimiter.getClientKey(c)
+		capturedKey = rateLimiter.getClientIPKey(c)
 		c.Status(http.StatusOK)
 	})
 
@@ -181,30 +159,6 @@ func TestRateLimiter_GetClientKey_UsesClientIPFromConfiguredTrustedProxyChain(t 
 
 	assert.Equal(t, http.StatusOK, recorder.Code)
 	assert.Equal(t, "ip:198.51.100.25", capturedKey)
-}
-
-func TestRateLimiter_GetClientKey_PrefersUserIDOverIP(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	rateLimiter := &RateLimiter{
-		rps: 100,
-	}
-
-	router := gin.New()
-	var capturedKey string
-	router.GET("/test", func(c *gin.Context) {
-		c.Set("user_id", "authenticated-user")
-		capturedKey = rateLimiter.getClientKey(c)
-		c.Status(http.StatusOK)
-	})
-
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/test", nil)
-	request.Header.Set("X-Forwarded-For", "10.0.0.1")
-	request.RemoteAddr = "192.168.1.1:12345"
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, request)
-
-	assert.Equal(t, "user:authenticated-user", capturedKey)
 }
 
 func TestRateLimiter_StructFields(t *testing.T) {

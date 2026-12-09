@@ -5,7 +5,7 @@ from typing import Annotated
 from uuid import UUID
 
 import typer
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select
 
 from app.auth.mfa.lifecycle import invalidate_password_reset_tokens
 from app.auth.security import get_password_hash
@@ -34,8 +34,16 @@ def create_admin(
         ),
     ] = None,
     full_name: Annotated[str, typer.Option(help="Admin full name.")] = "Test Admin",
+    promote: Annotated[
+        bool,
+        typer.Option(
+            "--promote",
+            help="Allow promoting/activating an existing non-admin or inactive account.",
+        ),
+    ] = False,
 ) -> None:
     """Create a test admin user if not exists."""
+    normalized_email = email.strip().lower()
 
     async def _run() -> None:
         tenant_id = settings.mvp_tenant_id
@@ -56,7 +64,10 @@ def create_admin(
                     raise ValueError("Configured tenant must exist and be active")
                 result = await db.execute(
                     select(User)
-                    .where(User.email == email, User.tenant_id == tenant_id)
+                    .where(
+                        func.lower(User.email) == normalized_email,
+                        User.tenant_id == tenant_id,
+                    )
                     .with_for_update()
                 )
                 existing = result.scalar_one_or_none()
@@ -71,6 +82,26 @@ def create_admin(
                             "Error: Password required for reset.", fg=typer.colors.RED
                         )
                         raise typer.Exit(1)
+                    raw_role = getattr(existing, "role", None)
+                    existing_role = (
+                        str(raw_role) if isinstance(raw_role, str) else "admin"
+                    )
+                    raw_active = getattr(existing, "is_active", None)
+                    existing_active = (
+                        raw_active if isinstance(raw_active, bool) else True
+                    )
+                    if (
+                        existing_role != "admin" or not existing_active
+                    ) and not promote:
+                        typer.secho(
+                            "Error: Existing account is not an active admin. "
+                            "Re-run with --promote to explicitly promote and activate.",
+                            fg=typer.colors.RED,
+                        )
+                        raise typer.Exit(1)
+                    if promote:
+                        existing.role = "admin"
+                        existing.is_active = True
                     existing.hashed_password = await get_password_hash(password)
                     existing.mfa_epoch = int(existing.mfa_epoch or 0) + 1
                     # Reset links issued before this password reset must not
@@ -103,7 +134,7 @@ def create_admin(
                 # AUD-360: an operator-created account belongs to the configured MVP
                 # tenant; an unowned row would be invisible to every tenant session.
                 admin = User(
-                    email=email,
+                    email=normalized_email,
                     tenant_id=tenant_id,
                     hashed_password=await get_password_hash(password),
                     profile=UserProfile(full_name=full_name, status="active"),
@@ -114,7 +145,7 @@ def create_admin(
                 db.add(admin)
                 await db.commit()
                 await db.refresh(admin)
-                typer.echo(f"Created admin user: {email} (ID: {admin.id})")
+                typer.echo(f"Created admin user: {normalized_email} (ID: {admin.id})")
         finally:
             bypass_rls_ctx.reset(bypass_token)
             tenant_id_ctx.reset(tenant_token)

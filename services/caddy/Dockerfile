@@ -91,9 +91,9 @@ RUN zlib_arch="$(apk --print-arch)" \
       curl=8.23.0-r0 \
       zlib=1.3.2-r1 /tmp/zlib.apk \
     && rm /tmp/zlib.apk \
-    && addgroup -S caddy \
-    && adduser -S -D -H -G caddy caddy \
-    && chown -R caddy:caddy /data /config /etc/caddy
+    && addgroup -S -g 101 caddy \
+    && adduser -S -D -H -u 100 -G caddy caddy \
+    && chown -R 100:101 /data /config /etc/caddy
 
 USER 100:101
 

@@ -21,8 +21,11 @@ TARGET_FILES = [
 ]
 
 SENSITIVE_SUFFIXES = ("PASSWORD", "SECRET", "TOKEN", "KEY")
-SECRET_KEY_PATTERN = re.compile(r"^(?P<key>[A-Z0-9_]+)=(?P<value>.*)$")
+SECRET_KEY_PATTERN = re.compile(
+    r"^(?:-\s+)?['\"]?(?P<key>[A-Z0-9_]+)\s*=\s*(?P<value>.*)$"
+)
 YAML_ENV_PATTERN = re.compile(r"^[ \t-]*([A-Z0-9_]+)\s*:\s*(.+)$")
+YAML_UNSET_VALUES = frozenset({"!reset null", "!reset ~", "null", "~"})
 
 BANNED_VALUES = {
     "password",
@@ -46,7 +49,7 @@ def _is_placeholder(value: str) -> bool:
 
 def _is_weak(value: str, *, allow_placeholders: bool = False) -> bool:
     normalized = value.strip().strip("\"'").strip().lower()
-    if not normalized:
+    if not normalized or normalized in YAML_UNSET_VALUES:
         return False
     # Ignore variable expansion like ${VAR} or $VAR as their real
     # strength is checked where they are defined.
@@ -75,15 +78,16 @@ def _path_has_symlink_component(path: Path) -> bool:
 
 
 def _is_repository_example(path: Path) -> bool:
-    example_path = ROOT / ".env.example"
+    example_paths = (ROOT / ".env.example", ROOT / ".env.docker.example")
     try:
         candidate = os.path.normcase(os.path.abspath(path))
-        expected = os.path.normcase(os.path.abspath(example_path))
-        return (
-            candidate == expected
-            and not example_path.is_symlink()
-            and not _path_has_symlink_component(path)
-        )
+        if _path_has_symlink_component(path):
+            return False
+        for example_path in example_paths:
+            expected = os.path.normcase(os.path.abspath(example_path))
+            if candidate == expected and not example_path.is_symlink():
+                return True
+        return False
     except (OSError, RuntimeError):
         return False
 

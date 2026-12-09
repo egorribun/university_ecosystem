@@ -6,13 +6,11 @@ import { activitySearchSchema } from "@/features/activity/schema"
 const UserActivity = lazy(() => import("@/pages/Activity"))
 
 export const Route = createFileRoute("/_auth/activity")({
-  // Wave 127 SW6 — explicit 'data-only' override (same caveat as /map):
-  // SILENTLY IGNORED today because parent `_auth.tsx` is `ssr: false`
-  // (more restrictive). Annotation preserves intent for W128+ work — when
-  // `_auth.tsx` flips, this child stays at `'data-only'` because /activity
-  // uses recharts + Framer Motion + html-to-image + jspdf (lazy via W116
-  // INFRA-100-04 pattern). Charts + animations rely on browser-only frame-
-  // time APIs not safe for SSR component render.
+  // Explicit 'data-only' override under parent `_auth.tsx` (`ssr: true`):
+  // /activity uses recharts + Framer Motion + html-to-image + jspdf (lazy via
+  // INFRA-100-04). Charts and animations rely on browser-only frame-time APIs
+  // not safe for SSR component render, so loader + beforeLoad run server-side
+  // while the component mounts on the client.
   ssr: "data-only",
   validateSearch: (search: Record<string, unknown>) => v.parse(activitySearchSchema, search),
   component: UserActivity,

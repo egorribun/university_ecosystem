@@ -24,8 +24,10 @@ from urllib.parse import unquote
 
 from cryptography.fernet import InvalidToken
 from sqlalchemy import (
+    and_,
     delete,
     func,
+    or_,
     select,
     update,
 )
@@ -557,12 +559,46 @@ class DeadLetterQueue:
             .order_by(DeadLetterJob.created_at, DeadLetterJob.id)
             .limit(limit)
         )
+        candidates = [
+            (row.job_hash, row.payload) for row in result.all() if due(row.payload)
+        ]
         quarantined = 0
-        for row in result.all():
-            if due(row.payload) and await self._compare_and_quarantine(
-                row.job_hash, due
-            ):
-                quarantined += 1
+        # PERF-009: Batch CAS UPDATEs in chunks of 50 to eliminate 2N sequential
+        # SELECT+UPDATE roundtrips; fall back to single-row CAS only on contention.
+        quarantine_values: dict[str, Any] = {
+            "payload": _QUARANTINED_AUTH_PAYLOAD,
+            "error_message": _QUARANTINED_AUTH_PAYLOAD,
+            "status": JobStatus.FAILED.value,
+            "next_retry_at": None,
+        }
+        chunk_size = 50
+        for offset in range(0, len(candidates), chunk_size):
+            chunk = candidates[offset : offset + chunk_size]
+            batch_pred = or_(
+                *(
+                    and_(
+                        DeadLetterJob.job_hash == job_hash,
+                        DeadLetterJob.payload == payload,
+                    )
+                    for job_hash, payload in chunk
+                )
+            )
+            update_result = await self.session.execute(
+                update(DeadLetterJob)
+                .where(
+                    DeadLetterJob.job_type == _AUTH_EMAIL_JOB_TYPE,
+                    batch_pred,
+                )
+                .values(**quarantine_values)
+            )
+            updated_rows = int(getattr(update_result, "rowcount", 0) or 0)
+            if updated_rows == len(chunk):
+                quarantined += updated_rows
+            else:
+                quarantined += max(0, updated_rows)
+                for job_hash, _payload in chunk:
+                    if await self._compare_and_quarantine(job_hash, due):
+                        quarantined += 1
         if quarantined:
             logger.info(
                 "Quarantined %d expired or unreadable auth payloads", quarantined

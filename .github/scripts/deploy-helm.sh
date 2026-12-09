@@ -120,16 +120,20 @@ if [[ "$DEPLOY_ENVIRONMENT" == "staging" || "$DEPLOY_ENVIRONMENT" == "production
     exit 1
   fi
   IFS=',' read -r -a minio_egress_cidrs <<< "${MINIO_EGRESS_CIDRS:-}"
+  minio_out_idx=0
   for index in "${!minio_egress_cidrs[@]}"; do
     cidr="${minio_egress_cidrs[$index]//[[:space:]]/}"
     [[ -n "$cidr" ]] || continue
-    release_args+=(--set-string "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs[$index]=$cidr")
+    release_args+=(--set-string "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs[$minio_out_idx]=$cidr")
+    minio_out_idx=$((minio_out_idx + 1))
   done
   IFS=',' read -r -a elasticsearch_egress_cidrs <<< "${ELASTICSEARCH_EGRESS_CIDRS:-}"
+  es_out_idx=0
   for index in "${!elasticsearch_egress_cidrs[@]}"; do
     cidr="${elasticsearch_egress_cidrs[$index]//[[:space:]]/}"
     [[ -n "$cidr" ]] || continue
-    release_args+=(--set-string "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs[$index]=$cidr")
+    release_args+=(--set-string "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs[$es_out_idx]=$cidr")
+    es_out_idx=$((es_out_idx + 1))
   done
 fi
 if [[ "$DEPLOY_ENVIRONMENT" == "staging" ]]; then

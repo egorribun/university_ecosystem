@@ -122,7 +122,7 @@ vi.mock("@/components/mfa/OtpEntry", () => ({
       >
         otp-submit
       </button>
-      {error ? <span>{error}</span> : null}
+      {error ? <span role="alert">{error}</span> : null}
     </div>
   ),
 }))
@@ -283,6 +283,36 @@ describe("SettingsSecurity", () => {
     rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
     fireEvent.click(screen.getByRole("button", { name: "settings:security.emailMfa.disable" }))
     expect(mocks.emailMfa.handleDisableEmailMfa).toHaveBeenCalledTimes(1)
+  })
+
+  it("renders a standalone email MFA error alert only when no challenge is active", () => {
+    mocks.emailMfa = {
+      ...makeEmailMfaState(),
+      emailMfaError: "Email MFA unavailable",
+      emailChallenge: null,
+    }
+    const { rerender } = renderSecurity()
+
+    expect(screen.getAllByRole("alert")).toHaveLength(1)
+    expect(screen.getByRole("alert")).toHaveTextContent("Email MFA unavailable")
+    expect(
+      screen.getByRole("button", { name: "settings:security.emailMfa.enable" })
+    ).toBeInTheDocument()
+
+    mocks.emailMfa = {
+      ...makeEmailMfaState(),
+      emailMfaError: "Email MFA unavailable",
+      emailChallenge: {
+        method: "email_otp",
+        challenge_token: "challenge-token",
+        challenge_expires_at: "2026-08-25T16:00:00Z",
+        delivery_hint: "u***@example.com",
+      },
+    }
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+
+    expect(screen.getAllByRole("alert")).toHaveLength(1)
+    expect(screen.getByRole("alert")).toHaveTextContent("Email MFA unavailable")
   })
 
   it("covers email delivery fallbacks and the unverified-account action", () => {

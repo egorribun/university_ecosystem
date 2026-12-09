@@ -91,7 +91,7 @@ async def get_schedule(
     user: models.User | None = Depends(get_current_user_optional_from_dishka),
     if_none_match: str | None = Header(default=None),
 ) -> list[schemas.ScheduleOut] | Response:
-    locale = resolve_locale(request=request)
+    locale = resolve_locale(request=request, user=user)
     _get_vary_helper()(response, "Accept-Language")
     response.headers["Content-Language"] = locale
     _set_schedule_cache_headers(response)
@@ -106,6 +106,7 @@ async def get_schedule(
     if result.not_modified:
         cached_response = Response(status_code=status.HTTP_304_NOT_MODIFIED)
         cached_response.headers["ETag"] = result.etag
+        cached_response.headers["Content-Language"] = locale
         _get_vary_helper()(cached_response, "Accept-Language")
         _set_schedule_cache_headers(cached_response)
         return cached_response

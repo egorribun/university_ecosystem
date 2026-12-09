@@ -20,7 +20,7 @@ on:
     - cron: "0 2 * * 0"
   workflow_dispatch:
 
-permissions: read-all
+permissions: {}
 
 # Each scan owns its own stand. Serialize scheduled and manual runs so a
 # duplicate dispatch cannot consume two scanner stacks or compete for the

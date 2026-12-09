@@ -126,7 +126,17 @@ class NatsService:
         msg_headers["Nats-Msg-Id"] = str(dedup_id)
 
         if isinstance(data, dict):
-            data = orjson.dumps(data)
+            from decimal import Decimal
+            from pathlib import Path
+
+            def _nats_json_default(value: Any) -> str:
+                if isinstance(value, Decimal | Path):
+                    return str(value)
+                raise TypeError(
+                    f"Type is not JSON serializable: {type(value).__name__}"
+                )
+
+            data = orjson.dumps(data, default=_nats_json_default)
 
         await self._client.publish(subject, data, headers=msg_headers)
         logger.debug("Published to %s", subject)

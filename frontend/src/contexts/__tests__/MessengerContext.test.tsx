@@ -398,6 +398,72 @@ describe("MessengerContext", () => {
         })
       )
     })
+
+    it("keeps presenceMap and chat cache references unchanged for identical duplicate presence events", async () => {
+      const chatPayload = {
+        items: [
+          {
+            id: "chat-dup",
+            participants: [{ id: "peer-dup" }],
+            unread_count: 0,
+            presence: { "peer-dup": { active: true, last_seen_at: "2026-12-08T10:00:00Z" } },
+          },
+        ],
+        has_more: false,
+        next_cursor: null,
+      }
+      mocks.chatApi.getChats.mockResolvedValue(chatPayload)
+
+      const { result } = renderHook(() => useMessenger(), { wrapper })
+      await waitFor(() =>
+        expect(result.current.presenceMap["peer-dup"]).toEqual({
+          active: true,
+          last_seen_at: "2026-12-08T10:00:00Z",
+        })
+      )
+
+      const onPresenceUpdate = mocks.useChatWebSocket.mock.calls[0]![0].onPresenceUpdate as (
+        userId: string,
+        active: boolean,
+        lastSeen: string | null
+      ) => void
+
+      const presenceBefore = result.current.presenceMap
+      const chatsBefore = currentQueryClient!.getQueryData(["chats"])
+
+      act(() => {
+        onPresenceUpdate("peer-dup", true, "2026-12-08T10:00:00Z")
+      })
+
+      expect(result.current.presenceMap).toBe(presenceBefore)
+      expect(currentQueryClient!.getQueryData(["chats"])).toBe(chatsBefore)
+    })
+
+    it("evicts the least-recently-updated entries when presence exceeds 500 users", () => {
+      const { result } = renderHook(() => useMessenger(), { wrapper })
+      const onPresenceUpdate = mocks.useChatWebSocket.mock.calls[0]![0].onPresenceUpdate as (
+        userId: string,
+        active: boolean,
+        lastSeen: string | null
+      ) => void
+
+      act(() => {
+        for (let i = 0; i < 500; i += 1) {
+          onPresenceUpdate(`user-${i}`, true, null)
+        }
+        // Refresh user-0 so user-1 becomes the oldest entry to be evicted next.
+        onPresenceUpdate("user-0", false, null)
+        onPresenceUpdate("user-500", true, null)
+        onPresenceUpdate("user-501", true, null)
+      })
+
+      expect(Object.keys(result.current.presenceMap)).toHaveLength(500)
+      expect(result.current.presenceMap["user-0"]).toEqual({ active: false, last_seen_at: null })
+      expect(result.current.presenceMap["user-1"]).toBeUndefined()
+      expect(result.current.presenceMap["user-2"]).toBeUndefined()
+      expect(result.current.presenceMap["user-500"]).toEqual({ active: true, last_seen_at: null })
+      expect(result.current.presenceMap["user-501"]).toEqual({ active: true, last_seen_at: null })
+    })
   })
 
   describe("onRead cache updates", () => {

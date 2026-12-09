@@ -421,7 +421,7 @@ async def healthz(
 
     _health_cache.update(
         {
-            "expires_at": now + 5.0,
+            "expires_at": time.monotonic() + 5.0,
             "payload": full_payload,
             "status_code": http_status,
         }

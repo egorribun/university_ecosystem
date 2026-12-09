@@ -184,7 +184,10 @@ export function NewsDetailEditDialog({
       )
       queryClient.setQueryData(["news", newsId, language], data)
       await telemetryContext.run(() =>
-        queryClient.invalidateQueries({ queryKey: ["news", "list"] })
+        Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["news", newsId] }),
+          queryClient.invalidateQueries({ queryKey: ["news", "list"] }),
+        ])
       )
       onSuccess(t("news:notifications.updated"))
       handleClose()
@@ -202,9 +205,13 @@ export function NewsDetailEditDialog({
       maxWidth="lg"
       fullWidth
       ariaLabelledBy={dialogTitleId}
+      ariaDescribedBy={`${dialogTitleId}-desc`}
     >
       <DialogTitle id={dialogTitleId}>{t("news:dialogs.edit.title")}</DialogTitle>
       <DialogContent className="space-y-6 pt-4">
+        <p id={`${dialogTitleId}-desc`} className="sr-only">
+          {t("news:dialogs.edit.description")}
+        </p>
         {!sourceReady || sourceLoading || sourceLoadFailed ? (
           <div role={sourceLoadFailed ? "alert" : "status"}>
             {sourceLoadFailed ? t("common:errors.generic") : t("common:statuses.loading")}

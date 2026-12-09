@@ -322,6 +322,10 @@ class RedisCache(BaseCache):
                 )
         return cast("Redis[Any]", self._client)
 
+    async def get_client(self) -> Redis[Any]:
+        """Return the underlying async Redis client for this cache instance."""
+        return await self._get_client()
+
     async def close(self) -> None:
         if self._client is None:
             return
@@ -533,6 +537,10 @@ class RedisClusterCache(BaseCache):
                         socket_connect_timeout=5.0,
                     )
         return self._client
+
+    async def get_client(self) -> Any:
+        """Return the underlying async Redis Cluster client for this cache instance."""
+        return await self._get_client()
 
     async def close(self) -> None:
         if self._client is None:
@@ -763,11 +771,15 @@ class NatsKVCache(BaseCache):
             if entry is None:
                 return None
             parsed = orjson.loads(entry.value)
+            stored_at = float(parsed.get("stored_at") or time_module.time())
+            ttl_seconds = float(parsed.get("ttl_seconds") or 0.0)
+            if ttl_seconds > 0 and stored_at + ttl_seconds <= time_module.time():
+                return None
             return CacheEntry(
                 etag=str(parsed.get("etag", "")),
                 payload=parsed.get("payload"),
-                stored_at=float(parsed.get("stored_at") or time_module.time()),
-                ttl_seconds=float(parsed.get("ttl_seconds") or 0.0),
+                stored_at=stored_at,
+                ttl_seconds=ttl_seconds,
             )
         except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — NATS KV get failures return None (cache miss) (reviewed TD-27-04)
             # nats.js.errors.KeyNotFoundError is common on cache miss if bucket exists
@@ -1088,7 +1100,6 @@ def cached(
 
 _cache_backend: BaseCache | None = None
 _cache_backend_lock = threading.Lock()  # RZ-33-29: DCL per RZ-30-01
-_background_tasks: set[asyncio.Task[Any]] = set()
 
 
 def _normalize_payload(payload: Any) -> tuple[Any, bytes]:
@@ -1179,15 +1190,20 @@ async def get_cache_client() -> Redis[Any]:
 
 async def shutdown_cache() -> None:
     global _cache_backend
-    backend = _cache_backend
-    _cache_backend = None
+    with _cache_backend_lock:
+        backend = _cache_backend
+        _cache_backend = None
     if backend is None:
         return
-    # RedisCache, RedisClusterCache, NatsKVCache — anything with .close()
+    # RedisCache, RedisClusterCache, NatsKVCache, TieredCache — TieredCache.close()
+    # already closes both l1 and l2.
     if hasattr(backend, "close"):
         await backend.close()
-    # TieredCache: close the L2 layer if it exposes .close()
-    if hasattr(backend, "l2") and hasattr(backend.l2, "close"):
+    if (
+        not isinstance(backend, TieredCache)
+        and hasattr(backend, "l2")
+        and hasattr(backend.l2, "close")
+    ):
         await backend.l2.close()
 
 

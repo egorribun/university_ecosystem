@@ -14,6 +14,8 @@ tools: [claude, cursor, codex, gemini]
 
 # UI Accessibility Audit
 
+> **University Ecosystem repo override:** Apply these WCAG 2.2 AA audit principles (44x44px touch targets, keyboard reachability, contrast, ARIA labels, and `prefers-reduced-motion` via `@/hooks/useMediaQuery`) to this repository's React 19 + Tailwind CSS v4 design tokens rather than any external StyleSeed design system.
+
 ## Overview
 
 Part of [StyleSeed](https://github.com/bitjaru/styleseed), this skill audits components and pages for accessibility issues with an emphasis on the Toss seed's mobile UI patterns. It combines WCAG 2.2 AA checks with practical code fixes for touch targets, focus states, contrast, labels, and reduced motion.

@@ -213,7 +213,7 @@ class TestLocalization:
         from app.core.localization import resolve_locale
 
         locale = resolve_locale()
-        assert locale in ("en", "ru", None) or isinstance(locale, str)
+        assert locale == "en"
 
     def test_localized_text(self):
         from app.core.localization import localized_text
@@ -228,8 +228,7 @@ class TestLocalization:
         from app.core.localization import localized_text
 
         result = localized_text("en", ru="Только русский", en=None)
-        # Should fallback
-        assert result is not None or result is None
+        assert result == "Только русский"
 
     def test_translate_lesson_type(self):
         from app.core.localization import translate_lesson_type

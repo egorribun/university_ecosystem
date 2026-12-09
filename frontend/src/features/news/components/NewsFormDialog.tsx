@@ -57,6 +57,7 @@ interface NewsFormDialogProps {
 export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps) => {
   const { t } = useTranslation(["news", "common"])
   const titleId = useId()
+  const descriptionId = useId()
   const queryClient = useQueryClient()
   const imageInputRef = useRef<HTMLInputElement>(null)
 
@@ -166,8 +167,18 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
   }
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth ariaLabelledBy={titleId}>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      maxWidth="lg"
+      fullWidth
+      ariaLabelledBy={titleId}
+      ariaDescribedBy={descriptionId}
+    >
       <DialogTitle id={titleId}>{t("news:dialogs.create.title")}</DialogTitle>
+      <p id={descriptionId} className="sr-only">
+        {t("news:dialogs.create.title")}
+      </p>
       <DialogContent className="space-y-6 pt-4">
         <form
           id="news-form"

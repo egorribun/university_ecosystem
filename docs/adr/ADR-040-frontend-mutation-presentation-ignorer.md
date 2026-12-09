@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted (execution lane amended by [ADR-047](ADR-047-risk-based-quality-policy.md) stage Q1 — full frontend Stryker moved to nightly/manual lanes outside the MVP release gate; no longer in `ci.yml`)
 
 ## Date
 

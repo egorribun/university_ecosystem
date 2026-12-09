@@ -41,10 +41,12 @@ import (
 
 	// MOD-02 (audit Wave 10): semconv v1.27.0 for standardised OTel attributes.
 	semconv "go.opentelemetry.io/otel/semconv/v1.27.0"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	grpc_health_v1 "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/metadata"
 
 	"github.com/quic-go/quic-go/http3"
 	pb "github.com/university-ecosystem/core/gen/go/file_processor/v1"
@@ -496,7 +498,9 @@ func initGRPC(cfg *config.Config, logger *slog.Logger, spiffeClients ...*spiffe.
 	// RZ-31-05: Set a default 30s per-RPC timeout via service config.  grpc.NewClient
 	// is lazy (no blocking dial), but RPCs without a deadline can hang indefinitely if
 	// file-processor is unresponsive.  30s matches the gateway ResponseHeaderTimeout.
+	// GO-016: Propagate outbound W3C traceparent/baggage to file-processor gRPC spans.
 	grpcConn, err := callNewGRPCClient(cfg.FileProcessorAddr, grpcCreds,
+		grpc.WithUnaryInterceptor(otelGRPCUnaryClientInterceptor()),
 		grpc.WithDefaultServiceConfig(`{"methodConfig":[{"name":[{}],"timeout":"30s"}]}`),
 	)
 	if err != nil {
@@ -724,17 +728,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		return nil, err
 	}
 	proxy := httputil.NewSingleHostReverseProxy(backendURL)
-	proxyTransport := &http.Transport{
-		DialContext: (&net.Dialer{
-			Timeout:   5 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-		ResponseHeaderTimeout: 30 * time.Second,
-		IdleConnTimeout:       90 * time.Second,
-		MaxIdleConns:          200,
-		MaxIdleConnsPerHost:   50,
-		TLSHandshakeTimeout:   10 * time.Second,
-	}
+	proxyTransport := newBaseProxyTransport()
 	// backendMTLSTLS is reused by the JWKS refresher for the same internal origin.
 	var backendMTLSTLS *tls.Config
 	if cfg.BackendMTLSEnabled() {
@@ -750,7 +744,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		proxyTransport.TLSClientConfig = tlsCfg
 		backendMTLSTLS = tlsCfg
 	}
-	proxy.Transport = proxyTransport
+	proxy.Transport = &otelProxyTransport{base: proxyTransport}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		logger.ErrorContext(r.Context(), "Proxy error", "error_type", fmt.Sprintf("%T", err), "error_reason", proxyErrorReason(err))
 		w.WriteHeader(http.StatusBadGateway)
@@ -758,6 +752,10 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	wsHubURL, err := url.Parse(cfg.WsHubURL)
 	if err != nil {
 		logger.ErrorContext(ctx, "Invalid ws-hub URL", "err", err, "url", cfg.WsHubURL)
+		return nil, err
+	}
+	wsProxyTransport, err := buildWSProxyTransport(ctx, cfg, wsHubURL, spiffeClient, logger)
+	if err != nil {
 		return nil, err
 	}
 
@@ -858,9 +856,10 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	internalSecret := []byte(cfg.InternalHMACSecret)
 	proxyFn := handlers.ProxyHandler(proxy, internalSecret)
 
-	// ws-hub Reverse Proxy configuration (handles /ws, /ws/*, /webtransport)
+	// ws-hub Reverse Proxy configuration (handles /ws and /ws/*; WebTransport
+	// runs over HTTP/3 QUIC directly on ws-hub:8443/wt rather than HTTP/1.1).
 	wsProxy := httputil.NewSingleHostReverseProxy(wsHubURL)
-	wsProxy.Transport = proxyTransport
+	wsProxy.Transport = wsProxyTransport
 	wsProxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		logger.ErrorContext(r.Context(), "WS Hub Proxy error", "error_type", fmt.Sprintf("%T", err), "error_reason", proxyErrorReason(err))
 		w.WriteHeader(http.StatusBadGateway)
@@ -889,17 +888,15 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		wsProxyFn(c)
 	}
 
-	// Register WebSocket and WebTransport reverse proxy routes
+	// Register WebSocket reverse proxy routes
 	router.Any("/ws", wsProxyFn)
 	router.Any("/ws/*path", wsPathProxyFn)
-	router.Any("/webtransport", wsProxyFn)
 
 	// All API routes under a single wildcard to avoid gin tree conflicts.
 	// Auth logic is handled inside the handler based on path prefix.
 	fileFn := handlers.ProxyOrFileHandler(
 		proxy,
 		internalSecret,
-		ctx,
 		grpcConn,
 		fileClient,
 		logger,
@@ -980,20 +977,98 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	return router, nil
 }
 
+func buildWSProxyTransport(ctx context.Context, cfg *config.Config, wsHubURL *url.URL, spiffeClient *spiffe.Client, logger *slog.Logger) (*http.Transport, error) {
+	wsProxyTransport := newBaseProxyTransport()
+	if cfg.SpiffeEnabled && wsHubURL.Scheme == "https" {
+		wsTLS, err := callNewSpiffeClientTLSConfig(spiffeClient, cfg.WsHubSpiffeID)
+		if err != nil {
+			logger.ErrorContext(ctx, "Failed to build SPIFFE client TLS config for ws-hub proxy", "err", err)
+			return nil, err
+		}
+		wsProxyTransport.TLSClientConfig = wsTLS
+	}
+	return wsProxyTransport, nil
+}
+
+func newBaseProxyTransport() *http.Transport {
+	return &http.Transport{
+		DialContext: (&net.Dialer{
+			Timeout:   5 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		ResponseHeaderTimeout: 30 * time.Second,
+		IdleConnTimeout:       90 * time.Second,
+		MaxIdleConns:          200,
+		MaxIdleConnsPerHost:   50,
+		TLSHandshakeTimeout:   10 * time.Second,
+	}
+}
+
+type otelProxyTransport struct {
+	base http.RoundTripper
+}
+
+func (t *otelProxyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	spanCtx, span := otel.Tracer("gateway").Start(
+		req.Context(),
+		"HTTP "+req.Method,
+		trace.WithSpanKind(trace.SpanKindClient),
+	)
+	defer span.End()
+
+	outReq := req.Clone(spanCtx)
+	otel.GetTextMapPropagator().Inject(spanCtx, propagation.HeaderCarrier(outReq.Header))
+	return t.base.RoundTrip(outReq)
+}
+
+type grpcMetadataCarrier metadata.MD
+
+func (c grpcMetadataCarrier) Get(key string) string {
+	values := metadata.MD(c).Get(key)
+	if len(values) == 0 {
+		return ""
+	}
+	return values[0]
+}
+
+func (c grpcMetadataCarrier) Set(key, value string) {
+	metadata.MD(c).Set(key, value)
+}
+
+func (c grpcMetadataCarrier) Keys() []string {
+	keys := make([]string, 0, len(c))
+	for k := range c {
+		keys = append(keys, k)
+	}
+	return keys
+}
+
+func otelGRPCUnaryClientInterceptor() grpc.UnaryClientInterceptor {
+	return func(
+		ctx context.Context,
+		method string,
+		req, reply any,
+		cc *grpc.ClientConn,
+		invoker grpc.UnaryInvoker,
+		opts ...grpc.CallOption,
+	) error {
+		spanCtx, span := otel.Tracer("gateway").Start(ctx, method, trace.WithSpanKind(trace.SpanKindClient))
+		defer span.End()
+
+		md, _ := metadata.FromOutgoingContext(spanCtx)
+		outMD := md.Copy()
+		otel.GetTextMapPropagator().Inject(spanCtx, grpcMetadataCarrier(outMD))
+		outCtx := metadata.NewOutgoingContext(spanCtx, outMD)
+		return invoker(outCtx, method, req, reply, cc, opts...)
+	}
+}
+
 func hasUnsafePathValue(p string) bool {
-	if p == "" || strings.ContainsRune(p, 0) || strings.Contains(p, "\\") || strings.Contains(p, "//") {
+	if middleware.HasUnsafePathSegments(p) {
 		return true
 	}
 	lower := strings.ToLower(p)
-	if strings.Contains(lower, "%2e") || strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") || strings.Contains(lower, "%00") {
-		return true
-	}
-	for _, seg := range strings.Split(p, "/") {
-		if seg == "." || seg == ".." {
-			return true
-		}
-	}
-	return false
+	return strings.Contains(lower, "%2e") || strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") || strings.Contains(lower, "%00")
 }
 
 func hasUnsafeRequestPath(u *url.URL) bool {

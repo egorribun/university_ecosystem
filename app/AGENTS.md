@@ -86,6 +86,7 @@ chat_type: Mapped[str] = mapped_column(
   - `ContentProvider` (`app/core/di/content.py`)
   - `CQRSProvider` (`app/core/di/cqrs.py`)
   - `InfrastructureProvider` (`app/core/di/infrastructure.py`)
+  - `ReadReplicaProvider` (`app/core/di/read_replica.py`)
   - `SearchProvider` (`app/core/di/search.py`)
   - `SpiceDBProvider` (`app/core/di/spicedb.py`)
   - `UserProvider` (`app/core/di/users.py`)

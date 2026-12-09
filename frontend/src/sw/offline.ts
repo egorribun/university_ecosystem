@@ -129,12 +129,11 @@ async function digestKey(input: string): Promise<string> {
  * Initialize IndexedDB for offline interaction queue.
  */
 export async function initOfflineQueue() {
-  await getDatabase()
+  await withOpenDatabase(async () => undefined)
 }
 
 export async function addRecord<T extends object>(storeName: string, value: T) {
-  const db = await getDatabase()
-  return db.add(storeName, value)
+  return withOpenDatabase((db) => db.add(storeName, value))
 }
 
 export async function storePendingNavigation(record: {
@@ -146,8 +145,7 @@ export async function storePendingNavigation(record: {
 }
 
 export async function readPendingNavigations() {
-  const db = await getDatabase()
-  return db.getAll(STORES.NAVIGATION)
+  return withOpenDatabase((db) => db.getAll(STORES.NAVIGATION))
 }
 
 export async function storePendingReport(record: {
@@ -171,12 +169,13 @@ export async function storePendingReport(record: {
     const dedupeKey = await digestKey(
       JSON.stringify([method, record.reportUrl, record.payload ?? null, sessionNonce])
     )
-    const db = await getDatabase()
-    const existing = await db.getAllFromIndex(STORES.REPORT, "dedupeKey", dedupeKey)
-    if (existing.length > 0) {
-      return // already queued — skip
-    }
-    return db.add(STORES.REPORT, { ...record, method, dedupeKey, sessionNonce })
+    return withOpenDatabase(async (db) => {
+      const existing = await db.getAllFromIndex(STORES.REPORT, "dedupeKey", dedupeKey)
+      if (existing.length > 0) {
+        return // already queued — skip
+      }
+      return db.add(STORES.REPORT, { ...record, method, dedupeKey, sessionNonce })
+    })
   }
 
   // POST (and other non-idempotent): always enqueue; attach a random idempotency
@@ -186,8 +185,7 @@ export async function storePendingReport(record: {
 }
 
 export async function readPendingReports() {
-  const db = await getDatabase()
-  return db.getAll(STORES.REPORT)
+  return withOpenDatabase((db) => db.getAll(STORES.REPORT))
 }
 
 /** Keys that could enable prototype pollution — always blocked. */
@@ -251,8 +249,7 @@ export async function storePendingMutation(
 }
 
 export async function readPendingMutations() {
-  const db = await getDatabase()
-  return db.getAll(STORES.MUTATION)
+  return withOpenDatabase((db) => db.getAll(STORES.MUTATION))
 }
 
 export function processPendingMutations(): Promise<void> {

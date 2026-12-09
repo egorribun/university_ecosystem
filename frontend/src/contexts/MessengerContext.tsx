@@ -52,6 +52,7 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
   const presenceSeqRef = useRef(0)
   const wsPresenceSeqRef = useRef(new Map<string, number>())
   const latestFetchStartSeqRef = useRef(0)
+  const MAX_PRESENCE_ENTRIES = 500
 
   useEffect(() => {
     realtimeEnabledRef.current = realtimeEnabled
@@ -82,17 +83,35 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
         (lastSeen === null || (typeof lastSeen === "string" && lastSeen.length < 50))
       if (!isValid) return
 
+      // Refresh insertion order for bounded LRU eviction.
+      wsPresenceSeqRef.current.delete(userId)
       wsPresenceSeqRef.current.set(userId, ++presenceSeqRef.current)
+      while (wsPresenceSeqRef.current.size > MAX_PRESENCE_ENTRIES) {
+        const oldestKey = wsPresenceSeqRef.current.keys().next().value!
+        wsPresenceSeqRef.current.delete(oldestKey)
+      }
 
       setPresenceMap((prev) => {
+        const existing = prev[userId]
+        if (existing && existing.active === active && existing.last_seen_at === lastSeen) {
+          return prev
+        }
         const next = Object.assign(createEmptyPresenceMap(), prev)
+        delete next[userId]
         next[userId] = { active, last_seen_at: lastSeen }
+        const keys = Object.keys(next)
+        if (keys.length > MAX_PRESENCE_ENTRIES) {
+          for (let i = 0; i < keys.length - MAX_PRESENCE_ENTRIES; i++) {
+            delete next[keys[i]!]
+          }
+        }
         return next
       })
 
-      // Also update the chats list cache to keep presence in sync
+      // Also update the chats list cache to keep presence in sync (no-op when unmatched)
       queryClient.setQueryData<ChatsListResponse | undefined>(["chats"], (old) => {
         if (!old || !Array.isArray(old.items)) return old
+        let changed = false
         const items = old.items.map((chat) => {
           if (!chat || typeof chat !== "object" || !Array.isArray(chat.participants)) {
             return chat
@@ -100,6 +119,12 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
           const participates = chat.participants.some((p) => p?.id === userId)
           if (!participates) return chat
 
+          const prevEntry = isPlainObject(chat.presence) ? chat.presence[userId] : undefined
+          if (prevEntry && prevEntry.active === active && prevEntry.last_seen_at === lastSeen) {
+            return chat
+          }
+
+          changed = true
           const nextPresence = isPlainObject(chat.presence)
             ? Object.assign(createEmptyPresenceMap(), chat.presence)
             : createEmptyPresenceMap()
@@ -107,7 +132,7 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
           return { ...chat, presence: nextPresence }
         })
 
-        return { ...old, items }
+        return changed ? { ...old, items } : old
       })
     },
     onRead: (chatId, userId, readAt) => {
@@ -126,11 +151,13 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
         return { ...old, read_receipts: newReceipts }
       })
 
-      // Update chats list cache
+      // Update chats list cache (no-op when chat is absent)
       queryClient.setQueryData<ChatsListResponse | undefined>(["chats"], (old) => {
         if (!old || !Array.isArray(old.items)) return old
+        let changed = false
         const items = old.items.map((chat) => {
           if (!chat || typeof chat !== "object" || chat.id !== chatId) return chat
+          changed = true
           const receipts = Array.isArray(chat.read_receipts) ? chat.read_receipts : []
           const exists = receipts.some((r) => r?.user_id === userId)
           const newReceipts = exists
@@ -138,7 +165,7 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
             : [...receipts, { user_id: userId, last_read_at: readAt }]
           return { ...chat, read_receipts: newReceipts }
         })
-        return { ...old, items }
+        return changed ? { ...old, items } : old
       })
     },
   })

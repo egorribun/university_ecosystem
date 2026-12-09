@@ -8,6 +8,7 @@ import {
   useState,
 } from "react"
 import { Marked, type Token, type Tokens } from "marked"
+import { useTranslation } from "react-i18next"
 import {
   articleFragmentToReactNodes,
   decodeArticleAttribute,
@@ -392,7 +393,16 @@ function renderInlineTokens(tokens: readonly Token[], path: string): ReactNode[]
   return parts
 }
 
-function renderBlockTokens(tokens: readonly Token[], path: string): ReactNode[] {
+interface TaskCheckboxLabels {
+  completed: string
+  incomplete: string
+}
+
+function renderBlockTokens(
+  tokens: readonly Token[],
+  path: string,
+  taskLabels: TaskCheckboxLabels
+): ReactNode[] {
   const parts: ReactNode[] = []
 
   for (const [index, token] of tokens.entries()) {
@@ -418,7 +428,9 @@ function renderBlockTokens(tokens: readonly Token[], path: string): ReactNode[] 
         {
           const quote = token as Tokens.Blockquote
           parts.push(
-            <blockquote key={key}>{renderBlockTokens(quote.tokens, `${key}-quote`)}</blockquote>
+            <blockquote key={key}>
+              {renderBlockTokens(quote.tokens, `${key}-quote`, taskLabels)}
+            </blockquote>
           )
         }
         break
@@ -443,7 +455,7 @@ function renderBlockTokens(tokens: readonly Token[], path: string): ReactNode[] 
         const items = list.items.map((item, itemIndex) => {
           const itemPath = `${key}-item-${itemIndex}`
           const itemContent = item.tokens.flatMap((itemToken, tokenIndex) =>
-            renderBlockTokens([itemToken], `${itemPath}-${tokenIndex}`)
+            renderBlockTokens([itemToken], `${itemPath}-${tokenIndex}`, taskLabels)
           )
           return (
             <li key={itemPath}>
@@ -453,7 +465,7 @@ function renderBlockTokens(tokens: readonly Token[], path: string): ReactNode[] 
                   checked={item.checked === true}
                   disabled
                   readOnly
-                  aria-label={item.checked ? "Completed task" : "Incomplete task"}
+                  aria-label={item.checked ? taskLabels.completed : taskLabels.incomplete}
                 />
               ) : null}
               {itemContent}
@@ -523,12 +535,26 @@ function renderBlockTokens(tokens: readonly Token[], path: string): ReactNode[] 
   return parts
 }
 
-function MarkdownArticleBody({ tokens }: { tokens: readonly Token[] }) {
-  return <div className={ARTICLE_CLASS}>{renderBlockTokens(tokens, "article")}</div>
+function MarkdownArticleBody({
+  tokens,
+  taskLabels,
+}: {
+  tokens: readonly Token[]
+  taskLabels: TaskCheckboxLabels
+}) {
+  return <div className={ARTICLE_CLASS}>{renderBlockTokens(tokens, "article", taskLabels)}</div>
 }
 
 export function NewsDetailBody({ content }: NewsDetailBodyProps) {
+  const { t } = useTranslation("news")
   const isDesktop = useMediaQuery("(min-width: 1024px)")
+  const taskLabels = useMemo(
+    () => ({
+      completed: t("aria.completedTask"),
+      incomplete: t("aria.incompleteTask"),
+    }),
+    [t]
+  )
   const legacyParts = useMemo(
     () => (hasMarkdownSyntax(content) ? null : renderPlainText(content)),
     [content]
@@ -563,7 +589,7 @@ export function NewsDetailBody({ content }: NewsDetailBodyProps) {
         {legacyParts !== null ? (
           <div className={ARTICLE_CLASS}>{legacyParts}</div>
         ) : (
-          <MarkdownArticleBody tokens={article.tokens} />
+          <MarkdownArticleBody tokens={article.tokens} taskLabels={taskLabels} />
         )}
       </div>
     </section>

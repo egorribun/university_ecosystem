@@ -1,6 +1,8 @@
 import { useMemo } from "react"
 import { useTranslation } from "react-i18next"
 import { useLanguage, getLocaleForLanguage } from "@/contexts/LanguageContext"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
+import { getCampusDateKey } from "@/utils/campusTimezone"
 import { periodDayCount, type PeriodKey } from "../types"
 import CardShell from "./CardShell"
 
@@ -54,11 +56,22 @@ function toIsoDate(date: Date): string {
  * Dates are derived from calendar components, so the local clock time and
  * DST transitions never shift a cell.
  */
-function buildDateGrid(days: number) {
-  const now = new Date()
-  const year = now.getFullYear()
-  const month = now.getMonth()
-  const firstDay = now.getDate() - days + 1
+function buildDateGrid(days: number, todayIsoKey: string | null) {
+  let year: number
+  let month: number
+  let dayOfMonth: number
+  if (todayIsoKey) {
+    const [y, m, d] = todayIsoKey.split("-").map(Number)
+    year = y!
+    month = m! - 1
+    dayOfMonth = d!
+  } else {
+    const now = new Date()
+    year = now.getFullYear()
+    month = now.getMonth()
+    dayOfMonth = now.getDate()
+  }
+  const firstDay = dayOfMonth - days + 1
   // ISO Monday offset: Mon -> 0, Sun -> 6.
   const leading = (new Date(year, month, firstDay).getDay() + 6) % 7
   const total = leading + days
@@ -102,12 +115,14 @@ export function ActivityHeatmap({
   const { t } = useTranslation("activity")
   const isUnknownDate = (date: string) => coveredFrom !== null && date < coveredFrom
   const { language } = useLanguage()
+  const campusTimeZone = useCampusDisplayTimezone()
   const locale = getLocaleForLanguage(language)
 
   const days = periodDayCount(period)
   const maxCount = useMemo(() => Math.max(...data.values(), 1), [data])
 
-  const { cells, totalWeeks } = useMemo(() => buildDateGrid(days), [days])
+  const todayIsoKey = getCampusDateKey(new Date(), campusTimeZone)
+  const { cells, totalWeeks } = useMemo(() => buildDateGrid(days, todayIsoKey), [days, todayIsoKey])
 
   const monthLabels = useMemo(() => getMonthLabels(cells, locale), [cells, locale])
 

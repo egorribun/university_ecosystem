@@ -32,7 +32,9 @@ class StoredEvent(Base, UUID7PrimaryKeyMixin):
     aggregate_type: Mapped[str] = mapped_column(String(50), index=True, nullable=False)
     aggregate_id: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
-    metadata_: Mapped[dict[str, Any]] = mapped_column("metadata", JSON, nullable=True)
+    metadata_: Mapped[dict[str, Any] | None] = mapped_column(
+        "metadata", JSON, nullable=True
+    )
     version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default="1"
     )

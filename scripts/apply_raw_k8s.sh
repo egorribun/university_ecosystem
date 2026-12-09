@@ -57,18 +57,26 @@ for name in "${required_variables[@]}"; do
     die "required variable '$name' contains an unsafe character"
 done
 
-if [[ "$gateway_class_manifest" == true ]]; then
-  [[ ${#GATEWAY_CLASS_NAME} -le 253 &&
-     "$GATEWAY_CLASS_NAME" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$ ]] || \
-    die "required variable 'GATEWAY_CLASS_NAME' is not a valid DNS name"
-  IFS='.' read -r -a class_name_labels <<< "$GATEWAY_CLASS_NAME"
-  for label in "${class_name_labels[@]}"; do
+validate_dns_name() {
+  local var_name="$1"
+  local value="${!var_name}"
+  [[ ${#value} -le 253 &&
+     "$value" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$ ]] || \
+    die "required variable '$var_name' is not a valid DNS name"
+  local -a labels
+  IFS='.' read -r -a labels <<< "$value"
+  for label in "${labels[@]}"; do
     [[ ${#label} -le 63 ]] || \
-      die "required variable 'GATEWAY_CLASS_NAME' contains an overlong DNS label"
+      die "required variable '$var_name' contains an overlong DNS label"
   done
+}
+
+if [[ "$gateway_class_manifest" == true ]]; then
+  validate_dns_name GATEWAY_CLASS_NAME
 elif [[ "$manifest" == "k8s/backend/secret-store.yaml" ]]; then
-  [[ "$VAULT_URL" =~ ^https?://[A-Za-z0-9][A-Za-z0-9.-]*(\:[0-9]{1,5})?(/[^[:space:]]*)?$ ]] || \
-    die "required variable 'VAULT_URL' is not a valid HTTP(S) URL"
+  vault_url_re='^https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?(/[A-Za-z0-9._~:/?#\[\]@!$&'\''()*+,;=-]*)?$'
+  [[ "$VAULT_URL" =~ $vault_url_re ]] || \
+    die "required variable 'VAULT_URL' is not a valid HTTPS URL"
 elif [[ "$manifest" != "k8s/ingress.yaml" ]]; then
   [[ "$IMAGE_REGISTRY" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*(\:[0-9]{1,5})?(/[A-Za-z0-9][A-Za-z0-9._-]*)*$ ]] || \
     die "required variable 'IMAGE_REGISTRY' is not a valid registry path"
@@ -81,8 +89,7 @@ elif [[ "$manifest" != "k8s/ingress.yaml" ]]; then
   fi
 else
   for name in CERT_MANAGER_ISSUER_NAME FRONTEND_HOST API_HOST TLS_SECRET_NAME; do
-    [[ "${!name}" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || \
-      die "required variable '$name' is not a valid DNS-style value"
+    validate_dns_name "$name"
   done
 fi
 
@@ -95,7 +102,7 @@ envsubst "$substitution_set" < "$manifest_path" > "$rendered"
 if grep -Eq '\$\{?[A-Za-z_][A-Za-z0-9_]*\}?' "$rendered"; then
   die "unresolved template variable in rendered manifest"
 fi
-if grep -Eq '^[[:space:]-]*image:[[:space:]]*[^[:space:]]+:(latest)?([[:space:]]|#|$)' "$rendered"; then
+if grep -Eiq '^[[:space:]-]*image:[[:space:]]*[^[:space:]]+:(latest)?([[:space:]]|#|$)' "$rendered"; then
   die "rendered manifest contains an empty or mutable image tag"
 fi
 

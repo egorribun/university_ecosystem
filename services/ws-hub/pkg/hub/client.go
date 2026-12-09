@@ -16,7 +16,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/nats-io/nats.go"
 	"github.com/quic-go/webtransport-go"
@@ -611,10 +610,7 @@ func decodeAdmissionValue(decoder *json.Decoder, key string, nonce *string) bool
 // ACK is requester-only, room-scoped and sent only after the existing membership
 // and revocation checks. It does not assert that replay catch-up has finished.
 func (c *Client) sendAdmissionAck(ctx context.Context, room, nonce string) {
-	if !isValidHeartbeatNonce(nonce) || c.Hub == nil || len(room) != 36 {
-		return
-	}
-	if _, err := uuid.Parse(room); err != nil {
+	if !isValidHeartbeatNonce(nonce) || c.Hub == nil || !isValidUUID(room) {
 		return
 	}
 	lock := c.Hub.roomMembershipLock(c.UserID, room)

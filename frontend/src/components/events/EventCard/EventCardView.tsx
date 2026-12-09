@@ -11,7 +11,6 @@ import { CardHoverPreview } from "@/components/ui/CardHoverPreview"
 import { useCardHoverPreview } from "@/hooks/useCardHoverPreview"
 import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { cn } from "@/utils/cn"
-import { m } from "framer-motion"
 import { Suspense, lazy, useState, useCallback } from "react"
 import type { FC } from "react"
 import EventCardContent from "./EventCardContent"
@@ -139,7 +138,7 @@ export const EventCardView: FC<EventCardViewProps> = ({
 
   return (
     <>
-      <m.article
+      <article
         {...preview.cardProps}
         onMouseLeave={handleTransitionReset}
         onPointerDown={handlePointerDown}
@@ -253,7 +252,7 @@ export const EventCardView: FC<EventCardViewProps> = ({
         )}
 
         {Boolean(error) && <Snackbar open message={error} onClose={onErrorClose} />}
-      </m.article>
+      </article>
       <CardHoverPreview preview={preview}>
         <EventQuickView
           startsAt={startsAt}

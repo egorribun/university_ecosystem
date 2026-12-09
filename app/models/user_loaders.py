@@ -79,8 +79,8 @@ USER_AUTH_LOAD_OPTIONS: tuple[Any, ...] = (
 # second is batched with the first and returns 0 rows for non-MFA users).
 # For bulk operations (e.g. presence checks) this eliminates the N+1 entirely.
 #
-# Filtered selectinload requires SQLAlchemy 2.0+ — only active, non-revoked
-# enrollments and credentials are loaded to keep the result set tight.
+# Eager-load MFA collections in batches so auth checks never trigger lazy loads
+# on User.totp_enrollments, mfa_challenges, email_change_tokens, or recovery_codes.
 USER_AUTH_WITH_MFA_OPTIONS: tuple[Any, ...] = (
     joinedload(User.preferences),
     joinedload(User.spotify),

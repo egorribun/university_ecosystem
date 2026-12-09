@@ -1,6 +1,6 @@
 import { useLanguage } from "@/contexts/LanguageContext"
 import { useNewsInteraction } from "@/hooks/useNewsInteraction"
-import { useBookmarks } from "@/hooks/useBookmarks"
+import { toggleNewsBookmark, useIsBookmarked } from "@/hooks/useBookmarks"
 import { useNewsPreviewText } from "@/hooks/useNewsPreviewText"
 import { localizeField } from "@/utils/localize"
 import { inferNewsCategory } from "@/features/news/categories"
@@ -124,8 +124,8 @@ const NewsCardComponent: FC<NewsCardProps> = ({
     })()
   }, [t, toggleLikeAsync])
 
-  const { isBookmarked, toggleBookmark } = useBookmarks()
-  const handleToggleBookmark = useCallback(() => toggleBookmark(id), [id, toggleBookmark])
+  const bookmarked = useIsBookmarked(id)
+  const handleToggleBookmark = useCallback(() => toggleNewsBookmark(id), [id])
 
   const localizedTitle = useMemo(
     () => localizeField(title, title_en, language),
@@ -223,7 +223,7 @@ const NewsCardComponent: FC<NewsCardProps> = ({
       isLiked={isLiked}
       likesCount={likesCount}
       commentsCount={commentsCount}
-      isBookmarked={isBookmarked(id)}
+      isBookmarked={bookmarked}
       isAdmin={isAdmin}
       loading={loading}
       error={error}

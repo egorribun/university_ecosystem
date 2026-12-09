@@ -336,6 +336,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   setOnline(true)
   cleanup()
   setAuthFixture(null, true)

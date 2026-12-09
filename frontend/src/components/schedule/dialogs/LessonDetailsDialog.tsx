@@ -24,6 +24,7 @@ export function LessonDetailsDialog({
 }: LessonDetailsDialogProps) {
   const { t } = useTranslation(["schedule", "common"])
   const dialogTitleId = useId()
+  const dialogDescriptionId = useId()
   const { activeDialog, closeDialog, selectedLesson, openDialog } = useSchedulePage()
 
   const isOpen = activeDialog === "details"
@@ -38,10 +39,14 @@ export function LessonDetailsDialog({
       maxWidth="sm"
       fullWidth
       ariaLabelledBy={dialogTitleId}
+      ariaDescribedBy={dialogDescriptionId}
     >
       <DialogTitle id={dialogTitleId}>
         {lesson.subject || t("schedule:dialog.detailsFallback")}
       </DialogTitle>
+      <p id={dialogDescriptionId} className="sr-only">
+        {`${getLessonTypeLabel(lesson.lesson_type, lesson.lesson_type_display)}, ${getTimeStr(lesson)}–${getEndTimeStr(lesson)}`}
+      </p>
       <DialogContent className="space-y-4 pt-2">
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">

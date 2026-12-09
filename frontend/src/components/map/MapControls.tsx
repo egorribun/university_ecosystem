@@ -73,12 +73,20 @@ export function MapControls({ mapRef, initialPitch = 45 }: MapControlsProps) {
 
   const zoomIn = useCallback(() => {
     const map = resolveMap(mapRef)
-    map.zoomIn()
-  }, [mapRef])
+    if (prefersReducedMotion) {
+      map.zoomIn({ duration: 0 })
+    } else {
+      map.zoomIn()
+    }
+  }, [mapRef, prefersReducedMotion])
   const zoomOut = useCallback(() => {
     const map = resolveMap(mapRef)
-    map.zoomOut()
-  }, [mapRef])
+    if (prefersReducedMotion) {
+      map.zoomOut({ duration: 0 })
+    } else {
+      map.zoomOut()
+    }
+  }, [mapRef, prefersReducedMotion])
 
   const resetNorth = useCallback(() => {
     const map = resolveMap(mapRef)
@@ -170,6 +178,7 @@ export function MapControls({ mapRef, initialPitch = 45 }: MapControlsProps) {
         onClick={togglePitch}
         className="map-control-btn"
         aria-label={t("controls.pitchToggle")}
+        aria-pressed={is3D}
         style={targetStyle}
       >
         {is3D ? <MapIcon size={iconSize} /> : <Box size={iconSize} />}

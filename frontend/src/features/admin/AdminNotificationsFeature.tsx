@@ -427,7 +427,10 @@ export function AdminNotificationsFeature() {
                       {job.attempts}
                     </td>
                     <td className="max-w-(--w-label-md) px-4 py-3 text-sm text-text-secondary">
-                      <span className="max-w-(--w-label-sm) truncate" title={job.last_error ?? ""}>
+                      <span
+                        className="block max-w-(--w-label-sm) truncate"
+                        title={job.last_error ?? ""}
+                      >
                         {job.last_error ?? t("admin:notifications.table.noError")}
                       </span>
                     </td>
@@ -563,9 +566,10 @@ export function AdminNotificationsFeature() {
                       const label = t(translationKey)
                       const resolvedLabel = label === translationKey ? topic : (label as string)
                       return (
-                        <div
+                        <label
                           key={topic}
-                          className="flex items-center gap-3 rounded-lg border border-border-subtle bg-surface px-4 py-3 transition-colors hover:bg-surface-hover"
+                          htmlFor={`topic-${normalized}`}
+                          className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border-subtle bg-surface px-4 py-2 transition-colors hover:bg-surface-hover"
                         >
                           <input
                             type="checkbox"
@@ -580,13 +584,10 @@ export function AdminNotificationsFeature() {
                             disabled={topicsBusy}
                             className={CHECKBOX_CLASS}
                           />
-                          <label
-                            htmlFor={`topic-${normalized}`}
-                            className="text-sm font-medium text-text-primary leading-none select-none"
-                          >
+                          <span className="text-sm font-medium text-text-primary leading-none select-none">
                             {resolvedLabel}
-                          </label>
-                        </div>
+                          </span>
+                        </label>
                       )
                     })
                   )}

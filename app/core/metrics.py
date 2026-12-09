@@ -216,13 +216,6 @@ CDC_WAL_REPLICATION_LAG_BYTES = _get_or_create_metric(
     labelnames=["slot_name"],
 )
 
-PG_CDC_REPLICATION_LAG_BYTES = _get_or_create_metric(
-    Gauge,
-    "pg_cdc_replication_lag_bytes",
-    "PostgreSQL CDC replication LSN lag in bytes",
-    labelnames=["slot_name"],
-)
-
 PG_CDC_REPLICATION_LAG_SECONDS = _get_or_create_metric(
     Gauge,
     "pg_cdc_replication_lag_seconds",
@@ -252,13 +245,6 @@ NATS_JETSTREAM_CONSUMER_LAG = _get_or_create_metric(
     labelnames=["stream", "consumer"],
 )
 
-JETSTREAM_CONSUMER_LAG = _get_or_create_metric(
-    Gauge,
-    "jetstream_consumer_lag_messages",
-    "NATS JetStream consumer lag in messages",
-    labelnames=["stream", "consumer"],
-)
-
 NATS_JETSTREAM_ACKS_TOTAL = _get_or_create_metric(
     Counter,
     "nats_jetstream_acks_total",
@@ -266,24 +252,10 @@ NATS_JETSTREAM_ACKS_TOTAL = _get_or_create_metric(
     labelnames=["stream", "consumer"],
 )
 
-JETSTREAM_MESSAGES_ACKED = _get_or_create_metric(
-    Counter,
-    "jetstream_messages_acked_total",
-    "Total NATS JetStream messages ACKed",
-    labelnames=["stream", "consumer"],
-)
-
 NATS_JETSTREAM_NAKS_TOTAL = _get_or_create_metric(
     Counter,
     "nats_jetstream_naks_total",
     "Total NATS JetStream message NAKs",
-    labelnames=["stream", "consumer"],
-)
-
-JETSTREAM_MESSAGES_NACKED = _get_or_create_metric(
-    Counter,
-    "jetstream_messages_nacked_total",
-    "Total NATS JetStream messages NACKed",
     labelnames=["stream", "consumer"],
 )
 
@@ -899,7 +871,7 @@ def _record_pool_metrics() -> None:
                 _DB_POOL_CHECKEDOUT.set(float(checked_out))
 
         if hasattr(pool, "overflow"):
-            overflow = pool.overflow()
+            overflow = max(0, pool.overflow())
             if _DB_POOL_OVERFLOW is not None:
                 _DB_POOL_OVERFLOW.set(float(overflow))
 

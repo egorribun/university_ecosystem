@@ -1,6 +1,8 @@
 import { memo, useCallback, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Card } from "@/components/ui/Card"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
+import { getCampusDateKey } from "@/utils/campusTimezone"
 import { ActivityTimelineItem } from "./ActivityTimelineItem"
 import type { AttendanceStats, GradeStats, ParticipationStats, TimelineEntry } from "../types"
 
@@ -78,15 +80,24 @@ export const ActivityTimeline = memo(function ActivityTimeline({
 
   const hasMore = visibleCount < allEntries.length
 
-  // Date group helpers — memoized to avoid recalculating every render (A9)
+  const campusTimeZone = useCampusDisplayTimezone()
+
+  // Date group helpers — derived in campus timezone when available (FE-UI-045)
   const { todayStr, yesterdayStr } = useMemo(() => {
     const now = new Date()
+    const campusToday = getCampusDateKey(now, campusTimeZone)
+    if (campusToday) {
+      const [y, m, d] = campusToday.split("-").map(Number)
+      const prev = new Date(Date.UTC(y!, m! - 1, d! - 1))
+      const ys = `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(2, "0")}-${String(prev.getUTCDate()).padStart(2, "0")}`
+      return { todayStr: campusToday, yesterdayStr: ys }
+    }
     const ts = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`
     const prev = new Date(now)
     prev.setDate(prev.getDate() - 1)
     const ys = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}-${String(prev.getDate()).padStart(2, "0")}`
     return { todayStr: ts, yesterdayStr: ys }
-  }, [])
+  }, [campusTimeZone])
 
   // Stable key builder — avoids collision when same type+date (A15)
   const getEntryKey = useCallback((entry: TimelineEntry, index: number): string => {

@@ -1159,6 +1159,21 @@ func (h *Hub) failRoomClients(room string) {
 	}
 }
 
+func rejectRegistration(client *Client, logMessage string) {
+	client.cancelConnection()
+	client.closeOnce.Do(func() { safeClose(client.Send) })
+	client.closeTransport(logMessage)
+}
+
+func (h *Hub) rejectMaxClients(runCtx context.Context, client *Client) {
+	if h.Logger != nil && h.Logger.Enabled(runCtx, slog.LevelWarn) {
+		h.Logger.WarnContext(runCtx, "Max connections reached, rejecting client",
+			"id", client.ID,
+			"max", h.maxClients)
+	}
+	rejectRegistration(client, "Failed to close connection after max connections")
+}
+
 func (h *Hub) handleRegister(runCtx context.Context, client *Client) {
 	registrationTracked := client.registrationStarted.Load()
 	if registrationTracked {
@@ -1172,27 +1187,13 @@ func (h *Hub) handleRegister(runCtx context.Context, client *Client) {
 	h.mu.Lock()
 	if h.stopped.Load() || runCtx == nil || runCtx.Err() != nil {
 		h.mu.Unlock()
-		client.cancelConnection()
-		client.closeOnce.Do(func() { safeClose(client.Send) })
-		client.closeTransport("Failed to close connection after hub shutdown")
+		rejectRegistration(client, "Failed to close connection after hub shutdown")
 		return
 	}
 
 	if h.maxClients > 0 && len(h.Clients) >= h.maxClients {
 		h.mu.Unlock()
-		if h.Logger != nil && h.Logger.Enabled(runCtx, slog.LevelWarn) {
-			h.Logger.WarnContext(runCtx, "Max connections reached, rejecting client",
-				"id", client.ID,
-				"max", h.maxClients)
-		}
-		client.closeOnce.Do(func() { safeClose(client.Send) })
-		if client.Conn != nil {
-			if err := client.Conn.Close(); err != nil {
-				if h.Logger != nil && h.Logger.Enabled(runCtx, slog.LevelError) {
-					h.Logger.ErrorContext(runCtx, "Failed to close connection after max connections", "id", client.ID, "err", err)
-				}
-			}
-		}
+		h.rejectMaxClients(runCtx, client)
 		return
 	}
 	if len(h.Clients) > 0 {
@@ -2902,6 +2903,15 @@ func (h *Hub) targetsForJTILocked(jti string) []*Client {
 	return targets
 }
 
+func fenceClientsForDisconnect(targets []*Client, closeCode int, reason string) {
+	for _, client := range targets {
+		client.reserveControlFrameClose(closeCode, reason)
+		client.sessionGate.Lock()
+		client.sessionRevoked.Store(true)
+		client.sessionGate.Unlock()
+	}
+}
+
 // DisconnectUser finds active client(s) for the given userID under a read lock (Hub.mu.RLock),
 // then writes a WebSocket close control frame (code 4401, reason) and triggers unregistration.
 // Adheres strictly to RZ-22-04: Hub.mu is released BEFORE transport teardown begins.
@@ -2922,6 +2932,7 @@ func (h *Hub) DisconnectUser(userID string, closeCode int, reason string) {
 	h.Logger.InfoContext(context.Background(), "Disconnecting active user sessions",
 		"count", len(targets), "code", closeCode, "reason", reason)
 
+	fenceClientsForDisconnect(targets, closeCode, reason)
 	closeClientTransportsInParallelWithAfterDispatch(targets, closeCode, reason, func(client *Client) {
 		client.closeTransportWithControlFrame(closeCode, reason)
 	}, func() {
@@ -2955,12 +2966,7 @@ func (h *Hub) disconnectSessionContext(ctx context.Context, jti string, closeCod
 	}
 	// Reserve the event close before publishing revocation to concurrent pumps.
 	// Close each action gate before transport teardown can block on a write mutex.
-	for _, client := range targets {
-		client.reserveControlFrameClose(closeCode, reason)
-		client.sessionGate.Lock()
-		client.sessionRevoked.Store(true)
-		client.sessionGate.Unlock()
-	}
+	fenceClientsForDisconnect(targets, closeCode, reason)
 	closeClientTransportsInParallelWithAfterDispatch(targets, closeCode, reason, func(client *Client) {
 		client.closeTransportWithControlFrame(closeCode, reason)
 	}, func() {

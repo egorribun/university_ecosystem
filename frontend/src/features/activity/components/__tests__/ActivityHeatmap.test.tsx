@@ -1,6 +1,23 @@
+type CampusTimezoneModule = typeof import("@/contexts/CampusTimezoneContext")
+
 import { useState } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
+
+const campusTimezoneMock = vi.hoisted(() => ({
+  override: undefined as string | null | undefined,
+}))
+
+vi.mock("@/contexts/CampusTimezoneContext", async (importOriginal) => {
+  const actual = await importOriginal<CampusTimezoneModule>()
+  return {
+    ...actual,
+    useCampusDisplayTimezone: () =>
+      campusTimezoneMock.override !== undefined
+        ? campusTimezoneMock.override
+        : actual.useCampusDisplayTimezone(),
+  }
+})
 
 import { useLanguage } from "@/contexts/LanguageContext"
 import { ActivityHeatmap } from "@/features/activity/components/ActivityHeatmap"
@@ -36,6 +53,7 @@ function dateOffset(offset: number): string {
 
 describe("ActivityHeatmap", () => {
   afterEach(() => {
+    campusTimezoneMock.override = undefined
     vi.useRealTimers()
   })
 
@@ -318,6 +336,7 @@ describe("ActivityHeatmap grid geometry and labels", () => {
   })
 
   afterEach(() => {
+    campusTimezoneMock.override = undefined
     vi.useRealTimers()
   })
 
@@ -520,5 +539,25 @@ describe("ActivityHeatmap grid geometry and labels", () => {
       "",
     ])
     expect(monthHeader(container)[0]).toBe(monthName("ru-RU", 2023, 11))
+  })
+
+  it("falls back to the local clock date when campus display timezone is unavailable", async () => {
+    campusTimezoneMock.override = null
+
+    const { container } = await renderWithRouter({
+      ui: () => (
+        <ActivityHeatmap
+          ariaLabel="Fallback timezone heatmap"
+          period="30d"
+          data={new Map([["2024-03-13", 4]])}
+        />
+      ),
+      authProvider: false,
+    })
+
+    expect(container.querySelectorAll(".activity-heatmap-cell[title]")).toHaveLength(30)
+    expect(heatOf("2024-03-13")).toBe("var(--activity-heat-4)")
+    expect(heatOf("2024-02-13")).toBe("var(--activity-heat-0)")
+    expect(heatOf("2024-02-12")).toBeNull()
   })
 })

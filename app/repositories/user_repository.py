@@ -152,6 +152,8 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
                 selectinload(User.profile),
                 selectinload(User.preferences),
                 selectinload(User.education_path),
+                selectinload(User.spotify),
+                selectinload(User.totp_enrollments),
             )
             .with_for_update()
         )
@@ -400,10 +402,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         )
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
-
-    # RZ-12 (audit 2026-03-05): Hard-cap at 50 — MFA challenges are short-lived
-    # objects; returning 1000 at once is never a valid business requirement.
-    _MFA_CHALLENGES_MAX_LIMIT: int = 50
 
     async def check_email_exists(
         self, email: str, exclude_user_id: uuid.UUID | str | None = None

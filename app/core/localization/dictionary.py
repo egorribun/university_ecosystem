@@ -930,6 +930,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Не удалось зарегистрироваться на мероприятие",
         "en": "Failed to register for the event",
     },
+    "errors.dlq.not_found": {
+        "ru": "Запись в очереди ошибочных заданий не найдена",
+        "en": "Dead letter queue record not found",
+    },
     "errors.dlq.invalid_status": {
         "ru": "Некорректный статус. Допустимые значения: {statuses}",
         "en": "Invalid status. Must be one of: {statuses}",

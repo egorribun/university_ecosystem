@@ -20,13 +20,17 @@ from typing import TYPE_CHECKING, Any, cast
 
 # Add project root to sys.path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+_DEFAULT_PROJECT_ROOT = PROJECT_ROOT.resolve()
 sys.path.insert(0, str(PROJECT_ROOT))
 
-# Pre-register magic as unavailable to prevent libmagic.dll hang on Windows.
-# python-magic is installed but libmagic.dll may be missing; without this guard
-# `import magic` blocks indefinitely (instead of raising ImportError).
+# Pre-register magic as unavailable only on Windows or when libmagic is missing
+# from the host system (preventing a libmagic.dll hang on Windows while letting
+# Linux CI with libmagic exercise real MIME sniffing).
 if "magic" not in sys.modules:
-    sys.modules["magic"] = None  # type: ignore[assignment]
+    import ctypes.util
+
+    if sys.platform == "win32" or ctypes.util.find_library("magic") is None:
+        cast(Any, sys.modules)["magic"] = None
 
 import pytest
 
@@ -731,6 +735,20 @@ class _MirroringOverrides(dict):
             super().pop(mirrored, None)
         return super().pop(key, *default)
 
+    def setdefault(self, key: Any, default: Any = None) -> Any:
+        if key not in self:
+            self[key] = default
+            return default
+        return self[key]
+
+    def update(self, *args: Any, **kwargs: Any) -> None:
+        for key, value in dict(*args, **kwargs).items():
+            self[key] = value
+
+    def __ior__(self, other: Any) -> _MirroringOverrides:
+        self.update(other)
+        return self
+
 
 @pytest.fixture(autouse=True)
 def link_dishka_auth_to_legacy_auth():
@@ -1023,6 +1041,7 @@ from sqlalchemy import Engine, event
 
 _logged_queries: set[str] = set()
 _query_log_lock = Lock()
+_query_capture_enabled = False
 _require_query_capture = False
 _required_query_log_failed = False
 _worker_capture_failed = False
@@ -1035,6 +1054,13 @@ def _log_query_before_execute(
     conn, cursor, statement, parameters, context, executing_many
 ):
     global _required_query_log_failed
+
+    if (
+        not _query_capture_enabled
+        and not _require_query_capture
+        and Path(PROJECT_ROOT).resolve() == _DEFAULT_PROJECT_ROOT
+    ):
+        return
 
     stmt_upper = statement.strip().upper()
     if not any(
@@ -1056,7 +1082,7 @@ def _log_query_before_execute(
             with open(log_path, "a", encoding="utf-8") as log_file:
                 if log_file.write(line) != len(line):
                     raise OSError("Incomplete query-log write")
-        except Exception:
+        except OSError:  # RZ-22-01
             if _require_query_capture:
                 _required_query_log_failed = True
                 raise OSError("DB performance query capture failed") from None
@@ -1298,13 +1324,16 @@ def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    global _require_query_capture, _required_query_log_failed
+    global _query_capture_enabled, _require_query_capture, _required_query_log_failed
     global _worker_capture_failed, _worker_captured_query
 
     with _query_log_lock:
         _logged_queries.clear()
         _require_query_capture = (
             os.environ.get("UNIVERSITY_ECOSYSTEM_DB_PERF_CAPTURE_REQUIRED") == "1"
+        )
+        _query_capture_enabled = _require_query_capture or (
+            os.environ.get("UE_TEST_QUERY_LOG") == "1"
         )
         _required_query_log_failed = False
         _worker_capture_failed = False

@@ -169,7 +169,7 @@ export function AccordionSection({
               animate={{ rotate: expanded ? 180 : 0 }}
               transition={prefersReducedMotion ? { duration: 0 } : undefined}
               className={cn(
-                "absolute right-4 top-1/2 h-5 w-5 -translate-y-1/2 text-text-secondary transition-transform duration-base",
+                "absolute right-4 top-1/2 h-5 w-5 -translate-y-1/2 text-text-secondary",
                 unavailable && "opacity-50"
               )}
               aria-hidden="true"
@@ -192,15 +192,7 @@ export function AccordionSection({
           </p>
         )}
       </div>
-      <div
-        id={contentId}
-        hidden={!expanded}
-        className={cn(
-          "overflow-hidden transition-all duration-slow",
-          expanded ? "max-h-[125rem] opacity-100" : "max-h-0 opacity-0"
-        )}
-        style={{ maxHeight: expanded ? "2000px" : "0px" }}
-      >
+      <div id={contentId} hidden={!expanded}>
         <div className="px-4 pb-4 pt-2">{children}</div>
       </div>
     </div>

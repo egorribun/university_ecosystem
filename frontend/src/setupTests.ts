@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import * as jestDomMatchers from "@testing-library/jest-dom/matchers"
-import type { TestingLibraryMatchers } from "@testing-library/jest-dom/matchers"
+import "@testing-library/jest-dom/vitest"
 import "fake-indexeddb/auto"
 import { TextEncoder, TextDecoder } from "node:util"
 import { webcrypto } from "node:crypto"
@@ -9,6 +8,7 @@ import { toHaveNoViolations } from "jest-axe"
 import { server } from "./tests/mocks/server"
 import { cleanup, configure } from "@testing-library/react"
 import {
+  handlers as defaultHandlers,
   resetAdminDeadLetterJobs,
   resetTestEvents,
   resetTestMfa,
@@ -18,22 +18,10 @@ import {
 } from "./tests/mocks/handlers"
 import i18n from "./i18n/config"
 import { etagCache, responseCache } from "./api/interceptors/etagCache"
+import { acceptBrowserSessionGeneration } from "./stores/sessionEpoch"
 import { validateRequestBody, validateResponseBody } from "./tests/contractValidator"
 import { installStrictConsole, resetStrictConsoleDiagnostics } from "./tests/strictConsole"
 
-declare module "vitest" {
-  export interface Assertion<
-    R extends void | Promise<void> = void,
-    T = unknown,
-  > extends TestingLibraryMatchers<T, R> {
-    toBeAccessible(this: Assertion<R, T>): Promise<void>
-  }
-  export interface AsymmetricMatchersContaining extends TestingLibraryMatchers<unknown, unknown> {
-    toBeAccessible(): Promise<void>
-  }
-}
-
-expect.extend(jestDomMatchers)
 expect.extend(toHaveNoViolations)
 
 configure({ asyncUtilTimeout: 15000 })
@@ -49,21 +37,131 @@ if (!process.stderr.columns || process.stderr.columns === 0) {
 if (!globalThis.TextEncoder) (globalThis as any).TextEncoder = TextEncoder
 if (!globalThis.TextDecoder) (globalThis as any).TextDecoder = TextDecoder as any
 if (!globalThis.crypto) (globalThis as any).crypto = webcrypto
-if (typeof globalThis.URL !== "undefined") {
+const installUrlObjectBaselines = (): void => {
+  if (typeof globalThis.URL === "undefined") return
   // Vitest's built-in URL implementation expects Node Blob internals, while
-  // upload tests create jsdom File instances. Keep blob URL previews
-  // deterministic in tests; individual tests may still spy on these methods.
+  // upload tests create jsdom File instances. Keep blob URL previews as plain
+  // functions so `vi.spyOn` wraps and restores cleanly without leaking mock
+  // implementations across tests.
   Object.defineProperty(globalThis.URL, "createObjectURL", {
-    value: vi.fn(() => "blob:mock-url"),
+    value: () => "blob:mock-url",
     writable: true,
     configurable: true,
   })
   Object.defineProperty(globalThis.URL, "revokeObjectURL", {
-    value: vi.fn(() => undefined),
+    value: () => undefined,
     writable: true,
     configurable: true,
   })
 }
+
+const installScrollToBaseline = (): void => {
+  if (typeof window !== "undefined") {
+    window.scrollTo = () => {}
+  }
+}
+
+const defaultCanvasGetContext = function (
+  this: HTMLCanvasElement,
+  contextId: string,
+  ..._args: any[]
+) {
+  if (contextId === "webgl" || contextId === "experimental-webgl") {
+    try {
+      // Try importing gl if available
+      // Note: import() is async, so we mock it synchronously if possible, or fall back to pure JS mock
+      const glMod = (globalThis as any).__headless_gl_module__
+      if (glMod) {
+        return glMod(1024, 768)
+      }
+    } catch (_e) {
+      /* ignore */
+    }
+
+    // Safe pure-JS mock fallback for WebGL context to prevent JSDOM test crashes
+    return {
+      canvas: this,
+      viewport: vi.fn(),
+      createShader: vi.fn(() => ({})),
+      shaderSource: vi.fn(),
+      compileShader: vi.fn(),
+      getShaderParameter: vi.fn(() => true),
+      getShaderInfoLog: vi.fn(() => ""),
+      createProgram: vi.fn(() => ({})),
+      attachShader: vi.fn(),
+      linkProgram: vi.fn(),
+      getProgramParameter: vi.fn(() => true),
+      useProgram: vi.fn(),
+      createBuffer: vi.fn(() => ({})),
+      bindBuffer: vi.fn(),
+      bufferData: vi.fn(),
+      enableVertexAttribArray: vi.fn(),
+      vertexAttribPointer: vi.fn(),
+      drawArrays: vi.fn(),
+      drawElements: vi.fn(),
+      clearColor: vi.fn(),
+      clear: vi.fn(),
+      enable: vi.fn(),
+      disable: vi.fn(),
+      blendFunc: vi.fn(),
+      depthFunc: vi.fn(),
+      createTexture: vi.fn(() => ({})),
+      bindTexture: vi.fn(),
+      texParameteri: vi.fn(),
+      texImage2D: vi.fn(),
+      uniform1i: vi.fn(),
+      uniform1f: vi.fn(),
+      uniform2f: vi.fn(),
+      uniform3f: vi.fn(),
+      uniform4f: vi.fn(),
+      uniformMatrix4fv: vi.fn(),
+      getUniformLocation: vi.fn(() => ({})),
+      getAttribLocation: vi.fn(() => 0),
+      getError: vi.fn(() => 0),
+      getExtension: vi.fn(() => null),
+      getParameter: vi.fn(() => 1024),
+      pixelStorei: vi.fn(),
+      activeTexture: vi.fn(),
+    } as any
+  }
+  return {
+    fillRect: vi.fn(),
+    clearRect: vi.fn(),
+    getImageData: vi.fn(() => ({ data: new Uint8ClampedArray() })),
+    putImageData: vi.fn(),
+    createImageData: vi.fn(),
+    setTransform: vi.fn(),
+    drawImage: vi.fn(),
+    save: vi.fn(),
+    restore: vi.fn(),
+    beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    stroke: vi.fn(),
+    fill: vi.fn(),
+    arc: vi.fn(),
+    closePath: vi.fn(),
+    canvas: this,
+  } as any
+}
+
+const installCanvasGetContextBaseline = (): void => {
+  if (typeof HTMLCanvasElement !== "undefined") {
+    HTMLCanvasElement.prototype.getContext = defaultCanvasGetContext
+  }
+}
+
+const clearDocumentCookies = (): void => {
+  if (typeof document === "undefined" || !document.cookie) return
+  for (const part of document.cookie.split(";")) {
+    const name = part.split("=")[0]?.trim()
+    if (name) {
+      document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`
+    }
+  }
+}
+
+installUrlObjectBaselines()
 if (!("dispatchEvent" in globalThis)) {
   Object.defineProperty(globalThis, "dispatchEvent", {
     value: (event: Event) => {
@@ -82,6 +180,50 @@ if (!("dispatchEvent" in globalThis)) {
 }
 
 const requestBodyMap = new WeakMap<Request, Promise<string>>()
+const runtimeOverrideRequests = new WeakMap<Request, Promise<boolean>>()
+const defaultHandlerSet = new Set<unknown>(defaultHandlers)
+const pendingContractValidations = new Set<Promise<void>>()
+const contractValidationErrors: Error[] = []
+
+const hasMatchingRuntimeOverride = async (request: Request): Promise<boolean> => {
+  for (const handler of server.listHandlers()) {
+    if (defaultHandlerSet.has(handler)) {
+      return false
+    }
+    if ("info" in handler && "method" in handler.info && typeof handler.test === "function") {
+      try {
+        if (await handler.test({ request })) return true
+      } catch (_e) {
+        /* ignore */
+      }
+    }
+  }
+  return false
+}
+
+const trackContractValidation = (promise: Promise<void>): void => {
+  const tracked = promise
+    .catch((error: unknown) => {
+      contractValidationErrors.push(error instanceof Error ? error : new Error(String(error)))
+    })
+    .finally(() => {
+      pendingContractValidations.delete(tracked)
+    })
+  pendingContractValidations.add(tracked)
+}
+
+const isContractValidatedUrl = (url: URL): boolean => {
+  const path = url.pathname
+  if (path.startsWith("/assets/") || path.startsWith("/static/") || path.startsWith("/media/")) {
+    return false
+  }
+  return (
+    url.hostname === "localhost" ||
+    url.hostname === "127.0.0.1" ||
+    path.startsWith("/api/") ||
+    path.startsWith("/auth/")
+  )
+}
 
 beforeAll(async () => {
   installStrictConsole()
@@ -94,15 +236,27 @@ beforeAll(async () => {
   server.listen({ onUnhandledFrame: "warn" })
 
   // ── Contract validation hook (Phase 3 QA) ─────────────────────────────────
-  // Validates every MSW-mocked request + response pair against openapi.json.
+  // Validates MSW-mocked request + response pairs against openapi.json,
+  // including unprefixed DEV `api.*` paths served by shared `handlers.ts`
+  // mocks. Per-test `server.use(...)` response overrides on unprefixed paths
+  // may intentionally inject malformed/degraded payloads to exercise defensive
+  // UI fallbacks, so response validation runs on all `/api/*` paths and all
+  // shared default handlers while request bodies are always validated.
+  // Pending promises are tracked and awaited in `afterEach` so contract
+  // violations fail deterministically without floating unhandled rejections.
   // Set CONTRACT_VALIDATION_DISABLED=1 in your environment to bypass (e.g.
   // while generating new mock handlers before the schema is updated).
   if (process.env["CONTRACT_VALIDATION_DISABLED"] !== "1") {
     server.events.on("request:start", ({ request }) => {
       try {
         const url = new URL(request.url)
-        const path = url.pathname
-        if (!path.startsWith("/api/") && !path.startsWith("/auth/")) return
+        if (!isContractValidatedUrl(url)) return
+
+        if (!url.pathname.startsWith("/api/")) {
+          const overrideCheck = hasMatchingRuntimeOverride(request.clone())
+          runtimeOverrideRequests.set(request, overrideCheck)
+          overrideCheck.catch(() => false)
+        }
 
         if (["POST", "PUT", "PATCH"].includes(request.method.toUpperCase())) {
           const contentType = request.headers.get("content-type") ?? ""
@@ -120,19 +274,19 @@ beforeAll(async () => {
     server.events.on("response:mocked", ({ request, response }) => {
       try {
         const url = new URL(request.url)
+        if (!isContractValidatedUrl(url)) return
         const path = url.pathname
 
-        // Only validate paths that look like API calls
-        if (!path.startsWith("/api/") && !path.startsWith("/auth/")) return
-
-        // Validate response body
+        // Validate response body for all /api/* paths and all shared default handlers
         const contentType = response.headers.get("content-type") ?? ""
         if (contentType.includes("application/json")) {
-          response
-            .clone()
-            .text()
-            .then((text: string) => {
-              if (!text.trim()) return
+          const overridePromise = path.startsWith("/api/")
+            ? Promise.resolve(false)
+            : (runtimeOverrideRequests.get(request) ?? Promise.resolve(false))
+          const responseTextPromise = response.clone().text()
+          trackContractValidation(
+            Promise.all([overridePromise, responseTextPromise]).then(([isOverride, text]) => {
+              if (isOverride || !text.trim()) return
               const body = JSON.parse(text)
               validateResponseBody({
                 path,
@@ -141,12 +295,7 @@ beforeAll(async () => {
                 body,
               })
             })
-            .catch((error: unknown) => {
-              // Fail the test on contract violation — console.error surfaces
-              // the error in Vitest output even from async callbacks.
-              console.error("[ContractValidator]", error)
-              throw error
-            })
+          )
         }
 
         // Validate request body for mutation methods
@@ -155,22 +304,18 @@ beforeAll(async () => {
           if (requestContentType.includes("application/json")) {
             const bodyPromise = requestBodyMap.get(request)
             if (bodyPromise) {
-              bodyPromise
-                .then((text: string) => {
+              trackContractValidation(
+                bodyPromise.then((text: string) => {
                   if (!text.trim()) return
                   const body = JSON.parse(text)
                   validateRequestBody({ path, method: request.method, body })
                 })
-                .catch((error: unknown) => {
-                  console.error("[ContractValidator]", error)
-                  throw error
-                })
+              )
             }
           }
         }
       } catch (error) {
-        // Synchronous errors from URL parsing etc. — propagate to test output
-        console.error("[ContractValidator] Unexpected error:", error)
+        contractValidationErrors.push(error instanceof Error ? error : new Error(String(error)))
       }
     })
   }
@@ -183,28 +328,61 @@ afterEach(async () => {
   // language change notifies useTranslation subscribers synchronously; if a
   // tree is still mounted, React correctly reports an update outside `act`
   // and can retain it into the next test file when workers are reused.
-  cleanup()
-  resetStrictConsoleDiagnostics()
-  server.resetHandlers()
-  resetTestSessions()
-  resetTestEvents()
-  resetTestStories()
-  resetTestNews()
-  resetTestMfa()
-  resetAdminDeadLetterJobs()
-  etagCache.clear()
-  responseCache.clear()
-  await i18n.changeLanguage("en")
-  if (typeof window !== "undefined") {
-    Reflect.deleteProperty(window, "__UE_SELECTED_LANG__")
+  const contractErrors: Error[] = []
+  try {
+    cleanup()
+    while (pendingContractValidations.size > 0) {
+      await Promise.all([...pendingContractValidations])
+    }
+    contractErrors.push(...contractValidationErrors.splice(0))
+  } finally {
+    resetStrictConsoleDiagnostics()
+    server.resetHandlers()
+    resetTestSessions()
+    resetTestEvents()
+    resetTestStories()
+    resetTestNews()
+    resetTestMfa()
+    resetAdminDeadLetterJobs()
+    etagCache.clear()
+    responseCache.clear()
+    await i18n.changeLanguage("en")
+    installUrlObjectBaselines()
+    installScrollToBaseline()
+    installCanvasGetContextBaseline()
+    if (typeof window !== "undefined") {
+      Reflect.deleteProperty(window, "__UE_SELECTED_LANG__")
+      try {
+        window.localStorage?.clear()
+      } catch (_e) {
+        /* ignore */
+      }
+      acceptBrowserSessionGeneration()
+      try {
+        window.sessionStorage?.clear()
+      } catch (_e) {
+        /* ignore */
+      }
+    }
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = "en"
+      clearDocumentCookies()
+    }
+    await resetDatabaseForTesting()
   }
-  if (typeof document !== "undefined") {
-    document.documentElement.lang = "en"
+
+  if (contractErrors.length > 0) {
+    throw contractErrors[0]
   }
-  await resetDatabaseForTesting()
 })
 
-afterAll(() => server.close())
+afterAll(() => {
+  server.close()
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 // Wave 133 SW1 — guard window-touching polyfills with typeof check so node-env
 // tests (e.g. ssrCookie.test.ts via `@vitest-environment node`) don't crash on
@@ -381,9 +559,7 @@ if (typeof Element !== "undefined") {
   }
 }
 
-if (typeof window !== "undefined") {
-  window.scrollTo = vi.fn()
-}
+installScrollToBaseline()
 
 vi.mock("qrcode.react", () => ({
   QRCodeSVG: () => null,
@@ -424,88 +600,4 @@ try {
   console.error("Failed to initialize WASM modules for tests:", e)
 }
 
-if (typeof HTMLCanvasElement !== "undefined") {
-  HTMLCanvasElement.prototype.getContext = vi.fn().mockImplementation(function (
-    this: HTMLCanvasElement,
-    contextId: string,
-    ..._args: any[]
-  ) {
-    if (contextId === "webgl" || contextId === "experimental-webgl") {
-      try {
-        // Try importing gl if available
-        // Note: import() is async, so we mock it synchronously if possible, or fall back to pure JS mock
-        const glMod = (globalThis as any).__headless_gl_module__
-        if (glMod) {
-          return glMod(1024, 768)
-        }
-      } catch (_e) {
-        /* ignore */
-      }
-
-      // Safe pure-JS mock fallback for WebGL context to prevent JSDOM test crashes
-      return {
-        canvas: this,
-        viewport: vi.fn(),
-        createShader: vi.fn(() => ({})),
-        shaderSource: vi.fn(),
-        compileShader: vi.fn(),
-        getShaderParameter: vi.fn(() => true),
-        getShaderInfoLog: vi.fn(() => ""),
-        createProgram: vi.fn(() => ({})),
-        attachShader: vi.fn(),
-        linkProgram: vi.fn(),
-        getProgramParameter: vi.fn(() => true),
-        useProgram: vi.fn(),
-        createBuffer: vi.fn(() => ({})),
-        bindBuffer: vi.fn(),
-        bufferData: vi.fn(),
-        enableVertexAttribArray: vi.fn(),
-        vertexAttribPointer: vi.fn(),
-        drawArrays: vi.fn(),
-        drawElements: vi.fn(),
-        clearColor: vi.fn(),
-        clear: vi.fn(),
-        enable: vi.fn(),
-        disable: vi.fn(),
-        blendFunc: vi.fn(),
-        depthFunc: vi.fn(),
-        createTexture: vi.fn(() => ({})),
-        bindTexture: vi.fn(),
-        texParameteri: vi.fn(),
-        texImage2D: vi.fn(),
-        uniform1i: vi.fn(),
-        uniform1f: vi.fn(),
-        uniform2f: vi.fn(),
-        uniform3f: vi.fn(),
-        uniform4f: vi.fn(),
-        uniformMatrix4fv: vi.fn(),
-        getUniformLocation: vi.fn(() => ({})),
-        getAttribLocation: vi.fn(() => 0),
-        getError: vi.fn(() => 0),
-        getExtension: vi.fn(() => null),
-        getParameter: vi.fn(() => 1024),
-        pixelStorei: vi.fn(),
-        activeTexture: vi.fn(),
-      } as any
-    }
-    return {
-      fillRect: vi.fn(),
-      clearRect: vi.fn(),
-      getImageData: vi.fn(() => ({ data: new Uint8ClampedArray() })),
-      putImageData: vi.fn(),
-      createImageData: vi.fn(),
-      setTransform: vi.fn(),
-      drawImage: vi.fn(),
-      save: vi.fn(),
-      restore: vi.fn(),
-      beginPath: vi.fn(),
-      moveTo: vi.fn(),
-      lineTo: vi.fn(),
-      stroke: vi.fn(),
-      fill: vi.fn(),
-      arc: vi.fn(),
-      closePath: vi.fn(),
-      canvas: this,
-    } as any
-  })
-}
+installCanvasGetContextBaseline()

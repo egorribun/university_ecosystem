@@ -7,10 +7,11 @@
  * vi.resetModules() gives a fresh module for the load-from-storage branches.
  */
 import { createElement } from "react"
+import { renderToString } from "react-dom/server"
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { useBookmarks } from "../useBookmarks"
+import { toggleNewsBookmark, useBookmarks, useIsBookmarked } from "../useBookmarks"
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { User } from "@/types/User"
 
@@ -728,5 +729,128 @@ describe("useBookmarks", () => {
         })
       }
     })
+  })
+
+  it("ignores stale cross-tab operations with a lower Lamport clock", async () => {
+    await withTrackedBroadcastChannels(async () => {
+      vi.resetModules()
+      const tab = await import("../useBookmarks")
+      const { result, unmount } = renderHook(() => tab.useBookmarks())
+      const publisher = new BroadcastChannel(CHANNEL_NAME)
+      try {
+        act(() => {
+          publisher.postMessage({
+            type: "bookmark-state",
+            id: "clock-order",
+            bookmarked: true,
+            clock: 10,
+            actor: "newer-tab",
+          })
+          publisher.postMessage({
+            type: "bookmark-state",
+            id: "clock-order",
+            bookmarked: false,
+            clock: 3,
+            actor: "older-tab",
+          })
+          publisher.postMessage({
+            type: "bookmark-state",
+            id: "clock-sentinel",
+            bookmarked: true,
+            clock: 11,
+            actor: "newer-tab",
+          })
+        })
+
+        await waitFor(() => {
+          expect(result.current.isBookmarked("clock-sentinel")).toBe(true)
+        })
+        expect(result.current.isBookmarked("clock-order")).toBe(true)
+      } finally {
+        publisher.close()
+        unmount()
+      }
+    })
+  })
+
+  it("prunes oldest tombstones beyond the 500-entry bound during durable writes", async () => {
+    await withBroadcastChannelUnavailable(async () => {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          version: 2,
+          items: {
+            "max-item": { bookmarked: true, clock: Number.MAX_SAFE_INTEGER, actor: "seed" },
+          },
+        })
+      )
+      vi.resetModules()
+      const tab = await import("../useBookmarks")
+      const { result, unmount } = renderHook(() => tab.useBookmarks())
+      try {
+        const items: Record<string, { bookmarked: boolean; clock: number; actor: string }> = {
+          "max-item": { bookmarked: true, clock: Number.MAX_SAFE_INTEGER, actor: "seed" },
+        }
+        for (let i = 0; i < 502; i++) {
+          items[`tomb-${i}`] = { bookmarked: false, clock: 502 - i, actor: "seed" }
+        }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 2, items }))
+
+        act(() => result.current.toggleBookmark("ignored-at-max"))
+
+        const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+          items: Record<string, { bookmarked: boolean; clock: number }>
+        }
+        const remainingTombstones = Object.entries(stored.items).filter(
+          ([, record]) => !record.bookmarked
+        )
+        expect(remainingTombstones).toHaveLength(500)
+        expect(stored.items["max-item"]?.bookmarked).toBe(true)
+        expect(stored.items["tomb-0"]?.clock).toBe(502)
+        expect(stored.items).not.toHaveProperty("tomb-500")
+        expect(stored.items).not.toHaveProperty("tomb-501")
+      } finally {
+        unmount()
+      }
+    })
+  })
+
+  it("ignores BroadcastChannel close failures when the last subscriber unmounts", async () => {
+    const closeMock = vi.fn(() => {
+      throw new Error("close blocked")
+    })
+    vi.stubGlobal(
+      "BroadcastChannel",
+      class {
+        onmessage: ((event: MessageEvent<unknown>) => void) | null = null
+        postMessage() {}
+        close = closeMock
+      }
+    )
+    try {
+      vi.resetModules()
+      const tab = await import("../useBookmarks")
+      const { unmount } = renderHook(() => tab.useBookmarks())
+      expect(() => unmount()).not.toThrow()
+      expect(closeMock).toHaveBeenCalledOnce()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("supports standalone toggleNewsBookmark and granular useIsBookmarked on client and SSR", () => {
+    const { result } = renderHook(() => useIsBookmarked("granular-card"))
+    expect(result.current).toBe(false)
+
+    act(() => toggleNewsBookmark("granular-card"))
+    expect(result.current).toBe(true)
+
+    act(() => toggleNewsBookmark("granular-card"))
+    expect(result.current).toBe(false)
+
+    function SsrProbe() {
+      return createElement("span", null, String(useIsBookmarked("granular-card")))
+    }
+    expect(renderToString(createElement(SsrProbe))).toBe("<span>false</span>")
   })
 })

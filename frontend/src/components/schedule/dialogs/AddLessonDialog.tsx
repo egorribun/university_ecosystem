@@ -135,6 +135,7 @@ export function AddLessonDialog({
 }: AddLessonDialogProps) {
   const { t } = useTranslation(["schedule", "common"])
   const dialogTitleId = useId()
+  const dialogDescriptionId = useId()
   const {
     activeDialog,
     dialogSessionId,
@@ -262,8 +263,12 @@ export function AddLessonDialog({
       maxWidth="sm"
       fullWidth
       ariaLabelledBy={dialogTitleId}
+      ariaDescribedBy={dialogDescriptionId}
     >
       <DialogTitle id={dialogTitleId}>{t("schedule:dialog.addTitle")}</DialogTitle>
+      <p id={dialogDescriptionId} className="sr-only">
+        {t("schedule:dialog.addDescription")}
+      </p>
       <form onSubmit={handleSubmit}>
         <DialogContent className="space-y-5 pt-4">
           <div className="space-y-5" role="presentation">

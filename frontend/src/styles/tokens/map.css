@@ -6,7 +6,7 @@
      ═══════════════════════════════════════════════════════ */
   .map-theme {
     /* ── Card surface (popups) ─────────────────────── */
-    --map-card-bg: color-mix(in srgb, var(--bg-surface) 96%, var(--color-teal-50) 4%);
+    --map-card-bg: var(--bg-surface);
     --map-popup-link-color: var(--color-teal-900);
     --map-card-shadow:
       0 1px 2px color-mix(in srgb, black 5%, transparent),
@@ -41,7 +41,7 @@
 
   /* ── Dark Theme Overrides ──────────────────────── */
   .dark .map-theme {
-    --map-card-bg: color-mix(in srgb, var(--bg-surface) 95%, var(--color-teal-900) 5%);
+    --map-card-bg: var(--bg-surface);
     --map-popup-link-color: var(--color-teal-400);
     --map-card-shadow:
       0 1px 2px color-mix(in srgb, black 20%, transparent),
@@ -135,49 +135,18 @@
     filter 0.2s var(--ease-premium, ease-out);
 }
 
-/* Color-matched hover glow. BuildingMarker sizes its popup for these scales. */
+/* Neutral hover shadow. BuildingMarker sizes its popup for these scales. */
 .map-building-pin:hover {
   transform: scale(1.1);
-  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.3))
-    drop-shadow(
-      0 0 8px color-mix(in srgb, var(--_pin-color, var(--text-tertiary)) 50%, transparent)
-    );
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.22));
 }
 
-/* Selected building — glow + ring, hovered or not. Its marker wrapper rises
-   above the neighbouring pins (.map-marker--selected below). */
+/* Selected building — lifted neutral shadow, hovered or not. Its marker wrapper
+   rises above the neighbouring pins (.map-marker--selected below). */
 .map-building-pin--active,
 .map-building-pin--active:hover {
   transform: scale(1.15);
-  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.35))
-    drop-shadow(
-      0 0 12px color-mix(in srgb, var(--_pin-color, var(--text-tertiary)) 40%, transparent)
-    );
-}
-
-/* Expanding ring on selected building */
-@keyframes map-pin-ring {
-  0% {
-    transform: translate(-50%, -50%) scale(0.8);
-    opacity: 0.6;
-  }
-  100% {
-    transform: translate(-50%, -50%) scale(2.2);
-    opacity: 0;
-  }
-}
-
-.map-building-pin--active::after {
-  content: "";
-  position: absolute;
-  top: 35%;
-  left: 50%;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: 2px solid var(--_pin-color, var(--color-teal-500));
-  animation: map-pin-ring 1.5s ease-out infinite;
-  pointer-events: none;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.28));
 }
 
 .map-building-pin:focus-visible {
@@ -404,7 +373,7 @@
   height: 140px;
   object-fit: cover;
   display: block;
-  border-radius: var(--radius-lg, 0.75rem);
+  border-radius: 0.75rem;
 }
 
 .map-sidebar-photo-placeholder {
@@ -413,7 +382,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-lg, 0.75rem);
+  border-radius: 0.75rem;
   color: color-mix(in srgb, var(--map-on-accent, white) 50%, transparent);
 }
 

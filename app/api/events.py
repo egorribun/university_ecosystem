@@ -780,7 +780,10 @@ async def update_event(
     try:
         event_dto = await events.update_event(ev_id, data)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        logger.debug("Event update validation failed: %s", exc)
+        raise_http_error(
+            status.HTTP_400_BAD_REQUEST, "validation.events.end_after_start", locale
+        )
 
     if old_image_url and event_dto.image_url != old_image_url:
         await delete_unreferenced_owned_event_image(

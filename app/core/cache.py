@@ -261,7 +261,11 @@ class MultiLayerCache:
             try:
                 # PERF-W19-01: serialize with orjson so Redis stores valid bytes,
                 # not the str() representation of a Python object.
-                await self._redis.set(key, orjson.dumps(value), ex=int(self.l2_ttl))
+                l2_ttl_seconds = int(self.l2_ttl)
+                if l2_ttl_seconds > 0:
+                    await self._redis.set(key, orjson.dumps(value), ex=l2_ttl_seconds)
+                else:
+                    await self._redis.set(key, orjson.dumps(value))
             except (AuthenticationError, AuthorizationError):
                 # Credential rejection is not an optional-cache network outage.
                 raise

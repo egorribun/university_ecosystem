@@ -141,6 +141,8 @@ afterEach(() => {
   sendTypingMock.mockReset()
   prefersReducedMotionMock.mockReturnValue(false)
   navigateMock.mockReset()
+  queryClient.clear()
+  vi.restoreAllMocks()
 })
 
 const queryClient = new QueryClient()

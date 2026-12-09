@@ -64,34 +64,46 @@ export function useLocalStorage<T>(
     if (initializeWithValue) return readValue()
     return initialValue instanceof Function ? initialValue() : initialValue
   })
+  const [trackedKey, setTrackedKey] = useState(key)
+
+  // Re-read storage when the key prop changes.
+  if (trackedKey !== key) {
+    setTrackedKey(key)
+    setStoredValue(
+      initializeWithValue
+        ? readValue()
+        : initialValue instanceof Function
+          ? initialValue()
+          : initialValue
+    )
+  }
 
   // Return a wrapped version of useState's setter function that ...
-  // ... persists the new value to localStorage.
+  // ... persists the new value to localStorage without stale closures.
   const setValue = useCallback(
     (value: T | ((val: T) => T)) => {
-      try {
-        // Allow value to be a function so we have same API as useState
-        const valueToStore = value instanceof Function ? value(storedValue) : value
+      setStoredValue((prev) => {
+        const valueToStore = value instanceof Function ? value(prev) : value
+        try {
+          const serialized = serializer(valueToStore)
+          window.localStorage.setItem(key, serialized)
 
-        setStoredValue(valueToStore)
-
-        const serialized = serializer(valueToStore)
-        window.localStorage.setItem(key, serialized)
-
-        // Dispatch storage event for same-tab sync. State setters returned by a
-        // hook can only be invoked after a client mount; effects never run in SSR.
-        window.dispatchEvent(
-          new StorageEvent("storage", {
-            key,
-            newValue: serialized,
-            url: window.location.href,
-          })
-        )
-      } catch (e) {
-        logWarning(`[useLocalStorage] Error setting key "${key}":`, { error: e })
-      }
+          // Dispatch storage event for same-tab sync. State setters returned by a
+          // hook can only be invoked after a client mount; effects never run in SSR.
+          window.dispatchEvent(
+            new StorageEvent("storage", {
+              key,
+              newValue: serialized,
+              url: window.location.href,
+            })
+          )
+        } catch (e) {
+          logWarning(`[useLocalStorage] Error setting key "${key}":`, { error: e })
+        }
+        return valueToStore
+      })
     },
-    [key, storedValue, serializer]
+    [key, serializer]
   )
 
   const removeValue = useCallback(() => {
@@ -110,9 +122,13 @@ export function useLocalStorage<T>(
     }
   }, [key, initialValue])
 
-  // Sync with other tabs/windows
+  // Sync with other tabs/windows (including localStorage.clear() where e.key === null)
   useEffect(() => {
     const handleStorageChange = (e: StorageEvent) => {
+      if (e.key === null) {
+        setStoredValue(initialValue instanceof Function ? initialValue() : initialValue)
+        return
+      }
       if (e.key === key) {
         if (e.newValue === null) {
           // If local storage is cleared, we set it to initial value

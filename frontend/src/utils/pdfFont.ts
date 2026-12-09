@@ -37,7 +37,9 @@ async function loadPdfFont(fontUrl: string, label: string): Promise<ArrayBuffer>
   }
 
   try {
-    return await Promise.race([request(), timeout])
+    const reqPromise = request()
+    void reqPromise.catch(() => undefined)
+    return await Promise.race([reqPromise, timeout])
   } finally {
     clearTimeout(timeoutId)
   }

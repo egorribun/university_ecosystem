@@ -83,7 +83,7 @@ export async function resetDatabaseForTesting(): Promise<void> {
     async () => undefined,
   ].find((candidate): candidate is () => Promise<void> => typeof candidate === "function")!
   try {
-    await cleanup()
+    await cleanup.call(db)
     dbPromise = null
   } catch (_e) {
     dbPromise = null

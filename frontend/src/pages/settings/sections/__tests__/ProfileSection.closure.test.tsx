@@ -84,7 +84,7 @@ describe("ProfileSection closure", () => {
   it("renders empty-profile fallbacks without cover or remove controls", () => {
     const { container } = render(view())
 
-    expect(screen.getByAltText("avatar")).toBeInTheDocument()
+    expect(screen.getByAltText("profile:aria.avatarFallback")).toBeInTheDocument()
     expect(screen.getByRole("heading", { level: 2, name: "profile:aria.page" })).toBeVisible()
     expect(screen.getByText("profile:placeholders.email")).toBeInTheDocument()
     expect(

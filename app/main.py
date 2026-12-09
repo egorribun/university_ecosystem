@@ -50,7 +50,7 @@ get_profiler().configure()
 
 # Disable interactive API documentation in non-development environments to
 # reduce attack surface (schema enumeration, PoC generation by attackers).
-_is_dev = settings.environment in {"development", "testing", "local"}
+_is_dev = settings.is_development_environment
 app = FastAPI(
     title="University Ecosystem API",
     description=(

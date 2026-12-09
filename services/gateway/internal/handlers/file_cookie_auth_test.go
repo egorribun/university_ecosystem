@@ -78,7 +78,7 @@ func TestFileRPCForwardsMiddlewareSelectedCredential(t *testing.T) {
 			capability := gatewayCapabilityToken(t, processRequest, "user-a", "session-a")
 			router := gin.New()
 			router.POST("/sync", authMiddleware.Validate(context.Background()),
-				FileProcessSyncHandler(context.Background(), &grpc.ClientConn{}, client, nil, []byte(gatewayCapabilityKey)))
+				FileProcessSyncHandler(&grpc.ClientConn{}, client, nil, []byte(gatewayCapabilityKey)))
 			request := httptest.NewRequest(http.MethodPost, "/sync", bytes.NewBufferString(
 				`{"id":"550e8400-e29b-41d4-a716-446655440000","type":"image_resize","source_key":"users/user-a/source.png","dest_key":"users/user-a/dest.png"}`,
 			))

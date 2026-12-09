@@ -269,26 +269,55 @@ def _permission_checks(module: object) -> list[tuple[str, str, ast.Call]]:
     return checks
 
 
+def _helper_permission_calls(module: object) -> list[tuple[str, str]]:
+    calls = []
+    for function in ast.walk(ast.parse(inspect.getsource(module))):
+        if not isinstance(function, ast.AsyncFunctionDef):
+            continue
+        for node in ast.walk(function):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "_require_event_permission"
+            ):
+                keywords = {keyword.arg: keyword.value for keyword in node.keywords}
+                permission = keywords["permission"]
+                label = (
+                    permission.value
+                    if isinstance(permission, ast.Constant)
+                    else ast.unparse(permission)
+                )
+                calls.append((function.name, label))
+    return calls
+
+
 def test_every_event_mutation_check_is_fully_consistent_and_reads_are_not():
     checks = _permission_checks(events)
-    by_route = {(route, permission) for route, permission, _ in checks}
-    assert len(by_route) == len(checks)
-    assert by_route == {
-        ("upload_event_file", "edit"),
+    by_helper = {(route, permission) for route, permission, _ in checks}
+    assert len(by_helper) == len(checks)
+    assert by_helper == {
+        ("_require_event_permission", "permission"),
         (
             "_require_event_file_view",
             "'view' if attending else 'view_without_attendee'",
         ),
+    }
+    for route, _permission, call in checks:
+        keywords = {keyword.arg: keyword.value for keyword in call.keywords}
+        fresh = keywords.get("fully_consistent")
+        if route == "_require_event_permission":
+            assert isinstance(fresh, ast.Constant) and fresh.value is True, route
+        else:
+            # Read checks keep the default snapshot; a stale read is not a mutation.
+            assert fresh is None, route
+
+    delegated = _helper_permission_calls(events)
+    by_route = set(delegated)
+    assert len(by_route) == len(delegated)
+    assert by_route == {
+        ("upload_event_file", "edit"),
         ("upload_event_image", "edit"),
         ("update_event", "edit"),
         ("delete_event", "delete"),
         ("delete_event_file", "edit"),
     }
-    for route, permission, call in checks:
-        keywords = {keyword.arg: keyword.value for keyword in call.keywords}
-        fresh = keywords.get("fully_consistent")
-        if permission in {"edit", "delete"}:
-            assert isinstance(fresh, ast.Constant) and fresh.value is True, route
-        else:
-            # Read checks keep the default snapshot; a stale read is not a mutation.
-            assert fresh is None, route

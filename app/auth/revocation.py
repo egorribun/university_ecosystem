@@ -136,9 +136,11 @@ async def get_revocation_redis_client() -> Redis[Any]:
     # compose revocation Redis listens on 6380).  Production still fails closed
     # when the default is left in place; only an explicitly configured URL may
     # be used by authentication-capable deployments.
+    from app.core.config.base import _DEVELOPMENT_ENVIRONMENTS
+
     if not redis_url or (
         redis_url == DEFAULT_REVOCATION_REDIS_URL
-        and environment not in {"development", "local", "testing"}
+        and environment not in _DEVELOPMENT_ENVIRONMENTS
     ):
         raise RuntimeError("REVOCATION_REDIS_URL is not configured")
     return await get_shared_client(redis_url)

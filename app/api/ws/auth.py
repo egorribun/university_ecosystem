@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth.revocation import get_revocation_redis_client
+from app.core.config import settings
 from app.core.database import async_session
 from app.core.logging import get_logger
 from app.models import ActiveSession, User
@@ -57,6 +58,12 @@ async def get_user_from_token(token: str) -> tuple[User | UserDTO | None, str | 
         if not user_id:
             return None, None
 
+        if settings.mvp_tenant_id is not None and payload.get("tenant_id") != str(
+            settings.mvp_tenant_id
+        ):
+            logger.debug("WebSocket JWT rejected by tenant_id claim mismatch")
+            return None, None
+
         # Durable revocation is mandatory. The DB row may remain active after a
         # tombstone-first mutation rolls back, so it cannot replace this check.
         if session_jti:
@@ -77,6 +84,11 @@ async def get_user_from_token(token: str) -> tuple[User | UserDTO | None, str | 
 
             user = await user_repo.get(uuid.UUID(user_id))
             if not user or not user.is_active:
+                return None, None
+            if (
+                settings.mvp_tenant_id is not None
+                and getattr(user, "tenant_id", None) != settings.mvp_tenant_id
+            ):
                 return None, None
 
             if not session_jti:
@@ -203,6 +215,11 @@ async def _resolve_user_from_ids(
 
             user = await user_repo.get(uuid.UUID(user_id_str))
             if not user or not user.is_active:
+                return None, None
+            if (
+                settings.mvp_tenant_id is not None
+                and getattr(user, "tenant_id", None) != settings.mvp_tenant_id
+            ):
                 return None, None
 
             active_session = await session_repo.get_by_jti(jti)

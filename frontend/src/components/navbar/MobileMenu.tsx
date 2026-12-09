@@ -137,7 +137,7 @@ export function MobileMenu({
         id="mobile-drawer"
         role="dialog"
         aria-modal="true"
-        aria-label={t("navigation:aria.mobileMenu")}
+        aria-labelledby="mobile-drawer-title"
         aria-describedby="mobile-drawer-description"
         ref={drawerTrapRef}
         initial={{ x: "100%" }}
@@ -152,6 +152,9 @@ export function MobileMenu({
         tabIndex={-1}
         {...handlers}
       >
+        <h2 id="mobile-drawer-title" className="sr-only">
+          {t("navigation:aria.mobileMenu")}
+        </h2>
         <p id="mobile-drawer-description" className="sr-only">
           {t("navigation:aria.mobileMenuDescription")}
         </p>

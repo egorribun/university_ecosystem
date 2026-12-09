@@ -307,7 +307,7 @@ function NewsDetailArticle({ id }: { id: string }) {
         <SEO title={t("news:pageTitle")} description={t("news:pageDescription")} />
         <div className="news-theme relative min-h-[60vh] flex items-center justify-center px-4">
           <div className="relative z-[1] rounded-xl border border-border-subtle bg-surface shadow-xs p-8 sm:p-10 max-w-[28rem] text-center space-y-4">
-            <p className="text-lg font-semibold text-(--error-text)">
+            <p role="alert" className="text-lg font-semibold text-(--error-text)">
               {t("news:states.loadError")}
             </p>
             <div className="flex flex-wrap justify-center gap-3">
@@ -452,10 +452,14 @@ function NewsDetailArticle({ id }: { id: string }) {
         maxWidth="md"
         fullWidth
         ariaLabelledBy={shareTitleId}
+        ariaDescribedBy={`${shareTitleId}-desc`}
       >
         <DialogTitle id={shareTitleId}>{t("news:shareDialog.title")}</DialogTitle>
         <DialogContent className="space-y-6 pt-4">
-          <p className="text-base leading-relaxed text-(--text-secondary)">
+          <p
+            id={`${shareTitleId}-desc`}
+            className="text-base leading-relaxed text-(--text-secondary)"
+          >
             {t("news:shareDialog.description")}
           </p>
           <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 md:grid-cols-3">

@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import FastAPI
 
 from app.core.config import settings
+from app.core.config.base import _DEVELOPMENT_ENVIRONMENTS
 from app.core.config.notifications import validate_api_smtp_configuration
 from app.core.database import Base, engine, init_database, wait_db
 from app.core.events import register_event_listeners
@@ -24,6 +25,21 @@ from app.workers.cdc_outbox import CdcOutboxWorker, require_supported_cdc_transp
 from app.workers.outbox import OutboxWorker
 
 _logger = get_logger(__name__)
+
+
+def _is_development_environment() -> bool:
+    return (
+        str(getattr(settings, "environment", "")).strip().lower()
+        in _DEVELOPMENT_ENVIRONMENTS
+    )
+
+
+def _is_testing_environment() -> bool:
+    return str(getattr(settings, "environment", "")).strip().lower() in {
+        "test",
+        "testing",
+    }
+
 
 _LISTENERS_REGISTERED: bool = False
 
@@ -85,7 +101,7 @@ async def _startup_database_and_di(app: FastAPI) -> None:
     # token encryption to JWT signing — a routine SECRET_KEY rotation silently
     # invalidates all stored Spotify OAuth tokens with no error surfaced to users.
     if not settings.spotify_token_secret:
-        if settings.environment not in {"development", "local", "testing"}:
+        if not _is_development_environment():
             raise RuntimeError(
                 "SPOTIFY_TOKEN_SECRET must be set to an independent Fernet key. "
                 "Falling back to SECRET_KEY couples Spotify token encryption to JWT "
@@ -123,11 +139,11 @@ async def _verify_database_readiness() -> None:
         # retry config misleading.  Raised to 35 s to give wait_db enough room.
         await asyncio.wait_for(wait_db(max_attempts=10, base_delay=0.5), timeout=35.0)
     except Exception as exc:  # RZ-22-01-JUSTIFIED: startup db readiness check re-raises in prod, allows degraded mode in dev
-        if settings.environment not in {"development", "local", "testing"}:
+        if not _is_development_environment():
             raise
         _logger.warning("Database unavailable: %s. Continuing (degraded mode).", exc)
 
-    if settings.environment not in {"testing", "test"}:
+    if not _is_testing_environment():
         try:
             from alembic.config import Config as AlembicConfig
             from alembic.runtime.migration import MigrationContext
@@ -149,7 +165,7 @@ async def _verify_database_readiness() -> None:
                             f"DB schema mismatch — current={_current!r}, head={_head!r}."
                         )
         except Exception as exc:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — re-raises in non-dev envs, degrades in dev (reviewed TD-27-04)
-            if settings.environment not in {"development", "local", "testing"}:
+            if not _is_development_environment():
                 raise
             _logger.warning("Migration head check skipped/failed: %s", exc)
 
@@ -216,7 +232,7 @@ async def _handle_schema_and_extensions() -> None:
                     column.computed = computed
                     column.nullable = nullable
     except Exception as exc:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — re-raises in non-dev envs (reviewed TD-27-04)
-        if settings.environment not in {"development", "local", "testing"}:
+        if not _is_development_environment():
             raise
         _logger.warning("Auto-schema failed: %s", exc)
 
@@ -245,7 +261,7 @@ async def _validate_di_container(app: FastAPI) -> None:
         msg = "DI container smoke-test FAILED:\n" + "\n".join(
             f"  - {f}" for f in failures
         )
-        if settings.environment not in {"development", "local", "testing"}:
+        if not _is_development_environment():
             raise RuntimeError(msg)
         _logger.warning(msg)
     else:
@@ -313,13 +329,13 @@ async def _startup_background_workers(app: FastAPI) -> None:
     # loop" at async teardown of the 2nd run — the sole blocker for the mutmut CI
     # job. No test references it (grep-verified); it was the only background daemon
     # NOT already gated out of testing.
-    if settings.environment != "testing":
+    if not _is_testing_environment():
         app.state.background_tasks.add(
             asyncio.create_task(_periodic_scheduler_loop(), name="periodic_scheduler")
         )
 
     # Boot components from DI container
-    if settings.environment != "testing":
+    if not _is_testing_environment():
         # BE-08: CDC and polling are two implementations of the same outbox
         # delivery, so exactly one may run. CDC wins when enabled because it is
         # the explicit opt-in; the polling default would otherwise silently
@@ -375,7 +391,7 @@ async def _startup_background_workers(app: FastAPI) -> None:
             "Background workers (Outbox, NATS) disabled in testing environment"
         )
 
-    if settings.environment != "testing" and settings.app_process_role == "api":
+    if not _is_testing_environment() and settings.app_process_role == "api":
         _start_quarantine_retention_worker(app)
 
     if settings.partition_management_enabled:
@@ -387,7 +403,7 @@ async def _startup_background_workers(app: FastAPI) -> None:
                 # RZ-W19-05: Avoid starting the background scheduler in testing.
                 # Running it concurrently with tests executes DDL queries that interfere with
                 # the query budget checks of HTTP requests.
-                if settings.environment != "testing":
+                if not _is_testing_environment():
                     app.state.partition_stopper = (
                         await start_partition_management_scheduler(
                             settings.partition_management_interval_seconds
@@ -580,10 +596,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # Remember whether lifespan started under testing so a test that temporarily
     # overrides settings.environment="production" does not dispose the shared
     # test-session DB engine during ASGI teardown.
-    app.state._lifespan_started_in_testing = settings.environment in {
-        "testing",
-        "test",
-    }
+    app.state._lifespan_started_in_testing = _is_testing_environment()
 
     try:
         # 1. Bootstrapping
@@ -622,7 +635,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
         start_memory_cleanup_task()
 
-        if settings.environment != "testing":
+        if not _is_testing_environment():
             try:
                 await warm_cache()
             except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — warm cache failure is non-fatal (reviewed TD-27-04)
@@ -683,7 +696,7 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
         if (
             getattr(app.state, "_lifespan_db_initialized", False)
             and not getattr(app.state, "_lifespan_started_in_testing", False)
-            and settings.environment not in {"testing", "test"}
+            and not _is_testing_environment()
         ):
             cleanup.push_async_callback(dispose_database)
             cleanup.push_async_callback(close_shared_clients)

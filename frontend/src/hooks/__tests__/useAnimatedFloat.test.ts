@@ -15,6 +15,7 @@ describe("useAnimatedFloat", () => {
   })
 
   afterEach(() => {
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
 

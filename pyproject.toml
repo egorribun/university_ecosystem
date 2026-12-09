@@ -203,7 +203,7 @@ module = ["app.services.webpush"]
 disallow_untyped_defs = false
 warn_unused_ignores = false
 # TD-20-06: Large service modules with complex async callback signatures.
-# Gradual typing in progress — aim to remove this by end of Q2 2026.
+# Gradual typing in progress — tracked under scripts/check_mypy_overrides_budget.py.
 
 [[tool.mypy.overrides]]
 module = ["app.graphql.queries", "app.services.chat.command_service"]
@@ -239,7 +239,6 @@ module = [
   "nats.*",
   "psutil",
   "uvloop",
-  "bcrypt",
   "aioboto3.*",
   "botocore.*",
   "pydantic_settings.*",
@@ -318,8 +317,6 @@ asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 filterwarnings = [
   "error::DeprecationWarning",                # our code: treat as errors
-  # TD-28-05: passlib removed in Wave 21 (TD-21-04) — filter kept for test compat
-  "ignore::DeprecationWarning:passlib",       # passlib/bcrypt upstream noise
   "ignore::DeprecationWarning:pkg_resources", # setuptools legacy noise
   "ignore::DeprecationWarning:dishka",        # dishka 1.8+ starlette integration move
   "ignore::DeprecationWarning:testcontainers", # testcontainers internal deprecations
@@ -499,8 +496,8 @@ override-dependencies = [
 rust_ext = { workspace = true }
 
 [tool.pyright]
-# MOD-05 (audit 2026-03-11): Pyright added as an ADDITIONAL type checker alongside
-# mypy. Not replacing mypy yet — target Q2 2026 to assess findings and migrate.
+# MOD-05: Pyright runs alongside mypy as an additional type checker.
+# mypy remains the authoritative CI type gate.
 pythonVersion = "3.14"
 pythonPlatform = "Linux"
 typeCheckingMode = "standard"

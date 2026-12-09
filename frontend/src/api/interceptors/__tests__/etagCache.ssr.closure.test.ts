@@ -1,4 +1,9 @@
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.resetModules()
+})
 
 describe("etag cache SSR guards", () => {
   it("keeps cache hydration, scheduling, and visibility setup inert without browser globals", async () => {

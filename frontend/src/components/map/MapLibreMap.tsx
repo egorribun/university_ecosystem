@@ -379,20 +379,15 @@ export function MapLibreMapComponent({
    * unmount must release WebGL workers/listeners instead of retaining them.
    */
   useEffect(() => {
-    let raf: number
+    let raf = 0
     let cancelled = false
+    let polls = 0
+    const MAX_READY_POLLS = 600
+    let subscribedMap: ReturnType<NonNullable<MapRef["getMap"]>> | null = null
+    let loadHandler: (() => void) | null = null
 
-    const check = () => {
+    const onReady = (map: NonNullable<ReturnType<NonNullable<MapRef["getMap"]>>>) => {
       if (cancelled) return
-      const map = mapRef?.current?.getMap()
-
-      if (!map || !map.loaded()) {
-        // Map not ready yet — keep polling
-        raf = requestAnimationFrame(check)
-        return
-      }
-
-      // ── Map is ready ──
 
       // Keep the initial canvas resize, but do not interrupt gestures when a
       // theme or time-of-day change reruns this readiness effect.
@@ -421,11 +416,35 @@ export function MapLibreMapComponent({
       })
     }
 
+    const check = () => {
+      if (cancelled) return
+      const map = mapRef?.current?.getMap()
+
+      if (map && map.loaded()) {
+        onReady(map)
+        return
+      }
+
+      if (map && typeof map.once === "function") {
+        subscribedMap = map
+        loadHandler = () => onReady(map)
+        map.once("load", loadHandler)
+        return
+      }
+
+      if (polls >= MAX_READY_POLLS) return
+      polls += 1
+      raf = requestAnimationFrame(check)
+    }
+
     raf = requestAnimationFrame(check)
 
     return () => {
       cancelled = true
       cancelAnimationFrame(raf)
+      if (subscribedMap && loadHandler && typeof subscribedMap.off === "function") {
+        subscribedMap.off("load", loadHandler)
+      }
     }
   }, [mapRef, isDark, timePeriod])
 
@@ -504,7 +523,7 @@ export function MapLibreMapComponent({
               : CAMPUS_VIEW
         }
         mapStyle={mapStyle}
-        style={{ width: "100%", height: "100%", minHeight: "inherit", borderRadius: 12 }}
+        style={{ width: "100%", height: "100%", minHeight: "inherit" }}
         attributionControl={false}
         pixelRatio={mapPixelRatio}
         onClick={() => {

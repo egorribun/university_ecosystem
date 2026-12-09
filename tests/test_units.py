@@ -496,25 +496,20 @@ def test_sanitize_url_validator() -> None:
     assert _sanitize_url_validator(42) is None
 
     # Valid http URL
-    result = _sanitize_url_validator("http://example.com/path")
-    assert result is not None or result is None  # depends on sanitize_url impl
+    assert (
+        _sanitize_url_validator("http://example.com/path") == "http://example.com/path"
+    )
 
     # javascript: URL should be rejected
-    result2 = _sanitize_url_validator("javascript:alert(1)")
-    # Should return None or sanitized (not the javascript: scheme)
-    if result2 is not None:
-        assert "javascript:" not in result2
+    assert _sanitize_url_validator("javascript:alert(1)") is None
 
 
 def test_sanitize_optional_text_validator() -> None:
     from app.schemas.validators import _sanitize_optional_text_validator
 
     assert _sanitize_optional_text_validator(None) is None
-    assert _sanitize_optional_text_validator("   ") is None or isinstance(
-        _sanitize_optional_text_validator("   "), str
-    )
-    result = _sanitize_optional_text_validator("hello")
-    assert result is not None
+    assert _sanitize_optional_text_validator("   ") is None
+    assert _sanitize_optional_text_validator("hello") == "hello"
 
 
 def test_truncate_validators() -> None:

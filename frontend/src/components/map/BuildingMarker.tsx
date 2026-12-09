@@ -11,6 +11,7 @@ import { Marker, Popup } from "react-map-gl/maplibre"
 import { useTranslation } from "react-i18next"
 import { BUILDING_COLORS, type CampusBuilding, type BuildingId } from "@/data/campusBuildings"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
+import { useMinuteClock } from "@/hooks/useMinuteClock"
 import { isOpenNow } from "@/utils/buildingHours"
 import { getPrimaryIcon } from "@/utils/buildingCategoryIcons"
 import { useStripMaplibreMarkerChrome } from "@/utils/stripMaplibreMarkerChrome"
@@ -62,7 +63,8 @@ export function BuildingMarker({
 }: BuildingMarkerProps) {
   const { t } = useTranslation("map")
   const campusTimeZone = useCampusTimezone()
-  const isBuildingOpenNow = isOpenNow(building.hours, new Date(), campusTimeZone)
+  const minuteClock = useMinuteClock()
+  const isBuildingOpenNow = isOpenNow(building.hours, new Date(minuteClock), campusTimeZone)
   const markerRef = useRef<MarkerInstance | null>(null)
   // Wave 116 polish — maplibre-gl's Marker class unconditionally stamps
   // role="button" + generic aria-label="Map marker" onto its wrapper element.

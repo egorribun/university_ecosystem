@@ -350,7 +350,8 @@ func isJWTIssuerStripWhitespace(r rune) bool {
 		r == '\u205f' || r == '\u3000'
 }
 
-func trimJWTIssuerWhitespace(issuer string) string {
+// TrimJWTIssuerWhitespace trims the fixed whitespace set used by Python str.strip.
+func TrimJWTIssuerWhitespace(issuer string) string {
 	return strings.TrimFunc(issuer, isJWTIssuerStripWhitespace)
 }
 
@@ -361,7 +362,7 @@ func NewJWTMiddlewareWithConfigAndIssuer(secret, rsaPublicKeyPEM string, redisCl
 	if audience == "" {
 		panic("gateway: JWT audience must not be blank")
 	}
-	issuer = trimJWTIssuerWhitespace(issuer)
+	issuer = TrimJWTIssuerWhitespace(issuer)
 	if issuer == "" {
 		panic("gateway: JWT issuer must not be blank")
 	}
@@ -443,10 +444,17 @@ func (m *JWTMiddleware) JWKSTLSConfig() *tls.Config {
 	return m.jwksTLSConfig
 }
 
-// newJWKSHTTPClient returns the client for JWKS refreshes. Only the configured
-// SPIFFE client TLS config changes the transport; public endpoints keep defaults.
+// newJWKSHTTPClient returns the client for JWKS refreshes. Redirects are always
+// disabled so trust-root fetches cannot follow cross-origin or downgrade redirects.
 func (m *JWTMiddleware) newJWKSHTTPClient() *http.Client {
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		// Never redirect a trust-root fetch to another origin or downgrade
+		// it to plaintext, even if the JWKS endpoint returns a redirect.
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	// Clone returns nil when no SPIFFE client TLS config was installed, which
 	// keeps public endpoints on the default transport.
 	if clientTLS := m.jwksTLSConfig.Clone(); clientTLS != nil {
@@ -457,11 +465,6 @@ func (m *JWTMiddleware) newJWKSHTTPClient() *http.Client {
 			TLSClientConfig:     clientTLS,
 			TLSHandshakeTimeout: 5 * time.Second,
 			DisableKeepAlives:   true,
-		}
-		// Never redirect an internal trust-root fetch to another origin or
-		// downgrade it to plaintext, even if the backend returns a redirect.
-		client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
-			return http.ErrUseLastResponse
 		}
 	}
 	return client
@@ -654,11 +657,16 @@ func parseJWKSKeys(rawKeys []json.RawMessage) (rsaKeySet, error) {
 	for _, keyJSON := range rawKeys {
 		var kty struct {
 			Kty string `json:"kty"`
+			Use string `json:"use"`
+			Alg string `json:"alg"`
 			N   string `json:"n"`
 			E   string `json:"e"`
 			Kid string `json:"kid"`
 		}
 		if err := json.Unmarshal(keyJSON, &kty); err != nil {
+			continue
+		}
+		if (kty.Use != "" && kty.Use != "sig") || (kty.Alg != "" && kty.Alg != "RS256") {
 			continue
 		}
 		if kty.Kty == "RSA" && kty.N != "" && kty.E != "" {

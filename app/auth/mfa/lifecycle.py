@@ -122,6 +122,7 @@ async def collect_mfa_session_revocations(
     The returned session revocations must be published before the caller commits.
     """
     await invalidate_password_reset_tokens(db, user_id=user_id)
+    await invalidate_email_change_tokens(db, user_id=user_id)
     stmt = (
         select(ActiveSession)
         .where(ActiveSession.user_id == user_id)

@@ -10,11 +10,13 @@ from typing import Any
 from dishka import FromDishka
 from dishka.integrations.fastapi import inject
 from elasticsearch import ApiError, TransportError
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi import Query as QueryParam
 
 from app.api.deps import get_current_user_from_dishka
+from app.core.localization import resolve_locale
 from app.core.logging import get_logger
+from app.core.ratelimit import sensitive_route_limit
 from app.services.search import SearchService
 
 logger = get_logger(__name__)
@@ -46,9 +48,10 @@ _EVENTS_FIELDS = [
 _MAX_RESULTS = 10
 
 
-@router.get("")
+@router.get("", dependencies=[Depends(sensitive_route_limit())])
 @inject
 async def unified_search(
+    request: Request,
     search_svc: FromDishka[SearchService],
     q: str = QueryParam(..., min_length=1, max_length=256, description="Search query"),
     type: str = QueryParam("all", description="Search type: news, events, or all"),
@@ -62,6 +65,7 @@ async def unified_search(
     Combines Elasticsearch full-text search.
     Results are grouped by type for the frontend SearchDialog.
     """
+    locale = resolve_locale(request=request, user=_user)
     results: dict[str, list[dict[str, Any]]] = {}
     search_types = [type] if type != "all" else ["news", "events"]
 
@@ -75,8 +79,13 @@ async def unified_search(
                     size=limit,
                     highlight=True,
                 )
-                results["news"] = _format_hits(raw, "news")
-            except _SEARCH_UNAVAILABLE:
+                results["news"] = _format_hits(raw, "news", locale=locale)
+            except _SEARCH_UNAVAILABLE as exc:
+                logger.warning(
+                    "unified_search_es_unavailable",
+                    search_type="news",
+                    error_type=exc.__class__.__name__,
+                )
                 results["news"] = []
 
         elif search_type == "events":
@@ -88,27 +97,49 @@ async def unified_search(
                     size=limit,
                     highlight=True,
                 )
-                results["events"] = _format_hits(raw, "events")
-            except _SEARCH_UNAVAILABLE:
+                results["events"] = _format_hits(raw, "events", locale=locale)
+            except _SEARCH_UNAVAILABLE as exc:
+                logger.warning(
+                    "unified_search_es_unavailable",
+                    search_type="events",
+                    error_type=exc.__class__.__name__,
+                )
                 results["events"] = []
 
     return {"query": q, "results": results}
 
 
-def _format_hits(raw: dict[str, Any], result_type: str) -> list[dict[str, Any]]:
+def _format_hits(
+    raw: dict[str, Any], result_type: str, *, locale: str = "ru"
+) -> list[dict[str, Any]]:
     """Format Elasticsearch hits into a clean frontend-friendly structure."""
     hits = raw.get("hits", [])
     formatted: list[dict[str, Any]] = []
-    summary_field = "content" if result_type == "news" else "description"
+    base_summary_field = "content" if result_type == "news" else "description"
+    prefer_en = locale == "en"
 
     for hit in hits:
         source = hit.get("source", {})
         highlight = hit.get("highlights", {})
+        title = (
+            (source.get("title_en") or source.get("title", ""))
+            if prefer_en
+            else source.get("title", "")
+        )
+        summary_field = (
+            f"{base_summary_field}_en"
+            if prefer_en
+            and (
+                highlight.get(f"{base_summary_field}_en")
+                or source.get(f"{base_summary_field}_en")
+            )
+            else base_summary_field
+        )
         formatted.append(
             {
                 "id": hit.get("id", ""),
                 "type": result_type,
-                "title": source.get("title", ""),
+                "title": title,
                 "summary": _get_highlight_or_field(highlight, source, summary_field),
                 "score": hit.get("score", 0),
                 "url": f"/{result_type}/{hit.get('id', '')}",

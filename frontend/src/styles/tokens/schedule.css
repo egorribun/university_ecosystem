@@ -502,7 +502,7 @@
   position: relative;
   width: clamp(1.5rem, 3vw, 2.5rem);
   height: clamp(2.25rem, 4.5vw, 3.75rem);
-  border-radius: var(--radius-lg, 0.5rem);
+  border-radius: 0.5rem;
   overflow: hidden;
   background: var(--sched-card-bg);
   border: 1px solid var(--sched-card-border);
@@ -693,7 +693,7 @@
   right: 0;
   min-width: 12rem;
   padding: 0.25rem;
-  border-radius: var(--radius-xl, 0.75rem);
+  border-radius: 0.75rem;
   z-index: var(--z-dropdown, 1000);
 }
 

@@ -67,10 +67,11 @@ export function ScheduleSettingsPanel({
   })
 
   return (
-    <AnimatePresence>
-      {open && (
-        <BodyPortal key="schedule-settings">
+    <BodyPortal>
+      <AnimatePresence>
+        {open && (
           <m.div
+            key="schedule-settings"
             className="fixed inset-0 z-modal flex items-center justify-center p-4 print:hidden"
             initial={prefersReduced ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -90,6 +91,7 @@ export function ScheduleSettingsPanel({
               role="dialog"
               aria-modal="true"
               aria-labelledby="settings-panel-title"
+              aria-describedby="settings-panel-description"
               className="relative flex w-full max-w-[28rem] md:max-w-[32rem] max-h-[min(85vh,52rem)] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-xs"
               initial={prefersReduced ? false : { scale: 0.95, y: 8, opacity: 0 }}
               animate={{ scale: 1, y: 0, opacity: 1 }}
@@ -98,6 +100,9 @@ export function ScheduleSettingsPanel({
                 prefersReduced ? { duration: 0 } : { type: "spring", stiffness: 400, damping: 30 }
               }
             >
+              <p id="settings-panel-description" className="sr-only">
+                {t("schedule:settings.title")}
+              </p>
               {/* ── Header ──────────────────────────────────── */}
               <div className="relative z-surface px-6 pt-5 pb-4">
                 <div className="flex items-center justify-between">
@@ -298,8 +303,8 @@ export function ScheduleSettingsPanel({
               </div>
             </m.div>
           </m.div>
-        </BodyPortal>
-      )}
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
+    </BodyPortal>
   )
 }

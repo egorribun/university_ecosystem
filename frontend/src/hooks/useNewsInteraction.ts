@@ -224,7 +224,7 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
           mapPages(previous, (page) => ({
             ...page,
             is_liked: !page.is_liked,
-            likes_count: page.is_liked ? page.likes_count - 1 : page.likes_count + 1,
+            likes_count: page.is_liked ? Math.max(0, page.likes_count - 1) : page.likes_count + 1,
           }))
         )
       }
@@ -256,7 +256,7 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       if (previous) {
         // Optimistic comment
         const optimisticComment: NewsComment = {
-          id: OPTIMISTIC_COMMENT_ID_PREFIX + Date.now(),
+          id: OPTIMISTIC_COMMENT_ID_PREFIX + crypto.randomUUID(),
           content,
           user_id: user?.id ?? "",
           user_name: user?.full_name ?? "You",
@@ -341,7 +341,7 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
           mapPages(previous, (page) => ({
             ...page,
             comments: page.comments.filter((c) => c.id !== commentId),
-            comments_count: (page.comments_count ?? loaded) - 1,
+            comments_count: Math.max(0, (page.comments_count ?? loaded) - 1),
           }))
         )
       }

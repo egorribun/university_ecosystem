@@ -40,6 +40,7 @@ from app.core.config import settings
 from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
+from app.core.ratelimit import sensitive_route_limit
 from app.models import SpotifyIntegration, User
 from app.schemas.integrations import is_spotify_image_url
 from app.schemas.schemas import SpotifyAuthURL, SpotifyNowPlayingOut
@@ -456,7 +457,12 @@ _SPOTIFY_REFRESH_FAILURES: ResponseDocs = {
 }
 
 
-@router.get("/auth-url", response_model=SpotifyAuthURL, responses=UNAUTHENTICATED)
+@router.get(
+    "/auth-url",
+    response_model=SpotifyAuthURL,
+    responses=UNAUTHENTICATED,
+    dependencies=[Depends(sensitive_route_limit())],
+)
 async def spotify_auth_url(
     request: Request,
     user: User = Depends(get_current_user_from_dishka),
@@ -465,6 +471,8 @@ async def spotify_auth_url(
     session = getattr(request.state, "active_session", None)
     if session is None:
         raise_unauthorized(locale)
+    if not settings.spotify_oauth_state_secret:
+        raise_http_error(503, "errors.spotify.misconfigured", locale)
     nonce = str(uuid4())
     state_token = _mint_state_token(
         str(user.id), session_id=str(session.id), nonce=nonce, expires_minutes=10
@@ -556,8 +564,9 @@ async def spotify_callback(
             me = None
         if me is not None and me.status_code == 200:
             info = me.json()
-            spotify_user_id = info.get("id") or None
-            display_name = info.get("display_name") or None
+            if isinstance(info, dict):
+                spotify_user_id = info.get("id") or None
+                display_name = info.get("display_name") or None
     except asyncio.CancelledError:
         # Tokens were committed before this optional profile lookup in the
         # previous callback flow; retain that behavior while propagating cancel.
@@ -704,11 +713,24 @@ async def now_playing(
         )
     if r.status_code != 200:
         return _as_response(_fallback_now_playing(user))
-    j = r.json()
-    item = j.get("item") or {}
-    artists = [a.get("name") for a in item.get("artists", []) if a.get("name")]
-    album = item.get("album") or {}
-    images = album.get("images") or []
+    try:
+        j = r.json()
+    except ValueError:
+        return _as_response(_fallback_now_playing(user))
+    if not isinstance(j, dict):
+        return _as_response(_fallback_now_playing(user))
+    raw_item = j.get("item")
+    item: dict[str, Any] = raw_item if isinstance(raw_item, dict) else {}
+    raw_artists = item.get("artists")
+    artists = [
+        str(a["name"])
+        for a in (raw_artists if isinstance(raw_artists, list) else [])
+        if isinstance(a, dict) and a.get("name")
+    ]
+    raw_album = item.get("album")
+    album: dict[str, Any] = raw_album if isinstance(raw_album, dict) else {}
+    raw_images = album.get("images")
+    images = raw_images if isinstance(raw_images, list) else []
     img = next(
         (
             image["url"]
@@ -717,7 +739,8 @@ async def now_playing(
         ),
         None,
     )
-    url = item.get("external_urls", {}).get("spotify")
+    raw_ext_urls = item.get("external_urls")
+    url = raw_ext_urls.get("spotify") if isinstance(raw_ext_urls, dict) else None
     preview = item.get("preview_url")
     user.spotify.is_playing = bool(j.get("is_playing"))
     user.spotify.last_checked_at = _now_utc()
@@ -766,15 +789,49 @@ async def list_playlists(
     if not token:
         raise_unauthorized(locale, "errors.spotify.reconnect_required")
 
-    # TD-W16-07: Reuse module-level HTTP/2 client.
-    try:
-        async with _spotify_circuit_breaker:
-            r = await _spotify_http_client.get(
-                "https://api.spotify.com/v1/me/playlists",
-                headers={"Authorization": f"Bearer {token}"},
+    async def _fetch_playlists(access_token: str) -> httpx.Response:
+        try:
+            async with _spotify_circuit_breaker:
+                return await _spotify_http_client.get(
+                    "https://api.spotify.com/v1/me/playlists",
+                    headers={"Authorization": f"Bearer {access_token}"},
+                )
+        except (CircuitBreakerOpenError, httpx.TransportError):
+            raise_http_error(503, "errors.spotify.service_unavailable", locale)
+
+    r = await _fetch_playlists(token)
+    if r.status_code == 401 and user.spotify is not None:
+        user.spotify.access_token = None
+        user.spotify.token_expires_at = _now_utc() - timedelta(seconds=30)
+        refreshed = await _ensure_access_token(db, user, locale=locale)
+        if not refreshed:
+            raise_unauthorized(locale, "errors.spotify.reconnect_required")
+        r = await _fetch_playlists(refreshed)
+        if r.status_code == 401:
+            _disconnect_user(user, clear_refresh=True)
+            await db.commit()
+            raise_unauthorized(locale, "errors.spotify.reconnect_required")
+    if r.status_code == 429:
+        retry_after_header = r.headers.get("Retry-After")
+        try:
+            retry_after = (
+                max(1, int(float(retry_after_header))) if retry_after_header else 5
             )
-    except (CircuitBreakerOpenError, httpx.TransportError):
-        raise_http_error(503, "errors.spotify.service_unavailable", locale)
+        except (TypeError, ValueError):
+            retry_after = 5
+        raise HTTPException(
+            status_code=429,
+            detail=translate("errors.spotify.rate_limited", locale=locale),
+            headers={"Retry-After": str(retry_after)},
+        )
     if r.status_code != 200:
         raise_http_error(r.status_code, "errors.spotify.api_error", locale)
-    return r.json()
+    try:
+        return r.json()
+    except ValueError:
+        raise HTTPException(
+            status_code=502,
+            detail=translate(
+                "errors.spotify.api_error", locale=locale, status_code=502
+            ),
+        ) from None

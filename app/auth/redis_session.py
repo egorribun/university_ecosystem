@@ -119,8 +119,10 @@ async def get_session_backend() -> SessionBackend:
                 revocation_redis_client=revocation_client,
             )
         # RZ-25-02: Fail-closed in production — NullSessionBackend bypasses revocation.
+        from app.core.config.base import _DEVELOPMENT_ENVIRONMENTS
+
         _env = getattr(settings, "environment", "production").lower()
-        if _env not in {"development", "local", "testing", "test"}:
+        if _env not in _DEVELOPMENT_ENVIRONMENTS:
             raise RuntimeError(
                 "Session storage backend is 'redis' but Redis cache is unavailable. "
                 "NullSessionBackend would bypass session revocation — refusing to start. "

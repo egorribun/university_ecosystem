@@ -163,7 +163,7 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
             disableExpansion={identityPending}
           >
             <div className="flex flex-col gap-4">
-              {totpError ? <Alert severity="error">{totpError}</Alert> : null}
+              {totpError && !totpDraft ? <Alert severity="error">{totpError}</Alert> : null}
 
               {/* Active Enrollment */}
               {activeTotp.map((enrollment) => (
@@ -259,7 +259,9 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
             disableExpansion={identityPending}
           >
             <div className="flex flex-col gap-4">
-              {emailMfaError ? <Alert severity="error">{emailMfaError}</Alert> : null}
+              {emailMfaError && !emailChallenge ? (
+                <Alert severity="error">{emailMfaError}</Alert>
+              ) : null}
               {emailChallenge ? (
                 <div className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-raised p-4">
                   <div className="flex items-start gap-3">

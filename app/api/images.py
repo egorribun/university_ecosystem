@@ -7,6 +7,7 @@ from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.ratelimit import sensitive_route_limit
 from app.core.static import is_private_static_path
+from app.deps.cache import etag_matches
 from app.services.image_proxy import (
     _backend_source_path,
     _sanitize_path_input,
@@ -125,7 +126,8 @@ async def proxy_image(
         )
 
         # ETag: 16 hex chars of SHA-256 (64 bits) — sufficient for cache discrimination.
-        etag = f'"{hashlib.sha256(data).hexdigest()[:16]}"'
+        etag_raw = hashlib.sha256(data).hexdigest()[:16]
+        etag = f'"{etag_raw}"'
         is_user_content = any(
             media_path.startswith(_USER_CONTENT_PREFIXES) for media_path in media_paths
         )
@@ -134,7 +136,7 @@ async def proxy_image(
             if is_user_content
             else "public, max-age=31536000, immutable"
         )
-        if request.headers.get("if-none-match") == etag:
+        if etag_matches(etag_raw, request.headers.get("if-none-match")):
             return Response(
                 status_code=304,
                 headers={
@@ -152,7 +154,7 @@ async def proxy_image(
             headers={
                 "Cache-Control": cache_control,
                 "ETag": etag,
-                "Vary": "Accept, bucket-width",  # Inform caching layers
+                "Vary": "Accept",
                 "x-image-proxy-cache": (
                     "HIT" if target_width else "MISS"
                 ),  # Simplified indication

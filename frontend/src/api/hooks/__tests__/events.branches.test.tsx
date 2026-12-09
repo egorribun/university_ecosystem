@@ -1,6 +1,3 @@
-import { AxiosError } from "axios"
-import { useAuthStore } from "@/stores/useAuthStore"
-import type { UserState } from "@/types/Auth"
 /**
  * @fileoverview Wave session-15 branch top-up for `src/api/hooks/events.ts`.
  *
@@ -25,11 +22,14 @@ import type { UserState } from "@/types/Auth"
  * responses): the generated SDK module is vi.mock'd so the queryFn closures
  * see controlled responses.
  */
+import { AxiosError } from "axios"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react"
 import { Component, Suspense, type PropsWithChildren } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { useAuthStore } from "@/stores/useAuthStore"
+import type { UserState } from "@/types/Auth"
 import type { Event } from "@/types/Event"
 import { withExpectedConsole } from "@/tests/strictConsole"
 
@@ -1130,8 +1130,15 @@ describe("useMyEventsQuery (events.ts:329-354)", () => {
   })
 
   it("returns no placeholder when the storage adapter throws", async () => {
-    const getItemSpy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("storage unavailable")
+    const originalGetItem = Storage.prototype.getItem
+    const getItemSpy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
+      this: Storage,
+      key: string
+    ) {
+      if (key.startsWith("events:my:")) {
+        throw new Error("storage unavailable")
+      }
+      return originalGetItem.call(this, key)
     })
     myEventsMock.mockResolvedValue({ status: 200, data: [] })
 
@@ -1150,6 +1157,15 @@ describe("useMyEventsQuery (events.ts:329-354)", () => {
     } finally {
       getItemSpy.mockRestore()
     }
+  })
+
+  it("ignores localStorage placeholder when userId is null or browser session is stale", () => {
+    localStorage.setItem("events:my:ru:null", JSON.stringify([makeEvent("leaked")]))
+    const queryClient = freshClient()
+    const { result } = renderHook(() => useMyEventsQuery({ language: "ru", userId: null }), {
+      wrapper: makeWrapper(queryClient),
+    })
+    expect(result.current.data).toBeUndefined()
   })
 })
 

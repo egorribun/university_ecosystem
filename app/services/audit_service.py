@@ -13,14 +13,14 @@ import json
 import logging
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
 from app.core.config import settings
 from app.core.exceptions.domain import PermissionDenied
@@ -751,7 +751,19 @@ class SecureAuditService:
         # Match the database JSON serializer and detach caller-owned structures
         # before the first await: tuples and numeric keys normalize on storage.
         if row.context is not None:
-            row.context = json.loads(json.dumps(row.context))
+
+            def _serialize_context_scalar(value: Any) -> str:
+                if isinstance(value, uuid.UUID):
+                    return str(value)
+                if isinstance(value, datetime | date):
+                    return value.isoformat()
+                raise TypeError(
+                    f"Object of type {type(value).__name__} is not JSON serializable"
+                )
+
+            row.context = json.loads(
+                json.dumps(row.context, default=_serialize_context_scalar)
+            )
         row.signature = self._compute_signature(row)
         return row
 
@@ -971,65 +983,35 @@ class SecureAuditService:
         await db.flush()
         return event
 
-    async def verify_chain_integrity(
+    def _verify_events_batch(
         self,
-        db: AsyncDatabaseSession,
-        aggregate_type: str | None = None,
-        aggregate_id: str | uuid.UUID | None = None,
+        events: Sequence[StoredEvent],
+        agg_state: dict[tuple[str, str], tuple[int, str]],
     ) -> tuple[bool, str | None, str | None]:
-        """
-        Verify HMAC hash chain integrity for domain events.
-
-        Returns:
-            (is_valid, failed_event_id_str, error_message)
-        """
-        stmt = select(StoredEvent)
-        if aggregate_type:
-            stmt = stmt.where(StoredEvent.aggregate_type == aggregate_type)
-        if aggregate_id:
-            stmt = stmt.where(StoredEvent.aggregate_id == str(aggregate_id))
-
-        stmt = stmt.order_by(
-            StoredEvent.sequence_number.asc(),
-            StoredEvent.created_at.asc(),
-            StoredEvent.id.asc(),
-        )
-        result = await db.execute(stmt)
-        events = result.scalars().all()
-
-        if not events:
-            return True, None, None
-
-        # StoredEvent also serves as the transactional outbox. Rows without any
-        # chain markers and without the record_domain_event producer marker are
-        # unchained outbox/domain records. Keep them out of HMAC verification;
-        # partial markers and rows retaining the producer marker are chain
-        # candidates and fail below when their sequence/root is malformed.
+        """Verify one ordered batch of StoredEvent rows against running per-aggregate state."""
         chain_events = [
             event for event in events if not _is_unchained_outbox_row(event)
         ]
         if not chain_events:
             return True, None, None
 
-        # Group events by aggregate key (aggregate_type, aggregate_id) to verify self-contained per-aggregate chains
         events_by_aggregate: dict[tuple[str, str], list[StoredEvent]] = {}
         for event in chain_events:
             key = (event.aggregate_type, event.aggregate_id)
-            if key not in events_by_aggregate:
-                events_by_aggregate[key] = []
-            events_by_aggregate[key].append(event)
+            events_by_aggregate.setdefault(key, []).append(event)
 
-        # The Rust verifier starts from the supplied first prev_hash and does not
-        # know whether a prefix was deleted.  Validate the persisted root and
-        # sequence before crossing that boundary.
-        for _aggregate, aggregate_events in events_by_aggregate.items():
-            expected_prev_hash = _ZERO_HASH
-            for index, event in enumerate(aggregate_events):
-                if event.sequence_number != index + 1:
+        # Validate persisted roots and contiguous sequences before crossing FFI.
+        batch_initial_prev: dict[tuple[str, str], str] = {}
+        for agg_key, aggregate_events in events_by_aggregate.items():
+            expected_seq, expected_prev_hash = agg_state.get(agg_key, (1, _ZERO_HASH))
+            batch_initial_prev[agg_key] = expected_prev_hash
+            for event in aggregate_events:
+                index = expected_seq - 1
+                if event.sequence_number != expected_seq:
                     return (
                         False,
                         str(event.id),
-                        f"Invalid chain sequence at index {index}: expected {index + 1}",
+                        f"Invalid chain sequence at index {index}: expected {expected_seq}",
                     )
                 if event.prev_hash != expected_prev_hash:
                     error = (
@@ -1052,8 +1034,10 @@ class SecureAuditService:
                         f"Invalid chain hash at index {index}",
                     )
                 expected_prev_hash = event.hash
+                expected_seq += 1
 
         # Attempt fast zero-copy verification via Rust extension FFI (RZ-Rust-01)
+        verified_by_rust = False
         try:
             import rust_ext
 
@@ -1062,8 +1046,8 @@ class SecureAuditService:
                     k.decode("utf-8") if isinstance(k, bytes) else str(k)
                     for k in self._signing_keys
                 ]
-                for agg_events in events_by_aggregate.values():
-                    initial_prev_hash = agg_events[0].prev_hash
+                for agg_key, agg_events in events_by_aggregate.items():
+                    initial_prev_hash = batch_initial_prev[agg_key]
                     chain_tuples = []
                     for event_index, event in enumerate(agg_events):
                         try:
@@ -1099,63 +1083,155 @@ class SecureAuditService:
                             else None
                         )
                         return False, failed_id_str, err_msg
-                return True, None, None
+                verified_by_rust = True
         except (ImportError, AttributeError, RuntimeError, OSError, ValueError):
             pass
 
-        # Fallback pure-Python loop if Rust FFI is unavailable
-        for agg_events in events_by_aggregate.values():
-            current_prev_hash = agg_events[0].prev_hash
+        if not verified_by_rust:
+            # Fallback pure-Python loop if Rust FFI is unavailable
+            for agg_key, agg_events in events_by_aggregate.items():
+                current_prev_hash = batch_initial_prev[agg_key]
 
-            for idx, event in enumerate(agg_events):
-                # Check link continuity
-                if idx > 0 and event.prev_hash != current_prev_hash:
-                    return (
-                        False,
-                        str(event.id),
-                        f"Chain discontinuity at index {idx} (event {event.id}): expected prev_hash {current_prev_hash}, got {event.prev_hash}",
+                for idx, event in enumerate(agg_events):
+                    if idx > 0 and event.prev_hash != current_prev_hash:
+                        return (
+                            False,
+                            str(event.id),
+                            f"Chain discontinuity at index {idx} (event {event.id}): expected prev_hash {current_prev_hash}, got {event.prev_hash}",
+                        )
+
+                    try:
+                        canonical = self._canonicalize_stored_event(event)
+                    except (TypeError, ValueError):
+                        return (
+                            False,
+                            str(event.id),
+                            f"Invalid event signature metadata at index {idx}",
+                        )
+                    dt = event.created_at
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=UTC)
+                    created_iso = dt.isoformat()
+
+                    hash_valid = False
+                    if not isinstance(event.prev_hash, str):
+                        return (
+                            False,
+                            str(event.id),
+                            f"Invalid previous hash at index {idx}",
+                        )
+                    for signing_key in self._signing_keys:
+                        expected_hash = self.compute_event_hash(
+                            event.prev_hash,
+                            canonical,
+                            created_iso,
+                            key=signing_key,
+                        )
+                        if event.hash and hmac.compare_digest(
+                            event.hash, expected_hash
+                        ):
+                            hash_valid = True
+                            break
+
+                    if not hash_valid:
+                        return (
+                            False,
+                            str(event.id),
+                            f"Payload or hash tampering detected at event {event.id} ({event.event_type})",
+                        )
+
+                    current_prev_hash = event.hash or ""
+
+        for agg_key, agg_events in events_by_aggregate.items():
+            prev_seq, _ = agg_state.get(agg_key, (1, _ZERO_HASH))
+            agg_state[agg_key] = (
+                prev_seq + len(agg_events),
+                agg_events[-1].hash or "",
+            )
+
+        return True, None, None
+
+    async def verify_chain_integrity(
+        self,
+        db: AsyncDatabaseSession,
+        aggregate_type: str | None = None,
+        aggregate_id: str | uuid.UUID | None = None,
+        *,
+        batch_size: int = 1000,
+    ) -> tuple[bool, str | None, str | None]:
+        """
+        Verify HMAC hash chain integrity for domain events in bounded keyset batches.
+
+        Returns:
+            (is_valid, failed_event_id_str, error_message)
+        """
+        base_stmt = select(StoredEvent)
+        if aggregate_type:
+            base_stmt = base_stmt.where(StoredEvent.aggregate_type == aggregate_type)
+        if aggregate_id:
+            base_stmt = base_stmt.where(StoredEvent.aggregate_id == str(aggregate_id))
+
+        effective_batch_size = max(1, batch_size)
+        agg_state: dict[tuple[str, str], tuple[int, str]] = {}
+        cursor: tuple[int | None, datetime, uuid.UUID] | None = None
+
+        while True:
+            page_stmt = base_stmt
+            if cursor is not None:
+                last_seq, last_created_at, last_id = cursor
+                if last_seq is None:
+                    page_stmt = page_stmt.where(
+                        and_(
+                            StoredEvent.sequence_number.is_(None),
+                            or_(
+                                StoredEvent.created_at > last_created_at,
+                                and_(
+                                    StoredEvent.created_at == last_created_at,
+                                    StoredEvent.id > last_id,
+                                ),
+                            ),
+                        )
+                    )
+                else:
+                    page_stmt = page_stmt.where(
+                        or_(
+                            StoredEvent.sequence_number > last_seq,
+                            and_(
+                                StoredEvent.sequence_number == last_seq,
+                                StoredEvent.created_at > last_created_at,
+                            ),
+                            and_(
+                                StoredEvent.sequence_number == last_seq,
+                                StoredEvent.created_at == last_created_at,
+                                StoredEvent.id > last_id,
+                            ),
+                            StoredEvent.sequence_number.is_(None),
+                        )
                     )
 
-                try:
-                    canonical = self._canonicalize_stored_event(event)
-                except (TypeError, ValueError):
-                    return (
-                        False,
-                        str(event.id),
-                        f"Invalid event signature metadata at index {idx}",
-                    )
-                dt = event.created_at
-                if dt.tzinfo is None:
-                    dt = dt.replace(tzinfo=UTC)
-                created_iso = dt.isoformat()
+            page_stmt = page_stmt.order_by(
+                StoredEvent.sequence_number.asc().nulls_last(),
+                StoredEvent.created_at.asc(),
+                StoredEvent.id.asc(),
+            ).limit(effective_batch_size)
 
-                # Check HMAC signature against any active/rotation signing key
-                hash_valid = False
-                if not isinstance(event.prev_hash, str):
-                    return (
-                        False,
-                        str(event.id),
-                        f"Invalid previous hash at index {idx}",
-                    )
-                for signing_key in self._signing_keys:
-                    expected_hash = self.compute_event_hash(
-                        event.prev_hash,
-                        canonical,
-                        created_iso,
-                        key=signing_key,
-                    )
-                    if event.hash and hmac.compare_digest(event.hash, expected_hash):
-                        hash_valid = True
-                        break
+            result = await db.execute(page_stmt)
+            batch = list(result.scalars().all())
+            if not batch:
+                break
 
-                if not hash_valid:
-                    return (
-                        False,
-                        str(event.id),
-                        f"Payload or hash tampering detected at event {event.id} ({event.event_type})",
-                    )
+            is_valid, failed_id, err_msg = self._verify_events_batch(batch, agg_state)
+            if not is_valid:
+                return False, failed_id, err_msg
 
-                current_prev_hash = event.hash or ""
+            if len(batch) < effective_batch_size:
+                break
+            last_event = batch[-1]
+            cursor = (
+                last_event.sequence_number,
+                last_event.created_at,
+                last_event.id,
+            )
 
         return True, None, None
 
@@ -1202,12 +1278,11 @@ class SecureAuditService:
         if not events:
             return None, 0, verify_chain
 
-        # 2. Verify chain integrity up to target_timestamp if requested
+        # 2. Verify chain integrity up to target_timestamp in-memory without
+        # rescanning stored_events a second time (PERF-016).
         is_valid = False
         if verify_chain:
-            is_valid, _failed_id, _err_msg = await self.verify_chain_integrity(
-                db, aggregate_type=aggregate_type, aggregate_id=agg_id_str
-            )
+            is_valid, _failed_id, _err_msg = self._verify_events_batch(events, {})
 
         # Unchained rows are transactional outbox data, not authenticated domain
         # history. Exclude them from recovery even when the caller skips HMAC

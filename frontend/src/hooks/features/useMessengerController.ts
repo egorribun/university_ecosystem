@@ -42,8 +42,9 @@ import { chatDisplayInfo } from "@/components/messenger/chatDisplay"
 import type { User } from "@/types/User"
 import type { Message as UiMessage, Contact } from "@/components/messenger"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
+import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { useUnreadDivider } from "@/hooks/features/useUnreadDivider"
-import { captureSessionEpoch, isCurrentBrowserSession } from "@/stores/sessionEpoch"
+import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import {
   beginMessengerOperation,
   beginMessengerEditRefresh,
@@ -106,10 +107,9 @@ const mergeOlderMessagePage = (
     const fetched = byId.get(message.id)
     byId.set(message.id, fetched ? mergeMessageVersions(message, fetched) : message)
   })
-  const items = [...byId.values()].sort((left, right) => {
-    const chronological = new Date(left.created_at).getTime() - new Date(right.created_at).getTime()
-    return chronological || left.id.localeCompare(right.id)
-  })
+  const items = [...byId.values()].sort(
+    (left, right) => compareMessageOrder(left, right) ?? left.id.localeCompare(right.id)
+  )
   return {
     items,
     has_more: olderPage.has_more,
@@ -147,10 +147,9 @@ const mergeHydratedMessagePage = (
         : merged
     )
   })
-  const items = [...byId.values()].sort((left, right) => {
-    const chronological = new Date(left.created_at).getTime() - new Date(right.created_at).getTime()
-    return chronological || left.id.localeCompare(right.id)
-  })
+  const items = [...byId.values()].sort(
+    (left, right) => compareMessageOrder(left, right) ?? left.id.localeCompare(right.id)
+  )
   const fetchedIds = new Set(fetched.items.map((message) => message.id))
   const preservesOlderFrontier =
     !cleared && current !== undefined && current.items.length > 0 && !fetchedIds.has(items[0]!.id)
@@ -203,7 +202,8 @@ export const useMessengerController = () => {
   const { user } = useAuth()
   const displayTimeZone = useCampusDisplayTimezone()
   const accountId = user?.id ?? null
-  const sessionIsCurrent = isCurrentBrowserSession()
+  const [, , currentBrowserSession] = useSessionIdentity()
+  const sessionIsCurrent = currentBrowserSession === true
   // W145 SW2 — `as` cast removed; TanStack v1 `useParams({ strict: false })`
   // returns the union of all route params, so destructured `chatId` is
   // `string | undefined` natively. Matches NewsDetail.tsx + EventDetail.tsx +

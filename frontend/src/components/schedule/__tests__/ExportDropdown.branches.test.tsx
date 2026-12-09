@@ -301,7 +301,7 @@ describe("ExportDropdown — branches", () => {
     await user.click(screen.getByRole("menuitem", { name: "schedule:export.googleCalendar" }))
 
     expect(openSpy).toHaveBeenCalledTimes(1)
-    expect(openSpy).toHaveBeenCalledWith(calendarUrl, "_blank", "noopener")
+    expect(openSpy).toHaveBeenCalledWith(calendarUrl, "_blank", "noopener,noreferrer")
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
     openSpy.mockRestore()
   })

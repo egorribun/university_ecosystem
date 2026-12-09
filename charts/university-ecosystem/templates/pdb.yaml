@@ -80,3 +80,21 @@ spec:
       app.kubernetes.io/component: file-processor
       {{- include "university-ecosystem.selectorLabels" . | nindent 6 }}
 {{- end }}
+
+{{- if gt (int .Values.frontend.replicaCount) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "university-ecosystem.fullname" . }}-frontend
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "university-ecosystem.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: frontend
+      {{- include "university-ecosystem.selectorLabels" . | nindent 6 }}
+{{- end }}

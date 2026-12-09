@@ -29,7 +29,7 @@ corresponding plaintext variable.
 | `DATABASE_URL` | `postgresql+asyncpg://ue_app:pass@host/db`: runtime login for the backend and outbox worker. Use a `NOSUPERUSER NOBYPASSRLS` role with DML grants only and no `ue_rls_bypass` membership, so the tenant policies apply to every request. Never use the bootstrap superuser or `ue_migrator`. | Validated at startup |
 | `NOTIFICATIONS_DATABASE_URL` | Compose stacks only: `ue_worker` login for the notifications worker. Membership in `ue_rls_bypass` lets its schedule-reminder scan read every tenant. The application does not read this name. | Required by `docker-compose.yml` |
 | `MIGRATION_DATABASE_URL` | Compose stacks only: `ue_migrator` login for the `migrations` service (`alembic upgrade head`). It owns the schema and is the only superuser login outside bootstrap. The application does not read this name. | Required by `docker-compose.yml` |
-| `UE_APP_DB_PASSWORD`, `UE_WORKER_DB_PASSWORD`, `UE_MIGRATOR_DB_PASSWORD` | Compose and bootstrap inputs: passwords for the `ue_app`, `ue_worker` and `ue_migrator` logins. `start-docker.ps1` generates them as alphanumeric values; `postgres-roles-init` applies them on every start. | Generated |
+| `UE_APP_DB_PASSWORD`, `UE_WORKER_DB_PASSWORD`, `UE_MIGRATOR_DB_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD` | Compose and bootstrap inputs: passwords for the `ue_app`, `ue_worker`, `ue_migrator`, `ue_spicedb`, and `ue_temporal` logins. `start-docker.ps1` generates them as alphanumeric values; `postgres-roles-init` applies them on every start. | Generated |
 | `DATABASE_POOL_SIZE` | Base SQLAlchemy pool size; defaults to `2 * cgroup-aware CPU count + 1` (CPU quota capped at 32) | Formula |
 | `DATABASE_MAX_OVERFLOW` | Additional connections above the base pool; defaults to `4 * cgroup-aware CPU count` | Formula |
 | `DATABASE_POOL_TIMEOUT` | Connection timeout (seconds) | `30.0` |
@@ -40,9 +40,9 @@ corresponding plaintext variable.
 | `SLOW_QUERY_THRESHOLD_MS` | Threshold for slow query alerts | `500.0` |
 | `SLOW_QUERY_EXPLAIN_ENABLED` | Include `EXPLAIN` details for slow queries | `false` |
 
-**Database login roles.** `infrastructure/postgres-roles/bootstrap-app-roles.sql` provisions the Compose roles on every start, before migrations. `ue_app` (backend, outbox worker) and `ue_worker` (notifications worker) are `NOSUPERUSER NOBYPASSRLS` with DML grants only. `ue_migrator` owns the schema and runs Alembic only; it is a superuser because the baseline creates the non-trusted pgvector extension and comments on it.
+**Database login roles.** `infrastructure/postgres-roles/bootstrap-app-roles.sql` and `infrastructure/postgres-roles/bootstrap-service-roles.sql` provision the Compose roles inside `postgres-roles-init` on every start, before migrations. `ue_app` (backend, outbox worker) and `ue_worker` (notifications worker) are `NOSUPERUSER NOBYPASSRLS` with DML grants only. `ue_migrator` owns the application schema and runs Alembic only; it is a superuser because the baseline creates the non-trusted pgvector extension and comments on it. `ue_spicedb` (`NOSUPERUSER NOBYPASSRLS`) owns only the `spicedb` database and runs both `spicedb-migrate` and `spicedb`; `ue_temporal` (`NOSUPERUSER NOBYPASSRLS`) owns only the `temporal` and `temporal_visibility` databases and runs both `temporal-admin-tools` and `temporal`. Neither service role has `CONNECT` on the application database.
 
-**Runtime credential scope.** Compose gives each container only the credentials it needs, enforced by `tests/test_compose_runtime_credential_isolation.py`. The backend and migrations take the names-only `docker-compose.runtime-app.allowlist`, and the notifications and outbox workers take `docker-compose.runtime-worker.allowlist` (full stack: the launcher-redacted `.env.docker.workers`). An allowlisted name is injected only when the interpolation file (`.env` or `.env.docker`) defines it. The superuser password, the three role passwords and the URLs that embed them are never listed. The backend and outbox worker receive only `DATABASE_URL` (`ue_app`), the notifications worker only its own `ue_worker` URL, and migrations only `ue_migrator`. Bootstrap one-shots (`postgres-roles-init`, `postgres-databases-init`, `spicedb-migrate`, `temporal-admin-tools`) and the `postgres` server may see the superuser password, and `postgres-roles-init` the role passwords. **Known gap:** `spicedb` and `temporal` still authenticate to PostgreSQL as the bootstrap superuser because no dedicated roles exist yet; provisioning `ue_spicedb` and `ue_temporal` in `infrastructure/postgres-roles` closes it. Membership in `ue_rls_bypass` is the only grant that lifts the tenant policies for query access, and a session GUC never lifts them. Maintenance jobs need different authority: `pg_dump` runs with `row_security=off`, so a dump login needs the `BYPASSRLS` attribute, because membership does not satisfy it. Provision a SELECT-only `BYPASSRLS` login for `backup-database-url`. The `migrate_passwords` inventory fails closed unless its login is a `ue_rls_bypass` member.
+**Runtime credential scope.** Compose gives each container only the credentials it needs, enforced by `tests/test_compose_runtime_credential_isolation.py`. The backend and migrations take the names-only `docker-compose.runtime-app.allowlist`, and the notifications and outbox workers take `docker-compose.runtime-worker.allowlist` (full stack: the launcher-redacted `.env.docker.workers`). An allowlisted name is injected only when the interpolation file (`.env` or `.env.docker`) defines it. The superuser password, the role passwords and the URLs that embed them are never listed. The backend and outbox worker receive only `DATABASE_URL` (`ue_app`), the notifications worker only its own `ue_worker` URL, migrations only `ue_migrator`, SpiceDB and `spicedb-migrate` only `ue_spicedb`, and Temporal and `temporal-admin-tools` only `ue_temporal`. Only the bootstrap one-shots (`postgres-roles-init`, `postgres-databases-init`) and the `postgres` server may see the superuser password, and `postgres-roles-init` the role passwords. Membership in `ue_rls_bypass` is the only grant that lifts the tenant policies for query access, and a session GUC never lifts them. Maintenance jobs need different authority: `pg_dump` runs with `row_security=off`, so a dump login needs the `BYPASSRLS` attribute, because membership does not satisfy it. Provision a SELECT-only `BYPASSRLS` login for `backup-database-url`. The `migrate_passwords` inventory fails closed unless its login is a `ue_rls_bypass` member.
 
 ---
 
@@ -105,7 +105,7 @@ corresponding plaintext variable.
 | `RATE_LIMIT_DEFAULT` | Default rate | `200/minute` |
 | `RATE_LIMIT_STORAGE_BACKEND` | `memory` or `redis` | `memory` |
 | `RATE_LIMIT_STORAGE_URI` | Storage URI when the rate limiter backend is Redis | `memory://` |
-| `TRUSTED_PROXIES` | Comma-separated IPs/CIDRs of the gateway and edge peers whose `X-Forwarded-For` the API trusts. Staging/production API processes must list at least one; the Helm chart renders `backend.config.trustedProxies` and rejects an empty, loopback-only or universal list | Empty (trusts no peer; development only) |
+| `TRUSTED_PROXIES` | Comma-separated IPs/CIDRs of trusted proxy peers whose `X-Forwarded-For` header is honored. For the backend API, staging/production processes must list at least one (Helm renders `backend.config.trustedProxies` and rejects an empty, loopback-only, or universal list). `ws-hub` also reads `TRUSTED_PROXIES` (mapped from `WS_HUB_TRUSTED_PROXIES` in Compose and `wsHub.config.trustedProxies` in Helm). | Backend: Empty (trusts no peer; development only); ws-hub: `127.0.0.1,::1` |
 
 ---
 
@@ -565,7 +565,7 @@ precedence over the unprefixed name.
 | `GATEWAY_H3_PORT` | HTTP/3 listen port on the gateway. | `8443` |
 | `GATEWAY_H3_ALT_SVC_MAX_AGE` | `Alt-Svc` max-age advertised for HTTP/3, in seconds. | `2592000` |
 | `GATEWAY_TRUSTED_PROXIES` | Comma-separated proxy addresses whose forwarded client IP is trusted. | Unset (no trusted proxies) |
-| `ALLOWED_ORIGINS` | Comma-separated browser origins accepted by the gateway for CORS. | `http://localhost:3000,http://localhost:5173` |
+| `ALLOWED_ORIGINS` | Comma-separated browser origins accepted by the gateway for CORS and by `ws-hub` for WebSocket/WebTransport upgrade `Origin` allow-listing (exact string match; non-empty `Origin` headers outside `ALLOWED_ORIGINS` and `WS_ALLOWED_ORIGINS` are rejected). | Gateway: `http://localhost:3000,http://localhost:5173`; ws-hub: `http://localhost,http://localhost:80,http://localhost:3000,http://localhost:5173` |
 | `APP_VERSION` | Version label reported by the gateway; the backend also accepts it as an alias for `SERVICE_VERSION`. | `unknown` (Go gateway); Empty (backend, same as `SERVICE_VERSION`) |
 | `VITE_ENVIRONMENT` | Environment name the gateway reads for its runtime mode (`development`, `staging` or `production`). | `development` |
 | `GIN_MODE` | Gin mode; the gateway switches to test mode when it is `test`. Read, not set by operators in production. | Unset |
@@ -576,6 +576,7 @@ precedence over the unprefixed name.
 | `FILE_PROCESSOR_SPIFFE_ID` | SPIFFE ID expected for the file-processor peer. | `spiffe://university.ecosystem/ns/default/sa/file-processor` |
 | `FILE_PROCESSING_CAPABILITY_SECRET` | Gateway secret that signs file-processing capabilities (`_FILE` supported); minimum strength enforced at startup. | Validated at startup |
 | `WSHUB_URL` | Gateway upstream URL for the ws-hub service. | `http://ws-hub:8081` |
+| `WSHUB_SPIFFE_ID` | SPIFFE ID expected for the ws-hub peer. | `spiffe://university.ecosystem/ns/default/sa/ws-hub` |
 | `GRPC_USE_TLS` | gRPC TLS toggle; only the exact value `false` disables TLS. | `true` |
 | `GRPC_CA_FILE` | CA bundle for verifying gRPC peers. | Unset |
 | `GRPC_CLIENT_CERT_FILE` | Client certificate presented on gRPC calls. | Unset |
@@ -606,7 +607,7 @@ precedence over the unprefixed name.
 | `WS_HUB_PORT` | ws-hub HTTP and WebSocket listen port. | `8081` |
 | `WS_HUB_WT_PORT` | ws-hub WebTransport port; falls back to `WT_PORT`. | `8443` |
 | `WT_PORT` | Fallback WebTransport port when `WS_HUB_WT_PORT` is unset. | `8443` |
-| `WS_ALLOWED_ORIGINS` | Comma-separated origins accepted for WebSocket upgrades in addition to the same-origin check. | Unset (none added) |
+| `WS_ALLOWED_ORIGINS` | Comma-separated additional browser origins accepted (exact string match) for WebSocket/WebTransport upgrades in addition to `ALLOWED_ORIGINS` (requests without an `Origin` header are permitted; `ws-hub` does not perform an implicit same-origin check). | Unset (none added) |
 | `WS_HUB_MAX_CLIENTS` | Maximum concurrent WebSocket clients per ws-hub process. | `10000` |
 | `WS_UPGRADE_RATE_PER_MINUTE` | WebSocket upgrades allowed per client IP (`{http.request.remote.host}`, the socket peer address) per minute at the Caddy edge and in ws-hub, also the ws-hub burst. Clients behind one NAT share it. | `120` |
 | `WS_SEND_BUFFER_SIZE` | Per-client outbound frame buffer size. | `256` |

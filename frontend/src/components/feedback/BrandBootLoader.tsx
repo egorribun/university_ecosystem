@@ -58,8 +58,19 @@ const BODY_PATH =
 const OUTER_ACCENT_PATH = "M 260.0,528.7 L 392.6,373.0 Q 413.0,349.0 444.5,349.2 L 804.0,351.0"
 const INNER_ACCENT_PATH = "M 312.9,515.8 L 409.8,400.1 Q 427.5,379.0 455.0,379.1 L 804.0,381.0"
 
+/** Resolve the pre-i18n boot status label from the pre-hydration language hint. */
+function resolveBootLoadingLabel(): string {
+  const browserLang =
+    typeof window !== "undefined"
+      ? (window as Window & { __UE_SELECTED_LANG__?: string }).__UE_SELECTED_LANG__
+      : undefined
+  const normalized = (browserLang ?? "").trim().toLowerCase()
+  return normalized.startsWith("en") ? "Loading" : "Загрузка"
+}
+
 export function BrandBootLoader() {
   const [phase, setPhase] = useState<BrandBootLoaderPhase>("active")
+  const loadingLabel = resolveBootLoadingLabel()
 
   // State initializers provide stable subscriptions without reading refs or
   // recreating global listeners during render. `useSyncExternalStore` also
@@ -140,7 +151,7 @@ export function BrandBootLoader() {
       data-paused={paused ? "true" : undefined}
       aria-hidden={phase === "exiting" ? true : undefined}
       role="status"
-      aria-label="Загрузка"
+      aria-label={loadingLabel}
       aria-live="polite"
       aria-atomic="true"
       aria-busy={phase === "active"}
@@ -193,7 +204,7 @@ export function BrandBootLoader() {
           </svg>
         </div>
         <div className="brand-boot-loader__status">
-          <span>Загрузка</span>
+          <span>{loadingLabel}</span>
           <span className="brand-boot-loader__dots" aria-hidden="true">
             <span>.</span>
             <span>.</span>

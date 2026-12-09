@@ -1,5 +1,6 @@
 type _MockedModuleType1 = typeof import("@/api/client")
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react"
+import { renderToString } from "react-dom/server"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -315,6 +316,41 @@ describe("NewChatModal", () => {
       fireEvent.click(groupTab)
       expect(directTab).toHaveAttribute("aria-selected", "false")
       expect(groupTab).toHaveAttribute("aria-selected", "true")
+    })
+
+    it("supports ArrowLeft, ArrowRight, Home, and End keyboard navigation on the mode tablist", () => {
+      render(
+        <NewChatModal
+          open={true}
+          onClose={() => {}}
+          onSelect={() => {}}
+          onCreateGroup={() => {}}
+        />,
+        { wrapper }
+      )
+      const directTab = screen.getByRole("tab", { name: "messenger:modeDirect" })
+      const groupTab = screen.getByRole("tab", { name: "messenger:modeGroup" })
+
+      directTab.focus()
+      expect(fireEvent.keyDown(directTab, { key: "Enter" })).toBe(true)
+      expect(directTab).toHaveAttribute("aria-selected", "true")
+      expect(directTab).toHaveFocus()
+
+      expect(fireEvent.keyDown(directTab, { key: "ArrowRight" })).toBe(false)
+      expect(groupTab).toHaveAttribute("aria-selected", "true")
+      expect(groupTab).toHaveFocus()
+
+      expect(fireEvent.keyDown(groupTab, { key: "ArrowLeft" })).toBe(false)
+      expect(directTab).toHaveAttribute("aria-selected", "true")
+      expect(directTab).toHaveFocus()
+
+      expect(fireEvent.keyDown(directTab, { key: "End" })).toBe(false)
+      expect(groupTab).toHaveAttribute("aria-selected", "true")
+      expect(groupTab).toHaveFocus()
+
+      expect(fireEvent.keyDown(groupTab, { key: "Home" })).toBe(false)
+      expect(directTab).toHaveAttribute("aria-selected", "true")
+      expect(directTab).toHaveFocus()
     })
 
     it("group mode reveals the name field + create button", () => {
@@ -802,5 +838,25 @@ describe("NewChatModal", () => {
     fireEvent.click(screen.getByRole("dialog"))
 
     expect(outerClick).not.toHaveBeenCalled()
+  })
+
+  it("renders nothing during SSR when document is unavailable", () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    vi.stubGlobal("document", undefined)
+    try {
+      const html = renderToString(
+        <AppShellProvider>
+          <QueryClientProvider client={queryClient}>
+            <NewChatModal open onClose={() => {}} onSelect={() => {}} />
+          </QueryClientProvider>
+        </AppShellProvider>
+      )
+      expect(html).toBe("")
+    } finally {
+      vi.unstubAllGlobals()
+      queryClient.clear()
+    }
   })
 })

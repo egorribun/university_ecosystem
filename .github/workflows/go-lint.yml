@@ -1,6 +1,6 @@
 # MOD-05 (audit Wave 10): golangci-lint CI for all Go services.
 # MOD-08 (audit Wave 10): per-service Go SBOM generation (SPDX-JSON via Syft).
-# Runs on every PR and push to main that touches Go source code.
+# Runs on pushes to main and manual workflow_dispatch (PR linting runs in reusable-go-tests.yml).
 name: Go Lint & SBOM
 
 on:
@@ -31,6 +31,11 @@ jobs:
           - ws-hub
           - file-processor
           - gateway
+          - pkg/logging
+          - pkg/spicedb
+          - pkg/spiffe
+          - cmd/uni-cli
+          - caddy
 
     steps:
       - name: Checkout
@@ -53,7 +58,7 @@ jobs:
           # avoids a fan-out of Go module downloads/rate limits on runners.
           install-mode: binary
           working-directory: services/${{ matrix.service }}
-          args: --config ../../.golangci.yml --timeout 5m
+          args: --config ${{ github.workspace }}/.golangci.yml --timeout 5m
           # Do not make the standalone lint workflow depend on the remote
           # golangci-lint JSON-schema host either.
           verify: false
@@ -63,7 +68,7 @@ jobs:
     name: SBOM — ${{ matrix.service }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # Only generate SBOMs on pushes to main (not on every PR) to avoid noise.
+    # Only generate SBOMs on pushes to main (skip manual dispatch runs).
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false

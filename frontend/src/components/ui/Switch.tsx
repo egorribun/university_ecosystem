@@ -11,7 +11,7 @@ interface SwitchProps extends React.InputHTMLAttributes<HTMLInputElement> {
 }
 
 function SwitchImpl(
-  { className, checked, onCheckedChange, disabled, ...props }: SwitchProps,
+  { className, checked, onCheckedChange, disabled, onFocus, onBlur, ...props }: SwitchProps,
   ref: React.ForwardedRef<HTMLInputElement>
 ) {
   const [hover, setHover] = React.useState(false)
@@ -91,8 +91,14 @@ function SwitchImpl(
         checked={checked}
         disabled={disabled}
         onChange={handleChange}
-        onFocus={() => setFocus(true)}
-        onBlur={() => setFocus(false)}
+        onFocus={(e) => {
+          setFocus(true)
+          onFocus?.(e)
+        }}
+        onBlur={(e) => {
+          setFocus(false)
+          onBlur?.(e)
+        }}
         className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
         {...props}
       />

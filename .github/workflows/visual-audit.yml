@@ -66,7 +66,8 @@ on:
         type: string
         default: ""
 
-permissions: read-all
+permissions:
+  contents: read
 
 concurrency:
   group: visual-audit-${{ github.ref }}
@@ -570,6 +571,7 @@ jobs:
         with:
           name: visual-audit-reports
           path: frontend/.screenshots/authenticated-visual-audit
+          include-hidden-files: true
           retention-days: 14
           if-no-files-found: warn
 

@@ -28,7 +28,7 @@ _PRIVATE_NETWORKS = tuple(
 )
 _SOURCE_LABELS = ("public", "frontend_net")
 _CASES = ("login", "register", "mfa", "forgot", "ws_hub")
-_LIMITS = (60, 5, 5, 3, 120)
+_LIMITS = (60, 5, 60, 3, 120)
 _EXPECTED_STATUSES = (422, 422, 422, 422, 401)
 _CASE_BUDGETS_MS = (45000, 45000, 45000, 45000, 5000)
 _TOTAL_BUDGET_MS = 120000

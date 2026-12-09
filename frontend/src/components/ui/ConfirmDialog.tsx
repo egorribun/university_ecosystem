@@ -44,10 +44,11 @@ export function ConfirmDialog({
   })
 
   return (
-    <AnimatePresence>
-      {open && (
-        <BodyPortal key="confirm-dialog">
+    <BodyPortal>
+      <AnimatePresence>
+        {open && (
           <m.div
+            key="confirm-dialog"
             initial={prefersReducedMotion ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={prefersReducedMotion ? undefined : { opacity: 0 }}
@@ -116,8 +117,8 @@ export function ConfirmDialog({
               </div>
             </m.div>
           </m.div>
-        </BodyPortal>
-      )}
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
+    </BodyPortal>
   )
 }

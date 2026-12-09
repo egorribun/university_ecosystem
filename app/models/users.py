@@ -19,6 +19,7 @@ from sqlalchemy import (
 from sqlalchemy import (
     Enum as SqlEnum,
 )
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -302,16 +303,25 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
             education_path=education_path,
         )
 
+    def _ensure_spotify_for_write(self) -> SpotifyIntegration:
+        if self.spotify is None:
+            if sa_inspect(self).has_identity:
+                raise RuntimeError(
+                    "Cannot implicitly create SpotifyIntegration on a persisted User "
+                    "when 'spotify' is None (relationship uses lazy='noload'); "
+                    "load or upsert SpotifyIntegration explicitly."
+                )
+            # LOW-W19: pass user_id so the new SpotifyIntegration is not an orphan
+            self.spotify = SpotifyIntegration(user_id=self.id)
+        return self.spotify
+
     @property
     def spotify_is_connected(self) -> bool:
         return bool(self.spotify and self.spotify.is_connected)
 
     @spotify_is_connected.setter
     def spotify_is_connected(self, value: bool) -> None:
-        if not self.spotify:
-            # LOW-W19: pass user_id so the new SpotifyIntegration is not an orphan
-            self.spotify = SpotifyIntegration(user_id=self.id)
-        self.spotify.is_connected = value
+        self._ensure_spotify_for_write().is_connected = value
 
     @property
     def spotify_display_name(self) -> str | None:
@@ -319,10 +329,7 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
 
     @spotify_display_name.setter
     def spotify_display_name(self, value: str | None) -> None:
-        if not self.spotify:
-            # LOW-W19: pass user_id so the new SpotifyIntegration is not an orphan
-            self.spotify = SpotifyIntegration(user_id=self.id)
-        self.spotify.display_name = value
+        self._ensure_spotify_for_write().display_name = value
 
     def __repr__(self) -> str:
         # Email is PII — omit from repr to prevent leakage into logs and tracebacks.
