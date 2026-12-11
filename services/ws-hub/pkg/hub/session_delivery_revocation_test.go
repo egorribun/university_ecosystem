@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -234,4 +235,40 @@ func TestSessionAuthorizationRefreshesPreContentionTime(t *testing.T) {
 	client.sessionCheckedUntil = now.Add(time.Hour)
 	require.Error(t, client.authorizeSession(client.ctx, now.Add(-time.Minute), true))
 	assert.True(t, client.sessionRevoked.Load())
+}
+
+// Regression: the idle reconciliation tick moved to 30-35 s, so an idle socket
+// must still close at its immutable session cutoff, not up to a tick later.
+func TestIdleSessionClosesAtSessionExpiryWithoutReconciliationTick(t *testing.T) {
+	h := setupTestHub()
+	var checks atomic.Int32
+	h.sessionRevocationCheck = func(context.Context, string) error {
+		checks.Add(1)
+		return nil
+	}
+	server, peer := newConnPair(t)
+	client := newClientOn(h, server, "idle-expiry", "user")
+	client.SessionExpiresAt = time.Now().Add(150 * time.Millisecond)
+	h.Unregister = make(chan *Client, 1)
+	var pumps sync.WaitGroup
+	pumps.Add(2)
+	go func() { defer pumps.Done(); client.ReadPump(client.ctx) }()
+	go func() { defer pumps.Done(); client.WritePump() }()
+	t.Cleanup(func() { client.cancel(); _ = server.Close(); pumps.Wait() })
+
+	started := time.Now()
+	require.NoError(t, peer.SetReadDeadline(time.Now().Add(5*time.Second)))
+	_, _, err := peer.ReadMessage()
+	var closeErr *websocket.CloseError
+	require.ErrorAs(t, err, &closeErr)
+	if closeErr == nil {
+		t.Fatal("expected a non-nil WebSocket close error")
+	}
+	require.Equal(t, websocket.ClosePolicyViolation, closeErr.Code)
+	require.Equal(t, "Session revoked", closeErr.Text)
+	require.Less(t, time.Since(started), sessionIdleRecheckBaseInterval,
+		"expiry must not wait for the reconciliation tick")
+	pumps.Wait()
+	assert.True(t, client.sessionRevoked.Load())
+	assert.Zero(t, checks.Load(), "expiry closes without a Redis round trip")
 }

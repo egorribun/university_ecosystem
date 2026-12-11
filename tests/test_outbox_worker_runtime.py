@@ -654,7 +654,7 @@ async def test_run_forever_retry_marker_isolated_from_overlapping_task(
 async def test_process_batch_releases_db_session_before_external_dispatch(
     db_session, monkeypatch
 ):
-    """PERF-001: No DB session/transaction may be held open across _dispatch_event."""
+    """PERF-001: Only the per-event claim lock, not the batch read, spans dispatch."""
     import contextlib
 
     from app.models.domain_events import StoredEvent
@@ -699,7 +699,9 @@ async def test_process_batch_releases_db_session_before_external_dispatch(
 
     processed = await worker.process_batch()
     assert processed == 2
-    assert sessions_seen_during_dispatch == [0, 0]
+    # The batch read session is closed; the single open session holds the
+    # dispatched row's FOR UPDATE SKIP LOCKED claim until its outcome commits.
+    assert sessions_seen_during_dispatch == [1, 1]
     await db_session.refresh(se1)
     await db_session.refresh(se2)
     assert se1.processed_at is not None
@@ -878,6 +880,71 @@ async def test_process_batch_excludes_in_flight_events_from_concurrent_worker(
     # Once head commits, successor becomes eligible
     assert await w2.process_batch() == 1
     assert w2_ids == [unrelated.id, successor.id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first_attempt_fails", [False, True])
+async def test_workers_sharing_a_fetched_row_cannot_both_claim_it(
+    db_session, monkeypatch, first_attempt_fails: bool
+):
+    """Separate worker processes that fetched one row dispatch it exactly once."""
+    import contextlib
+
+    from app.models.domain_events import StoredEvent
+    from app.workers import outbox as outbox_module
+
+    @contextlib.asynccontextmanager
+    async def shared_session():
+        yield db_session
+
+    monkeypatch.setattr("app.workers.outbox.async_session", shared_session)
+    # Worker processes do not share the process-local in-flight registry.
+    monkeypatch.setattr(outbox_module, "_IN_FLIGHT_EVENT_IDS", set())
+
+    event = StoredEvent(
+        id=uuid.uuid4(),
+        event_type="user.created",
+        aggregate_type="User",
+        aggregate_id=str(uuid.uuid4()),
+        payload={"user_id": "u1", "email": "a@example.com"},
+    )
+    db_session.add(event)
+    await db_session.flush()
+
+    first = OutboxWorker(batch_size=1)
+    second = OutboxWorker(batch_size=1)
+    first_snapshot, _ = await first._fetch_batch()
+    outbox_module._IN_FLIGHT_EVENT_IDS.clear()
+    second_snapshot, _ = await second._fetch_batch()
+    assert [ev.id for ev in first_snapshot] == [event.id]
+    assert [ev.id for ev in second_snapshot] == [event.id]
+
+    dispatches: list[tuple[str, uuid.UUID]] = []
+
+    async def first_dispatch(ev: Any) -> None:
+        dispatches.append(("first", ev.id))
+        if first_attempt_fails:
+            raise RuntimeError("broker unavailable")
+
+    async def second_dispatch(ev: Any) -> None:
+        dispatches.append(("second", ev.id))
+
+    monkeypatch.setattr(first, "_dispatch_event", first_dispatch)
+    monkeypatch.setattr(second, "_dispatch_event", second_dispatch)
+
+    assert await first._process_claimed_event(first_snapshot[0]) == 0
+    # The second snapshot is stale: the row is resolved or carries a new
+    # error count, so its claim must not dispatch the event again.
+    assert await second._process_claimed_event(second_snapshot[0]) == 0
+
+    assert dispatches == [("first", event.id)]
+    await db_session.refresh(event)
+    if first_attempt_fails:
+        assert event.processed_at is None
+        assert event.error_count == 1
+    else:
+        assert event.processed_at is not None
+        assert event.error_count == 0
 
 
 @pytest.mark.asyncio

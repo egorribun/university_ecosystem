@@ -107,6 +107,7 @@ class CaddyReportTests(unittest.TestCase):
             "GHSA-mgcc-cww5-fp2q",
             "GHSA-4w3g-jfj2-cw2q",
             "GHSA-vvm8-gf78-28g4",
+            "GHSA-6mp9-8xrw-74r4",
         ):
             with self.subTest(alias=alias):
                 self.assertEqual(

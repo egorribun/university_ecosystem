@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -156,11 +157,32 @@ func TestWave2_GO013_WSUpgradeRateLimiterBoundedCapacity(t *testing.T) {
 		maxBuckets:  2,
 	}
 
+	setLastRefill := func(ip string, at time.Time) {
+		t.Helper()
+		raw, ok := limiter.buckets.Load(ip)
+		require.True(t, ok, ip)
+		bucket := raw.(*wsUpgradeBucket)
+		bucket.mu.Lock()
+		bucket.lastRefr = at
+		bucket.mu.Unlock()
+	}
+	bucketsLen := func() int {
+		n := 0
+		limiter.buckets.Range(func(any, any) bool { n++; return true })
+		return n
+	}
+
 	assert.True(t, limiter.Allow("10.0.0.1"))
 	assert.True(t, limiter.Allow("10.0.0.2"))
-	assert.False(t, limiter.Allow("10.0.0.3"), "new IP beyond maxBuckets must fail closed")
-	assert.True(t, limiter.Allow("10.0.0.1"))
-	existing := limiter.createBucketFor("10.0.0.1")
+	assert.True(t, limiter.Allow("10.0.0.2"))
+	setLastRefill("10.0.0.1", time.Now().Add(-time.Second))
+	assert.True(t, limiter.Allow("10.0.0.3"), "a full table must not lock out a new IP")
+	assert.Equal(t, 2, bucketsLen(), "memory stays bounded at maxBuckets")
+	assert.EqualValues(t, 2, limiter.bucketCount.Load())
+	_, lruKept := limiter.buckets.Load("10.0.0.1")
+	assert.False(t, lruKept, "the least recently used bucket is evicted")
+	assert.False(t, limiter.Allow("10.0.0.2"), "a recently used bucket keeps its consumed budget")
+	existing := limiter.createBucketFor("10.0.0.3")
 	require.NotNil(t, existing)
 
 	future := time.Now().Add(time.Minute)
@@ -168,16 +190,42 @@ func TestWave2_GO013_WSUpgradeRateLimiterBoundedCapacity(t *testing.T) {
 		limiter.expireBucket(k, v.(*wsUpgradeBucket), future)
 		return true
 	})
-	assert.True(t, limiter.Allow("10.0.0.3"), "after GC eviction, new IP must be admitted")
+	assert.Zero(t, bucketsLen())
+	assert.Zero(t, limiter.bucketCount.Load(), "GC keeps the bucket count exact")
 
 	var wg sync.WaitGroup
-	for range 8 {
+	var admitted atomic.Int32
+	for i := range 8 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_ = limiter.Allow("10.0.0.4")
+			if limiter.Allow(fmt.Sprintf("10.0.1.%d", i)) {
+				admitted.Add(1)
+			}
 		}()
 	}
 	wg.Wait()
-	assert.False(t, limiter.Allow("10.0.0.5"), "capacity cap must hold under concurrency")
+	assert.EqualValues(t, 8, admitted.Load(), "every new IP is admitted under concurrency")
+	assert.Equal(t, 2, bucketsLen(), "capacity cap must hold under concurrency")
+	assert.EqualValues(t, 2, limiter.bucketCount.Load())
+
+	// A count that is ahead of the map (GC deleted entries but has not yet
+	// decremented) finds nothing to evict and still admits the new IP.
+	empty := &WSUpgradeRateLimiter{capacity: 1, idleTimeout: time.Minute, maxBuckets: 1}
+	empty.bucketCount.Store(1)
+	assert.True(t, empty.Allow("10.0.0.9"))
+}
+
+// The previous global cap rejected every new IP once 65,536 buckets existed.
+// A retired bucket observed by a stale reader is replaced, not treated as a
+// rejection, even when the replacement itself has to evict.
+func TestWSUpgradeRateLimiter_EvictedBucketReaderRetriesWithFreshBucket(t *testing.T) {
+	t.Parallel()
+
+	limiter := &WSUpgradeRateLimiter{capacity: 1, idleTimeout: time.Minute, maxBuckets: 1}
+	stale := limiter.bucketFor("10.0.0.1")
+	require.True(t, limiter.Allow("10.0.0.2"), "new IP evicts the only bucket")
+	assert.True(t, limiter.allowFromBucket("10.0.0.1", stale),
+		"a reader holding the evicted bucket retries against a fresh one")
+	assert.EqualValues(t, 1, limiter.bucketCount.Load())
 }

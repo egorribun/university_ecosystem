@@ -188,6 +188,59 @@ func TestRateLimiter_CircuitBreakerRecoversAfterCooldown(t *testing.T) {
 	require.Zero(t, rl.redisOpenUntil.Load())
 }
 
+// Regression: an unauthenticated client that cancels (or lets expire) its own
+// requests must not trip the shared Redis circuit breaker and push every other
+// client onto the 3 req / 60 s in-memory fallback.
+func TestRateLimiter_ClientCancellationDoesNotTripRedisCircuitBreaker(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	for _, tc := range []struct {
+		name       string
+		requestCtx func(t *testing.T) context.Context
+	}{
+		{"canceled", func(t *testing.T) context.Context {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			return ctx
+		}},
+		{"deadline exceeded", func(t *testing.T) context.Context {
+			ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+			t.Cleanup(cancel)
+			return ctx
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mr := miniredis.RunT(t)
+			rl, err := NewRateLimiter(context.Background(), "redis://"+mr.Addr(), 100, 100)
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, rl.Close()) })
+
+			lifetime, cancelLifetime := context.WithCancel(context.Background())
+			t.Cleanup(cancelLifetime)
+			router := gin.New()
+			router.GET("/probe", rl.Middleware(lifetime), func(c *gin.Context) { c.Status(http.StatusOK) })
+
+			for range 2 * defaultRedisCBThreshold {
+				req := httptest.NewRequestWithContext(tc.requestCtx(t), http.MethodGet, "/probe", nil)
+				req.RemoteAddr = "198.51.100.9:1234"
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				require.Equal(t, "100", rec.Header().Get("RateLimit-Limit"),
+					"a cancelled request is still rate-limited through Redis, not the fallback")
+			}
+			require.Zero(t, rl.redisFailureCount.Load(), "client cancellation is not a Redis failure")
+			require.False(t, rl.isRedisCircuitOpen(time.Now()))
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/probe", nil)
+			req.RemoteAddr = "198.51.100.10:1234"
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusOK, rec.Code)
+			require.Equal(t, "100", rec.Header().Get("RateLimit-Limit"), "other clients keep the Redis limiter")
+		})
+	}
+}
+
 func TestJWTMiddleware_WaitAndBackoffResetAfterHealthySession(t *testing.T) {
 	oldHealthy := revocationHealthySessionDuration
 	revocationHealthySessionDuration = 5 * time.Millisecond

@@ -19,10 +19,10 @@ import uuid
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-import orjson
 import pytest
 
 from app.api.ws.connection_manager import ConnectionManager
+from app.core import json_codec
 from app.core.config import Settings
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,7 +75,7 @@ async def test_broadcast_to_chat_publishes_the_roster_as_hub_audience() -> None:
     ):
         await cm.broadcast_to_chat(chat_id, {"type": "read"}, exclude_user_id=sender)
 
-    wire = orjson.loads(orjson.dumps(mock_pub.call_args.args[1], default=str))
+    wire = json_codec.loads(json_codec.dumps(mock_pub.call_args.args[1], default=str))
     audience = wire["audience"]
     # The excluded sender stays listed so their other sessions receive the frame.
     assert audience == sorted({str(sender), str(receiver)})

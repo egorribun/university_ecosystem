@@ -1,7 +1,6 @@
 """Wave 1 coverage: pure unit tests with no external dependencies.
 
 Covers:
-- app/core/orjson_utils.py
 - app/core/cache_versioning.py
 - app/core/task_registry.py
 - app/core/versioning.py
@@ -70,81 +69,6 @@ def test_api_version_constants() -> None:
 
     assert API_VERSION == "1.1.1"
     assert API_V1_PREFIX == "/api/v1"
-
-
-# ---------------------------------------------------------------------------
-# app/core/orjson_utils.py
-# ---------------------------------------------------------------------------
-
-
-def test_orjson_dumps_basic() -> None:
-    from app.core.orjson_utils import orjson_dumps
-
-    result = orjson_dumps({"key": "value"})
-    assert isinstance(result, bytes)
-    assert b"key" in result
-    assert b"value" in result
-
-
-def test_orjson_dumps_str() -> None:
-    from app.core.orjson_utils import orjson_dumps_str
-
-    result = orjson_dumps_str({"a": 1})
-    assert isinstance(result, str)
-    assert '"a"' in result
-
-
-def test_orjson_loads() -> None:
-    from app.core.orjson_utils import orjson_loads
-
-    data = b'{"x": 42}'
-    result = orjson_loads(data)
-    assert result == {"x": 42}
-
-    # also accepts str
-    result2 = orjson_loads('{"y": true}')
-    assert result2 == {"y": True}
-
-
-def test_orjson_dumps_with_option() -> None:
-    from app.core.orjson_utils import orjson_dumps
-
-    # passing option=None uses defaults only
-    result = orjson_dumps([1, 2, 3], option=None)
-    assert result == b"[1,2,3]"
-
-    # passing option=0 (OPT_NON_STR_KEYS or similar safe value)
-    result2 = orjson_dumps({"n": 1}, option=0)
-    assert b"n" in result2
-
-
-def test_default_serializer_datetime() -> None:
-    from app.core.orjson_utils import default_serializer
-
-    dt = datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC)
-    assert "2025" in default_serializer(dt)
-
-    from datetime import date, time
-
-    d = date(2025, 6, 15)
-    assert "2025" in default_serializer(d)
-
-    t = time(10, 30, 0)
-    assert "10:30" in default_serializer(t)
-
-
-def test_default_serializer_unsupported_type() -> None:
-    from app.core.orjson_utils import default_serializer
-
-    with pytest.raises(TypeError, match="not JSON serializable"):
-        default_serializer(object())
-
-
-def test_orjson_all_exports() -> None:
-    from app.core import orjson_utils
-
-    for name in orjson_utils.__all__:
-        assert hasattr(orjson_utils, name)
 
 
 # ---------------------------------------------------------------------------

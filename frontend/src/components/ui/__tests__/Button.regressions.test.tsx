@@ -152,6 +152,33 @@ describe("Button semantic CSS", () => {
     )
   })
 
+  // Without the old shared opacity, a ghost button needs its own disabled look.
+  it.each([
+    ["disabled", "disabled:", ":disabled"],
+    ["loading", "aria-disabled:", '[aria-disabled="true"]'],
+  ] as const)(
+    "dims a ghost button's label while %s, as an outline button does",
+    (state, prefix, selector) => {
+      const { rerender } = render(
+        <Button variant="ghost" {...{ [state]: true }}>
+          Dismiss
+        </Button>
+      )
+      const button = screen.getByRole("button", { name: "Dismiss" })
+      expect(button.matches(selector)).toBe(true)
+      expectUtility(
+        button,
+        `${prefix}text-(--text-tertiary)`,
+        "color",
+        "var(--text-tertiary)",
+        selector
+      )
+
+      rerender(<Button variant="ghost">Dismiss</Button>)
+      expect(button.matches(selector)).toBe(false)
+    }
+  )
+
   it.each([undefined, "solid"] as const)(
     "renders the flat brand fill without a gradient for variant %s",
     (variant) => {

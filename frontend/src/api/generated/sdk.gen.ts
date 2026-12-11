@@ -191,6 +191,9 @@ import type {
   GetMessagesApiV1ChatsChatIdMessagesGetData,
   GetMessagesApiV1ChatsChatIdMessagesGetErrors,
   GetMessagesApiV1ChatsChatIdMessagesGetResponses,
+  GetMyEventTicketApiV1EventsEventIdTicketGetData,
+  GetMyEventTicketApiV1EventsEventIdTicketGetErrors,
+  GetMyEventTicketApiV1EventsEventIdTicketGetResponses,
   GetNewsApiV1NewsIdGetData,
   GetNewsApiV1NewsIdGetErrors,
   GetNewsApiV1NewsIdGetResponses,
@@ -2134,6 +2137,29 @@ export const downloadEventFileApiV1EventsEventIdFilesFilenameGet = <
     responseType: "json",
     security: [{ scheme: "bearer", type: "http" }],
     url: "/api/v1/events/{event_id}/files/{filename}",
+    ...options,
+  })
+
+/**
+ * Get My Event Ticket
+ *
+ * Return the caller's own check-in ticket for an event they are registered for: a rotating signed QR token and a stable manual-entry code.
+ */
+export const getMyEventTicketApiV1EventsEventIdTicketGet = <ThrowOnError extends boolean = false>(
+  options: Options<GetMyEventTicketApiV1EventsEventIdTicketGetData, ThrowOnError>
+): RequestResult<
+  GetMyEventTicketApiV1EventsEventIdTicketGetResponses,
+  GetMyEventTicketApiV1EventsEventIdTicketGetErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    GetMyEventTicketApiV1EventsEventIdTicketGetResponses,
+    GetMyEventTicketApiV1EventsEventIdTicketGetErrors,
+    ThrowOnError
+  >({
+    responseType: "json",
+    security: [{ scheme: "bearer", type: "http" }],
+    url: "/api/v1/events/{event_id}/ticket",
     ...options,
   })
 

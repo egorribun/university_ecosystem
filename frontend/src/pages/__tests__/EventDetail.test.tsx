@@ -227,6 +227,27 @@ vi.mock("@/components/events/EventDetailEditDialog", () => ({
       </div>
     ) : null,
 }))
+vi.mock("@/components/events/EventTicketDialog", () => ({
+  EventTicketDialog: ({
+    open,
+    onClose,
+    eventId,
+    eventTitle,
+  }: {
+    open: boolean
+    onClose: () => void
+    eventId: string
+    eventTitle: string
+  }) =>
+    open ? (
+      <div>
+        <span>{`ticket ${eventId} ${eventTitle}`}</span>
+        <button type="button" onClick={onClose}>
+          close ticket
+        </button>
+      </div>
+    ) : null,
+}))
 vi.mock("@/components/events/EventDetailHeader", () => ({
   EventDetailHeader: ({
     title,
@@ -234,6 +255,7 @@ vi.mock("@/components/events/EventDetailHeader", () => ({
     onShare,
     onRegister,
     onUnregister,
+    onTicketOpen,
     onEditOpen,
     onDeleteOpen,
   }: {
@@ -242,6 +264,7 @@ vi.mock("@/components/events/EventDetailHeader", () => ({
     onShare: () => void
     onRegister: () => void
     onUnregister: () => void
+    onTicketOpen?: () => void
     onEditOpen: () => void
     onDeleteOpen: () => void
   }) => (
@@ -255,6 +278,9 @@ vi.mock("@/components/events/EventDetailHeader", () => ({
       </button>
       <button type="button" onClick={onUnregister}>
         unregister
+      </button>
+      <button type="button" onClick={onTicketOpen}>
+        ticket
       </button>
       <button onClick={onEditOpen}>edit</button>
       <button onClick={onDeleteOpen}>delete</button>
@@ -467,6 +493,42 @@ describe("EventDetail", () => {
     expect(screen.getByRole("status")).toHaveTextContent("edit error")
     fireEvent.click(screen.getByRole("button", { name: "close edit" }))
     expect(screen.queryByText("event-edit-dialog")).not.toBeInTheDocument()
+  })
+
+  it("loads the attendee ticket on demand and drops it once registration ends", async () => {
+    mocks.user = { id: "student-1", role: "student" }
+    mocks.registration.isRegistered = true
+    const view = render(<EventDetail />)
+    expect(screen.queryByText(/^ticket event-1/)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "ticket" }))
+    expect(await screen.findByText("ticket event-1 Open lecture")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "close ticket" }))
+    expect(screen.queryByText("ticket event-1 Open lecture")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "ticket" }))
+    expect(await screen.findByText("ticket event-1 Open lecture")).toBeInTheDocument()
+    mocks.registration.isRegistered = false
+    view.rerender(<EventDetail />)
+    expect(screen.queryByText("ticket event-1 Open lecture")).not.toBeInTheDocument()
+  })
+
+  it("opens the ticket of an untitled event with an empty title", async () => {
+    mocks.user = { id: "student-1", role: "student" }
+    mocks.registration.isRegistered = true
+    mocks.detail = { data: { ...event, title: undefined }, isLoading: false, error: null }
+    render(<EventDetail />)
+
+    fireEvent.click(screen.getByRole("button", { name: "ticket" }))
+
+    expect(await screen.findByText(/^ticket event-1\s*$/)).toBeInTheDocument()
+  })
+
+  it("never opens a ticket for an administrator", () => {
+    mocks.registration.isRegistered = true
+    render(<EventDetail />)
+    fireEvent.click(screen.getByRole("button", { name: "ticket" }))
+    expect(screen.queryByText(/^ticket /)).not.toBeInTheDocument()
   })
 
   it("uses native share when available and ignores a cancelled share", async () => {

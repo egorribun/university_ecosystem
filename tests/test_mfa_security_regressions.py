@@ -2759,7 +2759,9 @@ def test_delivery_envelope_rejects_invalid_json_shape(
     )
 
     with (
-        patch.object(email_otp_module.orjson, "loads", return_value=malformed_envelope),
+        patch.object(
+            email_otp_module.json_codec, "loads", return_value=malformed_envelope
+        ),
         pytest.raises(MfaDeliveryError),
     ):
         service._decrypt_delivery(delivery)

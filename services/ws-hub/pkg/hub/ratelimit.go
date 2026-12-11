@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -51,13 +52,19 @@ func (b *wsUpgradeBucket) allowCurrent(capacity, ratePerSec float64) (bool, bool
 	return true, false
 }
 
-const defaultMaxWSUpgradeBuckets = 65536
+const (
+	defaultMaxWSUpgradeBuckets = 65536
+	// wsUpgradeEvictionSample bounds the work a new IP does when the bucket
+	// table is full: the least recently refilled of at most this many buckets
+	// is evicted (approximate LRU), so admission stays O(1) under IP spraying.
+	wsUpgradeEvictionSample = 16
+)
 
 // WSUpgradeRateLimiter holds per-IP buckets and runs periodic GC.
 type WSUpgradeRateLimiter struct {
 	buckets     sync.Map      // map[string]*wsUpgradeBucket
-	insertMu    sync.Mutex    // guards bucketCount and new-entry insertion cap
-	bucketCount int           // tracked number of buckets created via bucketFor
+	insertMu    sync.Mutex    // serializes new-entry insertion and capacity eviction; taken before any bucket mu
+	bucketCount atomic.Int64  // buckets stored and not yet deleted
 	maxBuckets  int           // maximum distinct IP buckets (defaults to defaultMaxWSUpgradeBuckets)
 	capacity    float64       // max burst (initial tokens)
 	ratePerSec  float64       // steady-state refill rate
@@ -118,28 +125,61 @@ func (l *WSUpgradeRateLimiter) createBucketFor(ip string) *wsUpgradeBucket {
 	if raw, ok := l.buckets.Load(ip); ok {
 		return raw.(*wsUpgradeBucket)
 	}
-	if l.bucketCount >= l.effectiveMaxBuckets() {
-		return nil
+	// Memory stays bounded without locking out new clients: once the table is
+	// full, a new IP replaces an approximately least-recently-used bucket
+	// instead of being rejected before authentication.
+	if l.bucketCount.Load() >= int64(l.effectiveMaxBuckets()) {
+		l.evictLeastRecentlyUsedLocked()
 	}
 	candidate := &wsUpgradeBucket{
 		tokens:   l.capacity,
 		lastRefr: time.Now(),
 	}
 	l.buckets.Store(ip, candidate)
-	l.bucketCount++
+	l.bucketCount.Add(1)
 	return candidate
+}
+
+// evictLeastRecentlyUsedLocked retires the least recently refilled bucket
+// among a bounded sample. The caller holds insertMu; lock order is insertMu
+// before bucket mu, and the GC path never takes insertMu.
+func (l *WSUpgradeRateLimiter) evictLeastRecentlyUsedLocked() {
+	var victimKey any
+	var victim *wsUpgradeBucket
+	var victimSeen time.Time
+	sampled := 0
+	l.buckets.Range(func(k, v any) bool {
+		b := v.(*wsUpgradeBucket)
+		b.mu.Lock()
+		seen := b.lastRefr
+		b.mu.Unlock()
+		if victim == nil || seen.Before(victimSeen) {
+			victimKey, victim, victimSeen = k, b, seen
+		}
+		sampled++
+		return sampled < wsUpgradeEvictionSample
+	})
+	if victim == nil {
+		// Concurrent GC already removed every entry; nothing to evict.
+		return
+	}
+	victim.mu.Lock()
+	defer victim.mu.Unlock()
+	victim.retired = true
+	if l.buckets.CompareAndDelete(victimKey, victim) {
+		l.bucketCount.Add(-1)
+	}
 }
 
 // allowFromBucket also handles a bucket retired after the initial map lookup.
 func (l *WSUpgradeRateLimiter) allowFromBucket(ip string, bucket *wsUpgradeBucket) bool {
-	for bucket != nil {
+	for {
 		allowed, retired := bucket.allowCurrent(l.capacity, l.ratePerSec)
 		if !retired {
 			return allowed
 		}
 		bucket = l.bucketFor(ip)
 	}
-	return false
 }
 
 // expireBucket holds the same lock used by admission through map removal.
@@ -150,11 +190,7 @@ func (l *WSUpgradeRateLimiter) expireBucket(key any, b *wsUpgradeBucket, now tim
 	if now.Sub(b.lastRefr) > l.idleTimeout {
 		b.retired = true
 		if l.buckets.CompareAndDelete(key, b) {
-			l.insertMu.Lock()
-			if l.bucketCount > 0 {
-				l.bucketCount--
-			}
-			l.insertMu.Unlock()
+			l.bucketCount.Add(-1)
 		}
 	}
 }

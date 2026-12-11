@@ -90,6 +90,8 @@ export function useScheduleReminders(todayLessons: Lesson[]) {
           })
 
     // Prune stale historical daily reminder keys for this scope so IDB stays bounded.
+    // A scope's day keys are `<prefix>:<day>`: requiring no further colon keeps the
+    // unscoped prefix (auth still loading) off every account's `<prefix>:<user>:<day>`.
     if (
       todayKey !== null &&
       typeof idbKeyval.keys === "function" &&
@@ -103,7 +105,10 @@ export function useScheduleReminders(todayLessons: Lesson[]) {
             allKeys
               .filter(
                 (key): key is string =>
-                  typeof key === "string" && key.startsWith(prefixWithColon) && key !== todayKey
+                  typeof key === "string" &&
+                  key.startsWith(prefixWithColon) &&
+                  !key.includes(":", prefixWithColon.length) &&
+                  key !== todayKey
               )
               .map((staleKey) => idbKeyval.del(staleKey))
           )

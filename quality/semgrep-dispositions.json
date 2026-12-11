@@ -310,7 +310,7 @@
         },
         {
           "path": "app/core/otel_logging.py",
-          "sha256": "f69457c7be88bfaf73ee9ccbba410f36d6355ad6cafe464967d8a4ac65a2f5ba"
+          "sha256": "c3d40cad61ac3d681b555656861782a2ae24a2af29616e343755d78edeb816c4"
         },
         {
           "path": "app/worker.py",
@@ -378,7 +378,7 @@
         },
         {
           "path": "tests/test_quality_workflow_contract.py",
-          "sha256": "4810b496795b7c6b176a3cdb5bc9b73bdf0d8f5d23c97d4f99e85768cc66821e"
+          "sha256": "fab3df075715ac4843ebb30d4c2f18ad9f17223cad3b3e596983816f118a9db2"
         }
       ],
       "expires": "2027-01-10",

@@ -94,9 +94,9 @@ class TestRedisClusterCache:
     @pytest.mark.asyncio
     async def test_get_returns_cached_entry(self, cluster_cache):
         """Get returns valid CacheEntry when data exists."""
-        import orjson
+        from app.core import json_codec
 
-        stored = orjson.dumps(
+        stored = json_codec.dumps(
             {
                 "etag": "abc123",
                 "payload": {"data": "value"},
@@ -663,13 +663,13 @@ class TestRedisCacheErrors:
     @pytest.mark.asyncio
     async def test_get_missing_stored_at(self):
         """When stored_at is missing or 0, falls back to current time."""
-        import orjson
+        from app.core import json_codec
 
         fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
         cache = RedisCache(url="redis://localhost:6379/0", default_ttl=60)
         cache._client = fake_redis
 
-        envelope = orjson.dumps(
+        envelope = json_codec.dumps(
             {
                 "etag": "test-etag",
                 "payload": {"data": 1},

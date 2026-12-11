@@ -378,3 +378,77 @@ async def test_singleton_membership_retries_choose_oldest_created_at_before_aggr
     assert dispatches == [oldest_id, newer_id]
     rows = await _stored_events(session_factory, oldest_id, newer_id)
     assert rows[newer_id].processed_at is not None
+
+
+async def test_separate_worker_processes_cannot_both_claim_a_fetched_row(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The row lock, not the process-local in-flight set, arbitrates claims."""
+    session_factory = _postgres_session_factory()
+    event = _event(
+        aggregate_type="Probe",
+        aggregate_id=uuid.UUID("00000000-0000-4000-8000-000000000021"),
+        sequence_number=1,
+        created_at=datetime(2035, 1, 5, tzinfo=UTC),
+    )
+    db_session.add(event)
+    await db_session.commit()
+
+    monkeypatch.setattr(outbox_module, "async_session", session_factory)
+    # Replicas and embedded pollers do not share the in-flight registry.
+    monkeypatch.setattr(outbox_module, "_IN_FLIGHT_EVENT_IDS", set())
+    first_worker = OutboxWorker(batch_size=1)
+    second_worker = OutboxWorker(batch_size=1)
+    first_snapshot, _ = await first_worker._fetch_batch()
+    outbox_module._IN_FLIGHT_EVENT_IDS.clear()
+    second_snapshot, _ = await second_worker._fetch_batch()
+    outbox_module._IN_FLIGHT_EVENT_IDS.clear()
+    assert [claimed.id for claimed in first_snapshot] == [event.id]
+    assert [claimed.id for claimed in second_snapshot] == [event.id]
+
+    first_dispatching = asyncio.Event()
+    release_first = asyncio.Event()
+    dispatches: list[tuple[str, uuid.UUID]] = []
+
+    async def pause_first(claimed: StoredEvent) -> None:
+        dispatches.append(("first", claimed.id))
+        first_dispatching.set()
+        await release_first.wait()
+
+    async def record_second(claimed: StoredEvent) -> None:
+        dispatches.append(("second", claimed.id))
+
+    monkeypatch.setattr(first_worker, "_dispatch_event", pause_first)
+    monkeypatch.setattr(second_worker, "_dispatch_event", record_second)
+
+    first_claim = asyncio.create_task(
+        first_worker._process_claimed_event(first_snapshot[0])
+    )
+    first_claim_result: int
+    try:
+        await asyncio.wait_for(first_dispatching.wait(), timeout=5)
+        # A fresh poll skips the locked row, and the stale snapshot cannot
+        # claim it while the first worker is still dispatching.
+        assert await asyncio.wait_for(second_worker.process_batch(), timeout=5) == 0
+        assert (
+            await asyncio.wait_for(
+                second_worker._process_claimed_event(second_snapshot[0]), timeout=5
+            )
+            == 0
+        )
+    finally:
+        release_first.set()
+        first_claim_result = await asyncio.wait_for(first_claim, timeout=5)
+
+    assert first_claim_result == 0
+    # After the first claim commits, the stale snapshot is resolved.
+    assert (
+        await asyncio.wait_for(
+            second_worker._process_claimed_event(second_snapshot[0]), timeout=5
+        )
+        == 0
+    )
+    assert dispatches == [("first", event.id)]
+    rows = await _stored_events(session_factory, event.id)
+    assert rows[event.id].processed_at is not None

@@ -197,7 +197,7 @@ except Exception as err:  # RZ-22-01-JUSTIFIED: fail-closed auth fallback with a
 ## 7. Outbox Pattern & Event Publishing
 
 - **Transactional Outbox**: Business mutations record domain events using `EventEmitterMixin` and `domain_events.py` within the active DB transaction.
-- **Serialization**: Outbox payloads must be serialized using `orjson.dumps(payload, default=str)`.
+- **Serialization**: Outbox payloads must be serialized using `json_codec.dumps(payload, default=str)` (`app/core/json_codec.py`, standard-library `json`).
 - **NATS Publisher Guard**:
   ```python
   if self._nc is None or not self._nc.is_connected:

@@ -29,6 +29,9 @@ class UserDTO(DTOModel):
     email: EmailStr
     role: UserRole
     group_id: uuid.UUID | None
+    # Operator-assigned tenant from ``users.tenant_id``; WebSocket auth checks
+    # it against MVP_TENANT_ID like the HTTP session path.
+    tenant_id: uuid.UUID | None = None
     is_active: bool
     mfa_required: bool
     mfa_default_method: str | None

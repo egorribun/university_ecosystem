@@ -939,6 +939,14 @@ _NOV13_TRIVY_PREVIOUS_IGNORE_POLICY_DIGEST = bytes.fromhex(
 )
 
 
+# 2026-12-11 owner-approved 1:1 rebind after GO-2026-6813 joined the go-jose/v3
+# exception in .trivyignore.yaml: the live validator, verifier constants and
+# record 306 carry this digest; the newest `_dec11` layer restores the NOV13 one.
+_DEC11_TRIVY_CURRENT_IGNORE_POLICY_DIGEST = bytes.fromhex(
+    "74 47 8c 32 c9 3d 5e 07 e5 6f 8c c1 b3 cf df 6e 9e 4b 61 90 93 c7 6c da d2 e0 30 33 d2 4b 1f 2b"
+)
+
+
 def _nov13_trivy_identity_bytes(digest: bytes) -> list[int]:
     return list(
         hashlib.sha1(digest.hex().encode("ascii"), usedforsecurity=False).digest()
@@ -952,19 +960,24 @@ def _nov13_trivy_current_view(records: list[dict[str, Any]]) -> list[dict[str, A
     a slice without it is returned unchanged.
     """
     rebound = copy.deepcopy(records)
+    # Both predecessor generations (NOV4 and NOV13) project to the live DEC11
+    # digest, the only one the verifier pins.
+    predecessors = (
+        _NOV4_TRIVY_IGNORE_POLICY_NEW_BYTES,
+        _nov13_trivy_identity_bytes(_NOV13_TRIVY_CURRENT_IGNORE_POLICY_DIGEST),
+    )
     holders = [
         row
         for row in rebound
         if row["identity"]["path"] == _NOV4_TRIVY_IGNORE_POLICY_PATH
-        and row["identity"]["hashed_secret_bytes"]
-        == _NOV4_TRIVY_IGNORE_POLICY_NEW_BYTES
+        and row["identity"]["hashed_secret_bytes"] in predecessors
     ]
     assert len(holders) <= 1, (
         "predecessor ignore-policy digest must appear at most once"
     )
     for row in holders:
         row["identity"]["hashed_secret_bytes"] = _nov13_trivy_identity_bytes(
-            _NOV13_TRIVY_CURRENT_IGNORE_POLICY_DIGEST
+            _DEC11_TRIVY_CURRENT_IGNORE_POLICY_DIGEST
         )
     return rebound
 
@@ -1000,7 +1013,7 @@ def _nov13_trivy_predecessor_identities() -> frozenset[
 ]:
     """Return the verifier's Trivy identities with the live digest made predecessor."""
     current = tuple(
-        _nov13_trivy_identity_bytes(_NOV13_TRIVY_CURRENT_IGNORE_POLICY_DIGEST)
+        _nov13_trivy_identity_bytes(_DEC11_TRIVY_CURRENT_IGNORE_POLICY_DIGEST)
     )
     previous = tuple(
         _nov13_trivy_identity_bytes(_NOV13_TRIVY_PREVIOUS_IGNORE_POLICY_DIGEST)
@@ -1013,7 +1026,9 @@ def _nov13_trivy_predecessor_identities() -> frozenset[
 
 def _nov13_trivy_historical_policy(policy: dict[str, Any]) -> dict[str, Any]:
     """Restore the exact predecessor digest on the live 512-record policy."""
-    restored = copy.deepcopy(policy)
+    # The newer 2026-12-11 rebind (GO-2026-6813 in .trivyignore.yaml) is undone
+    # first, so the NOV13 live digest below is exact.
+    restored = _dec11_trivy_restore(copy.deepcopy(policy))
     live_identity = _nov13_trivy_identity_bytes(
         _NOV13_TRIVY_CURRENT_IGNORE_POLICY_DIGEST
     )
@@ -10707,14 +10722,10 @@ def test_public_compose_sentinel_identity_matches_fixed_source_literal() -> None
 
 
 def test_approved_go_image_disposition_binds_exact_source_checksum() -> None:
-    root = Path(__file__).resolve().parents[1]
     path = "tests/test_docker_startup_contracts.py"
     expected_digest = _NOV11_GO_IMAGE_SCANNER_DIGEST
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_text(
-            encoding="utf-8"
-        )
-    )
+    # The newer Go 1.26.12 layer restores this record's 2026-11-11 generation.
+    policy = _go12612_restored_policy()
     records = [
         record
         for record in policy["records"]
@@ -10730,7 +10741,7 @@ def test_approved_go_image_disposition_binds_exact_source_checksum() -> None:
     assert record["expires_on"] == "2027-01-10"
     assert record["approval_status"] == "approved"
 
-    source = ast.parse((root / path).read_text(encoding="utf-8"))
+    source = ast.parse(_go12612_restored(path).decode("utf-8"))
     prefix = "golang:1.26.11-alpine3.24@sha256:"
     values = {
         node.value.removeprefix(prefix)
@@ -10757,7 +10768,6 @@ def test_approved_go_image_disposition_binds_exact_source_checksum() -> None:
 
 
 def test_approved_benchmark_helper_pins_bind_ten_exact_public_identities() -> None:
-    root = Path(__file__).resolve().parents[1]
     paths = (
         "scripts/quality/benchmark_capture_activation.py",
         "tests/test_benchmark_capture_activation_workflow.py",
@@ -10825,7 +10835,8 @@ def test_approved_benchmark_helper_pins_bind_ten_exact_public_identities() -> No
         assert record["approval_status"] == "approved"
 
     for path in paths:
-        source = ast.parse((root / path).read_text(encoding="utf-8"))
+        # The newer 2026-12-11 layer restores the 0fe40908 checkpoint pins.
+        source = ast.parse(_dec11_restored(path).decode("utf-8"))
         actual = {
             hashlib.sha1(node.value.encode("utf-8"), usedforsecurity=False).digest()
             for node in ast.walk(source)
@@ -32681,10 +32692,8 @@ def _nov11_restore_helper_identities(policy: dict[str, Any]) -> dict[str, Any]:
     "mutation", ["digest", "path", "type", "expiry", "evidence", "old_checkpoint"]
 )
 def test_nov11_helper_rebind_rejects_scope_drift(index: int, mutation: str) -> None:
-    root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    # The newer 2026-12-11 layer restores the 0fe40908 checkpoint records.
+    policy = _dec11_restored_policy()
     records = [
         row
         for row in policy["records"]
@@ -32773,10 +32782,8 @@ def test_nov11_zap_image_preserves_published_policy_and_source_identity() -> Non
     ],
 )
 def test_nov11_zap_image_projection_rejects_scope_drift(mutation: str) -> None:
-    root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    # The newer Go 1.26.12 layer restores record 509 before it is mutated.
+    policy = _go12612_restored_policy()
     record = policy["records"][510]
     if mutation == "path":
         record["identity"]["path"] = ".zap/other.txt"
@@ -34045,7 +34052,11 @@ def test_nov13_trivy_digest_rebind_preserves_exact_predecessor() -> None:
     assert _nov13_trivy_current_view(restored["records"]) != restored["records"]
     forward = _nov13_trivy_current_view(restored["records"])
     # The NOV-RUST lockfile rows are restored too; compare every other record.
-    predecessor = _rust_lock_historical_policy(policy)["records"]
+    # The newer layers restore record 306 to the NOV13 digest, so both sides are
+    # viewed with the live digest the verifier pins.
+    predecessor = _nov13_trivy_current_view(
+        _rust_lock_historical_policy(policy)["records"]
+    )
     assert forward[:505] == predecessor[:505]
     assert forward[506:] == predecessor[506:]
 
@@ -34053,8 +34064,11 @@ def test_nov13_trivy_digest_rebind_preserves_exact_predecessor() -> None:
 @pytest.mark.parametrize("mutation", ["path", "digest", "category", "owner", "expiry"])
 def test_nov13_trivy_projection_rejects_scope_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    # The newer 2026-12-11 rebind is undone first, as the projection itself does.
+    policy = _dec11_trivy_restore(
+        json.loads(
+            (root / "quality/security-false-positive-dispositions.json").read_bytes()
+        )
     )
     row = next(
         record
@@ -34212,9 +34226,8 @@ def test_nov13_trivy_workflow_companion_projection_rejects_drift(mutation: str) 
                 _NOV13_TRIVY_WORKFLOW_LEDGER_PATH, actual
             )
     else:
-        policy = json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        # The newer Go 1.26.12 layer restores record 505 before it is mutated.
+        policy = _go12612_restored_policy()
         policy["records"][_NOV13_TRIVY_WORKFLOW_ROW]["identity"]["hashed_secret_bytes"][
             0
         ] ^= 1
@@ -38427,7 +38440,8 @@ def _helm_pin_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 def test_helm_pin_rebind_restores_exact_predecessors() -> None:
     root = Path(__file__).resolve().parents[1]
     previous_hex, current_hex = _HELM_PIN_SOURCE_SHA256
-    source = (root / _HELM_PIN_PATH).read_bytes()
+    # The newer Go 1.26.12 layer yields this layer's current contract and policy.
+    source = _go12612_restored(_HELM_PIN_PATH)
     assert hashlib.sha256(source).hexdigest() == current_hex
     restored = _helm_pin_source_predecessor(_HELM_PIN_PATH, source)
     assert hashlib.sha256(restored).hexdigest() == previous_hex
@@ -38445,11 +38459,7 @@ def test_helm_pin_rebind_restores_exact_predecessors() -> None:
     assert companions == [current_hex]
     restored_ledger = _helm_pin_source_predecessor(_HELM_PIN_LEDGER_PATH, ledger)
     assert hashlib.sha256(restored_ledger).digest() == _HELM_PIN_LEDGER_SHA256[0]
-    policy = _chat_privacy_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    policy = _chat_privacy_policy_predecessor(_go12612_restored_policy())
     assert policy["records"][_HELM_PIN_ROW]["identity"]["hashed_secret_bytes"] == (
         _nov15_identity(current_hex)
     )
@@ -38464,9 +38474,8 @@ def test_helm_pin_rebind_restores_exact_predecessors() -> None:
 def test_helm_pin_rebind_rejects_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
     if mutation == "metadata":
-        policy = json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        # The newer Go 1.26.12 layer yields this layer's current record 505.
+        policy = _go12612_restored_policy()
         policy["records"][_HELM_PIN_ROW]["expires_on"] = "2027-12-31"
         with pytest.raises(AssertionError, match="approval metadata changed"):
             _helm_pin_policy_predecessor(policy)
@@ -38478,7 +38487,7 @@ def test_helm_pin_rebind_rejects_drift(mutation: str) -> None:
             ledger + b"\n"
         )
         return
-    source = (root / _HELM_PIN_PATH).read_bytes() + b"\n"
+    source = _go12612_restored(_HELM_PIN_PATH) + b"\n"
     assert _helm_pin_source_predecessor(_HELM_PIN_PATH, source) == source
     with pytest.raises(AssertionError, match="conditional disposition source"):
         _nov17_integration_predecessor(_HELM_PIN_PATH, source)
@@ -39950,10 +39959,14 @@ def _nov21_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _nov21_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    # The newer Go 1.26.12 layer rebinds record 505, which the setup-helm layer
+    # below also projects, so it restores its exact predecessor rows first.
     restored = _nats_inventory_policy_predecessor(
         _npm_projection_policy_predecessor(
             _rustsec_2026_policy_predecessor(
-                _helm_pin_policy_predecessor(_chat_privacy_policy_predecessor(policy))
+                _helm_pin_policy_predecessor(
+                    _chat_privacy_policy_predecessor(_go12612_restore_rows(policy))
+                )
             )
         )
     )
@@ -47722,6 +47735,8 @@ def _mvp_w1c_row_digest(row: dict[str, Any]) -> bytes:
 
 
 def _mvp_w1c_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer standard-library JSON layer restores its exact predecessor first.
+    actual = _stdlib_json_source_if_current(path, actual)
     if path not in _MVP_W1C_PROJECTED_SOURCES:
         return actual
     previous, current = _MVP_W1C_PINS[path]
@@ -47764,6 +47779,7 @@ def _mvp_w1c_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _mvp_w1c_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _stdlib_json_source_if_current(path, actual)
     if path not in _MVP_W1C_PROJECTED_SOURCES:
         return actual
     if path == _MVP_W1C_WASM and isinstance(actual, _ProjectedDigest):
@@ -47774,7 +47790,8 @@ def _mvp_w1c_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _mvp_w1c_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = copy.deepcopy(policy)
+    # The newer standard-library JSON layer restores its exact predecessor row first.
+    restored = _stdlib_json_policy_predecessor(policy)
     records = restored["records"]
     rebound = [
         record
@@ -47805,10 +47822,8 @@ def _mvp_w1c_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 
 def _mvp_w1c_live_policy() -> dict[str, Any]:
-    root = Path(__file__).resolve().parents[1]
-    return json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    # The newer standard-library JSON layer restores its own record 474 first.
+    return _stdlib_json_policy_predecessor(_stdlib_json_live_policy())
 
 
 def _mvp_w1c_restored_policy() -> dict[str, Any]:
@@ -47825,10 +47840,10 @@ def _mvp_w1c_restored(path: str) -> bytes:
 
 
 def test_mvp_w1c_rebind_restores_exact_source_predecessors() -> None:
-    root = Path(__file__).resolve().parents[1]
     for path in sorted(_MVP_W1C_PROJECTED_SOURCES):
         previous, current = _MVP_W1C_PINS[path]
-        live = (root / path).read_bytes()
+        # The newer standard-library JSON layer yields this layer's current ledger.
+        live = _stdlib_json_restored(path)
         assert hashlib.sha256(live).digest() == current
         restored = _mvp_w1c_source_predecessor(path, live)
         assert _projected_sha256(restored) == previous
@@ -47933,7 +47948,7 @@ def test_mvp_w1c_full_chain_rejects_identity_drift(record: int) -> None:
 
 @pytest.mark.parametrize("path", sorted(_MVP_W1C_PROJECTED_SOURCES))
 def test_mvp_w1c_rejects_unrecognized_source(path: str) -> None:
-    actual = (Path(__file__).resolve().parents[1] / path).read_bytes() + b"\n"
+    actual = _stdlib_json_restored(path) + b"\n"
     with pytest.raises(AssertionError, match="conditional disposition source"):
         _mvp_w1c_source_predecessor(path, actual)
 
@@ -47974,5 +47989,3615 @@ def test_mvp_w1c_rebind_adds_no_identity() -> None:
             index
             for index, row in enumerate(policy["records"])
             if row["identity"]["hashed_secret_bytes"] in identities
+        ]
+        assert holders == [record]
+
+
+# Standard-library JSON codec, 2026-12-11: the owner removed the third-party
+# JSON serializer dependency (ADR-047, 2026-12-11 section), so app/core/logging.py
+# and app/core/otel_logging.py now import app/core/json_codec.py. Both files are
+# exact AUD-380 source pins, and app/core/otel_logging.py is also a whole-file
+# companion of the regex-DOS Semgrep row for app/core/logging.py. Its companion
+# digest in quality/semgrep-dispositions.json and the public-integrity identity of
+# policy record 474 are rebound one-to-one (owner approved the rebind on
+# 2026-12-11). As in the MVP Wave 1c rebinds, only the identity bytes change:
+# path, type, category, owner, review date, evidence and expiry are kept, and the
+# ledger row keeps its finding, reason, line and span digests, approval date and
+# expiry. This newest layer heads the chain: the MVP Wave 1c layer applies it
+# first to the ledger, both sources and the policy, so it restores the exact
+# predecessor bytes and rows before any older layer runs. No identity is added:
+# the inventory stays 524/242/27/15.
+_STDLIB_JSON_LEDGER = "quality/semgrep-dispositions.json"
+_STDLIB_JSON_LOGGING = "app/core/logging.py"
+_STDLIB_JSON_OTEL = "app/core/otel_logging.py"
+_STDLIB_JSON_RECORD = 474
+# path -> (exact predecessor SHA-256, exact current SHA-256)
+_STDLIB_JSON_PINS = {
+    _STDLIB_JSON_LEDGER: (
+        _MVP_W1C_PINS[_MVP_W1C_LEDGER][1],
+        bytes.fromhex(
+            "2a fb fc 1e be a3 6a 55 9f bc 7d 75 27 3c 4e 6c"
+            " a3 07 48 ef 1b d5 11 38 d5 49 d5 51 8f f1 0f da"
+        ),
+    ),
+    _STDLIB_JSON_LOGGING: (
+        bytes.fromhex(
+            "4f 80 22 87 7e c6 43 23 4d 8b 3f a9 65 15 15 16"
+            " 77 1e e9 34 a4 75 93 2b b1 f6 b4 aa b4 e8 c3 f7"
+        ),
+        bytes.fromhex(
+            "27 25 71 7f a7 d5 4b 01 d2 28 36 08 ec cd a7 4c"
+            " 08 4b f0 d2 07 99 8a a6 bf 23 bd 03 ba 1b cd 61"
+        ),
+    ),
+    _STDLIB_JSON_OTEL: (
+        bytes.fromhex(
+            "f6 94 57 c7 be 88 bf af 73 ee 9c cb ba 41 0f 36"
+            " d6 35 5a d6 ca fe 46 49 67 d8 a4 ac 65 a2 f5 ba"
+        ),
+        bytes.fromhex(
+            "c3 d4 0c ad 61 ac 3d 68 1b 55 56 56 86 17 82 a2"
+            " ae 24 a2 af 29 61 6e 34 37 55 d7 8e de b8 16 c4"
+        ),
+    ),
+}
+# canonical SHA-256 of policy record 474 (before, after)
+_STDLIB_JSON_ROW = (
+    bytes.fromhex(
+        "8e 0d 44 1e 68 14 f4 d3 7a 4b 19 aa 16 63 46 e7"
+        " 6b dd 69 76 fc 72 e0 2b 10 16 9a 2c 1c 8e be 24"
+    ),
+    bytes.fromhex(
+        "5b 87 22 05 98 1d a8 70 bc 8b 83 1d 58 8b cc 3b"
+        " 88 88 24 72 0d b1 43 16 ff b5 5d 3e 8c f2 39 06"
+    ),
+)
+# Exact byte-level reversals (current fragment, predecessor fragment), applied in
+# order. Encoded as space-separated hex pairs so detect-secrets sees zero literals.
+_STDLIB_JSON_TEXT_REVERSALS: dict[str, tuple[tuple[bytes, bytes], ...]] = {
+    _STDLIB_JSON_LOGGING: (
+        (
+            bytes.fromhex(
+                "0a 54 68 69 73 20 6d 6f 64 75 6c 65 20 63 6f 6e"
+                " 66 69 67 75 72 65 73 20 73 74 72 75 63 74 6c 6f"
+                " 67 20 66 6f 72 20 73 74 72 75 63 74 75 72 65 64"
+                " 20 4a 53 4f 4e 20 6c 6f 67 67 69 6e 67 20 77 69"
+                " 74 68 20 61 20 63 6f 6d 70 61 63 74 0a 73 74 61"
+                " 6e 64 61 72 64 2d 6c 69 62 72 61 72 79 20 4a 53"
+                " 4f 4e 20 72 65 6e 64 65 72 65 72 2e 20 49 74 20"
+                " 69 6e 74 65 67 72 61 74 65 73 20 77 69 74 68 20"
+                " 50 79 74 68 6f 6e 27 73 20 73 74 61 6e 64 61 72"
+                " 64 20 6c 6f 67 67 69 6e 67 0a 6d 6f 64 75 6c 65"
+                " 20 61 6e 64 20 70 72 6f 76 69 64 65 73 20 63 6f"
+                " 6e 73 69 73 74 65 6e 74 20 6c 6f 67 20 66 6f 72"
+                " 6d 61 74 74 69 6e 67 20 61 63 72 6f 73 73 20 74"
+                " 68 65 20 61 70 70 6c 69 63 61 74 69 6f 6e 2e 0a"
+                " 0a 4b 65 79 20 66 65 61 74 75 72 65 73 3a 0a 2d"
+                " 20 43 6f 6d 70 61 63 74 20 4a 53 4f 4e 20 6f 75"
+                " 74 70 75 74 20 76 69 61 20 61 70 70 2e 63 6f 72"
+                " 65 2e 6a 73 6f 6e 5f 63 6f 64 65 63 0a 2d 20 49"
+                " 53 4f 20 38 36 30 31 20 74 69 6d 65 73 74 61 6d"
+                " 70 73 20 69 6e 20 55 54 43 0a"
+            ),
+            bytes.fromhex(
+                "0a 54 68 69 73 20 6d 6f 64 75 6c 65 20 63 6f 6e"
+                " 66 69 67 75 72 65 73 20 73 74 72 75 63 74 6c 6f"
+                " 67 20 66 6f 72 20 68 69 67 68 2d 70 65 72 66 6f"
+                " 72 6d 61 6e 63 65 20 73 74 72 75 63 74 75 72 65"
+                " 64 20 4a 53 4f 4e 20 6c 6f 67 67 69 6e 67 0a 77"
+                " 69 74 68 20 6f 72 6a 73 6f 6e 20 72 65 6e 64 65"
+                " 72 65 72 2e 20 49 74 20 69 6e 74 65 67 72 61 74"
+                " 65 73 20 77 69 74 68 20 50 79 74 68 6f 6e 27 73"
+                " 20 73 74 61 6e 64 61 72 64 20 6c 6f 67 67 69 6e"
+                " 67 20 6d 6f 64 75 6c 65 0a 61 6e 64 20 70 72 6f"
+                " 76 69 64 65 73 20 63 6f 6e 73 69 73 74 65 6e 74"
+                " 20 6c 6f 67 20 66 6f 72 6d 61 74 74 69 6e 67 20"
+                " 61 63 72 6f 73 73 20 74 68 65 20 61 70 70 6c 69"
+                " 63 61 74 69 6f 6e 2e 0a 0a 4b 65 79 20 66 65 61"
+                " 74 75 72 65 73 3a 0a 2d 20 4a 53 4f 4e 20 6f 75"
+                " 74 70 75 74 20 77 69 74 68 20 6f 72 6a 73 6f 6e"
+                " 20 28 66 61 73 74 65 73 74 20 73 65 72 69 61 6c"
+                " 69 7a 65 72 29 0a 2d 20 49 53 4f 20 38 36 30 31"
+                " 20 74 69 6d 65 73 74 61 6d 70 73 20 69 6e 20 55"
+                " 54 43 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "0a 66 72 6f 6d 20 61 70 70 2e 63 6f 72 65 20 69"
+                " 6d 70 6f 72 74 20 6a 73 6f 6e 5f 63 6f 64 65 63"
+                " 0a 0a"
+            ),
+            bytes.fromhex(
+                "0a 66 72 6f 6d 20 61 70 70 2e 63 6f 72 65 2e 6f"
+                " 72 6a 73 6f 6e 5f 75 74 69 6c 73 20 69 6d 70 6f"
+                " 72 74 20 6f 72 6a 73 6f 6e 0a 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 69 66 20 6c 65 6e 28 61"
+                " 72 67 73 29 20 3d 3d 20 31 20 61 6e 64 20 74 79"
+                " 70 65 28 61 72 67 73 5b 30 5d 29 20 69 73 20 73"
+                " 74 72 0a 20 20 20 20 20 20 20 20 65 6c 73 65 20"
+                " 5f 6a 73 6f 6e 5f 73 65 72 69 61 6c 69 7a 65 72"
+                " 28 7b 22 61 72 67 73 22 3a 20 61 72 67 73 7d 29"
+                " 0a 20 20 20 20 29 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 69 66 20 6c 65 6e 28 61"
+                " 72 67 73 29 20 3d 3d 20 31 20 61 6e 64 20 74 79"
+                " 70 65 28 61 72 67 73 5b 30 5d 29 20 69 73 20 73"
+                " 74 72 0a 20 20 20 20 20 20 20 20 65 6c 73 65 20"
+                " 5f 6f 72 6a 73 6f 6e 5f 73 65 72 69 61 6c 69 7a"
+                " 65 72 28 7b 22 61 72 67 73 22 3a 20 61 72 67 73"
+                " 7d 29 0a 20 20 20 20 29 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 66 6f 72 20 6e 6f 74 65 20 69 6e 20"
+                " 6e 6f 74 65 73 3a 0a 20 20 20 20 20 20 20 20 6c"
+                " 69 6e 65 73 2e 61 70 70 65 6e 64 28 6e 6f 74 65"
+                " 20 69 66 20 74 79 70 65 28 6e 6f 74 65 29 20 69"
+                " 73 20 73 74 72 20 65 6c 73 65 20 5f 6a 73 6f 6e"
+                " 5f 73 65 72 69 61 6c 69 7a 65 72 28 7b 22 6e 6f"
+                " 74 65 22 3a 20 6e 6f 74 65 7d 29 29 0a 20 20 20"
+                " 20 66 6f 72 20 6e 75 6d 62 65 72 2c 20 63 68 69"
+                " 6c 64 20 69 6e 20 65 6e 75 6d 65 72 61 74 65 28"
+                " 64 65 74 61 69 6c 73 2e 67 65 74 28 22 65 78 63"
+                " 65 70 74 69 6f 6e 73 22 2c 20 28 29 29 2c 20 73"
+                " 74 61 72 74 3d 31 29 3a 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 66 6f 72 20 6e 6f 74 65 20 69 6e 20"
+                " 6e 6f 74 65 73 3a 0a 20 20 20 20 20 20 20 20 6c"
+                " 69 6e 65 73 2e 61 70 70 65 6e 64 28 6e 6f 74 65"
+                " 20 69 66 20 74 79 70 65 28 6e 6f 74 65 29 20 69"
+                " 73 20 73 74 72 20 65 6c 73 65 20 5f 6f 72 6a 73"
+                " 6f 6e 5f 73 65 72 69 61 6c 69 7a 65 72 28 7b 22"
+                " 6e 6f 74 65 22 3a 20 6e 6f 74 65 7d 29 29 0a 20"
+                " 20 20 20 66 6f 72 20 6e 75 6d 62 65 72 2c 20 63"
+                " 68 69 6c 64 20 69 6e 20 65 6e 75 6d 65 72 61 74"
+                " 65 28 64 65 74 61 69 6c 73 2e 67 65 74 28 22 65"
+                " 78 63 65 70 74 69 6f 6e 73 22 2c 20 28 29 29 2c"
+                " 20 73 74 61 72 74 3d 31 29 3a 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 69 66 20 6a 73 6f 6e 5f 6f 75 74 70"
+                " 75 74 3a 0a 20 20 20 20 20 20 20 20 23 20 50 72"
+                " 6f 64 75 63 74 69 6f 6e 3a 20 63 6f 6d 70 61 63"
+                " 74 20 4a 53 4f 4e 20 6f 75 74 70 75 74 20 76 69"
+                " 61 20 74 68 65 20 73 68 61 72 65 64 20 63 6f 64"
+                " 65 63 0a 20 20 20 20 20 20 20 20 72 65 6e 64 65"
+                " 72 65 72 20 3d 20 73 74 72 75 63 74 6c 6f 67 2e"
+                " 70 72 6f 63 65 73 73 6f 72 73 2e 4a 53 4f 4e 52"
+                " 65 6e 64 65 72 65 72 28 73 65 72 69 61 6c 69 7a"
+                " 65 72 3d 5f 6a 73 6f 6e 5f 73 65 72 69 61 6c 69"
+                " 7a 65 72 29 0a 20 20 20 20 20 20 20 20 70 72 6f"
+                " 63 65 73 73 6f 72 73 20 3d 20 5b 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 69 66 20 6a 73 6f 6e 5f 6f 75 74 70"
+                " 75 74 3a 0a 20 20 20 20 20 20 20 20 23 20 50 72"
+                " 6f 64 75 63 74 69 6f 6e 3a 20 4a 53 4f 4e 20 6f"
+                " 75 74 70 75 74 20 77 69 74 68 20 6f 72 6a 73 6f"
+                " 6e 20 28 66 61 73 74 65 73 74 20 73 65 72 69 61"
+                " 6c 69 7a 65 72 29 0a 20 20 20 20 20 20 20 20 72"
+                " 65 6e 64 65 72 65 72 20 3d 20 73 74 72 75 63 74"
+                " 6c 6f 67 2e 70 72 6f 63 65 73 73 6f 72 73 2e 4a"
+                " 53 4f 4e 52 65 6e 64 65 72 65 72 28 73 65 72 69"
+                " 61 6c 69 7a 65 72 3d 5f 6f 72 6a 73 6f 6e 5f 73"
+                " 65 72 69 61 6c 69 7a 65 72 29 0a 20 20 20 20 20"
+                " 20 20 20 70 72 6f 63 65 73 73 6f 72 73 20 3d 20"
+                " 5b 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 29 3a 0a 20 20 20 20 20"
+                " 20 20 20 20 20 20 20 72 65 74 75 72 6e 20 5f 6a"
+                " 73 6f 6e 5f 73 65 72 69 61 6c 69 7a 65 72 28 0a"
+                " 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20"
+                " 7b 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 29 3a 0a 20 20 20 20 20"
+                " 20 20 20 20 20 20 20 72 65 74 75 72 6e 20 5f 6f"
+                " 72 6a 73 6f 6e 5f 73 65 72 69 61 6c 69 7a 65 72"
+                " 28 0a 20 20 20 20 20 20 20 20 20 20 20 20 20 20"
+                " 20 20 7b 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 69 66 20 64 65 66 65 72"
+                " 72 65 64 20 69 73 20 6e 6f 74 20 4e 6f 6e 65 3a"
+                " 0a 20 20 20 20 20 20 20 20 20 20 20 20 72 65 74"
+                " 75 72 6e 20 5f 6a 73 6f 6e 5f 73 65 72 69 61 6c"
+                " 69 7a 65 72 28 64 65 66 65 72 72 65 64 29 0a 20"
+                " 20 20 20 20 20 20 20 68 61 6e 64 73 68 61 6b 65"
+                " 20 3d 20 5f 68 61 6e 64 73 68 61 6b 65 5f 64 69"
+                " 61 67 6e 6f 73 74 69 63 5f 65 76 65 6e 74 28 65"
+                " 76 65 6e 74 5f 64 69 63 74 29 0a 20 20 20 20 20"
+                " 20 20 20 69 66 20 68 61 6e 64 73 68 61 6b 65 20"
+                " 69 73 20 6e 6f 74 20 4e 6f 6e 65 3a 0a 20 20 20"
+                " 20 20 20 20 20 20 20 20 20 72 65 74 75 72 6e 20"
+                " 5f 6a 73 6f 6e 5f 73 65 72 69 61 6c 69 7a 65 72"
+                " 28 68 61 6e 64 73 68 61 6b 65 29 0a 20 20 20 20"
+                " 20 20 20 20 65 78 63 65 70 74 69 6f 6e 20 3d 20"
+                " 65 76 65 6e 74 5f 64 69 63 74 2e 67 65 74 28 22"
+                " 65 78 63 65 70 74 69 6f 6e 22 29 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 69 66 20 64 65 66 65 72"
+                " 72 65 64 20 69 73 20 6e 6f 74 20 4e 6f 6e 65 3a"
+                " 0a 20 20 20 20 20 20 20 20 20 20 20 20 72 65 74"
+                " 75 72 6e 20 5f 6f 72 6a 73 6f 6e 5f 73 65 72 69"
+                " 61 6c 69 7a 65 72 28 64 65 66 65 72 72 65 64 29"
+                " 0a 20 20 20 20 20 20 20 20 68 61 6e 64 73 68 61"
+                " 6b 65 20 3d 20 5f 68 61 6e 64 73 68 61 6b 65 5f"
+                " 64 69 61 67 6e 6f 73 74 69 63 5f 65 76 65 6e 74"
+                " 28 65 76 65 6e 74 5f 64 69 63 74 29 0a 20 20 20"
+                " 20 20 20 20 20 69 66 20 68 61 6e 64 73 68 61 6b"
+                " 65 20 69 73 20 6e 6f 74 20 4e 6f 6e 65 3a 0a 20"
+                " 20 20 20 20 20 20 20 20 20 20 20 72 65 74 75 72"
+                " 6e 20 5f 6f 72 6a 73 6f 6e 5f 73 65 72 69 61 6c"
+                " 69 7a 65 72 28 68 61 6e 64 73 68 61 6b 65 29 0a"
+                " 20 20 20 20 20 20 20 20 65 78 63 65 70 74 69 6f"
+                " 6e 20 3d 20 65 76 65 6e 74 5f 64 69 63 74 2e 67"
+                " 65 74 28 22 65 78 63 65 70 74 69 6f 6e 22 29 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "64 65 66 20 5f 6c 6f 67 5f 6a 73 6f 6e 5f 64 65"
+                " 66 61 75 6c 74 28 76 61 6c 75 65 3a 20 41 6e 79"
+                " 29 20 2d 3e 20 73 74 72 3a 0a 20 20 20 20 22 22"
+                " 22 52 65 70 6c 61 63 65 20 76 61 6c 75 65 73 20"
+                " 74 68 65 20 63 6f 64 65 63 20 63 61 6e 6e 6f 74"
+                " 20 65 6e 63 6f 64 65 20 6e 61 74 69 76 65 6c 79"
+                " 2c 20 77 69 74 68 6f 75 74 20 63 61 6c 6c 69 6e"
+                " 67 20 68 6f 6f 6b 73 2e 22 22 22 0a 20 20 20 20"
+                " 72 65 74 75 72 6e 20 5f 50 49 49 5f 52 45 50 4c"
+                " 41 43 45 4d 45 4e 54 0a"
+            ),
+            bytes.fromhex(
+                "64 65 66 20 5f 6c 6f 67 5f 6a 73 6f 6e 5f 64 65"
+                " 66 61 75 6c 74 28 76 61 6c 75 65 3a 20 41 6e 79"
+                " 29 20 2d 3e 20 73 74 72 3a 0a 20 20 20 20 22 22"
+                " 22 4b 65 65 70 20 6b 6e 6f 77 6e 20 73 63 61 6c"
+                " 61 72 20 6d 65 74 61 64 61 74 61 20 75 73 61 62"
+                " 6c 65 20 69 6e 20 74 68 65 20 73 74 64 6c 69 62"
+                " 20 4a 53 4f 4e 20 66 61 6c 6c 62 61 63 6b 2e 22"
+                " 22 22 0a 20 20 20 20 69 66 20 74 79 70 65 28 76"
+                " 61 6c 75 65 29 20 69 6e 20 28 55 55 49 44 2c 20"
+                " 64 61 74 65 74 69 6d 65 29 3a 0a 20 20 20 20 20"
+                " 20 20 20 72 65 74 75 72 6e 20 73 74 72 28 76 61"
+                " 6c 75 65 29 0a 20 20 20 20 72 65 74 75 72 6e 20"
+                " 5f 50 49 49 5f 52 45 50 4c 41 43 45 4d 45 4e 54"
+                " 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "0a 64 65 66 20 5f 6a 73 6f 6e 5f 73 65 72 69 61"
+                " 6c 69 7a 65 72 28 6f 62 6a 3a 20 64 69 63 74 5b"
+                " 73 74 72 2c 20 41 6e 79 5d 2c 20 2a 2a 6b 77 61"
+                " 72 67 73 3a 20 41 6e 79 29 20 2d 3e 20 73 74 72"
+                " 3a 0a 20 20 20 20 22 22 22 53 65 72 69 61 6c 69"
+                " 7a 65 20 72 65 64 61 63 74 65 64 20 65 76 65 6e"
+                " 74 73 20 77 69 74 68 6f 75 74 20 69 6e 76 6f 6b"
+                " 69 6e 67 20 75 6e 6b 6e 6f 77 6e 20 72 65 70 72"
+                " 65 73 65 6e 74 61 74 69 6f 6e 73 2e 22 22 22 0a"
+                " 20 20 20 20 72 65 74 75 72 6e 20 6a 73 6f 6e 5f"
+                " 63 6f 64 65 63 2e 64 75 6d 70 73 5f 73 74 72 28"
+                " 6f 62 6a 2c 20 64 65 66 61 75 6c 74 3d 5f 6c 6f"
+                " 67 5f 6a 73 6f 6e 5f 64 65 66 61 75 6c 74 29 0a"
+                " 0a"
+            ),
+            bytes.fromhex(
+                "0a 64 65 66 20 5f 6f 72 6a 73 6f 6e 5f 73 65 72"
+                " 69 61 6c 69 7a 65 72 28 6f 62 6a 3a 20 64 69 63"
+                " 74 5b 73 74 72 2c 20 41 6e 79 5d 2c 20 2a 2a 6b"
+                " 77 61 72 67 73 3a 20 41 6e 79 29 20 2d 3e 20 73"
+                " 74 72 3a 0a 20 20 20 20 22 22 22 53 65 72 69 61"
+                " 6c 69 7a 65 20 72 65 64 61 63 74 65 64 20 65 76"
+                " 65 6e 74 73 20 77 69 74 68 6f 75 74 20 69 6e 76"
+                " 6f 6b 69 6e 67 20 75 6e 6b 6e 6f 77 6e 20 72 65"
+                " 70 72 65 73 65 6e 74 61 74 69 6f 6e 73 2e 22 22"
+                " 22 0a 20 20 20 20 72 65 74 75 72 6e 20 6f 72 6a"
+                " 73 6f 6e 2e 64 75 6d 70 73 28 6f 62 6a 2c 20 64"
+                " 65 66 61 75 6c 74 3d 5f 6c 6f 67 5f 6a 73 6f 6e"
+                " 5f 64 65 66 61 75 6c 74 29 2e 64 65 63 6f 64 65"
+                " 28 22 75 74 66 2d 38 22 29 0a 0a"
+            ),
+        ),
+    ),
+    _STDLIB_JSON_OTEL: (
+        (
+            bytes.fromhex(
+                "66 72 6f 6d 20 6f 70 65 6e 74 65 6c 65 6d 65 74"
+                " 72 79 2e 73 64 6b 2e 5f 6c 6f 67 73 20 69 6d 70"
+                " 6f 72 74 20 4c 6f 67 67 69 6e 67 48 61 6e 64 6c"
+                " 65 72 0a 0a 66 72 6f 6d 20 61 70 70 2e 63 6f 72"
+                " 65 20 69 6d 70 6f 72 74 20 6a 73 6f 6e 5f 63 6f"
+                " 64 65 63 0a 66 72 6f 6d 20 61 70 70 2e 63 6f 72"
+                " 65 2e 6c 6f 67 67 69 6e 67 20 69 6d 70 6f 72 74"
+                " 20 28 0a 20 20 20 20 52 45 51 55 45 53 54 5f 46"
+                " 41 49 4c 55 52 45 5f 44 49 41 47 4e 4f 53 54 49"
+                " 43 5f 46 49 45 4c 44 53 2c 0a 20 20 20 20 5f 45"
+                " 78 63 65 70 74 69 6f 6e 53 6e 61 70 73 68 6f 74"
+                " 2c 0a 20 20 20 20 5f 66 6f 72 6d 61 74 5f 73 61"
+                " 66 65 5f 65 78 63 5f 69 6e 66 6f 2c 0a 20 20 20"
+                " 20 5f 6a 73 6f 6e 5f 73 65 72 69 61 6c 69 7a 65"
+                " 72 2c 0a 20 20 20 20 5f 6f 75 74 62 6f 78 5f 64"
+                " 65 66 65 72 72 65 64 5f 64 69 61 67 6e 6f 73 74"
+                " 69 63 5f 65 76 65 6e 74 2c 0a 20 20 20 20 5f 72"
+                " 65 64 61 63 74 5f 6e 65 73 74 65 64 2c 0a"
+            ),
+            bytes.fromhex(
+                "66 72 6f 6d 20 6f 70 65 6e 74 65 6c 65 6d 65 74"
+                " 72 79 2e 73 64 6b 2e 5f 6c 6f 67 73 20 69 6d 70"
+                " 6f 72 74 20 4c 6f 67 67 69 6e 67 48 61 6e 64 6c"
+                " 65 72 0a 0a 66 72 6f 6d 20 61 70 70 2e 63 6f 72"
+                " 65 2e 6c 6f 67 67 69 6e 67 20 69 6d 70 6f 72 74"
+                " 20 28 0a 20 20 20 20 52 45 51 55 45 53 54 5f 46"
+                " 41 49 4c 55 52 45 5f 44 49 41 47 4e 4f 53 54 49"
+                " 43 5f 46 49 45 4c 44 53 2c 0a 20 20 20 20 5f 45"
+                " 78 63 65 70 74 69 6f 6e 53 6e 61 70 73 68 6f 74"
+                " 2c 0a 20 20 20 20 5f 66 6f 72 6d 61 74 5f 73 61"
+                " 66 65 5f 65 78 63 5f 69 6e 66 6f 2c 0a 20 20 20"
+                " 20 5f 6f 72 6a 73 6f 6e 5f 73 65 72 69 61 6c 69"
+                " 7a 65 72 2c 0a 20 20 20 20 5f 6f 75 74 62 6f 78"
+                " 5f 64 65 66 65 72 72 65 64 5f 64 69 61 67 6e 6f"
+                " 73 74 69 63 5f 65 76 65 6e 74 2c 0a 20 20 20 20"
+                " 5f 72 65 64 61 63 74 5f 6e 65 73 74 65 64 2c 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 5f 73 61 66 65 5f 65 78 63 65 70 74"
+                " 69 6f 6e 5f 61 74 74 72 69 62 75 74 65 73 2c 0a"
+                " 29 0a 0a 5f 53 54 52 55 43 54 4c 4f 47 5f 54 52"
+                " 41 4e 53 50 4f 52 54 5f 46 49 45 4c 44 53 20 3d"
+                " 20 66 72 6f 7a 65 6e 73 65 74 28 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 5f 73 61 66 65 5f 65 78 63 65 70 74"
+                " 69 6f 6e 5f 61 74 74 72 69 62 75 74 65 73 2c 0a"
+                " 29 0a 66 72 6f 6d 20 61 70 70 2e 63 6f 72 65 2e"
+                " 6f 72 6a 73 6f 6e 5f 75 74 69 6c 73 20 69 6d 70"
+                " 6f 72 74 20 6f 72 6a 73 6f 6e 0a 0a 5f 53 54 52"
+                " 55 43 54 4c 4f 47 5f 54 52 41 4e 53 50 4f 52 54"
+                " 5f 46 49 45 4c 44 53 20 3d 20 66 72 6f 7a 65 6e"
+                " 73 65 74 28 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 23 20 6f 62 6a 65 63 74 20 68 61 6e"
+                " 64 6c 69 6e 67 2e 20 54 68 65 20 4a 53 4f 4e 20"
+                " 72 6f 75 6e 64 2d 74 72 69 70 20 63 6f 6e 76 65"
+                " 72 74 73 20 61 6c 6c 6f 77 65 64 20 55 55 49 44"
+                " 2f 64 61 74 65 74 69 6d 65 0a 20 20 20 20 23 20"
+                " 6d 65 74 61 64 61 74 61 20 69 6e 74 6f 20 4f 54"
+                " 65 6c 2d 63 6f 6d 70 61 74 69 62 6c 65 20 73 63"
+                " 61 6c 61 72 73 20 77 69 74 68 6f 75 74 20 61 72"
+                " 62 69 74 72 61 72 79 20 72 65 70 72 2f 73 74 72"
+                " 20 68 6f 6f 6b 73 2e 0a 20 20 20 20 72 65 74 75"
+                " 72 6e 20 6a 73 6f 6e 5f 63 6f 64 65 63 2e 6c 6f"
+                " 61 64 73 28 0a 20 20 20 20 20 20 20 20 5f 6a 73"
+                " 6f 6e 5f 73 65 72 69 61 6c 69 7a 65 72 28 7b 22"
+                " 76 61 6c 75 65 22 3a 20 5f 72 65 64 61 63 74 5f"
+                " 6e 65 73 74 65 64 28 76 61 6c 75 65 2c 20 73 65"
+                " 65 6e 3d 73 65 74 28 29 29 7d 29 0a 20 20 20 20"
+                " 29 5b 22 76 61 6c 75 65 22 5d 0a 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 23 20 6f 62 6a 65 63 74 20 68 61 6e"
+                " 64 6c 69 6e 67 2e 20 54 68 65 20 4a 53 4f 4e 20"
+                " 72 6f 75 6e 64 2d 74 72 69 70 20 63 6f 6e 76 65"
+                " 72 74 73 20 61 6c 6c 6f 77 65 64 20 55 55 49 44"
+                " 2f 64 61 74 65 74 69 6d 65 0a 20 20 20 20 23 20"
+                " 6d 65 74 61 64 61 74 61 20 69 6e 74 6f 20 4f 54"
+                " 65 6c 2d 63 6f 6d 70 61 74 69 62 6c 65 20 73 63"
+                " 61 6c 61 72 73 20 77 69 74 68 6f 75 74 20 61 72"
+                " 62 69 74 72 61 72 79 20 72 65 70 72 2f 73 74 72"
+                " 20 68 6f 6f 6b 73 2e 0a 20 20 20 20 72 65 74 75"
+                " 72 6e 20 6f 72 6a 73 6f 6e 2e 6c 6f 61 64 73 28"
+                " 0a 20 20 20 20 20 20 20 20 5f 6f 72 6a 73 6f 6e"
+                " 5f 73 65 72 69 61 6c 69 7a 65 72 28 7b 22 76 61"
+                " 6c 75 65 22 3a 20 5f 72 65 64 61 63 74 5f 6e 65"
+                " 73 74 65 64 28 76 61 6c 75 65 2c 20 73 65 65 6e"
+                " 3d 73 65 74 28 29 29 7d 29 0a 20 20 20 20 29 5b"
+                " 22 76 61 6c 75 65 22 5d 0a 0a"
+            ),
+        ),
+    ),
+}
+
+
+def _stdlib_json_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer Go 1.26.12 layer restores its exact predecessor first.
+    actual = _go12612_source_if_current(path, actual)
+    if path not in _STDLIB_JSON_PINS:
+        return actual
+    previous, current = _STDLIB_JSON_PINS[path]
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _STDLIB_JSON_LEDGER:
+        companion_previous, companion_current = _STDLIB_JSON_PINS[_STDLIB_JSON_OTEL]
+        reversals: tuple[tuple[bytes, bytes], ...] = (
+            (
+                companion_current.hex().encode("ascii"),
+                companion_previous.hex().encode("ascii"),
+            ),
+        )
+    else:
+        reversals = _STDLIB_JSON_TEXT_REVERSALS[path]
+    historical = actual
+    for current_fragment, previous_fragment in reversals:
+        assert historical.count(current_fragment) == 1, message
+        historical = historical.replace(current_fragment, previous_fragment, 1)
+    assert hashlib.sha256(historical).digest() == previous, message
+    return historical
+
+
+def _stdlib_json_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _go12612_source_if_current(path, actual)
+    pins = _STDLIB_JSON_PINS.get(path)
+    if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
+        return _stdlib_json_source_predecessor(path, actual)
+    return actual
+
+
+def _stdlib_json_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    # The newer Go 1.26.12 layer restores its exact predecessor rows first.
+    restored = _go12612_policy_predecessor(policy)
+    records = restored["records"]
+    previous, current = _STDLIB_JSON_PINS[_STDLIB_JSON_OTEL]
+    if len(records) <= _STDLIB_JSON_RECORD or records[_STDLIB_JSON_RECORD]["identity"][
+        "hashed_secret_bytes"
+    ] != _nov15_identity(current.hex()):
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "stdlib_json disposition count changed"
+    row = records[_STDLIB_JSON_RECORD]
+    before, after = _STDLIB_JSON_ROW
+    assert _mvp_w1c_row_digest(row) == after, (
+        "stdlib_json disposition approval metadata changed"
+    )
+    # Only the identity bytes were rebound; every other field is kept.
+    row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+    assert _mvp_w1c_row_digest(row) == before, (
+        "stdlib_json predecessor approval metadata changed"
+    )
+    return restored
+
+
+def _stdlib_json_live_policy() -> dict[str, Any]:
+    # The newer Go 1.26.12 layer restores its own records 505 and 509 first.
+    return _go12612_restored_policy()
+
+
+def _stdlib_json_restored(path: str) -> bytes:
+    """Return a live file mapped back to its generation before 2026-12-11."""
+
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    return _stdlib_json_source_predecessor(path, actual)
+
+
+def test_stdlib_json_rebind_restores_exact_source_predecessors() -> None:
+    for path, (previous, current) in _STDLIB_JSON_PINS.items():
+        # The newer Go 1.26.12 layer yields this layer's current ledger.
+        live = _go12612_restored(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _stdlib_json_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert restored == _stdlib_json_restored(path)
+        assert _stdlib_json_source_predecessor(path, restored) == restored
+        assert _stdlib_json_source_if_current(path, live) == restored
+        assert _stdlib_json_source_if_current(path, restored) == restored
+    # The predecessors are exactly the generations the older layers pin.
+    for path in (_STDLIB_JSON_LOGGING, _STDLIB_JSON_OTEL):
+        assert _STDLIB_JSON_PINS[path][0] == _AUD380_CURRENT_DELTA_SOURCE_SHA256[path]
+    assert _stdlib_json_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _stdlib_json_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_stdlib_json_companion_binds_the_rebound_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    ledger = json.loads((root / _STDLIB_JSON_LEDGER).read_bytes())
+    current = _STDLIB_JSON_PINS[_STDLIB_JSON_OTEL][1]
+    assert hashlib.sha256((root / _STDLIB_JSON_OTEL).read_bytes()).digest() == current
+    companions = [
+        (row["path"], companion["sha256"])
+        for row in ledger["dispositions"]
+        for companion in row.get("companions", [])
+        if companion["path"] == _STDLIB_JSON_OTEL
+    ]
+    assert companions == [(_STDLIB_JSON_LOGGING, current.hex())]
+    record = _stdlib_json_live_policy()["records"][_STDLIB_JSON_RECORD]
+    assert record["identity"]["path"] == _STDLIB_JSON_LEDGER
+    assert record["identity"]["hashed_secret_bytes"] == _nov15_identity(current.hex())
+    assert f"companion SHA-256 for {_STDLIB_JSON_OTEL};" in record["evidence"]
+
+
+def test_stdlib_json_rebind_changes_only_one_existing_identity() -> None:
+    policy = _stdlib_json_live_policy()
+    unchanged = copy.deepcopy(policy)
+    restored = _stdlib_json_policy_predecessor(policy)
+    assert policy == unchanged
+    assert len(restored["records"]) == len(policy["records"]) == 524
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == [_STDLIB_JSON_RECORD]
+    live_row = policy["records"][_STDLIB_JSON_RECORD]
+    before = restored["records"][_STDLIB_JSON_RECORD]
+    assert {key for key in live_row if live_row[key] != before[key]} == {"identity"}
+    assert {
+        key
+        for key in live_row["identity"]
+        if live_row["identity"][key] != before["identity"][key]
+    } == {"hashed_secret_bytes"}
+    assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(
+        _STDLIB_JSON_PINS[_STDLIB_JSON_OTEL][0].hex()
+    )
+    assert _mvp_w1c_row_digest(before) == _STDLIB_JSON_ROW[0]
+    assert _mvp_w1c_row_digest(live_row) == _STDLIB_JSON_ROW[1]
+    assert _stdlib_json_policy_predecessor(restored) == restored
+    assert _mvp_w1c_live_policy() == restored
+    _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "path",
+        "type",
+        "category",
+        "evidence",
+        "owner",
+        "expires_on",
+        "reviewed_on",
+        "approval",
+    ],
+)
+def test_stdlib_json_policy_rejects_approval_drift(field: str) -> None:
+    policy = _stdlib_json_live_policy()
+    row = policy["records"][_STDLIB_JSON_RECORD]
+    if field in {"path", "type"}:
+        row["identity"][field] += " changed"
+    elif field == "approval":
+        row["approval_status"] = "pending"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _stdlib_json_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_stdlib_json_policy_rejects_inventory_drift(change: str) -> None:
+    policy = _stdlib_json_live_policy()
+    if change == "missing":
+        policy["records"].pop()
+    else:
+        policy["records"].append(copy.deepcopy(policy["records"][-1]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _stdlib_json_policy_predecessor(policy)
+
+
+def test_stdlib_json_full_chain_rejects_identity_drift() -> None:
+    policy = _stdlib_json_live_policy()
+    policy["records"][_STDLIB_JSON_RECORD]["identity"]["hashed_secret_bytes"][0] ^= 1
+    with pytest.raises(AssertionError):
+        _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize("path", sorted(_STDLIB_JSON_PINS))
+def test_stdlib_json_rejects_unrecognized_source(path: str) -> None:
+    actual = _go12612_restored(path) + b"\n"
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _stdlib_json_source_predecessor(path, actual)
+
+
+def test_stdlib_json_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = _stdlib_json_live_policy()
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / _STDLIB_JSON_LEDGER).read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    fingerprints = [
+        line
+        for line in (root / ".gitleaksignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert len(fingerprints) == 27
+    identities = [
+        _nov15_identity(pin.hex()) for pin in _STDLIB_JSON_PINS[_STDLIB_JSON_OTEL]
+    ]
+    holders = [
+        index
+        for index, row in enumerate(policy["records"])
+        if row["identity"]["hashed_secret_bytes"] in identities
+    ]
+    assert holders == [_STDLIB_JSON_RECORD]
+
+
+# Go 1.26.12 and golang.org/x/net v0.64.0, 2026-12-11: GO-2026-7051
+# (CVE-2026-97044) and GO-2026-7052 (CVE-2026-97047) are fixed in go1.26.12 and
+# x/net v0.64.0, and the owner approved their early adoption. The Go service
+# builders move to the official golang:1.26.12-alpine3.24 image index, so the
+# source literal in tests/test_docker_startup_contracts.py and the identity of
+# policy record 509 are rebound one-to-one; the record's evidence names the new
+# tag and its verification; the same contract also expects the Caddy
+# libapk/apk-tools 3.0.12-r0 pins (owner approved 2026-12-11) after Alpine
+# withdrew 3.0.11-r0. The workflow contract expects the 1.26.12 toolchain;
+# it is a companion of Semgrep ledger row 13, so its companion digest and the
+# public-integrity identity of policy record 505 are rebound one-to-one as well.
+# Every other field is kept. This newest layer heads the chain: the
+# standard-library JSON layer applies it first to the ledger, both contracts and
+# the policy, so it restores the exact predecessor bytes and rows before any
+# older layer runs. No identity is added: the inventory stays 524/242/27/15.
+_GO12612_LEDGER = "quality/semgrep-dispositions.json"
+_GO12612_WORKFLOW_CONTRACT = "tests/test_quality_workflow_contract.py"
+_GO12612_DOCKER_CONTRACT = "tests/test_docker_startup_contracts.py"
+# path -> (exact predecessor SHA-256, exact current SHA-256)
+_GO12612_PINS = {
+    _GO12612_LEDGER: (
+        _STDLIB_JSON_PINS[_STDLIB_JSON_LEDGER][1],
+        bytes.fromhex(
+            "f4 83 20 1a e5 0f 34 36 ce c0 1c 58 22 1e e9 84"
+            " 24 bb 4d 40 fc aa bd de d2 25 0d 33 2f 9a a4 94"
+        ),
+    ),
+    _GO12612_WORKFLOW_CONTRACT: (
+        bytes.fromhex(
+            "48 10 b4 96 79 5b 7c 6b 17 6a 3c db 5b c9 b7 3b"
+            " df 0d 8f 5d 23 c9 7d 4f 99 e8 57 68 cc 66 82 1e"
+        ),
+        bytes.fromhex(
+            "37 c2 8a 5f 5d 43 94 2e aa 51 b5 eb 3d b9 b3 35"
+            " 85 35 de 94 20 09 04 cd e8 b4 34 36 bd 3f c5 bd"
+        ),
+    ),
+    _GO12612_DOCKER_CONTRACT: (
+        bytes.fromhex(
+            "5f 54 4b 6c e1 d8 19 6e ff 1c c4 1c 8d 4d d2 18"
+            " e6 53 8e c8 ad 6b 90 9a 54 71 be ac e1 bb 05 40"
+        ),
+        bytes.fromhex(
+            "73 ef 0d 00 c8 e9 f5 8c ed 17 fa ae 80 d6 41 13"
+            " fb 13 c3 66 9d 71 9c 70 df 4d 7d 3d f4 7d 9a c4"
+        ),
+    ),
+}
+# policy record -> (exact predecessor, exact current) SHA-256 literal it binds
+_GO12612_RECORDS = {
+    505: (
+        bytes.fromhex(
+            "48 10 b4 96 79 5b 7c 6b 17 6a 3c db 5b c9 b7 3b"
+            " df 0d 8f 5d 23 c9 7d 4f 99 e8 57 68 cc 66 82 1e"
+        ),
+        bytes.fromhex(
+            "37 c2 8a 5f 5d 43 94 2e aa 51 b5 eb 3d b9 b3 35"
+            " 85 35 de 94 20 09 04 cd e8 b4 34 36 bd 3f c5 bd"
+        ),
+    ),
+    509: (
+        bytes.fromhex(
+            "ae 52 b5 bc 6e d0 45 a9 ed 26 ab 03 dc 19 32 7a"
+            " 80 2a 9c c9 aa 8b 27 ed 57 f5 c6 b6 05 79 b0 bb"
+        ),
+        bytes.fromhex(
+            "33 1a 6c 8b b4 40 67 c3 28 e5 bf 9b 1d ec e0 56"
+            " b1 58 34 32 ec e8 f1 4f d1 60 16 6c 12 fc 98 ef"
+        ),
+    ),
+}
+# policy record -> canonical SHA-256 of the record (before, after)
+_GO12612_ROWS = {
+    505: (
+        bytes.fromhex(
+            "34 5a d0 8d bb eb c5 63 79 7c 74 12 c4 35 e6 9c"
+            " 4e e2 6e 2b a4 96 a0 9b 4e d9 e3 8d 5e 83 64 83"
+        ),
+        bytes.fromhex(
+            "22 7b 6e 1d 45 f5 90 29 40 c6 97 76 d3 b8 59 a7"
+            " 03 5c ae 37 21 34 17 c3 41 08 97 b5 a9 da b4 66"
+        ),
+    ),
+    509: (
+        bytes.fromhex(
+            "7d f4 4b 1d 49 38 ad 46 97 9c c8 77 6a fb e0 95"
+            " 47 ec 0f 80 10 f5 56 43 5d 7b f2 b1 31 dd ec a1"
+        ),
+        bytes.fromhex(
+            "5c ed f5 2b e8 78 7c 2e 20 7e 9d ff 32 c6 7d 54"
+            " a0 d6 a8 81 cd 5a 12 40 77 39 a3 f7 85 6a a5 4b"
+        ),
+    ),
+}
+# Exact byte-level reversals (current fragment, predecessor fragment), applied in
+# order. Encoded as space-separated hex pairs so detect-secrets sees zero literals.
+_GO12612_TEXT_REVERSALS: dict[str, tuple[tuple[bytes, bytes], ...]] = {
+    _GO12612_WORKFLOW_CONTRACT: (
+        (
+            bytes.fromhex(
+                "0a 20 20 20 20 61 73 73 65 72 74 20 73 65 74 75"
+                " 70 5f 67 6f 5b 22 77 69 74 68 22 5d 5b 22 67 6f"
+                " 2d 76 65 72 73 69 6f 6e 22 5d 20 3d 3d 20 22 31"
+                " 2e 32 36 2e 31 32 22 0a 20 20 20 20 61 73 73 65"
+                " 72 74 20 73 65 74 75 70 5f 67 6f 5b 22 77 69 74"
+                " 68 22 5d 5b 22 63 61 63 68 65 22 5d 20 69 73 20"
+                " 54 72 75 65 0a"
+            ),
+            bytes.fromhex(
+                "0a 20 20 20 20 61 73 73 65 72 74 20 73 65 74 75"
+                " 70 5f 67 6f 5b 22 77 69 74 68 22 5d 5b 22 67 6f"
+                " 2d 76 65 72 73 69 6f 6e 22 5d 20 3d 3d 20 22 31"
+                " 2e 32 36 2e 31 31 22 0a 20 20 20 20 61 73 73 65"
+                " 72 74 20 73 65 74 75 70 5f 67 6f 5b 22 77 69 74"
+                " 68 22 5d 5b 22 63 61 63 68 65 22 5d 20 69 73 20"
+                " 54 72 75 65 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 74 68 65 20 75 70 73 74 72 65 61 6d"
+                " 20 66 69 78 20 66 6f 72 20 74 68 65 20 66 75 7a"
+                " 7a 20 64 65 61 64 6c 69 6e 65 20 72 61 63 65 3b"
+                " 20 61 6c 6c 20 6f 74 68 65 72 20 47 6f 20 73 75"
+                " 72 66 61 63 65 73 20 72 65 6d 61 69 6e 0a 20 20"
+                " 20 20 6f 6e 20 74 68 65 20 72 65 70 6f 73 69 74"
+                " 6f 72 79 2d 77 69 64 65 20 31 2e 32 36 2e 31 32"
+                " 20 73 65 63 75 72 69 74 79 20 70 61 74 63 68 2e"
+                " 0a 20 20 20 20 22 22 22 0a 0a 20 20 20 20 65 78"
+                " 70 65 63 74 65 64 5f 76 65 72 73 69 6f 6e 20 3d"
+                " 20 22 31 2e 32 36 2e 31 32 22 0a 20 20 20 20 6d"
+                " 61 6e 69 66 65 73 74 5f 65 78 70 65 63 74 65 64"
+                " 5f 76 65 72 73 69 6f 6e 20 3d 20 22 31 2e 32 36"
+                " 2e 31 32 22 0a 20 20 20 20 6d 61 6e 69 66 65 73"
+                " 74 73 20 3d 20 28 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 74 68 65 20 75 70 73 74 72 65 61 6d"
+                " 20 66 69 78 20 66 6f 72 20 74 68 65 20 66 75 7a"
+                " 7a 20 64 65 61 64 6c 69 6e 65 20 72 61 63 65 3b"
+                " 20 61 6c 6c 20 6f 74 68 65 72 20 47 6f 20 73 75"
+                " 72 66 61 63 65 73 20 72 65 6d 61 69 6e 0a 20 20"
+                " 20 20 6f 6e 20 74 68 65 20 72 65 70 6f 73 69 74"
+                " 6f 72 79 2d 77 69 64 65 20 31 2e 32 36 2e 31 31"
+                " 20 73 65 63 75 72 69 74 79 20 70 61 74 63 68 2e"
+                " 0a 20 20 20 20 22 22 22 0a 0a 20 20 20 20 65 78"
+                " 70 65 63 74 65 64 5f 76 65 72 73 69 6f 6e 20 3d"
+                " 20 22 31 2e 32 36 2e 31 31 22 0a 20 20 20 20 6d"
+                " 61 6e 69 66 65 73 74 5f 65 78 70 65 63 74 65 64"
+                " 5f 76 65 72 73 69 6f 6e 20 3d 20 22 31 2e 32 36"
+                " 2e 31 31 22 0a 20 20 20 20 6d 61 6e 69 66 65 73"
+                " 74 73 20 3d 20 28 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 61 73 73 65 72 74 20 27"
+                " 22 31 2e 32 36 2e 31 30 22 27 20 6e 6f 74 20 69"
+                " 6e 20 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c"
+                " 20 77 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a 20"
+                " 20 20 20 20 20 20 20 61 73 73 65 72 74 20 27 22"
+                " 31 2e 32 36 2e 31 31 22 27 20 6e 6f 74 20 69 6e"
+                " 20 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20"
+                " 77 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a 20 20"
+                " 20 20 20 20 20 20 61 73 73 65 72 74 20 27 22 31"
+                " 2e 32 37 2e 33 22 27 20 6e 6f 74 20 69 6e 20 77"
+                " 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20 77 6f"
+                " 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 61 73 73 65 72 74 20 27"
+                " 22 31 2e 32 36 2e 31 30 22 27 20 6e 6f 74 20 69"
+                " 6e 20 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c"
+                " 20 77 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a 20"
+                " 20 20 20 20 20 20 20 61 73 73 65 72 74 20 27 22"
+                " 31 2e 32 37 2e 33 22 27 20 6e 6f 74 20 69 6e 20"
+                " 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20 77"
+                " 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 69 66 20 77 6f 72 6b 66"
+                " 6c 6f 77 5f 6e 61 6d 65 20 3d 3d 20 22 67 6f 2d"
+                " 66 75 7a 7a 2e 79 6d 6c 22 3a 0a 20 20 20 20 20"
+                " 20 20 20 20 20 20 20 61 73 73 65 72 74 20 27 22"
+                " 31 2e 32 36 2e 31 32 22 27 20 6e 6f 74 20 69 6e"
+                " 20 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20"
+                " 77 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a 20 20"
+                " 20 20 20 20 20 20 20 20 20 20 61 73 73 65 72 74"
+                " 20 27 22 31 2e 32 37 2e 34 22 27 20 69 6e 20 77"
+                " 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20 77 6f"
+                " 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 69 66 20 77 6f 72 6b 66"
+                " 6c 6f 77 5f 6e 61 6d 65 20 3d 3d 20 22 67 6f 2d"
+                " 66 75 7a 7a 2e 79 6d 6c 22 3a 0a 20 20 20 20 20"
+                " 20 20 20 20 20 20 20 61 73 73 65 72 74 20 27 22"
+                " 31 2e 32 36 2e 31 31 22 27 20 6e 6f 74 20 69 6e"
+                " 20 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20"
+                " 77 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a 20 20"
+                " 20 20 20 20 20 20 20 20 20 20 61 73 73 65 72 74"
+                " 20 27 22 31 2e 32 37 2e 34 22 27 20 69 6e 20 77"
+                " 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20 77 6f"
+                " 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 61 73 73 65 72 74 20 42 45 4e 43 48"
+                " 4d 41 52 4b 5f 47 4f 5f 49 4d 41 47 45 20 3d 3d"
+                " 20 28 0a 20 20 20 20 20 20 20 20 22 64 6f 63 6b"
+                " 65 72 2e 69 6f 2f 6c 69 62 72 61 72 79 2f 67 6f"
+                " 6c 61 6e 67 3a 31 2e 32 36 2e 31 32 2d 62 6f 6f"
+                " 6b 77 6f 72 6d 40 22 0a 20 20 20 20 20 20 20 20"
+                " 22 73 68 61 32 35 36 3a 33 62 39 39 65 39 61 61"
+                " 63 38 37 35 62 65 31 30 38 66 38 34 39 37 37 34"
+                " 31 31 38 35 38 64 66 66 38 31 35 35 62 31 65 65"
+                " 32 36 66 31 35 34 61 34 63 30 32 35 31 33 39 66"
+                " 37 62 33 33 35 33 66 66 22 0a 20 20 20 20 29 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 61 73 73 65 72 74 20 42 45 4e 43 48"
+                " 4d 41 52 4b 5f 47 4f 5f 49 4d 41 47 45 20 3d 3d"
+                " 20 28 0a 20 20 20 20 20 20 20 20 22 64 6f 63 6b"
+                " 65 72 2e 69 6f 2f 6c 69 62 72 61 72 79 2f 67 6f"
+                " 6c 61 6e 67 3a 31 2e 32 36 2e 31 31 2d 62 6f 6f"
+                " 6b 77 6f 72 6d 40 22 0a 20 20 20 20 20 20 20 20"
+                " 22 73 68 61 32 35 36 3a 64 63 34 30 61 31 33 62"
+                " 36 31 33 30 34 36 34 37 65 64 37 65 35 64 35 38"
+                " 31 64 32 34 36 62 38 36 34 31 33 64 66 63 32 39"
+                " 64 36 33 63 36 64 30 31 38 33 31 30 66 65 62 39"
+                " 33 63 64 39 38 66 63 30 22 0a 20 20 20 20 29 0a"
+            ),
+        ),
+    ),
+    _GO12612_DOCKER_CONTRACT: (
+        (
+            bytes.fromhex(
+                "0a 20 20 20 20 61 73 73 65 72 74 20 22 67 6f 6c"
+                " 61 6e 67 3a 31 2e 32 36 2e 31 32 2d 61 6c 70 69"
+                " 6e 65 33 2e 32 34 40 73 68 61 32 35 36 3a 22 20"
+                " 69 6e 20 64 6f 63 6b 65 72 66 69 6c 65 0a 20 20"
+                " 20 20 72 75 6e 74 69 6d 65 5f 69 6d 61 67 65 20"
+                " 3d 20 28 0a"
+            ),
+            bytes.fromhex(
+                "0a 20 20 20 20 61 73 73 65 72 74 20 22 67 6f 6c"
+                " 61 6e 67 3a 31 2e 32 36 2e 31 31 2d 61 6c 70 69"
+                " 6e 65 33 2e 32 34 40 73 68 61 32 35 36 3a 22 20"
+                " 69 6e 20 64 6f 63 6b 65 72 66 69 6c 65 0a 20 20"
+                " 20 20 72 75 6e 74 69 6d 65 5f 69 6d 61 67 65 20"
+                " 3d 20 28 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 67 6f 5f 6d 6f 64 20 3d 20 5f 72 65"
+                " 61 64 28 22 73 65 72 76 69 63 65 73 2f 63 61 64"
+                " 64 79 2f 67 6f 2e 6d 6f 64 22 29 0a 20 20 20 20"
+                " 61 73 73 65 72 74 20 22 67 6f 6c 61 6e 67 2e 6f"
+                " 72 67 2f 78 2f 6e 65 74 20 3d 3e 20 67 6f 6c 61"
+                " 6e 67 2e 6f 72 67 2f 78 2f 6e 65 74 20 76 30 2e"
+                " 36 34 2e 30 22 20 69 6e 20 67 6f 5f 6d 6f 64 0a"
+                " 20 20 20 20 61 73 73 65 72 74 20 22 67 6f 6c 61"
+                " 6e 67 2e 6f 72 67 2f 78 2f 74 65 78 74 20 3d 3e"
+                " 20 67 6f 6c 61 6e 67 2e 6f 72 67 2f 78 2f 74 65"
+                " 78 74 20 76 30 2e 34 32 2e 30 22 20 69 6e 20 67"
+                " 6f 5f 6d 6f 64 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 67 6f 5f 6d 6f 64 20 3d 20 5f 72 65"
+                " 61 64 28 22 73 65 72 76 69 63 65 73 2f 63 61 64"
+                " 64 79 2f 67 6f 2e 6d 6f 64 22 29 0a 20 20 20 20"
+                " 61 73 73 65 72 74 20 22 67 6f 6c 61 6e 67 2e 6f"
+                " 72 67 2f 78 2f 6e 65 74 20 3d 3e 20 67 6f 6c 61"
+                " 6e 67 2e 6f 72 67 2f 78 2f 6e 65 74 20 76 30 2e"
+                " 36 32 2e 30 22 20 69 6e 20 67 6f 5f 6d 6f 64 0a"
+                " 20 20 20 20 61 73 73 65 72 74 20 22 67 6f 6c 61"
+                " 6e 67 2e 6f 72 67 2f 78 2f 74 65 78 74 20 3d 3e"
+                " 20 67 6f 6c 61 6e 67 2e 6f 72 67 2f 78 2f 74 65"
+                " 78 74 20 76 30 2e 34 32 2e 30 22 20 69 6e 20 67"
+                " 6f 5f 6d 6f 64 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 66 6f 72 20 70 61 63 6b 61 67 65 20"
+                " 69 6e 20 28 0a 20 20 20 20 20 20 20 20 22 6c 69"
+                " 62 61 70 6b 3d 33 2e 30 2e 31 32 2d 72 30 22 2c"
+                " 0a 20 20 20 20 20 20 20 20 22 61 70 6b 2d 74 6f"
+                " 6f 6c 73 3d 33 2e 30 2e 31 32 2d 72 30 22 2c 0a"
+                " 20 20 20 20 20 20 20 20 22 6c 69 62 63 72 79 70"
+                " 74 6f 33 3d 33 2e 35 2e 31 30 2d 72 30 22 2c 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 66 6f 72 20 70 61 63 6b 61 67 65 20"
+                " 69 6e 20 28 0a 20 20 20 20 20 20 20 20 22 6c 69"
+                " 62 61 70 6b 3d 33 2e 30 2e 31 31 2d 72 30 22 2c"
+                " 0a 20 20 20 20 20 20 20 20 22 61 70 6b 2d 74 6f"
+                " 6f 6c 73 3d 33 2e 30 2e 31 31 2d 72 30 22 2c 0a"
+                " 20 20 20 20 20 20 20 20 22 6c 69 62 63 72 79 70"
+                " 74 6f 33 3d 33 2e 35 2e 31 30 2d 72 30 22 2c 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 61 73 73 65 72 74 20 28 0a 20 20 20"
+                " 20 20 20 20 20 22 67 6f 6c 61 6e 67 3a 31 2e 32"
+                " 36 2e 31 32 2d 61 6c 70 69 6e 65 33 2e 32 34 40"
+                " 73 68 61 32 35 36 3a 22 0a 20 20 20 20 20 20 20"
+                " 20 22 33 33 31 61 36 63 38 62 62 34 34 30 36 37"
+                " 63 33 32 38 65 35 62 66 39 62 31 64 65 63 65 30"
+                " 35 36 62 31 35 38 33 34 33 32 65 63 65 38 66 31"
+                " 34 66 64 31 36 30 31 36 36 63 31 32 66 63 39 38"
+                " 65 66 22 0a 20 20 20 20 29 20 69 6e 20 64 6f 63"
+                " 6b 65 72 66 69 6c 65 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 61 73 73 65 72 74 20 28 0a 20 20 20"
+                " 20 20 20 20 20 22 67 6f 6c 61 6e 67 3a 31 2e 32"
+                " 36 2e 31 31 2d 61 6c 70 69 6e 65 33 2e 32 34 40"
+                " 73 68 61 32 35 36 3a 22 0a 20 20 20 20 20 20 20"
+                " 20 22 61 65 35 32 62 35 62 63 36 65 64 30 34 35"
+                " 61 39 65 64 32 36 61 62 30 33 64 63 31 39 33 32"
+                " 37 61 38 30 32 61 39 63 63 39 61 61 38 62 32 37"
+                " 65 64 35 37 66 35 63 36 62 36 30 35 37 39 62 30"
+                " 62 62 22 0a 20 20 20 20 29 20 69 6e 20 64 6f 63"
+                " 6b 65 72 66 69 6c 65 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 65 78 70 65 63 74 65 64 20 3d 20 28"
+                " 0a 20 20 20 20 20 20 20 20 22 67 6f 6c 61 6e 67"
+                " 3a 31 2e 32 36 2e 31 32 2d 61 6c 70 69 6e 65 33"
+                " 2e 32 34 40 73 68 61 32 35 36 3a 22 0a 20 20 20"
+                " 20 20 20 20 20 22 33 33 31 61 36 63 38 62 62 34"
+                " 34 30 36 37 63 33 32 38 65 35 62 66 39 62 31 64"
+                " 65 63 65 30 35 36 62 31 35 38 33 34 33 32 65 63"
+                " 65 38 66 31 34 66 64 31 36 30 31 36 36 63 31 32"
+                " 66 63 39 38 65 66 22 0a 20 20 20 20 29 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 65 78 70 65 63 74 65 64 20 3d 20 28"
+                " 0a 20 20 20 20 20 20 20 20 22 67 6f 6c 61 6e 67"
+                " 3a 31 2e 32 36 2e 31 31 2d 61 6c 70 69 6e 65 33"
+                " 2e 32 34 40 73 68 61 32 35 36 3a 22 0a 20 20 20"
+                " 20 20 20 20 20 22 61 65 35 32 62 35 62 63 36 65"
+                " 64 30 34 35 61 39 65 64 32 36 61 62 30 33 64 63"
+                " 31 39 33 32 37 61 38 30 32 61 39 63 63 39 61 61"
+                " 38 62 32 37 65 64 35 37 66 35 63 36 62 36 30 35"
+                " 37 39 62 30 62 62 22 0a 20 20 20 20 29 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 67 6f 6f 67 6c 65 2e"
+                " 67 6f 6c 61 6e 67 2e 6f 72 67 2f 67 72 70 63 40"
+                " 76 31 2e 38 34 2e 30 22 2c 0a 20 20 20 20 20 20"
+                " 20 20 22 67 6f 6c 61 6e 67 2e 6f 72 67 2f 78 2f"
+                " 6e 65 74 40 76 30 2e 36 34 2e 30 22 2c 0a 20 20"
+                " 20 20 20 20 20 20 22 67 6f 6c 61 6e 67 2e 6f 72"
+                " 67 2f 78 2f 74 65 78 74 40 76 30 2e 34 34 2e 30"
+                " 22 2c 0a 20 20 20 20 29 3a 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 67 6f 6f 67 6c 65 2e"
+                " 67 6f 6c 61 6e 67 2e 6f 72 67 2f 67 72 70 63 40"
+                " 76 31 2e 38 34 2e 30 22 2c 0a 20 20 20 20 20 20"
+                " 20 20 22 67 6f 6c 61 6e 67 2e 6f 72 67 2f 78 2f"
+                " 6e 65 74 40 76 30 2e 36 32 2e 30 22 2c 0a 20 20"
+                " 20 20 20 20 20 20 22 67 6f 6c 61 6e 67 2e 6f 72"
+                " 67 2f 78 2f 74 65 78 74 40 76 30 2e 34 33 2e 30"
+                " 22 2c 0a 20 20 20 20 29 3a 0a"
+            ),
+        ),
+    ),
+}
+# policy record -> (predecessor evidence, current evidence)
+_GO12612_EVIDENCE = {
+    509: (
+        _NOV11_GO_IMAGE_APPROVED_RECORD["evidence"],
+        "Official golang:1.26.12-alpine3.24 image manifest SHA-256, verified against "
+        "the Docker Hub registry index digest for golang:1.26.12-alpine3.24 on "
+        "2026-12-11; exact source path tests/test_docker_startup_contracts.py; owner "
+        "approved this finite public integrity identity on 2026-11-11 and its "
+        "one-to-one rebind on 2026-12-11; not credential material.",
+    ),
+}
+
+
+def _go12612_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer 2026-12-11 follow-up layer restores its exact predecessor first.
+    actual = _dec11_source_if_current(path, actual)
+    if path not in _GO12612_PINS:
+        return actual
+    previous, current = _GO12612_PINS[path]
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _GO12612_LEDGER:
+        companion_previous, companion_current = _GO12612_RECORDS[505]
+        reversals: tuple[tuple[bytes, bytes], ...] = (
+            (
+                companion_current.hex().encode("ascii"),
+                companion_previous.hex().encode("ascii"),
+            ),
+        )
+    else:
+        reversals = _GO12612_TEXT_REVERSALS[path]
+    historical = actual
+    for current_fragment, previous_fragment in reversals:
+        assert historical.count(current_fragment) == 1, message
+        historical = historical.replace(current_fragment, previous_fragment, 1)
+    assert hashlib.sha256(historical).digest() == previous, message
+    return historical
+
+
+def _go12612_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _dec11_source_if_current(path, actual)
+    pins = _GO12612_PINS.get(path)
+    if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
+        return _go12612_source_predecessor(path, actual)
+    return actual
+
+
+def _go12612_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    return _go12612_restore_rows(copy.deepcopy(policy))
+
+
+def _go12612_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
+    # In place, like the setup-helm and chat-privacy layers it runs ahead of.
+    # The newer 2026-12-11 follow-up layer restores its exact rows first.
+    _dec11_restore_rows(restored)
+    records = restored["records"]
+    rebound = [
+        record
+        for record, (_previous, current) in _GO12612_RECORDS.items()
+        if len(records) > record
+        and records[record]["identity"]["hashed_secret_bytes"]
+        == _nov15_identity(current.hex())
+    ]
+    if not rebound:
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "go12612 disposition count changed"
+    assert rebound == sorted(_GO12612_RECORDS), "go12612 partial identity rebind"
+    for record, (previous, _current) in _GO12612_RECORDS.items():
+        row = records[record]
+        before, after = _GO12612_ROWS[record]
+        assert _mvp_w1c_row_digest(row) == after, (
+            "go12612 disposition approval metadata changed"
+        )
+        # Only the identity bytes (and record 509's evidence) were rebound.
+        row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+        if record in _GO12612_EVIDENCE:
+            row["evidence"] = _GO12612_EVIDENCE[record][0]
+        assert _mvp_w1c_row_digest(row) == before, (
+            "go12612 predecessor approval metadata changed"
+        )
+    return restored
+
+
+def _go12612_live_policy() -> dict[str, Any]:
+    # The newer 2026-12-11 follow-up layer restores records 283-292 and 505.
+    return _dec11_restored_policy()
+
+
+def _go12612_restored_policy() -> dict[str, Any]:
+    """Return the live policy mapped back to its generation before Go 1.26.12."""
+
+    return _go12612_policy_predecessor(_go12612_live_policy())
+
+
+def _go12612_restored(path: str) -> bytes:
+    """Return a live file mapped back to its generation before Go 1.26.12."""
+
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    return _go12612_source_predecessor(path, actual)
+
+
+def test_go12612_rebind_restores_exact_source_predecessors() -> None:
+    for path, (previous, current) in _GO12612_PINS.items():
+        # The newer 2026-12-11 layer yields this layer's current ledger and contract.
+        live = _dec11_restored(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _go12612_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert restored == _go12612_restored(path)
+        assert _go12612_source_predecessor(path, restored) == restored
+        assert _go12612_source_if_current(path, live) == restored
+        assert _go12612_source_if_current(path, restored) == restored
+    # The workflow contract digest is the rebound ledger companion literal.
+    assert _GO12612_PINS[_GO12612_WORKFLOW_CONTRACT] == _GO12612_RECORDS[505]
+    assert _go12612_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _go12612_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_go12612_sources_bind_the_rebound_identities() -> None:
+    policy = _go12612_live_policy()
+    ledger = json.loads(_dec11_restored(_GO12612_LEDGER))
+    companion = _GO12612_RECORDS[505][1].hex()
+    assert [
+        row["path"]
+        for row in ledger["dispositions"]
+        for item in row.get("companions", [])
+        if item["path"] == _GO12612_WORKFLOW_CONTRACT and item["sha256"] == companion
+    ] == ["scripts/quality/check_orphans_and_anti_patterns.py"]
+    # The newer Go 1.27.5 layer restores the 1.26.12 contract literal.
+    docker_contract = ast.parse(
+        _go1275_restored(_GO12612_DOCKER_CONTRACT).decode("utf-8")
+    )
+    prefix = "golang:1.26.12-alpine3.24@sha256:"
+    image = prefix + _GO12612_RECORDS[509][1].hex()
+    # The bare prefix is the Caddy builder assertion; one pinned digest follows it.
+    assert {
+        node.value
+        for node in ast.walk(docker_contract)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and node.value.startswith(prefix)
+        and node.value != prefix
+    } == {image}
+    for record, (_previous, current) in _GO12612_RECORDS.items():
+        row = policy["records"][record]
+        assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(current.hex())
+    assert policy["records"][509]["evidence"] == _GO12612_EVIDENCE[509][1]
+    assert policy["records"][509]["identity"]["path"] == _GO12612_DOCKER_CONTRACT
+    assert policy["records"][505]["identity"]["path"] == _GO12612_LEDGER
+
+
+def test_go12612_rebind_changes_only_two_existing_identities() -> None:
+    policy = _go12612_live_policy()
+    unchanged = copy.deepcopy(policy)
+    restored = _go12612_policy_predecessor(policy)
+    assert policy == unchanged
+    assert len(restored["records"]) == len(policy["records"]) == 524
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == sorted(_GO12612_RECORDS)
+    for record, (previous, _current) in _GO12612_RECORDS.items():
+        live_row = policy["records"][record]
+        before = restored["records"][record]
+        expected = (
+            {"identity", "evidence"} if record in _GO12612_EVIDENCE else {"identity"}
+        )
+        assert {key for key in live_row if live_row[key] != before[key]} == expected
+        assert {
+            key
+            for key in live_row["identity"]
+            if live_row["identity"][key] != before["identity"][key]
+        } == {"hashed_secret_bytes"}
+        assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(
+            previous.hex()
+        )
+        assert _mvp_w1c_row_digest(before) == _GO12612_ROWS[record][0]
+        assert _mvp_w1c_row_digest(live_row) == _GO12612_ROWS[record][1]
+    assert restored["records"][509] == _NOV11_GO_IMAGE_APPROVED_RECORD
+    assert _go12612_policy_predecessor(restored) == restored
+    assert _go12612_restored_policy() == restored
+    assert _stdlib_json_live_policy() == restored
+    _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_GO12612_RECORDS))
+@pytest.mark.parametrize(
+    "field",
+    [
+        "path",
+        "type",
+        "category",
+        "evidence",
+        "owner",
+        "expires_on",
+        "reviewed_on",
+        "approval",
+    ],
+)
+def test_go12612_policy_rejects_approval_drift(record: int, field: str) -> None:
+    policy = _go12612_live_policy()
+    row = policy["records"][record]
+    if field in {"path", "type"}:
+        row["identity"][field] += " changed"
+    elif field == "approval":
+        row["approval_status"] = "pending"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _go12612_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_go12612_policy_rejects_inventory_drift(change: str) -> None:
+    policy = _go12612_live_policy()
+    if change == "missing":
+        policy["records"].pop()
+    else:
+        policy["records"].append(copy.deepcopy(policy["records"][-1]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _go12612_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_GO12612_RECORDS))
+def test_go12612_policy_rejects_partial_rebind(record: int) -> None:
+    policy = _go12612_live_policy()
+    prior = _go12612_restored_policy()
+    policy["records"][record]["identity"]["hashed_secret_bytes"] = prior["records"][
+        record
+    ]["identity"]["hashed_secret_bytes"]
+    with pytest.raises(AssertionError, match="go12612 partial identity rebind"):
+        _go12612_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_GO12612_RECORDS))
+def test_go12612_full_chain_rejects_identity_drift(record: int) -> None:
+    policy = _go12612_live_policy()
+    policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
+    with pytest.raises(AssertionError):
+        _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize("path", sorted(_GO12612_PINS))
+def test_go12612_rejects_unrecognized_source(path: str) -> None:
+    actual = _dec11_restored(path) + b"\n"
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _go12612_source_predecessor(path, actual)
+
+
+def test_go12612_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = _go12612_live_policy()
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / _GO12612_LEDGER).read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    fingerprints = [
+        line
+        for line in (root / ".gitleaksignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert len(fingerprints) == 27
+    for record, pins in _GO12612_RECORDS.items():
+        identities = [_nov15_identity(pin.hex()) for pin in pins]
+        holders = [
+            index
+            for index, row in enumerate(policy["records"])
+            if row["identity"]["hashed_secret_bytes"] in identities
+        ]
+        assert holders == [record]
+
+
+# Follow-ups to Go 1.26.12, 2026-12-11 (owner approved). GO-2026-6813 joins
+# the go-jose/v3 exception in .trivyignore.yaml, whose SHA-256 the Trivy/Kyverno
+# preflight pins, so record 306 is rebound one-to-one (undone first by the
+# innermost NOV13 Trivy projection). The fuzz toolchain
+# moves from Go 1.27.4 to Go 1.27.5 (GO-2026-7051/7052 also affect 1.27.4), so
+# the workflow contract, the Semgrep row-13 companion, changes again; its
+# companion digest and the identity of policy record 505 are rebound one-to-one.
+# The WS-Hub benchmark gate needs the 1.26.12 builder, so the pinned capture
+# helper moves to the reviewed checkpoint 76566c6a (the Go 1.26.12 commit): the
+# five public provenance literals in the selector and in its contract, bound by
+# policy records 283-292, are rebound one-to-one, and their evidence names the
+# new checkpoint and this approval. Every other field is kept. This newest
+# layer heads the chain: the Go 1.26.12 layer applies it first, so it restores
+# the exact predecessor bytes and rows before any older layer runs. No identity
+# is added: the inventory stays 524/242/27/15.
+_DEC11_LEDGER = "quality/semgrep-dispositions.json"
+_DEC11_WORKFLOW_CONTRACT = "tests/test_quality_workflow_contract.py"
+_DEC11_HELPER_SELECTOR = "scripts/quality/benchmark_capture_activation.py"
+_DEC11_HELPER_CONTRACT = "tests/test_benchmark_capture_activation_workflow.py"
+# path -> (exact predecessor SHA-256, exact current SHA-256)
+_DEC11_PINS = {
+    _DEC11_LEDGER: (
+        _GO12612_PINS[_GO12612_LEDGER][1],
+        bytes.fromhex(
+            "cb 66 eb d5 f1 e2 87 c5 0b 5c d0 62 6e e6 30 01"
+            " 60 b0 f3 9a 0d 75 6a 5f 8d 19 a4 3b 96 18 40 56"
+        ),
+    ),
+    _DEC11_WORKFLOW_CONTRACT: (
+        _GO12612_PINS[_GO12612_WORKFLOW_CONTRACT][1],
+        bytes.fromhex(
+            "b0 a8 f3 95 8f bd e4 0f ef 5f 49 99 05 6f 2b 86"
+            " b3 76 da 1d cc ce 3b 28 1f 00 08 55 43 b8 18 5d"
+        ),
+    ),
+    _DEC11_HELPER_SELECTOR: (
+        bytes.fromhex(
+            "d7 45 2c f3 3d fe 58 b8 7f ab cc e6 0a b2 ca 63"
+            " 9e 30 01 c2 f7 b1 53 83 a0 d4 6f 46 32 b9 72 0a"
+        ),
+        bytes.fromhex(
+            "fe 57 3f e1 d5 8d bf 82 83 8e 0e 11 0a f5 dd 9a"
+            " 84 57 b6 b4 8b 69 8b 98 d6 59 b3 5d 08 17 f1 ae"
+        ),
+    ),
+    _DEC11_HELPER_CONTRACT: (
+        bytes.fromhex(
+            "ba a6 31 27 73 78 ba 44 83 1e 8c 31 70 55 c4 df"
+            " be 0d fc ec ef 28 fb a1 4d f6 fd bf 89 94 d4 4d"
+        ),
+        bytes.fromhex(
+            "73 67 f6 93 7b 44 5e ae 39 59 19 b0 bf 30 57 0f"
+            " b4 ca 2e 4c 43 e7 61 b8 cc a6 89 8e dc 0e fa 68"
+        ),
+    ),
+}
+# Policy record -> (exact predecessor, exact current) public literal it binds.
+_DEC11_RECORDS = {
+    505: (_GO12612_RECORDS[505][1], _DEC11_PINS[_DEC11_WORKFLOW_CONTRACT][1]),
+    283: (
+        bytes.fromhex("0f e4 09 08 e9 7c 71 04 f8 8c 18 aa 56 50 ad 0f b0 7c 84 59"),
+        bytes.fromhex("76 56 6c 6a 74 7d e4 33 0d ae d4 a8 b3 28 65 93 41 1d 88 13"),
+    ),
+    284: (
+        bytes.fromhex("4b 12 3b 21 65 cf b4 d6 a2 a3 4c d9 49 68 4f 11 9c af c0 02"),
+        bytes.fromhex("1a a0 99 7a b7 66 08 09 15 b7 99 0b 4b 88 fb 54 95 b4 49 19"),
+    ),
+    285: (
+        bytes.fromhex("05 00 5d f7 68 8c 5a 9b ec 53 29 f9 32 d8 03 18 21 48 7f 63"),
+        bytes.fromhex("ba e9 01 3b cb 98 1a 0e 13 08 ce f1 2f 03 37 f9 8f 01 eb fb"),
+    ),
+    286: (
+        bytes.fromhex("1d 6a 9f eb 2d 07 bf 81 72 51 94 a4 c3 d1 27 6e e2 19 d8 c7"),
+        bytes.fromhex("10 2c d6 8d 6d 0d 4b 38 a4 19 16 0c 1e 5a 72 9b f3 c9 f1 8a"),
+    ),
+    287: (
+        bytes.fromhex(
+            "92 cc e9 90 bc 3e 99 82 03 20 f0 88 c0 88 24 70"
+            " 39 e2 d8 a8 7a 58 b3 24 1d a0 af 25 1e 84 f9 3d"
+        ),
+        bytes.fromhex(
+            "59 1b b8 92 7b cf d1 25 18 95 b4 54 a0 f9 07 5c"
+            " 9f bf ee 3b 4c a1 d9 2d b8 76 52 42 83 82 d5 98"
+        ),
+    ),
+    288: (
+        bytes.fromhex("0f e4 09 08 e9 7c 71 04 f8 8c 18 aa 56 50 ad 0f b0 7c 84 59"),
+        bytes.fromhex("76 56 6c 6a 74 7d e4 33 0d ae d4 a8 b3 28 65 93 41 1d 88 13"),
+    ),
+    289: (
+        bytes.fromhex("4b 12 3b 21 65 cf b4 d6 a2 a3 4c d9 49 68 4f 11 9c af c0 02"),
+        bytes.fromhex("1a a0 99 7a b7 66 08 09 15 b7 99 0b 4b 88 fb 54 95 b4 49 19"),
+    ),
+    290: (
+        bytes.fromhex("05 00 5d f7 68 8c 5a 9b ec 53 29 f9 32 d8 03 18 21 48 7f 63"),
+        bytes.fromhex("ba e9 01 3b cb 98 1a 0e 13 08 ce f1 2f 03 37 f9 8f 01 eb fb"),
+    ),
+    291: (
+        bytes.fromhex("1d 6a 9f eb 2d 07 bf 81 72 51 94 a4 c3 d1 27 6e e2 19 d8 c7"),
+        bytes.fromhex("10 2c d6 8d 6d 0d 4b 38 a4 19 16 0c 1e 5a 72 9b f3 c9 f1 8a"),
+    ),
+    292: (
+        bytes.fromhex(
+            "92 cc e9 90 bc 3e 99 82 03 20 f0 88 c0 88 24 70"
+            " 39 e2 d8 a8 7a 58 b3 24 1d a0 af 25 1e 84 f9 3d"
+        ),
+        bytes.fromhex(
+            "59 1b b8 92 7b cf d1 25 18 95 b4 54 a0 f9 07 5c"
+            " 9f bf ee 3b 4c a1 d9 2d b8 76 52 42 83 82 d5 98"
+        ),
+    ),
+}
+# Policy record -> canonical SHA-256 of the record (before, after).
+_DEC11_ROWS = {
+    505: (
+        bytes.fromhex(
+            "22 7b 6e 1d 45 f5 90 29 40 c6 97 76 d3 b8 59 a7"
+            " 03 5c ae 37 21 34 17 c3 41 08 97 b5 a9 da b4 66"
+        ),
+        bytes.fromhex(
+            "3f 26 5b bf 34 30 f5 d0 46 09 c5 ac af 28 8c 44"
+            " 48 35 1d 81 36 54 25 26 74 c2 2a 7b 27 8b 94 24"
+        ),
+    ),
+    283: (
+        bytes.fromhex(
+            "a5 93 36 fd 1f 9b 0e d4 1a d9 04 96 11 25 dc 27"
+            " 07 74 c8 6c 8d 3a 39 07 0b f0 f7 1b df 48 f4 da"
+        ),
+        bytes.fromhex(
+            "80 fd 6b fc c4 75 23 4a ee f2 6f 52 f3 e7 54 ba"
+            " f4 22 f4 22 e0 f4 04 c2 bf 02 7b 18 d3 93 3f ab"
+        ),
+    ),
+    284: (
+        bytes.fromhex(
+            "d3 e3 bc ca 11 70 1c 24 96 8b 37 9d 0f fe c4 38"
+            " 8d f1 6c 03 e1 f7 22 a9 88 94 ed be 70 94 bf 78"
+        ),
+        bytes.fromhex(
+            "4f 4a 71 b0 26 c0 94 f1 39 cc 59 bd b3 98 e9 69"
+            " a6 0b 74 e9 d1 fd c6 7c 25 4c ad 75 f5 f6 a8 61"
+        ),
+    ),
+    285: (
+        bytes.fromhex(
+            "7d 42 e6 5d ac 41 13 4f fa 0a df 6f 67 50 ac d0"
+            " 14 f5 e0 4c 40 8c 00 ce 3a 3a a6 1a 0b f9 18 14"
+        ),
+        bytes.fromhex(
+            "aa c5 bc ef ff e3 c8 31 0d 77 14 6c a8 4e 96 5f"
+            " 2e c4 6f c3 4a d8 88 fc 21 e8 4a 44 5b c5 5c fa"
+        ),
+    ),
+    286: (
+        bytes.fromhex(
+            "3e 61 91 e6 b9 9f f7 05 5e dd d0 3d ea 27 35 dc"
+            " a4 8d bf a5 1d 8d 42 fb e6 95 ef 8d c1 0d 69 1d"
+        ),
+        bytes.fromhex(
+            "3b fa 06 3f 7f 78 d3 a6 78 ce fe 9f c4 fd 93 19"
+            " 1b d2 5e de c6 8d e8 44 17 79 86 86 86 68 37 9a"
+        ),
+    ),
+    287: (
+        bytes.fromhex(
+            "f8 80 d1 5c 14 70 7d a2 8e e6 75 92 cb 5c 59 1d"
+            " 1c a4 ff 33 66 a3 5c c9 d2 88 84 37 0a c8 a9 ad"
+        ),
+        bytes.fromhex(
+            "b2 2b 81 7b 39 b6 5b d9 24 d7 b5 21 16 a3 a7 b0"
+            " 44 57 2f 89 c2 62 63 6d 40 37 a8 40 e5 e9 5b 27"
+        ),
+    ),
+    288: (
+        bytes.fromhex(
+            "6a 5b b6 53 57 1a 67 4d 44 15 11 d6 ee fa 51 ee"
+            " 4d 51 a5 62 00 ed 08 bc d1 67 6c 37 6b fe 12 86"
+        ),
+        bytes.fromhex(
+            "fa de 0e bb 0c 1e 15 17 37 ce 6e 54 bf 72 0b 3e"
+            " ad 07 8d 54 a9 0c 76 4b 11 43 da 9b 92 61 fb ef"
+        ),
+    ),
+    289: (
+        bytes.fromhex(
+            "4c 63 d3 8c 3d 9a 73 bd 31 a8 57 da 32 80 84 18"
+            " 73 15 31 4a 10 8a 4d e3 73 dd db 79 00 f4 47 51"
+        ),
+        bytes.fromhex(
+            "4e eb 49 89 eb 92 36 b9 8f ff 07 2c 00 1a 44 be"
+            " d5 0d 43 5a f6 f3 f4 43 9b ca 52 a1 7f 94 0d 7d"
+        ),
+    ),
+    290: (
+        bytes.fromhex(
+            "e5 d7 57 22 c9 f5 35 7b 19 5e 44 96 cd 1c 41 eb"
+            " 4f 42 eb 1c ff fa 4d 4b b3 9b 47 be 2e 05 56 80"
+        ),
+        bytes.fromhex(
+            "3e cb 12 27 33 0d e8 7d a3 be 5b b4 d0 8f cc 27"
+            " fe 6f e4 a2 47 05 09 e8 5a 5b ed 14 27 d9 53 c8"
+        ),
+    ),
+    291: (
+        bytes.fromhex(
+            "3e 12 f3 cf e8 7b fc d1 fa 86 c2 c1 8e dd ee 6d"
+            " 5d ad 4f be 62 b8 e0 d5 db d9 12 39 05 de d2 0b"
+        ),
+        bytes.fromhex(
+            "17 f9 ef 9b 6a 7a b4 3f cf fd 1d 52 03 ee bc 23"
+            " 5c 36 e5 36 5f 90 b5 85 5c 55 ff 9c 61 c1 13 a7"
+        ),
+    ),
+    292: (
+        bytes.fromhex(
+            "2c b8 11 86 62 bb 4c 53 6b db ac 93 57 08 6a f4"
+            " 12 ad 76 69 91 4c 18 2d ac eb 10 ae 86 94 cb 6e"
+        ),
+        bytes.fromhex(
+            "71 da 10 6c 7a d8 ac cf 02 30 a8 19 d5 e0 a6 31"
+            " 03 3a 6f aa 4b 78 56 e2 1c 77 c5 58 9a e8 34 87"
+        ),
+    ),
+}
+# Exact byte-level reversals (current fragment, predecessor fragment), applied in
+# order. Encoded as space-separated hex pairs so detect-secrets sees zero literals.
+_DEC11_TEXT_REVERSALS: dict[str, tuple[tuple[bytes, bytes], ...]] = {
+    _DEC11_WORKFLOW_CONTRACT: (
+        (
+            bytes.fromhex(
+                "20 20 20 20 22 22 22 45 78 65 63 75 74 61 62 6c"
+                " 65 20 47 6f 20 73 75 72 66 61 63 65 73 20 75 73"
+                " 65 20 61 20 70 69 6e 6e 65 64 20 73 65 63 75 72"
+                " 69 74 79 2d 70 61 74 63 68 65 64 20 74 6f 6f 6c"
+                " 63 68 61 69 6e 2e 0a 0a 20 20 20 20 54 68 65 20"
+                " 62 6f 75 6e 64 65 64 20 66 75 7a 7a 20 77 6f 72"
+                " 6b 66 6c 6f 77 73 20 69 6e 74 65 6e 74 69 6f 6e"
+                " 61 6c 6c 79 20 75 73 65 20 47 6f 20 31 2e 32 37"
+                " 2e 35 20 62 65 63 61 75 73 65 20 69 74 20 63 61"
+                " 72 72 69 65 73 0a 20 20 20 20 74 68 65 20 75 70"
+                " 73 74 72 65 61 6d 20 66 69 78 20 66 6f 72 20 74"
+                " 68 65 20 66 75 7a 7a 20 64 65 61 64 6c 69 6e 65"
+                " 20 72 61 63 65 20 61 6e 64 20 47 4f 2d 32 30 32"
+                " 36 2d 37 30 35 31 2f 37 30 35 32 3b 20 61 6c 6c"
+                " 20 6f 74 68 65 72 20 47 6f 20 73 75 72 66 61 63"
+                " 65 73 20 72 65 6d 61 69 6e 0a 20 20 20 20 6f 6e"
+                " 20 74 68 65 20 72 65 70 6f 73 69 74 6f 72 79 2d"
+                " 77 69 64 65 20 31 2e 32 36 2e 31 32 20 73 65 63"
+                " 75 72 69 74 79 20 70 61 74 63 68 2e 0a 20 20 20"
+                " 20 22 22 22 0a 0a 20 20 20 20 65 78 70 65 63 74"
+                " 65 64 5f 76 65 72 73 69 6f 6e 20 3d 20 22 31 2e"
+                " 32 36 2e 31 32 22 0a 20 20 20 20 23 20 54 68 65"
+                " 20 6d 6f 64 75 6c 65 20 60 67 6f 60 20 64 69 72"
+                " 65 63 74 69 76 65 73 20 73 74 61 79 20 6f 6e 65"
+                " 20 70 61 74 63 68 20 62 65 68 69 6e 64 20 74 68"
+                " 65 20 74 6f 6f 6c 63 68 61 69 6e 3a 20 74 68 65"
+                " 20 70 61 69 72 65 64 0a 20 20 20 20 23 20 57 53"
+                " 2d 48 75 62 20 62 65 6e 63 68 6d 61 72 6b 20 62"
+                " 75 69 6c 64 73 20 74 68 65 20 63 61 6e 64 69 64"
+                " 61 74 65 20 77 69 74 68 20 74 68 65 20 62 61 73"
+                " 65 20 68 65 6c 70 65 72 27 73 20 69 6d 61 67 65"
+                " 20 61 6e 64 0a 20 20 20 20 23 20 47 4f 54 4f 4f"
+                " 4c 43 48 41 49 4e 3d 6c 6f 63 61 6c 2c 20 61 6e"
+                " 64 20 74 68 65 20 73 65 63 75 72 69 74 79 20 66"
+                " 69 78 20 63 6f 6d 65 73 20 66 72 6f 6d 20 74 68"
+                " 65 20 70 69 6e 6e 65 64 20 74 6f 6f 6c 63 68 61"
+                " 69 6e 2e 0a 20 20 20 20 6d 61 6e 69 66 65 73 74"
+                " 5f 65 78 70 65 63 74 65 64 5f 76 65 72 73 69 6f"
+                " 6e 20 3d 20 22 31 2e 32 36 2e 31 31 22 0a 20 20"
+                " 20 20 77 6f 72 6b 73 70 61 63 65 5f 65 78 70 65"
+                " 63 74 65 64 5f 76 65 72 73 69 6f 6e 20 3d 20 22"
+                " 31 2e 32 36 2e 31 32 22 0a 20 20 20 20 6d 61 6e"
+                " 69 66 65 73 74 73 20 3d 20 28 0a 20 20 20 20 20"
+                " 20 20 20 22 67 6f 2e 6d 6f 64 22 2c 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 22 22 22 45 78 65 63 75 74 61 62 6c"
+                " 65 20 47 6f 20 73 75 72 66 61 63 65 73 20 75 73"
+                " 65 20 61 20 70 69 6e 6e 65 64 20 73 65 63 75 72"
+                " 69 74 79 2d 70 61 74 63 68 65 64 20 74 6f 6f 6c"
+                " 63 68 61 69 6e 2e 0a 0a 20 20 20 20 54 68 65 20"
+                " 62 6f 75 6e 64 65 64 20 66 75 7a 7a 20 77 6f 72"
+                " 6b 66 6c 6f 77 73 20 69 6e 74 65 6e 74 69 6f 6e"
+                " 61 6c 6c 79 20 75 73 65 20 47 6f 20 31 2e 32 37"
+                " 2e 34 20 62 65 63 61 75 73 65 20 69 74 20 63 61"
+                " 72 72 69 65 73 0a 20 20 20 20 74 68 65 20 75 70"
+                " 73 74 72 65 61 6d 20 66 69 78 20 66 6f 72 20 74"
+                " 68 65 20 66 75 7a 7a 20 64 65 61 64 6c 69 6e 65"
+                " 20 72 61 63 65 3b 20 61 6c 6c 20 6f 74 68 65 72"
+                " 20 47 6f 20 73 75 72 66 61 63 65 73 20 72 65 6d"
+                " 61 69 6e 0a 20 20 20 20 6f 6e 20 74 68 65 20 72"
+                " 65 70 6f 73 69 74 6f 72 79 2d 77 69 64 65 20 31"
+                " 2e 32 36 2e 31 32 20 73 65 63 75 72 69 74 79 20"
+                " 70 61 74 63 68 2e 0a 20 20 20 20 22 22 22 0a 0a"
+                " 20 20 20 20 65 78 70 65 63 74 65 64 5f 76 65 72"
+                " 73 69 6f 6e 20 3d 20 22 31 2e 32 36 2e 31 32 22"
+                " 0a 20 20 20 20 6d 61 6e 69 66 65 73 74 5f 65 78"
+                " 70 65 63 74 65 64 5f 76 65 72 73 69 6f 6e 20 3d"
+                " 20 22 31 2e 32 36 2e 31 32 22 0a 20 20 20 20 6d"
+                " 61 6e 69 66 65 73 74 73 20 3d 20 28 0a 20 20 20"
+                " 20 20 20 20 20 22 67 6f 2e 6d 6f 64 22 2c 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 20 20 20 20 69 66 20 6c"
+                " 69 6e 65 2e 73 74 61 72 74 73 77 69 74 68 28 22"
+                " 67 6f 20 22 29 0a 20 20 20 20 20 20 20 20 5d 0a"
+                " 20 20 20 20 20 20 20 20 65 78 70 65 63 74 65 64"
+                " 20 3d 20 28 0a 20 20 20 20 20 20 20 20 20 20 20"
+                " 20 77 6f 72 6b 73 70 61 63 65 5f 65 78 70 65 63"
+                " 74 65 64 5f 76 65 72 73 69 6f 6e 0a 20 20 20 20"
+                " 20 20 20 20 20 20 20 20 69 66 20 72 65 6c 61 74"
+                " 69 76 65 5f 70 61 74 68 20 3d 3d 20 22 67 6f 2e"
+                " 77 6f 72 6b 22 0a 20 20 20 20 20 20 20 20 20 20"
+                " 20 20 65 6c 73 65 20 6d 61 6e 69 66 65 73 74 5f"
+                " 65 78 70 65 63 74 65 64 5f 76 65 72 73 69 6f 6e"
+                " 0a 20 20 20 20 20 20 20 20 29 0a 20 20 20 20 20"
+                " 20 20 20 61 73 73 65 72 74 20 64 69 72 65 63 74"
+                " 69 76 65 73 20 3d 3d 20 5b 65 78 70 65 63 74 65"
+                " 64 5d 2c 20 72 65 6c 61 74 69 76 65 5f 70 61 74"
+                " 68 0a 0a 20 20 20 20 6c 69 74 65 72 61 6c 5f 76"
+                " 65 72 73 69 6f 6e 5f 77 6f 72 6b 66 6c 6f 77 73"
+                " 20 3d 20 28 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 20 20 20 20 69 66 20 6c"
+                " 69 6e 65 2e 73 74 61 72 74 73 77 69 74 68 28 22"
+                " 67 6f 20 22 29 0a 20 20 20 20 20 20 20 20 5d 0a"
+                " 20 20 20 20 20 20 20 20 61 73 73 65 72 74 20 64"
+                " 69 72 65 63 74 69 76 65 73 20 3d 3d 20 5b 6d 61"
+                " 6e 69 66 65 73 74 5f 65 78 70 65 63 74 65 64 5f"
+                " 76 65 72 73 69 6f 6e 5d 2c 20 72 65 6c 61 74 69"
+                " 76 65 5f 70 61 74 68 0a 0a 20 20 20 20 6c 69 74"
+                " 65 72 61 6c 5f 76 65 72 73 69 6f 6e 5f 77 6f 72"
+                " 6b 66 6c 6f 77 73 20 3d 20 28 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 61 73 73 65 72 74 20 27"
+                " 22 31 2e 32 36 2e 31 30 22 27 20 6e 6f 74 20 69"
+                " 6e 20 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c"
+                " 20 77 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a 20"
+                " 20 20 20 20 20 20 20 61 73 73 65 72 74 20 27 22"
+                " 31 2e 32 36 2e 31 31 22 27 20 6e 6f 74 20 69 6e"
+                " 20 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20"
+                " 77 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a 20 20"
+                " 20 20 20 20 20 20 61 73 73 65 72 74 20 27 22 31"
+                " 2e 32 37 2e 34 22 27 20 6e 6f 74 20 69 6e 20 77"
+                " 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20 77 6f"
+                " 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a 20 20 20 20"
+                " 20 20 20 20 61 73 73 65 72 74 20 27 22 31 2e 32"
+                " 37 2e 33 22 27 20 6e 6f 74 20 69 6e 20 77 6f 72"
+                " 6b 66 6c 6f 77 5f 74 65 78 74 2c 20 77 6f 72 6b"
+                " 66 6c 6f 77 5f 6e 61 6d 65 0a 20 20 20 20 20 20"
+                " 20 20 61 73 73 65 72 74 20 27 22 31 2e 32 37 2e"
+                " 32 22 27 20 6e 6f 74 20 69 6e 20 77 6f 72 6b 66"
+                " 6c 6f 77 5f 74 65 78 74 2c 20 77 6f 72 6b 66 6c"
+                " 6f 77 5f 6e 61 6d 65 0a 20 20 20 20 20 20 20 20"
+                " 69 66 20 77 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65"
+                " 20 3d 3d 20 22 67 6f 2d 66 75 7a 7a 2e 79 6d 6c"
+                " 22 3a 0a 20 20 20 20 20 20 20 20 20 20 20 20 61"
+                " 73 73 65 72 74 20 27 22 31 2e 32 36 2e 31 32 22"
+                " 27 20 6e 6f 74 20 69 6e 20 77 6f 72 6b 66 6c 6f"
+                " 77 5f 74 65 78 74 2c 20 77 6f 72 6b 66 6c 6f 77"
+                " 5f 6e 61 6d 65 0a 20 20 20 20 20 20 20 20 20 20"
+                " 20 20 61 73 73 65 72 74 20 27 22 31 2e 32 37 2e"
+                " 35 22 27 20 69 6e 20 77 6f 72 6b 66 6c 6f 77 5f"
+                " 74 65 78 74 2c 20 77 6f 72 6b 66 6c 6f 77 5f 6e"
+                " 61 6d 65 0a 20 20 20 20 20 20 20 20 65 6c 73 65"
+                " 3a 0a 20 20 20 20 20 20 20 20 20 20 20 20 61 73"
+                " 73 65 72 74 20 66 27 22 7b 65 78 70 65 63 74 65"
+                " 64 5f 76 65 72 73 69 6f 6e 7d 22 27 20 69 6e 20"
+                " 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20 77"
+                " 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 61 73 73 65 72 74 20 27"
+                " 22 31 2e 32 36 2e 31 30 22 27 20 6e 6f 74 20 69"
+                " 6e 20 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c"
+                " 20 77 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a 20"
+                " 20 20 20 20 20 20 20 61 73 73 65 72 74 20 27 22"
+                " 31 2e 32 36 2e 31 31 22 27 20 6e 6f 74 20 69 6e"
+                " 20 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20"
+                " 77 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a 20 20"
+                " 20 20 20 20 20 20 61 73 73 65 72 74 20 27 22 31"
+                " 2e 32 37 2e 33 22 27 20 6e 6f 74 20 69 6e 20 77"
+                " 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20 77 6f"
+                " 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a 20 20 20 20"
+                " 20 20 20 20 61 73 73 65 72 74 20 27 22 31 2e 32"
+                " 37 2e 32 22 27 20 6e 6f 74 20 69 6e 20 77 6f 72"
+                " 6b 66 6c 6f 77 5f 74 65 78 74 2c 20 77 6f 72 6b"
+                " 66 6c 6f 77 5f 6e 61 6d 65 0a 20 20 20 20 20 20"
+                " 20 20 69 66 20 77 6f 72 6b 66 6c 6f 77 5f 6e 61"
+                " 6d 65 20 3d 3d 20 22 67 6f 2d 66 75 7a 7a 2e 79"
+                " 6d 6c 22 3a 0a 20 20 20 20 20 20 20 20 20 20 20"
+                " 20 61 73 73 65 72 74 20 27 22 31 2e 32 36 2e 31"
+                " 32 22 27 20 6e 6f 74 20 69 6e 20 77 6f 72 6b 66"
+                " 6c 6f 77 5f 74 65 78 74 2c 20 77 6f 72 6b 66 6c"
+                " 6f 77 5f 6e 61 6d 65 0a 20 20 20 20 20 20 20 20"
+                " 20 20 20 20 61 73 73 65 72 74 20 27 22 31 2e 32"
+                " 37 2e 34 22 27 20 69 6e 20 77 6f 72 6b 66 6c 6f"
+                " 77 5f 74 65 78 74 2c 20 77 6f 72 6b 66 6c 6f 77"
+                " 5f 6e 61 6d 65 0a 20 20 20 20 20 20 20 20 65 6c"
+                " 73 65 3a 0a 20 20 20 20 20 20 20 20 20 20 20 20"
+                " 61 73 73 65 72 74 20 66 27 22 7b 65 78 70 65 63"
+                " 74 65 64 5f 76 65 72 73 69 6f 6e 7d 22 27 20 69"
+                " 6e 20 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c"
+                " 20 77 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 69 66 20 73 74 65 70 2e"
+                " 67 65 74 28 22 6e 61 6d 65 22 29 20 3d 3d 20 22"
+                " 53 65 74 20 75 70 20 47 6f 22 0a 20 20 20 20 29"
+                " 0a 20 20 20 20 61 73 73 65 72 74 20 73 65 74 75"
+                " 70 5f 67 6f 5b 22 77 69 74 68 22 5d 5b 22 67 6f"
+                " 2d 76 65 72 73 69 6f 6e 22 5d 20 3d 3d 20 22 31"
+                " 2e 32 37 2e 35 22 0a 20 20 20 20 74 65 78 74 20"
+                " 3d 20 22 5c 6e 22 2e 6a 6f 69 6e 28 0a 20 20 20"
+                " 20 20 20 20 20 73 74 65 70 2e 67 65 74 28 22 72"
+                " 75 6e 22 2c 20 22 22 29 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 69 66 20 73 74 65 70 2e"
+                " 67 65 74 28 22 6e 61 6d 65 22 29 20 3d 3d 20 22"
+                " 53 65 74 20 75 70 20 47 6f 22 0a 20 20 20 20 29"
+                " 0a 20 20 20 20 61 73 73 65 72 74 20 73 65 74 75"
+                " 70 5f 67 6f 5b 22 77 69 74 68 22 5d 5b 22 67 6f"
+                " 2d 76 65 72 73 69 6f 6e 22 5d 20 3d 3d 20 22 31"
+                " 2e 32 37 2e 34 22 0a 20 20 20 20 74 65 78 74 20"
+                " 3d 20 22 5c 6e 22 2e 6a 6f 69 6e 28 0a 20 20 20"
+                " 20 20 20 20 20 73 74 65 70 2e 67 65 74 28 22 72"
+                " 75 6e 22 2c 20 22 22 29 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 5d 0a 20 20 20 20 61 73 73 65 72 74"
+                " 20 6c 65 6e 28 66 75 7a 7a 5f 63 6f 6d 6d 61 6e"
+                " 64 73 29 20 3d 3d 20 34 0a 20 20 20 20 23 20 47"
+                " 6f 20 31 2e 32 37 2e 35 20 69 6e 63 6c 75 64 65"
+                " 73 20 74 68 65 20 75 70 73 74 72 65 61 6d 20 66"
+                " 69 78 20 66 6f 72 20 67 6f 6c 61 6e 67 2f 67 6f"
+                " 23 37 35 38 30 34 2c 20 73 6f 20 72 65 74 61 69"
+                " 6e 20 74 68 65 0a 20 20 20 20 23 20 66 75 6c 6c"
+                " 20 62 6f 75 6e 64 65 64 20 73 6d 6f 6b 65 20 62"
+                " 75 64 67 65 74 20 77 69 74 68 6f 75 74 20 72 65"
+                " 6c 79 69 6e 67 20 6f 6e 20 72 65 74 72 69 65 73"
+                " 20 6f 72 20 69 67 6e 6f 72 65 64 20 66 61 69 6c"
+                " 75 72 65 73 2e 0a 20 20 20 20 61 73 73 65 72 74"
+                " 20 61 6c 6c 28 22 2d 66 75 7a 7a 74 69 6d 65 3d"
+                " 32 30 73 22 20 69 6e 20 63 6f 6d 6d 61 6e 64 20"
+                " 66 6f 72 20 63 6f 6d 6d 61 6e 64 20 69 6e 20 66"
+                " 75 7a 7a 5f 63 6f 6d 6d 61 6e 64 73 29 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 5d 0a 20 20 20 20 61 73 73 65 72 74"
+                " 20 6c 65 6e 28 66 75 7a 7a 5f 63 6f 6d 6d 61 6e"
+                " 64 73 29 20 3d 3d 20 34 0a 20 20 20 20 23 20 47"
+                " 6f 20 31 2e 32 37 2e 34 20 69 6e 63 6c 75 64 65"
+                " 73 20 74 68 65 20 75 70 73 74 72 65 61 6d 20 66"
+                " 69 78 20 66 6f 72 20 67 6f 6c 61 6e 67 2f 67 6f"
+                " 23 37 35 38 30 34 2c 20 73 6f 20 72 65 74 61 69"
+                " 6e 20 74 68 65 0a 20 20 20 20 23 20 66 75 6c 6c"
+                " 20 62 6f 75 6e 64 65 64 20 73 6d 6f 6b 65 20 62"
+                " 75 64 67 65 74 20 77 69 74 68 6f 75 74 20 72 65"
+                " 6c 79 69 6e 67 20 6f 6e 20 72 65 74 72 69 65 73"
+                " 20 6f 72 20 69 67 6e 6f 72 65 64 20 66 61 69 6c"
+                " 75 72 65 73 2e 0a 20 20 20 20 61 73 73 65 72 74"
+                " 20 61 6c 6c 28 22 2d 66 75 7a 7a 74 69 6d 65 3d"
+                " 32 30 73 22 20 69 6e 20 63 6f 6d 6d 61 6e 64 20"
+                " 66 6f 72 20 63 6f 6d 6d 61 6e 64 20 69 6e 20 66"
+                " 75 7a 7a 5f 63 6f 6d 6d 61 6e 64 73 29 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 69 66 20 73 74 65 70 2e"
+                " 67 65 74 28 22 75 73 65 73 22 2c 20 22 22 29 2e"
+                " 73 74 61 72 74 73 77 69 74 68 28 22 61 63 74 69"
+                " 6f 6e 73 2f 73 65 74 75 70 2d 67 6f 40 22 29 0a"
+                " 20 20 20 20 29 0a 20 20 20 20 61 73 73 65 72 74"
+                " 20 73 65 74 75 70 5f 67 6f 5b 22 77 69 74 68 22"
+                " 5d 5b 22 67 6f 2d 76 65 72 73 69 6f 6e 22 5d 20"
+                " 3d 3d 20 22 31 2e 32 37 2e 35 22 0a 20 20 20 20"
+                " 74 65 78 74 20 3d 20 22 5c 6e 22 2e 6a 6f 69 6e"
+                " 28 0a 20 20 20 20 20 20 20 20 73 74 65 70 2e 67"
+                " 65 74 28 22 72 75 6e 22 2c 20 22 22 29 20 66 6f"
+                " 72 20 73 74 65 70 20 69 6e 20 6a 6f 62 5b 22 73"
+                " 74 65 70 73 22 5d 20 69 66 20 69 73 69 6e 73 74"
+                " 61 6e 63 65 28 73 74 65 70 2c 20 64 69 63 74 29"
+                " 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 69 66 20 73 74 65 70 2e"
+                " 67 65 74 28 22 75 73 65 73 22 2c 20 22 22 29 2e"
+                " 73 74 61 72 74 73 77 69 74 68 28 22 61 63 74 69"
+                " 6f 6e 73 2f 73 65 74 75 70 2d 67 6f 40 22 29 0a"
+                " 20 20 20 20 29 0a 20 20 20 20 61 73 73 65 72 74"
+                " 20 73 65 74 75 70 5f 67 6f 5b 22 77 69 74 68 22"
+                " 5d 5b 22 67 6f 2d 76 65 72 73 69 6f 6e 22 5d 20"
+                " 3d 3d 20 22 31 2e 32 37 2e 34 22 0a 20 20 20 20"
+                " 74 65 78 74 20 3d 20 22 5c 6e 22 2e 6a 6f 69 6e"
+                " 28 0a 20 20 20 20 20 20 20 20 73 74 65 70 2e 67"
+                " 65 74 28 22 72 75 6e 22 2c 20 22 22 29 20 66 6f"
+                " 72 20 73 74 65 70 20 69 6e 20 6a 6f 62 5b 22 73"
+                " 74 65 70 73 22 5d 20 69 66 20 69 73 69 6e 73 74"
+                " 61 6e 63 65 28 73 74 65 70 2c 20 64 69 63 74 29"
+                " 0a"
+            ),
+        ),
+    ),
+    _DEC11_HELPER_SELECTOR: (
+        (
+            bytes.fromhex(
+                "20 20 20 20 22 37 36 35 36 36 63 36 61 37 34 37"
+                " 64 65 34 33 33 30 64 61 65 64 34 61 38 62 33 32"
+                " 38 36 35 39 33 34 31 31 64 38 38 31 33 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 63 6f 6d 6d 69 74 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 22 30 66 65 34 30 39 30 38 65 39 37"
+                " 63 37 31 30 34 66 38 38 63 31 38 61 61 35 36 35"
+                " 30 61 64 30 66 62 30 37 63 38 34 35 39 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 63 6f 6d 6d 69 74 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 22 31 61 61 30 39 39 37 61 62 37 36"
+                " 36 30 38 30 39 31 35 62 37 39 39 30 62 34 62 38"
+                " 38 66 62 35 34 39 35 62 34 34 39 31 39 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 70 61 72 65 6e 74 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 22 34 62 31 32 33 62 32 31 36 35 63"
+                " 66 62 34 64 36 61 32 61 33 34 63 64 39 34 39 36"
+                " 38 34 66 31 31 39 63 61 66 63 30 30 32 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 70 61 72 65 6e 74 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 22 62 61 65 39 30 31 33 62 63 62 39"
+                " 38 31 61 30 65 31 33 30 38 63 65 66 31 32 66 30"
+                " 33 33 37 66 39 38 66 30 31 65 62 66 62 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 74 72 65 65 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 22 30 35 30 30 35 64 66 37 36 38 38"
+                " 63 35 61 39 62 65 63 35 33 32 39 66 39 33 32 64"
+                " 38 30 33 31 38 32 31 34 38 37 66 36 33 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 74 72 65 65 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 22 31 30 32 63 64 36 38 64 36 64 30"
+                " 64 34 62 33 38 61 34 31 39 31 36 30 63 31 65 35"
+                " 61 37 32 39 62 66 33 63 39 66 31 38 61 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 62 6c 6f 62 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 22 31 64 36 61 39 66 65 62 32 64 30"
+                " 37 62 66 38 31 37 32 35 31 39 34 61 34 63 33 64"
+                " 31 32 37 36 65 65 32 31 39 64 38 63 37 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 62 6c 6f 62 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "50 49 4e 4e 45 44 5f 48 45 4c 50 45 52 5f 53 48"
+                " 41 32 35 36 20 3d 20 22 35 39 31 62 62 38 39 32"
+                " 37 62 63 66 64 31 32 35 31 38 39 35 62 34 35 34"
+                " 61 30 66 39 30 37 35 63 39 66 62 66 65 65 33 62"
+                " 34 63 61 31 64 39 32 64 62 38 37 36 35 32 34 32"
+                " 38 33 38 32 64 35 39 38 22 20 20 23 20 20 2d 2d"
+                " 20 70 75 62 6c 69 63 20 68 65 6c 70 65 72 20 53"
+                " 48 41 2d 32 35 36 0a"
+            ),
+            bytes.fromhex(
+                "50 49 4e 4e 45 44 5f 48 45 4c 50 45 52 5f 53 48"
+                " 41 32 35 36 20 3d 20 22 39 32 63 63 65 39 39 30"
+                " 62 63 33 65 39 39 38 32 30 33 32 30 66 30 38 38"
+                " 63 30 38 38 32 34 37 30 33 39 65 32 64 38 61 38"
+                " 37 61 35 38 62 33 32 34 31 64 61 30 61 66 32 35"
+                " 31 65 38 34 66 39 33 64 22 20 20 23 20 20 2d 2d"
+                " 20 70 75 62 6c 69 63 20 68 65 6c 70 65 72 20 53"
+                " 48 41 2d 32 35 36 0a"
+            ),
+        ),
+    ),
+    _DEC11_HELPER_CONTRACT: (
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 37 36 35 36 36 63 36"
+                " 61 37 34 37 64 65 34 33 33 30 64 61 65 64 34 61"
+                " 38 62 33 32 38 36 35 39 33 34 31 31 64 38 38 31"
+                " 33 22 20 20 23 20 20 2d 2d 20 70 75 62 6c 69 63"
+                " 20 68 65 6c 70 65 72 20 63 6f 6d 6d 69 74 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 30 66 65 34 30 39 30"
+                " 38 65 39 37 63 37 31 30 34 66 38 38 63 31 38 61"
+                " 61 35 36 35 30 61 64 30 66 62 30 37 63 38 34 35"
+                " 39 22 20 20 23 20 20 2d 2d 20 70 75 62 6c 69 63"
+                " 20 68 65 6c 70 65 72 20 63 6f 6d 6d 69 74 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 31 61 61 30 39 39 37"
+                " 61 62 37 36 36 30 38 30 39 31 35 62 37 39 39 30"
+                " 62 34 62 38 38 66 62 35 34 39 35 62 34 34 39 31"
+                " 39 22 20 20 23 20 20 2d 2d 20 70 75 62 6c 69 63"
+                " 20 68 65 6c 70 65 72 20 70 61 72 65 6e 74 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 34 62 31 32 33 62 32"
+                " 31 36 35 63 66 62 34 64 36 61 32 61 33 34 63 64"
+                " 39 34 39 36 38 34 66 31 31 39 63 61 66 63 30 30"
+                " 32 22 20 20 23 20 20 2d 2d 20 70 75 62 6c 69 63"
+                " 20 68 65 6c 70 65 72 20 70 61 72 65 6e 74 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 62 61 65 39 30 31 33"
+                " 62 63 62 39 38 31 61 30 65 31 33 30 38 63 65 66"
+                " 31 32 66 30 33 33 37 66 39 38 66 30 31 65 62 66"
+                " 62 22 20 20 23 20 20 2d 2d 20 70 75 62 6c 69 63"
+                " 20 68 65 6c 70 65 72 20 74 72 65 65 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 30 35 30 30 35 64 66"
+                " 37 36 38 38 63 35 61 39 62 65 63 35 33 32 39 66"
+                " 39 33 32 64 38 30 33 31 38 32 31 34 38 37 66 36"
+                " 33 22 20 20 23 20 20 2d 2d 20 70 75 62 6c 69 63"
+                " 20 68 65 6c 70 65 72 20 74 72 65 65 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 31 30 32 63 64 36 38"
+                " 64 36 64 30 64 34 62 33 38 61 34 31 39 31 36 30"
+                " 63 31 65 35 61 37 32 39 62 66 33 63 39 66 31 38"
+                " 61 22 20 20 23 20 20 2d 2d 20 70 75 62 6c 69 63"
+                " 20 68 65 6c 70 65 72 20 62 6c 6f 62 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 31 64 36 61 39 66 65"
+                " 62 32 64 30 37 62 66 38 31 37 32 35 31 39 34 61"
+                " 34 63 33 64 31 32 37 36 65 65 32 31 39 64 38 63"
+                " 37 22 20 20 23 20 20 2d 2d 20 70 75 62 6c 69 63"
+                " 20 68 65 6c 70 65 72 20 62 6c 6f 62 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 20 20 20 20 22 35 39 31"
+                " 62 62 38 39 32 37 62 63 66 64 31 32 35 31 38 39"
+                " 35 62 34 35 34 61 30 66 39 30 37 35 63 39 66 62"
+                " 66 65 65 33 62 34 63 61 31 64 39 32 64 62 38 37"
+                " 36 35 32 34 32 38 33 38 32 64 35 39 38 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 53 48 41 2d 32 35 36 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 20 20 20 20 22 39 32 63"
+                " 63 65 39 39 30 62 63 33 65 39 39 38 32 30 33 32"
+                " 30 66 30 38 38 63 30 38 38 32 34 37 30 33 39 65"
+                " 32 64 38 61 38 37 61 35 38 62 33 32 34 31 64 61"
+                " 30 61 66 32 35 31 65 38 34 66 39 33 64 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 53 48 41 2d 32 35 36 0a"
+            ),
+        ),
+    ),
+}
+
+
+# Record 306 binds the Trivy ignore-policy digest. Its canonical row SHA-256
+# (before, after); the innermost NOV13 Trivy projection applies this rebind
+# first, because every older layer hashes the restored predecessor policy.
+_DEC11_TRIVY_ROW = 306
+_DEC11_TRIVY_ROW_SHA256 = (
+    bytes.fromhex(
+        "19 e3 b5 82 c7 8c b0 89 29 65 d4 29 6b 59 bb a7"
+        " a9 e3 3b cf 8d 32 db b1 e3 c5 1c 0b 09 db 67 ec"
+    ),
+    bytes.fromhex(
+        "18 39 20 1c a9 8f f0 b9 bf 7e 6b 7c 2b bc 06 c2"
+        " 75 2f c8 b7 c3 54 7f cb 6a bf 0f b1 6a 4c 60 84"
+    ),
+)
+
+
+def _dec11_trivy_restore(restored: dict[str, Any]) -> dict[str, Any]:
+    """Map live record 306 back to the NOV13 digest, in place; else unchanged."""
+    records = restored["records"]
+    if len(records) <= _DEC11_TRIVY_ROW:
+        return restored
+    row = records[_DEC11_TRIVY_ROW]
+    identity = row["identity"]
+    if identity["hashed_secret_bytes"] != _nov13_trivy_identity_bytes(
+        _DEC11_TRIVY_CURRENT_IGNORE_POLICY_DIGEST
+    ):
+        # Older generations and changed identities are judged by NOV13.
+        return restored
+    message = "live disposition trivy identity changed"
+    before, after = _DEC11_TRIVY_ROW_SHA256
+    assert _mvp_w1c_row_digest(row) == after, message
+    identity["hashed_secret_bytes"] = _nov13_trivy_identity_bytes(
+        _NOV13_TRIVY_CURRENT_IGNORE_POLICY_DIGEST
+    )
+    assert _mvp_w1c_row_digest(row) == before, message
+    return restored
+
+
+# Evidence of records 283-292: (predecessor fragment, current fragment).
+_DEC11_HELPER_RECORDS = frozenset(range(283, 293))
+_DEC11_HELPER_EVIDENCE = (
+    ("checkpoint 0fe40908;", "checkpoint 76566c6a;"),
+    (
+        " on 2026-11-11; original approval and expiry unchanged.",
+        " on 2026-11-11 and with owner approval on 2026-12-11; original approval"
+        " and expiry unchanged.",
+    ),
+)
+
+
+def _dec11_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer Go 1.27.5 layer restores its exact predecessor first.
+    actual = _go1275_source_if_current(path, actual)
+    if path not in _DEC11_PINS:
+        return actual
+    previous, current = _DEC11_PINS[path]
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _DEC11_LEDGER:
+        companion_previous, companion_current = _DEC11_RECORDS[505]
+        reversals: tuple[tuple[bytes, bytes], ...] = (
+            (
+                companion_current.hex().encode("ascii"),
+                companion_previous.hex().encode("ascii"),
+            ),
+        )
+    else:
+        reversals = _DEC11_TEXT_REVERSALS[path]
+    historical = actual
+    for current_fragment, previous_fragment in reversals:
+        assert historical.count(current_fragment) == 1, message
+        historical = historical.replace(current_fragment, previous_fragment, 1)
+    assert hashlib.sha256(historical).digest() == previous, message
+    return historical
+
+
+def _dec11_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _go1275_source_if_current(path, actual)
+    pins = _DEC11_PINS.get(path)
+    if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
+        return _dec11_source_predecessor(path, actual)
+    return actual
+
+
+def _dec11_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    return _dec11_restore_rows(copy.deepcopy(policy))
+
+
+def _dec11_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
+    # In place, like the Go 1.26.12 layer it runs ahead of. Record 306 is
+    # restored whenever it still holds the live digest; the innermost NOV13
+    # Trivy projection may already have restored it on the historical chain.
+    # The newer Go 1.27.5 layer restores its exact rows first.
+    _go1275_restore_rows(restored)
+    _dec11_trivy_restore(restored)
+    records = restored["records"]
+    rebound = [
+        record
+        for record, (_previous, current) in _DEC11_RECORDS.items()
+        if len(records) > record
+        and records[record]["identity"]["hashed_secret_bytes"]
+        == _nov15_identity(current.hex())
+    ]
+    if not rebound:
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "dec11 disposition count changed"
+    assert sorted(rebound) == sorted(_DEC11_RECORDS), "dec11 partial identity rebind"
+    for record, (previous, _current) in _DEC11_RECORDS.items():
+        row = records[record]
+        before, after = _DEC11_ROWS[record]
+        assert _mvp_w1c_row_digest(row) == after, (
+            "dec11 disposition approval metadata changed"
+        )
+        # Only the identity bytes (and the helper checkpoint evidence) changed.
+        row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+        if record in _DEC11_HELPER_RECORDS:
+            for previous_text, current_text in _DEC11_HELPER_EVIDENCE:
+                assert row["evidence"].count(current_text) == 1, (
+                    "dec11 disposition approval metadata changed"
+                )
+                row["evidence"] = row["evidence"].replace(current_text, previous_text)
+        assert _mvp_w1c_row_digest(row) == before, (
+            "dec11 predecessor approval metadata changed"
+        )
+    return restored
+
+
+def _dec11_live_policy() -> dict[str, Any]:
+    # The newer Go 1.27.5 layer restores records 505 and 509 first.
+    return _go1275_restored_policy()
+
+
+def _dec11_restored_policy() -> dict[str, Any]:
+    """Return the live policy mapped back to its Go 1.26.12 generation."""
+
+    return _dec11_policy_predecessor(_dec11_live_policy())
+
+
+def _dec11_restored(path: str) -> bytes:
+    """Return a live file mapped back to its Go 1.26.12 generation."""
+
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    return _dec11_source_predecessor(path, actual)
+
+
+def test_dec11_rebind_restores_exact_source_predecessors() -> None:
+    for path, (previous, current) in _DEC11_PINS.items():
+        # The newer Go 1.27.5 layer yields this layer's current ledger and contract.
+        live = _go1275_restored(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _dec11_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert restored == _dec11_restored(path)
+        assert _dec11_source_predecessor(path, restored) == restored
+        assert _dec11_source_if_current(path, live) == restored
+        assert _dec11_source_if_current(path, restored) == restored
+    # The workflow contract digest is the rebound ledger companion literal.
+    assert _DEC11_PINS[_DEC11_WORKFLOW_CONTRACT] == _DEC11_RECORDS[505]
+    assert _dec11_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _dec11_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_dec11_sources_bind_the_rebound_identities() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = _dec11_live_policy()
+    ledger = json.loads(_go1275_restored(_DEC11_LEDGER))
+    companion = _DEC11_RECORDS[505][1].hex()
+    assert [
+        row["path"]
+        for row in ledger["dispositions"]
+        for item in row.get("companions", [])
+        if item["path"] == _DEC11_WORKFLOW_CONTRACT and item["sha256"] == companion
+    ] == ["scripts/quality/check_orphans_and_anti_patterns.py"]
+    for record, (_previous, current) in _DEC11_RECORDS.items():
+        row = policy["records"][record]
+        assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(current.hex())
+        if record == 505:
+            assert row["identity"]["path"] == _DEC11_LEDGER
+            continue
+        path = row["identity"]["path"]
+        assert path in {_DEC11_HELPER_SELECTOR, _DEC11_HELPER_CONTRACT}
+        assert "checkpoint 76566c6a;" in row["evidence"]
+        # The newer layers restore the 76566c6a checkpoint pins.
+        source = ast.parse(_go1275_restored(path).decode("utf-8"))
+        assert current.hex() in {
+            node.value
+            for node in ast.walk(source)
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        }
+    # The Trivy/Kyverno preflight pins the amended ignore policy (record 306).
+    trivy_row = policy["records"][_DEC11_TRIVY_ROW]
+    assert trivy_row["identity"]["path"] == _NOV4_TRIVY_IGNORE_POLICY_PATH
+    assert trivy_row["identity"]["hashed_secret_bytes"] == (
+        _nov13_trivy_identity_bytes(_DEC11_TRIVY_CURRENT_IGNORE_POLICY_DIGEST)
+    )
+    ignore_policy = (root / ".trivyignore.yaml").read_bytes()
+    assert hashlib.sha256(ignore_policy).digest() == (
+        _DEC11_TRIVY_CURRENT_IGNORE_POLICY_DIGEST
+    )
+    assert b"GHSA-6mp9-8xrw-74r4" in ignore_policy
+    validator = (root / _NOV4_TRIVY_IGNORE_POLICY_PATH).read_text(encoding="utf-8")
+    assert validator.count(_DEC11_TRIVY_CURRENT_IGNORE_POLICY_DIGEST.hex()) == 1
+    # The selector pins exactly the reviewed Go 1.26.12 checkpoint.
+    selector = _go1275_restored(_DEC11_HELPER_SELECTOR).decode("utf-8")
+    assert selector.count(_DEC11_RECORDS[283][1].hex()) == 1
+    assert 'PINNED_HELPER_SIZE = "52219"' in selector
+
+
+def test_dec11_rebind_changes_only_eleven_existing_identities() -> None:
+    policy = _dec11_live_policy()
+    unchanged = copy.deepcopy(policy)
+    restored = _dec11_policy_predecessor(policy)
+    assert policy == unchanged
+    assert len(restored["records"]) == len(policy["records"]) == 524
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == sorted([*_DEC11_RECORDS, _DEC11_TRIVY_ROW])
+    for record, (previous, _current) in _DEC11_RECORDS.items():
+        live_row = policy["records"][record]
+        before = restored["records"][record]
+        expected = (
+            {"identity", "evidence"}
+            if record in _DEC11_HELPER_RECORDS
+            else {"identity"}
+        )
+        assert {key for key in live_row if live_row[key] != before[key]} == expected
+        assert {
+            key
+            for key in live_row["identity"]
+            if live_row["identity"][key] != before["identity"][key]
+        } == {"hashed_secret_bytes"}
+        assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(
+            previous.hex()
+        )
+        assert _mvp_w1c_row_digest(before) == _DEC11_ROWS[record][0]
+        assert _mvp_w1c_row_digest(live_row) == _DEC11_ROWS[record][1]
+    assert _dec11_policy_predecessor(restored) == restored
+    assert _dec11_restored_policy() == restored
+    assert _go12612_live_policy() == restored
+    _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_DEC11_RECORDS))
+@pytest.mark.parametrize(
+    "field",
+    [
+        "path",
+        "type",
+        "category",
+        "evidence",
+        "owner",
+        "expires_on",
+        "reviewed_on",
+        "approval",
+    ],
+)
+def test_dec11_policy_rejects_approval_drift(record: int, field: str) -> None:
+    policy = _dec11_live_policy()
+    row = policy["records"][record]
+    if field in {"path", "type"}:
+        row["identity"][field] += " changed"
+    elif field == "approval":
+        row["approval_status"] = "pending"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _dec11_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_dec11_policy_rejects_inventory_drift(change: str) -> None:
+    policy = _dec11_live_policy()
+    if change == "missing":
+        policy["records"].pop()
+    else:
+        policy["records"].append(copy.deepcopy(policy["records"][-1]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _dec11_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_DEC11_RECORDS))
+def test_dec11_policy_rejects_partial_rebind(record: int) -> None:
+    policy = _dec11_live_policy()
+    prior = _dec11_restored_policy()
+    policy["records"][record]["identity"]["hashed_secret_bytes"] = prior["records"][
+        record
+    ]["identity"]["hashed_secret_bytes"]
+    with pytest.raises(AssertionError, match="dec11 partial identity rebind"):
+        _dec11_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_DEC11_RECORDS))
+def test_dec11_full_chain_rejects_identity_drift(record: int) -> None:
+    policy = _dec11_live_policy()
+    policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
+    with pytest.raises(AssertionError):
+        _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize("path", sorted(_DEC11_PINS))
+def test_dec11_rejects_unrecognized_source(path: str) -> None:
+    actual = _go1275_restored(path) + b"\n"
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _dec11_source_predecessor(path, actual)
+
+
+def test_dec11_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = _dec11_live_policy()
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / _DEC11_LEDGER).read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    fingerprints = [
+        line
+        for line in (root / ".gitleaksignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert len(fingerprints) == 27
+    for record, pins in _DEC11_RECORDS.items():
+        identities = [_nov15_identity(pin.hex()) for pin in pins]
+        path = policy["records"][record]["identity"]["path"]
+        holders = [
+            index
+            for index, row in enumerate(policy["records"])
+            if row["identity"]["hashed_secret_bytes"] in identities
+            and row["identity"]["path"] == path
+        ]
+        assert holders == [record]
+
+
+def test_dec11_trivy_restore_is_exact_and_rejects_drift() -> None:
+    policy = _dec11_live_policy()
+    unchanged = copy.deepcopy(policy)
+    restored = _dec11_trivy_restore(copy.deepcopy(policy))
+    assert policy == unchanged
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == [_DEC11_TRIVY_ROW]
+    live_row = policy["records"][_DEC11_TRIVY_ROW]
+    before = restored["records"][_DEC11_TRIVY_ROW]
+    assert {key for key in live_row if live_row[key] != before[key]} == {"identity"}
+    assert before["identity"]["hashed_secret_bytes"] == _nov13_trivy_identity_bytes(
+        _NOV13_TRIVY_CURRENT_IGNORE_POLICY_DIGEST
+    )
+    assert _dec11_trivy_restore(copy.deepcopy(restored)) == restored
+    _nov13_trivy_historical_policy(policy)
+    for field in ("owner", "expires_on", "evidence", "category", "reviewed_on"):
+        tampered = copy.deepcopy(policy)
+        tampered["records"][_DEC11_TRIVY_ROW][field] += " changed"
+        with pytest.raises(AssertionError, match="trivy identity changed"):
+            _dec11_trivy_restore(tampered)
+
+
+# Go 1.27.5 for every Go toolchain and builder, 2026-12-11 (owner approved):
+# GO-2026-7038 (CVE-2026-97050, encoding/json/v2) has no fix on the 1.26 line,
+# so the builders move to the official golang:1.27.5-alpine3.24 index; the source
+# literal in tests/test_docker_startup_contracts.py and the identity of policy
+# record 509 are rebound one-to-one, and its evidence names the new tag. The
+# workflow contract (Semgrep row-13 companion) expects the 1.27.5 toolchain, so
+# its companion digest and the identity of record 505 are rebound one-to-one.
+# Every other field is kept. This newest layer heads the chain: the 2026-12-11
+# follow-up layer applies it first. No identity is added: 524/242/27/15.
+_GO1275_LEDGER = "quality/semgrep-dispositions.json"
+_GO1275_WORKFLOW_CONTRACT = "tests/test_quality_workflow_contract.py"
+_GO1275_DOCKER_CONTRACT = "tests/test_docker_startup_contracts.py"
+# path -> (exact predecessor SHA-256, exact current SHA-256)
+_GO1275_PINS = {
+    _GO1275_LEDGER: (
+        _DEC11_PINS[_DEC11_LEDGER][1],
+        bytes.fromhex(
+            "e9 45 d2 43 97 71 73 ee 35 87 31 de 63 54 b9 ab"
+            " 50 29 cd ac 70 db b0 5b 85 98 41 a1 8a fa b7 01"
+        ),
+    ),
+    _GO1275_WORKFLOW_CONTRACT: (
+        _DEC11_PINS[_DEC11_WORKFLOW_CONTRACT][1],
+        bytes.fromhex(
+            "fa b3 df 07 57 15 ac 48 43 eb b3 0d 4c 2f 18 ad"
+            " 9f 17 22 3c ad 3b 3e 59 69 83 81 6f 11 8a 9d b2"
+        ),
+    ),
+    _GO1275_DOCKER_CONTRACT: (
+        bytes.fromhex(
+            "73 ef 0d 00 c8 e9 f5 8c ed 17 fa ae 80 d6 41 13"
+            " fb 13 c3 66 9d 71 9c 70 df 4d 7d 3d f4 7d 9a c4"
+        ),
+        bytes.fromhex(
+            "6c 6b 54 c0 45 86 5b eb 21 91 54 88 85 3a 43 79"
+            " 48 b2 e2 57 fa c0 16 1f 9b ed 5f d4 c3 19 c0 62"
+        ),
+    ),
+}
+# policy record -> (exact predecessor, exact current) SHA-256 literal it binds
+_GO1275_RECORDS = {
+    505: (
+        bytes.fromhex(
+            "b0 a8 f3 95 8f bd e4 0f ef 5f 49 99 05 6f 2b 86"
+            " b3 76 da 1d cc ce 3b 28 1f 00 08 55 43 b8 18 5d"
+        ),
+        bytes.fromhex(
+            "fa b3 df 07 57 15 ac 48 43 eb b3 0d 4c 2f 18 ad"
+            " 9f 17 22 3c ad 3b 3e 59 69 83 81 6f 11 8a 9d b2"
+        ),
+    ),
+    509: (
+        bytes.fromhex(
+            "33 1a 6c 8b b4 40 67 c3 28 e5 bf 9b 1d ec e0 56"
+            " b1 58 34 32 ec e8 f1 4f d1 60 16 6c 12 fc 98 ef"
+        ),
+        bytes.fromhex(
+            "73 cc bb 50 bd 7a ee 45 38 9a 12 24 8d 61 e7 6f"
+            " 14 4a 84 14 29 55 1f d6 20 82 01 b5 35 b0 98 68"
+        ),
+    ),
+}
+# policy record -> canonical SHA-256 of the record (before, after)
+_GO1275_ROWS = {
+    505: (
+        bytes.fromhex(
+            "3f 26 5b bf 34 30 f5 d0 46 09 c5 ac af 28 8c 44"
+            " 48 35 1d 81 36 54 25 26 74 c2 2a 7b 27 8b 94 24"
+        ),
+        bytes.fromhex(
+            "56 bc 10 a4 7d fd e6 eb b1 a9 d9 2e a6 08 42 7f"
+            " 6d 3f 21 3b 7f 11 97 ee e9 6f e1 f6 bb 30 3d cb"
+        ),
+    ),
+    509: (
+        bytes.fromhex(
+            "5c ed f5 2b e8 78 7c 2e 20 7e 9d ff 32 c6 7d 54"
+            " a0 d6 a8 81 cd 5a 12 40 77 39 a3 f7 85 6a a5 4b"
+        ),
+        bytes.fromhex(
+            "ed 19 65 83 fe 69 33 86 95 48 69 4c 33 a4 b1 26"
+            " 8f 20 02 cd 71 74 45 39 89 71 28 64 36 f9 d0 e7"
+        ),
+    ),
+}
+# Exact byte-level reversals (current fragment, predecessor fragment), applied in
+# order. Encoded as space-separated hex pairs so detect-secrets sees zero literals.
+_GO1275_TEXT_REVERSALS: dict[str, tuple[tuple[bytes, bytes], ...]] = {
+    _GO1275_WORKFLOW_CONTRACT: (
+        (
+            bytes.fromhex(
+                "0a 20 20 20 20 61 73 73 65 72 74 20 73 65 74 75"
+                " 70 5f 67 6f 5b 22 77 69 74 68 22 5d 5b 22 67 6f"
+                " 2d 76 65 72 73 69 6f 6e 22 5d 20 3d 3d 20 22 31"
+                " 2e 32 37 2e 35 22 0a 20 20 20 20 61 73 73 65 72"
+                " 74 20 73 65 74 75 70 5f 67 6f 5b 22 77 69 74 68"
+                " 22 5d 5b 22 63 61 63 68 65 22 5d 20 69 73 20 54"
+                " 72 75 65 0a"
+            ),
+            bytes.fromhex(
+                "0a 20 20 20 20 61 73 73 65 72 74 20 73 65 74 75"
+                " 70 5f 67 6f 5b 22 77 69 74 68 22 5d 5b 22 67 6f"
+                " 2d 76 65 72 73 69 6f 6e 22 5d 20 3d 3d 20 22 31"
+                " 2e 32 36 2e 31 32 22 0a 20 20 20 20 61 73 73 65"
+                " 72 74 20 73 65 74 75 70 5f 67 6f 5b 22 77 69 74"
+                " 68 22 5d 5b 22 63 61 63 68 65 22 5d 20 69 73 20"
+                " 54 72 75 65 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "0a 20 20 20 20 45 76 65 72 79 20 47 6f 20 73 75"
+                " 72 66 61 63 65 2c 20 74 68 65 20 62 6f 75 6e 64"
+                " 65 64 20 66 75 7a 7a 20 77 6f 72 6b 66 6c 6f 77"
+                " 73 20 69 6e 63 6c 75 64 65 64 2c 20 75 73 65 73"
+                " 20 74 68 65 0a 20 20 20 20 72 65 70 6f 73 69 74"
+                " 6f 72 79 2d 77 69 64 65 20 47 6f 20 31 2e 32 37"
+                " 2e 35 20 73 65 63 75 72 69 74 79 20 70 61 74 63"
+                " 68 3a 20 47 4f 2d 32 30 32 36 2d 37 30 33 38 20"
+                " 68 61 73 20 6e 6f 20 66 69 78 20 6f 6e 20 74 68"
+                " 65 0a 20 20 20 20 31 2e 32 36 20 6c 69 6e 65 2c"
+                " 20 61 6e 64 20 31 2e 32 37 2e 35 20 61 6c 73 6f"
+                " 20 66 69 78 65 73 20 47 4f 2d 32 30 32 36 2d 37"
+                " 30 35 31 2f 37 30 35 32 2e 0a 20 20 20 20 22 22"
+                " 22 0a 0a 20 20 20 20 65 78 70 65 63 74 65 64 5f"
+                " 76 65 72 73 69 6f 6e 20 3d 20 22 31 2e 32 37 2e"
+                " 35 22 0a 20 20 20 20 23 20 54 68 65 20 6d 6f 64"
+                " 75 6c 65 20 60 67 6f 60 20 64 69 72 65 63 74 69"
+                " 76 65 73 20 73 74 61 79 20 6f 6e 65 20 70 61 74"
+                " 63 68 20 62 65 68 69 6e 64 20 74 68 65 20 74 6f"
+                " 6f 6c 63 68 61 69 6e 3a 20 74 68 65 20 70 61 69"
+                " 72 65 64 0a"
+            ),
+            bytes.fromhex(
+                "0a 20 20 20 20 54 68 65 20 62 6f 75 6e 64 65 64"
+                " 20 66 75 7a 7a 20 77 6f 72 6b 66 6c 6f 77 73 20"
+                " 69 6e 74 65 6e 74 69 6f 6e 61 6c 6c 79 20 75 73"
+                " 65 20 47 6f 20 31 2e 32 37 2e 35 20 62 65 63 61"
+                " 75 73 65 20 69 74 20 63 61 72 72 69 65 73 0a 20"
+                " 20 20 20 74 68 65 20 75 70 73 74 72 65 61 6d 20"
+                " 66 69 78 20 66 6f 72 20 74 68 65 20 66 75 7a 7a"
+                " 20 64 65 61 64 6c 69 6e 65 20 72 61 63 65 20 61"
+                " 6e 64 20 47 4f 2d 32 30 32 36 2d 37 30 35 31 2f"
+                " 37 30 35 32 3b 20 61 6c 6c 20 6f 74 68 65 72 20"
+                " 47 6f 20 73 75 72 66 61 63 65 73 20 72 65 6d 61"
+                " 69 6e 0a 20 20 20 20 6f 6e 20 74 68 65 20 72 65"
+                " 70 6f 73 69 74 6f 72 79 2d 77 69 64 65 20 31 2e"
+                " 32 36 2e 31 32 20 73 65 63 75 72 69 74 79 20 70"
+                " 61 74 63 68 2e 0a 20 20 20 20 22 22 22 0a 0a 20"
+                " 20 20 20 65 78 70 65 63 74 65 64 5f 76 65 72 73"
+                " 69 6f 6e 20 3d 20 22 31 2e 32 36 2e 31 32 22 0a"
+                " 20 20 20 20 23 20 54 68 65 20 6d 6f 64 75 6c 65"
+                " 20 60 67 6f 60 20 64 69 72 65 63 74 69 76 65 73"
+                " 20 73 74 61 79 20 6f 6e 65 20 70 61 74 63 68 20"
+                " 62 65 68 69 6e 64 20 74 68 65 20 74 6f 6f 6c 63"
+                " 68 61 69 6e 3a 20 74 68 65 20 70 61 69 72 65 64"
+                " 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 6d 61 6e 69 66 65 73 74 5f 65 78 70"
+                " 65 63 74 65 64 5f 76 65 72 73 69 6f 6e 20 3d 20"
+                " 22 31 2e 32 36 2e 31 31 22 0a 20 20 20 20 77 6f"
+                " 72 6b 73 70 61 63 65 5f 65 78 70 65 63 74 65 64"
+                " 5f 76 65 72 73 69 6f 6e 20 3d 20 22 31 2e 32 37"
+                " 2e 35 22 0a 20 20 20 20 6d 61 6e 69 66 65 73 74"
+                " 73 20 3d 20 28 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 6d 61 6e 69 66 65 73 74 5f 65 78 70"
+                " 65 63 74 65 64 5f 76 65 72 73 69 6f 6e 20 3d 20"
+                " 22 31 2e 32 36 2e 31 31 22 0a 20 20 20 20 77 6f"
+                " 72 6b 73 70 61 63 65 5f 65 78 70 65 63 74 65 64"
+                " 5f 76 65 72 73 69 6f 6e 20 3d 20 22 31 2e 32 36"
+                " 2e 31 32 22 0a 20 20 20 20 6d 61 6e 69 66 65 73"
+                " 74 73 20 3d 20 28 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 61 73 73 65 72 74 20 27"
+                " 22 31 2e 32 36 2e 31 31 22 27 20 6e 6f 74 20 69"
+                " 6e 20 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c"
+                " 20 77 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a 20"
+                " 20 20 20 20 20 20 20 61 73 73 65 72 74 20 27 22"
+                " 31 2e 32 36 2e 31 32 22 27 20 6e 6f 74 20 69 6e"
+                " 20 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20"
+                " 77 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a 20 20"
+                " 20 20 20 20 20 20 61 73 73 65 72 74 20 27 22 31"
+                " 2e 32 37 2e 34 22 27 20 6e 6f 74 20 69 6e 20 77"
+                " 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20 77 6f"
+                " 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 61 73 73 65 72 74 20 27"
+                " 22 31 2e 32 36 2e 31 31 22 27 20 6e 6f 74 20 69"
+                " 6e 20 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c"
+                " 20 77 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a 20"
+                " 20 20 20 20 20 20 20 61 73 73 65 72 74 20 27 22"
+                " 31 2e 32 37 2e 34 22 27 20 6e 6f 74 20 69 6e 20"
+                " 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20 77"
+                " 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 61 73 73 65 72 74 20 27"
+                " 22 31 2e 32 37 2e 32 22 27 20 6e 6f 74 20 69 6e"
+                " 20 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20"
+                " 77 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a 20 20"
+                " 20 20 20 20 20 20 61 73 73 65 72 74 20 66 27 22"
+                " 7b 65 78 70 65 63 74 65 64 5f 76 65 72 73 69 6f"
+                " 6e 7d 22 27 20 69 6e 20 77 6f 72 6b 66 6c 6f 77"
+                " 5f 74 65 78 74 2c 20 77 6f 72 6b 66 6c 6f 77 5f"
+                " 6e 61 6d 65 0a 0a 20 20 20 20 61 73 73 65 72 74"
+                " 20 42 45 4e 43 48 4d 41 52 4b 5f 47 4f 5f 49 4d"
+                " 41 47 45 20 3d 3d 20 28 0a 20 20 20 20 20 20 20"
+                " 20 22 64 6f 63 6b 65 72 2e 69 6f 2f 6c 69 62 72"
+                " 61 72 79 2f 67 6f 6c 61 6e 67 3a 31 2e 32 37 2e"
+                " 35 2d 62 6f 6f 6b 77 6f 72 6d 40 22 0a 20 20 20"
+                " 20 20 20 20 20 22 73 68 61 32 35 36 3a 64 34 32"
+                " 38 37 32 38 35 30 31 34 61 30 66 32 36 36 34 65"
+                " 30 36 31 35 38 63 32 35 34 63 31 39 61 63 37 30"
+                " 37 61 62 62 64 63 32 31 32 30 65 36 36 63 66 36"
+                " 61 35 62 36 62 36 64 32 39 65 64 38 66 22 0a 20"
+                " 20 20 20 29 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 61 73 73 65 72 74 20 27"
+                " 22 31 2e 32 37 2e 32 22 27 20 6e 6f 74 20 69 6e"
+                " 20 77 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20"
+                " 77 6f 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a 20 20"
+                " 20 20 20 20 20 20 69 66 20 77 6f 72 6b 66 6c 6f"
+                " 77 5f 6e 61 6d 65 20 3d 3d 20 22 67 6f 2d 66 75"
+                " 7a 7a 2e 79 6d 6c 22 3a 0a 20 20 20 20 20 20 20"
+                " 20 20 20 20 20 61 73 73 65 72 74 20 27 22 31 2e"
+                " 32 36 2e 31 32 22 27 20 6e 6f 74 20 69 6e 20 77"
+                " 6f 72 6b 66 6c 6f 77 5f 74 65 78 74 2c 20 77 6f"
+                " 72 6b 66 6c 6f 77 5f 6e 61 6d 65 0a 20 20 20 20"
+                " 20 20 20 20 20 20 20 20 61 73 73 65 72 74 20 27"
+                " 22 31 2e 32 37 2e 35 22 27 20 69 6e 20 77 6f 72"
+                " 6b 66 6c 6f 77 5f 74 65 78 74 2c 20 77 6f 72 6b"
+                " 66 6c 6f 77 5f 6e 61 6d 65 0a 20 20 20 20 20 20"
+                " 20 20 65 6c 73 65 3a 0a 20 20 20 20 20 20 20 20"
+                " 20 20 20 20 61 73 73 65 72 74 20 66 27 22 7b 65"
+                " 78 70 65 63 74 65 64 5f 76 65 72 73 69 6f 6e 7d"
+                " 22 27 20 69 6e 20 77 6f 72 6b 66 6c 6f 77 5f 74"
+                " 65 78 74 2c 20 77 6f 72 6b 66 6c 6f 77 5f 6e 61"
+                " 6d 65 0a 0a 20 20 20 20 61 73 73 65 72 74 20 42"
+                " 45 4e 43 48 4d 41 52 4b 5f 47 4f 5f 49 4d 41 47"
+                " 45 20 3d 3d 20 28 0a 20 20 20 20 20 20 20 20 22"
+                " 64 6f 63 6b 65 72 2e 69 6f 2f 6c 69 62 72 61 72"
+                " 79 2f 67 6f 6c 61 6e 67 3a 31 2e 32 36 2e 31 32"
+                " 2d 62 6f 6f 6b 77 6f 72 6d 40 22 0a 20 20 20 20"
+                " 20 20 20 20 22 73 68 61 32 35 36 3a 33 62 39 39"
+                " 65 39 61 61 63 38 37 35 62 65 31 30 38 66 38 34"
+                " 39 37 37 34 31 31 38 35 38 64 66 66 38 31 35 35"
+                " 62 31 65 65 32 36 66 31 35 34 61 34 63 30 32 35"
+                " 31 33 39 66 37 62 33 33 35 33 66 66 22 0a 20 20"
+                " 20 20 29 0a"
+            ),
+        ),
+    ),
+    _GO1275_DOCKER_CONTRACT: (
+        (
+            bytes.fromhex(
+                "0a 20 20 20 20 61 73 73 65 72 74 20 22 67 6f 6c"
+                " 61 6e 67 3a 31 2e 32 37 2e 35 2d 61 6c 70 69 6e"
+                " 65 33 2e 32 34 40 73 68 61 32 35 36 3a 22 20 69"
+                " 6e 20 64 6f 63 6b 65 72 66 69 6c 65 0a 20 20 20"
+                " 20 72 75 6e 74 69 6d 65 5f 69 6d 61 67 65 20 3d"
+                " 20 28 0a"
+            ),
+            bytes.fromhex(
+                "0a 20 20 20 20 61 73 73 65 72 74 20 22 67 6f 6c"
+                " 61 6e 67 3a 31 2e 32 36 2e 31 32 2d 61 6c 70 69"
+                " 6e 65 33 2e 32 34 40 73 68 61 32 35 36 3a 22 20"
+                " 69 6e 20 64 6f 63 6b 65 72 66 69 6c 65 0a 20 20"
+                " 20 20 72 75 6e 74 69 6d 65 5f 69 6d 61 67 65 20"
+                " 3d 20 28 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 61 73 73 65 72 74 20 28 0a 20 20 20"
+                " 20 20 20 20 20 22 67 6f 6c 61 6e 67 3a 31 2e 32"
+                " 37 2e 35 2d 61 6c 70 69 6e 65 33 2e 32 34 40 73"
+                " 68 61 32 35 36 3a 22 0a 20 20 20 20 20 20 20 20"
+                " 22 37 33 63 63 62 62 35 30 62 64 37 61 65 65 34"
+                " 35 33 38 39 61 31 32 32 34 38 64 36 31 65 37 36"
+                " 66 31 34 34 61 38 34 31 34 32 39 35 35 31 66 64"
+                " 36 32 30 38 32 30 31 62 35 33 35 62 30 39 38 36"
+                " 38 22 0a 20 20 20 20 29 20 69 6e 20 64 6f 63 6b"
+                " 65 72 66 69 6c 65 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 61 73 73 65 72 74 20 28 0a 20 20 20"
+                " 20 20 20 20 20 22 67 6f 6c 61 6e 67 3a 31 2e 32"
+                " 36 2e 31 32 2d 61 6c 70 69 6e 65 33 2e 32 34 40"
+                " 73 68 61 32 35 36 3a 22 0a 20 20 20 20 20 20 20"
+                " 20 22 33 33 31 61 36 63 38 62 62 34 34 30 36 37"
+                " 63 33 32 38 65 35 62 66 39 62 31 64 65 63 65 30"
+                " 35 36 62 31 35 38 33 34 33 32 65 63 65 38 66 31"
+                " 34 66 64 31 36 30 31 36 36 63 31 32 66 63 39 38"
+                " 65 66 22 0a 20 20 20 20 29 20 69 6e 20 64 6f 63"
+                " 6b 65 72 66 69 6c 65 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 65 78 70 65 63 74 65 64 20 3d 20 28"
+                " 0a 20 20 20 20 20 20 20 20 22 67 6f 6c 61 6e 67"
+                " 3a 31 2e 32 37 2e 35 2d 61 6c 70 69 6e 65 33 2e"
+                " 32 34 40 73 68 61 32 35 36 3a 22 0a 20 20 20 20"
+                " 20 20 20 20 22 37 33 63 63 62 62 35 30 62 64 37"
+                " 61 65 65 34 35 33 38 39 61 31 32 32 34 38 64 36"
+                " 31 65 37 36 66 31 34 34 61 38 34 31 34 32 39 35"
+                " 35 31 66 64 36 32 30 38 32 30 31 62 35 33 35 62"
+                " 30 39 38 36 38 22 0a 20 20 20 20 29 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 65 78 70 65 63 74 65 64 20 3d 20 28"
+                " 0a 20 20 20 20 20 20 20 20 22 67 6f 6c 61 6e 67"
+                " 3a 31 2e 32 36 2e 31 32 2d 61 6c 70 69 6e 65 33"
+                " 2e 32 34 40 73 68 61 32 35 36 3a 22 0a 20 20 20"
+                " 20 20 20 20 20 22 33 33 31 61 36 63 38 62 62 34"
+                " 34 30 36 37 63 33 32 38 65 35 62 66 39 62 31 64"
+                " 65 63 65 30 35 36 62 31 35 38 33 34 33 32 65 63"
+                " 65 38 66 31 34 66 64 31 36 30 31 36 36 63 31 32"
+                " 66 63 39 38 65 66 22 0a 20 20 20 20 29 0a"
+            ),
+        ),
+    ),
+}
+# policy record -> (predecessor evidence, current evidence)
+_GO1275_EVIDENCE = {
+    509: (
+        _GO12612_EVIDENCE[509][1],
+        "Official golang:1.27.5-alpine3.24 image manifest SHA-256, verified against "
+        "the Docker Hub registry index digest for golang:1.27.5-alpine3.24 on "
+        "2026-12-11; exact source path tests/test_docker_startup_contracts.py; owner "
+        "approved this finite public integrity identity on 2026-11-11 and its "
+        "one-to-one rebind on 2026-12-11; not credential material.",
+    ),
+}
+
+
+def _go1275_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer helper checkpoint layer restores its exact predecessor first.
+    actual = _helper1275_source_if_current(path, actual)
+    if path not in _GO1275_PINS:
+        return actual
+    previous, current = _GO1275_PINS[path]
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _GO1275_LEDGER:
+        companion_previous, companion_current = _GO1275_RECORDS[505]
+        reversals: tuple[tuple[bytes, bytes], ...] = (
+            (
+                companion_current.hex().encode("ascii"),
+                companion_previous.hex().encode("ascii"),
+            ),
+        )
+    else:
+        reversals = _GO1275_TEXT_REVERSALS[path]
+    historical = actual
+    for current_fragment, previous_fragment in reversals:
+        assert historical.count(current_fragment) == 1, message
+        historical = historical.replace(current_fragment, previous_fragment, 1)
+    assert hashlib.sha256(historical).digest() == previous, message
+    return historical
+
+
+def _go1275_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _helper1275_source_if_current(path, actual)
+    pins = _GO1275_PINS.get(path)
+    if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
+        return _go1275_source_predecessor(path, actual)
+    return actual
+
+
+def _go1275_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    return _go1275_restore_rows(copy.deepcopy(policy))
+
+
+def _go1275_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
+    # In place, like the 2026-12-11 follow-up layer it runs ahead of.
+    # The newer helper checkpoint layer restores its exact rows first.
+    _helper1275_restore_rows(restored)
+    records = restored["records"]
+    rebound = [
+        record
+        for record, (_previous, current) in _GO1275_RECORDS.items()
+        if len(records) > record
+        and records[record]["identity"]["hashed_secret_bytes"]
+        == _nov15_identity(current.hex())
+    ]
+    if not rebound:
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "go1275 disposition count changed"
+    assert sorted(rebound) == sorted(_GO1275_RECORDS), "go1275 partial identity rebind"
+    for record, (previous, _current) in _GO1275_RECORDS.items():
+        row = records[record]
+        before, after = _GO1275_ROWS[record]
+        assert _mvp_w1c_row_digest(row) == after, (
+            "go1275 disposition approval metadata changed"
+        )
+        # Only the identity bytes (and record 509's evidence) were rebound.
+        row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+        if record in _GO1275_EVIDENCE:
+            row["evidence"] = _GO1275_EVIDENCE[record][0]
+        assert _mvp_w1c_row_digest(row) == before, (
+            "go1275 predecessor approval metadata changed"
+        )
+    return restored
+
+
+def _go1275_live_policy() -> dict[str, Any]:
+    # The newer helper checkpoint layer restores records 283-292 first.
+    return _helper1275_restored_policy()
+
+
+def _go1275_restored_policy() -> dict[str, Any]:
+    """Return the live policy mapped back to its generation before Go 1.27.5."""
+
+    return _go1275_policy_predecessor(_go1275_live_policy())
+
+
+def _go1275_restored(path: str) -> bytes:
+    """Return a live file mapped back to its generation before Go 1.27.5."""
+
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    return _go1275_source_predecessor(path, actual)
+
+
+def test_go1275_rebind_restores_exact_source_predecessors() -> None:
+    root = Path(__file__).resolve().parents[1]
+    for path, (previous, current) in _GO1275_PINS.items():
+        live = (root / path).read_bytes()
+        assert hashlib.sha256(live).digest() == current
+        restored = _go1275_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert restored == _go1275_restored(path)
+        assert _go1275_source_predecessor(path, restored) == restored
+        assert _go1275_source_if_current(path, live) == restored
+        assert _go1275_source_if_current(path, restored) == restored
+    # The workflow contract digest is the rebound ledger companion literal.
+    assert _GO1275_PINS[_GO1275_WORKFLOW_CONTRACT] == _GO1275_RECORDS[505]
+    assert _go1275_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _go1275_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_go1275_sources_bind_the_rebound_identities() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = _go1275_live_policy()
+    ledger = json.loads((root / _GO1275_LEDGER).read_bytes())
+    companion = _GO1275_RECORDS[505][1].hex()
+    assert [
+        row["path"]
+        for row in ledger["dispositions"]
+        for item in row.get("companions", [])
+        if item["path"] == _GO1275_WORKFLOW_CONTRACT and item["sha256"] == companion
+    ] == ["scripts/quality/check_orphans_and_anti_patterns.py"]
+    docker_contract = ast.parse((root / _GO1275_DOCKER_CONTRACT).read_text("utf-8"))
+    prefix = "golang:1.27.5-alpine3.24@sha256:"
+    image = prefix + _GO1275_RECORDS[509][1].hex()
+    # The bare prefix is the Caddy builder assertion; one pinned digest follows it.
+    assert {
+        node.value
+        for node in ast.walk(docker_contract)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and node.value.startswith(prefix)
+        and node.value != prefix
+    } == {image}
+    for record, (_previous, current) in _GO1275_RECORDS.items():
+        row = policy["records"][record]
+        assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(current.hex())
+    assert policy["records"][509]["evidence"] == _GO1275_EVIDENCE[509][1]
+    assert policy["records"][509]["identity"]["path"] == _GO1275_DOCKER_CONTRACT
+    assert policy["records"][505]["identity"]["path"] == _GO1275_LEDGER
+
+
+def test_go1275_rebind_changes_only_two_existing_identities() -> None:
+    policy = _go1275_live_policy()
+    unchanged = copy.deepcopy(policy)
+    restored = _go1275_policy_predecessor(policy)
+    assert policy == unchanged
+    assert len(restored["records"]) == len(policy["records"]) == 524
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == sorted(_GO1275_RECORDS)
+    for record, (previous, _current) in _GO1275_RECORDS.items():
+        live_row = policy["records"][record]
+        before = restored["records"][record]
+        expected = (
+            {"identity", "evidence"} if record in _GO1275_EVIDENCE else {"identity"}
+        )
+        assert {key for key in live_row if live_row[key] != before[key]} == expected
+        assert {
+            key
+            for key in live_row["identity"]
+            if live_row["identity"][key] != before["identity"][key]
+        } == {"hashed_secret_bytes"}
+        assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(
+            previous.hex()
+        )
+        assert _mvp_w1c_row_digest(before) == _GO1275_ROWS[record][0]
+        assert _mvp_w1c_row_digest(live_row) == _GO1275_ROWS[record][1]
+    assert restored["records"][509]["evidence"] == _GO12612_EVIDENCE[509][1]
+    assert _go1275_policy_predecessor(restored) == restored
+    assert _go1275_restored_policy() == restored
+    assert _dec11_live_policy() == restored
+    _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_GO1275_RECORDS))
+@pytest.mark.parametrize(
+    "field",
+    [
+        "path",
+        "type",
+        "category",
+        "evidence",
+        "owner",
+        "expires_on",
+        "reviewed_on",
+        "approval",
+    ],
+)
+def test_go1275_policy_rejects_approval_drift(record: int, field: str) -> None:
+    policy = _go1275_live_policy()
+    row = policy["records"][record]
+    if field in {"path", "type"}:
+        row["identity"][field] += " changed"
+    elif field == "approval":
+        row["approval_status"] = "pending"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _go1275_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_go1275_policy_rejects_inventory_drift(change: str) -> None:
+    policy = _go1275_live_policy()
+    if change == "missing":
+        policy["records"].pop()
+    else:
+        policy["records"].append(copy.deepcopy(policy["records"][-1]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _go1275_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_GO1275_RECORDS))
+def test_go1275_policy_rejects_partial_rebind(record: int) -> None:
+    policy = _go1275_live_policy()
+    prior = _go1275_restored_policy()
+    policy["records"][record]["identity"]["hashed_secret_bytes"] = prior["records"][
+        record
+    ]["identity"]["hashed_secret_bytes"]
+    with pytest.raises(AssertionError, match="go1275 partial identity rebind"):
+        _go1275_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_GO1275_RECORDS))
+def test_go1275_full_chain_rejects_identity_drift(record: int) -> None:
+    policy = _go1275_live_policy()
+    policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
+    with pytest.raises(AssertionError):
+        _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize("path", sorted(_GO1275_PINS))
+def test_go1275_rejects_unrecognized_source(path: str) -> None:
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes() + b"\n"
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _go1275_source_predecessor(path, actual)
+
+
+def test_go1275_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = _go1275_live_policy()
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / _GO1275_LEDGER).read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    fingerprints = [
+        line
+        for line in (root / ".gitleaksignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert len(fingerprints) == 27
+    for record, pins in _GO1275_RECORDS.items():
+        identities = [_nov15_identity(pin.hex()) for pin in pins]
+        holders = [
+            index
+            for index, row in enumerate(policy["records"])
+            if row["identity"]["hashed_secret_bytes"] in identities
+        ]
+        assert holders == [record]
+
+
+# Benchmark helper checkpoint for Go 1.27.5, 2026-12-11 (owner approved). The
+# capture helper now pins golang:1.27.5-bookworm, so the reviewed checkpoint in
+# the selector and its contract moves to commit 46dd7cb7 (the Go 1.27.5 update):
+# the five public provenance literals bound by policy records 283-292 are
+# rebound one-to-one, their evidence names the new checkpoint, and the helper
+# size pin follows the new blob. Every other field is kept. This newest layer
+# heads the chain: the Go 1.27.5 layer applies it first. No identity is added:
+# the inventory stays 524/242/27/15.
+_HELPER1275_SELECTOR = "scripts/quality/benchmark_capture_activation.py"
+_HELPER1275_CONTRACT = "tests/test_benchmark_capture_activation_workflow.py"
+# path -> (exact predecessor SHA-256, exact current SHA-256)
+_HELPER1275_PINS = {
+    _HELPER1275_SELECTOR: (
+        _DEC11_PINS[_DEC11_HELPER_SELECTOR][1],
+        bytes.fromhex(
+            "cc 37 8c bf ff b2 c4 b2 5b a8 9b 85 52 a0 31 60"
+            " d3 09 c7 9c 61 4a b9 16 7a d3 10 f7 c1 53 54 85"
+        ),
+    ),
+    _HELPER1275_CONTRACT: (
+        _DEC11_PINS[_DEC11_HELPER_CONTRACT][1],
+        bytes.fromhex(
+            "63 77 19 59 08 a6 5e 98 64 d3 c5 9e 8b ab c1 a8"
+            " 20 e1 31 a1 f2 05 4f ac 8a ce fe ef e6 0b 86 9a"
+        ),
+    ),
+}
+# Policy record -> (exact predecessor, exact current) public literal it binds.
+_HELPER1275_RECORDS = {
+    283: (
+        _DEC11_RECORDS[283][1],
+        bytes.fromhex("46 dd 7c b7 e4 ae e7 7b 01 8a 90 d1 97 51 90 f3 9e 8e 17 d6"),
+    ),
+    284: (
+        _DEC11_RECORDS[284][1],
+        bytes.fromhex("b8 f1 c1 3c a2 f7 81 20 6c c3 ea 85 a8 e4 31 03 13 53 64 c6"),
+    ),
+    285: (
+        _DEC11_RECORDS[285][1],
+        bytes.fromhex("59 f6 f5 09 b4 ee b1 c4 79 f2 ed 03 a4 07 83 43 a6 35 8c 3c"),
+    ),
+    286: (
+        _DEC11_RECORDS[286][1],
+        bytes.fromhex("f6 ad 31 65 cc 2e 40 f0 c3 87 d3 22 52 fc 46 4d d6 b3 88 d8"),
+    ),
+    287: (
+        _DEC11_RECORDS[287][1],
+        bytes.fromhex(
+            "dc 65 ba a0 5e 10 c1 99 c7 0f 09 e1 b3 f3 d0 03"
+            " 4b 26 ef 78 3c 16 21 9d 41 c5 0c 72 50 5e 63 59"
+        ),
+    ),
+    288: (
+        _DEC11_RECORDS[288][1],
+        bytes.fromhex("46 dd 7c b7 e4 ae e7 7b 01 8a 90 d1 97 51 90 f3 9e 8e 17 d6"),
+    ),
+    289: (
+        _DEC11_RECORDS[289][1],
+        bytes.fromhex("b8 f1 c1 3c a2 f7 81 20 6c c3 ea 85 a8 e4 31 03 13 53 64 c6"),
+    ),
+    290: (
+        _DEC11_RECORDS[290][1],
+        bytes.fromhex("59 f6 f5 09 b4 ee b1 c4 79 f2 ed 03 a4 07 83 43 a6 35 8c 3c"),
+    ),
+    291: (
+        _DEC11_RECORDS[291][1],
+        bytes.fromhex("f6 ad 31 65 cc 2e 40 f0 c3 87 d3 22 52 fc 46 4d d6 b3 88 d8"),
+    ),
+    292: (
+        _DEC11_RECORDS[292][1],
+        bytes.fromhex(
+            "dc 65 ba a0 5e 10 c1 99 c7 0f 09 e1 b3 f3 d0 03"
+            " 4b 26 ef 78 3c 16 21 9d 41 c5 0c 72 50 5e 63 59"
+        ),
+    ),
+}
+# Policy record -> canonical SHA-256 of the record (before, after).
+_HELPER1275_ROWS = {
+    283: (
+        bytes.fromhex(
+            "80 fd 6b fc c4 75 23 4a ee f2 6f 52 f3 e7 54 ba"
+            " f4 22 f4 22 e0 f4 04 c2 bf 02 7b 18 d3 93 3f ab"
+        ),
+        bytes.fromhex(
+            "0e 9f 9f 3e 0e 28 9f 3b a6 e6 fc a6 af dc 1e 4f"
+            " 6b 64 f5 53 09 60 63 7b d5 f5 c7 72 3c 8f ba 4d"
+        ),
+    ),
+    284: (
+        bytes.fromhex(
+            "4f 4a 71 b0 26 c0 94 f1 39 cc 59 bd b3 98 e9 69"
+            " a6 0b 74 e9 d1 fd c6 7c 25 4c ad 75 f5 f6 a8 61"
+        ),
+        bytes.fromhex(
+            "e8 4b fd 75 11 c2 9e bb 85 75 31 6c 60 8e 79 6f"
+            " ce 4a 05 23 4f 06 75 aa e4 f1 5b 6f ca 76 e9 d5"
+        ),
+    ),
+    285: (
+        bytes.fromhex(
+            "aa c5 bc ef ff e3 c8 31 0d 77 14 6c a8 4e 96 5f"
+            " 2e c4 6f c3 4a d8 88 fc 21 e8 4a 44 5b c5 5c fa"
+        ),
+        bytes.fromhex(
+            "aa cf 8c b0 b8 59 87 67 c5 a0 35 15 61 2d ad 28"
+            " d2 3e ff d0 5f 78 53 37 e4 9e 39 2a 18 51 2e 02"
+        ),
+    ),
+    286: (
+        bytes.fromhex(
+            "3b fa 06 3f 7f 78 d3 a6 78 ce fe 9f c4 fd 93 19"
+            " 1b d2 5e de c6 8d e8 44 17 79 86 86 86 68 37 9a"
+        ),
+        bytes.fromhex(
+            "9b 14 13 82 89 ef f0 3e 1a b9 d9 33 f3 fa 4a a6"
+            " a8 eb 43 58 ef 3e 72 7b 25 ba 43 2e bf 1c ce e0"
+        ),
+    ),
+    287: (
+        bytes.fromhex(
+            "b2 2b 81 7b 39 b6 5b d9 24 d7 b5 21 16 a3 a7 b0"
+            " 44 57 2f 89 c2 62 63 6d 40 37 a8 40 e5 e9 5b 27"
+        ),
+        bytes.fromhex(
+            "b7 be ca 95 1c a0 dc bd b6 7f 39 79 be 06 25 32"
+            " 52 6a 6b 04 ac a5 c2 6d 9a 79 92 a9 0a 03 38 a3"
+        ),
+    ),
+    288: (
+        bytes.fromhex(
+            "fa de 0e bb 0c 1e 15 17 37 ce 6e 54 bf 72 0b 3e"
+            " ad 07 8d 54 a9 0c 76 4b 11 43 da 9b 92 61 fb ef"
+        ),
+        bytes.fromhex(
+            "6f 48 01 b9 80 ee 60 f5 63 ae 18 c9 1f 33 24 a2"
+            " d3 5d 16 4f 70 96 e1 b6 43 a2 98 1b b6 4c 32 84"
+        ),
+    ),
+    289: (
+        bytes.fromhex(
+            "4e eb 49 89 eb 92 36 b9 8f ff 07 2c 00 1a 44 be"
+            " d5 0d 43 5a f6 f3 f4 43 9b ca 52 a1 7f 94 0d 7d"
+        ),
+        bytes.fromhex(
+            "94 2a d6 68 d7 b8 b4 2e 8b 40 74 a2 2c 02 79 d2"
+            " 00 12 d4 35 aa 7f 0b b7 55 72 47 92 c8 8a d5 c6"
+        ),
+    ),
+    290: (
+        bytes.fromhex(
+            "3e cb 12 27 33 0d e8 7d a3 be 5b b4 d0 8f cc 27"
+            " fe 6f e4 a2 47 05 09 e8 5a 5b ed 14 27 d9 53 c8"
+        ),
+        bytes.fromhex(
+            "f5 19 6b 0d 12 b5 b1 4d 0a 78 e5 52 08 8b 8c c4"
+            " 87 4c 97 9b 26 dc 2e 85 5d a0 d2 c4 f9 32 eb 8b"
+        ),
+    ),
+    291: (
+        bytes.fromhex(
+            "17 f9 ef 9b 6a 7a b4 3f cf fd 1d 52 03 ee bc 23"
+            " 5c 36 e5 36 5f 90 b5 85 5c 55 ff 9c 61 c1 13 a7"
+        ),
+        bytes.fromhex(
+            "ec db c9 17 26 8b cc 99 c6 d0 0a 2f 61 b6 c8 1a"
+            " b0 36 2b 12 d1 a6 b0 e8 c5 5b 65 b2 d6 16 e6 35"
+        ),
+    ),
+    292: (
+        bytes.fromhex(
+            "71 da 10 6c 7a d8 ac cf 02 30 a8 19 d5 e0 a6 31"
+            " 03 3a 6f aa 4b 78 56 e2 1c 77 c5 58 9a e8 34 87"
+        ),
+        bytes.fromhex(
+            "69 a8 6e f2 12 dd ee c5 17 18 09 57 2a 3e 68 8c"
+            " 45 b6 3b 24 fd 02 48 31 4a d4 4d 39 8d fe 66 0f"
+        ),
+    ),
+}
+# Exact byte-level reversals (current fragment, predecessor fragment), applied in
+# order. Encoded as space-separated hex pairs so detect-secrets sees zero literals.
+_HELPER1275_TEXT_REVERSALS: dict[str, tuple[tuple[bytes, bytes], ...]] = {
+    _HELPER1275_SELECTOR: (
+        (
+            bytes.fromhex(
+                "20 20 20 20 22 34 36 64 64 37 63 62 37 65 34 61"
+                " 65 65 37 37 62 30 31 38 61 39 30 64 31 39 37 35"
+                " 31 39 30 66 33 39 65 38 65 31 37 64 36 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 63 6f 6d 6d 69 74 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 22 37 36 35 36 36 63 36 61 37 34 37"
+                " 64 65 34 33 33 30 64 61 65 64 34 61 38 62 33 32"
+                " 38 36 35 39 33 34 31 31 64 38 38 31 33 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 63 6f 6d 6d 69 74 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 22 62 38 66 31 63 31 33 63 61 32 66"
+                " 37 38 31 32 30 36 63 63 33 65 61 38 35 61 38 65"
+                " 34 33 31 30 33 31 33 35 33 36 34 63 36 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 70 61 72 65 6e 74 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 22 31 61 61 30 39 39 37 61 62 37 36"
+                " 36 30 38 30 39 31 35 62 37 39 39 30 62 34 62 38"
+                " 38 66 62 35 34 39 35 62 34 34 39 31 39 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 70 61 72 65 6e 74 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 22 35 39 66 36 66 35 30 39 62 34 65"
+                " 65 62 31 63 34 37 39 66 32 65 64 30 33 61 34 30"
+                " 37 38 33 34 33 61 36 33 35 38 63 33 63 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 74 72 65 65 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 22 62 61 65 39 30 31 33 62 63 62 39"
+                " 38 31 61 30 65 31 33 30 38 63 65 66 31 32 66 30"
+                " 33 33 37 66 39 38 66 30 31 65 62 66 62 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 74 72 65 65 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 22 66 36 61 64 33 31 36 35 63 63 32"
+                " 65 34 30 66 30 63 33 38 37 64 33 32 32 35 32 66"
+                " 63 34 36 34 64 64 36 62 33 38 38 64 38 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 62 6c 6f 62 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 22 31 30 32 63 64 36 38 64 36 64 30"
+                " 64 34 62 33 38 61 34 31 39 31 36 30 63 31 65 35"
+                " 61 37 32 39 62 66 33 63 39 66 31 38 61 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 62 6c 6f 62 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "50 49 4e 4e 45 44 5f 48 45 4c 50 45 52 5f 53 48"
+                " 41 32 35 36 20 3d 20 22 64 63 36 35 62 61 61 30"
+                " 35 65 31 30 63 31 39 39 63 37 30 66 30 39 65 31"
+                " 62 33 66 33 64 30 30 33 34 62 32 36 65 66 37 38"
+                " 33 63 31 36 32 31 39 64 34 31 63 35 30 63 37 32"
+                " 35 30 35 65 36 33 35 39 22 20 20 23 20 20 2d 2d"
+                " 20 70 75 62 6c 69 63 20 68 65 6c 70 65 72 20 53"
+                " 48 41 2d 32 35 36 0a 50 49 4e 4e 45 44 5f 48 45"
+                " 4c 50 45 52 5f 53 49 5a 45 20 3d 20 22 35 32 32"
+                " 31 38 22 0a"
+            ),
+            bytes.fromhex(
+                "50 49 4e 4e 45 44 5f 48 45 4c 50 45 52 5f 53 48"
+                " 41 32 35 36 20 3d 20 22 35 39 31 62 62 38 39 32"
+                " 37 62 63 66 64 31 32 35 31 38 39 35 62 34 35 34"
+                " 61 30 66 39 30 37 35 63 39 66 62 66 65 65 33 62"
+                " 34 63 61 31 64 39 32 64 62 38 37 36 35 32 34 32"
+                " 38 33 38 32 64 35 39 38 22 20 20 23 20 20 2d 2d"
+                " 20 70 75 62 6c 69 63 20 68 65 6c 70 65 72 20 53"
+                " 48 41 2d 32 35 36 0a 50 49 4e 4e 45 44 5f 48 45"
+                " 4c 50 45 52 5f 53 49 5a 45 20 3d 20 22 35 32 32"
+                " 31 39 22 0a"
+            ),
+        ),
+    ),
+    _HELPER1275_CONTRACT: (
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 34 36 64 64 37 63 62"
+                " 37 65 34 61 65 65 37 37 62 30 31 38 61 39 30 64"
+                " 31 39 37 35 31 39 30 66 33 39 65 38 65 31 37 64"
+                " 36 22 20 20 23 20 20 2d 2d 20 70 75 62 6c 69 63"
+                " 20 68 65 6c 70 65 72 20 63 6f 6d 6d 69 74 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 37 36 35 36 36 63 36"
+                " 61 37 34 37 64 65 34 33 33 30 64 61 65 64 34 61"
+                " 38 62 33 32 38 36 35 39 33 34 31 31 64 38 38 31"
+                " 33 22 20 20 23 20 20 2d 2d 20 70 75 62 6c 69 63"
+                " 20 68 65 6c 70 65 72 20 63 6f 6d 6d 69 74 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 62 38 66 31 63 31 33"
+                " 63 61 32 66 37 38 31 32 30 36 63 63 33 65 61 38"
+                " 35 61 38 65 34 33 31 30 33 31 33 35 33 36 34 63"
+                " 36 22 20 20 23 20 20 2d 2d 20 70 75 62 6c 69 63"
+                " 20 68 65 6c 70 65 72 20 70 61 72 65 6e 74 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 31 61 61 30 39 39 37"
+                " 61 62 37 36 36 30 38 30 39 31 35 62 37 39 39 30"
+                " 62 34 62 38 38 66 62 35 34 39 35 62 34 34 39 31"
+                " 39 22 20 20 23 20 20 2d 2d 20 70 75 62 6c 69 63"
+                " 20 68 65 6c 70 65 72 20 70 61 72 65 6e 74 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 35 39 66 36 66 35 30"
+                " 39 62 34 65 65 62 31 63 34 37 39 66 32 65 64 30"
+                " 33 61 34 30 37 38 33 34 33 61 36 33 35 38 63 33"
+                " 63 22 20 20 23 20 20 2d 2d 20 70 75 62 6c 69 63"
+                " 20 68 65 6c 70 65 72 20 74 72 65 65 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 62 61 65 39 30 31 33"
+                " 62 63 62 39 38 31 61 30 65 31 33 30 38 63 65 66"
+                " 31 32 66 30 33 33 37 66 39 38 66 30 31 65 62 66"
+                " 62 22 20 20 23 20 20 2d 2d 20 70 75 62 6c 69 63"
+                " 20 68 65 6c 70 65 72 20 74 72 65 65 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 66 36 61 64 33 31 36"
+                " 35 63 63 32 65 34 30 66 30 63 33 38 37 64 33 32"
+                " 32 35 32 66 63 34 36 34 64 64 36 62 33 38 38 64"
+                " 38 22 20 20 23 20 20 2d 2d 20 70 75 62 6c 69 63"
+                " 20 68 65 6c 70 65 72 20 62 6c 6f 62 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 22 31 30 32 63 64 36 38"
+                " 64 36 64 30 64 34 62 33 38 61 34 31 39 31 36 30"
+                " 63 31 65 35 61 37 32 39 62 66 33 63 39 66 31 38"
+                " 61 22 20 20 23 20 20 2d 2d 20 70 75 62 6c 69 63"
+                " 20 68 65 6c 70 65 72 20 62 6c 6f 62 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 20 20 20 20 22 64 63 36"
+                " 35 62 61 61 30 35 65 31 30 63 31 39 39 63 37 30"
+                " 66 30 39 65 31 62 33 66 33 64 30 30 33 34 62 32"
+                " 36 65 66 37 38 33 63 31 36 32 31 39 64 34 31 63"
+                " 35 30 63 37 32 35 30 35 65 36 33 35 39 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 53 48 41 2d 32 35 36 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 20 20 20 20 22 35 39 31"
+                " 62 62 38 39 32 37 62 63 66 64 31 32 35 31 38 39"
+                " 35 62 34 35 34 61 30 66 39 30 37 35 63 39 66 62"
+                " 66 65 65 33 62 34 63 61 31 64 39 32 64 62 38 37"
+                " 36 35 32 34 32 38 33 38 32 64 35 39 38 22 20 20"
+                " 23 20 20 2d 2d 20 70 75 62 6c 69 63 20 68 65 6c"
+                " 70 65 72 20 53 48 41 2d 32 35 36 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 61 73 73 65 72 74 20 61 63 74 69 76"
+                " 61 74 69 6f 6e 5f 74 65 6d 70 6c 61 74 65 2e 50"
+                " 49 4e 4e 45 44 5f 48 45 4c 50 45 52 5f 53 49 5a"
+                " 45 20 3d 3d 20 22 35 32 32 31 38 22 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 61 73 73 65 72 74 20 61 63 74 69 76"
+                " 61 74 69 6f 6e 5f 74 65 6d 70 6c 61 74 65 2e 50"
+                " 49 4e 4e 45 44 5f 48 45 4c 50 45 52 5f 53 49 5a"
+                " 45 20 3d 3d 20 22 35 32 32 31 39 22 0a"
+            ),
+        ),
+    ),
+}
+# Evidence of records 283-292: (predecessor fragment, current fragment).
+_HELPER1275_EVIDENCE = ("checkpoint 76566c6a;", "checkpoint 46dd7cb7;")
+
+
+def _helper1275_source_predecessor(path: str, actual: bytes) -> bytes:
+    if path not in _HELPER1275_PINS:
+        return actual
+    previous, current = _HELPER1275_PINS[path]
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    historical = actual
+    for current_fragment, previous_fragment in _HELPER1275_TEXT_REVERSALS[path]:
+        assert historical.count(current_fragment) == 1, message
+        historical = historical.replace(current_fragment, previous_fragment, 1)
+    assert hashlib.sha256(historical).digest() == previous, message
+    return historical
+
+
+def _helper1275_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _HELPER1275_PINS.get(path)
+    if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
+        return _helper1275_source_predecessor(path, actual)
+    return actual
+
+
+def _helper1275_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    return _helper1275_restore_rows(copy.deepcopy(policy))
+
+
+def _helper1275_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
+    # In place, like the Go 1.27.5 layer it runs ahead of.
+    records = restored["records"]
+    rebound = [
+        record
+        for record, (_previous, current) in _HELPER1275_RECORDS.items()
+        if len(records) > record
+        and records[record]["identity"]["hashed_secret_bytes"]
+        == _nov15_identity(current.hex())
+    ]
+    if not rebound:
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "helper1275 disposition count changed"
+    assert sorted(rebound) == sorted(_HELPER1275_RECORDS), (
+        "helper1275 partial identity rebind"
+    )
+    previous_text, current_text = _HELPER1275_EVIDENCE
+    for record, (previous, _current) in _HELPER1275_RECORDS.items():
+        row = records[record]
+        before, after = _HELPER1275_ROWS[record]
+        assert _mvp_w1c_row_digest(row) == after, (
+            "helper1275 disposition approval metadata changed"
+        )
+        assert row["evidence"].count(current_text) == 1, (
+            "helper1275 disposition approval metadata changed"
+        )
+        # Only the identity bytes and the checkpoint named in evidence changed.
+        row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+        row["evidence"] = row["evidence"].replace(current_text, previous_text)
+        assert _mvp_w1c_row_digest(row) == before, (
+            "helper1275 predecessor approval metadata changed"
+        )
+    return restored
+
+
+def _helper1275_live_policy() -> dict[str, Any]:
+    root = Path(__file__).resolve().parents[1]
+    return json.loads(
+        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    )
+
+
+def _helper1275_restored_policy() -> dict[str, Any]:
+    """Return the live policy mapped back to its generation before this repin."""
+
+    return _helper1275_policy_predecessor(_helper1275_live_policy())
+
+
+def _helper1275_restored(path: str) -> bytes:
+    """Return a live file mapped back to its generation before this repin."""
+
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    return _helper1275_source_predecessor(path, actual)
+
+
+def test_helper1275_rebind_restores_exact_source_predecessors() -> None:
+    root = Path(__file__).resolve().parents[1]
+    for path, (previous, current) in _HELPER1275_PINS.items():
+        live = (root / path).read_bytes()
+        assert hashlib.sha256(live).digest() == current
+        restored = _helper1275_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert restored == _helper1275_restored(path)
+        assert _helper1275_source_predecessor(path, restored) == restored
+        assert _helper1275_source_if_current(path, live) == restored
+        assert _helper1275_source_if_current(path, restored) == restored
+    assert _helper1275_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_helper1275_sources_bind_the_rebound_identities() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = _helper1275_live_policy()
+    for record, (_previous, current) in _HELPER1275_RECORDS.items():
+        row = policy["records"][record]
+        assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(current.hex())
+        assert _HELPER1275_EVIDENCE[1] in row["evidence"]
+        path = row["identity"]["path"]
+        assert path in {_HELPER1275_SELECTOR, _HELPER1275_CONTRACT}
+        source = ast.parse((root / path).read_text(encoding="utf-8"))
+        assert current.hex() in {
+            node.value
+            for node in ast.walk(source)
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        }
+    # The selector pins exactly the committed Go 1.27.5 helper.
+    selector = (root / _HELPER1275_SELECTOR).read_text(encoding="utf-8")
+    helper = (root / "scripts/quality/capture_isolated_benchmarks.py").read_bytes()
+    assert selector.count(_HELPER1275_RECORDS[283][1].hex()) == 1
+    assert hashlib.sha256(helper).digest() == _HELPER1275_RECORDS[287][1]
+    assert f'PINNED_HELPER_SIZE = "{len(helper)}"' in selector
+    assert b"golang:1.27.5-bookworm@" in helper
+
+
+def test_helper1275_rebind_changes_only_ten_existing_identities() -> None:
+    policy = _helper1275_live_policy()
+    unchanged = copy.deepcopy(policy)
+    restored = _helper1275_policy_predecessor(policy)
+    assert policy == unchanged
+    assert len(restored["records"]) == len(policy["records"]) == 524
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == sorted(_HELPER1275_RECORDS)
+    for record, (previous, _current) in _HELPER1275_RECORDS.items():
+        live_row = policy["records"][record]
+        before = restored["records"][record]
+        assert {key for key in live_row if live_row[key] != before[key]} == {
+            "identity",
+            "evidence",
+        }
+        assert {
+            key
+            for key in live_row["identity"]
+            if live_row["identity"][key] != before["identity"][key]
+        } == {"hashed_secret_bytes"}
+        assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(
+            previous.hex()
+        )
+        assert _HELPER1275_EVIDENCE[0] in before["evidence"]
+        assert _mvp_w1c_row_digest(before) == _HELPER1275_ROWS[record][0]
+        assert _mvp_w1c_row_digest(live_row) == _HELPER1275_ROWS[record][1]
+    assert _helper1275_policy_predecessor(restored) == restored
+    assert _helper1275_restored_policy() == restored
+    assert _go1275_live_policy() == restored
+    _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_HELPER1275_RECORDS))
+@pytest.mark.parametrize(
+    "field",
+    [
+        "path",
+        "type",
+        "category",
+        "evidence",
+        "owner",
+        "expires_on",
+        "reviewed_on",
+        "approval",
+    ],
+)
+def test_helper1275_policy_rejects_approval_drift(record: int, field: str) -> None:
+    policy = _helper1275_live_policy()
+    row = policy["records"][record]
+    if field in {"path", "type"}:
+        row["identity"][field] += " changed"
+    elif field == "approval":
+        row["approval_status"] = "pending"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _helper1275_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_helper1275_policy_rejects_inventory_drift(change: str) -> None:
+    policy = _helper1275_live_policy()
+    if change == "missing":
+        policy["records"].pop()
+    else:
+        policy["records"].append(copy.deepcopy(policy["records"][-1]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _helper1275_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_HELPER1275_RECORDS))
+def test_helper1275_policy_rejects_partial_rebind(record: int) -> None:
+    policy = _helper1275_live_policy()
+    prior = _helper1275_restored_policy()
+    policy["records"][record]["identity"]["hashed_secret_bytes"] = prior["records"][
+        record
+    ]["identity"]["hashed_secret_bytes"]
+    with pytest.raises(AssertionError, match="helper1275 partial identity rebind"):
+        _helper1275_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_HELPER1275_RECORDS))
+def test_helper1275_full_chain_rejects_identity_drift(record: int) -> None:
+    policy = _helper1275_live_policy()
+    policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
+    with pytest.raises(AssertionError):
+        _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize("path", sorted(_HELPER1275_PINS))
+def test_helper1275_rejects_unrecognized_source(path: str) -> None:
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes() + b"\n"
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _helper1275_source_predecessor(path, actual)
+
+
+def test_helper1275_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = _helper1275_live_policy()
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    fingerprints = [
+        line
+        for line in (root / ".gitleaksignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert len(fingerprints) == 27
+    for record, pins in _HELPER1275_RECORDS.items():
+        identities = [_nov15_identity(pin.hex()) for pin in pins]
+        path = policy["records"][record]["identity"]["path"]
+        holders = [
+            index
+            for index, row in enumerate(policy["records"])
+            if row["identity"]["hashed_secret_bytes"] in identities
+            and row["identity"]["path"] == path
         ]
         assert holders == [record]

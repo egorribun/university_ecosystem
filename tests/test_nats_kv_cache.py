@@ -30,9 +30,9 @@ async def test_nats_kv_cache_get_set():
 
         # Test GET
         mock_entry = MagicMock()
-        import orjson
+        from app.core import json_codec
 
-        mock_entry.value = orjson.dumps(
+        mock_entry.value = json_codec.dumps(
             {
                 "etag": entry.etag,
                 "payload": payload,

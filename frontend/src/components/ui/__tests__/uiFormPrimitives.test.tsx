@@ -246,6 +246,30 @@ describe("TextField", () => {
     expect(screen.getByTestId("default-field")).not.toHaveClass("custom-field")
   })
 
+  it("marks a required field with a hidden asterisk outside its accessible name", () => {
+    const { rerender } = render(
+      <TextField label="Title" value="" onChange={() => {}} markRequired />
+    )
+    const input = screen.getByLabelText("Title")
+    expect(input).toBeRequired()
+    expect(input).toHaveAttribute("aria-required", "true")
+    expect(input).toHaveAccessibleName("Title")
+    const mark = screen.getByText("*")
+    expect(mark).toHaveAttribute("aria-hidden", "true")
+    expect(mark.closest("label")).toBeNull()
+    expect(screen.getByText("Title").parentElement).toContainElement(mark)
+
+    rerender(<TextField label="Notes" value="" onChange={() => {}} multiline markRequired />)
+    const area = screen.getByRole("textbox", { name: "Notes" })
+    expect(area).toBeRequired()
+    expect(area).toHaveAttribute("aria-required", "true")
+
+    rerender(<TextField label="Optional" value="" onChange={() => {}} />)
+    expect(screen.getByLabelText("Optional")).not.toBeRequired()
+    expect(screen.getByLabelText("Optional")).not.toHaveAttribute("aria-required")
+    expect(screen.queryByText("*")).not.toBeInTheDocument()
+  })
+
   it("generates a control id when a labelled field does not receive one", () => {
     render(<TextField label="Generated label" value="" onChange={() => {}} />)
     const input = screen.getByLabelText("Generated label")

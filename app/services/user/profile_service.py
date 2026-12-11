@@ -168,6 +168,8 @@ class UserProfileService:
         # AUD-201 / SEC-005: match the add-member UI's two-character minimum before
         # any repository query, including cursor-based continuation requests.
         # Enforce both the DB role gate and the SpiceDB-verified `is_admin` decision.
+        # `is_admin=None` means SpiceDB was unreachable: only the role gate
+        # applies, and the route degrades admins to the public view.
         if (
             current_user
             and current_user.role != "admin"

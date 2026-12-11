@@ -827,3 +827,87 @@ and the exact lock records remain as ordinary reproducibility pins; no source
 change is required. Close the exception with a docs-only change that appends a
 closing paragraph to this entry and updates the early-exception tracking in
 `docs/superpowers/plans/STATUS.md`.
+
+## Exact Go and golang.org/x/net security exception, 2026-12-11
+
+[GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051), also tracked as
+CVE-2026-97044, reports CPU exhaustion in IDNA handling of `net/http`, and
+[GO-2026-7052](https://pkg.go.dev/vuln/GO-2026-7052), also tracked as
+CVE-2026-97047, reports trailer handling in `net/http/httputil.ReverseProxy`.
+The official advisories fix Go 1.26 in `go1.26.12` (release commit
+2026-12-08 16:43:40 UTC) and `golang.org/x/net` in v0.64.0 (published
+2026-12-08 21:49:24 UTC). This does not establish exploitation or exposure of a
+live deployment.
+
+On 2026-12-11 owner egorribun explicitly approved early adoption of exactly
+Go 1.26.12 for the primary toolchain, its official `golang:1.26.12-alpine3.24`
+and `golang:1.26.12-bookworm` image indexes, and `golang.org/x/net` v0.64.0. The
+modules that require `x/net` take only the minimums v0.64.0 declares; of these
+only `golang.org/x/crypto` v0.60.0 (published 2026-12-04 22:11:39 UTC) had not
+matured. Caddy's own `x/net` security replace moves to v0.64.0. The module
+`go` directives stay at `1.26.11` (Caddy `1.26.10`); the fix comes from the
+1.26.12 toolchain that builds and scans. The fuzz
+toolchain stays on Go 1.27.4, and the global maturity rule remains. The
+exception expires when the releases complete the seven-day maturity period:
+`x/crypto` on 2026-12-11 at 22:11:39 UTC, Go on 2026-12-15 at 16:43:40 UTC and
+`x/net` on 2026-12-15 at 21:49:24 UTC. The rebound public-integrity identities
+are recorded in
+[ADR-047](adr/ADR-047-risk-based-quality-policy.md#go-12612-and-golangorgxnet-v0640-early-adoption-owner-approved-2026-12-11).
+The ordinary tests, `govulncheck`, immutable image verification and all
+final-source hosted checks remain required. No advisory suppression, scanner
+bypass, merge or deployment is authorized by this exception.
+
+Extension, 2026-12-11: GO-2026-7051 and GO-2026-7052 also affect the Go 1.27
+branch before `go1.27.5` (release commit 2026-12-08 16:43:44 UTC). On
+2026-12-11 owner egorribun explicitly approved early adoption of exactly Go
+1.27.5 for the bounded fuzz jobs (`go-fuzz.yml` and the `ci.yml` WS-Hub fuzz
+smoke), replacing Go 1.27.4. No 1.27 image is pinned, so no image digest
+changes. The extension expires on 2026-12-15 at 16:43:44 UTC, before the
+closure time below.
+
+Extension, 2026-12-11 (all Go toolchains): OSV reports
+[GO-2026-7038](https://pkg.go.dev/vuln/GO-2026-7038), also tracked as
+CVE-2026-97050 (memory and CPU use of `encoding/json/v2` error values), for
+stdlib 1.25.0 up to but not including 1.27.5; the 1.26 line has no fix, so the
+stdlib vulnerability gate failed for 1.26.12. On 2026-12-11 owner egorribun
+explicitly approved moving every Go toolchain and builder to exactly Go 1.27.5:
+every workflow `go-version`, `go.work`, and the official
+`golang:1.27.5-alpine3.24` and `golang:1.27.5-bookworm` image indexes, read
+from the Docker Hub registry. Go 1.26.12 is no longer pinned. The module `go`
+directives stay at `1.26.11` (Caddy `1.26.10`). The OSV API reports no stdlib
+finding for 1.27.5. This part also expires on 2026-12-15 at 16:43:44 UTC; the
+rebound public-integrity identities are recorded in
+[ADR-047](adr/ADR-047-risk-based-quality-policy.md#go-1275-for-every-go-toolchain-and-builder-owner-approved-2026-12-11).
+
+Closure procedure: after 2026-12-15 21:49:24 UTC the releases are mature and
+the exact pins remain as ordinary reproducibility pins; no source change is
+required. Close the exception with a docs-only change that appends a closing
+paragraph to this entry and updates the early-exception tracking in
+`docs/superpowers/plans/STATUS.md`.
+
+## Exact Alpine apk-tools replacement exception, 2026-12-11
+
+On 2026-12-11 Alpine replaced `apk-tools` `3.0.11-r0` with `3.0.12-r0` in the
+`v3.23/main` index, in aports commit
+[44ce2df6](https://github.com/alpinelinux/aports/commit/44ce2df6a4), committed
+to `3.23-stable` at 07:04:27 UTC (upstream tag v3.0.12, 2026-12-10). The index
+no longer offers `3.0.11-r0`, so every Caddy build failed, and with it the
+hosted smoke and live acceptance runs. The removal of the reviewed version, not
+an advisory, forces this change.
+
+On 2026-12-11 owner egorribun explicitly approved early adoption of exactly
+`libapk=3.0.12-r0` and `apk-tools=3.0.12-r0` in `services/caddy/Dockerfile`,
+with matching contract expectations. The Caddy base image digest, the zlib
+backport, the other APK pins and the global maturity rule remain unchanged.
+The exception expires after seven days, on 2026-12-18 at 07:04:27 UTC. No
+advisory suppression, scanner bypass, merge or deployment is authorized by this
+exception; the required Caddy image scans and all final-source hosted checks
+remain mandatory.
+
+Closure procedure: until 2026-12-18 07:04:27 UTC keep this exact revision; if
+Alpine removes it first, the build fails closed and a new owner-approved entry
+is required. After that time the release is mature and the exact pins remain
+as ordinary reproducibility pins; no source change is required. Close the
+exception with a docs-only change that appends a closing paragraph to this
+entry and updates the early-exception tracking in
+`docs/superpowers/plans/STATUS.md`.

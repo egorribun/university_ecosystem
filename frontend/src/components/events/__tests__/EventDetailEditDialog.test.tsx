@@ -44,10 +44,7 @@ vi.mock("@/api/client", () => ({
 }))
 vi.mock("@/app/logger", () => ({ logError: mocks.logError }))
 
-import {
-  EventDetailEditDialog,
-  normalizeLocalizedEditValue,
-} from "@/components/events/EventDetailEditDialog"
+import { EventDetailEditDialog } from "@/components/events/EventDetailEditDialog"
 import * as eventDateTime from "@/utils/eventDateTime"
 import type { Event } from "@/types/Event"
 
@@ -92,12 +89,6 @@ describe("EventDetailEditDialog", () => {
     campusTimezone.current = "America/New_York"
     mocks.patch.mockResolvedValue({ data: {} })
     mocks.uploadEventImage.mockResolvedValue("")
-  })
-
-  it("normalizes required localized title/location values deterministically", () => {
-    expect(normalizeLocalizedEditValue("  Primary  ", "Fallback")).toBe("Primary")
-    expect(normalizeLocalizedEditValue("   ", "  Fallback  ")).toBe("Fallback")
-    expect(normalizeLocalizedEditValue(" ", "\t")).toBe("")
   })
 
   it("renders the edit dialog when open", () => {
@@ -159,6 +150,27 @@ describe("EventDetailEditDialog", () => {
     const currentEvent = { ...baseEvent, title_en: "Current event title" }
     rerender(renderWith({ ...baseProps, open: true, event: currentEvent }))
     expect(screen.getByLabelText("events:form.title_en")).toHaveValue("Current event title")
+  })
+
+  it("drops unsaved edits when the dialog is closed and opened again", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const renderWith = (open: boolean) => (
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog {...baseProps} open={open} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(renderWith(true))
+    fireEvent.change(screen.getByLabelText("events:form.speaker"), {
+      target: { value: "Unsaved speaker" },
+    })
+    expect(screen.getByLabelText("events:form.speaker")).toHaveValue("Unsaved speaker")
+
+    rerender(renderWith(false))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    rerender(renderWith(true))
+
+    expect(screen.getByLabelText("events:form.speaker")).toHaveValue(baseEvent.speaker)
+    expect(mocks.patch).not.toHaveBeenCalled()
   })
 
   it("does not render the dialog when closed", () => {
@@ -442,9 +454,7 @@ describe("EventDetailEditDialog", () => {
       await waitFor(() => expect(screen.getByText("common:statuses.uploading")).toBeInTheDocument())
 
       resolveUpload("https://cdn.example/pending.png")
-      await waitFor(() =>
-        expect(screen.getByText("common:buttons.changePhoto")).toBeInTheDocument()
-      )
+      await waitFor(() => expect(screen.getByText("events:form.replaceImage")).toBeInTheDocument())
       expect(mocks.uploadEventImage).toHaveBeenCalledOnce()
       expect(mocks.patch).toHaveBeenCalledWith(
         "/events/evt-1",
@@ -551,11 +561,15 @@ describe("EventDetailEditDialog", () => {
 
     const saveButton = screen.getByRole("button", { name: "common:buttons.save" })
     await user.click(saveButton)
-    expect(saveButton).toBeDisabled()
+    // Busy, not disabled: it keeps focus while the request is pending.
+    expect(saveButton).toHaveAttribute("aria-disabled", "true")
+    expect(saveButton).toHaveAttribute("aria-busy", "true")
+    await user.click(saveButton)
+    expect(mocks.patch).toHaveBeenCalledOnce()
 
     resolvePatch({ data: {} })
-    await waitFor(() => expect(mocks.patch).toHaveBeenCalledOnce())
-    await waitFor(() => expect(saveButton).toBeEnabled())
+    await waitFor(() => expect(saveButton).not.toHaveAttribute("aria-disabled"))
+    expect(saveButton).toBeEnabled()
   })
 
   it("refreshes the reset baseline when the event prop changes", async () => {

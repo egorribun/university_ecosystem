@@ -11,7 +11,7 @@ from contextvars import Context
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from io import StringIO
-from types import MappingProxyType, SimpleNamespace, TracebackType
+from types import MappingProxyType, TracebackType
 from typing import Any
 from uuid import UUID
 
@@ -531,22 +531,16 @@ def test_stdlib_stack_requests_survive_foreign_processor_redaction(
         ),
         (
             datetime(2026, 10, 24, 10, 0, tzinfo=UTC),
-            "2026-10-24 10:00:00+00:00",
+            "2026-10-24T10:00:00+00:00",
         ),
     ],
     ids=["uuid", "datetime"],
 )
-def test_json_fallback_preserves_known_scalar_metadata_without_unknown_hooks(
-    monkeypatch: pytest.MonkeyPatch,
+def test_json_serializer_preserves_known_scalar_metadata_without_unknown_hooks(
     value: UUID | datetime,
     expected: str,
 ) -> None:
-    def dumps(obj: Any, *, default: Callable[[Any], Any]) -> bytes:
-        return json.dumps(obj, default=default).encode("utf-8")
-
-    monkeypatch.setattr(logging_mod, "orjson", SimpleNamespace(dumps=dumps))
-
-    output = logging_mod._orjson_serializer({"value": value, "opaque": _Unrenderable()})
+    output = logging_mod._json_serializer({"value": value, "opaque": _Unrenderable()})
 
     assert json.loads(output) == {"value": expected, "opaque": REDACTED}
 

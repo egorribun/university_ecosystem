@@ -374,6 +374,71 @@ async def test_api_023_ws_auth_rejects_mismatched_tenant_claim(
     assert jti is None
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("same_tenant", [True, False])
+async def test_api_023_ws_auth_checks_tenant_of_the_repository_user_dto(
+    db_session: Any,
+    user_factory: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    same_tenant: bool,
+) -> None:
+    """Token and ticket auth compare the real UserDTO tenant, not a stand-in."""
+    from contextlib import asynccontextmanager
+
+    from app.api.ws import auth as ws_auth
+    from app.models.tenant import Tenant
+    from app.schemas.dtos import UserDTO
+
+    configured = Tenant(name="Configured", slug=f"ws-{uuid.uuid4().hex[:12]}")
+    other = Tenant(name="Other", slug=f"ws-{uuid.uuid4().hex[:12]}")
+    db_session.add_all([configured, other])
+    await db_session.flush()
+    user = await user_factory()
+    user.tenant_id = configured.id if same_tenant else other.id
+    await db_session.commit()
+    monkeypatch.setattr(ws_auth.settings, "mvp_tenant_id", configured.id)
+
+    @asynccontextmanager
+    async def shared_session() -> Any:
+        yield db_session
+
+    monkeypatch.setattr(ws_auth, "async_session", shared_session)
+    revocation_redis = MagicMock()
+    revocation_redis.exists = AsyncMock(return_value=0)
+    monkeypatch.setattr(
+        ws_auth,
+        "get_revocation_redis_client",
+        AsyncMock(return_value=revocation_redis),
+    )
+    # Only the session row is stubbed; the user comes from UserRepository.get.
+    monkeypatch.setattr(
+        ws_auth,
+        "SessionRepository",
+        lambda _s: SimpleNamespace(get_by_jti=AsyncMock(return_value=object())),
+    )
+    monkeypatch.setattr(ws_auth, "session_is_usable", lambda _session, _user: True)
+    monkeypatch.setattr(
+        "app.auth.security.decode_token",
+        lambda _t: {
+            "sub": str(user.id),
+            "jti": "j1",
+            "tenant_id": str(configured.id),
+        },
+    )
+
+    token_user, token_jti = await ws_auth.get_user_from_token("tok")
+    ticket_user, ticket_jti = await ws_auth._resolve_user_from_ids(str(user.id), "j1")
+
+    if same_tenant:
+        assert isinstance(token_user, UserDTO)
+        assert isinstance(ticket_user, UserDTO)
+        assert token_user.tenant_id == ticket_user.tenant_id == configured.id
+        assert token_jti == ticket_jti == "j1"
+    else:
+        assert (token_user, token_jti) == (None, None)
+        assert (ticket_user, ticket_jti) == (None, None)
+
+
 # ---------------------------------------------------------------------------
 # [BE-API-024] DLQ offset pagination & proper 404 key
 # ---------------------------------------------------------------------------

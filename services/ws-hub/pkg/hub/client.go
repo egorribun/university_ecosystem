@@ -1757,6 +1757,15 @@ func (c *Client) WritePump() {
 		}
 		c.closeTransport("Failed to close session connection in WritePump")
 	}()
+	// The jittered reconciliation tick is a revocation backstop, not the
+	// expiry bound: arm a one-shot timer so an idle socket closes at the
+	// immutable session cutoff rather than up to one tick past it.
+	var sessionExpiry <-chan time.Time
+	if !c.SessionExpiresAt.IsZero() {
+		expiryTimer := time.NewTimer(time.Until(c.SessionExpiresAt))
+		defer expiryTimer.Stop()
+		sessionExpiry = expiryTimer.C
+	}
 
 	for {
 		select {
@@ -1769,6 +1778,9 @@ func (c *Client) WritePump() {
 			}
 		case <-c.ctx.Done():
 			return
+		case <-sessionExpiry:
+			c.RevokeSession(websocket.ClosePolicyViolation, "Session revoked")
+			return
 		case <-sessionTicker.C:
 			// Idle and pong-only clients must not depend on receiving a Pub/Sub
 			// notice. This also bounds lifetime when no private frames are queued.
@@ -1780,19 +1792,26 @@ func (c *Client) WritePump() {
 				return
 			}
 		case <-ticker.C:
-			c.writeMu.Lock()
-			if c.Conn != nil {
-				if err := c.Conn.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil && c.Hub != nil && c.Hub.Logger != nil {
-					c.Hub.Logger.ErrorContext(c.ctx, "Failed to set write deadline for ping", "err", err)
-				}
-				if err := c.Conn.WriteMessage(websocket.PingMessage, nil); err != nil {
-					c.writeMu.Unlock()
-					return
-				}
+			if !c.writePing() {
+				return
 			}
-			c.writeMu.Unlock()
 		}
 	}
+}
+
+// writePing sends a keepalive ping under writeMu; false means the write failed.
+func (c *Client) writePing() bool {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	if c.Conn != nil {
+		if err := c.Conn.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil && c.Hub != nil && c.Hub.Logger != nil {
+			c.Hub.Logger.ErrorContext(c.ctx, "Failed to set write deadline for ping", "err", err)
+		}
+		if err := c.Conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // writeQueuedMessage is the shared delivery boundary for live broadcasts,

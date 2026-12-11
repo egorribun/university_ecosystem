@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import { describe, expect, it, vi, beforeEach } from "vitest"
@@ -27,6 +27,7 @@ describe("EventsHeader", () => {
     onAddClick: vi.fn(),
     isAdmin: false,
     eventsCount: 42,
+    eventsTotal: 42,
     searchQuery: "",
     onSearchChange: vi.fn(),
     activeCategory: "all" as const,
@@ -54,11 +55,35 @@ describe("EventsHeader", () => {
     expect(screen.getByRole("status", { name: "Events: 42" })).toHaveTextContent("42")
   })
 
-  it("omits the count badge when eventsCount is undefined", () => {
-    render(<EventsHeader {...defaultProps} eventsCount={undefined} />)
+  it("omits the count badge while the total is unknown", () => {
+    render(<EventsHeader {...defaultProps} eventsTotal={undefined} />)
     expect(screen.getByRole("heading", { level: 1, name: "Events" })).toBeInTheDocument()
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
+
+    cleanup()
+    render(<EventsHeader {...defaultProps} eventsCount={undefined} eventsTotal={undefined} />)
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
+
+  it("shows only the total once every matching event is listed", () => {
+    render(<EventsHeader {...defaultProps} eventsCount={undefined} eventsTotal={5} />)
+    expect(screen.getByRole("status", { name: "Events: 5" })).toHaveTextContent(/^5$/)
+  })
+
+  it.each([
+    ["en", 12, 37, "12 of 37", "Events: 12 of 37"],
+    ["en", 0, 1, "0 of 1", "Events: 0 of 1"],
+    ["ru", 12, 37, "12 из 37", "Мероприятия: 12 из 37"],
+  ] as const)(
+    "reads %s N of M while %i of %i matching events are listed",
+    async (language, listed, total, text, label) => {
+      await act(async () => {
+        await i18n.changeLanguage(language)
+      })
+      render(<EventsHeader {...defaultProps} eventsCount={listed} eventsTotal={total} />)
+      expect(screen.getByRole("status", { name: label })).toHaveTextContent(text)
+    }
+  )
 
   it("shows Add button only for admins", () => {
     const { rerender } = render(<EventsHeader {...defaultProps} isAdmin={false} />)

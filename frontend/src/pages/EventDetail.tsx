@@ -6,7 +6,7 @@
  * Pattern source: pages/NewsDetail.tsx
  */
 
-import { useState, useEffect, useCallback, useRef } from "react"
+import { lazy, Suspense, useState, useEffect, useCallback, useRef } from "react"
 import { useParams, useNavigate, useRouter } from "@tanstack/react-router"
 import { Info as InfoIcon, ArrowLeft as ArrowBackIcon } from "lucide-react"
 import { isAxiosError } from "axios"
@@ -37,6 +37,11 @@ import { EventDetailNavigation } from "@/components/events/EventDetailNavigation
 import { RelatedEvents } from "@/components/events/RelatedEvents"
 import { EventDetailSkeleton } from "@/components/events/EventDetailSkeleton"
 import { EventDetailEditDialog } from "@/components/events/EventDetailEditDialog"
+
+// The ticket and its QR renderer load only when an attendee opens them.
+const EventTicketDialog = lazy(() =>
+  import("@/components/events/EventTicketDialog").then((m) => ({ default: m.EventTicketDialog }))
+)
 
 export default function EventDetail() {
   const { id } = useParams({ strict: false }) as { id: string }
@@ -97,6 +102,7 @@ function EventDetailContent({ id }: { id: string }) {
   /* ── Local state ── */
   const [snackbar, setSnackbar] = useState("")
   const [editOpen, setEditOpen] = useState(false)
+  const [ticketOpen, setTicketOpen] = useState(false)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
@@ -264,6 +270,7 @@ function EventDetailContent({ id }: { id: string }) {
               onShare={() => void handleShare()}
               onRegister={registration.register}
               onUnregister={registration.unregister}
+              onTicketOpen={() => setTicketOpen(true)}
               onEditOpen={() => setEditOpen(true)}
               onDeleteOpen={() => setConfirmDeleteOpen(true)}
             />
@@ -304,6 +311,18 @@ function EventDetailContent({ id }: { id: string }) {
           onSuccess={(msg) => setSnackbar(msg)}
           onError={(msg) => setSnackbar(msg)}
         />
+      )}
+
+      {/* Attendee check-in ticket (QR + manual code), loaded on demand */}
+      {ticketOpen && registration.isRegistered && !isAdmin && (
+        <Suspense fallback={null}>
+          <EventTicketDialog
+            open
+            onClose={() => setTicketOpen(false)}
+            eventId={id}
+            eventTitle={event.title ?? ""}
+          />
+        </Suspense>
       )}
 
       {/* Delete confirmation */}

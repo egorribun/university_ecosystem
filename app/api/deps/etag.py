@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import Request, Response, status
 
+from app.core import json_codec
 from app.core.localization import normalize_locale, resolve_locale
 from app.core.tenant import get_current_tenant
 from app.deps.cache import (
@@ -231,7 +232,7 @@ def cached_endpoint(
                 return payload
 
             # 4. Process the Payload (PERF-02 Optimization)
-            # Instead of jsonable_encoder + orjson.dumps, we use Pydantic's Rust-backed serializer if possible.
+            # Instead of jsonable_encoder + json_codec.dumps, we use Pydantic's Rust-backed serializer if possible.
             import hashlib
 
             is_pydantic = hasattr(payload, "model_dump_json")
@@ -252,11 +253,10 @@ def cached_endpoint(
                 serialized_bytes = f"[{inner}]".encode()
             else:
                 # Fallback for standard dicts
-                import orjson
                 from fastapi.encoders import jsonable_encoder
 
                 encoded = jsonable_encoder(payload)
-                serialized_bytes = orjson.dumps(encoded, option=orjson.OPT_SORT_KEYS)
+                serialized_bytes = json_codec.dumps(encoded, sort_keys=True)
 
             if respect_request_cache_control:
                 # Match the representation hashed by the cache backends, even
@@ -269,8 +269,8 @@ def cached_endpoint(
             # 5. Populate Cache & Headers
             if cache.enabled and cache_key:
                 # The cache.set expects dict/list for the Redis payload, not raw bytes.
-                # Since we just serialized it to bytes, we parse it back. Fast enough in ujson/orjson,
-                # but cache.set handles the final Redis serialization.
+                # Since we just serialized it to bytes, we parse it back;
+                # cache.set handles the final Redis serialization.
                 parsed_payload = json.loads(serialized_bytes)
                 if max_cache_ttl_seconds is None:
                     entry = await cache.set(cache_key, parsed_payload)

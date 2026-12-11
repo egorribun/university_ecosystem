@@ -124,7 +124,7 @@ async def test_nats_broker_enqueue_and_publish():
 
 
 @pytest.mark.anyio
-async def test_nats_broker_publish_serializes_uuids_and_datetimes_via_orjson():
+async def test_nats_broker_publish_serializes_uuids_and_datetimes_via_json_codec():
     """BE-CORE-009: NatsTaskBroker.publish must serialize UUID and datetime payloads."""
     from datetime import UTC, datetime
     from uuid import uuid4

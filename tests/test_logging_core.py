@@ -5,7 +5,7 @@ import pytest
 
 import app.core.logging as logging_mod
 from app.core.logging import (
-    _orjson_serializer,
+    _json_serializer,
     _redact_pii,
     add_otel_context,
     bind_context,
@@ -179,9 +179,9 @@ def test_console_logging_formats_positional_arguments(monkeypatch, caplog):
     assert "pool size=7" in caplog.text
 
 
-def test_orjson_serializer():
-    """Verify _orjson_serializer correctly encodes dictionaries using orjson."""
-    res = _orjson_serializer({"hello": "world"})
+def test_json_serializer():
+    """Verify _json_serializer encodes dictionaries as compact JSON."""
+    res = _json_serializer({"hello": "world"})
     assert res == '{"hello":"world"}'
 
 

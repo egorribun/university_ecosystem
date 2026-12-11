@@ -3124,7 +3124,7 @@ def test_caddy_build_uses_matching_current_builder_and_runtime_images() -> None:
     dockerfile = _read("services/caddy/Dockerfile")
     full_caddy = _compose("docker-compose.full.yml")["services"]["caddy"]
 
-    assert "golang:1.26.11-alpine3.24@sha256:" in dockerfile
+    assert "golang:1.27.5-alpine3.24@sha256:" in dockerfile
     runtime_image = (
         "FROM caddy:2.11.7-alpine@sha256:"
         "d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f"
@@ -3134,15 +3134,15 @@ def test_caddy_build_uses_matching_current_builder_and_runtime_images() -> None:
     assert "ARG CADDY_VERSION=2.11.7" in dockerfile
     # AUD-482: the selected security floors live in the committed build go.mod.
     go_mod = _read("services/caddy/go.mod")
-    assert "golang.org/x/net => golang.org/x/net v0.62.0" in go_mod
+    assert "golang.org/x/net => golang.org/x/net v0.64.0" in go_mod
     assert "golang.org/x/text => golang.org/x/text v0.42.0" in go_mod
     assert "google.golang.org/grpc => google.golang.org/grpc v1.83.2" in go_mod
     assert "go build" in dockerfile
     assert "-mod=readonly" in dockerfile
     assert re.search(r"&& apk update \\\s+&& apk add --no-cache", runtime_stage)
     for package in (
-        "libapk=3.0.11-r0",
-        "apk-tools=3.0.11-r0",
+        "libapk=3.0.12-r0",
+        "apk-tools=3.0.12-r0",
         "libcrypto3=3.5.10-r0",
         "libssl3=3.5.10-r0",
         "busybox=1.37.0-r31",
@@ -3529,8 +3529,8 @@ def test_protobuf_generator_uses_the_repository_go_toolchain() -> None:
     dockerfile = _read("Dockerfile.protogen")
 
     assert (
-        "golang:1.26.11-alpine3.24@sha256:"
-        "ae52b5bc6ed045a9ed26ab03dc19327a802a9cc9aa8b27ed57f5c6b60579b0bb"
+        "golang:1.27.5-alpine3.24@sha256:"
+        "73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868"
     ) in dockerfile
     assert 'ARG BUF_VERSION="v1.73.0"' in dockerfile
     assert dockerfile.count("GOBIN=/usr/local/bin go install") == 3
@@ -3545,8 +3545,8 @@ def test_protobuf_generator_uses_the_repository_go_toolchain() -> None:
 
 def test_go_service_builders_use_the_patched_repository_toolchain() -> None:
     expected = (
-        "golang:1.26.11-alpine3.24@sha256:"
-        "ae52b5bc6ed045a9ed26ab03dc19327a802a9cc9aa8b27ed57f5c6b60579b0bb"
+        "golang:1.27.5-alpine3.24@sha256:"
+        "73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868"
     )
 
     for relative_path in (
@@ -3579,8 +3579,8 @@ def test_file_processor_builds_health_probe_with_patched_dependencies() -> None:
         "github.com/go-jose/go-jose/v4@v4.1.7",
         "github.com/spiffe/go-spiffe/v2@v2.9.0",
         "google.golang.org/grpc@v1.84.0",
-        "golang.org/x/net@v0.62.0",
-        "golang.org/x/text@v0.43.0",
+        "golang.org/x/net@v0.64.0",
+        "golang.org/x/text@v0.44.0",
     ):
         assert dependency in health_probe
     assert "go mod download" in health_probe

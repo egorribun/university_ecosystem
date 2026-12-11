@@ -10,7 +10,7 @@ description: Use when running Go tests/linters from Windows, editing services/ (
 Windows hosts without CGO cannot produce authoritative `-race` evidence locally. Use the pinned containers from `services/AGENTS.md` for each module (`services/gateway`, `services/ws-hub`, `services/file-processor`, `services/cmd/uni-cli`, `services/pkg/*`):
 
 ```powershell
-docker run --rm -v "${PWD}:/workspace" -w /workspace/services/ws-hub docker.io/library/golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0 bash -c 'CGO_ENABLED=1 go test -race ./...'
+docker run --rm -v "${PWD}:/workspace" -w /workspace/services/ws-hub docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f bash -c 'CGO_ENABLED=1 go test -race ./...'
 # Matches the SHA-pinned golangci/golangci-lint-action (v2.14.0) in .github/workflows/reusable-go-tests.yml.
 # When pulling directly in Docker, verify or pin the image digest from your trusted registry.
 docker run --rm -v "${PWD}:/workspace" -w /workspace/services/ws-hub golangci/golangci-lint:v2.14.0 golangci-lint run --config /workspace/.golangci.yml --timeout 5m

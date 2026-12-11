@@ -33,13 +33,12 @@ vi.mock("@/api/events", () => ({ uploadEventImage }))
 import {
   EventCreateDialog,
   EventImageAttachError,
-  canSubmitEventDraft,
   createUploadGenerationCleanup,
-  firstSelectedFile,
   hasInvalidEventDates,
   invalidateUploadGeneration,
-  normalizeLocalizedValue,
 } from "@/components/events/EventCreateDialog"
+import { firstSelectedFile } from "@/components/events/EventFormFields"
+import { normalizeLocalizedValue } from "@/components/events/eventFormValidation"
 import * as eventDateTime from "@/utils/eventDateTime"
 
 const baseProps = {
@@ -49,19 +48,16 @@ const baseProps = {
   language: "ru" as const,
 }
 
-/**
- * TextField in EventCreateDialog gets no `id`, so `<label htmlFor>` is empty
- * → getByLabelText can't resolve. Find the label element by its text, walk to
- * the TextField wrapper, and return the input/textarea inside it.
- */
+/** Every field is labelled by its own <label>; required marks stay outside it. */
 function fieldByLabel(labelText: string): HTMLElement {
-  const labels = screen.getAllByText(labelText)
-  const label = labels.find((el) => el.tagName === "LABEL")
-  if (!label) throw new Error(`No <label> with text "${labelText}"`)
-  const wrapper = label.parentElement
-  const field = wrapper?.querySelector("input, textarea")
-  if (!field) throw new Error(`No input/textarea near label "${labelText}"`)
-  return field as HTMLElement
+  return screen.getByLabelText(labelText)
+}
+
+/** The dialog's <form>, to submit it the way a script or assistive tool could. */
+function formOf(control: HTMLElement): HTMLFormElement {
+  const form = control.closest("form")
+  if (!form) throw new Error("Expected the control inside the event form")
+  return form
 }
 
 describe("EventCreateDialog", () => {
@@ -107,6 +103,7 @@ describe("EventCreateDialog", () => {
     expect(normalizeLocalizedValue("  Primary title  ", "Fallback title")).toBe("Primary title")
     expect(normalizeLocalizedValue("   ", "  Fallback title  ")).toBe("Fallback title")
     expect(normalizeLocalizedValue(" ", "\t")).toBe("")
+    expect(normalizeLocalizedValue(null, undefined)).toBe("")
   })
 
   it("reports date errors only for complete, non-increasing ranges", () => {
@@ -119,21 +116,6 @@ describe("EventCreateDialog", () => {
     expect(hasInvalidEventDates("not-a-date", "2026-01-15T12:00")).toBe(false)
 
     expect(hasInvalidEventDates("infinite-start", "infinite-end")).toBe(false)
-  })
-
-  it("requires every submit precondition", () => {
-    const valid = {
-      normalizedTitle: "Title",
-      startsAt: "2026-01-15T10:00",
-      endsAt: "2026-01-15T11:00",
-      normalizedLocation: "Room",
-      dateError: false,
-    } as const
-    expect(canSubmitEventDraft(valid)).toBe(true)
-    for (const key of ["normalizedTitle", "startsAt", "endsAt", "normalizedLocation"] as const) {
-      expect(canSubmitEventDraft({ ...valid, [key]: "" })).toBe(false)
-    }
-    expect(canSubmitEventDraft({ ...valid, dateError: true })).toBe(false)
   })
 
   it("returns only the first selected file and invalidates upload generations monotonically", () => {
@@ -171,8 +153,11 @@ describe("EventCreateDialog", () => {
   it("lays the image upload out like the fields around it, with an image icon inline", () => {
     render(<EventCreateDialog {...baseProps} />)
     const imageLabel = screen.getByText("events:form.image")
-    const titleLabel = screen.getByText("events:form.title")
-    expect(imageLabel.className).toBe(titleLabel.className)
+    const speakerLabel = screen.getByText("events:form.speaker")
+    expect(imageLabel.className).toBe(speakerLabel.className)
+    expect(screen.getByRole("group", { name: "events:form.image" })).toContainElement(
+      screen.getByRole("button", { name: "events:form.uploadImage" })
+    )
 
     const upload = screen.getByRole("button", { name: "events:form.uploadImage" })
     const icon = upload.querySelector("svg")
@@ -214,6 +199,141 @@ describe("EventCreateDialog", () => {
     expect(screen.queryByText("events:form.errors.endsBeforeStarts")).not.toBeInTheDocument()
     // Submit disabled until required fields are filled
     expect(screen.getByRole("button", { name: "common:buttons.create" })).toBeDisabled()
+  })
+
+  it("marks the required fields accessibly and explains the mark", () => {
+    render(<EventCreateDialog {...baseProps} />)
+
+    expect(screen.getByText("events:form.requiredLegend")).toBeVisible()
+    for (const label of [
+      "events:form.title",
+      "events:form.start",
+      "events:form.end",
+      "events:form.location",
+    ]) {
+      const field = fieldByLabel(label)
+      expect(field).toBeRequired()
+      expect(field).toHaveAttribute("aria-required", "true")
+      // The visual asterisk is hidden from assistive technology and the name.
+      expect(field).toHaveAccessibleName(label)
+      const mark = screen.getByText(label).nextElementSibling
+      expect(mark).toHaveTextContent("*")
+      expect(mark).toHaveAttribute("aria-hidden", "true")
+    }
+    for (const label of ["events:form.description", "events:form.type", "events:form.speaker"]) {
+      expect(fieldByLabel(label)).not.toBeRequired()
+      expect(fieldByLabel(label)).not.toHaveAttribute("aria-required")
+    }
+  })
+
+  it("groups the fields into the shared sections in one order", () => {
+    render(<EventCreateDialog {...baseProps} />)
+
+    const section = (name: string) => screen.getByRole("group", { name })
+    const fieldsIn = (name: string) =>
+      Array.from(section(name).querySelectorAll("label, [id] > span")).map(
+        (node) => node.textContent
+      )
+    expect(fieldsIn("events:form.sections.main")).toEqual([
+      "events:form.title",
+      "events:form.type",
+      "events:form.description",
+    ])
+    expect(fieldsIn("events:form.sections.schedule")).toEqual([
+      "events:form.start",
+      "events:form.end",
+      "events:form.location",
+    ])
+    expect(section("events:form.sections.extra")).toContainElement(
+      fieldByLabel("events:form.speaker")
+    )
+    expect(section("events:form.sections.extra")).toContainElement(
+      screen.getByRole("button", { name: "events:form.uploadImage" })
+    )
+  })
+
+  it("reports a missing required value once the field is left, then clears it", async () => {
+    const user = userEvent.setup()
+    render(<EventCreateDialog {...baseProps} />)
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    await user.click(fieldByLabel("events:form.title"))
+    await user.click(fieldByLabel("events:form.location"))
+    await user.click(fieldByLabel("events:form.start"))
+    await user.click(fieldByLabel("events:form.end"))
+    await user.click(fieldByLabel("events:form.speaker"))
+
+    for (const [label, message] of [
+      ["events:form.title", "events:form.errors.titleRequired"],
+      ["events:form.location", "events:form.errors.locationRequired"],
+      ["events:form.start", "events:form.errors.startRequired"],
+      ["events:form.end", "events:form.errors.endRequired"],
+    ] as const) {
+      expect(fieldByLabel(label)).toHaveAttribute("aria-invalid", "true")
+      expect(fieldByLabel(label)).toHaveAccessibleDescription(message)
+    }
+    expect(screen.getAllByRole("alert")).toHaveLength(4)
+
+    await user.type(fieldByLabel("events:form.title"), "Named")
+    await user.type(fieldByLabel("events:form.location"), "   ")
+    expect(fieldByLabel("events:form.title")).toHaveAttribute("aria-invalid", "false")
+    // Whitespace alone is still missing.
+    expect(fieldByLabel("events:form.location")).toHaveAccessibleDescription(
+      "events:form.errors.locationRequired"
+    )
+  })
+
+  it("creates with Enter from a text field once the form is valid", async () => {
+    const user = userEvent.setup()
+    const onCreated = vi.fn()
+    render(<EventCreateDialog {...baseProps} onCreated={onCreated} />)
+
+    await user.type(fieldByLabel("events:form.title"), "Keyboard event{Enter}")
+    expect(onCreated).not.toHaveBeenCalled()
+
+    fireEvent.change(fieldByLabel("events:form.location"), { target: { value: "Hall C" } })
+    fireEvent.change(fieldByLabel("events:form.start"), { target: { value: "2026-01-15T10:00" } })
+    fireEvent.change(fieldByLabel("events:form.end"), { target: { value: "2026-01-15T11:00" } })
+    await user.type(fieldByLabel("events:form.speaker"), "{Enter}")
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledOnce())
+  })
+
+  it("ignores a programmatic submit of an incomplete form", () => {
+    const onCreated = vi.fn()
+    render(<EventCreateDialog {...baseProps} onCreated={onCreated} />)
+
+    fireEvent.change(fieldByLabel("events:form.title"), { target: { value: "Half done" } })
+    fireEvent.submit(formOf(screen.getByRole("button", { name: "common:buttons.create" })))
+
+    expect(onCreated).not.toHaveBeenCalled()
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
+  it("creates once when the form is submitted again during a pending create", async () => {
+    let finishCreate!: () => void
+    const onCreated = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishCreate = resolve
+        })
+    )
+    const onClose = vi.fn()
+    render(<EventCreateDialog {...baseProps} onCreated={onCreated} onClose={onClose} />)
+    fireEvent.change(fieldByLabel("events:form.title"), { target: { value: "Busy event" } })
+    fireEvent.change(fieldByLabel("events:form.location"), { target: { value: "Hall D" } })
+    fireEvent.change(fieldByLabel("events:form.start"), { target: { value: "2026-01-15T10:00" } })
+    fireEvent.change(fieldByLabel("events:form.end"), { target: { value: "2026-01-15T11:00" } })
+    const submit = screen.getByRole("button", { name: "common:buttons.create" })
+
+    fireEvent.click(submit)
+    await waitFor(() => expect(submit).toHaveAttribute("aria-busy", "true"))
+    fireEvent.submit(formOf(submit))
+    expect(onCreated).toHaveBeenCalledOnce()
+
+    await act(async () => finishCreate())
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(onCreated).toHaveBeenCalledOnce()
   })
 
   it("uses the _en label keys when language is en", () => {
@@ -364,7 +484,7 @@ describe("EventCreateDialog", () => {
       await user.upload(fileInput, file)
 
       expect(uploadEventImage).not.toHaveBeenCalled()
-      expect(screen.getByText("events:form.imageSelected")).toBeInTheDocument()
+      expect(screen.getByText("events:form.replaceImage")).toBeInTheDocument()
       expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:first-preview")
 
       const replacement = new File(["y"], "replacement.png", { type: "image/png" })
@@ -634,7 +754,9 @@ describe("EventCreateDialog", () => {
     await waitFor(() => expect(onCreated).toHaveBeenCalledOnce())
 
     const createButton = screen.getByRole("button", { name: "common:buttons.create" })
-    expect(createButton).toBeDisabled()
+    // A busy submit keeps focus but cannot be activated again.
+    expect(createButton).toHaveAttribute("aria-disabled", "true")
+    expect(createButton).toHaveAttribute("aria-busy", "true")
     await user.click(createButton)
     expect(onCreated).toHaveBeenCalledOnce()
     expect(fieldByLabel("events:form.title")).toBeDisabled()
@@ -925,10 +1047,10 @@ describe("EventCreateDialog", () => {
     )
     const resolveRange = vi
       .spyOn(eventDateTime, "resolveCampusEventDateRange")
-      .mockReturnValueOnce(unavailableTimezone)
+      .mockReturnValue(unavailableTimezone)
     try {
       fireEvent.click(createButton)
-      expect(resolveRange).toHaveBeenCalledTimes(1)
+      expect(resolveRange).toHaveBeenCalled()
     } finally {
       resolveRange.mockRestore()
     }

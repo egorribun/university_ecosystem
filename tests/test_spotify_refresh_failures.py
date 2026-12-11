@@ -171,3 +171,84 @@ async def test_invalid_grant_discards_persisted_tokens_and_requires_reauthorizat
     assert persisted.token_expires_at is None
     assert persisted.is_connected is False
     assert persisted.is_playing is False
+
+
+async def test_contended_refresh_waiter_reuses_tokens_committed_by_lock_holder(
+    connected_spotify_user,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A request queued on the refresh lock must not refresh a rotated token again."""
+    import asyncio
+    from urllib.parse import parse_qs
+
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from sqlalchemy.orm import joinedload
+
+    from app.core import database
+    from app.models import User
+
+    user_id = connected_spotify_user.id
+    old_refresh = connected_spotify_user.spotify.refresh_token
+    new_access = secrets.token_urlsafe(24)
+    rotated_refresh = secrets.token_urlsafe(24)
+    holder_refreshing = asyncio.Event()
+    release_holder = asyncio.Event()
+    posted_refresh_tokens: list[str] = []
+
+    async def provider(request: httpx.Request) -> httpx.Response:
+        posted_refresh_tokens.extend(
+            parse_qs(request.content.decode())["refresh_token"]
+        )
+        holder_refreshing.set()
+        await release_holder.wait()
+        return httpx.Response(
+            200,
+            json={
+                "access_token": new_access,
+                "refresh_token": rotated_refresh,
+                "token_type": "Bearer",
+                "expires_in": 3600,
+                "scope": "user-read-currently-playing",
+            },
+        )
+
+    monkeypatch.setattr(
+        spotify,
+        "_spotify_circuit_breaker",
+        CircuitBreaker("synthetic-contended-refresh", config=CircuitBreakerConfig()),
+    )
+    session_factory = async_sessionmaker(database.engine, expire_on_commit=False)
+
+    async def load_user(session):
+        return await session.scalar(
+            select(User).options(joinedload(User.spotify)).where(User.id == user_id)
+        )
+
+    async with (
+        httpx.AsyncClient(transport=httpx.MockTransport(provider)) as client,
+        session_factory() as holder_db,
+        session_factory() as waiter_db,
+    ):
+        monkeypatch.setattr(spotify, "_spotify_http_client", client)
+        holder_user = await load_user(holder_db)
+        waiter_user = await load_user(waiter_db)
+        holder = asyncio.create_task(
+            spotify._ensure_access_token(holder_db, holder_user)
+        )
+        await asyncio.wait_for(holder_refreshing.wait(), timeout=5)
+        # The waiter loaded the old expired tokens before the holder commits.
+        waiter = asyncio.create_task(
+            spotify._ensure_access_token(waiter_db, waiter_user)
+        )
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert not waiter.done()
+        release_holder.set()
+
+        assert await asyncio.wait_for(holder, timeout=5) == new_access
+        assert await asyncio.wait_for(waiter, timeout=5) == new_access
+
+    assert posted_refresh_tokens == [old_refresh]
+    assert waiter_user.spotify.refresh_token == rotated_refresh
+    assert waiter_user.spotify.is_connected is True

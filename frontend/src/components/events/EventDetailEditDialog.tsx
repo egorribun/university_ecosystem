@@ -26,12 +26,6 @@ interface EventDetailEditDialogProps {
 const EMPTY_EDIT_VALUE = ""
 const EVENT_DIALOG_NAMESPACES = ["events", "common"] as const
 
-/** Normalize required localized fields before handing them to the edit form. */
-export function normalizeLocalizedEditValue(primary: string, fallback: string): string {
-  const normalizedPrimary = primary.trim()
-  return normalizedPrimary || fallback.trim()
-}
-
 export function EventDetailEditDialog({
   open,
   onClose,
@@ -78,10 +72,6 @@ export function EventDetailEditDialog({
   const [imageLoading, setImageLoading] = useState(false)
   const [newImage, setNewImage] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const dateRange = resolveCampusEventDateRange(draft.starts_at, draft.ends_at, campusTimezone, {
-    startsAt: event.starts_at,
-    endsAt: event.ends_at,
-  })
 
   // Create/revoke ObjectURL preview when user picks a new image
   useEffect(() => {
@@ -99,6 +89,10 @@ export function EventDetailEditDialog({
     setNewImage(null) // triggers useEffect → revokes ObjectURL + clears previewUrl
     onClose()
   }, [initialDraft, onClose])
+  const originalTimes = useMemo(
+    () => ({ startsAt: event.starts_at, endsAt: event.ends_at }),
+    [event.starts_at, event.ends_at]
+  )
 
   const handleSave = useCallback(async () => {
     const dateRange = resolveCampusEventDateRange(draft.starts_at, draft.ends_at, campusTimezone, {
@@ -162,11 +156,6 @@ export function EventDetailEditDialog({
     t,
   ])
 
-  // initialDraft normalizes all editable fields to strings, and the controlled
-  // inputs in EventEditDialog preserve that invariant on every update.
-  const normalizedTitle = normalizeLocalizedEditValue(draft.title!, draft.title_en!)
-  const normalizedLocation = normalizeLocalizedEditValue(draft.location!, draft.location_en!)
-
   return (
     <EventEditDialog
       open={open}
@@ -176,11 +165,7 @@ export function EventDetailEditDialog({
       onSave={() => void handleSave()}
       loading={loading}
       imageLoading={imageLoading}
-      dateError={!dateRange.valid}
-      startDateError={dateRange.startError}
-      endDateError={dateRange.endError}
-      normalizedTitle={normalizedTitle}
-      normalizedLocation={normalizedLocation}
+      originalTimes={originalTimes}
       newImage={newImage}
       setNewImage={setNewImage}
       previewUrl={previewUrl}

@@ -9,7 +9,7 @@ import { EventEditDialog } from "./EventEditDialog"
 // document.body (outside the story decorator) — like EventQrDialog — so it shows
 // in the default theme only; a `.dark` wrapper can't reach the portal.
 //
-// Variants: Default (open) / Loading (saving) / DateError.
+// Variants: Default (open) / Loading (saving) / DateError (end before start).
 
 const DRAFT: EventEditDraft = {
   id: "e1",
@@ -38,9 +38,6 @@ const meta: Meta<typeof EventEditDialog> = {
     onClose: () => {},
     loading: false,
     imageLoading: false,
-    dateError: false,
-    normalizedTitle: "React 19 Patterns Workshop",
-    normalizedLocation: "ГУК-305",
     newImage: null,
     setNewImage: () => {},
     previewUrl: null,
@@ -57,5 +54,5 @@ export const Loading: Story = {
 }
 
 export const DateError: Story = {
-  args: { dateError: true },
+  args: { draft: { ...DRAFT, ends_at: "2026-06-15T13:00" } },
 }

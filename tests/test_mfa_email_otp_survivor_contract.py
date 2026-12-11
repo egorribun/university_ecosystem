@@ -1291,7 +1291,7 @@ def test_decrypt_delivery_defaults_missing_display_name_to_empty_string(
         now=NOW,
     )
     with patch.object(
-        email_otp_module.orjson,
+        email_otp_module.json_codec,
         "loads",
         return_value={"email": "student@example.edu", "otp": "123456"},
     ):

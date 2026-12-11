@@ -22,19 +22,19 @@ MAX_CAPTURE_HELPER_BYTES = 256 * 1024
 
 # Public immutable provenance for the reviewed checkpoint containing the helper.
 PINNED_HELPER_COMMIT = (
-    "0fe40908e97c7104f88c18aa5650ad0fb07c8459"  #  -- public helper commit
+    "46dd7cb7e4aee77b018a90d1975190f39e8e17d6"  #  -- public helper commit
 )
 PINNED_HELPER_PARENT = (
-    "4b123b2165cfb4d6a2a34cd949684f119cafc002"  #  -- public helper parent
+    "b8f1c13ca2f781206cc3ea85a8e43103135364c6"  #  -- public helper parent
 )
 PINNED_HELPER_TREE = (
-    "05005df7688c5a9bec5329f932d8031821487f63"  #  -- public helper tree
+    "59f6f509b4eeb1c479f2ed03a4078343a6358c3c"  #  -- public helper tree
 )
 PINNED_HELPER_BLOB = (
-    "1d6a9feb2d07bf81725194a4c3d1276ee219d8c7"  #  -- public helper blob
+    "f6ad3165cc2e40f0c387d32252fc464dd6b388d8"  #  -- public helper blob
 )
-PINNED_HELPER_SHA256 = "92cce990bc3e99820320f088c088247039e2d8a87a58b3241da0af251e84f93d"  #  -- public helper SHA-256
-PINNED_HELPER_SIZE = "52219"
+PINNED_HELPER_SHA256 = "dc65baa05e10c199c70f09e1b3f3d0034b26ef783c16219d41c50c72505e6359"  #  -- public helper SHA-256
+PINNED_HELPER_SIZE = "52218"
 
 _SHA1_RE = re.compile(r"^[0-9a-f]{40}$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")

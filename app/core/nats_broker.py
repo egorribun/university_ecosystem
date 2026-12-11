@@ -20,9 +20,9 @@ from opentelemetry.trace import SpanKind
 from prometheus_client import Counter
 from pydantic import BaseModel, ValidationError, field_validator
 
+from app.core import json_codec
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.core.orjson_utils import orjson
 
 if TYPE_CHECKING:
     from sentry_sdk._types import Event, Hint
@@ -448,7 +448,7 @@ class NatsTaskBroker:
             if self._js:
                 await self._js.publish(
                     subject,
-                    orjson.dumps(payload, default=str),
+                    json_codec.dumps(payload, default=str),
                     headers=msg_headers,
                 )
 
@@ -475,11 +475,11 @@ class NatsTaskBroker:
         stream persistence or delivery to a subscriber or browser. Refetch
         remains the recovery path for a missed live frame.
 
-        Serialises with orjson (native ``uuid.UUID`` + ``datetime`` support)
-        because the ``new_message`` frame nests ``serialize_message`` output
-        carrying raw ``uuid.UUID`` values (serializers.py) — stdlib
-        ``json.dumps`` would raise ``TypeError``.  ``default=str`` mirrors the
-        existing orjson callsite at logging.py:222.
+        Serialises with ``app.core.json_codec`` (native ``uuid.UUID`` +
+        ``datetime`` support) because the ``new_message`` frame nests
+        ``serialize_message`` output carrying raw ``uuid.UUID`` values
+        (serializers.py) — plain ``json.dumps`` would raise ``TypeError``.
+        ``default=str`` covers any remaining non-JSON value.
 
         Best-effort by default: handled transport failures leave the caller's
         in-process delivery + refetch fallback stay intact. Outbox-backed
@@ -524,7 +524,7 @@ class NatsTaskBroker:
             try:
                 await self._nc.publish(
                     subject,
-                    orjson.dumps(payload, default=str),
+                    json_codec.dumps(payload, default=str),
                     headers=msg_headers,
                 )
             except (
@@ -582,7 +582,7 @@ class NatsTaskBroker:
             if self._js:
                 await self._js.publish(
                     subject,
-                    orjson.dumps(payload, default=_serialize_task_uuid),
+                    json_codec.dumps(payload, default=_serialize_task_uuid),
                     headers=headers,
                 )
             return task_id

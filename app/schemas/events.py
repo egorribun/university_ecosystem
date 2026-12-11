@@ -207,3 +207,28 @@ class EventAttendanceOut(OrmModel):
     event_id: uuid.UUID
     registered_at: datetime
     qr_token: str | None = None
+
+
+class EventTicketOut(BaseModel):
+    """The caller's own check-in ticket for an event they are registered for."""
+
+    event_id: uuid.UUID
+    qr_token: str = Field(
+        description=(
+            "Signed check-in token for the QR code. It rotates every token window "
+            "and is accepted for one further window as a grace period."
+        )
+    )
+    short_code: str = Field(
+        description=(
+            "Stable manual-entry code bound to this registration, "
+            "formatted as two groups of five Crockford base32 characters."
+        ),
+        pattern=r"^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$",
+    )
+    refresh_at: datetime = Field(
+        description=(
+            "When the next QR token replaces this one. Fetch the ticket again at this "
+            "time to keep showing a QR code the organizer can scan."
+        )
+    )

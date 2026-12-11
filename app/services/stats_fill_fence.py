@@ -3,16 +3,16 @@ from __future__ import annotations
 import hashlib
 import re
 import time
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError, WatchError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
+from app.core import json_codec
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.metrics import record_redis_command
-from app.deps import cache as cache_module
 from app.deps.cache import (
     CacheEntry,
     MemoryCache,
@@ -26,7 +26,6 @@ if TYPE_CHECKING:
     from app.deps.cache import BaseCache
 
 logger = get_logger(__name__)
-_json: Any = vars(cache_module)["orjson"]
 _MARKER = "~stats-fill-v1:"
 _TOKEN = re.compile(r"[0-9a-f]{32}\Z")
 _MAX_RESERVATION_TTL = 30
@@ -61,7 +60,7 @@ def _entry(
         stored_at=1.0 if reservation else time.time(),
         ttl_seconds=1.0 if reservation else float(ttl),
     )
-    raw: bytes = _json.dumps(
+    raw = json_codec.dumps_str(
         {
             "etag": entry.etag,
             "payload": entry.payload,
@@ -69,7 +68,7 @@ def _entry(
             "ttl_seconds": entry.ttl_seconds,
         }
     )
-    return entry, raw.decode("utf-8")
+    return entry, raw
 
 
 def _redis_backend(cache: BaseCache) -> RedisCache | None:
@@ -197,7 +196,7 @@ class StatsFillFence:
                     success = True
                     return False
                 try:
-                    current: object = _json.loads(old)
+                    current: object = json_codec.loads(old)
                 except (ValueError, TypeError):
                     success = True
                     return False
