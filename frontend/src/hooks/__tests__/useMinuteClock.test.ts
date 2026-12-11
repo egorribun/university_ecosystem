@@ -31,14 +31,36 @@ describe("useMinuteClock", () => {
     expect(result.current).toBe(Date.parse("2026-08-09T12:01:00.000Z"))
   })
 
+  it("ticks at wall-clock minute boundaries rather than 60 s after subscribing", () => {
+    vi.setSystemTime(new Date("2026-08-09T12:00:45.000Z"))
+    const { result, unmount } = renderHook(() => useMinuteClock())
+    expect(result.current).toBe(Date.parse(START))
+
+    act(() => {
+      vi.advanceTimersByTime(14_999)
+    })
+    expect(result.current).toBe(Date.parse(START))
+
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(result.current).toBe(Date.parse("2026-08-09T12:01:00.000Z"))
+
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+    expect(result.current).toBe(Date.parse("2026-08-09T12:02:00.000Z"))
+    unmount()
+  })
+
   it("stops its timer when the component unmounts", () => {
-    const clearSpy = vi.spyOn(window, "clearInterval")
+    const timersBefore = vi.getTimerCount()
     const { unmount } = renderHook(() => useMinuteClock())
+    expect(vi.getTimerCount()).toBe(timersBefore + 1)
 
     unmount()
 
-    expect(clearSpy).toHaveBeenCalledOnce()
-    clearSpy.mockRestore()
+    expect(vi.getTimerCount()).toBe(timersBefore)
   })
 
   it("floors SSR timestamps to the minute boundary so server and hydration match sub-minute", () => {
@@ -56,27 +78,25 @@ describe("useMinuteClock", () => {
   })
 
   it("shares a single timer across concurrent subscribers and stops only after the last unmounts", () => {
-    const setSpy = vi.spyOn(window, "setInterval")
-    const clearSpy = vi.spyOn(window, "clearInterval")
+    const timersBefore = vi.getTimerCount()
     const first = renderHook(() => useMinuteClock())
     const second = renderHook(() => useMinuteClock())
 
-    expect(setSpy).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(timersBefore + 1)
     expect(first.result.current).toBe(Date.parse(START))
     expect(second.result.current).toBe(Date.parse(START))
 
     first.unmount()
-    expect(clearSpy).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(timersBefore + 1)
 
     act(() => {
       vi.advanceTimersByTime(60_000)
     })
     expect(second.result.current).toBe(Date.parse("2026-08-09T12:01:00.000Z"))
+    expect(vi.getTimerCount()).toBe(timersBefore + 1)
 
     second.unmount()
-    expect(clearSpy).toHaveBeenCalledOnce()
-    setSpy.mockRestore()
-    clearSpy.mockRestore()
+    expect(vi.getTimerCount()).toBe(timersBefore)
   })
 
   it("skips notifying subscribers when the interval fires within the same minute", () => {
@@ -100,12 +120,11 @@ describe("useMinuteClock", () => {
   })
 
   it("uses a no-op subscription when disabled", () => {
-    const setSpy = vi.spyOn(window, "setInterval")
-    const clearSpy = vi.spyOn(window, "clearInterval")
+    const timersBefore = vi.getTimerCount()
     const { result, unmount } = renderHook(() => useMinuteClock(false))
 
     expect(result.current).toBe(Date.parse(START))
-    expect(setSpy).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(timersBefore)
 
     act(() => {
       vi.advanceTimersByTime(120_000)
@@ -113,8 +132,6 @@ describe("useMinuteClock", () => {
     expect(result.current).toBe(Date.parse(START))
 
     unmount()
-    expect(clearSpy).not.toHaveBeenCalled()
-    setSpy.mockRestore()
-    clearSpy.mockRestore()
+    expect(vi.getTimerCount()).toBe(timersBefore)
   })
 })

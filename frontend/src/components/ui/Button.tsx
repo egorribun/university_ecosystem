@@ -31,7 +31,9 @@ const buttonVariants = cva(
         ghost: cn(
           "bg-transparent text-(--text-secondary)",
           "hover:bg-(--bg-surface-hover) hover:text-text-primary",
-          "active:bg-(--bg-surface-hover)"
+          "active:bg-(--bg-surface-hover)",
+          "disabled:text-(--text-tertiary)",
+          "aria-disabled:text-(--text-tertiary)"
         ),
       },
       size: {

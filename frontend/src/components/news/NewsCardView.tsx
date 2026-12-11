@@ -211,7 +211,7 @@ export const NewsCardView: FC<NewsCardViewProps> = ({
           />
         )}
 
-        {Boolean(error) && <Snackbar open message={error} onClose={onErrorClose} />}
+        <Snackbar open={Boolean(error)} message={error} onClose={onErrorClose} />
       </article>
       <CardHoverPreview preview={preview}>
         <NewsQuickView

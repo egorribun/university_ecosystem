@@ -14,16 +14,29 @@ function notifyMinuteListeners() {
   for (const listener of minuteListeners) listener()
 }
 
+// Tick at each wall-clock minute boundary rather than every 60 s from the
+// first subscription, so the floored value never lags by up to a minute. Each
+// tick re-aims at the next boundary, so timer drift or an early tick self-corrects.
+function scheduleMinuteTick() {
+  minuteTimer = window.setTimeout(
+    () => {
+      scheduleMinuteTick()
+      notifyMinuteListeners()
+    },
+    MINUTE_MS - (Date.now() % MINUTE_MS)
+  )
+}
+
 function subscribeMinuteClock(listener: () => void): () => void {
   if (minuteListeners.size === 0) {
     sharedMinute = floorToMinute(Date.now())
-    minuteTimer = window.setInterval(notifyMinuteListeners, MINUTE_MS)
+    scheduleMinuteTick()
   }
   minuteListeners.add(listener)
   return () => {
     minuteListeners.delete(listener)
     if (minuteListeners.size === 0) {
-      window.clearInterval(minuteTimer)
+      window.clearTimeout(minuteTimer)
       minuteTimer = undefined
     }
   }

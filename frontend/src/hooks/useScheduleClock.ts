@@ -1,18 +1,25 @@
 import { useEffect, useState, useSyncExternalStore } from "react"
 
 const TICKER_INTERVAL_MS = 30_000
-const SSR_EPOCH_DATE = new Date(0)
 const subscribeToHydration = () => () => undefined
 const getClientSnapshot = () => true
 const getServerSnapshot = () => false
 
-/** Share an actual minute-granular instant without creating a second active ticker. */
+/**
+ * Share an actual minute-granular instant without creating a second active ticker.
+ * The server renders, and the browser hydrates, at the request's instant
+ * (`__ssrNowGetter__`, carried by the router's dehydrated state): the first
+ * paint shows the real date without a hydration mismatch. Once mounted the
+ * clock catches up with the browser even while disabled; only an enabled
+ * clock keeps ticking.
+ */
 export function useScheduleClock(enabled = true): Date {
   const isClient = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
-  const [nowTick, setNowTick] = useState(() => (isClient ? new Date() : SSR_EPOCH_DATE))
+  const [nowTick, setNowTick] = useState(
+    () => new Date((!isClient && globalThis.__ssrNowGetter__?.()) || Date.now())
+  )
 
   useEffect(() => {
-    if (!enabled) return
     const tick = () => {
       if (document.visibilityState === "hidden") return
       const now = new Date()
@@ -22,17 +29,18 @@ export function useScheduleClock(enabled = true): Date {
         return previousMinute === minute ? previous : now
       })
     }
+    tick()
+    if (!enabled) return
     const id = setInterval(tick, TICKER_INTERVAL_MS)
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") tick()
     }
     document.addEventListener("visibilitychange", onVisibilityChange)
-    tick()
     return () => {
       clearInterval(id)
       document.removeEventListener("visibilitychange", onVisibilityChange)
     }
   }, [enabled])
 
-  return isClient ? nowTick : SSR_EPOCH_DATE
+  return nowTick
 }

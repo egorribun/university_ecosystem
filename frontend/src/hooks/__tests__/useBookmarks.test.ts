@@ -731,6 +731,76 @@ describe("useBookmarks", () => {
     })
   })
 
+  it("adopts pre-scoping bookmarks into the first signed-in account once", async () => {
+    await withTrackedBroadcastChannels(async () => {
+      vi.resetModules()
+      const { useAuthStore: freshAuthStore } = await import("@/stores/useAuthStore")
+      freshAuthStore.setState({ user: null, loading: true })
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(["legacy-a", "removed-later"]))
+      localStorage.setItem(
+        "news:bookmarks:account-a",
+        JSON.stringify({
+          version: 2,
+          items: {
+            own: { bookmarked: true, clock: 2, actor: "tab-a" },
+            "removed-later": { bookmarked: false, clock: 3, actor: "tab-a" },
+          },
+        })
+      )
+      const tab = await import("../useBookmarks")
+      const { result, unmount } = renderHook(() => tab.useBookmarks())
+      try {
+        // While auth loads, the legacy list stays in place.
+        expect([...result.current.bookmarks].sort()).toEqual(["legacy-a", "removed-later"])
+        expect(localStorage.getItem(STORAGE_KEY)).not.toBeNull()
+
+        act(() => freshAuthStore.setState({ user: { id: "account-a" } as User, loading: false }))
+        // A newer per-account removal outranks the legacy bookmark.
+        expect([...result.current.bookmarks].sort()).toEqual(["legacy-a", "own"])
+        expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
+        expect(localStorage.getItem("news:bookmarks:account-a")).toContain("legacy-a")
+
+        // Adopted once: the next account does not receive them.
+        act(() => freshAuthStore.setState({ user: { id: "account-b" } as User, loading: false }))
+        expect(result.current.bookmarkCount).toBe(0)
+      } finally {
+        unmount()
+        freshAuthStore.setState({
+          user: null,
+          loading: true,
+          pendingMfa: null,
+          authOperation: false,
+        })
+      }
+    })
+  })
+
+  it("keeps the legacy bookmarks for a later sign-in when the scoped write fails", async () => {
+    await withTrackedBroadcastChannels(async () => {
+      vi.resetModules()
+      const { useAuthStore: freshAuthStore } = await import("@/stores/useAuthStore")
+      freshAuthStore.setState({ user: { id: "account-a" } as User, loading: false })
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(["legacy-a"]))
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException("Quota exceeded", "QuotaExceededError")
+      })
+      const tab = await import("../useBookmarks")
+      const { result, unmount } = renderHook(() => tab.useBookmarks())
+      try {
+        expect(result.current.bookmarkCount).toBe(0)
+        expect(localStorage.getItem(STORAGE_KEY)).toBe(JSON.stringify(["legacy-a"]))
+      } finally {
+        unmount()
+        freshAuthStore.setState({
+          user: null,
+          loading: true,
+          pendingMfa: null,
+          authOperation: false,
+        })
+      }
+    })
+  })
+
   it("ignores stale cross-tab operations with a lower Lamport clock", async () => {
     await withTrackedBroadcastChannels(async () => {
       vi.resetModules()

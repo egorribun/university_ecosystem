@@ -1,4 +1,5 @@
 import { act, renderHook } from "@testing-library/react"
+import { hydrateRoot } from "react-dom/client"
 import { renderToString } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useScheduleClock } from "../useScheduleClock"
@@ -31,6 +32,7 @@ describe("useScheduleClock", () => {
   })
 
   afterEach(() => {
+    globalThis.__ssrNowGetter__ = undefined
     vi.restoreAllMocks()
     vi.useRealTimers()
   })
@@ -153,17 +155,84 @@ describe("useScheduleClock", () => {
     expect(removeListener.mock.calls.some(([type]) => type === "visibilitychange")).toBe(true)
   })
 
-  it("returns a deterministic epoch instant during SSR independent of system clock", () => {
+  it("renders the request instant during SSR, or the real time without one", () => {
     function Probe() {
       return <span>{useScheduleClock().getTime()}</span>
     }
+    const requestTime = Date.parse("2026-07-15T09:29:58.000Z")
 
-    vi.setSystemTime(new Date("2026-07-15T09:30:00.000Z"))
-    const first = renderToString(<Probe />)
-    vi.setSystemTime(new Date("2026-07-15T09:35:00.000Z"))
-    const second = renderToString(<Probe />)
+    globalThis.__ssrNowGetter__ = () => requestTime
+    expect(renderToString(<Probe />)).toBe(`<span>${requestTime}</span>`)
 
-    expect(first).toBe("<span>0</span>")
-    expect(second).toBe(first)
+    globalThis.__ssrNowGetter__ = () => undefined
+    expect(renderToString(<Probe />)).toBe(`<span>${Date.parse("2026-07-15T09:30:00.000Z")}</span>`)
+  })
+
+  it("hydrates at the request instant, then catches up even while disabled", async () => {
+    const requestTime = Date.parse("2026-07-15T09:29:58.000Z")
+    const clientTime = Date.parse("2026-07-15T09:31:10.000Z")
+    const rendered: number[] = []
+    function Probe() {
+      const now = useScheduleClock(false).getTime()
+      rendered.push(now)
+      return <span>{now}</span>
+    }
+    const visibility = mockVisibilityState("visible")
+    const container = document.createElement("div")
+    document.body.append(container)
+    const onRecoverableError = vi.fn()
+
+    globalThis.__ssrNowGetter__ = () => requestTime
+    container.innerHTML = renderToString(<Probe />)
+    rendered.length = 0
+    vi.setSystemTime(clientTime)
+    let root: ReturnType<typeof hydrateRoot> | undefined
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, <Probe />, { onRecoverableError })
+      })
+      expect(onRecoverableError).not.toHaveBeenCalled()
+      expect(rendered[0]).toBe(requestTime)
+      expect(container.textContent).toBe(String(clientTime))
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      act(() => root?.unmount())
+      container.remove()
+      visibility.restore()
+    }
+  })
+
+  it("mounts after hydration at the real time, not the stale request instant", () => {
+    globalThis.__ssrNowGetter__ = () => Date.parse("2026-07-15T08:00:00.000Z")
+    const rendered = renderHook(() => useScheduleClock(false))
+    try {
+      expect(rendered.result.current.getTime()).toBe(Date.parse("2026-07-15T09:30:00.000Z"))
+    } finally {
+      rendered.unmount()
+    }
+  })
+
+  it("catches up once on mount while disabled", () => {
+    const before = new Date("2026-07-15T09:30:00.000Z")
+    const after = new Date("2026-07-15T09:32:00.000Z")
+    const visibility = mockVisibilityState("visible")
+    let captured: Date | undefined
+    const rendered = renderHook(() => {
+      const now = useScheduleClock(false)
+      if (captured === undefined) {
+        captured = now
+        vi.setSystemTime(after)
+      }
+      return now
+    })
+    try {
+      expect(captured?.getTime()).toBe(before.getTime())
+      expect(rendered.result.current.getTime()).toBe(after.getTime())
+      act(() => vi.advanceTimersByTime(120_000))
+      expect(rendered.result.current.getTime()).toBe(after.getTime())
+    } finally {
+      rendered.unmount()
+      visibility.restore()
+    }
   })
 })

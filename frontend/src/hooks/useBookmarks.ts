@@ -44,7 +44,7 @@ function storageKeyForScope(scope: string | null): string {
 
 /* ── External store for cross-tab sync ── */
 let activeScope: string | null = readActiveScope()
-let bookmarkRecords: Map<string, BookmarkRecord> = loadFromStorage(activeScope)
+let bookmarkRecords: Map<string, BookmarkRecord> = loadScopeRecords(activeScope)
 let bookmarkSet = createBookmarkSet(bookmarkRecords)
 let lamportClock = highestClock(bookmarkRecords)
 let listeners: Array<() => void> = []
@@ -79,6 +79,29 @@ function loadFromStorage(scope: string | null = activeScope): Map<string, Bookma
     return raw ? decodeStoredRecords(JSON.parse(raw) as unknown) : new Map()
   } catch {
     return new Map()
+  }
+}
+
+/**
+ * Load a scope's records. Bookmarks saved before per-account scoping live under
+ * the bare prefix: the first signed-in account adopts them once, and the legacy
+ * key is removed only after the merged state is stored.
+ */
+function loadScopeRecords(scope: string | null): Map<string, BookmarkRecord> {
+  const records = loadFromStorage(scope)
+  if (!scope) return records
+  try {
+    if (localStorage.getItem(STORAGE_KEY_PREFIX) === null) return records
+    const merged = mergeRecords(records, loadFromStorage(null))
+    localStorage.setItem(
+      storageKeyForScope(scope),
+      JSON.stringify({ version: 2, items: Object.fromEntries(merged) })
+    )
+    localStorage.removeItem(STORAGE_KEY_PREFIX)
+    return merged
+  } catch {
+    // Storage unavailable or full: keep the legacy key for a later attempt.
+    return records
   }
 }
 
@@ -184,7 +207,7 @@ function persistMergedState(): boolean {
 
 function resetForScope(nextScope: string | null) {
   activeScope = nextScope
-  bookmarkRecords = loadFromStorage(nextScope)
+  bookmarkRecords = loadScopeRecords(nextScope)
   bookmarkSet = createBookmarkSet(bookmarkRecords)
   lamportClock = highestClock(bookmarkRecords)
   emitChange()

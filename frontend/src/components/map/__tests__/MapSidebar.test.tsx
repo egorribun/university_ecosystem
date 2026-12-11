@@ -110,8 +110,8 @@ describe("MapSidebar", () => {
     vi.useFakeTimers()
     // Europe/Istanbul is UTC+3 all year: 04:59 UTC is 07:59 on campus.
     vi.setSystemTime(new Date(Date.UTC(2026, 6, 6, 4, 59)))
-    const clearInterval = vi.spyOn(window, "clearInterval")
     const clearTimeout = vi.spyOn(window, "clearTimeout")
+    const timersBefore = vi.getTimerCount()
     const view = render(<MapSidebar {...baseProps} />)
 
     try {
@@ -134,9 +134,8 @@ describe("MapSidebar", () => {
       view.unmount()
     }
 
-    expect(clearInterval).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(timersBefore)
     expect(clearTimeout).toHaveBeenCalled()
-    clearInterval.mockRestore()
     clearTimeout.mockRestore()
   })
 })

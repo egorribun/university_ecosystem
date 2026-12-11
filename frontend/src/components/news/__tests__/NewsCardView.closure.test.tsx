@@ -45,27 +45,36 @@ vi.mock("@/components/ui/ConfirmDialog", () => ({
   },
 }))
 
-vi.mock("@/components/ui/Snackbar", () => ({
-  default: ({
-    open,
-    message,
-    onClose,
-  }: {
-    open: boolean
-    message: string
-    onClose: () => void
-  }) => {
-    overlayRenderSpies.snackbar({ open, message })
-    return open ? (
-      <div role="status">
-        <span>{message}</span>
-        <button type="button" onClick={onClose}>
-          close error
-        </button>
-      </div>
-    ) : null
-  },
-}))
+type SnackbarModule = typeof import("@/components/ui/Snackbar")
+
+// The real snackbar supplies the live region; the button stands in for its
+// auto-close, which the long duration keeps out of the way.
+vi.mock("@/components/ui/Snackbar", async (importOriginal) => {
+  const { default: RealSnackbar } = await importOriginal<SnackbarModule>()
+  return {
+    default: ({
+      open,
+      message,
+      onClose,
+    }: {
+      open: boolean
+      message: string
+      onClose: () => void
+    }) => {
+      overlayRenderSpies.snackbar({ open, message })
+      return (
+        <>
+          <RealSnackbar open={open} message={message} onClose={onClose} duration={600_000} />
+          {open ? (
+            <button type="button" onClick={onClose}>
+              close error
+            </button>
+          ) : null}
+        </>
+      )
+    },
+  }
+})
 
 type NewsQuickViewModule = typeof import("@/components/news/NewsQuickView")
 
@@ -305,7 +314,9 @@ describe("NewsCardView — interactions and optional overlays", () => {
     expectBaseUtility(article, "flex-direction", "column")
     expectBaseUtility(article, "height", "100%")
     // The content wrapper takes the space the image leaves; NewsCardContent pins its footer with mt-auto.
-    expectBaseUtility(article.lastElementChild as HTMLElement, "flex", "1")
+    const contentWrapper = titleLink().parentElement?.parentElement as HTMLElement
+    expect(contentWrapper.parentElement).toBe(article)
+    expectBaseUtility(contentWrapper, "flex", "1")
   })
 
   it("shows the title link's keyboard focus on the whole card, outside its clamped heading", async () => {
@@ -460,18 +471,20 @@ describe("NewsCardView — interactions and optional overlays", () => {
     view.unmount()
   })
 
-  it("mounts lazy edit dialog, confirm dialog, and snackbar only when active", async () => {
+  it("mounts lazy edit and confirm dialogs only when active and opens the snackbar only on error", async () => {
     const props = createProps()
     const { rerender } = render(<NewsCardView {...props} />)
 
     expect(overlayRenderSpies.editDialog).not.toHaveBeenCalled()
     expect(overlayRenderSpies.confirmDialog).not.toHaveBeenCalled()
-    expect(overlayRenderSpies.snackbar).not.toHaveBeenCalled()
+    expect(overlayRenderSpies.snackbar).toHaveBeenCalledWith({ open: false, message: "" })
 
     rerender(<NewsCardView {...props} isAdmin editOpen={false} confirmDeleteOpen={false} />)
     expect(overlayRenderSpies.editDialog).not.toHaveBeenCalled()
     expect(overlayRenderSpies.confirmDialog).not.toHaveBeenCalled()
-    expect(overlayRenderSpies.snackbar).not.toHaveBeenCalled()
+    expect(overlayRenderSpies.snackbar).not.toHaveBeenCalledWith(
+      expect.objectContaining({ open: true })
+    )
 
     rerender(<NewsCardView {...props} isAdmin={false} editOpen confirmDeleteOpen />)
     expect(overlayRenderSpies.editDialog).not.toHaveBeenCalled()
@@ -485,5 +498,18 @@ describe("NewsCardView — interactions and optional overlays", () => {
       open: true,
       message: "Network error",
     })
+  })
+
+  it("announces an error through the live region mounted before the message", () => {
+    const props = createProps()
+    const { container, rerender } = render(<NewsCardView {...props} />)
+    const liveRegion = container.querySelector('[aria-live="polite"]')
+
+    expect(liveRegion).toBeInTheDocument()
+    expect(liveRegion).toBeEmptyDOMElement()
+
+    rerender(<NewsCardView {...props} error="Network error" />)
+    expect(container.querySelector('[aria-live="polite"]')).toBe(liveRegion)
+    expect(liveRegion).toHaveTextContent("Network error")
   })
 })
