@@ -1442,7 +1442,20 @@ test("news, events, schedule changes and system releases reach the opted-in Chro
     })
     expect(sameInstant(persistedEvent.starts_at, start.iso)).toBe(true)
     expect(sameInstant(persistedEvent.ends_at, end.iso)).toBe(true)
+    // The debounced search changes the feed's query key: the unfiltered grid,
+    // which already shows the new event, unmounts once that query starts and
+    // takes any open card menu or editor with it. Interact only with the card
+    // the searched feed renders.
+    const searchedFeed = teacherPage.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return (
+        response.request().method() === "GET" &&
+        url.pathname === "/api/v1/events" &&
+        url.searchParams.get("search") === eventTitle
+      )
+    })
     await teacherPage.getByLabel("Поиск мероприятий").fill(eventTitle)
+    expect((await searchedFeed).status(), "the teacher's search reads its own feed").toBe(200)
     const eventCard = teacherPage.getByTestId("event-card").filter({
       has: teacherPage.getByRole("link", { name: eventTitle, exact: true }),
     })
