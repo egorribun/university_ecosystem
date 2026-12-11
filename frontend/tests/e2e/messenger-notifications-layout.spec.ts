@@ -237,6 +237,9 @@ test.describe("messenger and notification layout", () => {
         removeEventListener: (_type: string, listener: EventListener) => {
           listeners.delete(listener)
         },
+        // Firefox and WebKit: useMockApi keeps a marked double instead of
+        // replacing it with its own stub, whose listeners receive nothing.
+        __e2eMockServiceWorker: true,
       }
       Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: container })
       Object.assign(window, {

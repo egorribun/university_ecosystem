@@ -19,7 +19,6 @@ const locales = {
     firstTick: "Повторная отправка через 59 с",
     lastSecond: "Повторная отправка через 1 с",
     invalid: "Неверный код подтверждения",
-    verify: "Подтвердить",
     recovery: "Использовать резервный код",
     recoveryInput: "Резервный код",
     useOtp: "Использовать обычный код подтверждения",
@@ -32,7 +31,6 @@ const locales = {
     firstTick: "Send again in 59s",
     lastSecond: "Send again in 1s",
     invalid: "Invalid verification code",
-    verify: "Verify",
     recovery: "Use a recovery code",
     recoveryInput: "Recovery code",
     useOtp: "Use a regular verification code",
@@ -176,8 +174,9 @@ for (const locale of ["ru", "en"] as const) {
       const inputs = page.getByRole("textbox", { name: /(?:digit|цифра) \d/i })
       for (let index = 0; index < 6; index++) await expect(inputs.nth(index)).toHaveValue("")
 
+      // Typing a new code clears the error (1ae7e15c7), so the complete retry
+      // code submits itself like the first attempt; no button press is needed.
       await fillCode(page, "123456")
-      await page.getByRole("button", { name: copy.verify, exact: true }).click()
       await expect(page).toHaveURL(/\/dashboard$/)
       expect(api.verificationRequests).toEqual([
         { method: "email_otp", challenge_token: ROTATED_TOKEN, code: "000000" },

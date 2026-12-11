@@ -4,7 +4,6 @@ import { useMockApi } from "./utils/mockApi"
 
 const matchTotpAddButton = /Подключить приложение|Set up authenticator app/i
 const matchTotpSection = /^Приложение-аутентификатор|^Authenticator app/i
-const matchTotpVerifyButton = /Подтвердить|Verify|Confirm/i
 
 const fillOtp = async (page: Page, code: string) => {
   const inputs = page.getByRole("textbox", { name: /(?:digit|цифра) \d/i })
@@ -124,8 +123,9 @@ test.describe("Multi-factor authentication flows", () => {
     await expect(errorMsg).toBeVisible()
     await expect(errorMsg).toHaveText(/Неверный код|Invalid verification code/i)
 
+    // Typing a new code clears the error (1ae7e15c7), so the complete retry
+    // code submits itself like the first attempt; no button press is needed.
     await fillOtp(page, "123456")
-    await page.getByRole("button", { name: matchTotpVerifyButton }).click()
 
     await expect(page).toHaveURL(/\/dashboard$/, { timeout: 10000 })
   })
