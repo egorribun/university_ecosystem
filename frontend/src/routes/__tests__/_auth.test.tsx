@@ -14,6 +14,7 @@ import {
 import { Route } from "../_auth"
 import { evaluateAuthGuard } from "../guards"
 import { useAuthStore } from "@/stores/useAuthStore"
+import { useLogoutNoticeStore } from "@/stores/logoutNoticeStore"
 import { testUser } from "@/tests/mocks/handlers"
 
 async function createAuthRouter(
@@ -50,11 +51,13 @@ async function createAuthRouter(
 
 beforeEach(() => {
   useAuthStore.setState({ user: null, loading: true, pendingMfa: null, authOperation: false })
+  useLogoutNoticeStore.getState().clear()
 })
 
 afterEach(() => {
   cleanup()
   useAuthStore.setState({ user: null, loading: true, pendingMfa: null, authOperation: false })
+  useLogoutNoticeStore.getState().clear()
   vi.unstubAllEnvs()
 })
 
@@ -84,6 +87,22 @@ describe("Auth layout session settlement", () => {
     expect(screen.queryByRole("heading", { name: "Protected settings" })).not.toBeInTheDocument()
     await screen.findByRole("heading", { name: "Login destination" })
     expect(router.state.location.search).toEqual({ redirect: "/settings" })
+  })
+
+  it("sends a sign-out chosen in this tab to the plain login page", async () => {
+    useAuthStore.setState({ user: testUser, loading: false })
+    const router = await createAuthRouter("/settings?tab=2")
+    render(<RouterProvider router={router as never} />)
+    expect(screen.getByRole("heading", { name: "Protected settings" })).toBeVisible()
+
+    act(() => {
+      useLogoutNoticeStore.getState().markSignedOut()
+      useAuthStore.setState({ user: null })
+    })
+
+    await screen.findByRole("heading", { name: "Login destination" })
+    expect(router.state.location.pathname).toBe("/login")
+    expect(router.state.location.search).toEqual({})
   })
 
   it("keeps the outlet when bootstrap settles authenticated", async () => {
@@ -239,5 +258,31 @@ describe("Auth layout session settlement", () => {
     } finally {
       import.meta.env.SSR = originalSSR
     }
+  })
+
+  it("omits search.redirect in client beforeLoad after explicit logout (FE-CORE-004)", () => {
+    useAuthStore.setState({ user: null, loading: false })
+    useLogoutNoticeStore.getState().markSignedOut()
+    const beforeLoad = (Route.options as any).beforeLoad as (input: any) => void
+    const location = {
+      href: "http://localhost/settings?tab=security",
+      pathname: "/settings",
+      search: { tab: "security" },
+      searchStr: "?tab=security",
+      hash: "",
+      state: {},
+    }
+
+    let caught: unknown
+    try {
+      beforeLoad({
+        context: { auth: { isAuth: false, user: null, loading: false } },
+        location,
+      })
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toMatchObject({ options: { to: "/login" } })
+    expect((caught as { options?: { search?: unknown } }).options?.search).toBeUndefined()
   })
 })

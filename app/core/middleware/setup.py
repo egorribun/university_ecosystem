@@ -13,12 +13,13 @@ from app.api.internal import INTERNAL_ROUTE_PREFIXES
 from app.core.csrf import CSRFMiddleware
 from app.core.internal_access import InternalAccessMiddleware
 from app.core.logging import get_logger
+from app.core.metrics import PrometheusRequestMetricsMiddleware
 from app.core.ratelimit import EndpointRateLimit, RateLimitMiddleware, parse_rate_limit
 from app.core.security_headers import SecurityHeadersMiddleware
 
 from .content_size import ContentSizeLimitMiddleware
 from .request_id import RequestIDMiddleware
-from .response_hardening import http_response_hardening
+from .response_hardening import ResponseHardeningMiddleware
 from .tenant import TenantContextMiddleware
 
 logger = get_logger(__name__)
@@ -35,17 +36,15 @@ if TYPE_CHECKING:
 _MISSING_DEVELOPMENT_SETTING = object()
 
 
-def _configure_security_core(app: FastAPI, settings: Settings) -> None:
-    # D-04 (audit 2026-03-08): Registered first so the correlation ID is
-    # available to every downstream middleware and route handler.
-    app.add_middleware(RequestIDMiddleware)
+def _configure_tenant_middleware(app: FastAPI, settings: Settings) -> None:
     app.add_middleware(
         TenantContextMiddleware,
         internal_hmac_secret=settings.internal_hmac_secret,
         mvp_tenant_id=getattr(settings, "mvp_tenant_id", None),
     )
-    app.add_middleware(SecurityHeadersMiddleware, settings=settings)
 
+
+def _configure_internal_access_middleware(app: FastAPI, settings: Settings) -> None:
     # Internal Access — only allowed IPs & tokens.  Settings normally always
     # provides this field, but test doubles and older embedding applications
     # may omit it.  Keep that compatibility path fail-closed and observable so
@@ -64,6 +63,22 @@ def _configure_security_core(app: FastAPI, settings: Settings) -> None:
         internal_prefixes=INTERNAL_ROUTE_PREFIXES,
         allow_ip_fallback=development_setting is True,
     )
+
+
+def _promote_prometheus_middleware(app: FastAPI) -> None:
+    """Place pre-registered PrometheusRequestMetricsMiddleware right inside RequestIDMiddleware.
+
+    ``app.main`` calls ``configure_metrics(app)`` before ``configure_middleware(app)``.
+    Because Starlette's ``add_middleware`` prepends (LIFO), leaving metrics at the
+    tail would make it innermost and drop middleware-rejected 4xx/5xx responses.
+    """
+    user_middleware = getattr(app, "user_middleware", None)
+    if not isinstance(user_middleware, list):
+        return
+    for index, entry in enumerate(user_middleware):
+        if getattr(entry, "cls", None) is PrometheusRequestMetricsMiddleware:
+            user_middleware.insert(0, user_middleware.pop(index))
+            return
 
 
 def _configure_csrf_middleware(app: FastAPI, settings: Settings) -> None:
@@ -148,40 +163,60 @@ def _configure_cors_middleware(app: FastAPI, settings: Settings) -> None:
 
 
 def configure_middleware(app: FastAPI, settings: Settings) -> None:
-    """Configure all application middlewares. (TD-004 decomposed)"""
+    """Configure all application middlewares in Starlette LIFO order.
 
-    # 1. Base Security & ID
-    _configure_security_core(app, settings)
+    Starlette's ``add_middleware`` prepends to ``app.user_middleware`` (last added
+    is outermost). Registering innermost-to-outermost yields runtime execution:
 
-    # 2. Performance (Brotli)
+    ProxyHeaders -> RequestID -> PrometheusMetrics -> SecurityHeaders
+    -> ResponseHardening -> CORS -> TrustedHost -> ContentSizeLimit
+    -> RateLimit -> InternalAccess -> CSRF -> Brotli -> TenantContext -> Router.
+    """
+    # 1. Innermost: Tenant context propagation
+    _configure_tenant_middleware(app, settings)
+
+    # 2. Response compression (Brotli)
     if settings.response_compression_enabled:
         app.add_middleware(
             BrotliMiddleware, minimum_size=512, gzip_fallback=True, quality=5
         )
 
-    # 3. Cross-Site Protection
+    # 3. Cross-Site Protection (runs inside RequestID, SecurityHeaders, CORS)
     _configure_csrf_middleware(app, settings)
 
-    # 4. Custom response hardening
-    app.middleware("http")(http_response_hardening)
+    # 4. Internal API access control
+    _configure_internal_access_middleware(app, settings)
 
     # 5. Rate Limiting
     _configure_rate_limiting(app, settings)
 
-    # 6. Proxy & Host Validation
-    if ProxyHeadersMiddleware is not None and (
-        trusted_proxies := settings.trusted_proxies_list
-    ):
-        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_proxies)
-
-    if allowed_hosts := getattr(settings, "allowed_hosts_list", None):
-        app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
-
-    # 7. CORS
-    _configure_cors_middleware(app, settings)
-
-    # 8. Request Guards (Size limit wraps EVERYTHING)
+    # 6. Request body size guard
     app.add_middleware(
         ContentSizeLimitMiddleware,
         max_bytes=getattr(settings, "max_upload_body_bytes", 50 * 1024 * 1024),
     )
+
+    # 7. Host validation
+    if allowed_hosts := getattr(settings, "allowed_hosts_list", None):
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
+
+    # 8. CORS (inside ResponseHardening so Vary: Origin sees Access-Control-Allow-Origin)
+    _configure_cors_middleware(app, settings)
+
+    # 9. Pure ASGI response hardening (Cache-Control, Sunset/Deprecation, CORS Vary)
+    app.add_middleware(ResponseHardeningMiddleware)
+
+    # 10. Security headers (CSP, HSTS, XFO, COOP/COEP/CORP on ALL responses incl. errors)
+    app.add_middleware(SecurityHeadersMiddleware, settings=settings)
+
+    # 11. Promote Prometheus metrics outside SecurityHeaders so early rejections count
+    _promote_prometheus_middleware(app)
+
+    # 12. Request correlation ID (outermost before ProxyHeaders so all logs & errors have it)
+    app.add_middleware(RequestIDMiddleware)
+
+    # 13. Outermost: Proxy header normalization so client IP/scheme are trusted downstream
+    if ProxyHeadersMiddleware is not None and (
+        trusted_proxies := settings.trusted_proxies_list
+    ):
+        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_proxies)

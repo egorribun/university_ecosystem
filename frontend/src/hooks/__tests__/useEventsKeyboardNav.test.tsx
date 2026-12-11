@@ -399,4 +399,19 @@ describe("useEventsKeyboardNav", () => {
       params: { id: "a" },
     })
   })
+
+  it("ignores keydown events whose target is not an Element (e.g. document)", () => {
+    const { result } = renderHook(() => useEventsKeyboardNav(ITEMS))
+    expect(() => dispatchKey("j", document)).not.toThrow()
+    expect(result.current.activeIndex).toBe(-1)
+  })
+
+  it("handles keydown events dispatched from a non-HTMLElement Element (e.g. SVGElement)", () => {
+    const { result } = renderHook(() => useEventsKeyboardNav(ITEMS))
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")
+    document.body.appendChild(svg)
+
+    dispatchKey("j", svg)
+    expect(result.current.activeIndex).toBe(0)
+  })
 })

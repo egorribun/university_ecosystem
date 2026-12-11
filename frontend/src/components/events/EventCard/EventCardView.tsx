@@ -1,19 +1,21 @@
 /**
  * EventCardView — pure presentation layer for the event card.
- * Handles: quick-view popover, admin menu,
- * category badge, hero with parallax, content with actions, dialogs.
+ * Handles: hover preview, admin menu,
+ * category badge, hero, content with actions, dialogs.
  * Pattern source: components/news/NewsCardView.tsx
  */
 
 import Snackbar from "@/components/ui/Snackbar"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
+import { CardHoverPreview } from "@/components/ui/CardHoverPreview"
+import { useCardHoverPreview } from "@/hooks/useCardHoverPreview"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { cn } from "@/utils/cn"
-import { m } from "framer-motion"
-import { Suspense, lazy, useState, useCallback, useRef } from "react"
+import { Suspense, lazy, useState, useCallback } from "react"
 import type { FC } from "react"
 import EventCardContent from "./EventCardContent"
 import EventCardHero from "./EventCardHero"
-import { EventQuickView } from "../EventQuickView"
+import { EventQuickView, hasEventQuickViewContent } from "../EventQuickView"
 import { EventCategoryBadge } from "../EventCategoryBadge"
 import type { EventCategory } from "@/features/events/categories"
 import { clearEventsHeroId } from "@/utils/eventsTransition"
@@ -73,12 +75,6 @@ export interface EventCardViewProps {
   priority?: boolean
 }
 
-/** Resolve the quick-view placement even when a stale event has no article. */
-export function resolveQuickViewPosition(article: HTMLElement | null): "top" | "bottom" {
-  const rect = article ? article.getBoundingClientRect() : undefined
-  return rect && rect.top < 280 ? "bottom" : "top"
-}
-
 export const EventCardView: FC<EventCardViewProps> = ({
   id,
   title,
@@ -119,18 +115,16 @@ export const EventCardView: FC<EventCardViewProps> = ({
   t,
   priority,
 }) => {
-  /* ── Quick-view hover state ── */
-  const articleRef = useRef<HTMLElement>(null)
-  const [quickViewVisible, setQuickViewVisible] = useState(false)
-  const [quickViewPosition, setQuickViewPosition] = useState<"top" | "bottom">("top")
-
-  const showQuickView = useCallback(() => {
-    if (hoveringDisabled) return
-    const article = articleRef.current
-    setQuickViewPosition(resolveQuickViewPosition(article))
-    setQuickViewVisible(true)
-  }, [hoveringDisabled])
-  const hideQuickView = () => setQuickViewVisible(false)
+  /* ── Hover preview: extra event details, never while a menu, editor or dialog is open ── */
+  const timeZone = useCampusDisplayTimezone()
+  const preview = useCardHoverPreview({
+    disabled: hoveringDisabled || editOpen || confirmDeleteOpen || menuAnchor !== null,
+    hasContent: (clipped) =>
+      hasEventQuickViewContent(
+        { startsAt, endsAt, speaker, location, description, clipped },
+        timeZone
+      ),
+  })
 
   /* ── View Transition: mark hero for morphing on navigation ── */
   const [transitioning, setTransitioning] = useState(false)
@@ -141,33 +135,18 @@ export const EventCardView: FC<EventCardViewProps> = ({
     }
   }, [hoveringDisabled])
   const handleTransitionReset = () => setTransitioning(false)
-  const canShowQuickView = !hoveringDisabled && !editOpen && !confirmDeleteOpen
 
   return (
-    <div className="event-quick-view-host relative h-full">
-      {canShowQuickView && (
-        <EventQuickView
-          visible={quickViewVisible}
-          title={title}
-          description={description || ""}
-          startsAt={startsAt}
-          endsAt={endsAt}
-          location={location}
-          participantCount={participantCount}
-          category={category}
-          position={quickViewPosition}
-        />
-      )}
-      <m.article
-        ref={articleRef}
-        onMouseEnter={showQuickView}
-        onMouseLeave={() => {
-          hideQuickView()
-          handleTransitionReset()
-        }}
+    <>
+      <article
+        {...preview.cardProps}
+        onMouseLeave={handleTransitionReset}
         onPointerDown={handlePointerDown}
         className={cn(
           "events-card-container relative h-full overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-xs group outline-none transition-colors duration-fast",
+          // The title link is the card's keyboard stop; its own ring would be
+          // clipped by the clamped heading, so the whole card shows the focus.
+          "has-[a:focus-visible]:shadow-focus",
           hoveringDisabled ? "cursor-default" : "cursor-pointer hover:border-border-strong"
         )}
         data-testid="event-card"
@@ -193,7 +172,7 @@ export const EventCardView: FC<EventCardViewProps> = ({
           <EventCategoryBadge category={category} size="sm" />
         </div>
 
-        {/* Hero image with parallax */}
+        {/* Hero image */}
         <div className="relative shrink-0 overflow-hidden h-48 sm:h-52">
           <EventCardHero
             id={id}
@@ -221,42 +200,69 @@ export const EventCardView: FC<EventCardViewProps> = ({
             isRegistered={isRegistered}
             isEnded={isEnded}
             hoveringDisabled={hoveringDisabled}
+            previewTrigger={preview.triggerProps}
           />
         </div>
 
         {/* Dialogs */}
-        <Suspense fallback={null}>
-          <EventEditDialog
-            open={editOpen}
-            onClose={onEditClose}
-            draft={editDraft}
-            setDraft={setEditDraft}
-            onSave={onEditSave}
-            loading={loading}
-            imageLoading={imageLoading}
-            dateError={false}
-            normalizedTitle={title}
-            normalizedLocation={location || ""}
-            newImage={newImage}
-            setNewImage={setNewImage}
-            previewUrl={previewUrl}
+        {isAdmin && editOpen && (
+          <Suspense fallback={null}>
+            <EventEditDialog
+              open={editOpen}
+              onClose={onEditClose}
+              draft={editDraft}
+              setDraft={setEditDraft}
+              onSave={onEditSave}
+              loading={loading}
+              imageLoading={imageLoading}
+              dateError={false}
+              normalizedTitle={
+                typeof editDraft.title === "string" || typeof editDraft.title_en === "string"
+                  ? (typeof editDraft.title_en === "string" ? editDraft.title_en.trim() : "") ||
+                    (typeof editDraft.title === "string" ? editDraft.title.trim() : "")
+                  : title
+              }
+              normalizedLocation={
+                typeof editDraft.location === "string" || typeof editDraft.location_en === "string"
+                  ? (typeof editDraft.location_en === "string"
+                      ? editDraft.location_en.trim()
+                      : "") ||
+                    (typeof editDraft.location === "string" ? editDraft.location.trim() : "")
+                  : location || ""
+              }
+              newImage={newImage}
+              setNewImage={setNewImage}
+              previewUrl={previewUrl}
+            />
+          </Suspense>
+        )}
+
+        {isAdmin && confirmDeleteOpen && (
+          <ConfirmDialog
+            open={confirmDeleteOpen}
+            title={t.deleteTitle}
+            message={t.deleteDesc}
+            confirmText={t.confirm}
+            cancelText={t.cancel}
+            variant="danger"
+            onConfirm={onDeleteConfirm}
+            onCancel={onDeleteClose}
+            isLoading={loading}
           />
-        </Suspense>
+        )}
 
-        <ConfirmDialog
-          open={confirmDeleteOpen}
-          title={t.deleteTitle}
-          message={t.deleteDesc}
-          confirmText={t.confirm}
-          cancelText={t.cancel}
-          variant="danger"
-          onConfirm={onDeleteConfirm}
-          onCancel={onDeleteClose}
-          isLoading={loading}
+        {Boolean(error) && <Snackbar open message={error} onClose={onErrorClose} />}
+      </article>
+      <CardHoverPreview preview={preview}>
+        <EventQuickView
+          startsAt={startsAt}
+          endsAt={endsAt}
+          speaker={speaker}
+          location={location}
+          description={description}
+          clipped={preview.clipped}
         />
-
-        <Snackbar open={!!error} message={error} onClose={onErrorClose} />
-      </m.article>
-    </div>
+      </CardHoverPreview>
+    </>
   )
 }

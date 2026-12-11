@@ -11,6 +11,7 @@
 # CI/CD workflow changes affect the entire security posture of the project.
 .github/workflows/ @egorribun
 /.github/scripts/ @egorribun
+/.github/actions/ @egorribun
 
 # Scanner policy, ignore lists and dependency allowlists directly influence
 # required security checks. Keep both the policy files and this ownership
@@ -19,13 +20,21 @@
 /.github/codeql/ @egorribun
 /.github/actionlint.yaml @egorribun
 /.github/dependency-review-config.yml @egorribun
+/.agents/hooks.json @egorribun
 /.checkov.yml @egorribun
+/.gitleaksignore @egorribun
+/.husky/ @egorribun
 /.semgrep.yml @egorribun
 /.semgrepignore @egorribun
+/.squawk.toml @egorribun
 /.pre-commit-config.yaml @egorribun
 /.trivyignore @egorribun
 /.trivyignore.yaml @egorribun
+/.zap/image.txt @egorribun
 .zap/rules.tsv @egorribun
+/package.json @egorribun
+/package-lock.json @egorribun
+/tools/ @egorribun
 budget.json @egorribun
 quality/ @egorribun
 security/audit-allowlist.yaml @egorribun
@@ -50,6 +59,16 @@ containers/quality/Dockerfile.performance-rust @egorribun
 scripts/quality/dast_privacy.py @egorribun
 scripts/quality/nuclei_findings_gate.py @egorribun
 scripts/quality/zap_findings_gate.py @egorribun
+scripts/quality/zap_workflow.py @egorribun
+scripts/quality/zap_evidence_pipeline.py @egorribun
+scripts/quality/zap_origin_evidence.py @egorribun
+scripts/quality/zap_report_binding.py @egorribun
+scripts/quality/zap_run_provenance.py @egorribun
+scripts/quality/zap_runner.py @egorribun
+scripts/quality/zap_sarif_producer.py @egorribun
+scripts/quality/select_coverage_producer_artifacts.py @egorribun
+scripts/quality/select_same_run_artifact_cli.py @egorribun
+scripts/quality/verify_dependency_review_scope.py @egorribun
 scripts/quality/sqlmap_scan_gate.py @egorribun
 scripts/quality/scorecard_floors_gate.py @egorribun
 

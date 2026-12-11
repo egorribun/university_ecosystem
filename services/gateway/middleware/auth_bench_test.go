@@ -108,7 +108,7 @@ func BenchmarkShouldRefreshProbabilistic(b *testing.B) {
 
 	b.ResetTimer()
 	for range b.N {
-		_ = shouldRefreshProbabilistic(storedAt, ttl, beta)
+		_ = shouldRefreshProbabilistic(storedAt, ttl, defaultXFetchDelta, beta)
 	}
 }
 

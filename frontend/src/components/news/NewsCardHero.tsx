@@ -1,4 +1,5 @@
 import SmartImage from "@/components/media/SmartImage"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { useOnlineStatus } from "@/hooks/useOnlineStatus"
 import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { formatCampusDateTime } from "@/utils/campusTimezone"
@@ -6,7 +7,15 @@ import { cn } from "@/utils/cn"
 import { formatRelativeTime } from "@/utils/date"
 import { getNewsHeroId, clearNewsHeroId } from "@/utils/newsTransition"
 import { Cloud, FileText as ArticleIcon } from "lucide-react"
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { useTranslation } from "react-i18next"
 
 interface NewsCardHeroProps {
@@ -20,6 +29,10 @@ interface NewsCardHeroProps {
   priority?: boolean
 }
 
+const subscribeToHydration = () => () => undefined
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
+
 const NewsCardHero = ({
   id,
   image_url,
@@ -30,6 +43,7 @@ const NewsCardHero = ({
 }: NewsCardHeroProps) => {
   const { t, i18n } = useTranslation(["news", "common"])
   const isOnline = useOnlineStatus()
+  const isClient = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
   const timeZone = useCampusDisplayTimezone()
   const [ready, setReady] = useState(!image_url)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -40,11 +54,11 @@ const NewsCardHero = ({
   }, [src])
 
   /* ── Back-nav view transition: set VT name via DOM ref in layout phase ──
-     useLayoutEffect fires synchronously after DOM commit but before paint/snapshot.
+     useIsomorphicLayoutEffect fires synchronously after DOM commit before paint/snapshot.
      Only the FIRST matching card gets the name — clearNewsHeroId() prevents duplicates.
      setTimeout(0) removes name AFTER VT snapshot is captured — prevents stale
      names from colliding with forward-nav transitioning prop. */
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const el = containerRef.current
     if (!el || !id) return
     const heroId = getNewsHeroId()
@@ -63,43 +77,21 @@ const NewsCardHero = ({
   }, [id])
   const onLoad = useCallback(() => setReady(true), [])
 
-  const isoDate = useMemo(
-    () => (created_at ? new Date(created_at).toISOString() : ""),
-    [created_at]
-  )
+  const isoDate = useMemo(() => {
+    if (!created_at) return ""
+    const parsed = new Date(created_at)
+    return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString()
+  }, [created_at])
   const dateLocale = i18n.language === "ru" ? "ru-RU" : "en-US"
   const label = useMemo(
     () => (created_at ? formatCampusDateTime(created_at, dateLocale, timeZone) : ""),
     [created_at, dateLocale, timeZone]
   )
   const relativeLabel = useMemo(
-    () => (created_at ? formatRelativeTime(created_at, dateLocale) : ""),
-    [created_at, dateLocale]
+    () => (isClient && created_at ? formatRelativeTime(created_at, dateLocale) : ""),
+    [isClient, created_at, dateLocale]
   )
-
-  /* ── Parallax on scroll — image shifts 15% vertically ── */
-  useEffect(() => {
-    const container = containerRef.current
-    if (!container || !src) return
-
-    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    if (prefersReduced) return
-
-    const img = container.querySelector<HTMLElement>("[data-parallax-img]")!
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry) return
-        // Map intersectionRatio [0,1] → translateY [8%, -8%]
-        const shift = (1 - entry.intersectionRatio * 2) * 8
-        img.style.transform = `translateY(${shift}%) scale(1.12)`
-      },
-      { threshold: [0, 0.25, 0.5, 0.75, 1] }
-    )
-
-    observer.observe(container)
-    return () => observer.disconnect()
-  }, [src])
+  const timeLabel = isClient ? relativeLabel : label
 
   return (
     <div
@@ -107,22 +99,26 @@ const NewsCardHero = ({
       className="relative h-full w-full overflow-hidden bg-surface-hover"
       style={transitioning ? { viewTransitionName: "news-hero" } : undefined}
     >
-      {/* Loading shimmer */}
+      {/* Loading shimmer — pulses only while loading. Tailwind's pulse keyframe
+          sets just the 50% opacity, so a pulse left running after the image
+          loaded would keep washing the photo out at up to half strength. */}
       <div
         className={cn(
-          "absolute inset-0 animate-pulse bg-input-mix transition-opacity duration-base",
-          ready ? "opacity-0 pointer-events-none" : "opacity-100"
+          "absolute inset-0 bg-input-mix transition-opacity duration-base",
+          ready
+            ? "opacity-0 pointer-events-none"
+            : "animate-pulse opacity-100 motion-reduce:animate-none"
         )}
+        data-testid="card-hero-shimmer"
         aria-hidden="true"
       />
 
       {src ? (
         <SmartImage
-          data-parallax-img
           srcRaw={src}
           alt={title ? t("news:alt.hero", { title }) : t("news:alt.heroFallback")}
           sizes="(min-width: 75rem) 33vw, (min-width: 40rem) 50vw, 100vw"
-          className="absolute inset-0 h-full w-full object-cover will-change-transform transition-transform duration-slower ease-out scale-[1.12] group-hover:scale-[1.16]"
+          className="absolute inset-0 h-full w-full object-cover"
           onLoad={onLoad}
           onError={onLoad}
           // First-card LCP override (Wave 113 PERF-113-01).
@@ -144,7 +140,7 @@ const NewsCardHero = ({
             title={label}
             className="rounded-full border border-border-subtle bg-surface px-3 py-1 text-xs font-medium text-text-primary"
           >
-            {relativeLabel}
+            {timeLabel}
           </time>
         )}
         {!isOnline && (

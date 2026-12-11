@@ -11,7 +11,17 @@
 # access (S3, SSM, Secrets Manager) without static credentials. Set
 #   serviceAccount.roleArn in values.yaml per component.
 
-{{- range $component := list "backend" "gateway" "frontend" "ws-hub" "file-processor" "outbox-worker" "backup" }}
+{{- $componentValuesKeys := dict
+  "backend" "backend"
+  "gateway" "gateway"
+  "frontend" "frontend"
+  "ws-hub" "wsHub"
+  "file-processor" "fileProcessor"
+  "outbox-worker" "outboxWorker"
+  "backup" "backup"
+  "partition-maintenance" "partitionMaintenance"
+-}}
+{{- range $component := list "backend" "gateway" "frontend" "ws-hub" "file-processor" "outbox-worker" "backup" "partition-maintenance" }}
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -21,7 +31,8 @@ metadata:
   labels:
     {{- include "university-ecosystem.labels" $ | nindent 4 }}
     app.kubernetes.io/component: {{ $component }}
-  {{- with (index $.Values (printf "%s" $component) | default dict) }}
+  {{- $valuesKey := index $componentValuesKeys $component }}
+  {{- with (index $.Values $valuesKey | default dict) }}
   {{- if .serviceAccount }}
   {{- with .serviceAccount.annotations }}
   annotations:
@@ -36,9 +47,8 @@ automountServiceAccountToken: false
 {{- end }}
 
 ---
-# Role: backend is the only component that may read ConfigMaps (feature flags, etc.)
-# and list Secrets by name (for ExternalSecrets operator reconciliation checks).
-# All other operations are denied.
+# Least-privilege Role: backend pods set automountServiceAccountToken: false
+# and do not call the Kubernetes API (matching k8s/backend/serviceaccount.yaml).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -46,14 +56,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "university-ecosystem.labels" . | nindent 4 }}
-rules:
-  - apiGroups: [""]
-    resources: ["configmaps"]
-    verbs: ["get", "list", "watch"]
-  # Allow reading own namespace metadata — used by some health-check libraries.
-  - apiGroups: [""]
-    resources: ["namespaces"]
-    verbs: ["get"]
+rules: []
 
 ---
 apiVersion: rbac.authorization.k8s.io/v1

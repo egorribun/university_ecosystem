@@ -38,6 +38,9 @@ import { useLocalStorage } from "@/hooks/useLocalStorage"
 import { suggestEmailDomain } from "@/utils/authUtils"
 import { resolveRedirectPath } from "@/utils/redirect"
 import { loginSchema, type LoginValues } from "@/features/auth/schemas"
+import { describeRateLimit } from "@/features/auth/serverErrors"
+import { useRegistrationNoticeStore } from "@/stores/registrationNoticeStore"
+import { useAuthStore } from "@/stores/useAuthStore"
 import {
   captureActiveTelemetryContext,
   type CapturedTelemetryContext,
@@ -72,15 +75,25 @@ type ChallengeWithAttempts = ChallengeMethod &
  * A present but non-string detail uses the translated fallback; without a
  * detail, a non-empty `Error.message` is preferred over that fallback.
  */
-export function resolveAuthErrorMessage(error: unknown, fallback: string): string {
+/**
+ * The server's `detail` when it sent one; otherwise `unavailable` for a failure
+ * without a response or with a 5xx status, and `fallback` for a rejection.
+ * A transport message ("Network Error", "Request failed with status code 502")
+ * is untranslated and names no cause the user can act on, so it is never shown.
+ */
+export function resolveAuthErrorMessage(
+  error: unknown,
+  fallback: string,
+  unavailable: string = fallback
+): string {
   if (isAxiosError(error)) {
     const responseData: unknown = error.response?.data
     if (responseData !== null && typeof responseData === "object" && "detail" in responseData) {
       const detail = (responseData as { detail?: unknown }).detail
-      if (detail !== undefined) {
-        return typeof detail === "string" && detail.length > 0 ? detail : fallback
-      }
+      if (typeof detail === "string" && detail.length > 0) return detail
     }
+    const status = error.response?.status
+    return status === undefined || status >= 500 ? unavailable : fallback
   }
   return error instanceof Error && error.message ? error.message : fallback
 }
@@ -101,6 +114,8 @@ export function useLoginForm() {
 
   // Persistence for user convenience
   const [savedEmail, setSavedEmail] = useLocalStorage<string>("auth:lastEmail", "")
+  // An address registered a moment ago in this tab comes first.
+  const registeredEmail = useRegistrationNoticeStore((s) => s.email)
 
   // Local UI state
   const [caps, setCaps] = useState(false)
@@ -111,7 +126,7 @@ export function useLoginForm() {
   const form = useForm<LoginValues>({
     resolver: valibotResolver(loginSchema),
     defaultValues: {
-      email: savedEmail,
+      email: registeredEmail || savedEmail,
       password: "",
       rememberEmail: Boolean(savedEmail),
       trustDevice: false,
@@ -137,6 +152,10 @@ export function useLoginForm() {
         login(data.email, data.password, !!data.trustDevice)
       )
 
+      if (!challenge && useAuthStore.getState().user === null) {
+        return
+      }
+
       if (data.rememberEmail) {
         setSavedEmail(data.email)
       } else {
@@ -147,16 +166,23 @@ export function useLoginForm() {
         return // Handled by MFA flow
       }
 
-      navigate({ to: redirectPath, replace: true })
+      navigate({ href: redirectPath, replace: true })
     } catch (error) {
       setError("root", {
         type: "server",
         // Rejected credentials use the UI's generic copy in its current locale.
         // API details can use different wording and must not replace this message.
+        // A 429 reads as on the registration and reset forms: the localized limit
+        // with the Retry-After wait.
         message:
           isAxiosError(error) && error.response?.status === 401
             ? t("auth:login.error")
-            : resolveAuthErrorMessage(error, t("auth:login.error")),
+            : (describeRateLimit(error, t) ??
+              resolveAuthErrorMessage(
+                error,
+                t("auth:login.error"),
+                t("auth:messages.serviceUnavailable")
+              )),
       })
     }
   }
@@ -292,12 +318,13 @@ export function useMfaFlow() {
       setMfaErrorSource(null)
 
       try {
-        await submitMfaChallenge({
+        const accepted = await submitMfaChallenge({
           method: "totp",
           code,
           challengeToken: otpChallenge.challenge_token,
         })
-        navigate({ to: redirectPath, replace: true })
+        if (accepted !== true) return
+        navigate({ href: redirectPath, replace: true })
       } catch (error) {
         if (error instanceof ChallengeLockedError) {
           setMfaError(error.message)
@@ -326,12 +353,13 @@ export function useMfaFlow() {
       setMfaErrorSource(null)
 
       try {
-        await submitMfaChallenge({
+        const accepted = await submitMfaChallenge({
           method: "email_otp",
           code,
           challengeToken: emailChallenge.challenge_token,
         })
-        navigate({ to: redirectPath, replace: true })
+        if (accepted !== true) return
+        navigate({ href: redirectPath, replace: true })
       } catch (error) {
         setMfaError(resolveAuthErrorMessage(error, t("auth:mfa.errors.generic")))
         setMfaErrorSource(error instanceof ChallengeLockedError ? "general" : "email_otp")
@@ -375,12 +403,13 @@ export function useMfaFlow() {
       setMfaErrorSource(null)
 
       try {
-        await submitMfaChallenge({
+        const accepted = await submitMfaChallenge({
           method: "recovery_code",
           code,
           challengeToken,
         })
-        navigate({ to: redirectPath, replace: true })
+        if (accepted !== true) return
+        navigate({ href: redirectPath, replace: true })
       } catch (error) {
         // Every recovery failure, a locked challenge included, is a banner error.
         setMfaError(resolveAuthErrorMessage(error, t("auth:mfa.errors.generic")))

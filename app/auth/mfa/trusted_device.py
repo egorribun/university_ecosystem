@@ -119,12 +119,10 @@ async def verify_trusted_device_token(
 ) -> bool:
     """Check if the provided token is valid for the user.
 
-    P1-W5-07: When *request_ip* and *request_ua* are supplied, the stored
-    SHA-256 hashes are compared via ``hmac.compare_digest`` (constant-time).
-    A mismatch emits a warning and returns ``False`` so the caller can
-    re-challenge with full MFA.  When either binding value is absent
-    (old device records or callers without request context), the check
-    is skipped.
+    Strict device binding: computes the HMAC binding digest from *request_ip*
+    and *request_ua* and compares it with ``device.binding_digest`` via
+    ``hmac.compare_digest`` (constant-time). Missing or mismatched binding
+    inputs fail closed, delete the trusted-device record, and require full MFA.
     """
     return (
         await _consume_trusted_device_token(
@@ -220,9 +218,8 @@ async def _consume_trusted_device_token(
         await db.flush()
         return None
 
-    # P1-W5-07: Soft device binding — only check when both the request context
-    # and stored hashes are available.  Missing hashes indicate a pre-migration
-    # device record; skip the check rather than reject.
+    # Strict device binding — always verify the computed binding digest against
+    # the stored digest; mismatches delete the device record and require MFA.
     if not hmac.compare_digest(
         _binding_digest(key, request_ip, request_ua), device.binding_digest
     ):

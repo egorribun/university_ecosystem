@@ -362,7 +362,7 @@ func TestReplayQueueAndFlushAdversarialStateTransitions(t *testing.T) {
 		return nil, errors.New("personalization marshal failed")
 	}
 	assert.Equal(t, roomEnqueueReplayFatal, client.enqueueRoomBroadcast(
-		&Message{Room: "other", MessageReplayMetadata: &MessageReplayMetadata{Seq: 1, Stream: h.streamChat}}, []byte(`{}`),
+		&Message{Room: "other", MessageReplayMetadata: &MessageReplayMetadata{Seq: 1, Stream: h.streamChat}}, []byte(`{"resume_token":"stale"}`),
 	))
 	hubJSONMarshalFunc = json.Marshal
 

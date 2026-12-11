@@ -45,13 +45,10 @@ export function trackMapResourceRequests(page: Page): Set<Request> {
 }
 
 /**
- * Activate the map on the current /map document and wait until MapLibre has fetched the
- * pinned style and a vector tile, sized its canvas and has no map request in flight.
+ * Start waiting for the pinned style and a vector tile. The map loads with the /map page,
+ * so call this before the navigation that opens it and pass the result to waitForLiveMap.
  */
-export async function activateLiveMap(page: Page, pendingMapRequests: Set<Request>) {
-  const placeholder = page.getByTestId("map-activation-placeholder")
-  await expect(placeholder).toBeVisible()
-  await placeholder.scrollIntoViewIfNeeded()
+export function waitForMapResources(page: Page): Promise<unknown> {
   const mapResponse = (prefix: string) =>
     page.waitForResponse((response) => {
       const url = new URL(response.url())
@@ -59,13 +56,23 @@ export async function activateLiveMap(page: Page, pendingMapRequests: Set<Reques
         url.hostname === MAP_LIVE_RESOURCE_HOST && url.pathname.startsWith(prefix) && response.ok()
       )
     })
-  const styleResponse = mapResponse("/styles/")
-  const vectorTileResponse = mapResponse("/data/v3/")
-  await placeholder.click()
-  await Promise.all([styleResponse, vectorTileResponse])
+  return Promise.all([mapResponse("/styles/"), mapResponse("/data/v3/")])
+}
+
+/**
+ * Wait until the map of the current /map document has fetched the pinned style and a vector
+ * tile, replaced its loading placeholder, sized its canvas and has no map request in flight.
+ */
+export async function waitForLiveMap(
+  page: Page,
+  pendingMapRequests: Set<Request>,
+  mapResources: Promise<unknown>
+) {
+  await mapResources
 
   const canvas = page.locator(".maplibregl-canvas")
   await expect(canvas).toBeVisible()
+  await expect(page.getByTestId("map-loading-placeholder")).toHaveCount(0)
   await expect
     .poll(() =>
       canvas.evaluate((element) => {

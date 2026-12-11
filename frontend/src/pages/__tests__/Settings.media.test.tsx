@@ -252,8 +252,17 @@ describe("Settings media actions", () => {
     await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith("/users/me/avatar"))
     await waitFor(() => expect(getSpy).toHaveBeenCalled())
     await waitFor(() => expect(mockSetUser).toHaveBeenCalledWith(updatedUser))
-    await waitFor(() =>
-      expect(screen.getByText(tSettings("media.avatar.deleted"))).toBeInTheDocument()
+    const deleted = tSettings("media.avatar.deleted")
+    await waitFor(() => {
+      const toast = screen.getByText(deleted, { ignore: ".sr-only" })
+      // A success is a polite status that the Snackbar's region announces, so
+      // the toast is not live itself and the message is heard once.
+      expect(toast).toHaveAttribute("role", "status")
+      expect(toast).toHaveAttribute("aria-live", "off")
+    })
+    expect(screen.getByText(deleted, { selector: ".sr-only" })).toHaveAttribute(
+      "aria-live",
+      "polite"
     )
   })
 })

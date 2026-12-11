@@ -11,7 +11,7 @@ on:
   repository_dispatch:
     types: [run-scorecard]
 
-permissions: read-all
+permissions: {}
 
 concurrency:
   # Only a newer main push supersedes an older push. Scheduled and manual

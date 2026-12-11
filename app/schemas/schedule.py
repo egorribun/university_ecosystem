@@ -5,10 +5,75 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping
 from datetime import datetime
+from typing import Literal
 
-from pydantic import model_validator
+from pydantic import ValidationInfo, field_validator, model_validator
 
 from app.schemas.common import BaseModel, OrmModel
+
+ScheduleWeekday = Literal[
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+]
+ScheduleParity = Literal["odd", "even", "both"]
+
+_VALID_WEEKDAYS: frozenset[str] = frozenset(
+    {
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+    }
+)
+_VALID_PARITIES: frozenset[str] = frozenset({"odd", "even", "both"})
+_MAX_TEXT_FIELD_LENGTHS: dict[str, int] = {
+    "subject": 512,
+    "teacher": 512,
+    "room": 128,
+    "lesson_type": 50,
+}
+
+
+def _validate_time_order(start_time: datetime, end_time: datetime) -> None:
+    if (start_time.tzinfo is None) != (end_time.tzinfo is None):
+        raise ValueError(
+            "start_time and end_time must both be timezone-aware or both be naive"
+        )
+    if end_time <= start_time:
+        raise ValueError("end_time must be strictly after start_time")
+
+
+def _check_weekday_str(value: str) -> str:
+    if value not in _VALID_WEEKDAYS:
+        raise ValueError(f"weekday must be one of {sorted(_VALID_WEEKDAYS)}")
+    return value
+
+
+def _check_parity_opt(value: str | None) -> str | None:
+    if value is not None and value not in _VALID_PARITIES:
+        raise ValueError(f"parity must be one of {sorted(_VALID_PARITIES)}")
+    return value
+
+
+def _check_text_length(
+    value: str | None, *, field_name: str, require_non_empty: bool = False
+) -> str | None:
+    if value is None:
+        return None
+    if require_non_empty and len(value) < 1:
+        raise ValueError(f"{field_name} must not be empty")
+    max_len = _MAX_TEXT_FIELD_LENGTHS[field_name]
+    if len(value) > max_len:
+        raise ValueError(f"{field_name} must be at most {max_len} characters")
+    return value
 
 
 class ScheduleBase(BaseModel):
@@ -24,7 +89,33 @@ class ScheduleBase(BaseModel):
 
 
 class ScheduleCreate(ScheduleBase):
-    pass
+    @field_validator("weekday")
+    @classmethod
+    def _validate_weekday(cls, value: str) -> str:
+        return _check_weekday_str(value)
+
+    @field_validator("parity")
+    @classmethod
+    def _validate_parity(cls, value: str | None) -> str | None:
+        return _check_parity_opt(value)
+
+    @field_validator("subject")
+    @classmethod
+    def _validate_subject(cls, value: str) -> str:
+        _check_text_length(value, field_name="subject", require_non_empty=True)
+        return value
+
+    @field_validator("teacher", "room", "lesson_type")
+    @classmethod
+    def _validate_optional_text(
+        cls, value: str | None, info: ValidationInfo
+    ) -> str | None:
+        return _check_text_length(value, field_name=info.field_name or "subject")
+
+    @model_validator(mode="after")
+    def _validate_schedule_times(self) -> ScheduleCreate:
+        _validate_time_order(self.start_time, self.end_time)
+        return self
 
 
 class ScheduleUpdate(BaseModel):
@@ -39,6 +130,28 @@ class ScheduleUpdate(BaseModel):
     end_time: datetime | None = None
     parity: str | None = None
     lesson_type: str | None = None
+
+    @field_validator("weekday")
+    @classmethod
+    def _validate_weekday(cls, value: str | None) -> str | None:
+        return _check_weekday_str(value) if value is not None else None
+
+    @field_validator("parity")
+    @classmethod
+    def _validate_parity(cls, value: str | None) -> str | None:
+        return _check_parity_opt(value)
+
+    @field_validator("subject")
+    @classmethod
+    def _validate_subject(cls, value: str | None) -> str | None:
+        return _check_text_length(value, field_name="subject", require_non_empty=True)
+
+    @field_validator("teacher", "room", "lesson_type")
+    @classmethod
+    def _validate_optional_text(
+        cls, value: str | None, info: ValidationInfo
+    ) -> str | None:
+        return _check_text_length(value, field_name=info.field_name or "subject")
 
     @model_validator(mode="before")
     @classmethod
@@ -59,6 +172,12 @@ class ScheduleUpdate(BaseModel):
             if field in normalized and normalized[field] is None:
                 normalized.pop(field)
         return normalized
+
+    @model_validator(mode="after")
+    def _validate_schedule_times(self) -> ScheduleUpdate:
+        if self.start_time is not None and self.end_time is not None:
+            _validate_time_order(self.start_time, self.end_time)
+        return self
 
 
 class ScheduleOut(OrmModel, ScheduleBase):

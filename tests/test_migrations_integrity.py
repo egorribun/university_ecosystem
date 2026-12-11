@@ -11,7 +11,7 @@ _MIGRATIONS_DIR = _PROJECT_ROOT / "alembic" / "versions"
 
 
 @pytest.mark.slow
-async def test_every_migration_has_downgrade_contract(tmp_path):
+def test_every_migration_has_downgrade_contract():
     """Every migration must implement a non-trivial downgrade contract.
 
     Reversible migrations perform the rollback. An intentional data-loss
@@ -51,7 +51,7 @@ async def test_every_migration_has_downgrade_contract(tmp_path):
 
 
 @pytest.mark.slow
-async def test_migration_files_have_revision_ids(tmp_path):
+def test_migration_files_have_revision_ids():
     """Every migration file must declare revision and down_revision.
 
     WHY: missing revision metadata breaks alembic's graph traversal and will

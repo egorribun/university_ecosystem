@@ -68,10 +68,10 @@ def _cgroup_aware_cpu_count() -> int:
     try:
         sched = getattr(os, "sched_getaffinity", None)
         if sched is not None:
-            return len(sched(0))
+            return min(max(1, len(sched(0))), 32)
     except (AttributeError, NotImplementedError, OSError):
         pass
-    return os.cpu_count() or 2
+    return min(max(1, os.cpu_count() or 2), 32)
 
 
 _CPU_COUNT: int = _cgroup_aware_cpu_count()

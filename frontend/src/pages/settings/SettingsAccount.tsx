@@ -117,7 +117,7 @@ export function SettingsAccount({ setSnackbar, editRequested, onEditEnd }: Setti
               as="a"
               href={achievementOpen.url}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               variant="outline"
               size="sm"
               fullWidth

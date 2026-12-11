@@ -82,7 +82,7 @@ describe("api/news closure", () => {
     listNews.mockResolvedValue({ status: 304, data: undefined })
     await expect(fetchNews()).resolves.toEqual({ status: 304, data: undefined })
     expect(listNews.mock.calls[1]?.[0]).toEqual(
-      expect.objectContaining({ headers: undefined, signal: undefined })
+      expect.objectContaining({ headers: undefined, signal: undefined, throwOnError: true })
     )
   })
 
@@ -163,7 +163,10 @@ describe("api/news closure", () => {
     await expect(uploadNewsImageItem(new File(["image"], "image.png"))).resolves.toBe(
       "https://cdn.test/image.png"
     )
-    expect(uploadNewsImage).toHaveBeenCalledWith({ body: { file: expect.any(File) } })
+    expect(uploadNewsImage).toHaveBeenCalledWith({
+      body: { file: expect.any(File) },
+      throwOnError: true,
+    })
 
     uploadNewsImage.mockResolvedValueOnce({ data: { url: "   " } })
     await expect(uploadNewsImageItem(new File(["image"], "empty.png"))).rejects.toThrow()

@@ -10,6 +10,31 @@ import { useId } from "react"
 import { useTranslation } from "react-i18next"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import { sanitizeUrl } from "@/utils/media"
+import { sanitizeHttpUrl } from "@/utils/sanitize"
+
+const hasControlChar = (value: string): boolean => {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
+const getSafeAvatarHref = (rawUrl?: string | null): string | null => {
+  const trimmed = rawUrl?.trim() ?? ""
+  if (!trimmed || hasControlChar(trimmed)) return null
+  if (/^\/(?!\/|\\)/.test(trimmed)) {
+    return trimmed
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return sanitizeHttpUrl(trimmed)
+  }
+  if (/^data:image\//i.test(trimmed)) {
+    return sanitizeUrl(trimmed)
+  }
+  return null
+}
 
 interface ProfileModalProps {
   user: User | UserPublicOut | null
@@ -38,13 +63,15 @@ export function ProfileModal({ user, loading, error, onClose }: ProfileModalProp
   })
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <BodyPortal key="profile-modal" className="messenger-theme">
+    <BodyPortal className="messenger-theme">
+      <AnimatePresence>
+        {isOpen && (
           <m.div
-            initial={{ opacity: 0 }}
+            key="profile-modal"
+            initial={prefersReducedMotion ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={prefersReducedMotion ? { duration: 0 } : undefined}
             className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay p-4"
             role="presentation"
             onClick={onClose}
@@ -54,6 +81,7 @@ export function ProfileModal({ user, loading, error, onClose }: ProfileModalProp
               role="dialog"
               aria-modal="true"
               aria-labelledby={titleId}
+              aria-describedby={`${titleId}-desc`}
               initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.92, y: 20 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.92, opacity: 0, y: 20 }}
@@ -61,6 +89,9 @@ export function ProfileModal({ user, loading, error, onClose }: ProfileModalProp
               className="z-modal w-full max-w-[28rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary md:max-w-[32rem]"
               onClick={(event) => event.stopPropagation()}
             >
+              <span id={`${titleId}-desc`} className="sr-only">
+                {t("messenger:profile")}
+              </span>
               <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
                 <h3 id={titleId} className="min-w-0 truncate text-lg font-semibold tracking-tight">
                   {user?.full_name || t("messenger:profile")}
@@ -146,29 +177,32 @@ export function ProfileModal({ user, loading, error, onClose }: ProfileModalProp
                           {user.is_active ? t("common:active") : t("common:inactive")}
                         </span>
                       </div>
-                      {user.avatar_url && (
-                        <a
-                          href={user.avatar_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="rounded-md border border-border-subtle p-4 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                        >
-                          <p className="mb-1 text-xs font-medium text-text-secondary">
-                            {t("messenger:avatar")}
-                          </p>
-                          <p className="text-sm font-medium text-brand">
-                            {t("messenger:viewAvatar")}
-                          </p>
-                        </a>
-                      )}
+                      {(() => {
+                        const safeAvatarHref = getSafeAvatarHref(user.avatar_url)
+                        return safeAvatarHref ? (
+                          <a
+                            href={safeAvatarHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded-md border border-border-subtle p-4 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                          >
+                            <p className="mb-1 text-xs font-medium text-text-secondary">
+                              {t("messenger:avatar")}
+                            </p>
+                            <p className="text-sm font-medium text-brand">
+                              {t("messenger:viewAvatar")}
+                            </p>
+                          </a>
+                        ) : null
+                      })()}
                     </div>
                   </div>
                 )}
               </div>
             </m.div>
           </m.div>
-        </BodyPortal>
-      )}
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
+    </BodyPortal>
   )
 }

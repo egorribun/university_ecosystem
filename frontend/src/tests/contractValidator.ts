@@ -182,10 +182,7 @@ function _getValidator(schema: SchemaObject): ValidateFunction {
  * prefix (confirmed from snapshot).  We match the concrete path directly
  * against spec templates without stripping any prefix.
  */
-function _matchOpenApiPath(concretePath: string, spec: OpenApiDocument): string | null {
-  const paths = spec["paths"] as Record<string, unknown> | undefined
-  if (!paths) return null
-
+function _matchPathCandidate(candidatePath: string, paths: Record<string, unknown>): string | null {
   for (const templatePath of Object.keys(paths)) {
     // Build a regex from the OpenAPI template by replacing {param} segments
     // with a non-empty non-slash segment pattern.
@@ -198,9 +195,28 @@ function _matchOpenApiPath(concretePath: string, spec: OpenApiDocument): string 
     // eslint-disable-next-line security/detect-non-literal-regexp
     const regex = new RegExp(`^${pattern}$`, "u")
 
-    if (regex.test(concretePath)) {
+    if (regex.test(candidatePath)) {
       return templatePath
     }
+  }
+
+  return null
+}
+
+function _matchOpenApiPath(concretePath: string, spec: OpenApiDocument): string | null {
+  const paths = spec["paths"] as Record<string, unknown> | undefined
+  if (!paths) return null
+
+  const normalized = concretePath.startsWith("/") ? concretePath : `/${concretePath}`
+  const directMatch = _matchPathCandidate(normalized, paths)
+  if (directMatch) return directMatch
+
+  // In Vitest/DEV mode the axios client uses baseURL="" and sends unprefixed
+  // paths (e.g. `/spotify/now-playing`, `/events`, `/auth/register`) while
+  // OpenAPI templates carry the `/api/v1` prefix. Fall back to the versioned
+  // template so unprefixed `api.*` calls cannot silently skip contract checks.
+  if (normalized !== "/" && !normalized.startsWith("/api/v1/") && normalized !== "/api/v1") {
+    return _matchPathCandidate(`/api/v1${normalized}`, paths)
   }
 
   return null

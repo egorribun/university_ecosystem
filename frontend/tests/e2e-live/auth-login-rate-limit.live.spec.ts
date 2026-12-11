@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto"
 import type { APIResponse, Page, Response } from "@playwright/test"
+import ruAuth from "../../src/i18n/locales/ru/auth.json" with { type: "json" }
 import { expect, freshPassword, submitLogin, test, waitForLiveRateLimitRetry } from "./fixtures"
 import {
   classifyLoginBudgetStatus,
   expectedRemainingAfterWindow,
   liveLoginRateLimitRule,
+  loginRateLimitMessage,
   maxAttemptsUntilRateLimited,
   rateLimitLimitHeaderMatchesRule,
   rateLimitRetryAfterWithinWindow,
@@ -16,8 +18,6 @@ import {
 // against the same rule, so a stand with another budget fails instead of passing loosely.
 const RATE_LIMIT_RULE = liveLoginRateLimitRule()
 const LOGIN_PATH = "/api/v1/auth/login"
-// Backend errors.rate_limit.generic (ru), shown verbatim by the login form.
-const RATE_LIMIT_MESSAGE = "Слишком много запросов"
 // Frontend auth:login.error (ru), the form's own copy for rejected credentials.
 const REJECTED_CREDENTIALS_MESSAGE = "Неверный email или пароль"
 
@@ -127,7 +127,9 @@ test("the shared client login budget returns 429 with Retry-After and the login 
     expect(rateLimitLimitHeaderMatchesRule(uiHeaders["x-ratelimit-limit"], RATE_LIMIT_RULE)).toBe(
       true
     )
-    await expect(formAlert).toHaveText(RATE_LIMIT_MESSAGE)
+    // The form words the limit in its own ru copy with this 429's Retry-After wait,
+    // as the registration and password-reset forms do.
+    await expect(formAlert).toHaveText(loginRateLimitMessage(uiHeaders["retry-after"], ruAuth))
     await expect(page).toHaveURL(/\/login$/u)
 
     // Every admitted entry leaves the sliding window one window after it was recorded.

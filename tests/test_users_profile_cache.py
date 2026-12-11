@@ -20,6 +20,9 @@ async def _login(async_client: AsyncClient, email: str, password: str) -> str:
     assert response.status_code == 200
     token = response.cookies.get("access_token_v2")
     assert token is not None
+    async_client.cookies.delete("access_token_v2")
+    csrf_refresh = await async_client.get("/auth/csrf-cookie")
+    assert csrf_refresh.status_code == 200
     return str(token)
 
 

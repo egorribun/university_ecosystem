@@ -6,7 +6,7 @@ ENV_FILE ?= $(CURDIR)/.env
 install: backend-install frontend-install
 
 backend-install:
-	uv sync
+	uv sync --frozen
 
 frontend-install:
 	npm ci --prefix $(FRONTEND_DIR)
@@ -26,10 +26,10 @@ lint-frontend:
 
 backend-test:
 	mkdir -p artifacts/coverage/python
-	pytest --cov=app --cov=alembic/versions --cov-report=xml:coverage.xml --cov-report=json:artifacts/coverage/python/coverage.json --cov-report=term-missing --junitxml=pytest-report.xml
+	uv run --frozen pytest --cov=app --cov=alembic/versions --cov-report=xml:coverage.xml --cov-report=json:artifacts/coverage/python/coverage.json --cov-report=term-missing --junitxml=pytest-report.xml
 
 backend-typecheck:
-	mypy
+	uv run --frozen mypy
 
 frontend-test:
 	npm run typecheck --prefix $(FRONTEND_DIR)
@@ -42,13 +42,13 @@ frontend-dev:
 	npm run dev --prefix $(FRONTEND_DIR) -- --host 0.0.0.0 --port 5173
 
 backend-serve:
-	uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --env-file $(ENV_FILE)
+	uv run --frozen uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --env-file $(ENV_FILE)
 
 test: backend-test frontend-test go-test
 
 test-trace-driven:
 	@echo "Running trace-driven integration test..."
-	RUN_INTEGRATION_TESTS=1 pytest tests/integration/test_trace_driven.py -v
+	RUN_INTEGRATION_TESTS=1 uv run --frozen pytest tests/integration/test_trace_driven.py -v
 
 go-test:
 	@echo "Running all Go tests with race detector..."
@@ -61,33 +61,27 @@ go-test:
 	cd services/pkg/spicedb && go test -race ./...
 
 go-coverage:
-	powershell -ExecutionPolicy Bypass -File $(CURDIR)/scripts/go-coverage-report.ps1
+	pwsh -NoProfile -ExecutionPolicy Bypass -File $(CURDIR)/scripts/go-coverage-report.ps1
 
 # MOD-W8-01 (audit 2026-07-06 Wave 8): Coverage gates for Go services.
-# Runs each service's test suite with -coverprofile and prints the total
-# coverage percentage.  CI pipelines can compare the final line against
-# a threshold; the gate is intentionally non-blocking here so developers
-# can see all three percentages before iterating on gaps.
+# Runs each module's test suite with -coverprofile=coverage.out so the output
+# interoperates directly with scripts/go-coverage-report.ps1 (`make go-coverage`).
 go-test-gates:
-	@echo "=== Gateway coverage gate ==="
-	cd services/gateway && go test -race ./... -coverprofile=gateway.out -covermode=atomic
-	@go tool cover -func=services/gateway/gateway.out | tail -1
-	@echo "=== WS-Hub coverage gate ==="
-	cd services/ws-hub && go test -race ./... -coverprofile=wshub.out -covermode=atomic
-	@go tool cover -func=services/ws-hub/wshub.out | tail -1
-	@echo "=== File-Processor coverage gate ==="
-	cd services/file-processor && go test -race ./... -coverprofile=fp.out -covermode=atomic
-	@go tool cover -func=services/file-processor/fp.out | tail -1
+	@for dir in services/gateway services/ws-hub services/file-processor services/cmd/uni-cli services/pkg/logging services/pkg/spiffe services/pkg/spicedb; do \
+		echo "=== $$dir coverage gate ==="; \
+		(cd "$$dir" && go test -race ./... -coverprofile=coverage.out -covermode=atomic) || exit 1; \
+		go tool cover -func="$$dir/coverage.out" | tail -1; \
+	done
 	@echo "Coverage gates checked"
 
 # Quick test without coverage (faster)
 test-quick:
-	pytest -x -q
+	uv run --frozen pytest -x -q
 
 # Coverage report with HTML output
 coverage:
 	mkdir -p artifacts/coverage/python
-	pytest --cov=app --cov=alembic/versions --cov-report=html --cov-report=term --cov-report=xml:coverage.xml --cov-report=json:artifacts/coverage/python/coverage.json
+	uv run --frozen pytest --cov=app --cov=alembic/versions --cov-report=html --cov-report=term --cov-report=xml:coverage.xml --cov-report=json:artifacts/coverage/python/coverage.json
 	@echo "Coverage report: ./htmlcov/index.html"
 
 # Compatibility alias: the MVP baseline requires PostgreSQL and is irreversible.
@@ -95,7 +89,11 @@ alembic-check: db-validate
 
 generate-api:
 	# Keep the tracked schema and propagate exporter failures before generation.
-	python3 -c "import json; import pathlib; from app.main import app; \
+	python3 -c "import json, os, pathlib, secrets; \
+	os.environ.setdefault('ENVIRONMENT', 'testing'); \
+	os.environ.setdefault('DATABASE_URL', 'sqlite+aiosqlite:///:memory:'); \
+	os.environ.setdefault('SECRET_KEY', secrets.token_urlsafe(32)); \
+	from app.main import app; \
 	schema_path = pathlib.Path('frontend/openapi.json'); \
 	schema_path.write_text( \
 	    json.dumps(app.openapi(), indent=2, sort_keys=True) + '\n', \
@@ -105,18 +103,18 @@ generate-api:
 	cd "$(FRONTEND_DIR)" && npm exec --no -- prettier --write openapi.json
 	npm run generate:api --prefix "$(FRONTEND_DIR)"
 
-# Docker commands
+# Docker commands (routed through scripts/dc.sh to preserve ADR-042 storage guard)
 docker-build:
-	docker compose build
+	bash $(CURDIR)/scripts/dc.sh build
 
 docker-up:
-	docker compose up -d
+	bash $(CURDIR)/scripts/dc.sh up -d
 
 docker-down:
-	docker compose down
+	bash $(CURDIR)/scripts/dc.sh down
 
 docker-logs:
-	docker compose logs -f
+	bash $(CURDIR)/scripts/dc.sh logs -f
 
 # Cleanup artifacts
 clean:
@@ -125,26 +123,27 @@ clean:
 	find . -type d -name ".mypy_cache" -exec rm -rf {} + 2>/dev/null || true
 	find . -type d -name ".ruff_cache" -exec rm -rf {} + 2>/dev/null || true
 	rm -rf htmlcov .coverage coverage.xml
+	rm -f services/*/coverage.out services/*/*/coverage.out services/gateway/gateway.out services/ws-hub/wshub.out services/file-processor/fp.out
 	rm -rf $(FRONTEND_DIR)/dist $(FRONTEND_DIR)/node_modules/.cache
 
 # Security check (run pip-audit and npm audit)
 security-check:
-	pip-audit
+	uv run --frozen pip-audit
 	npm audit --prefix $(FRONTEND_DIR)
 
 mutation-test:
-	uv run mutmut run
+	uv run --frozen mutmut run
 
 # Kubernetes manifest validation: every raw manifest must parse as YAML.
 k8s-lint:
 	@echo "Validating Kubernetes manifests..."
-	@python -c "import pathlib, yaml; [list(yaml.safe_load_all(f.read_text(encoding='utf-8'))) for f in sorted(pathlib.Path('k8s').rglob('*.y*ml'))]"
+	@uv run --frozen python -c "import pathlib, yaml; [list(yaml.safe_load_all(f.read_text(encoding='utf-8'))) for f in sorted(pathlib.Path('k8s').rglob('*.y*ml'))]"
 	@echo "K8s manifests validated"
 
 # Show test coverage summary
 audit-metrics:
 	@echo "=== Test Coverage ==="
-	pytest --cov=app --cov=alembic/versions --cov-report=term-missing -q --tb=no 2>&1 | tail -20
+	uv run --frozen pytest --cov=app --cov=alembic/versions --cov-report=term-missing -q --tb=no 2>&1 | tail -20
 	@echo ""
 	@echo "=== Code Stats ==="
 	@find ./app -name "*.py" | wc -l | xargs echo "Python files:"
@@ -167,6 +166,7 @@ helm-lint:  ## Lint Helm charts (requires helm)
 	helm dependency build charts/university-ecosystem
 	helm lint charts/university-ecosystem --strict --set-string global.environment=development
 	helm lint charts/revocation-store --strict
+	helm lint charts/redis-compat --strict
 	@echo "Helm lint passed."
 
 docker-lint:  ## Lint Dockerfiles with hadolint (requires hadolint)

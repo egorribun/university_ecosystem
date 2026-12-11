@@ -1,7 +1,12 @@
 from __future__ import annotations
 
 import json
+import os
+import runpy
+import sys
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -212,3 +217,440 @@ def test_node_action_evidence_from_another_run_is_rejected() -> None:
         selector.select_coverage_producers(
             _arguments(), token="test-token", request=_network(artifacts)
         )
+
+
+def _complete_artifacts(
+    attempt: int = 1, start_id: int = 10
+) -> list[dict[str, object]]:
+    return [
+        _artifact(spec, attempt, start_id + index)
+        for index, spec in enumerate(selector.COVERAGE_PRODUCER_SPECS)
+    ]
+
+
+def test_retries_missing_producer_until_visible_with_bounded_delay() -> None:
+    complete = _complete_artifacts(int(CONSUMER_ATTEMPT), start_id=100)
+    without_node_actions = [
+        item
+        for item in complete
+        if not str(item["name"]).startswith("node-actions-coverage-attempt-")
+    ]
+    network = _Network(
+        [
+            _response(_run_metadata()),
+            _response(
+                {
+                    "total_count": len(without_node_actions),
+                    "artifacts": without_node_actions,
+                }
+            ),
+            _response(_run_metadata()),
+            _response({"total_count": len(complete), "artifacts": complete}),
+        ]
+    )
+    sleeps: list[float] = []
+
+    selected = selector.select_coverage_producers(
+        _arguments(),
+        token="test-token",
+        request=network,
+        max_attempts=3,
+        retry_delay_seconds=1.5,
+        sleep=sleeps.append,
+    )
+
+    assert selected["node_actions"]["producer_attempt"] == int(CONSUMER_ATTEMPT)
+    assert sleeps == [1.5]
+    assert len(network.requests) == 4
+
+
+def test_retries_with_zero_delay_do_not_call_sleep() -> None:
+    complete = _complete_artifacts(int(CONSUMER_ATTEMPT), start_id=200)
+    without_node_actions = [
+        item
+        for item in complete
+        if not str(item["name"]).startswith("node-actions-coverage-attempt-")
+    ]
+    network = _Network(
+        [
+            _response(_run_metadata()),
+            _response(
+                {
+                    "total_count": len(without_node_actions),
+                    "artifacts": without_node_actions,
+                }
+            ),
+            _response(_run_metadata()),
+            _response({"total_count": len(complete), "artifacts": complete}),
+        ]
+    )
+    sleeps: list[float] = []
+
+    selected = selector.select_coverage_producers(
+        _arguments(),
+        token="test-token",
+        request=network,
+        max_attempts=2,
+        retry_delay_seconds=0.0,
+        sleep=sleeps.append,
+    )
+
+    assert selected["node_actions"]["producer_attempt"] == int(CONSUMER_ATTEMPT)
+    assert sleeps == []
+
+
+def test_retry_exhaustion_on_missing_producer_still_fails_closed() -> None:
+    incomplete = [
+        _artifact(spec, 1, index + 10)
+        for index, spec in enumerate(selector.COVERAGE_PRODUCER_SPECS)
+        if spec.key != "node_actions"
+    ]
+    network = _Network(
+        [
+            _response(_run_metadata()),
+            _response({"total_count": len(incomplete), "artifacts": incomplete}),
+            _response(_run_metadata()),
+            _response({"total_count": len(incomplete), "artifacts": incomplete}),
+            _response(_run_metadata()),
+            _response({"total_count": len(incomplete), "artifacts": incomplete}),
+        ]
+    )
+    sleeps: list[float] = []
+
+    with pytest.raises(selector.CoverageProducerSelectionError, match="node_actions"):
+        selector.select_coverage_producers(
+            _arguments(),
+            token="test-token",
+            request=network,
+            max_attempts=3,
+            retry_delay_seconds=2.0,
+            sleep=sleeps.append,
+        )
+
+    assert sleeps == [2.0, 2.0]
+    assert len(network.requests) == 6
+
+
+@pytest.mark.parametrize(
+    "failure_kind",
+    ["duplicate_attempt", "duplicate_slot", "foreign_run", "rust_mismatch"],
+)
+def test_non_missing_errors_are_never_retried(failure_kind: str) -> None:
+    artifacts = _complete_artifacts(1, start_id=10)
+    if failure_kind == "duplicate_attempt":
+        artifacts.append(_artifact(selector.COVERAGE_PRODUCER_SPECS[0], 1, 999))
+    elif failure_kind == "duplicate_slot":
+        artifacts[1]["id"] = artifacts[0]["id"]
+    elif failure_kind == "foreign_run":
+        artifacts[0]["workflow_run"]["id"] = int(RUN_ID) + 1
+    else:
+        for item in artifacts:
+            if str(item["name"]).startswith("rust-coverage-attempt-"):
+                item["name"] = "rust-coverage-attempt-2"
+    network = _network(artifacts)
+    sleeps: list[float] = []
+
+    with pytest.raises(selector.CoverageProducerSelectionError):
+        selector.select_coverage_producers(
+            _arguments(),
+            token="test-token",
+            request=network,
+            max_attempts=5,
+            retry_delay_seconds=3.0,
+            sleep=sleeps.append,
+        )
+
+    assert sleeps == []
+    assert len(network.requests) == 2
+
+
+def test_retries_share_one_bounded_request_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(same_run, "_MAX_REQUESTS_PER_SELECTION", 3)
+    incomplete = [
+        _artifact(spec, 1, index + 10)
+        for index, spec in enumerate(selector.COVERAGE_PRODUCER_SPECS)
+        if spec.key != "node_actions"
+    ]
+    network = _Network(
+        [
+            _response(_run_metadata()),
+            _response({"total_count": len(incomplete), "artifacts": incomplete}),
+            _response(_run_metadata()),
+            _response({"total_count": len(incomplete), "artifacts": incomplete}),
+        ]
+    )
+
+    with pytest.raises(selector.CoverageProducerSelectionError, match="budget"):
+        selector.select_coverage_producers(
+            _arguments(),
+            token="test-token",
+            request=network,
+            max_attempts=3,
+            retry_delay_seconds=0.0,
+        )
+    assert len(network.requests) == 3
+
+
+@pytest.mark.parametrize("bad_attempts", [0, -1, True, "2"])
+def test_invalid_max_attempts_fails_closed_before_network(
+    bad_attempts: object,
+) -> None:
+    network = _Network([])
+    with pytest.raises(selector.CoverageProducerSelectionError, match="max_attempts"):
+        selector.select_coverage_producers(
+            _arguments(),
+            token="test-token",
+            request=network,
+            max_attempts=cast(Any, bad_attempts),
+        )
+    assert network.requests == []
+
+
+@pytest.mark.parametrize(
+    "bad_delay", [-0.1, True, float("nan"), float("inf"), float("-inf"), "1"]
+)
+def test_invalid_retry_delay_fails_closed_before_network(bad_delay: object) -> None:
+    network = _Network([])
+    with pytest.raises(
+        selector.CoverageProducerSelectionError, match="retry_delay_seconds"
+    ):
+        selector.select_coverage_producers(
+            _arguments(),
+            token="test-token",
+            request=network,
+            retry_delay_seconds=cast(Any, bad_delay),
+        )
+    assert network.requests == []
+
+
+def test_main_passes_bounded_retry_settings_and_writes_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("GH_TOKEN", "test-token")
+    captured: dict[str, object] = {}
+
+    def fake_select(
+        arguments: selector.CoverageProducerArguments,
+        *,
+        token: str,
+        request: same_run.RequestTransport,
+        max_attempts: int = 1,
+        retry_delay_seconds: float = 0.0,
+    ) -> dict[str, dict[str, object]]:
+        captured["arguments"] = arguments
+        captured["token"] = token
+        captured["request"] = request
+        captured["max_attempts"] = max_attempts
+        captured["retry_delay_seconds"] = retry_delay_seconds
+        return {"node_actions": {"artifact_id": 42}}
+
+    monkeypatch.setattr(selector, "select_coverage_producers", fake_select)
+    code = selector.main(
+        [
+            "--repository",
+            REPOSITORY,
+            "--run-id",
+            RUN_ID,
+            "--consumer-run-attempt",
+            CONSUMER_ATTEMPT,
+            "--commit-sha",
+            COMMIT_SHA,
+            "--run-head-sha",
+            RUN_HEAD_SHA,
+            "--event",
+            EVENT,
+            "--workflow-path",
+            WORKFLOW_PATH,
+        ]
+    )
+
+    assert code == 0
+    assert selector._CLI_MAX_ATTEMPTS == 5
+    assert selector._CLI_RETRY_DELAY_SECONDS == 3.0
+    assert captured["max_attempts"] == 5
+    assert captured["retry_delay_seconds"] == 3.0
+    assert captured["token"] == "test-token"
+    assert captured["request"] is same_run._default_request
+    assert output.read_text(encoding="utf-8") == (
+        'selections={"node_actions":{"artifact_id":42}}\n'
+    )
+
+
+def test_main_and_script_entrypoint_report_errors_fail_closed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    argv = [
+        "--repository",
+        REPOSITORY,
+        "--run-id",
+        RUN_ID,
+        "--consumer-run-attempt",
+        CONSUMER_ATTEMPT,
+        "--commit-sha",
+        COMMIT_SHA,
+        "--event",
+        EVENT,
+        "--workflow-path",
+        WORKFLOW_PATH,
+    ]
+
+    assert selector.main(argv) == 1
+    assert "error:" in capsys.readouterr().err
+
+    script = Path(selector.__file__).resolve()
+    monkeypatch.setattr(sys, "argv", [str(script), *argv])
+    with pytest.raises(SystemExit) as raised:
+        runpy.run_path(str(script), run_name="__main__")
+    assert raised.value.code == 1
+
+
+def test_argument_and_spec_validation_reject_unsafe_inputs() -> None:
+    bad_args = selector.CoverageProducerArguments(
+        repository="not-a-repo",
+        run_id=RUN_ID,
+        consumer_run_attempt=CONSUMER_ATTEMPT,
+        commit_sha=COMMIT_SHA,
+        run_head_sha=RUN_HEAD_SHA,
+        event=EVENT,
+        workflow_path=WORKFLOW_PATH,
+    )
+    with pytest.raises(selector.CoverageProducerSelectionError, match="repository"):
+        selector.select_coverage_producers(
+            bad_args, token="test-token", request=_Network([])
+        )
+
+    for spec, expected in (
+        (selector.CoverageProducerSpec("BAD", "ok-", "job"), "key"),
+        (selector.CoverageProducerSpec("ok", "no-dash", "job"), "prefix"),
+        (selector.CoverageProducerSpec("ok", "ok-", "bad\njob"), "producer job"),
+    ):
+        with pytest.raises(selector.CoverageProducerSelectionError, match=expected):
+            selector._validate_spec(spec)
+
+
+def test_malformed_selected_identity_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    artifacts = _complete_artifacts(1, start_id=10)
+    monkeypatch.setattr(
+        selector,
+        "_select_one",
+        lambda spec, _artifacts, _arguments: {
+            "artifact_id": "bad",
+            "artifact_name": "name",
+            "producer_attempt": 1,
+            "artifact_digest": "sha256:" + "c" * 64,
+            "producer_job": spec.producer_job,
+        },
+    )
+
+    with pytest.raises(selector.CoverageProducerSelectionError, match="malformed"):
+        selector.select_coverage_producers(
+            _arguments(), token="test-token", request=_network(artifacts)
+        )
+
+
+def test_write_github_output_defensive_branches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "github-output"
+    output.write_text("no-trailing-newline", encoding="utf-8")
+    with pytest.raises(
+        selector.CoverageProducerSelectionError, match="incomplete prior"
+    ):
+        selector._write_github_output(output, {"k": {"artifact_id": 1}})
+
+    output.write_text("ok=1\n", encoding="utf-8")
+    monkeypatch.setattr(selector, "_MAX_OUTPUT_BYTES", 2)
+    with pytest.raises(selector.CoverageProducerSelectionError, match="maximum size"):
+        selector._write_github_output(output, {"k": {"artifact_id": 1}})
+
+    monkeypatch.setattr(selector, "_MAX_OUTPUT_BYTES", 10)
+    with pytest.raises(selector.CoverageProducerSelectionError, match="maximum size"):
+        selector._write_github_output(output, {"k": {"artifact_id": 1}})
+    monkeypatch.setattr(selector, "_MAX_OUTPUT_BYTES", 1024 * 1024)
+
+    real_dumps = selector.json.dumps
+    monkeypatch.setattr(selector.json, "dumps", lambda *_args, **_kwargs: "bad\njson")
+    with pytest.raises(selector.CoverageProducerSelectionError, match="newline"):
+        selector._write_github_output(output, {"k": {"artifact_id": 1}})
+    monkeypatch.setattr(selector.json, "dumps", real_dumps)
+
+    # File identity changes while reading
+    monkeypatch.setattr(same_run, "_same_file_identity", lambda _a, _b: False)
+    with pytest.raises(
+        selector.CoverageProducerSelectionError, match="changed while it was read"
+    ):
+        selector._write_github_output(output, {"k": {"artifact_id": 1}})
+
+    # File identity changes before replacement
+    calls = iter([True, False])
+    monkeypatch.setattr(same_run, "_same_file_identity", lambda _a, _b: next(calls))
+    with pytest.raises(
+        selector.CoverageProducerSelectionError, match="changed before replacement"
+    ):
+        selector._write_github_output(output, {"k": {"artifact_id": 1}})
+    monkeypatch.setattr(same_run, "_same_file_identity", lambda _a, _b: True)
+
+    # Parent path changes before replacement
+    other_parent = tmp_path / "other"
+    other_parent.mkdir()
+    parents = iter([tmp_path, other_parent])
+    monkeypatch.setattr(same_run, "_safe_output_parent", lambda _p: next(parents))
+    with pytest.raises(
+        selector.CoverageProducerSelectionError,
+        match="parent changed before replacement",
+    ):
+        selector._write_github_output(output, {"k": {"artifact_id": 1}})
+    monkeypatch.setattr(same_run, "_safe_output_parent", lambda _p: tmp_path)
+
+    # Parent lstat dev/ino changes before replacement
+    real_lstat = Path.lstat
+    stat_before = real_lstat(tmp_path)
+    fake_changed = SimpleNamespace(
+        st_dev=stat_before.st_dev,
+        st_ino=stat_before.st_ino + 1,
+        st_mode=stat_before.st_mode,
+    )
+    parent_stats = iter([stat_before, fake_changed])
+
+    def lstat_before_mismatch(self: Path) -> object:
+        if self == tmp_path:
+            return next(parent_stats)
+        return real_lstat(self)
+
+    monkeypatch.setattr(Path, "lstat", lstat_before_mismatch)
+    with pytest.raises(
+        selector.CoverageProducerSelectionError,
+        match="parent changed before replacement",
+    ):
+        selector._write_github_output(output, {"k": {"artifact_id": 1}})
+
+    # Parent st_ino changes after replacement
+    parent_stats_after = iter([stat_before, stat_before, fake_changed])
+
+    def lstat_after_mismatch(self: Path) -> object:
+        if self == tmp_path:
+            return next(parent_stats_after)
+        return real_lstat(self)
+
+    monkeypatch.setattr(Path, "lstat", lstat_after_mismatch)
+    with pytest.raises(selector.CoverageProducerSelectionError, match="parent changed"):
+        selector._write_github_output(output, {"k": {"artifact_id": 1}})
+    monkeypatch.setattr(Path, "lstat", real_lstat)
+
+    # OSError during atomic replace and FileNotFoundError during temp cleanup
+    def failing_replace(src: str | os.PathLike[str], _dst: object) -> None:
+        Path(src).unlink()
+        raise OSError("disk error")
+
+    monkeypatch.setattr(os, "replace", failing_replace)
+    with pytest.raises(selector.CoverageProducerSelectionError, match="atomically"):
+        selector._write_github_output(output, {"k": {"artifact_id": 1}})

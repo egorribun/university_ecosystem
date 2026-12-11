@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -37,8 +38,30 @@ const (
 	defaultSessionRevocationSubscribeTimeout = 5 * time.Second
 )
 
-var errSessionInactive = errors.New("session is inactive")
-var errSessionRevoked = errors.New("ticket session is revoked")
+var (
+	errSessionInactive = errors.New("session is inactive")
+	errSessionRevoked  = errors.New("ticket session is revoked")
+	// PERF-003: Idle sockets rely on fail-closed Redis Pub/Sub revocation and use
+	// a low-frequency jittered safety reconciliation ticker (30-35s) instead of a
+	// synchronized 1-second Redis EXISTS poll per socket.
+	sessionIdleRecheckBaseInterval = 30 * time.Second
+	sessionIdleRecheckJitterMax    = 5 * time.Second
+	idleRecheckJitterState         atomic.Uint64
+)
+
+func nextIdleSessionRecheckInterval() time.Duration {
+	if sessionIdleRecheckJitterMax <= 0 {
+		return sessionIdleRecheckBaseInterval
+	}
+	z := idleRecheckJitterState.Add(0x9e3779b97f4a7c15)
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+	z = z ^ (z >> 31)
+	const mantissaBits = 53
+	const mantissaScale = float64(uint64(1) << mantissaBits)
+	fraction := float64(z>>(64-mantissaBits)) / mantissaScale
+	return sessionIdleRecheckBaseInterval + time.Duration(fraction*float64(sessionIdleRecheckJitterMax))
+}
 
 // authorizeSession requires sessionGate to be held by the caller through the
 // authorized action/write. Inbound actions always refresh; outbound traffic

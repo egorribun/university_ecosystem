@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next"
+import { FilterChip } from "@/components/ui/FilterChip"
 import { MAP_CATEGORIES, type MapCategory } from "@/data/campusBuildings"
 
 interface MapCategoryFilterProps {
@@ -7,8 +8,8 @@ interface MapCategoryFilterProps {
 }
 
 /**
- * Category chip row — role="radiogroup" + aria-checked.
- * Matches events page category filter pattern.
+ * Category chip row — role="radiogroup" + aria-checked with one tab stop.
+ * The chips are the shared `FilterChip` used by the News and Events rows.
  */
 export function MapCategoryFilter({ active, onChange }: MapCategoryFilterProps) {
   const { t } = useTranslation("map")
@@ -48,24 +49,24 @@ export function MapCategoryFilter({ active, onChange }: MapCategoryFilterProps) 
     <div
       role="radiogroup"
       aria-label={t("categories.filterLabel")}
-      className="flex flex-wrap gap-2"
+      // Same row behaviour as FilterChipBar (ADR-057): one scrolling row on
+      // phones, wrapping from `sm`; the 4px inset keeps focus rings unclipped.
+      className="-m-1 flex min-w-0 gap-2 p-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:scrollbar-none sm:flex-wrap"
     >
       {allCategories.map((cat) => {
         const isActive = active === cat
         return (
-          <button
+          <FilterChip
             key={cat}
-            type="button"
+            active={isActive}
             role="radio"
             aria-checked={isActive}
             tabIndex={isActive ? 0 : -1}
             onKeyDown={handleKeyDown}
             onClick={() => onChange(cat)}
-            className="map-category-chip text-xs"
-            data-active={isActive || undefined}
           >
             {t(`categories.${cat}`)}
-          </button>
+          </FilterChip>
         )
       })}
     </div>

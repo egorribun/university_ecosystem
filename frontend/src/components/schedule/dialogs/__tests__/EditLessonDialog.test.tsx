@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react"
-import { render, screen } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, it, expect, vi } from "vitest"
 import { AxiosError, AxiosHeaders } from "axios"
@@ -222,5 +222,64 @@ describe("EditLessonDialog", () => {
     )
 
     expect(screen.getByRole("dialog", { name })).toBeInTheDocument()
+  })
+
+  it("rejects inverted/equal time ranges and keeps EditLessonDialog open until PATCH settles (FE-UI-008)", async () => {
+    const user = userEvent.setup()
+    let resolvePatch!: () => void
+    vi.spyOn(api, "patch").mockImplementationOnce(
+      () => new Promise((resolve) => (resolvePatch = () => resolve({ data: {} })))
+    )
+
+    renderDialog()
+    const startInput = screen.getByLabelText("schedule:form.startTime")
+    const endInput = screen.getByLabelText("schedule:form.endTime")
+    const saveButton = screen.getByRole("button", { name: "common:buttons.save" })
+
+    // Inverted range: 11:00 -> 10:30 disables Save and shows inline error.
+    await user.clear(startInput)
+    await user.type(startInput, "11:00")
+    expect(saveButton).toBeDisabled()
+    expect(screen.getByRole("alert")).toHaveTextContent("schedule:form.invalidTimeRange")
+
+    // Equal range: 10:30 -> 10:30 also disables Save.
+    await user.clear(startInput)
+    await user.type(startInput, "10:30")
+    expect(saveButton).toBeDisabled()
+    expect(screen.getByRole("alert")).toHaveTextContent("schedule:form.invalidTimeRange")
+
+    // Valid range re-enables Save and clears inline time error.
+    await user.clear(startInput)
+    await user.type(startInput, "09:00")
+    await user.clear(endInput)
+    await user.type(endInput, "10:30")
+    expect(saveButton).toBeEnabled()
+    expect(screen.queryByText("schedule:form.invalidTimeRange")).not.toBeInTheDocument()
+
+    // Click Save -> dialog MUST stay open while PATCH is in flight.
+    await user.click(saveButton)
+    expect(screen.getByRole("dialog", { name: "schedule:dialog.editTitle" })).toBeInTheDocument()
+    expect(saveButton).toHaveAttribute("aria-busy", "true")
+
+    await act(async () => {
+      resolvePatch()
+    })
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "schedule:dialog.editTitle" })
+      ).not.toBeInTheDocument()
+    )
+  })
+
+  it("keeps EditLessonDialog open with inline error feedback when PATCH rejects (FE-UI-008)", async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, "patch").mockRejectedValueOnce(new Error("422"))
+    vi.spyOn(logger, "logError").mockImplementation(() => undefined)
+
+    renderDialog()
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    expect(await screen.findByText("schedule:snackbar.updateError")).toBeInTheDocument()
+    expect(screen.getByRole("dialog", { name: "schedule:dialog.editTitle" })).toBeInTheDocument()
   })
 })

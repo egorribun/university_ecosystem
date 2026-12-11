@@ -16,7 +16,7 @@ import {
   type CapturedTelemetryContext,
 } from "@/utils/telemetryContext"
 import { Button } from "@/components/ui/Button"
-import { resolveMediaUrl } from "@/utils/media"
+import { resolveMediaUrl, sanitizeUrl } from "@/utils/media"
 
 import type { Event } from "@/types/Event"
 import {
@@ -176,9 +176,70 @@ export function EventFileManager({
   }
 
   return (
-    <>
+    <div>
+      {/* The section's heading is always present (the section is labelled by it)
+          and matches the sibling About heading; the upload controls follow the
+          list so they never sit above the heading they belong to. */}
+      <h2 id="event-files-heading" className="mb-2 text-fluid-h2 font-semibold text-text-primary">
+        {t("events:detail.sections.files.title")}
+      </h2>
+
+      {optimisticFiles.length > 0 ? (
+        <div className="space-y-2">
+          {optimisticFiles.map((f) => {
+            const isPendingFile = f.pending === true || f.id.toString().startsWith("pending-")
+            const fallbackName = f.file_url.split("/").pop() || f.file_url
+            const fileLabel = f.description || fallbackName
+            return (
+              <div
+                key={f.id}
+                data-file-id={f.id}
+                data-file-url={f.file_url}
+                data-file-pending={getPendingFileAttribute(isPendingFile)}
+                className="flex items-center gap-2"
+              >
+                {isPendingFile ? (
+                  <span className="min-w-0 flex-1 text-sm break-words text-(--text-secondary)">
+                    {f.description || t("events:detail.sections.files.pending")}
+                  </span>
+                ) : (
+                  <a
+                    href={sanitizeUrl(resolveMediaUrl(f.file_url)) || "#"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    download
+                    title={fileLabel}
+                    aria-label={t("events:detail.sections.files.downloadAria", {
+                      label: fileLabel,
+                    })}
+                    className="min-w-0 flex-1 text-sm font-medium break-words text-(--primary-main) underline transition-colors hover:text-(--primary-dark)"
+                  >
+                    {fileLabel}
+                  </a>
+                )}
+                {canEdit && (
+                  <button
+                    type="button"
+                    aria-label={t("events:detail.sections.files.deleteAria", {
+                      label: fileLabel,
+                    })}
+                    disabled={isPendingFile}
+                    className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-error-text transition-colors hover:bg-error-bg/[calc(var(--opacity-subtle)*100%)] disabled:opacity-medium"
+                    onClick={() => void handleDeleteFile(f.id)}
+                  >
+                    <DeleteIcon size={16} />
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      ) : (
+        <p className="text-sm text-(--text-secondary)">{t("events:detail.sections.files.empty")}</p>
+      )}
+
       {canEdit && (
-        <div>
+        <div className="mt-4">
           <form
             action={uploadAction}
             onSubmit={handleUploadSubmit}
@@ -218,70 +279,12 @@ export function EventFileManager({
             )}
           </form>
           {isUploadErrorState(uploadState) && (
-            <p className="mt-2 text-xs text-error-text">{uploadState.error}</p>
+            <p role="alert" className="mt-2 text-xs text-error-text">
+              {uploadState.error}
+            </p>
           )}
         </div>
       )}
-
-      {optimisticFiles.length > 0 ? (
-        <div>
-          <h3
-            id="event-files-heading"
-            className="mb-2 text-(length:--fs-base) font-semibold text-text-primary"
-          >
-            {t("events:detail.sections.files.title")}
-          </h3>
-          <div className="space-y-2">
-            {optimisticFiles.map((f) => {
-              const isPendingFile = f.pending === true || f.id.toString().startsWith("pending-")
-              const fallbackName = f.file_url.split("/").pop() || f.file_url
-              const fileLabel = f.description || fallbackName
-              return (
-                <div
-                  key={f.id}
-                  data-file-id={f.id}
-                  data-file-url={f.file_url}
-                  data-file-pending={getPendingFileAttribute(isPendingFile)}
-                  className="flex items-center gap-2"
-                >
-                  {isPendingFile ? (
-                    <span className="flex-1 text-sm text-(--text-secondary)">
-                      {f.description || t("events:detail.sections.files.pending")}
-                    </span>
-                  ) : (
-                    <a
-                      href={resolveMediaUrl(f.file_url) || "#"}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      download
-                      title={fileLabel}
-                      aria-label={t("events:detail.sections.files.downloadAria", {
-                        label: fileLabel,
-                      })}
-                      className="flex-1 text-sm font-medium text-(--primary-main) underline transition-colors hover:text-(--primary-dark)"
-                    >
-                      {fileLabel}
-                    </a>
-                  )}
-                  {canEdit && (
-                    <button
-                      type="button"
-                      aria-label={t("events:detail.sections.files.deleteAria")}
-                      disabled={isPendingFile}
-                      className="inline-flex size-11 items-center justify-center rounded-full text-error-text transition-colors hover:bg-error-bg/[calc(var(--opacity-subtle)*100%)] disabled:opacity-medium"
-                      onClick={() => void handleDeleteFile(f.id)}
-                    >
-                      <DeleteIcon size={16} />
-                    </button>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      ) : (
-        <p className="text-sm text-(--text-secondary)">{t("events:detail.sections.files.empty")}</p>
-      )}
-    </>
+    </div>
   )
 }

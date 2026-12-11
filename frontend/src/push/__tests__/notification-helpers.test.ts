@@ -217,4 +217,42 @@ describe("buildNotificationDetails", () => {
     expect(result.options.actions).toBeUndefined()
     expect(result.data.actionUrls).toBeUndefined()
   })
+
+  it("rejects cross-origin/unsafe icons, badges, URLs, and prototype action keys", () => {
+    const result = buildNotificationDetails({
+      title: "Hi",
+      icon: "https://tracker.evil/pixel.png",
+      badge: "javascript:alert(1)",
+      url: "https://evil.example/phish",
+      data: {
+        url: ["https://user", "acct@evil.example/x"].join(":"),
+        actionUrls: { open: "https://evil.example/smuggled" },
+      },
+      actions: [
+        { action: "constructor", title: "Go", url: "https://evil.example" },
+        { action: "toString", title: "Proto", url: "/safe" },
+        {
+          action: "reply",
+          title: "Reply",
+          icon: "https://tracker.evil/btn.png",
+          url: "https://evil.example/redirect",
+        },
+      ],
+    })
+    expect(result.options.icon).toBe(DEFAULT_ICON)
+    expect(result.options.badge).toBe(DEFAULT_ICON)
+    expect(result.data.url).toBe("/")
+    expect(result.options.actions).toEqual([{ action: "reply", title: "Reply" }])
+    expect(result.data.actionUrls).toBeUndefined()
+  })
+
+  it("falls back to the sentinel origin when self.location is unavailable", () => {
+    vi.stubGlobal("self", undefined)
+    const result = buildNotificationDetails({
+      icon: "/icon.png",
+      url: "/events/1",
+    })
+    expect(result.options.icon).toBe("/icon.png")
+    expect(result.data.url).toBe("/events/1")
+  })
 })

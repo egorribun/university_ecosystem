@@ -68,4 +68,28 @@ describe("settings Dialog closure paths", () => {
       "justify-center"
     )
   })
+
+  it("renders cleanly when reduced motion is preferred", () => {
+    const matchMediaSpy = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+    }))
+    try {
+      render(
+        <Dialog open onClose={vi.fn()}>
+          <DialogContent>Reduced Body</DialogContent>
+        </Dialog>
+      )
+      expect(screen.getByRole("dialog")).toBeInTheDocument()
+      expect(screen.getByText("Reduced Body")).toBeInTheDocument()
+    } finally {
+      matchMediaSpy.mockRestore()
+    }
+  })
 })

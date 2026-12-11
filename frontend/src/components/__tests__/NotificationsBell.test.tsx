@@ -6,6 +6,8 @@ import { resolve } from "node:path"
 import { renderToString } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { useNotifications } from "@/hooks/useNotifications"
+import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
+import { formatCampusDateTime } from "@/utils/campusTimezone"
 import NotificationsBell, {
   canUpdateNotificationPosition,
   focusNotificationTrigger,
@@ -15,7 +17,7 @@ import NotificationsBell, {
 
 const useNotificationsMock = vi.fn()
 const motionState = vi.hoisted(() => ({ reducedMotion: false }))
-const translationState = vi.hoisted(() => ({ namespaces: [] as unknown[] }))
+const translationState = vi.hoisted(() => ({ namespaces: [] as unknown[], language: "en" }))
 const mediaQueryState = vi.hoisted(() => ({ queries: [] as string[] }))
 
 vi.mock("@/hooks/useNotifications", () => ({
@@ -31,14 +33,17 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 
 const translations: Record<string, string> = {
   "system:notificationsBell.open": "Open notifications",
+  "system:notificationsBell.openUnread": "Open notifications: {{count}} unread",
   "system:notificationsBell.title": "Notifications",
-  "system:notificationsBell.new": "New",
+  "system:notificationsBell.newCount": "{{count}} New",
   "system:notificationsBell.markAll": "Mark all as read",
   "system:notificationsBell.clear": "Clear",
   "system:notificationsBell.loading": "Loading…",
   "system:notificationsBell.empty": "Nothing yet",
   "system:notificationsBell.error": "Error loading notifications",
   "system:notificationsBell.markRead": "Mark as read",
+  "system:notificationsBell.markReadItem": "Mark “{{title}}” as read",
+  "system:notificationsBell.justNow": "just now",
   "system:notificationsBell.loadMore": "Load more",
   "system:notificationsBell.loadingMore": "Loading more…",
   "system:notificationsBell.loadMoreError": "Couldn't load more notifications",
@@ -50,7 +55,11 @@ vi.mock("react-i18next", () => ({
   useTranslation: (namespaces: unknown) => {
     translationState.namespaces.push(namespaces)
     return {
-      t: (key: string) => translations[key] ?? key,
+      t: (key: string, options?: Record<string, unknown>) =>
+        (translations[key] ?? key).replace(/\{\{(\w+)\}\}/g, (_match, name: string) =>
+          String(options?.[name])
+        ),
+      i18n: { language: translationState.language },
     }
   },
 }))
@@ -160,6 +169,7 @@ describe("NotificationsBell", () => {
     useNotificationsMock.mockReset()
     motionState.reducedMotion = false
     translationState.namespaces.length = 0
+    translationState.language = "en"
     mediaQueryState.queries.length = 0
   })
 
@@ -964,13 +974,12 @@ describe("NotificationsBell", () => {
 
     const user = userEvent.setup()
     render(<NotificationsBell />)
-    await user.click(screen.getByRole("button", { name: "Open notifications" }))
+    // The bell's name carries the unread count, not only the red dot.
+    const trigger = screen.getByRole("button", { name: "Open notifications: 2 unread" })
+    await user.click(trigger)
 
     expect(screen.getByText("2 New")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Open notifications" })).toHaveAttribute(
-      "data-unread",
-      ""
-    )
+    expect(trigger).toHaveAttribute("data-unread", "")
     expect(document.querySelector(".animate-ping")).toBeInTheDocument()
   })
 
@@ -1261,7 +1270,7 @@ describe("NotificationsBell", () => {
         transition: { duration: number; ease: string }
       }
     }
-    expect(variants.hidden).toMatchObject({ opacity: 0, y: -10, scale: 0.95 })
+    expect(variants.hidden).toMatchObject({ opacity: 0, y: 0, scale: 1 })
     expect(variants.visible).toMatchObject({ opacity: 1, y: 0, scale: 1 })
     expect(variants.hidden).not.toHaveProperty("x")
     expect(variants.visible).not.toHaveProperty("x")
@@ -1269,9 +1278,9 @@ describe("NotificationsBell", () => {
     expect(variants.visible.transition.duration).toBe(0)
     expect(variants.visible.transition).toMatchObject({
       ease: "easeOut",
-      staggerChildren: 0.05,
+      staggerChildren: 0,
     })
-    expect(variants.exit).toMatchObject({ opacity: 0, y: -10, scale: 0.95 })
+    expect(variants.exit).toMatchObject({ opacity: 0, y: 0, scale: 1 })
     expect(variants.exit).not.toHaveProperty("x")
     expect(variants.exit.transition.duration).toBe(0)
     expect(variants.exit.transition.ease).toBe("easeIn")
@@ -1448,6 +1457,98 @@ describe("NotificationsBell", () => {
     })
   })
 
+  describe("keyboard reach and short viewports", () => {
+    const withUnread = () => {
+      const state = baseState()
+      state.data = [
+        {
+          id: "kb-1",
+          title: "Timetable changed",
+          body: "Body",
+          created_at: "2024-01-01T00:00:00Z",
+          read: false,
+        },
+      ]
+      state.unreadCount = 1
+      useNotificationsMock.mockReturnValue(state)
+      return state
+    }
+
+    const openPanel = async () => {
+      const user = userEvent.setup()
+      render(
+        <>
+          <NotificationsBell />
+          <button type="button">After the bell</button>
+        </>
+      )
+      const trigger = screen.getByRole("button", { name: /^Open notifications/ })
+      await user.click(trigger)
+      return { user, trigger, panel: screen.getByRole("dialog") }
+    }
+
+    it("moves focus into the panel when it opens", async () => {
+      withUnread()
+      const { panel } = await openPanel()
+      expect(panel).toHaveFocus()
+      expect(panel).toHaveAttribute("tabindex", "-1")
+    })
+
+    it("closes and returns to the bell when Shift+Tab leaves the first control", async () => {
+      withUnread()
+      const { user, trigger } = await openPanel()
+      act(() => screen.getByRole("button", { name: "Mark all as read" }).focus())
+      await user.tab({ shift: true })
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      expect(trigger).toHaveFocus()
+    })
+
+    it("closes and returns to the bell when Tab leaves the last control", async () => {
+      withUnread()
+      const { user, trigger } = await openPanel()
+      act(() => screen.getByRole("button", { name: "Mark “Timetable changed” as read" }).focus())
+      await user.tab()
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      expect(trigger).toHaveFocus()
+    })
+
+    it("keeps Tab inside the panel between its first and last controls", async () => {
+      withUnread()
+      const { user } = await openPanel()
+      await user.tab()
+      expect(screen.getByRole("button", { name: "Mark all as read" })).toHaveFocus()
+      await user.tab()
+      expect(screen.getByRole("button", { name: "Clear" })).toHaveFocus()
+      expect(screen.getByRole("dialog")).toBeInTheDocument()
+    })
+
+    it("closes when focus moves to a control outside the panel", async () => {
+      withUnread()
+      await openPanel()
+      act(() => screen.getByRole("button", { name: "After the bell" }).focus())
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    })
+
+    it("names each mark-read button after its notification", async () => {
+      withUnread()
+      await openPanel()
+      expect(
+        screen.getByRole("button", { name: "Mark “Timetable changed” as read" })
+      ).toHaveAttribute("title", "Mark as read")
+    })
+
+    it("caps the panel at the viewport below its top so the list scrolls instead", async () => {
+      withUnread()
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+        bottom: 52,
+        right: 300,
+      } as DOMRect)
+      const { panel } = await openPanel()
+      expect(panel.getAttribute("style")).toContain("max-height: calc(100dvh - 64px - 1rem)")
+      expect(panel).toHaveClass("flex", "flex-col")
+    })
+  })
+
   describe("bulk actions", () => {
     it("marks all notifications as read", async () => {
       const state = baseState()
@@ -1468,7 +1569,7 @@ describe("NotificationsBell", () => {
       const user = userEvent.setup()
       render(<NotificationsBell />)
 
-      await user.click(screen.getByRole("button", { name: "Open notifications" }))
+      await user.click(screen.getByRole("button", { name: "Open notifications: 1 unread" }))
       await user.click(screen.getByTitle("Mark all as read"))
 
       expect(markAll).toHaveBeenCalledTimes(1)
@@ -1500,6 +1601,103 @@ describe("NotificationsBell", () => {
       expect(clearAll).toHaveBeenCalledTimes(1)
       // onSuccess callback flips isOpen → false, unmounting the dropdown
       expect(screen.queryByRole("heading", { name: "Notifications" })).not.toBeInTheDocument()
+    })
+  })
+
+  describe("arrival time", () => {
+    // 15:00 on 7 December 2026 in Moscow.
+    const NOW = new Date("2026-12-07T12:00:00.000Z")
+    const MSK = "Europe/Moscow"
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] })
+      vi.setSystemTime(NOW)
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    const renderAt = (data: NotificationsState["data"]) => {
+      const state = baseState()
+      state.data = data
+      useNotificationsMock.mockReturnValue(state)
+      render(
+        <CampusTimezoneProvider timeZone={MSK}>
+          <NotificationsBell />
+        </CampusTimezoneProvider>
+      )
+    }
+    const openPanel = (user: ReturnType<typeof userEvent.setup>) =>
+      user.click(screen.getByRole("button", { name: "Open notifications" }))
+    const notification = (id: string, createdAt: string) => ({
+      id,
+      title: `Title ${id}`,
+      body: `Body ${id}`,
+      created_at: createdAt,
+      read: true,
+      link: `/news/${id}`,
+    })
+
+    it("tells how long ago each notification arrived and keeps the full time as a tooltip", async () => {
+      renderAt([
+        notification("recent", "2026-12-07T11:55:00Z"),
+        notification("evening", "2026-12-06T18:00:00Z"),
+        notification("unreadable", "not a date"),
+      ])
+      await openPanel(userEvent.setup())
+
+      const recent = screen.getByText("5 minutes ago")
+      expect(recent.tagName).toBe("TIME")
+      expect(recent).toHaveAttribute("dateTime", "2026-12-07T11:55:00.000Z")
+      expect(recent).toHaveAttribute(
+        "title",
+        formatCampusDateTime("2026-12-07T11:55:00Z", "en-US", MSK)
+      )
+      expect(screen.getByRole("link", { name: /Title recent/ })).toContainElement(recent)
+      expect(screen.getByText("yesterday").tagName).toBe("TIME")
+      // An instant the client cannot read gets no time at all.
+      expect(screen.getByRole("link", { name: /Title unreadable/ })).toHaveAccessibleName(
+        "Title unreadable Body unreadable"
+      )
+      expect(document.querySelectorAll("time")).toHaveLength(2)
+    })
+
+    it("phrases the time in the interface language", async () => {
+      translationState.language = "ru"
+      renderAt([
+        notification("now", "2026-12-07T11:59:30Z"),
+        notification("recent", "2026-12-07T11:55:00Z"),
+        notification("evening", "2026-12-06T18:00:00Z"),
+      ])
+      await openPanel(userEvent.setup())
+
+      expect(screen.getByText("just now").tagName).toBe("TIME")
+      expect(screen.getByText("5 минут назад").tagName).toBe("TIME")
+      expect(screen.getByText("вчера").tagName).toBe("TIME")
+    })
+
+    it("measures from the moment the panel opens, not from page load", async () => {
+      renderAt([notification("recent", "2026-12-07T11:55:00Z")])
+      vi.setSystemTime(new Date(NOW.getTime() + 2 * 60 * 60_000))
+
+      await openPanel(userEvent.setup())
+
+      expect(screen.getByText("2 hours ago").tagName).toBe("TIME")
+      expect(screen.queryByText("5 minutes ago")).toBeNull()
+    })
+
+    it("keeps the relative time current while the panel stays open", async () => {
+      renderAt([notification("recent", "2026-12-07T11:55:00Z")])
+      await openPanel(userEvent.setup())
+      expect(screen.getByText("5 minutes ago")).toBeInTheDocument()
+
+      vi.setSystemTime(new Date(NOW.getTime() + 10 * 60_000))
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"))
+      })
+
+      expect(screen.getByText("15 minutes ago").tagName).toBe("TIME")
     })
   })
 })

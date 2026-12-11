@@ -131,10 +131,16 @@ describe("sanitizeArticleHtml", () => {
     expect(articleFragmentToReactNodes(fragment)).toEqual([null])
   })
 
-  it("uses the plain-text fallback when document is unavailable during SSR", () => {
+  it("uses the escaped plain-text fallback when document is unavailable during SSR", () => {
     vi.stubGlobal("document", undefined)
 
     expect(sanitizeArticleHtml("<p>Hello, <strong>SSR</strong></p>")).toBe("Hello, SSR")
+    expect(sanitizeArticleHtml("&lt;img src=x onerror=alert(1)&gt;")).toBe(
+      "&lt;img src=x onerror=alert(1)&gt;"
+    )
+    expect(sanitizeArticleHtml("<textarea><img src=x onerror=alert(1)></textarea>")).toBe(
+      "&lt;img src=x onerror=alert(1)&gt;"
+    )
   })
 
   it("does not attempt to create an article fragment during SSR", () => {
@@ -206,6 +212,9 @@ describe("sanitizeArticleHtml", () => {
       expect(sanitizeArticleFragment("<p>Rejected</p>")).toBeNull()
       expect(createHTML).toHaveBeenCalledWith("<p>Rejected</p>")
       expect(sanitizeArticleHtml("<p>Rejected</p>")).toBe("Rejected")
+      expect(sanitizeArticleHtml("<p>&lt;img src=x onerror=alert(1)&gt;</p>")).toBe(
+        "&amp;lt;img src=x onerror=alert(1)&amp;gt;"
+      )
     } finally {
       Reflect.deleteProperty(window, "trustedTypes")
       Reflect.deleteProperty(window, "__ttAppPolicy")

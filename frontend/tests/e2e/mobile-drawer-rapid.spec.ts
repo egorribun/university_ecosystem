@@ -19,7 +19,17 @@ for (const input of ["touch", "mouse"] as const) {
         drawerPhase.mark("route")
         await page.goto("/events")
         drawerPhase.mark("main")
-        await expect(page.getByRole("main")).toBeVisible()
+        // The mocked session lives in the browser, so the preview's SSR guard
+        // answers /events with /login?redirect=/events and the client returns
+        // through a route view transition, whose overlay takes every tap. The
+        // events heading renders inside that transition, so once it shows the
+        // transition has begun and the actionability checks wait it out.
+        await expect(page).toHaveURL((url) => url.pathname === "/events")
+        await expect(
+          page
+            .getByRole("main")
+            .getByRole("heading", { level: 1, name: /^(?:Мероприятия|Events)$/u })
+        ).toBeVisible()
         await verifyRapidDrawerNavigation(page, input === "touch", drawerPhase)
       })
     }

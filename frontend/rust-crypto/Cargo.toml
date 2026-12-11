@@ -17,8 +17,8 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 base64ct = { version = "=1.8.3", default-features = false, features = ["alloc"] }
 wasm-bindgen = "0.2.129"
-sha2 = "0.11"
-hmac = "0.13"
+sha2 = { version = "0.11", features = ["zeroize"] }
+hmac = { version = "0.13", features = ["zeroize"] }
 pbkdf2 = "0.13"
 scrypt = "0.12"
 hex = "0.4"

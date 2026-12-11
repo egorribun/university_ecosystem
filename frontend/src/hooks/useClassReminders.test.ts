@@ -193,9 +193,44 @@ describe("useClassReminders — permission gating", () => {
     await vi.runAllTimersAsync()
     notification.onclick?.()
 
-    expect(openSpy).toHaveBeenCalledWith(`${location.origin}/events/8`, "_blank")
+    expect(openSpy).toHaveBeenCalledWith(
+      `${location.origin}/events/8`,
+      "_blank",
+      "noopener,noreferrer"
+    )
     openSpy.mockRestore()
   })
+
+  it.each(["javascript:alert(1)", "https://evil.example/phish"])(
+    "blocks non-same-origin or unsafe reminder URL %s",
+    async (unsafeUrl) => {
+      const notification = { onclick: undefined as (() => void) | undefined }
+      const NotificationWithClick = function (this: Notification) {
+        return notification as unknown as Notification
+      } as unknown as typeof Notification
+      Object.defineProperty(NotificationWithClick, "permission", {
+        get: () => "granted" as NotificationPermission,
+        configurable: true,
+      })
+      Object.defineProperty(NotificationWithClick, "requestPermission", {
+        value: vi.fn().mockResolvedValue("granted"),
+        configurable: true,
+      })
+      vi.stubGlobal("Notification", NotificationWithClick)
+      const openSpy = vi.spyOn(window, "open").mockReturnValue(null)
+
+      renderHook(() =>
+        useClassReminders([
+          { id: 11, title: "Security", when: tPlus(15), minutesBefore: 5, url: unsafeUrl },
+        ])
+      )
+      await vi.runAllTimersAsync()
+      notification.onclick?.()
+
+      expect(openSpy).not.toHaveBeenCalled()
+      openSpy.mockRestore()
+    }
+  )
 
   it("silently ignores malformed reminder URLs", async () => {
     const notification = { onclick: undefined as (() => void) | undefined }

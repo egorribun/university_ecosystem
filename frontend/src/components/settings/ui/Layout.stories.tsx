@@ -15,9 +15,9 @@ import {
 // Wave 199 SW1 — settings/ui Layout composite (CONTEXT-tier, no infra).
 //
 // Compound module: SectionCard/Title/Subtitle + SessionItem + AccordionSection +
-// Divider + Tabs/Tab. AccordionSection (m.svg) and Tab (m.div layoutId) use
-// framer-motion → LazyMotion required. Tabs is controlled via local state in the
-// composite harness. Inline, no portal, no network on mount.
+// Divider + Tabs/Tab. AccordionSection (m.svg) uses framer-motion → LazyMotion
+// required. Tabs is controlled via local state in the composite harness.
+// Inline, no portal, no network on mount.
 //
 // Variants: Default / DarkMode.
 

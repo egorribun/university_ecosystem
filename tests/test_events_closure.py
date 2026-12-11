@@ -190,7 +190,10 @@ def test_record_event_tracks_session_bound_emitters_and_empty_capture_is_safe() 
 
 
 def test_register_event_listeners_registers_all_hooks() -> None:
-    with patch("sqlalchemy.event.listen") as listen:
+    with (
+        patch("sqlalchemy.event.contains", return_value=False),
+        patch("sqlalchemy.event.listen") as listen,
+    ):
         import asyncio
 
         asyncio.run(events.register_event_listeners())

@@ -1,7 +1,7 @@
 import type { ImgHTMLAttributes } from "react"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { act } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const { mockClearNewsHeroId, mockFormatRelativeTime, mockGetNewsHeroId, mockLanguage } = vi.hoisted(
   () => ({
@@ -48,27 +48,6 @@ const props = {
   created_at: "2026-01-15T10:00:00.000Z",
 }
 
-let intersectionCallback: IntersectionObserverCallback | null = null
-const observe = vi.fn()
-const disconnect = vi.fn()
-const constructObserver = vi.fn()
-
-class FakeIntersectionObserver {
-  readonly root = null
-  readonly rootMargin = ""
-  readonly thresholds: number[] = []
-
-  constructor(callback: IntersectionObserverCallback) {
-    constructObserver()
-    intersectionCallback = callback
-  }
-
-  observe = observe
-  disconnect = disconnect
-  unobserve = vi.fn()
-  takeRecords = () => []
-}
-
 beforeEach(() => {
   mockClearNewsHeroId.mockReset()
   mockGetNewsHeroId.mockReset()
@@ -76,51 +55,39 @@ beforeEach(() => {
   mockFormatRelativeTime.mockReset()
   mockFormatRelativeTime.mockReturnValue("relative")
   mockLanguage.value = "en"
-  observe.mockReset()
-  disconnect.mockReset()
-  constructObserver.mockReset()
-  intersectionCallback = null
-  vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe("NewsCardHero closure", () => {
-  it("runs the parallax observer and disconnects it on unmount", () => {
-    vi.spyOn(window, "matchMedia").mockReturnValue({ matches: false } as MediaQueryList)
-    const { unmount } = render(<NewsCardHero {...props} />)
-
-    expect(constructObserver).toHaveBeenCalledOnce()
-    expect(observe).toHaveBeenCalledOnce()
-    act(() => {
-      intersectionCallback?.([], {} as IntersectionObserver)
-      intersectionCallback?.(
-        [{ intersectionRatio: 0.25 } as IntersectionObserverEntry],
-        {} as IntersectionObserver
-      )
-    })
-    expect(screen.getByRole("img")).toHaveStyle({ transform: "translateY(4%) scale(1.12)" })
-
-    unmount()
-    expect(disconnect).toHaveBeenCalledOnce()
-  })
-
-  it("skips parallax when reduced motion is preferred", () => {
-    vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList)
+  it("keeps the photo static: no scroll observer and no transform", () => {
+    const observer = vi.fn()
+    vi.stubGlobal("IntersectionObserver", observer)
     render(<NewsCardHero {...props} />)
-    expect(constructObserver).not.toHaveBeenCalled()
+
+    expect(observer).not.toHaveBeenCalled()
+    fireEvent.scroll(window)
+    expect(screen.getByRole("img").style.transform).toBe("")
   })
 
-  it("handles image load/error and uses the Russian relative-time locale", () => {
+  it("pulses the shimmer only until the image loads or fails", () => {
     mockLanguage.value = "ru"
-    const { container } = render(<NewsCardHero {...props} />)
+    render(<NewsCardHero {...props} />)
     const image = screen.getByRole("img")
-    const shimmer = container.querySelector(".animate-pulse")
-    expect(shimmer).toHaveClass("opacity-100")
+    const shimmer = screen.getByTestId("card-hero-shimmer")
+    expect(shimmer).toHaveClass("animate-pulse", "opacity-100")
     expect(mockFormatRelativeTime).toHaveBeenCalledWith(props.created_at, "ru-RU")
 
+    // Tailwind's pulse sets only the 50% keyframe, so a pulse kept after load
+    // would animate the transparent shimmer back up to half opacity.
     fireEvent.load(image)
-    expect(shimmer).toHaveClass("opacity-0")
+    expect(shimmer).toHaveClass("opacity-0", "pointer-events-none")
+    expect(shimmer).not.toHaveClass("animate-pulse")
     fireEvent.error(image)
     expect(shimmer).toHaveClass("opacity-0")
+    expect(shimmer).not.toHaveClass("animate-pulse")
   })
 
   it("applies and then cleans a matching back-navigation transition name", () => {

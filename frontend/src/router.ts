@@ -1,4 +1,3 @@
-import { createElement } from "react"
 import { createRouter } from "@tanstack/react-router"
 import {
   dehydrate as dehydrateQueryClient,
@@ -20,6 +19,8 @@ import {
   type DashboardStory,
 } from "./hooks/useDashboardStories"
 import { configureRouterViewTransitions } from "./app/routerViewTransitions"
+import { preserveScrollAcrossPendingNavigations } from "./app/routerScrollRestoration"
+import { RoutePendingState } from "./components/feedback/RoutePendingState"
 import { routeTree } from "./routeTree.gen"
 
 declare global {
@@ -193,16 +194,16 @@ const filterDashboardDehydratedState = (state: DehydratedState): DashboardDehydr
   }),
 })
 
-const createAppRouter = (requestScoped = false) => {
+const createAppRouter = () => {
   // Read SSR-injected auth state if running under server.ts; falls through to
   // DEFAULT_AUTH on the client where the value is unused (client-side route
   // guards read Zustand directly per Wave 174 SW1).
   const ssrAuth = globalThis.__ssrAuthGetter__?.()
   let ssrNonce: string | undefined
   if (import.meta.env.SSR) {
-    // Only getRouter creates a request router on the server; the module-level
-    // router must never retain one request's nonce.
-    if (requestScoped) ssrNonce = globalThis.__ssrNonceGetter__?.()
+    // getRouter creates a fresh request-scoped router on the server, so reading
+    // the request's CSP nonce here never leaks across requests.
+    ssrNonce = globalThis.__ssrNonceGetter__?.()
   } else if (typeof document !== "undefined") {
     // TanStack emits this meta tag with its native SSR nonce option. Reuse it
     // for client-managed assets inserted after hydration.
@@ -282,26 +283,9 @@ const createAppRouter = (requestScoped = false) => {
     // via TanStack Start `<ClientOnly>`) now emit consistent fallback → 0 React
     // #418 expected on /messenger + /map + /activity post-fix.
     defaultPendingMs: 0,
-    defaultPendingComponent: () =>
-      createElement(
-        "div",
-        {
-          style: {
-            minHeight: "100dvh",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: "var(--bg-page, var(--initial-bg, #100f0e))",
-            color: "var(--text-primary, #eeebe7)",
-            fontFamily: "system-ui, -apple-system, sans-serif",
-            fontSize: "0.9rem",
-            opacity: 0.7,
-          },
-          role: "status",
-          "aria-live": "polite",
-        },
-        createElement("span", null, "Loading…")
-      ),
+    // The localized, branded state (role="status") renders the same markup on
+    // the server and the client, as required above.
+    defaultPendingComponent: RoutePendingState,
     // Wave 125 Phase 2 — `defaultSsr: false` is part of TanStack
     // Router's separate `RouterConfig` (`createRouterConfig`), NOT of
     // `RouterConstructorOptions` (omitted via Omit). For SPA mode the
@@ -312,6 +296,7 @@ const createAppRouter = (requestScoped = false) => {
     // server-side, route `component`s skip SSR.
   })
   configureRouterViewTransitions(router)
+  preserveScrollAcrossPendingNavigations(router)
   return router
 }
 
@@ -327,17 +312,13 @@ const createAppRouter = (requestScoped = false) => {
 // AsyncLocalStorage. Each request gets a fresh router with real auth
 // context, replacing the W125 SSR_STUB_AUTH placeholder.
 //
-// `export const router` is preserved for App.tsx (the existing client-runtime
-// consumer); both expressions resolve to the same `createRouter()` call shape.
 export function getRouter() {
-  return createAppRouter(true)
+  return createAppRouter()
 }
-
-export const router = createAppRouter()
 
 declare module "@tanstack/react-router" {
   interface Register {
-    router: typeof router
+    router: ReturnType<typeof getRouter>
   }
   interface HistoryState {
     /** Set when a chat is opened from the messenger list, so mobile back pops it. */

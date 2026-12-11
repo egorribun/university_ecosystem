@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   translationCalls: [] as TranslationCall[],
   transCalls: [] as TransCall[],
   mediaQueries: [] as string[],
+  reducedMotion: false,
   standalone: false,
   minimalUi: false,
   navigatorStandalone: undefined as boolean | undefined,
@@ -127,11 +128,13 @@ function configureBrowserSurface(): void {
       state.mediaQueries.push(query)
       return {
         matches:
-          query === "(display-mode: standalone)"
-            ? state.standalone
-            : query === "(display-mode: minimal-ui)"
-              ? state.minimalUi
-              : false,
+          query === "(prefers-reduced-motion: reduce)"
+            ? state.reducedMotion
+            : query === "(display-mode: standalone)"
+              ? state.standalone
+              : query === "(display-mode: minimal-ui)"
+                ? state.minimalUi
+                : false,
         media: query,
         onchange: null,
         addListener: vi.fn(),
@@ -308,6 +311,45 @@ describe("InstallPrompt mutation contracts", () => {
     })
   })
 
+  it("disables transitions under reduced motion for install, feedback, and update prompts", async () => {
+    state.reducedMotion = true
+    configureBrowserSurface()
+    try {
+      render(<InstallPrompt />)
+      const installCall = await waitFor(() => {
+        const call = findMotionCall((entry) =>
+          String(entry.className).includes("fixed bottom-[calc(env(safe-area-inset-bottom)+5rem)]")
+        )
+        if (!call) throw new Error("install motion call not captured")
+        return call
+      })
+      expect(installCall.initial).toBe(false)
+      expect(installCall.transition).toEqual({ duration: 0 })
+
+      await act(async () => {
+        state.onNotify?.({ text: "boom", severity: "error" })
+        await Promise.resolve()
+      })
+      const feedbackCall = findMotionCall((entry) => String(entry.className).includes("top-24"))
+      expect(feedbackCall?.initial).toBe(false)
+      expect(feedbackCall?.transition).toEqual({ duration: 0 })
+
+      await act(async () => {
+        window.dispatchEvent(
+          new CustomEvent(PWA_REFRESH_EVENT, { detail: { update: vi.fn(() => Promise.resolve()) } })
+        )
+        await Promise.resolve()
+      })
+      const updateCall = findMotionCall((entry) =>
+        String(entry.className).includes("max-w-[28rem]")
+      )
+      expect(updateCall?.initial).toBe(false)
+      expect(updateCall?.transition).toEqual({ duration: 0 })
+    } finally {
+      state.reducedMotion = false
+    }
+  })
+
   it("uses both display-mode media queries and the navigator standalone flag", async () => {
     state.standalone = true
     const standaloneRender = render(<InstallPrompt />)
@@ -322,7 +364,11 @@ describe("InstallPrompt mutation contracts", () => {
     const minimalRender = render(<InstallPrompt />)
     await firePrompt()
     expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
-    expect(state.mediaQueries).toEqual(["(display-mode: standalone)", "(display-mode: minimal-ui)"])
+    expect(state.mediaQueries).toEqual([
+      "(prefers-reduced-motion: reduce)",
+      "(display-mode: standalone)",
+      "(display-mode: minimal-ui)",
+    ])
     minimalRender.unmount()
 
     state.standalone = false

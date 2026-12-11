@@ -307,7 +307,7 @@ function NewsDetailArticle({ id }: { id: string }) {
         <SEO title={t("news:pageTitle")} description={t("news:pageDescription")} />
         <div className="news-theme relative min-h-[60vh] flex items-center justify-center px-4">
           <div className="relative z-[1] rounded-xl border border-border-subtle bg-surface shadow-xs p-8 sm:p-10 max-w-[28rem] text-center space-y-4">
-            <p className="text-lg font-semibold text-(--error-text)">
+            <p role="alert" className="text-lg font-semibold text-(--error-text)">
               {t("news:states.loadError")}
             </p>
             <div className="flex flex-wrap justify-center gap-3">
@@ -337,7 +337,8 @@ function NewsDetailArticle({ id }: { id: string }) {
       <div ref={progressRef} className="news-reading-progress" aria-hidden="true" />
 
       <div
-        className="news-theme relative min-h-screen overflow-clip touch-pan-y"
+        // The swipe handlers carry the pan-y touch-action the gesture needs.
+        className="news-theme relative min-h-screen overflow-clip"
         {...swipeHandlers}
       >
         <div className="relative z-[1] px-4 sm:px-6 md:px-10 lg:px-14 pb-20 pt-6 sm:pt-8">
@@ -451,10 +452,14 @@ function NewsDetailArticle({ id }: { id: string }) {
         maxWidth="md"
         fullWidth
         ariaLabelledBy={shareTitleId}
+        ariaDescribedBy={`${shareTitleId}-desc`}
       >
         <DialogTitle id={shareTitleId}>{t("news:shareDialog.title")}</DialogTitle>
         <DialogContent className="space-y-6 pt-4">
-          <p className="text-base leading-relaxed text-(--text-secondary)">
+          <p
+            id={`${shareTitleId}-desc`}
+            className="text-base leading-relaxed text-(--text-secondary)"
+          >
             {t("news:shareDialog.description")}
           </p>
           <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 md:grid-cols-3">
@@ -492,10 +497,10 @@ function NewsDetailArticle({ id }: { id: string }) {
             disabled={copyingLink}
             className="w-full sm:w-auto"
           >
-            <div className="flex items-center gap-2">
-              <CopyIcon className="h-4 w-4" />
+            <span className="inline-flex items-center gap-2">
+              <CopyIcon className="h-4 w-4" aria-hidden="true" />
               {copiedLink ? t("news:shareDialog.copySuccess") : t("news:shareDialog.copy")}
-            </div>
+            </span>
           </Button>
         </DialogActions>
       </Dialog>
@@ -525,19 +530,22 @@ function NewsDetailArticle({ id }: { id: string }) {
       />
 
       {/* ═══ SNACKBAR ═══ */}
-      {snackbar && (
-        <Snackbar
-          open
-          autoHideDuration={2400}
-          onClose={() => setSnackbar(null)}
-          anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-          className="z-navbar"
-        >
+      {/* Mounted before any message, so its live region is in place when one shows. */}
+      <Snackbar
+        open={snackbar !== null}
+        message={snackbar?.message ?? ""}
+        severity={snackbar?.severity}
+        autoHideDuration={2400}
+        onClose={() => setSnackbar(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+        className="z-navbar"
+      >
+        {snackbar && (
           <Alert severity={snackbar.severity} onClose={() => setSnackbar(null)}>
             {snackbar.message}
           </Alert>
-        </Snackbar>
-      )}
+        )}
+      </Snackbar>
     </>
   )
 }

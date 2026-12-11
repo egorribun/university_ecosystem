@@ -13,9 +13,9 @@ const BASE_CLASS =
 const MD_SIZE_CLASS = "min-h-12 px-5 py-2.5 text-(length:--fs-base)"
 const VARIANT_CLASS = {
   solid:
-    "bg-brand-solid text-on-brand hover:bg-brand-solid-hover disabled:bg-(--bg-disabled) disabled:text-(--text-disabled)",
+    "bg-brand-solid text-on-brand hover:bg-brand-solid-hover disabled:bg-(--bg-disabled) disabled:text-(--text-disabled) aria-disabled:bg-(--bg-disabled) aria-disabled:text-(--text-disabled)",
   outline:
-    "border border-border-subtle text-text-primary bg-transparent hover:border-border-strong hover:bg-(--bg-surface-hover) disabled:border-(--border-subtle) disabled:text-(--text-tertiary)",
+    "border border-border-subtle text-text-primary bg-transparent hover:border-border-strong hover:bg-(--bg-surface-hover) disabled:border-(--border-subtle) disabled:text-(--text-tertiary) aria-disabled:border-(--border-subtle) aria-disabled:text-(--text-tertiary)",
 } as const
 
 interface ErrorActionButtonProps {
@@ -33,7 +33,7 @@ export function ErrorActionButton({ variant, onClick, children }: ErrorActionBut
       onClick={onClick}
       data-haptic="light"
     >
-      <span className="relative">{children}</span>
+      <span className="relative inline-flex min-w-0 items-center gap-2">{children}</span>
     </button>
   )
 }

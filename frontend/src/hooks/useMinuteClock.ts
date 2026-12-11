@@ -1,19 +1,56 @@
-import { useEffect, useState } from "react"
+import { useCallback, useSyncExternalStore } from "react"
 
 const MINUTE_MS = 60_000
+const floorToMinute = (timestamp: number): number => Math.floor(timestamp / MINUTE_MS) * MINUTE_MS
+
+const minuteListeners = new Set<() => void>()
+let minuteTimer: number | undefined
+let sharedMinute = floorToMinute(Date.now())
+
+function notifyMinuteListeners() {
+  const next = floorToMinute(Date.now())
+  if (next === sharedMinute) return
+  sharedMinute = next
+  for (const listener of minuteListeners) listener()
+}
+
+function subscribeMinuteClock(listener: () => void): () => void {
+  if (minuteListeners.size === 0) {
+    sharedMinute = floorToMinute(Date.now())
+    minuteTimer = window.setInterval(notifyMinuteListeners, MINUTE_MS)
+  }
+  minuteListeners.add(listener)
+  return () => {
+    minuteListeners.delete(listener)
+    if (minuteListeners.size === 0) {
+      window.clearInterval(minuteTimer)
+      minuteTimer = undefined
+    }
+  }
+}
+
+const noopSubscribe = () => () => undefined
+
+function getClientMinuteSnapshot(): number {
+  if (minuteListeners.size === 0) {
+    sharedMinute = floorToMinute(Date.now())
+  }
+  return sharedMinute
+}
+
+function getServerMinuteSnapshot(): number {
+  return floorToMinute(Date.now())
+}
 
 /**
- * Current time in epoch ms, refreshed once a minute. Memos that decide "live",
- * "ended" or "upcoming" take this value as a dependency so they re-evaluate as
- * the clock passes an event boundary instead of freezing at mount time.
+ * Current time in epoch ms floored to the minute boundary, refreshed once a
+ * minute via a single ref-counted shared timer across all active subscribers.
+ * Pass `enabled = false` when a card's relative time badge can no longer change.
  */
-export function useMinuteClock(): number {
-  const [now, setNow] = useState(() => Date.now())
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), MINUTE_MS)
-    return () => window.clearInterval(timer)
-  }, [])
-
-  return now
+export function useMinuteClock(enabled = true): number {
+  const subscribe = useCallback(
+    (listener: () => void) => (enabled ? subscribeMinuteClock(listener) : noopSubscribe()),
+    [enabled]
+  )
+  return useSyncExternalStore(subscribe, getClientMinuteSnapshot, getServerMinuteSnapshot)
 }

@@ -51,6 +51,15 @@ describe("OtpEntry", () => {
     expect(inputs[0]).toHaveAttribute("maxlength", "1")
   })
 
+  it("titles the method at level 3 unless a level is given", () => {
+    const { rerender } = render(<OtpEntry onSubmit={vi.fn()} />)
+    expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent("mfa.otp.methods.totp")
+
+    rerender(<OtpEntry titleLevel={2} onSubmit={vi.fn()} />)
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("mfa.otp.methods.totp")
+    expect(screen.queryByRole("heading", { level: 3 })).not.toBeInTheDocument()
+  })
+
   it("labels email OTP inputs with the selected verification method", () => {
     render(<OtpEntry method="email_otp" onSubmit={vi.fn()} />)
 
@@ -401,16 +410,67 @@ describe("OtpEntry", () => {
     expect(fireEvent.keyDown(inputs[3]!, { key: "Enter" })).toBe(true)
   })
 
-  it("owns paste only on the first digit and cancels the native paste there", () => {
+  it("fills the whole row from a code pasted into any digit and cancels the native paste", () => {
     render(<OtpEntry onSubmit={vi.fn()} />)
     const inputs = screen.getAllByRole("textbox")
     const values = () => inputs.map((input) => (input as HTMLInputElement).value)
 
-    expect(fireEvent.paste(inputs[3]!, { clipboardData: { getData: () => "123456" } })).toBe(true)
-    expect(values()).toEqual(["", "", "", "", "", ""])
+    // A truncated native paste would keep only one digit of the code.
+    expect(fireEvent.paste(inputs[3]!, { clipboardData: { getData: () => "123456" } })).toBe(false)
+    expect(values()).toEqual(["1", "2", "3", "4", "5", "6"])
 
     expect(fireEvent.paste(inputs[0]!, { clipboardData: { getData: () => "12" } })).toBe(false)
     expect(values()).toEqual(["1", "2", "", "", "", ""])
+  })
+
+  it("deletes the previous digit when Backspace is pressed in an empty digit", () => {
+    render(<OtpEntry onSubmit={vi.fn()} />)
+    const inputs = screen.getAllByRole("textbox")
+    const values = () => inputs.map((input) => (input as HTMLInputElement).value)
+
+    fireEvent.change(inputs[0]!, { target: { value: "1" } })
+    fireEvent.change(inputs[1]!, { target: { value: "2" } })
+    expect(document.activeElement).toBe(inputs[2])
+
+    fireEvent.keyDown(inputs[2]!, { key: "Backspace" })
+    expect(values()).toEqual(["1", "", "", "", "", ""])
+    expect(document.activeElement).toBe(inputs[1])
+
+    // Moving with the arrows keeps every digit.
+    fireEvent.keyDown(inputs[1]!, { key: "ArrowLeft" })
+    expect(values()).toEqual(["1", "", "", "", "", ""])
+  })
+
+  it("selects a focused digit so the next key press replaces it", () => {
+    render(<OtpEntry onSubmit={vi.fn()} />)
+    const inputs = screen.getAllByRole("textbox") as HTMLInputElement[]
+
+    fireEvent.change(inputs[0]!, { target: { value: "1" } })
+    fireEvent.change(inputs[1]!, { target: { value: "2" } })
+    fireEvent.keyDown(inputs[2]!, { key: "ArrowLeft" })
+
+    expect(document.activeElement).toBe(inputs[1])
+    expect(inputs[1]!.selectionStart).toBe(0)
+    expect(inputs[1]!.selectionEnd).toBe(1)
+  })
+
+  it("offers one-time-code autofill on the first digit only", () => {
+    render(<OtpEntry onSubmit={vi.fn()} />)
+    const inputs = screen.getAllByRole("textbox")
+
+    expect(inputs[0]).toHaveAttribute("autocomplete", "one-time-code")
+    expect(inputs.slice(1).every((input) => input.getAttribute("autocomplete") === "off")).toBe(
+      true
+    )
+  })
+
+  it("announces a verification error as an alert", () => {
+    const { rerender } = render(<OtpEntry onSubmit={vi.fn()} helperText="Helper" />)
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+
+    rerender(<OtpEntry onSubmit={vi.fn()} error="Invalid code" />)
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Invalid code")
   })
 
   it("moves focus only to the first digit when it mounts", () => {

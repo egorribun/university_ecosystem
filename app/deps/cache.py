@@ -32,7 +32,7 @@ except ImportError:
             return json.loads(s)
 
         @staticmethod
-        def dumps(v: Any, default: Any = None, _option: int | None = None) -> bytes:
+        def dumps(v: Any, default: Any = None, option: int | None = None) -> bytes:
             return json.dumps(v, default=default, sort_keys=True).encode("utf-8")
 
     orjson = OrJsonCompat()  # type: ignore[assignment]
@@ -232,6 +232,22 @@ class MemoryCache(BaseCache):
         self._entries[key] = (entry, expires_at)
         self._entries.move_to_end(key)
 
+    def _store_clamped_entry(
+        self, key: str, entry: CacheEntry, ttl: int | None
+    ) -> None:
+        """Store an already-normalized L2 entry in L1 without re-normalizing."""
+        l1_ttl = self._resolve_ttl(ttl)
+        if self._default_ttl and (not l1_ttl or l1_ttl > self._default_ttl):
+            l1_ttl = self._default_ttl
+        expires_at = entry.stored_at + l1_ttl if l1_ttl else 0.0
+        l1_entry = CacheEntry(
+            etag=entry.etag,
+            payload=entry.payload,
+            stored_at=entry.stored_at,
+            ttl_seconds=float(l1_ttl),
+        )
+        self._store_entry(key, l1_entry, expires_at)
+
     def _promote(
         self, key: str, entry: CacheEntry, source_expires_at: float | None
     ) -> None:
@@ -306,6 +322,10 @@ class RedisCache(BaseCache):
                 )
         return cast("Redis[Any]", self._client)
 
+    async def get_client(self) -> Redis[Any]:
+        """Return the underlying async Redis client for this cache instance."""
+        return await self._get_client()
+
     async def close(self) -> None:
         if self._client is None:
             return
@@ -334,6 +354,7 @@ class RedisCache(BaseCache):
             client = await self._get_client()
             raw = await client.get(key)
             if raw is None:
+                success = True
                 record_cache_miss("redis")
                 return None
             parsed = orjson.loads(raw)
@@ -344,6 +365,7 @@ class RedisCache(BaseCache):
             if not stored_at:
                 stored_at = time_module.time()
             if not etag:
+                success = True
                 record_cache_miss("redis")
                 return None
             success = True
@@ -501,14 +523,24 @@ class RedisClusterCache(BaseCache):
                     self._client = RedisCluster.from_url(
                         self._url,
                         decode_responses=True,
+                        health_check_interval=30,
+                        socket_timeout=5.0,
+                        socket_connect_timeout=5.0,
                     )
                 except ImportError:
                     logger.warning("redis cluster not available, fallback to single")
                     self._client = Redis.from_url(
                         self._url,
                         decode_responses=True,
+                        health_check_interval=30,
+                        socket_timeout=5.0,
+                        socket_connect_timeout=5.0,
                     )
         return self._client
+
+    async def get_client(self) -> Any:
+        """Return the underlying async Redis Cluster client for this cache instance."""
+        return await self._get_client()
 
     async def close(self) -> None:
         if self._client is None:
@@ -536,9 +568,12 @@ class RedisClusterCache(BaseCache):
             client = await self._get_client()
             raw = await client.get(key)
             if raw is None:
+                success = True
+                record_cache_miss("redis")
                 return None
             parsed = orjson.loads(raw)
             success = True
+            record_cache_hit("redis")
             return CacheEntry(
                 etag=str(parsed.get("etag", "")),
                 payload=parsed.get("payload"),
@@ -620,20 +655,16 @@ class RedisClusterCache(BaseCache):
                 else:
                     exact_keys.append(key)
 
-            if exact_keys:
-                await client.delete(*exact_keys)
+            # BE-CORE-010: Delete exact keys individually to avoid CROSSSLOT on
+            # Redis Cluster when keys hash to different slots.
+            for key in exact_keys:
+                await client.delete(key)
 
-            # Process patterns via SCAN — works on both single-node and cluster.
+            # BE-CORE-010: Use scan_iter (handles per-node dict cursors on
+            # RedisCluster as well as single-node fallback) and delete per-key.
             for pattern in patterns:
-                cursor: int = 0
-                while True:
-                    cursor, matches = await client.scan(
-                        cursor, match=pattern, count=100
-                    )
-                    if matches:
-                        await client.delete(*matches)
-                    if cursor == 0:
-                        break
+                async for matched_key in client.scan_iter(match=pattern, count=100):
+                    await client.delete(matched_key)
             success = True
         except (RedisError, OSError) as exc:  # RZ-28-01
             logger.warning(
@@ -740,11 +771,15 @@ class NatsKVCache(BaseCache):
             if entry is None:
                 return None
             parsed = orjson.loads(entry.value)
+            stored_at = float(parsed.get("stored_at") or time_module.time())
+            ttl_seconds = float(parsed.get("ttl_seconds") or 0.0)
+            if ttl_seconds > 0 and stored_at + ttl_seconds <= time_module.time():
+                return None
             return CacheEntry(
                 etag=str(parsed.get("etag", "")),
                 payload=parsed.get("payload"),
-                stored_at=float(parsed.get("stored_at") or time_module.time()),
-                ttl_seconds=float(parsed.get("ttl_seconds") or 0.0),
+                stored_at=stored_at,
+                ttl_seconds=ttl_seconds,
             )
         except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — NATS KV get failures return None (cache miss) (reviewed TD-27-04)
             # nats.js.errors.KeyNotFoundError is common on cache miss if bucket exists
@@ -916,10 +951,13 @@ class TieredCache(BaseCache):
         return entry
 
     async def set(self, key: str, payload: Any, ttl: int | None = None) -> CacheEntry:
-        # Set in both layers
-        # Note: L1 might have its own default TTL, but we pass the specified one
+        # PERF-011: Normalize once via L2 and clamp L1 expiry to its configured
+        # default TTL when L1 is an exact MemoryCache.
         entry = await self.l2.set(key, payload, ttl)
-        await self.l1.set(key, payload, ttl)
+        if type(self.l1) is MemoryCache:
+            self.l1._store_clamped_entry(key, entry, ttl)
+        else:
+            await self.l1.set(key, payload, ttl)
         return entry
 
     async def invalidate(self, *keys: str) -> None:
@@ -1040,16 +1078,17 @@ def cached(
             # Resolve TTL
             seconds = int(ttl.total_seconds()) if isinstance(ttl, timedelta) else ttl
 
-            # TD-33-09: If TieredCache and _l1_ttl specified, set L1 with
-            # separate TTL for shorter in-memory retention.
+            # TD-33-09 / PERF-011: If TieredCache and _l1_ttl specified, set L1
+            # with separate TTL (skipping L1 altogether when _l1_ttl == 0).
             l1_secs = (
                 int(_l1_ttl.total_seconds())
                 if isinstance(_l1_ttl, timedelta)
                 else _l1_ttl
             )
-            if l1_secs and isinstance(cache, TieredCache):
+            if l1_secs is not None and isinstance(cache, TieredCache):
                 await cache.l2.set(full_key, result, ttl=seconds)
-                await cache.l1.set(full_key, result, ttl=l1_secs)
+                if l1_secs > 0:
+                    await cache.l1.set(full_key, result, ttl=l1_secs)
             else:
                 await cache.set(full_key, result, ttl=seconds)
             return result
@@ -1061,7 +1100,6 @@ def cached(
 
 _cache_backend: BaseCache | None = None
 _cache_backend_lock = threading.Lock()  # RZ-33-29: DCL per RZ-30-01
-_background_tasks: set[asyncio.Task[Any]] = set()
 
 
 def _normalize_payload(payload: Any) -> tuple[Any, bytes]:
@@ -1152,15 +1190,20 @@ async def get_cache_client() -> Redis[Any]:
 
 async def shutdown_cache() -> None:
     global _cache_backend
-    backend = _cache_backend
-    _cache_backend = None
+    with _cache_backend_lock:
+        backend = _cache_backend
+        _cache_backend = None
     if backend is None:
         return
-    # RedisCache, RedisClusterCache, NatsKVCache — anything with .close()
+    # RedisCache, RedisClusterCache, NatsKVCache, TieredCache — TieredCache.close()
+    # already closes both l1 and l2.
     if hasattr(backend, "close"):
         await backend.close()
-    # TieredCache: close the L2 layer if it exposes .close()
-    if hasattr(backend, "l2") and hasattr(backend.l2, "close"):
+    if (
+        not isinstance(backend, TieredCache)
+        and hasattr(backend, "l2")
+        and hasattr(backend.l2, "close")
+    ):
         await backend.l2.close()
 
 

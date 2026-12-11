@@ -1,6 +1,6 @@
-import type { CSSProperties, MouseEventHandler, ReactNode } from "react"
+import type { ComponentType, CSSProperties, MouseEventHandler, ReactNode } from "react"
 import { act, fireEvent, render, screen } from "@testing-library/react"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 type DashboardUser = { role?: string | null; group_id?: string | null }
 type Story = { id: string; title: string; cta_url: string | null }
@@ -253,10 +253,20 @@ vi.mock("@/components/error/WidgetErrorBoundary", () => ({
   ),
 }))
 
-import Dashboard from "../Dashboard"
-
 const realStory: Story = { id: "story-1", title: "Real story", cta_url: "/events" }
-const e2eMode = import.meta.env.VITE_E2E_MODE === "1"
+
+let Dashboard: ComponentType
+
+beforeAll(async () => {
+  vi.stubEnv("VITE_E2E_MODE", "0")
+  vi.stubEnv("VITE_LHCI", "false")
+  vi.resetModules()
+  ;({ default: Dashboard } = await import("../Dashboard"))
+})
+
+afterAll(() => {
+  vi.unstubAllEnvs()
+})
 
 beforeEach(() => {
   state.authLoading = false
@@ -342,29 +352,20 @@ describe("Dashboard closure behavior", () => {
 
     const { unmount } = render(<Dashboard />)
 
-    if (e2eMode) {
-      expect(screen.queryByTestId("dashboard-hero")).not.toBeInTheDocument()
-      expect(document.querySelector('[data-e2e-stub="dashboard-hero"]')).toBeInTheDocument()
-      expect(screen.queryByTestId("dashboard-stories")).not.toBeInTheDocument()
-      expect(document.querySelector('[data-e2e-stub="dashboard-stories"]')).toBeNull()
-    } else {
-      expect(screen.getByTestId("dashboard-hero")).toBeInTheDocument()
-      expect(screen.getByTestId("hero-stories")).toBeInTheDocument()
-      expect(screen.getByTestId("dashboard-stories")).toHaveAttribute("data-loading", "true")
-      expect(screen.getByTestId("dashboard-stories")).toHaveAttribute("data-count", "0")
-      expect(screen.getByTestId("dashboard-stories")).toHaveAttribute("data-max-visible", "9")
-      expect(screen.queryAllByTestId("story")).toHaveLength(0)
-    }
+    expect(screen.getByTestId("dashboard-hero")).toBeInTheDocument()
+    expect(screen.getByTestId("hero-stories")).toBeInTheDocument()
+    expect(screen.getByTestId("dashboard-stories")).toHaveAttribute("data-loading", "true")
+    expect(screen.getByTestId("dashboard-stories")).toHaveAttribute("data-count", "0")
+    expect(screen.getByTestId("dashboard-stories")).toHaveAttribute("data-max-visible", "9")
+    expect(screen.queryAllByTestId("story")).toHaveLength(0)
     expect(screen.getAllByTestId("motion-card")).toHaveLength(3)
     expect(screen.getAllByTestId("motion-card").at(0)).toHaveAttribute("data-cascade", "active")
     expect(screen.getAllByTestId("skeleton").length).toBeGreaterThan(0)
     expect(window.sessionStorage.getItem("dash-cascade-done")).toBe("1")
 
-    if (!e2eMode) {
-      fireEvent.mouseEnter(screen.getByRole("button", { name: "prefetch stories" }))
-      expect(screen.queryByRole("button", { name: "open story" })).not.toBeInTheDocument()
-      expect(state.prefetch).not.toHaveBeenCalled()
-    }
+    fireEvent.mouseEnter(screen.getByRole("button", { name: "prefetch stories" }))
+    expect(screen.queryByRole("button", { name: "open story" })).not.toBeInTheDocument()
+    expect(state.prefetch).not.toHaveBeenCalled()
 
     window.dispatchEvent(new Event("scroll"))
     window.dispatchEvent(new Event("scroll"))
@@ -400,18 +401,11 @@ describe("Dashboard closure behavior", () => {
 
     render(<Dashboard />)
 
-    if (e2eMode) {
-      expect(screen.queryByTestId("dashboard-hero")).not.toBeInTheDocument()
-      expect(document.querySelector('[data-e2e-stub="dashboard-hero"]')).toBeInTheDocument()
-      expect(screen.queryByTestId("dashboard-stories")).not.toBeInTheDocument()
-      expect(document.querySelector('[data-e2e-stub="dashboard-stories"]')).toBeInTheDocument()
-    } else {
-      expect(screen.getByTestId("dashboard-hero")).toBeInTheDocument()
-      expect(screen.queryByTestId("hero-stories")).not.toBeInTheDocument()
-      expect(screen.getByTestId("dashboard-stories")).toHaveAttribute("data-loading", "false")
-      expect(screen.getByTestId("dashboard-stories")).toHaveAttribute("data-count", "1")
-      expect(screen.getByText("Real story")).toBeInTheDocument()
-    }
+    expect(screen.getByTestId("dashboard-hero")).toBeInTheDocument()
+    expect(screen.queryByTestId("hero-stories")).not.toBeInTheDocument()
+    expect(screen.getByTestId("dashboard-stories")).toHaveAttribute("data-loading", "false")
+    expect(screen.getByTestId("dashboard-stories")).toHaveAttribute("data-count", "1")
+    expect(screen.getByText("Real story")).toBeInTheDocument()
     expect(document.querySelector(".weather-ambient")).toBeNull()
     expect(screen.getAllByTestId("motion-card").at(0)).toHaveAttribute("data-cascade", "idle")
     expect(screen.getByTestId("schedule-card")).toBeInTheDocument()
@@ -419,28 +413,25 @@ describe("Dashboard closure behavior", () => {
     expect(screen.getByTestId("events-card")).toBeInTheDocument()
   })
 
-  it.skipIf(e2eMode)(
-    "reserves the below-hero stories slot only while loading or showing stories",
-    () => {
-      state.storiesInHero = false
-      const slotClasses = () => screen.getByTestId("dashboard-stories").parentElement?.className
+  it("reserves the below-hero stories slot only while loading or showing stories", () => {
+    state.storiesInHero = false
+    const slotClasses = () => screen.getByTestId("dashboard-stories").parentElement?.className
 
-      state.storiesData = []
-      state.storiesLoading = true
-      const { unmount } = render(<Dashboard />)
-      expect(slotClasses()).toContain("min-h-[120px]")
-      unmount()
+    state.storiesData = []
+    state.storiesLoading = true
+    const { unmount } = render(<Dashboard />)
+    expect(slotClasses()).toContain("min-h-[120px]")
+    unmount()
 
-      state.storiesLoading = false
-      const empty = render(<Dashboard />)
-      expect(slotClasses()).not.toContain("min-h-[120px]")
-      empty.unmount()
+    state.storiesLoading = false
+    const empty = render(<Dashboard />)
+    expect(slotClasses()).not.toContain("min-h-[120px]")
+    empty.unmount()
 
-      state.storiesData = [realStory]
-      render(<Dashboard />)
-      expect(slotClasses()).toContain("min-h-[120px]")
-    }
-  )
+    state.storiesData = [realStory]
+    render(<Dashboard />)
+    expect(slotClasses()).toContain("min-h-[120px]")
+  })
 
   it("disables motion for narrow reduced-motion users and tolerates missing sessionStorage", () => {
     state.narrow = true
@@ -451,12 +442,7 @@ describe("Dashboard closure behavior", () => {
     const requestAnimationFrame = vi.spyOn(window, "requestAnimationFrame")
     render(<Dashboard />)
 
-    if (e2eMode) {
-      expect(screen.queryByTestId("dashboard-stories")).not.toBeInTheDocument()
-      expect(document.querySelector('[data-e2e-stub="dashboard-stories"]')).toBeInTheDocument()
-    } else {
-      expect(screen.getByTestId("dashboard-stories")).toBeInTheDocument()
-    }
+    expect(screen.getByTestId("dashboard-stories")).toBeInTheDocument()
     expect(screen.queryByTestId("skeleton")).not.toBeInTheDocument()
     expect(requestAnimationFrame).not.toHaveBeenCalled()
 

@@ -42,7 +42,7 @@ async def test_issue_ws_upgrade_ticket_fails_closed_when_cache_is_unavailable() 
 
     with (
         patch(
-            "app.api.ws.ticket.get_cache_client",
+            "app.api.ws.ticket.get_revocation_redis_client",
             new=AsyncMock(side_effect=RuntimeError("NullCache active")),
         ),
         patch("app.api.ws.ticket.logger") as log,
@@ -61,11 +61,11 @@ async def test_issue_ws_upgrade_ticket_fails_closed_when_cache_is_unavailable() 
 @pytest.mark.asyncio
 async def test_issue_ws_upgrade_ticket_normalizes_naive_session_expiry() -> None:
     request, user, session = _ticket_identity()
-    session.expires_at = datetime.now() + timedelta(hours=1)
+    session.expires_at = (datetime.now(UTC) + timedelta(hours=1)).replace(tzinfo=None)
     cache_client = AsyncMock()
 
     with patch(
-        "app.api.ws.ticket.get_cache_client",
+        "app.api.ws.ticket.get_revocation_redis_client",
         new=AsyncMock(return_value=cache_client),
     ):
         response = await issue_ws_upgrade_ticket(request=request, current_user=user)
@@ -82,7 +82,7 @@ async def test_issue_ws_upgrade_ticket_logs_only_keyed_user_reference() -> None:
 
     with (
         patch(
-            "app.api.ws.ticket.get_cache_client",
+            "app.api.ws.ticket.get_revocation_redis_client",
             new=AsyncMock(return_value=cache_client),
         ),
         patch("app.api.ws.ticket.logger") as log,
@@ -120,7 +120,7 @@ async def test_issue_ws_upgrade_ticket_rejects_invalid_identity_before_redis(
     )
     cache_client = AsyncMock()
 
-    with patch("app.api.ws.ticket.get_cache_client", new=cache_client):
+    with patch("app.api.ws.ticket.get_revocation_redis_client", new=cache_client):
         with pytest.raises(HTTPException) as exc_info:
             await issue_ws_upgrade_ticket(request=request, current_user=user)
 

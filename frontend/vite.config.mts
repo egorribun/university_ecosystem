@@ -21,6 +21,8 @@ import { PWA_INJECT_CONFIG } from "./scripts/workbox-config.mjs"
 
 const srcDir = fileURLToPath(new URL("./src", import.meta.url))
 const publicDir = fileURLToPath(new URL("./public", import.meta.url))
+// One Lucide icon per module; see manualChunks and chunkFileNames below.
+const LUCIDE_ICON_MODULES = "node_modules/lucide-react/dist/esm/icons/"
 // Resolve the diagnostic client bundle by absolute path because react-dom does
 // not export its cjs internals as package subpaths.
 const reactDomDevClient = fileURLToPath(
@@ -396,6 +398,18 @@ export default defineConfig(({ mode }) => {
           warn(warning)
         },
         output: {
+          // An icon that several lazy chunks draw becomes a chunk of its own,
+          // named after the icon. Its own prefix keeps an icon such as
+          // map-pin, which the events and schedule routes draw, out of the
+          // route patterns in the Workbox precache exclusions (map-*.js keeps
+          // the optional /map route out); an excluded icon chunk fails those
+          // routes' dynamic imports offline. Every other chunk keeps Vite's
+          // default name.
+          chunkFileNames({ moduleIds }: { moduleIds: readonly string[] }) {
+            return moduleIds.length > 0 && moduleIds.every((id) => id.includes(LUCIDE_ICON_MODULES))
+              ? "assets/icon-[name]-[hash].js"
+              : "assets/[name]-[hash].js"
+          },
           // Vite 8: object-form manualChunks removed — use function form
           manualChunks(id: string) {
             // Password strength is requested only from auth/password forms.
@@ -413,9 +427,14 @@ export default defineConfig(({ mode }) => {
             // React and ReactDOM form the shared framework chunk.
             if (id.includes("node_modules/react-dom") || id.includes("node_modules/react/"))
               return "vendor-react"
+            // Lucide's shared icon runtime stays with Framer Motion, but each
+            // icon module follows the components that draw it. Grouping every
+            // icon here put the icons of lazy routes and overlays (the story
+            // viewer's play and pause, for example) in the application
+            // shell's initial preload graph.
             if (
               id.includes("node_modules/framer-motion") ||
-              id.includes("node_modules/lucide-react")
+              (id.includes("node_modules/lucide-react") && !id.includes(LUCIDE_ICON_MODULES))
             )
               return "vendor-ui"
             if (id.includes("node_modules/@tanstack/react-query")) return "vendor-query"

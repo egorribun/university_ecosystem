@@ -226,7 +226,9 @@ def _token(signer: Any, permission: str, lifetime: int) -> str:
 
 
 def native_config(root: Path) -> str:
-    config = yaml.safe_load((root / "services/temporal/config.yaml").read_text())
+    config = yaml.safe_load(
+        (root / "services/temporal/config.yaml").read_text(encoding="utf-8")
+    )
     auth = config["global"]["authorization"]
     if auth["authorizer"] != "default" or auth["claimMapper"] != "default":
         raise ValueError("tracked Temporal authentication contract changed")
@@ -279,7 +281,9 @@ def _env(name: str, key: str) -> dict[str, Any]:
 
 def compose_image(root: Path, service: str) -> str:
     """Read a scalar image pin without constructing Compose !override tags."""
-    document = yaml.compose((root / "docker-compose.full.yml").read_text())
+    document = yaml.compose(
+        (root / "docker-compose.full.yml").read_text(encoding="utf-8")
+    )
 
     def field(node: Any, name: str) -> Any:
         matches = [value for key, value in node.value if key.value == name]
@@ -307,11 +311,11 @@ def fixture_objects(
     # Caller may only reuse these tracked pins, not substitute another digest.
     tracked_python = re.findall(
         r"^FROM (python:\S+@sha256:[0-9a-f]{64}) AS runtime[ \t]*$",
-        (root / "backend.Dockerfile").read_text(),
+        (root / "backend.Dockerfile").read_text(encoding="utf-8"),
         re.MULTILINE,
     )
     values = yaml.safe_load(
-        (root / "charts/university-ecosystem/values.yaml").read_text()
+        (root / "charts/university-ecosystem/values.yaml").read_text(encoding="utf-8")
     )
     if (
         tracked_python != [python_image]

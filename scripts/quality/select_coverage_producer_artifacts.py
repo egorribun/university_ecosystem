@@ -13,12 +13,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import stat
 import sys
 import tempfile
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,6 +34,10 @@ from scripts.quality import select_same_run_artifact_cli as same_run
 
 class CoverageProducerSelectionError(ValueError):
     """Raised when the same-run producer artifact set is incomplete or unsafe."""
+
+
+class _MissingCoverageProducerError(CoverageProducerSelectionError):
+    """Raised when a required same-run producer artifact is not yet visible."""
 
 
 @dataclass(frozen=True)
@@ -102,6 +108,8 @@ _KEY = re.compile(r"[a-z][a-z0-9_]*$")
 _POSITIVE_DECIMAL = re.compile(r"[1-9][0-9]*$")
 _ARTIFACT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]*$")
 _MAX_OUTPUT_BYTES = 1024 * 1024
+_CLI_MAX_ATTEMPTS = 5
+_CLI_RETRY_DELAY_SECONDS = 3.0
 
 
 @dataclass(frozen=True)
@@ -188,7 +196,7 @@ def _select_one(
         candidates[producer_attempt] = (artifact_id, artifact_name, artifact_digest)
         artifact_ids.add(artifact_id)
     if not candidates:
-        raise CoverageProducerSelectionError(
+        raise _MissingCoverageProducerError(
             f"missing same-run coverage producer artifact: {spec.key}"
         )
     producer_attempt = max(candidates)
@@ -202,22 +210,14 @@ def _select_one(
     }
 
 
-def select_coverage_producers(
+def _select_coverage_producers_once(
     arguments: CoverageProducerArguments,
+    base: same_run.SelectionArguments,
     *,
     token: str,
-    request: same_run.RequestTransport,
+    bounded_request: same_run.RequestTransport,
 ) -> dict[str, dict[str, object]]:
-    """Select every required producer from one complete current-run snapshot."""
-
-    _validate_arguments(arguments)
     try:
-        same_run._require_token(token)
-    except same_run.SameRunArtifactError as error:
-        raise CoverageProducerSelectionError(str(error)) from error
-    base = _selector_arguments(arguments)
-    try:
-        bounded_request = same_run._bounded_request_transport(request)
         run_path = f"/repos/{arguments.repository}/actions/runs/{arguments.run_id}"
         metadata = same_run._request_json(run_path, token, bounded_request)
         same_run._validate_current_run(metadata, base)
@@ -252,6 +252,56 @@ def select_coverage_producers(
             "Rust coverage and Codecov artifacts must come from the same producer attempt"
         )
     return selected
+
+
+def select_coverage_producers(
+    arguments: CoverageProducerArguments,
+    *,
+    token: str,
+    request: same_run.RequestTransport,
+    max_attempts: int = 1,
+    retry_delay_seconds: float = 0.0,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict[str, dict[str, object]]:
+    """Select every required producer from one complete current-run snapshot."""
+
+    if (
+        isinstance(max_attempts, bool)
+        or not isinstance(max_attempts, int)
+        or max_attempts < 1
+    ):
+        raise CoverageProducerSelectionError("max_attempts must be a positive integer")
+    if (
+        isinstance(retry_delay_seconds, bool)
+        or not isinstance(retry_delay_seconds, (int, float))
+        or not math.isfinite(retry_delay_seconds)
+        or retry_delay_seconds < 0
+    ):
+        raise CoverageProducerSelectionError(
+            "retry_delay_seconds must be a non-negative finite number"
+        )
+    _validate_arguments(arguments)
+    try:
+        same_run._require_token(token)
+    except same_run.SameRunArtifactError as error:
+        raise CoverageProducerSelectionError(str(error)) from error
+    base = _selector_arguments(arguments)
+    bounded_request = same_run._bounded_request_transport(request)
+    attempt = 1
+    while True:
+        try:
+            return _select_coverage_producers_once(
+                arguments,
+                base,
+                token=token,
+                bounded_request=bounded_request,
+            )
+        except _MissingCoverageProducerError:
+            if attempt >= max_attempts:
+                raise
+            if retry_delay_seconds > 0:
+                sleep(retry_delay_seconds)
+            attempt += 1
 
 
 def _write_github_output(
@@ -369,6 +419,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             arguments,
             token=same_run._require_token(os.environ.get("GH_TOKEN", "")),
             request=same_run._default_request,
+            max_attempts=_CLI_MAX_ATTEMPTS,
+            retry_delay_seconds=_CLI_RETRY_DELAY_SECONDS,
         )
         _write_github_output(output, selected)
     except (

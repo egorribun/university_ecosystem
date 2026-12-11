@@ -21,8 +21,6 @@ from app.core.db.base import Base
 from app.core.events import EventEmitterMixin
 from app.models.mixins import UserFK, UUID7PrimaryKeyMixin
 
-USERS_ID_FK = "users.id"
-
 
 class News(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     __tablename__ = "news"

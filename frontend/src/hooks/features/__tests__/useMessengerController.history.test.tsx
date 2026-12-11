@@ -266,7 +266,11 @@ it("orders hydrated history and live-only messages chronologically, with stable 
     page([oldest, tied, overlap]),
     fetched,
     (state, cache) => {
-      expect(cache).toEqual({ ...fetched, items: [oldest, tied, overlap, restOnly, newest] })
+      expect(cache).toEqual({
+        items: [oldest, tied, overlap, restOnly, newest],
+        has_more: true,
+        next_cursor: "older-cursor",
+      })
       expect(state.messages.map(({ id, text }) => ({ id, text }))).toEqual(
         [oldest, tied, overlap, restOnly, newest].map(({ id, content }) => ({ id, text: content }))
       )
@@ -274,6 +278,24 @@ it("orders hydrated history and live-only messages chronologically, with stable 
     },
     (client) => {
       client.setQueryData(messageKey, page([oldest, tied, overlap, newest]))
+    }
+  )
+})
+
+it("preserves exhausted older pagination across reconnect page-1 refetch (FE-CORE-012)", async () => {
+  const older = message("m-older", { created_at: "2026-08-25T08:00:00Z" })
+  const latest = message("m-latest", { created_at: "2026-08-25T10:00:00Z" })
+  const arrived = message("m-arrived", { created_at: "2026-08-25T11:00:00Z" })
+
+  await withMergedPage(
+    "hydration",
+    { items: [older, latest], has_more: false, next_cursor: null },
+    { items: [latest, arrived], has_more: true, next_cursor: "page-1-cursor" },
+    (state, cache) => {
+      expect(cache.items.map(({ id }) => id)).toEqual(["m-older", "m-latest", "m-arrived"])
+      expect(cache.has_more).toBe(false)
+      expect(cache.next_cursor).toBeNull()
+      expect(state.hasMoreMessages).toBe(false)
     }
   )
 })

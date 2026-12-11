@@ -269,7 +269,8 @@ async def test_aud447_invalid_retained_auth_rows_do_not_keep_plaintext_after_uow
         for field in ("id", "job_type", "job_hash", "max_retries", "created_at")
     )
     assert preserved, "rejection changed persisted job identity or retry budget"
-    assert after["status"] == "pending"
+    assert after["status"] == "failed"
+    assert after["next_retry_at"] is None
     if boundary == "dedup":
         assert outcome is None
         rejected_message.nak.assert_awaited_once()
@@ -279,12 +280,10 @@ async def test_aud447_invalid_retained_auth_rows_do_not_keep_plaintext_after_uow
         )
         rejected_message.nak.assert_awaited_once_with(delay=expected_delay)
         assert after["retry_count"] == before["retry_count"] == 1
-        assert after["next_retry_at"] == before["next_retry_at"]
     else:
         assert outcome == (0, 1)
         rejected_message.nak.assert_not_awaited()
         assert after["retry_count"] == 2
-        assert after["next_retry_at"] > before["next_retry_at"]
         assert after["error_message"] == _QUARANTINED_AUTH_PAYLOAD
     input_unchanged = (
         json.dumps(incoming, sort_keys=True) == input_before

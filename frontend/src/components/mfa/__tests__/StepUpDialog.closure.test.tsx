@@ -1,6 +1,7 @@
 import { useState, type ComponentProps } from "react"
 import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { AxiosError, AxiosHeaders } from "axios"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { PendingMfaState } from "@/types/Auth"
@@ -59,15 +60,20 @@ vi.mock("@/components/mfa/OtpEntry", () => ({
     error,
     helperText,
     onSubmit,
+    onErrorClear,
   }: {
     loading?: boolean
     error?: string | null
     helperText?: string | null
     onSubmit: (code: string) => Promise<void> | void
+    onErrorClear?: () => void
   }) => (
     <div data-testid="otp-entry">
       {error && <p>{error}</p>}
       {helperText && <p>{helperText}</p>}
+      <button type="button" onClick={() => onErrorClear?.()}>
+        otp-clear-error
+      </button>
       <button type="button" disabled={loading} onClick={() => void onSubmit("123456")}>
         otp-submit
       </button>
@@ -159,6 +165,29 @@ const deferred = <T,>() => {
 }
 
 describe("StepUpDialog closure", () => {
+  it("renders a loading indicator while requireMfa is initializing and clears error via OtpEntry", async () => {
+    const pendingChallenge = deferred<PendingMfaState | null>()
+    auth.value.requireMfa.mockReturnValue(pendingChallenge.promise)
+    auth.value.submitMfaChallenge.mockResolvedValueOnce(false)
+
+    renderDialog()
+    const loading = screen.getByRole("status")
+    expect(loading).toHaveTextContent("common:statuses.loading")
+    expect(loading.querySelector(".animate-spin")).toHaveClass("motion-reduce:animate-none")
+
+    await act(async () => {
+      pendingChallenge.resolve(makePending())
+      await pendingChallenge.promise
+    })
+
+    expect(await screen.findByTestId("otp-entry")).toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: "otp-submit" }))
+    expect(await screen.findByText("mfa.stepUp.verifyFailed")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "otp-clear-error" }))
+    expect(screen.queryByText("mfa.stepUp.verifyFailed")).not.toBeInTheDocument()
+  })
+
   it("returns null while closed, reports a missing challenge, and handles Escape", async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
@@ -325,6 +354,44 @@ describe("StepUpDialog closure", () => {
     expect(await screen.findByText("verification failed")).toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
     expect(screen.getByRole("button", { name: "otp-submit" })).not.toBeDisabled()
+  })
+
+  it("shows the server's reason or the dialog's own copy for HTTP failures", async () => {
+    const user = userEvent.setup()
+    const httpError = (status: number, data: unknown) =>
+      new AxiosError(
+        `Request failed with status code ${status}`,
+        "ERR_BAD_RESPONSE",
+        undefined,
+        null,
+        {
+          status,
+          statusText: "",
+          headers: {},
+          config: { headers: new AxiosHeaders() },
+          data,
+        }
+      )
+    auth.value.requireMfa.mockRejectedValueOnce(httpError(404, { error: "missing" }))
+    const first = renderDialog()
+    expect(await screen.findByRole("alert")).toHaveTextContent("mfa.stepUp.requestFailed")
+    first.unmount()
+
+    auth.value.requireMfa.mockRejectedValueOnce(httpError(501, { error: "not implemented" }))
+    const second = renderDialog()
+    expect(await screen.findByRole("alert")).toHaveTextContent("messages.serviceUnavailable")
+    second.unmount()
+
+    auth.value.requireMfa.mockResolvedValue(makePending())
+    auth.value.submitMfaChallenge
+      .mockRejectedValueOnce(httpError(400, { detail: "Invalid code" }))
+      .mockRejectedValueOnce(httpError(502, "<html>Bad Gateway</html>"))
+    renderDialog()
+    await user.click(await screen.findByRole("button", { name: "otp-submit" }))
+    expect(await screen.findByText("Invalid code")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "otp-submit" }))
+    expect(await screen.findByText("messages.serviceUnavailable")).toBeInTheDocument()
+    expect(screen.queryByText(/Request failed/)).not.toBeInTheDocument()
   })
 
   it("uses the fallback verification message for non-Error failures", async () => {

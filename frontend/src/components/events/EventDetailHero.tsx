@@ -5,7 +5,7 @@
 
 import SmartImage from "@/components/media/SmartImage"
 import { ZoomIn, X } from "lucide-react"
-import { useState, useEffect, useMemo, useRef, type SyntheticEvent } from "react"
+import { useState, useEffect, useId, useMemo, useRef, type SyntheticEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { createPortal } from "react-dom"
 import { cn } from "@/utils/cn"
@@ -24,6 +24,8 @@ export function focusCloseButton(button: HTMLButtonElement | null): void {
 
 export function EventDetailHero({ imageUrl }: EventDetailHeroProps) {
   const { t } = useTranslation(["events"])
+  const lightboxTitleId = useId()
+  const lightboxDescriptionId = useId()
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const [aspectMode, setAspectMode] = useState<AspectMode>("landscape")
 
@@ -56,7 +58,7 @@ export function EventDetailHero({ imageUrl }: EventDetailHeroProps) {
   useEffect(() => {
     if (!lightboxOpen) return
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setLightboxOpen(false)
+      if (e.key === "Escape" && !e.defaultPrevented) setLightboxOpen(false)
     }
     document.addEventListener("keydown", handleEsc)
     return () => document.removeEventListener("keydown", handleEsc)
@@ -111,6 +113,7 @@ export function EventDetailHero({ imageUrl }: EventDetailHeroProps) {
 
       {/* Keep the lightbox above the navbar, outside the event page's stacking context. */}
       {lightboxOpen &&
+        typeof document !== "undefined" &&
         createPortal(
           // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events -- lightbox backdrop, Escape handled via keydown listener
           <div
@@ -119,8 +122,15 @@ export function EventDetailHero({ imageUrl }: EventDetailHeroProps) {
             onClick={() => setLightboxOpen(false)}
             role="dialog"
             aria-modal="true"
-            aria-label={t("events:detail.actions.zoom")}
+            aria-labelledby={lightboxTitleId}
+            aria-describedby={lightboxDescriptionId}
           >
+            <h2 id={lightboxTitleId} className="sr-only">
+              {t("events:detail.actions.zoom")}
+            </h2>
+            <p id={lightboxDescriptionId} className="sr-only">
+              {t("events:alt.image")}
+            </p>
             <button
               ref={closeButtonRef}
               type="button"

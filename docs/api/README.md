@@ -42,15 +42,16 @@ models.
 
 | Area | Paths and operations |
 | --- | --- |
-| Auth and MFA | `/api/v1/auth/login`, `/api/v1/auth/login/json`, `/api/v1/auth/logout`, `/api/v1/auth/register`, `/api/v1/auth/csrf-cookie`; MFA enrollment/verification under `/api/v1/auth/mfa/{email,totp,recovery-codes,step-up}`; sessions under `/api/v1/auth/sessions` |
+| Auth and MFA | `/api/v1/auth/login`, `/api/v1/auth/login/json`, `/api/v1/auth/logout`, `/api/v1/auth/register`, `/api/v1/auth/csrf-cookie`; MFA enrollment/verification under `/api/v1/auth/mfa/{email,totp,recovery-codes,step-up,verify}`; sessions under `/api/v1/auth/sessions` and `GET /api/v1/auth/session/signing-key` |
 | Password | `POST /api/v1/password/forgot`, `POST /api/v1/password/reset` |
-| Users and groups | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/groups`, including profile, avatar/cover, email, password, export, and deletion operations |
-| Events | `/api/v1/events`, `/api/v1/events/{event_id}`, `/api/v1/events/my`, `/api/v1/events/search/semantic`, `/api/v1/events/attendance`, and event file/image operations |
+| Users and groups | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/groups`, including profile, avatar/cover, email, password, data/audit export, and deletion operations |
+| Campus and grades | `GET /api/v1/campus/config`, `POST /api/v1/grades`, and `PATCH /api/v1/grades/{grade_id}` |
+| Events | `/api/v1/events`, `/api/v1/events/{event_id}`, `/api/v1/events/my`, `/api/v1/events/my/page`, `/api/v1/events/search/semantic`, `/api/v1/events/attendance`, and event file/image operations |
 | News | `/api/v1/news`, `/api/v1/news/{id}`, comments, likes, interactions, semantic search, and image upload operations |
 | Stories | `/api/v1/stories`, `/api/v1/stories/{story_id}`, and cover upload |
 | Schedule | `/api/v1/schedule`, `/api/v1/schedule/{id}`, and `/api/v1/schedule/ics` |
-| Chats | `/api/v1/chats`, `/api/v1/chats/{chat_id}`, messages, participants, reactions, read/typing, clear, forward, and group-chat operations |
-| Notifications | `/api/v1/notifications`, read/delete operations, `/api/v1/notifications/read-all`, and notification dead-letter operations |
+| Chats | `/api/v1/chats`, `/api/v1/chats/{chat_id}`, messages, attachments, participants, reactions, read/typing, clear, forward, and group-chat operations |
+| Notifications | `/api/v1/notifications`, read/delete operations, `/api/v1/notifications/read-all`, `POST /api/v1/notifications/check-schedule`, and notification dead-letter operations |
 | Push | `/api/v1/push/subscribe`, `/api/v1/push/unsubscribe`, `/api/v1/push/topics`, VAPID key, broadcast/test, and admin topic operations |
 | Search, statistics, integrations | `/api/v1/search`, `/api/v1/stats/{summary,attendance,grades,participation}`, `/api/v1/spotify/*` |
 | Performance and media | `/api/v1/cwv/*`, `POST /api/v1/csp-report`, and `GET /api/v1/img/{path}` |

@@ -47,10 +47,17 @@ function closeIdentityWindow() {
   for (const wake of closing.waiters) wake()
 }
 
-/** Settles when the open identity window ends; null when no window is open. */
-function identityWindowEnd(): Promise<void> | null {
+/** Resolves true after an open suspension identity window ends; false when no window is open. */
+export async function waitForIdentityWindow(): Promise<boolean> {
   const open = identityWindow
-  return open ? new Promise<void>((wake) => open.waiters.push(wake)) : null
+  if (!open) return false
+  await new Promise<void>((wake) => open.waiters.push(wake))
+  return true
+}
+
+/** Captures the active session scope and lineage for response fencing. */
+export function captureSessionFence(): { scope: string | null; lineage: number } {
+  return { scope: currentSessionScope, lineage: sessionLineage }
 }
 
 /** A fresh scope on every identity transition fences writes from an older session,
@@ -74,7 +81,7 @@ export function setSessionHash(hash: string | null, restoredScope?: string) {
 
 /** True when a request captured under `scope`/`lineage` still owns the session.
  * While that exact session is suspended for a page bootstrap, wait for the outcome. */
-async function ownsSession(scope: string | null, lineage: number): Promise<boolean> {
+export async function ownsSession(scope: string | null, lineage: number): Promise<boolean> {
   if (currentSessionScope === scope && sessionLineage === lineage) return true
   const pending = suspension
   if (!pending || pending.scope !== scope || pending.lineage !== lineage) return false
@@ -107,9 +114,14 @@ export async function ensureSessionIdentity(event?: Event): Promise<boolean> {
         resolve(currentSessionScope === data.sessionScope)
       } else resolve(false)
     }
-    client.postMessage({ type: SERVICE_WORKER_MESSAGE_TYPES.REQUEST_API_SESSION_CACHE_KEY }, [
-      channel.port2,
-    ])
+    try {
+      client.postMessage({ type: SERVICE_WORKER_MESSAGE_TYPES.REQUEST_API_SESSION_CACHE_KEY }, [
+        channel.port2,
+      ])
+    } catch {
+      clearTimeout(timer)
+      resolve(false)
+    }
   }).finally(() => {
     clearTimeout(timer)
     channel.port1.close()
@@ -209,15 +221,11 @@ export function initApiCaching() {
     async ({ request, event }) => {
       if (isPublicImageProxy(new URL(request.url), request)) return fetch(request)
       let confirmed = await ensureSessionIdentity(event)
-      if (!confirmed) {
+      if (!confirmed && (await waitForIdentityWindow())) {
         // While a page re-derives its key, wait (at most once, within the same limit)
         // for the identity it publishes instead of fetching into a fenced response.
         // Scope and lineage are captured only afterwards, after a fresh confirmation.
-        const windowEnd = identityWindowEnd()
-        if (windowEnd) {
-          await windowEnd
-          confirmed = await ensureSessionIdentity(event)
-        }
+        confirmed = await ensureSessionIdentity(event)
       }
       const lineage = sessionLineage
       const scope = currentSessionScope

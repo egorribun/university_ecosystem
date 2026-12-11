@@ -2,28 +2,42 @@ import { useRef, useId, useCallback, useEffect, useSyncExternalStore } from "rea
 import { createPortal } from "react-dom"
 import { useTranslation } from "react-i18next"
 import { Link } from "@tanstack/react-router"
-import { ChevronLeft, ChevronRight, X } from "lucide-react"
+import { ChevronLeft, ChevronRight, Pause, Play, X } from "lucide-react"
 import { cn } from "@/utils/cn"
 import { Button, type ButtonProps } from "@/components/ui/Button"
-import { ProgressBar } from "@/components/ui/ProgressBar"
 import SmartImage from "@/components/media/SmartImage"
 import type { DashboardStory } from "@/hooks/useDashboardStories"
 import { useSwipe } from "@/hooks/useSwipe"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import { sanitizeHttpUrl } from "@/utils/sanitize"
 import { useAppShell } from "@/contexts/AppShellContext"
+import { StoryProgressSegments, type StoryRun } from "./StoryProgressSegments"
 
 const STORY_VIEWER_OVERLAY_ID = "story-viewer"
+
+/** Round scrim buttons in the viewer header: pause or play, and close. */
+const STORY_HEADER_BUTTON_CLASS =
+  "inline-flex h-(--space-11) w-(--space-11) items-center justify-center rounded-full bg-cover-scrim text-white transition-colors duration-fast ease-out hover:bg-black focus-visible:outline focus-visible:ring-2 focus-visible:ring-white"
 
 interface StoryViewerProps {
   stories: DashboardStory[]
   activeStoryIndex: number | null
+  /** Whole-step progress of the active story (see useStoryPlayback). */
   progress: number
+  /** Timing of the active story's animated bar. */
+  run: StoryRun
   onClose: () => void
   onNext: () => void
   onPrev: () => void
   onPause: () => void
   onResume: () => void
+  /** Whether the user has paused playback with the pause button or K / Space. */
+  pausedByUser: boolean
+  /** Pauses or resumes playback (the pause button). */
+  onTogglePause: () => void
+  /** Reports whether another dialog has opened over the viewer and taken focus. */
+  onCoveredChange: (covered: boolean) => void
 }
 
 function noopSubscription(): void {}
@@ -34,32 +48,46 @@ const subscribeToClientReady = Function.prototype.bind.bind(noopSubscription) as
 const getClientReadySnapshot = Boolean.bind(null, true) as () => boolean
 const getServerReadySnapshot = Boolean.bind(null, false) as () => boolean
 
+const hasControlChar = (value: string): boolean => {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
 const linkPropsFor = (url: string): ButtonProps<typeof Link> | ButtonProps<"a"> | null => {
   const trimmed = url.trim()
-  if (!trimmed) return null
-  if (trimmed.startsWith("/")) {
+  if (!trimmed || hasControlChar(trimmed)) return null
+  if (/^\/(?!\/|\\)/.test(trimmed)) {
     return { as: Link, to: trimmed } satisfies ButtonProps<typeof Link>
   }
-  if (/^https?:/i.test(trimmed)) {
+  if (/^https?:\/\//i.test(trimmed)) {
+    const safeExternal = sanitizeHttpUrl(trimmed)
+    if (!safeExternal) return null
     return {
       as: "a" as const,
-      href: trimmed,
+      href: safeExternal,
       target: "_blank",
       rel: "noreferrer" as const,
     } satisfies ButtonProps<"a">
   }
-  return { as: "a" as const, href: trimmed } satisfies ButtonProps<"a">
+  return null
 }
 
 export const StoryViewer = ({
   stories,
   activeStoryIndex,
   progress,
+  run,
   onClose,
   onNext,
   onPrev,
   onPause,
   onResume,
+  pausedByUser,
+  onTogglePause,
+  onCoveredChange,
 }: StoryViewerProps) => {
   const { t } = useTranslation("dashboard")
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
@@ -77,6 +105,10 @@ export const StoryViewer = ({
   const dialogTrapRef = useFocusTrap<HTMLDivElement>({
     active: activeStoryIndex !== null,
     initialFocus: () => closeButtonRef.current ?? undefined,
+    // A dialog opened over the viewer (search, for example) pauses this trap;
+    // playback and the story shortcuts wait until it closes.
+    onPause: () => onCoveredChange(true),
+    onUnpause: () => onCoveredChange(false),
   })
 
   // The app shell owns body scroll locking so overlapping overlays (mobile
@@ -88,24 +120,12 @@ export const StoryViewer = ({
     return () => setOverlayState(STORY_VIEWER_OVERLAY_ID, null)
   }, [isOpen, setOverlayState])
 
-  // Reduced motion stops auto-advance, so the current story's progress never
-  // moves. Its segment is then shown full, statically: the last filled
-  // segment marks the story on screen, as the moving fill does otherwise.
-  const progressForIndex = useCallback(
-    (index: number) => {
-      const currentIndex = activeStoryIndex!
-      if (index < currentIndex) return 100
-      if (index > currentIndex) return 0
-      return prefersReducedMotion ? 100 : progress
-    },
-    [activeStoryIndex, prefersReducedMotion, progress]
-  )
-
   const swipeHandlers = useSwipe({
     onSwipeLeft: onNext,
     onSwipeRight: onPrev,
     threshold: 48,
     timeout: 500,
+    pinchZoom: true,
   })
 
   const handlePointerDown = useCallback(
@@ -177,10 +197,13 @@ export const StoryViewer = ({
         {/* Wave 54: Tailwind-only sizing, no conflicting inline styles (FIX-54-05) */}
         <div
           className={cn(
-            "relative z-decor flex aspect-9/16 max-h-[92vh] w-[min(96%,960px)] flex-col items-stretch justify-center overflow-hidden text-white touch-pan-y touch-pinch-zoom landscape:aspect-video landscape:max-h-[94vh] sm:aspect-video sm:w-[min(96%,60rem)]",
+            "relative z-decor flex aspect-9/16 max-h-[92vh] w-[min(96%,960px)] flex-col items-stretch justify-center overflow-hidden text-white landscape:aspect-video landscape:max-h-[94vh] sm:aspect-video sm:w-[min(96%,60rem)]",
             viewerStory.cover_url ? "bg-black" : "bg-cover-scrim",
             viewerStory.cover_url ? "rounded-none" : "rounded-md sm:rounded-lg"
           )}
+          // pan-y pinch-zoom from useSwipe: horizontal drags reach the swipe
+          // handlers, vertical scroll and pinch zoom stay native.
+          style={swipeHandlers.style}
           onPointerDown={handlePointerDown}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerCancel}
@@ -216,6 +239,9 @@ export const StoryViewer = ({
             {t("stories.viewer.aria.instructions")}
           </p>
           <p className="sr-only">{t("stories.viewer.hints.auto")}</p>
+          <p role="status" className="sr-only">
+            {pausedByUser ? t("stories.viewer.status.paused") : ""}
+          </p>
 
           {(viewerStory.title || viewerStory.short_text || viewerStory.cta_url) && (
             <div
@@ -265,39 +291,42 @@ export const StoryViewer = ({
             </div>
           )}
 
-          <div className="absolute left-(--space-4) right-(--space-4) top-(--space-4) flex items-center gap-(--space-2) sm:left-(--space-6) sm:right-(--space-6)">
-            {stories.map((story, index) => (
-              <ProgressBar
-                key={story.id}
-                value={progressForIndex(index)}
-                ariaLabel={t("stories.viewer.aria.progress", {
-                  index: index + 1,
-                  total: stories.length,
-                  title: story.title,
-                })}
-                className="h-1 flex-1 bg-white/[calc(var(--opacity-soft)*100%)]"
-                barClassName={cn(
-                  "bg-white",
-                  prefersReducedMotion
-                    ? "motion-reduce:transition-none"
-                    : "duration-rapid ease-linear"
-                )}
-                animated={!prefersReducedMotion}
-                // Wave 54: only active bar announces to screen reader (A11Y-54-01)
-                liveRegion={index === activeStoryIndex}
-              />
-            ))}
-          </div>
+          <StoryProgressSegments
+            stories={stories}
+            activeIndex={activeStoryIndex}
+            progress={progress}
+            run={run}
+            // Reduced motion keeps playback and shows its progress in steps.
+            reducedMotion={prefersReducedMotion}
+          />
 
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label={t("stories.viewer.aria.close")}
-            className="absolute right-(--space-4) top-(--space-9) inline-flex h-(--space-11) w-(--space-11) items-center justify-center rounded-full bg-cover-scrim text-white transition-colors duration-fast ease-out hover:bg-black focus-visible:outline focus-visible:ring-2 focus-visible:ring-white sm:right-(--space-6)"
-          >
-            <X size={20} aria-hidden="true" />
-          </button>
+          <div className="absolute right-(--space-4) top-(--space-9) flex gap-(--space-2) sm:right-(--space-6)">
+            <button
+              type="button"
+              onClick={onTogglePause}
+              // The label names the action and changes with it, so the state
+              // is announced without a separate pressed state.
+              aria-label={
+                pausedByUser ? t("stories.viewer.aria.play") : t("stories.viewer.aria.pause")
+              }
+              className={STORY_HEADER_BUTTON_CLASS}
+            >
+              {pausedByUser ? (
+                <Play size={20} aria-hidden="true" />
+              ) : (
+                <Pause size={20} aria-hidden="true" />
+              )}
+            </button>
+            <button
+              ref={closeButtonRef}
+              type="button"
+              onClick={onClose}
+              aria-label={t("stories.viewer.aria.close")}
+              className={STORY_HEADER_BUTTON_CLASS}
+            >
+              <X size={20} aria-hidden="true" />
+            </button>
+          </div>
 
           <div className="pointer-events-none absolute inset-0">
             <div className="pointer-events-auto absolute inset-y-0 left-(--space-2) my-auto h-12 sm:left-(--space-6)">

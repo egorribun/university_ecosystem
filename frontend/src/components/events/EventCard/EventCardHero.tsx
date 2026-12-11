@@ -1,11 +1,12 @@
 /**
- * EventCardHero — image section with parallax, shimmer, date badge,
+ * EventCardHero — image section with shimmer, date badge,
  * LIVE indicator, view transition morph support.
  * Pattern source: components/news/NewsCardHero.tsx
  */
 
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { memo, useRef, useState, useSyncExternalStore } from "react"
 import SmartImage from "@/components/media/SmartImage"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { useOnlineStatus } from "@/hooks/useOnlineStatus"
 import { cn } from "@/utils/cn"
 import { formatCampusDate } from "@/utils/campusTimezone"
@@ -29,6 +30,10 @@ interface EventCardHeroProps {
   priority?: boolean
 }
 
+const subscribeToHydration = () => () => undefined
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
+
 const EventCardHero = ({
   id,
   imageUrl,
@@ -42,6 +47,7 @@ const EventCardHero = ({
   const { t, i18n } = useTranslation(["events", "common"])
   const timeZone = useCampusTimezone()
   const isOnline = useOnlineStatus()
+  const isClient = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
   const [loadedSource, setLoadedSource] = useState<string | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
@@ -49,9 +55,9 @@ const EventCardHero = ({
   const ready = !src || loadedSource === src
 
   /* ── Back-nav view transition: set VT name via DOM ref in layout phase ──
-     Same pattern as NewsCardHero — useLayoutEffect fires synchronously
-     after DOM commit but before paint/snapshot. */
-  useLayoutEffect(() => {
+     Same pattern as NewsCardHero — useIsomorphicLayoutEffect fires synchronously
+     after DOM commit on the client without emitting SSR warnings. */
+  useIsomorphicLayoutEffect(() => {
     if (!id) return
     const el = containerRef.current!
     const heroId = getEventsHeroId()
@@ -88,32 +94,13 @@ const EventCardHero = ({
           timeZone
         )
       : undefined
-  const relativeLabel = startsAt ? formatRelativeTime(startsAt, locale) : undefined
-  const isoDate = startsAt ? new Date(startsAt).toISOString() : undefined
-
-  /* ── Parallax on scroll — image shifts 8% vertically ── */
-  useEffect(() => {
-    const container = containerRef.current
-    if (!container || !src) return
-
-    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    if (prefersReduced) return
-
-    const img = container.querySelector<HTMLElement>("[data-parallax-img]")!
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry) return
-        // Map intersectionRatio [0,1] → translateY [8%, -8%]
-        const shift = (1 - entry.intersectionRatio * 2) * 8
-        img.style.transform = `translateY(${shift}%) scale(1.12)`
-      },
-      { threshold: [0, 0.25, 0.5, 0.75, 1] }
-    )
-
-    observer.observe(container)
-    return () => observer.disconnect()
-  }, [src])
+  const relativeLabel = isClient && startsAt ? formatRelativeTime(startsAt, locale) : undefined
+  const timeLabel = isClient ? relativeLabel : dateLabel
+  const isoDate = (() => {
+    if (!startsAt) return undefined
+    const parsed = new Date(startsAt)
+    return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString()
+  })()
 
   return (
     <div
@@ -121,22 +108,26 @@ const EventCardHero = ({
       className="relative h-full w-full overflow-hidden bg-surface-hover"
       style={transitioning ? { viewTransitionName: "events-hero" } : undefined}
     >
-      {/* Loading shimmer */}
+      {/* Loading shimmer — pulses only while loading. Tailwind's pulse keyframe
+          sets just the 50% opacity, so a pulse left running after the image
+          loaded would keep washing the photo out at up to half strength. */}
       <div
         className={cn(
-          "absolute inset-0 animate-pulse bg-input-mix transition-opacity duration-base",
-          ready ? "opacity-0 pointer-events-none" : "opacity-100"
+          "absolute inset-0 bg-input-mix transition-opacity duration-base",
+          ready
+            ? "opacity-0 pointer-events-none"
+            : "animate-pulse opacity-100 motion-reduce:animate-none"
         )}
+        data-testid="card-hero-shimmer"
         aria-hidden="true"
       />
 
       {src ? (
         <SmartImage
-          data-parallax-img
           srcRaw={src}
           alt={title ? t("events:alt.image") : ""}
           sizes="(min-width: 75rem) 25vw, (min-width: 40rem) 33vw, 100vw"
-          className="absolute inset-0 h-full w-full object-cover will-change-transform transition-transform duration-slower ease-out scale-[1.12] group-hover:scale-[1.16]"
+          className="absolute inset-0 h-full w-full object-cover"
           onLoad={onLoad}
           onError={onLoad}
           // First-card LCP override (Wave 113 PERF-113-01).
@@ -150,32 +141,31 @@ const EventCardHero = ({
         </div>
       )}
 
-      {/* Status badges — top-right */}
-      {timeStatus === "live" && (
-        <div className="absolute top-3 right-3 z-surface flex items-center gap-1.5 rounded-full bg-error-bg px-2.5 py-1 text-xs font-medium text-error-text">
-          <span className="relative flex h-2 w-2">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-error-text opacity-75" />
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-error-text" />
-          </span>
-          {t("events:card.statuses.live")}
-        </div>
-      )}
-      {timeStatus === "soon" && (
-        <div className="absolute top-3 right-3 z-surface flex items-center gap-1 rounded-full bg-warning-bg px-2.5 py-1 text-xs font-medium text-warning-text">
-          <Calendar size={10} />
-          {t("events:card.statuses.soon")}
-        </div>
-      )}
-
-      {/* Date badge — bottom-left */}
-      <div className="absolute bottom-3 left-3 z-decor flex flex-wrap items-center gap-2">
+      {/* Badge row — bottom-left: live/soon status, relative start, offline.
+          The status shares this row instead of the top-right corner, where the
+          admin actions button sits on the card. The row spans the hero so its
+          badges can wrap; only the badges themselves take the pointer, so the
+          card's stretched title link stays clickable across the empty band. */}
+      <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-decor flex flex-wrap items-center gap-2 *:pointer-events-auto">
+        {timeStatus === "live" && (
+          <div className="flex items-center gap-1.5 rounded-full bg-error-bg px-2.5 py-1 text-xs font-medium text-error-text">
+            <span className="inline-flex h-2 w-2 rounded-full bg-error-text" aria-hidden="true" />
+            {t("events:card.statuses.live")}
+          </div>
+        )}
+        {timeStatus === "soon" && (
+          <div className="flex items-center gap-1 rounded-full bg-warning-bg px-2.5 py-1 text-xs font-medium text-warning-text">
+            <Calendar size={10} />
+            {t("events:card.statuses.soon")}
+          </div>
+        )}
         {isoDate && (
           <time
             dateTime={isoDate}
             title={dateLabel}
             className="rounded-full border border-border-subtle bg-surface px-3 py-1 text-xs font-medium text-text-primary"
           >
-            {relativeLabel}
+            {timeLabel}
           </time>
         )}
         {!isOnline && (

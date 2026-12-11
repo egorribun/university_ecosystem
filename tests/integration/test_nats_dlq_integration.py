@@ -25,7 +25,10 @@ from app.models.failed_outbox_events import FailedOutboxEvent
 from app.workers.outbox import OutboxWorker
 
 _RUN = bool(os.getenv("RUN_INTEGRATION_TESTS"))
-pytestmark = pytest.mark.skipif(not _RUN, reason="Set RUN_INTEGRATION_TESTS=1 to run")
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not _RUN, reason="Set RUN_INTEGRATION_TESTS=1 to run"),
+]
 
 
 @register_domain_event
@@ -58,7 +61,6 @@ def nats_server():
 
 
 @pytest.mark.asyncio
-@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 async def test_nats_dlq_integration_flow(nats_server, db_session) -> None:
     port = nats_server.get_exposed_port(4222)
     host = nats_server.get_container_host_ip()

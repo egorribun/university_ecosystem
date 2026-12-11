@@ -4,9 +4,9 @@ go 1.26.11
 
 require (
 	github.com/getsentry/sentry-go v0.50.0
-	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/uuid v1.6.0
-	github.com/graph-gophers/graphql-go v1.11.1
+	github.com/graph-gophers/graphql-go v1.11.2
 	github.com/grpc-ecosystem/go-grpc-middleware/v2 v2.3.4
 	github.com/grpc-ecosystem/go-grpc-prometheus v1.2.0
 	github.com/minio/minio-go/v7 v7.4.1
@@ -14,7 +14,7 @@ require (
 	github.com/nats-io/nats.go v1.56.0
 	github.com/pact-foundation/pact-go/v2 v2.9.1
 	github.com/prometheus/client_golang v1.25.0
-	github.com/redis/go-redis/v9 v9.24.0
+	github.com/redis/go-redis/v9 v9.24.1
 	github.com/spf13/viper v1.21.0
 	github.com/stretchr/testify v1.12.1
 	github.com/testcontainers/testcontainers-go v0.45.0
@@ -27,7 +27,7 @@ require (
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0
-	go.temporal.io/api v1.64.3
+	go.temporal.io/api v1.64.4
 	go.temporal.io/sdk v1.52.0
 	go.uber.org/goleak v1.3.0
 	golang.org/x/image v0.48.0

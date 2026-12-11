@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import time
 import uuid
 from typing import TYPE_CHECKING
 
 from fastapi.encoders import jsonable_encoder
+from redis.exceptions import RedisError
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.cache_versioning import news_cache_version
 from app.core.config import settings
@@ -115,21 +118,28 @@ async def _warm_news(cache: BaseCache, db: AsyncSession) -> None:
     # Warm-up owns its session already, so the service is constructed here
     # rather than resolved: there is no request scope to resolve it from.
     vector_service = VectorService(db=db)
-    service = NewsService(uow, vector_service)
+    try:
+        service = NewsService(uow, vector_service)
 
-    for locale in ["ru", "en"]:
-        cache_key = generate_cache_key(
-            cache_prefix=_NEWS_LIST_CACHE_PREFIX,
-            version=version,
-            locale=locale,
-            params={"limit": 20, "cursor": None, "__tenant_id": ""},
-        )
-        cached = await cache.get(cache_key)
-        if cached and _is_entry_fresh(cached):
-            continue
+        for locale in ["ru", "en"]:
+            cache_key = generate_cache_key(
+                cache_prefix=_NEWS_LIST_CACHE_PREFIX,
+                version=version,
+                locale=locale,
+                params={"limit": 20, "cursor": None, "__tenant_id": ""},
+            )
+            cached = await cache.get(cache_key)
+            if cached and _is_entry_fresh(cached):
+                continue
 
-        payload = await service.list_news(limit=20, cursor=None, locale=locale)
-        await cache.set(cache_key, jsonable_encoder(payload))
+            payload = await service.list_news(limit=20, cursor=None, locale=locale)
+            await cache.set(cache_key, jsonable_encoder(payload))
+    finally:
+        close = getattr(vector_service, "close", None)
+        if callable(close):
+            maybe_coro = close()
+            if inspect.isawaitable(maybe_coro):
+                await maybe_coro
 
 
 async def warm_cache() -> None:
@@ -155,6 +165,12 @@ async def warm_cache() -> None:
             # so old rows cannot be published under a newer invalidation.
             await db.rollback()
             await _warm_news(cache, db)
-        except (ConnectionError, TimeoutError, OSError):  # RZ-28-01 + PERF-25-02
+        except (
+            RedisError,
+            SQLAlchemyError,
+            ConnectionError,
+            TimeoutError,
+            OSError,
+        ):  # RZ-22-01 + RZ-28-01 + PERF-25-02
             # RZ-20-04: Narrowed — cache warmup is best-effort.
             logger.exception("Cache warmup failed")

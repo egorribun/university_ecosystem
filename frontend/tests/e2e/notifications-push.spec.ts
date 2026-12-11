@@ -1,23 +1,19 @@
-import { expect, test, type Page } from "./test"
+import { expect, test, type Page, type Route } from "./test"
 import { useMockApi } from "./utils/mockApi"
 import { gotoWithTransientRetry } from "./utils/navigation"
 
-/**
- * Push notification UX specs — W24.
- *
- * Tests the browser push-subscription flow, permission-dialog handling,
- * and the in-app display of mock push payloads.
- *
- * The Notification API is not available in Playwright headless browsers by
- * default; we grant the permission via `browserContext.grantPermissions` and
- * stub `Notification` / `PushManager` in the page to avoid real OS dialogs.
- */
+const VAPID_PUBLIC_KEY = [
+  "BEl62iUYgUivxIkv69y",
+  "ViEuiBIa-Ib9-SkvMeAtA3LFg",
+  "DzkrxZJjSgSnfc",
+  "kjBJuBkr3qBUYI",
+  "HBQFLXYp5Nksh8",
+].join("")
 
-// ── Helper: stub the Notification and PushManager APIs in the page ─────────
 async function stubNotificationApi(page: Page, permission: "granted" | "denied" | "default") {
   await page.addInitScript((perm) => {
-    // Override Notification.permission and Notification.requestPermission.
     Object.defineProperty(window, "Notification", {
+      configurable: true,
       writable: true,
       value: class MockNotification {
         static permission: NotificationPermission = perm as NotificationPermission
@@ -32,178 +28,268 @@ async function stubNotificationApi(page: Page, permission: "granted" | "denied" 
       },
     })
 
-    // Stub PushManager so subscribe() resolves without hitting a real
-    // push endpoint.
-    const mockSubscription = {
-      endpoint: "https://push.example.com/mock-endpoint",
-      getKey: () => new ArrayBuffer(0),
-      toJSON: () => ({ endpoint: "https://push.example.com/mock-endpoint" }),
-      unsubscribe: () => Promise.resolve(true),
-    }
-    const mockPushManager = {
-      subscribe: () => Promise.resolve(mockSubscription),
-      getSubscription: () => Promise.resolve(null),
-      permissionState: () => Promise.resolve(perm),
+    class MockPushManager {}
+    Object.defineProperty(window, "PushManager", {
+      configurable: true,
+      writable: true,
+      value: MockPushManager,
+    })
+
+    const messageListeners = new Set<EventListener>()
+    const wrapListener = (listener: EventListenerOrEventListenerObject | null | undefined) => {
+      if (!listener) return undefined
+      if (typeof listener === "function") return listener as EventListener
+      if (
+        typeof listener === "object" &&
+        typeof (listener as EventListenerObject).handleEvent === "function"
+      ) {
+        return (event: Event) => (listener as EventListenerObject).handleEvent(event)
+      }
+      return undefined
     }
 
-    // Expose on window for the app's ServiceWorker registration mock.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(window as any).__mockPushManager = mockPushManager
+    let currentSubscription: PushSubscription | null = null
+    const mockSubscription = {
+      endpoint: "https://push.example.com/mock-endpoint",
+      expirationTime: null,
+      options: { userVisibleOnly: true, applicationServerKey: null },
+      getKey: () => new Uint8Array([1, 2, 3, 4]).buffer,
+      toJSON: () => ({
+        endpoint: "https://push.example.com/mock-endpoint",
+        keys: { p256dh: "dGVzdC1wMjU2ZGg", auth: "dGVzdC1hdXRo" },
+      }),
+      unsubscribe: () => {
+        currentSubscription = null
+        return Promise.resolve(true)
+      },
+    } as unknown as PushSubscription
+
+    const mockPushManager = {
+      subscribe: () => {
+        currentSubscription = mockSubscription
+        return Promise.resolve(mockSubscription)
+      },
+      getSubscription: () => Promise.resolve(currentSubscription),
+      permissionState: () => Promise.resolve(perm as PermissionState),
+    }
+
+    const registration = {
+      active: { state: "activated", postMessage: () => {} },
+      installing: null,
+      waiting: null,
+      scope: window.location.origin,
+      pushManager: mockPushManager,
+      update: () => Promise.resolve(),
+      unregister: () => Promise.resolve(true),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    } as unknown as ServiceWorkerRegistration
+
+    const serviceWorkerContainer = {
+      controller: registration.active,
+      ready: Promise.resolve(registration),
+      register: async () => registration,
+      getRegistrations: async () => [registration],
+      getRegistration: async () => registration,
+      addEventListener(type: string, listener: EventListenerOrEventListenerObject | null) {
+        if (type !== "message") return
+        const wrapped = wrapListener(listener)
+        if (wrapped) messageListeners.add(wrapped)
+      },
+      removeEventListener(type: string, listener: EventListenerOrEventListenerObject | null) {
+        if (type !== "message") return
+        const wrapped = wrapListener(listener)
+        if (wrapped) messageListeners.delete(wrapped)
+      },
+      dispatchEvent: () => false,
+      oncontrollerchange: null,
+      onmessage: null,
+      onmessageerror: null,
+      startMessages: () => {},
+    } as unknown as ServiceWorkerContainer
+
+    Object.defineProperty(serviceWorkerContainer, "__e2eMockServiceWorker", {
+      configurable: false,
+      enumerable: false,
+      value: true,
+    })
+
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: serviceWorkerContainer,
+    })
+
+    const originalPermissions = navigator.permissions
+    const originalQuery = originalPermissions?.query?.bind(originalPermissions)
+    const permissionState: PermissionState =
+      perm === "default" ? "prompt" : (perm as PermissionState)
+    const mockStatus = {
+      name: "notifications",
+      state: permissionState,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    } as unknown as PermissionStatus
+    Object.defineProperty(navigator, "permissions", {
+      configurable: true,
+      value: {
+        query: (descriptor: PermissionDescriptor) => {
+          if (descriptor?.name === "notifications") {
+            return Promise.resolve(mockStatus)
+          }
+          if (originalQuery) {
+            return originalQuery(descriptor)
+          }
+          return Promise.resolve({
+            state: "prompt",
+            onchange: null,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            dispatchEvent: () => false,
+          } as unknown as PermissionStatus)
+        },
+      },
+    })
+
+    ;(
+      window as unknown as {
+        __dispatchMockPushMessage?: (data: unknown) => void
+      }
+    ).__dispatchMockPushMessage = (data: unknown) => {
+      const event = new MessageEvent("message", {
+        data,
+        origin: window.location.origin,
+        source: window,
+      })
+      messageListeners.forEach((listener) => listener.call(serviceWorkerContainer, event))
+      if (typeof serviceWorkerContainer.onmessage === "function") {
+        serviceWorkerContainer.onmessage.call(serviceWorkerContainer, event)
+      }
+    }
   }, permission)
 }
 
+async function setupPushSubscriptionRoutes(page: Page) {
+  await page.route("**/api/v1/push/vapid-public-key**", (route: Route) => {
+    void route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ publicKey: VAPID_PUBLIC_KEY }),
+    })
+  })
+
+  await page.route("**/api/v1/push/subscribe**", (route: Route) => {
+    void route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        id: "11111111-1111-4111-8111-111111111111",
+        user_id: "22222222-2222-4222-8222-222222222222",
+        endpoint: "https://push.example.com/mock-endpoint",
+        p256dh: "dGVzdC1wMjU2ZGg",
+        auth: "dGVzdC1hdXRo",
+        topics: ["news.published", "events.published"],
+        created_at: new Date().toISOString(),
+      }),
+    })
+  })
+}
+
+async function openNotificationsPushAccordion(page: Page) {
+  await gotoWithTransientRetry(page, "/settings?tab=notifications", {
+    waitUntil: "domcontentloaded",
+    timeout: 30_000,
+  })
+  await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
+
+  const pushAccordion = page.getByRole("button", { name: /Push notifications|Push-уведомления/i })
+  await expect(pushAccordion).toBeVisible()
+  if ((await pushAccordion.getAttribute("aria-expanded")) !== "true") {
+    await pushAccordion.click()
+  }
+  await expect(pushAccordion).toHaveAttribute("aria-expanded", "true")
+}
+
 test.describe("Push notification UX", () => {
-  // ── 1. Push subscription flow ─────────────────────────────────────────
-  //
-  // Navigates to notification settings, stubs the Notification API to
-  // auto-grant, clicks the subscribe button, and verifies the UI reflects
-  // the active subscription state.
   test("subscribes to push notifications and shows active state", async ({ page, context }) => {
-    // Grant the permission at the browser context level (no OS dialog).
     await context.grantPermissions(["notifications"])
     await stubNotificationApi(page, "granted")
 
-    const { login } = await useMockApi(page)
+    const { login } = await useMockApi(page, { serviceWorker: "preserve" })
+    await setupPushSubscriptionRoutes(page)
     await login(page)
 
-    await gotoWithTransientRetry(page, "/settings", { waitUntil: "networkidle" })
+    await openNotificationsPushAccordion(page)
 
-    // Navigate to the notifications tab (label varies by locale).
-    const notificationsTab = page.getByRole("tab", { name: /notification|уведомлени/i })
-    if (await notificationsTab.isVisible()) {
-      await notificationsTab.click()
-      await page.waitForTimeout(500)
-    }
-
-    // Click the subscribe / enable push button.
-    const subscribeButton = page.getByRole("button", {
-      name: /enable|subscribe|включить|подписаться/i,
+    const toggle = page.getByRole("switch", {
+      name: /Turn on notifications|Включить уведомления/i,
     })
+    await expect(toggle).toBeVisible()
+    await expect(toggle).not.toBeChecked()
 
-    if (await subscribeButton.isVisible({ timeout: 3000 })) {
-      await subscribeButton.click()
-      await page.waitForTimeout(1000)
+    const subscribeRequest = page.waitForRequest(
+      (req) => req.url().includes("/api/v1/push/subscribe") && req.method() === "POST"
+    )
+    await toggle.click()
+    await subscribeRequest
 
-      // After subscribing the UI should indicate an active subscription.
-      const activeIndicator = page
-        .locator('[data-testid="push-subscription-active"], [role="status"]')
-        .filter({ hasText: /active|enabled|включено|активно/i })
-      // Soft assertion — the indicator may not exist if push UI is not yet implemented.
-      const indicatorCount = await activeIndicator.count()
-      if (indicatorCount > 0) {
-        await expect(activeIndicator.first()).toBeVisible({ timeout: 5000 })
-      } else {
-        test.info().annotations.push({
-          type: "info",
-          description: "Push active indicator not found — UI may use a different selector",
-        })
-      }
-    } else {
-      // Push settings not visible on this build — mark as skipped info.
-      test.info().annotations.push({
-        type: "skip",
-        description: "Push subscribe button not visible on current build",
-      })
-    }
+    await expect(toggle).toBeChecked()
   })
 
-  // ── 2. Permission dialog handling — denied ─────────────────────────────
-  //
-  // Stubs the API to simulate a user clicking "Block" in the permission
-  // dialog. Verifies the app shows a graceful fallback message rather than
-  // crashing or showing a blank error.
   test("shows graceful fallback when push permission is denied", async ({ page, context }) => {
     await context.clearPermissions()
     await stubNotificationApi(page, "denied")
 
-    const { login } = await useMockApi(page)
+    const { login } = await useMockApi(page, { serviceWorker: "preserve" })
+    await setupPushSubscriptionRoutes(page)
     await login(page)
 
-    await gotoWithTransientRetry(page, "/settings", { waitUntil: "networkidle" })
+    await openNotificationsPushAccordion(page)
 
-    const notificationsTab = page.getByRole("tab", { name: /notification|уведомлени/i })
-    if (await notificationsTab.isVisible()) {
-      await notificationsTab.click()
-      await page.waitForTimeout(500)
-    }
-
-    // Attempt to click the enable button if it exists.
-    const subscribeButton = page.getByRole("button", {
-      name: /enable|subscribe|включить|подписаться/i,
-    })
-
-    if (await subscribeButton.isVisible({ timeout: 3000 })) {
-      await subscribeButton.click()
-      await page.waitForTimeout(1000)
-
-      // Expect either a "permission denied" message or the button reverts to
-      // an un-subscribed state — NOT a JS error thrown to the console.
-      const deniedText = page
-        .locator("body")
-        .filter({ hasText: /denied|blocked|запрещено|заблокировано/i })
-      const errorAlert = page.locator('[role="alert"]')
-
-      // At minimum: no unhandled error alert from a crash.
-      await expect(errorAlert.filter({ hasText: /uncaught|unhandled/i })).not.toBeVisible()
-
-      if (await deniedText.isVisible({ timeout: 3000 })) {
-        // Good — the app surfaces the blocked state.
-      } else {
-        test.info().annotations.push({
-          type: "info",
-          description: "Denied state not explicitly rendered — no crash observed (acceptable)",
-        })
-      }
-    }
+    await expect(
+      page.getByText(/Current status:.*denied|Текущее состояние:.*запрещено/i)
+    ).toBeVisible()
+    await expect(
+      page.getByText(
+        /Notifications are blocked in the browser|Уведомления заблокированы в браузере/i
+      )
+    ).toBeVisible()
+    await expect(
+      page.getByRole("switch", { name: /Turn on notifications|Включить уведомления/i })
+    ).not.toBeVisible()
   })
 
-  // ── 3. Mock push notification display ─────────────────────────────────
-  //
-  // Injects a synthetic push payload via the service worker message channel
-  // and verifies the in-app notification UI renders correctly.
   test("renders in-app notification when push payload is received", async ({ page, context }) => {
     await context.grantPermissions(["notifications"])
     await stubNotificationApi(page, "granted")
 
-    const { login } = await useMockApi(page)
+    const { login } = await useMockApi(page, { serviceWorker: "preserve" })
+    await setupPushSubscriptionRoutes(page)
     await login(page)
 
-    await page.waitForLoadState("networkidle")
+    await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
 
-    // Dispatch a synthetic service-worker push message that the app's
-    // notification handler should process.
     await page.evaluate(() => {
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          data: {
-            type: "PUSH_NOTIFICATION",
-            payload: {
-              title: "E2E Test Notification",
-              body: "This is a synthetic push test payload",
-              url: "/dashboard",
-              tag: "e2e-push-test",
-            },
-          },
-        })
-      )
+      const dispatch = (
+        window as unknown as { __dispatchMockPushMessage?: (data: unknown) => void }
+      ).__dispatchMockPushMessage
+      dispatch?.({
+        type: "PUSH_NOTIFICATION",
+        recipientUserId: "uuid-1",
+        toast: {
+          title: "E2E Test Notification",
+          body: "This is a synthetic push test payload",
+          url: "/dashboard",
+          data: { url: "/dashboard", severity: "info" },
+          timestamp: Date.now(),
+        },
+      })
     })
 
-    await page.waitForTimeout(1000)
-
-    // The app may render an in-app toast or notification badge.
-    // Accept either form of acknowledgement.
-    const inAppNotification = page
-      .locator('[role="alert"], [role="status"], [data-testid*="notification"]')
-      .filter({ hasText: /E2E Test Notification|test payload/i })
-
-    if (await inAppNotification.isVisible({ timeout: 5000 })) {
-      await expect(inAppNotification.first()).toBeVisible()
-    } else {
-      // The app may show a badge count increment instead of a toast.
-      test.info().annotations.push({
-        type: "info",
-        description: "In-app toast not rendered for push payload — may use badge increment instead",
-      })
-    }
+    const inAppToast = page
+      .locator('[role="status"], [role="alert"]')
+      .filter({ hasText: "E2E Test Notification" })
+    await expect(inAppToast.first()).toBeVisible({ timeout: 10_000 })
   })
 })

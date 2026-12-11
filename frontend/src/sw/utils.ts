@@ -13,6 +13,8 @@ export async function broadcastMessage(message: unknown): Promise<void> {
   }
 }
 
+const BLOCKED_SANITIZE_KEYS = new Set(["__proto__", "constructor", "prototype"])
+
 export function sanitizeValue(value: unknown, depth = 0): unknown {
   if (value === null || value === undefined) return value
   if (depth > 5) return undefined
@@ -28,8 +30,9 @@ export function sanitizeValue(value: unknown, depth = 0): unknown {
   }
 
   if (type === "object") {
-    const result: Record<string, unknown> = {}
+    const result: Record<string, unknown> = Object.create(null)
     for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+      if (BLOCKED_SANITIZE_KEYS.has(key)) continue
       const sanitized = sanitizeValue(nested, depth + 1)
       if (sanitized !== undefined) result[key] = sanitized
     }

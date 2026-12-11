@@ -28,6 +28,9 @@ router = APIRouter(prefix="/auth/sessions", tags=["auth"])
 
 
 def _extract_token(request: Request) -> str | None:
+    cookie_token = request.cookies.get("access_token_v2")
+    if cookie_token:
+        return cookie_token
     auth_header = request.headers.get("Authorization")
     if auth_header:
         scheme, _, value = auth_header.partition(" ")
@@ -35,13 +38,16 @@ def _extract_token(request: Request) -> str | None:
             token = value.strip()
             if token:
                 return token
-    cookie_token = request.cookies.get("access_token_v2")
-    if cookie_token:
-        return cookie_token
     return None
 
 
 def _extract_jti(request: Request) -> str | None:
+    # BE-API-003: prefer the verified active_session populated by auth deps
+    # (works for both gateway HMAC X-User-ID/X-Session-ID and direct JWT auth).
+    active_session = getattr(request.state, "active_session", None)
+    session_jti = getattr(active_session, "jti", None)
+    if isinstance(session_jti, str) and session_jti.strip():
+        return session_jti.strip()
     raw_token = _extract_token(request)
     if not raw_token:
         return None

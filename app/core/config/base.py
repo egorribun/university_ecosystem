@@ -82,9 +82,6 @@ def _validate_positive_float(value: float, *, label: str) -> float:
     return value
 
 
-_logger = get_logger(__name__)
-
-
 # Secret fields whose mounted-file form is part of the supported deployment
 # contract. Keep this allowlist explicit so ordinary configuration cannot be
 # redirected to arbitrary files through a generic ``*_FILE`` convention.

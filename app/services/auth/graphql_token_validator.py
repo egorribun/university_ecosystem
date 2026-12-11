@@ -24,6 +24,7 @@ import uuid as _uuid
 from fastapi import Request
 from redis.exceptions import RedisError
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.revocation import get_revocation_redis_client
@@ -69,9 +70,12 @@ class GraphQLTokenValidator:
         if not self._check_expiry(active_session):
             return None
 
-        # Step 4 — User existence + is_active (fail-closed)
+        # Step 4 — User existence + is_active + session ownership binding (fail-closed)
         user = await self._load_user(user_id_str)
         if user is None or not user.is_active:
+            return None
+        if active_session.user_id != user.id:
+            logger.warning("GraphQL: active session user_id mismatch; denying request")
             return None
 
         # Step 4b — MFA epoch: sessions minted before the last MFA change are dead
@@ -109,8 +113,8 @@ class GraphQLTokenValidator:
                 )
             )
             return result.scalar_one_or_none()
-        except (OSError, ConnectionError) as exc:
-            # RZ-20-04: Narrowed — fail-closed on infra fault (deny, don't accept).
+        except (SQLAlchemyError, OSError, ConnectionError) as exc:  # RZ-22-01
+            # RZ-20-04 / BE-SVC-021: Narrowed — fail-closed on DB/infra fault.
             logger.warning(
                 "GraphQL: DB session load failed; denying request",
                 exception_type=type(exc).__name__,

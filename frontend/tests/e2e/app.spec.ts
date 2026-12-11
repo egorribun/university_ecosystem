@@ -105,7 +105,7 @@ test.describe("University ecosystem app", () => {
     await mock.login(page)
 
     await page.getByRole("link", { name: /Посмотреть все новости|See all news/i }).click()
-    // The card's title link: a hover quick view repeats the title as a heading.
+    // The news card's title link.
     await expect(page.getByRole("link", { name: /Новость дня|News of the day/i })).toBeVisible()
 
     // Wait for the authenticated account's cache effect to persist the feed.
@@ -121,7 +121,7 @@ test.describe("University ecosystem app", () => {
       })
       document.dispatchEvent(new Event("visibilitychange"))
     })
-    await page.reload({ waitUntil: "networkidle" })
+    await page.reload({ waitUntil: "domcontentloaded" })
     await expect(page.getByRole("link", { name: /Новость дня|News of the day/i })).toBeVisible()
 
     // Response bodies live only in memory (RZ-NEW-04), so a new document has no
@@ -171,12 +171,13 @@ test.describe("University ecosystem app", () => {
     // pre-split settings navigation.
     await page.getByRole("tab", { name: /Сессии|Sessions/i }).click()
 
-    // Verify sessions list
-    const sessionsAccordion = page.getByRole("button", {
-      name: /Устройства и сессии|Devices (?:&|and) sessions/i,
-    })
-    await expect(sessionsAccordion).toBeVisible()
-    await sessionsAccordion.click()
+    // Verify sessions list: the tab shows it at once under its heading.
+    await expect(
+      page.getByRole("heading", {
+        level: 2,
+        name: /Устройства и сессии|Devices (?:&|and) sessions/i,
+      })
+    ).toBeVisible()
     await expect(page.getByText("Safari/17.0")).toBeVisible()
 
     const revokeButton = page.getByRole("button", { name: /^Завершить$|^Revoke$/i })
@@ -196,16 +197,15 @@ test.describe("University ecosystem app", () => {
     expect(response.ok()).toBeTruthy()
 
     // 1. Wait for success toast
-    await expect(page.getByText(/Сессия завершена|Session ended/i).first()).toBeVisible({
+    await expect(
+      page.getByRole("status").filter({ hasText: /Сессия завершена|Session ended/i })
+    ).toBeVisible({
       timeout: TEST_TIMEOUTS.long,
     })
 
     // 2. Reload to ensure persistence
     await page.reload()
     await page.getByRole("tab", { name: /Сессии|Sessions/i }).click()
-    await page
-      .getByRole("button", { name: /Устройства и сессии|Devices (?:&|and) sessions/i })
-      .click()
 
     // 3. Verify the revoked state persists and the action is no longer offered.
     await expect(page.getByText(/^Завершена$|^Revoked$/i).first()).toBeVisible({
@@ -260,7 +260,7 @@ test.describe("University ecosystem app", () => {
     const mock = await useMockApi(page)
     await mock.login(page)
 
-    await gotoWithTransientRetry(page, "/settings", { waitUntil: "networkidle" })
+    await gotoWithTransientRetry(page, "/settings", { waitUntil: "domcontentloaded" })
     await expect(page.getByRole("heading", { name: /Settings|Настройки/i })).toBeVisible()
 
     await page.evaluate(() => {
@@ -275,7 +275,7 @@ test.describe("University ecosystem app", () => {
     const mock = await useMockApi(page)
     await mock.login(page)
 
-    await gotoWithTransientRetry(page, "/settings?edit=1", { waitUntil: "networkidle" })
+    await gotoWithTransientRetry(page, "/settings?edit=1", { waitUntil: "domcontentloaded" })
 
     const saveBtn = page.getByRole("button", { name: /Сохранить|Save/i })
     await expect(saveBtn).toBeVisible()

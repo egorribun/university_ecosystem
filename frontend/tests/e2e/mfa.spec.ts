@@ -80,7 +80,9 @@ test.describe("Multi-factor authentication flows", () => {
     await fillOtp(page, "123456")
 
     await expect(
-      page.getByText(/Приложение-аутентификатор подключено|Authenticator app connected/i)
+      page
+        .getByRole("status")
+        .filter({ hasText: /Приложение-аутентификатор подключено|Authenticator app connected/i })
     ).toBeVisible()
     await expect(page.getByText(/Приложение \d|Authenticator \d/i)).toBeVisible()
   })

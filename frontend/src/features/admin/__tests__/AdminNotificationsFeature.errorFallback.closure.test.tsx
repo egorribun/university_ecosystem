@@ -281,11 +281,9 @@ describe("AdminNotificationsFeature defensive error handling", () => {
     await userEvent.type(userIdInput, "55555555-5555-5555-5555-555555555555")
     await userEvent.click(screen.getByRole("button", { name: /Load topics/i }))
     await settleTopicRequest(2)
-    expect(
-      screen.getByText(
-        "Topics loaded for unknown-topic@example.com (ID 55555555-5555-5555-5555-555555555555)."
-      )
-    ).toBeInTheDocument()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Topics loaded for unknown-topic@example.com (ID 55555555-5555-5555-5555-555555555555)."
+    )
     expect(screen.getByText("raw-topic")).toBeInTheDocument()
     expect(vi.mocked(fetchAdminUserTopics)).toHaveBeenLastCalledWith(
       "55555555-5555-5555-5555-555555555555"

@@ -96,6 +96,9 @@ export const sessionsQueryOptions = (userId: string) => ({
   networkMode: "online" as const,
   retry: 2,
   retryDelay,
+  // Active sessions contain sensitive session metadata (IPs, user agents, IDs);
+  // never persist them into IndexedDB.
+  meta: { persist: false },
 })
 
 /**

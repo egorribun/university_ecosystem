@@ -9,7 +9,7 @@ from redis.exceptions import RedisError
 
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.deps.cache import RedisCache, get_cache
+from app.deps.cache import RedisCache, TieredCache, get_cache
 
 from .revocation import get_revocation_redis_client, revoke_with_tombstone
 
@@ -80,6 +80,8 @@ class RedisSessionBackend(SessionBackend):
         await self._redis.set(key, json.dumps(data), ex=ttl)
 
     async def is_session_valid(self, jti: str) -> bool:
+        if await self._revocation_redis.exists(f"revoked:jti:{jti}"):
+            return False
         key = f"{self._prefix}{jti}"
         return await self._redis.get(key) is not None
 
@@ -107,6 +109,8 @@ class RedisSessionBackend(SessionBackend):
 async def get_session_backend() -> SessionBackend:
     if settings.session_storage_backend == "redis":
         cache = get_cache()
+        if isinstance(cache, TieredCache):
+            cache = cache.l2
         if isinstance(cache, RedisCache):
             client = await cache._get_client()
             revocation_client = await get_revocation_redis_client()
@@ -115,8 +119,10 @@ async def get_session_backend() -> SessionBackend:
                 revocation_redis_client=revocation_client,
             )
         # RZ-25-02: Fail-closed in production — NullSessionBackend bypasses revocation.
+        from app.core.config.base import _DEVELOPMENT_ENVIRONMENTS
+
         _env = getattr(settings, "environment", "production").lower()
-        if _env not in {"development", "local", "testing", "test"}:
+        if _env not in _DEVELOPMENT_ENVIRONMENTS:
             raise RuntimeError(
                 "Session storage backend is 'redis' but Redis cache is unavailable. "
                 "NullSessionBackend would bypass session revocation — refusing to start. "

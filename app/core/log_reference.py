@@ -31,7 +31,9 @@ REFERENCE_LENGTH: Final = 16
 
 
 def _key() -> bytes:
-    secret = settings.SECRET_KEY
+    # BE-CORE-004: Use symmetric settings.secret_key rather than settings.SECRET_KEY
+    # (which resolves to the asymmetric RS256 private key PEM in production/staging).
+    secret = settings.secret_key
     raw = secret.encode() if isinstance(secret, str) else secret
     return hmac.new(raw, _PURPOSE, hashlib.sha256).digest()
 

@@ -107,7 +107,7 @@ export const useNotificationStore = create<NotificationState>()(
                   severity,
                   duration,
                 },
-              ],
+              ].slice(-20),
             }),
             false,
             "addToast"

@@ -637,10 +637,10 @@ async def test_check_schedule_skips_duplicate_and_creates_new() -> None:
     lesson_two = SimpleNamespace(id=uuid.uuid4())
     lessons_result = MagicMock()
     lessons_result.scalars.return_value.all.return_value = [lesson_one, lesson_two]
-    duplicate = _db_result(1)
-    new = _db_result(0)
+    existing_result = MagicMock()
+    existing_result.all.return_value = [("dedupe", "Title")]
     db = AsyncMock()
-    db.execute.side_effect = [lessons_result, duplicate, new]
+    db.execute.side_effect = [lessons_result, existing_result]
     expected = object()
     message_one = (
         "Title",
@@ -683,9 +683,8 @@ async def test_check_schedule_uses_scalar_one_legacy_count_fallback() -> None:
     lesson = SimpleNamespace(id=uuid.uuid4())
     lessons_result = MagicMock()
     lessons_result.scalars.return_value.all.return_value = [lesson]
-    legacy_count = MagicMock()
-    legacy_count.scalar_one_or_none.return_value = None
-    legacy_count.scalar_one.return_value = 0
+    existing_empty = MagicMock()
+    existing_empty.all.return_value = []
     expected = object()
     message = (
         "Title",
@@ -697,7 +696,7 @@ async def test_check_schedule_uses_scalar_one_legacy_count_fallback() -> None:
         "dedupe",
     )
     db = AsyncMock()
-    db.execute.side_effect = [lessons_result, legacy_count]
+    db.execute.side_effect = [lessons_result, existing_empty]
 
     with (
         patch.object(api, "resolve_locale", return_value="en"),
@@ -791,3 +790,65 @@ async def test_postgres_missing_column_fallback_recovers_transaction() -> None:
     assert db.execute_calls == 2
     assert db.run_sync_calls == 1
     assert db.savepoints == 1
+
+
+@pytest.mark.asyncio
+async def test_check_schedule_commits_only_when_reminders_created() -> None:
+    user = _user(group_id=uuid.uuid4())
+    response = Response()
+    lesson = SimpleNamespace(id=uuid.uuid4())
+    lessons_result = MagicMock()
+    lessons_result.scalars.return_value.all.return_value = [lesson]
+    message = (
+        "Title",
+        "Body",
+        "tag",
+        {"kind": "schedule"},
+        {"en": "Title"},
+        {"en": "Body"},
+        "dedupe",
+    )
+
+    empty_existing = MagicMock()
+    empty_existing.all.return_value = []
+    db_created = AsyncMock()
+    db_created.execute.side_effect = [lessons_result, empty_existing]
+    with (
+        patch.object(api, "resolve_locale", return_value="en"),
+        patch.object(api, "build_schedule_reminder_message", return_value=message),
+        patch.object(api, "create_notifications_for_users", AsyncMock()),
+        patch.object(api, "translate", return_value="Open schedule"),
+        patch.object(api, "_collect_notifications", AsyncMock(return_value=object())),
+    ):
+        await call_injected(
+            api.check_schedule_and_generate,
+            _request(),
+            response,
+            user=user,
+            lookahead_minutes=15,
+            provides={"AsyncDatabaseSession": db_created},
+        )
+    db_created.commit.assert_awaited_once()
+
+    db_duplicate = AsyncMock()
+    lessons_result_dupe = MagicMock()
+    lessons_result_dupe.scalars.return_value.all.return_value = [lesson]
+    dupe_existing = MagicMock()
+    dupe_existing.all.return_value = [("dedupe", "Title")]
+    db_duplicate.execute.side_effect = [lessons_result_dupe, dupe_existing]
+    with (
+        patch.object(api, "resolve_locale", return_value="en"),
+        patch.object(api, "build_schedule_reminder_message", return_value=message),
+        patch.object(api, "create_notifications_for_users", AsyncMock()) as create,
+        patch.object(api, "_collect_notifications", AsyncMock(return_value=object())),
+    ):
+        await call_injected(
+            api.check_schedule_and_generate,
+            _request(),
+            response,
+            user=user,
+            lookahead_minutes=15,
+            provides={"AsyncDatabaseSession": db_duplicate},
+        )
+    create.assert_not_awaited()
+    db_duplicate.commit.assert_not_awaited()

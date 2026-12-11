@@ -8,7 +8,7 @@
  * Wave 108 — map keyboard shortcuts overlay.
  */
 
-import { useCallback } from "react"
+import { useCallback, useId } from "react"
 import { useTranslation } from "react-i18next"
 import { X as CloseIcon, Keyboard as KeyboardIcon } from "lucide-react"
 import { AnimatePresence, m } from "framer-motion"
@@ -49,6 +49,8 @@ export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps)
   // Behaviour preserved: hook returns boolean (was `boolean | null`; null was
   // already falsy in the downstream conditional render).
   const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")
+  const titleId = useId()
+  const descId = useId()
 
   const handleClose = useCallback(() => onClose(), [onClose])
 
@@ -58,15 +60,16 @@ export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps)
   })
 
   return (
-    <AnimatePresence>
-      {open && (
-        <BodyPortal key="map-shortcuts">
+    <BodyPortal>
+      <AnimatePresence>
+        {open && (
           <m.div
+            key="map-shortcuts"
             className="fixed inset-0 z-modal flex items-center justify-center p-4"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            transition={{ duration: prefersReduced ? 0 : 0.2 }}
           >
             {/* Scrim */}
             <div
@@ -81,7 +84,8 @@ export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps)
               role="dialog"
               data-map-shortcuts-dialog=""
               aria-modal="true"
-              aria-label={t("shortcuts.title")}
+              aria-labelledby={titleId}
+              aria-describedby={descId}
               className="relative w-full max-w-[24rem] overflow-hidden rounded-xl border border-border-subtle bg-surface p-6 shadow-xs"
               initial={prefersReduced ? false : { scale: 0.95, y: 8 }}
               animate={{ scale: 1, y: 0 }}
@@ -94,7 +98,7 @@ export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps)
               <div className="mb-5 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <KeyboardIcon size={18} className="text-brand" aria-hidden="true" />
-                  <h2 className="text-lg font-semibold text-text-primary">
+                  <h2 id={titleId} className="text-lg font-semibold text-text-primary">
                     {t("shortcuts.title")}
                   </h2>
                 </div>
@@ -107,6 +111,9 @@ export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps)
                   <CloseIcon size={16} aria-hidden="true" />
                 </button>
               </div>
+              <p id={descId} className="sr-only">
+                {t("a11y.mapKeyboardHint")}
+              </p>
 
               {/* Shortcut list */}
               <dl className="space-y-3">
@@ -128,8 +135,8 @@ export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps)
               </dl>
             </m.div>
           </m.div>
-        </BodyPortal>
-      )}
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
+    </BodyPortal>
   )
 }

@@ -1,6 +1,6 @@
 /**
  * Wave 126 polish — unit tests for `src/router.ts:getRouter()` factory's
- * SSR auth context flow.
+ * SSR auth context and dehydration flow.
  *
  * Verifies the contract introduced in W126 SW3 + SW4: per-request auth
  * state set by `src/server.ts` via `node:async_hooks` AsyncLocalStorage,
@@ -21,6 +21,7 @@ import {
 import { queryClient as browserQueryClient, setQueryCacheIdentity } from "@/app/queryClient"
 import { dashboardEventsQueryKey } from "@/hooks/useDashboardEvents"
 import { dashboardStoriesQueryKey } from "@/hooks/useDashboardStories"
+import { RoutePendingState } from "@/components/feedback/RoutePendingState"
 import { getRouter, type RouterContext } from "../router"
 
 type SsrAuthGetter = (() => RouterContext["auth"] | undefined) | undefined
@@ -58,7 +59,7 @@ describe("router.getRouter() — Wave 126 SSR auth context", { timeout: 60000 },
     }
   })
 
-  it("keeps the module-level server router request-independent", async () => {
+  it("does not allocate a module-level server router on import and scopes nonces to getRouter()", async () => {
     vi.stubEnv("SSR", true)
     const globals = globalThis as typeof globalThis & {
       __ssrNonceGetter__?: () => string | undefined
@@ -71,7 +72,7 @@ describe("router.getRouter() — Wave 126 SSR auth context", { timeout: 60000 },
       vi.resetModules()
       const freshRouterModule = await import("../router")
       expect(nonceGetter).not.toHaveBeenCalled()
-      expect(freshRouterModule.router.options.ssr).toBeUndefined()
+      expect("router" in freshRouterModule).toBe(false)
       expect(freshRouterModule.getRouter().options.ssr).toEqual({
         nonce: "request-scoped-nonce",
       })
@@ -348,19 +349,11 @@ describe("router.getRouter() — Wave 126 SSR auth context", { timeout: 60000 },
 
   it("provides an accessible visible pending component for suspended routes", () => {
     globalThis.__ssrAuthGetter__ = undefined
-    const pending = getRouter().options.defaultPendingComponent?.({})
+    const options = getRouter().options
 
-    expect(pending).toMatchObject({
-      type: "div",
-      props: {
-        role: "status",
-        "aria-live": "polite",
-        children: expect.objectContaining({
-          type: "span",
-          props: { children: "Loading…" },
-        }),
-      },
-    })
+    // The localized status itself is covered by RoutePendingState.test.tsx.
+    expect(options.defaultPendingComponent).toBe(RoutePendingState)
+    expect(options.defaultPendingMs).toBe(0)
   })
 
   it("uses history-entry scroll restoration while filter replacements opt out separately", () => {

@@ -173,9 +173,10 @@ async def test_enforce_fresh_mfa_expired(mock_request):
 async def test_get_locale_preferred(mock_request):
     user = MagicMock(spec=User)
     user.preferred_locale = "ru"
-    with patch("app.api.deps.localization.resolve_locale", return_value="en"):
-        locale = get_locale(mock_request, user)
-        assert locale == "ru"
+    mock_request.query_params = {}
+    mock_request.headers = {"accept-language": "en"}
+    locale = await get_locale(mock_request, user)
+    assert locale == "ru"
 
 
 @pytest.mark.asyncio
@@ -312,7 +313,7 @@ async def test_get_locale_header_fallback(mock_request):
     user = MagicMock(spec=User)
     user.preferred_locale = None
     with patch("app.api.deps.localization.resolve_locale", return_value="fr"):
-        locale = get_locale(mock_request, user)
+        locale = await get_locale(mock_request, user)
         assert locale == "fr"
 
 

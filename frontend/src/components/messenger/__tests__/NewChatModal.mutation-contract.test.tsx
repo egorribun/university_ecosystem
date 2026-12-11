@@ -240,8 +240,8 @@ describe("NewChatModal motion/layout mutation contract", () => {
     render(<NewChatModal open onClose={() => {}} onSelect={() => {}} onCreateGroup={() => {}} />, {
       wrapper,
     })
-    // The input itself must be full width: TextField's default leaves the
-    // <input> at `w-auto` (about 20ch), narrower than the mode switch above.
+    // The input itself must be full width: a `w-auto` <input> stays about
+    // 20ch wide, narrower than the mode switch above.
     const expectFullWidth = (input: HTMLElement) => {
       expect(input).toHaveClass("w-full")
       expect(input).not.toHaveClass("w-auto")

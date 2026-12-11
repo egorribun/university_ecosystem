@@ -150,3 +150,55 @@ async def test_read_component_covers_every_legacy_read_factory() -> None:
                 )
     finally:
         await container.close()
+
+
+@pytest.mark.asyncio
+async def test_read_component_query_bus_resolves_handlers_from_read_replica_and_omits_command_bus() -> (
+    None
+):
+    """BE-CORE-008: READ_COMPONENT QueryBus must use read-replica handlers and not expose CommandBus."""
+    import uuid
+    from unittest.mock import AsyncMock
+
+    from dishka.exceptions import NoFactoryError
+
+    from app.core.di.read_replica import READ_COMPONENT
+    from app.core.protocols import AsyncDatabaseSession
+    from app.cqrs.bus import CommandBus, QueryBus
+    from app.cqrs.queries import GetScheduleHandler, GetScheduleQuery
+
+    container = create_dishka_container()
+    try:
+        async with container() as request_container:
+            write_session = await request_container.get(AsyncDatabaseSession)
+            read_session = await request_container.get(
+                AsyncDatabaseSession, component=READ_COMPONENT
+            )
+            read_handler = await request_container.get(
+                GetScheduleHandler, component=READ_COMPONENT
+            )
+            write_handler = await request_container.get(GetScheduleHandler)
+            assert read_handler.db is read_session
+            assert write_handler.db is write_session
+
+            read_handle = AsyncMock(return_value=["replica-row"])
+            write_handle = AsyncMock(return_value=["primary-row"])
+            read_handler.handle = read_handle
+            write_handler.handle = write_handle
+
+            read_bus = await request_container.get(QueryBus, component=READ_COMPONENT)
+            result = await read_bus.execute(
+                GetScheduleQuery(group_id=uuid.uuid4(), locale="en", if_none_match=None)
+            )
+
+            assert result == ["replica-row"]
+            read_handle.assert_awaited_once()
+            write_handle.assert_not_awaited()
+
+            default_command_bus = await request_container.get(CommandBus)
+            assert isinstance(default_command_bus, CommandBus)
+
+            with pytest.raises(NoFactoryError):
+                await request_container.get(CommandBus, component=READ_COMPONENT)
+    finally:
+        await container.close()

@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react"
 import { Link } from "@tanstack/react-router"
 import { Mail } from "lucide-react"
 // Keep the shared logo as a real immutable asset instead of an inline data URI.
@@ -7,6 +8,8 @@ import { Mail } from "lucide-react"
 // initial HTML small without changing the rendered image contract.
 import guuLogo from "@/assets/guu_logo.png?url&no-inline"
 import SmartImage from "@/components/media/SmartImage"
+import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
+import { getCampusDateKey } from "@/utils/campusTimezone"
 import { useTranslation } from "react-i18next"
 
 // MainLayout owns route visibility. The footer itself stays deterministic
@@ -35,9 +38,21 @@ function TelegramIcon() {
   )
 }
 
+const subscribeToHydration = () => () => undefined
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
+
 export default function Footer() {
   const { t } = useTranslation(["navigation"])
-  const currentYear = new Date().getFullYear()
+  const timeZone = useCampusTimezone()
+  const isClient = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
+  const now = new Date()
+  const campusDateKey = getCampusDateKey(now, timeZone)
+  const currentYear = campusDateKey
+    ? Number(campusDateKey.slice(0, 4))
+    : isClient
+      ? now.getFullYear()
+      : now.getUTCFullYear()
 
   return (
     <footer

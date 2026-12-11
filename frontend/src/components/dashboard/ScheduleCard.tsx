@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/Skeleton"
 import { cn } from "@/utils/cn"
 import { useDashboardSchedule, type DashboardLesson } from "@/hooks/useDashboardSchedule"
 import { useScheduleConfig } from "@/hooks/useScheduleConfig"
+import { resolveLessonTypeLabel } from "@/components/schedule/scheduleUtils"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { getCampusClockParts } from "@/utils/campusTimezone"
 import { fmtTime, nowParity, parseMinutes } from "@/utils/scheduleUtils"
@@ -281,7 +282,10 @@ export const ScheduleCard = memo(function ScheduleCard({
                     style={{ "--stagger-i": idx } as React.CSSProperties}
                   >
                     <div className="flex w-full items-center justify-between gap-3">
-                      <span className="text-base font-semibold leading-tight text-text-primary line-clamp-2">
+                      <span
+                        className="text-base font-semibold leading-tight text-text-primary line-clamp-2"
+                        title={l.subject}
+                      >
                         {l.subject}
                       </span>
                       <span className="shrink-0 text-sm font-medium tabular-nums text-brand">
@@ -305,7 +309,11 @@ export const ScheduleCard = memo(function ScheduleCard({
                         size="sm"
                         tone="default"
                         variant="outline"
-                        label={lessonTypeLabels.get(l.lesson_type) ?? l.lesson_type}
+                        label={resolveLessonTypeLabel(
+                          lessonTypeLabels,
+                          l.lesson_type,
+                          l.lesson_type_display
+                        )}
                       />
                       <span className="opacity-heavy">
                         {t("dashboard:lessonMeta", { teacher: l.teacher, room: l.room })}

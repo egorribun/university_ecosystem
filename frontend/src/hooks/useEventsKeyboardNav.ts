@@ -42,11 +42,12 @@ export function useEventsKeyboardNav(items: EventItem[]) {
       if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
 
       // Skip if focused in input, textarea, dialog, or contenteditable
-      const target = e.target as HTMLElement
+      const target = e.target instanceof Element ? e.target : null
+      if (!target) return
       const tag = target.tagName
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return
       if (target.closest("[role='dialog']")) return
-      if (target.isContentEditable) return
+      if (target instanceof HTMLElement && target.isContentEditable) return
       if (e.key === "Enter" && target.closest("button, a, [role='button'], [role='link']")) {
         return
       }

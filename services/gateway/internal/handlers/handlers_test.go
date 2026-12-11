@@ -384,14 +384,13 @@ func (m *mockFileProcessingServiceClient) ProcessFile(ctx context.Context, in *p
 
 func TestFileProcessSyncHandler_Errors(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	ctx := context.Background()
 
 	t.Run("nil_conn", func(t *testing.T) {
 		router := gin.New()
-		router.POST("/sync", FileProcessSyncHandler(ctx, nil, nil, logger))
+		router.POST("/sync", FileProcessSyncHandler(nil, nil, logger))
 
 		w := httptest.NewRecorder()
-		req := newRequestWithChildContext(t, ctx, http.MethodPost, "/sync", bytes.NewReader([]byte("{}")))
+		req := newRequestWithChildContext(t, t.Context(), http.MethodPost, "/sync", bytes.NewReader([]byte("{}")))
 		router.ServeHTTP(w, req)
 
 		assert.Equal(t, http.StatusServiceUnavailable, w.Code)
@@ -401,10 +400,10 @@ func TestFileProcessSyncHandler_Errors(t *testing.T) {
 	t.Run("invalid_json", func(t *testing.T) {
 		dummyConn := &grpc.ClientConn{}
 		router := gin.New()
-		router.POST("/sync", FileProcessSyncHandler(ctx, dummyConn, nil, logger))
+		router.POST("/sync", FileProcessSyncHandler(dummyConn, nil, logger))
 
 		w := httptest.NewRecorder()
-		req := newRequestWithChildContext(t, ctx, http.MethodPost, "/sync", bytes.NewReader([]byte("{invalid-json}")))
+		req := newRequestWithChildContext(t, t.Context(), http.MethodPost, "/sync", bytes.NewReader([]byte("{invalid-json}")))
 		router.ServeHTTP(w, req)
 
 		assert.Equal(t, http.StatusBadRequest, w.Code)
@@ -422,11 +421,11 @@ func TestFileProcessSyncHandler_Errors(t *testing.T) {
 		router.POST("/sync", func(c *gin.Context) {
 			c.Set("tenant_id", "tenant-from-context")
 			c.Next()
-		}, FileProcessSyncHandler(ctx, dummyConn, mockClient, logger))
+		}, FileProcessSyncHandler(dummyConn, mockClient, logger))
 
 		w := httptest.NewRecorder()
 		reqBody := `{"id":"550e8400-e29b-41d4-a716-446655440000","type":"resize","source_key":"in.png","dest_key":"out.png"}`
-		req := newRequestWithChildContext(t, ctx, http.MethodPost, "/sync", bytes.NewReader([]byte(reqBody)))
+		req := newRequestWithChildContext(t, t.Context(), http.MethodPost, "/sync", bytes.NewReader([]byte(reqBody)))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer test-token")
 		router.ServeHTTP(w, req)
@@ -462,11 +461,11 @@ func TestFileProcessSyncHandler_Errors(t *testing.T) {
 				}
 				var logs bytes.Buffer
 				router := gin.New()
-				router.POST("/sync", FileProcessSyncHandler(ctx, dummyConn, mockClient, logging.NewJSONLogger(&logs, nil)))
+				router.POST("/sync", FileProcessSyncHandler(dummyConn, mockClient, logging.NewJSONLogger(&logs, nil)))
 
 				w := httptest.NewRecorder()
 				reqBody := `{"id":"550e8400-e29b-41d4-a716-446655440000","type":"resize","source_key":"in.png","dest_key":"out.png"}`
-				req := newRequestWithChildContext(t, ctx, http.MethodPost, "/sync", bytes.NewReader([]byte(reqBody)))
+				req := newRequestWithChildContext(t, t.Context(), http.MethodPost, "/sync", bytes.NewReader([]byte(reqBody)))
 				req.Header.Set("Content-Type", "application/json")
 				router.ServeHTTP(w, req)
 
@@ -484,11 +483,11 @@ func TestFileProcessSyncHandler_Errors(t *testing.T) {
 			err: errors.New("raw non-grpc error"),
 		}
 		router := gin.New()
-		router.POST("/sync", FileProcessSyncHandler(ctx, dummyConn, mockClient, logger))
+		router.POST("/sync", FileProcessSyncHandler(dummyConn, mockClient, logger))
 
 		w := httptest.NewRecorder()
 		reqBody := `{"id":"550e8400-e29b-41d4-a716-446655440000","type":"resize","source_key":"in.png","dest_key":"out.png"}`
-		req := newRequestWithChildContext(t, ctx, http.MethodPost, "/sync", bytes.NewReader([]byte(reqBody)))
+		req := newRequestWithChildContext(t, t.Context(), http.MethodPost, "/sync", bytes.NewReader([]byte(reqBody)))
 		req.Header.Set("Content-Type", "application/json")
 		router.ServeHTTP(w, req)
 
@@ -519,7 +518,6 @@ func (s *spyFileProcessingClient) ProcessFile(ctx context.Context, in *pb.Proces
 // TestFileProcessSyncHandler_Errors — here we exercise only the dispatch branch.
 func TestProxyOrFileHandler_Dispatch(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	ctx := context.Background()
 
 	const proxySentinelStatus = http.StatusTeapot // 418 — unmistakable proxy sentinel
 	const proxySentinelBody = "proxied-ok"
@@ -547,7 +545,7 @@ func TestProxyOrFileHandler_Dispatch(t *testing.T) {
 		r := gin.New()
 		// The /v1/*path wildcard makes c.Param("path") resolve to the captured
 		// suffix (handlers.go:94). Any() registers the handler for all verbs.
-		r.Any("/v1/*path", ProxyOrFileHandler(proxy, nil, ctx, dummyConn, grpcMock, logger))
+		r.Any("/v1/*path", ProxyOrFileHandler(proxy, nil, dummyConn, grpcMock, logger))
 		return r
 	}
 
@@ -603,7 +601,7 @@ func TestProxyOrFileHandler_Dispatch(t *testing.T) {
 func TestFileProcessSyncHandler_ReturnsServiceUnavailableWhenGrpcConnNil(t *testing.T) {
 	router := gin.New()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	router.POST("/sync", FileProcessSyncHandler(context.Background(), nil, nil, logger))
+	router.POST("/sync", FileProcessSyncHandler(nil, nil, logger))
 
 	reqBody := `{"id":"550e8400-e29b-41d4-a716-446655440000","type":"resize","source_key":"in.png","dest_key":"out.png"}`
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/sync", bytes.NewReader([]byte(reqBody)))
@@ -632,7 +630,7 @@ func TestFileProcessSyncHandler_PropagatesAuthorizationHeader(t *testing.T) {
 		},
 	}
 
-	router.POST("/sync", FileProcessSyncHandler(context.Background(), dummyConn, clientMock, logger))
+	router.POST("/sync", FileProcessSyncHandler(dummyConn, clientMock, logger))
 
 	reqBody := `{"id":"550e8400-e29b-41d4-a716-446655440000","type":"resize","source_key":"in.png","dest_key":"out.png"}`
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/sync", bytes.NewReader([]byte(reqBody)))
@@ -664,7 +662,6 @@ func TestFileProcessSyncHandler_RejectsUntrustedTenantHeaderFallback(t *testing.
 
 	router := gin.New()
 	router.POST("/sync", FileProcessSyncHandler(
-		context.Background(),
 		&grpc.ClientConn{},
 		clientMock,
 		slog.New(slog.NewJSONHandler(io.Discard, nil)),
@@ -686,6 +683,23 @@ func TestFileProcessSyncHandler_RejectsUntrustedTenantHeaderFallback(t *testing.
 	assert.Equal(t, http.StatusOK, recorder.Code)
 	md, _ := metadata.FromOutgoingContext(capturedCtx)
 	assert.Empty(t, md.Get("x-tenant-id"))
+}
+
+func TestFileProcessSyncHandler_NilFileClient(t *testing.T) {
+	router := gin.New()
+	router.POST("/sync", FileProcessSyncHandler(
+		&grpc.ClientConn{},
+		nil,
+		slog.New(slog.NewJSONHandler(io.Discard, nil)),
+	))
+
+	reqBody := `{"id":"550e8400-e29b-41d4-a716-446655440000","type":"resize","source_key":"in.png","dest_key":"out.png"}`
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/sync", bytes.NewReader([]byte(reqBody)))
+	req.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, req)
+
+	assert.Equal(t, http.StatusServiceUnavailable, recorder.Code)
 }
 
 type mockFileProcessingClientWithCtx struct {

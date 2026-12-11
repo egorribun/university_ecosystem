@@ -213,7 +213,7 @@ export async function runCommand(command, args, description, options = {}) {
 
 async function ensureBuild() {
   if (process.env.SKIP_BUILD) {
-    if (!existsSync(distDir)) {
+    if (!existsSync(path.join(distDir, "index.html"))) {
       throw new Error("SKIP_BUILD set but dist/ missing — run `npm run build` first")
     }
     console.log(`[skip-build] using existing dist/ (set VITE_LHCI=true to ensure auth bypass)`)
@@ -636,7 +636,13 @@ async function main() {
   console.log(`LHRs saved to: ${path.relative(frontendRoot, lhrDir)}/`)
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : ""
+if (
+  invokedPath &&
+  (process.platform === "win32"
+    ? invokedPath.toLowerCase() === __filename.toLowerCase()
+    : invokedPath === __filename)
+) {
   main()
     .then(() => {
       // W162 SW2 — explicit process.exit(0) ensures the wrapper terminates

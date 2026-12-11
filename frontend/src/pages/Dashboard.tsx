@@ -119,7 +119,6 @@ function EventsCardSkeleton() {
 export default function Dashboard() {
   const { t } = useTranslation(["dashboard", "common"])
   const { user, loading: authLoading } = useAuth()
-  const isNarrow = useMediaQuery(`(max-width: ${breakpoints.dashboard})`)
   const isStoriesInHero = useMediaQuery(`(min-width: ${breakpoints.storiesInHero})`)
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const { language } = useLanguage()
@@ -237,8 +236,6 @@ export default function Dashboard() {
             mm={mm}
             dateStr={dateStr}
             isClockReady={clockReady}
-            isNarrow={isNarrow}
-            prefersReducedMotion={prefersReducedMotion}
             storiesSlot={
               isStoriesInHero ? (
                 <DashboardStories

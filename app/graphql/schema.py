@@ -23,6 +23,7 @@ from strawberry.fastapi import GraphQLRouter
 
 from app.api.validation import raise_unauthorized
 from app.core.config import settings
+from app.core.config.base import _DEVELOPMENT_ENVIRONMENTS
 from app.core.localization import resolve_locale
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
@@ -66,7 +67,7 @@ def _verify_gateway_identity_signature(
         )
     internal_secret = str(raw_internal_secret)
     if not internal_secret:
-        if environment == "production":
+        if environment not in _DEVELOPMENT_ENVIRONMENTS:
             raise_unauthorized(
                 resolve_locale(request=request), "errors.auth.credentials_invalid"
             )
@@ -85,7 +86,11 @@ def _verify_gateway_identity_signature(
     expected = hmac.new(
         internal_secret.encode(), payload.encode(), hashlib.sha256
     ).hexdigest()
-    if not signature or not secrets.compare_digest(expected, signature):
+    if (
+        not signature
+        or not signature.isascii()
+        or not secrets.compare_digest(expected, signature)
+    ):
         logger.warning("GraphQL gateway identity signature verification failed")
         raise_unauthorized(
             resolve_locale(request=request), "errors.auth.credentials_invalid"

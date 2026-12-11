@@ -20,6 +20,15 @@ from app.core.middleware.content_size import ContentSizeLimitMiddleware
 _MAX_BYTES = 1024
 
 
+def _chunks(data: bytes | str):
+    raw = data.encode() if isinstance(data, str) else data
+
+    async def _gen():
+        yield raw
+
+    return _gen()
+
+
 def _build_test_app(max_bytes: int = _MAX_BYTES) -> FastAPI:
     """Construct a minimal FastAPI app with the content-size middleware."""
     test_app = FastAPI()
@@ -165,7 +174,7 @@ async def test_chunked_transfer_within_limit(client: AsyncClient):
     payload = b"chunk-data-" * 10  # 110 bytes
     response = await client.post(
         "/echo",
-        content=payload,
+        content=_chunks(payload),
         headers={"transfer-encoding": "chunked"},
     )
     assert response.status_code == 200
@@ -184,7 +193,7 @@ async def test_chunked_transfer_exceeds_limit(client: AsyncClient):
     payload = b"x" * (_MAX_BYTES + 100)
     response = await client.post(
         "/echo",
-        content=payload,
+        content=_chunks(payload),
         headers={"transfer-encoding": "chunked"},
     )
     assert response.status_code == 413
@@ -201,7 +210,7 @@ async def test_body_replay_full_content(client: AsyncClient):
     payload = "important-data-12345"
     response = await client.post(
         "/echo",
-        content=payload,
+        content=_chunks(payload),
         headers={"transfer-encoding": "chunked"},
     )
     assert response.status_code == 200
@@ -283,7 +292,7 @@ async def test_memory_buffer_threshold_boundary():
         payload = b"B" * threshold
         response = await ac.post(
             "/echo",
-            content=payload,
+            content=_chunks(payload),
             headers={"transfer-encoding": "chunked"},
         )
     assert response.status_code == 200
@@ -308,7 +317,7 @@ async def test_tempfile_spill_path():
         payload = b"S" * body_size
         response = await ac.post(
             "/echo",
-            content=payload,
+            content=_chunks(payload),
             headers={"transfer-encoding": "chunked"},
         )
     assert response.status_code == 200
@@ -369,7 +378,7 @@ async def test_delete_with_chunked_body():
         response = await ac.request(
             "DELETE",
             "/delete-with-body",
-            content=b"x" * 50,
+            content=_chunks(b"x" * 50),
             headers={"transfer-encoding": "chunked"},
         )
         assert response.status_code == 200
@@ -378,7 +387,7 @@ async def test_delete_with_chunked_body():
         response_too_large = await ac.request(
             "DELETE",
             "/delete-with-body",
-            content=b"x" * 150,
+            content=_chunks(b"x" * 150),
             headers={"transfer-encoding": "chunked"},
         )
         assert response_too_large.status_code == 413

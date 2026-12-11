@@ -387,8 +387,12 @@ describe("ChatWindow — attachments (W205)", () => {
     )
     const link = screen.getByRole("link", { name: /report\.pdf/ })
     expect(link.getAttribute("href")).toBe("https://example.com/report.pdf")
-    // size rendered as KB → 4096 / 1024 = 4.0
-    expect(screen.getByText("4.0 KB")).toBeTruthy()
+    // size rendered in KB through the locale (4096 / 1024 = 4, one decimal)
+    expect(
+      screen.getByText(
+        'messenger:attachmentSize|{"size":4,"formatParams":{"size":{"minimumFractionDigits":1,"maximumFractionDigits":1}}}'
+      )
+    ).toBeTruthy()
   })
 
   it("renders an image attachment with a non-sanitizable url as null (no img)", () => {

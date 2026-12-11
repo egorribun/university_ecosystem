@@ -1,5 +1,22 @@
+type CampusTimezoneModule = typeof import("@/contexts/CampusTimezoneContext")
+
 import { fireEvent, render, screen } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+const campusTimezoneMock = vi.hoisted(() => ({
+  override: undefined as string | null | undefined,
+}))
+
+vi.mock("@/contexts/CampusTimezoneContext", async (importOriginal) => {
+  const actual = await importOriginal<CampusTimezoneModule>()
+  return {
+    ...actual,
+    useCampusDisplayTimezone: () =>
+      campusTimezoneMock.override !== undefined
+        ? campusTimezoneMock.override
+        : actual.useCampusDisplayTimezone(),
+  }
+})
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -30,6 +47,9 @@ function isoDateOffset(offset: number): string {
 }
 
 describe("ActivityTimeline closure paths", () => {
+  afterEach(() => {
+    campusTimezoneMock.override = undefined
+  })
   it("does not render before the initial load and renders the empty state", () => {
     const { rerender } = render(
       <ActivityTimeline
@@ -133,5 +153,34 @@ describe("ActivityTimeline closure paths", () => {
     expect(
       screen.queryByRole("button", { name: "activity:timeline.showMore" })
     ).not.toBeInTheDocument()
+  })
+
+  it("falls back to local clock dates when campus display timezone is unavailable", () => {
+    campusTimezoneMock.override = null
+    const today = isoDateOffset(0)
+    const yesterday = isoDateOffset(-1)
+
+    render(
+      <ActivityTimeline
+        hasInitiallyLoaded
+        attendance={{
+          percent: 100,
+          present: 2,
+          total: 2,
+          trend: 0,
+          periodLabel: "week",
+          periodKey: "7d",
+          recent: [
+            { date: `${today}T09:00:00Z`, status: "present", course: "Math" },
+            { date: `${yesterday}T09:00:00Z`, status: "present", course: "Physics" },
+          ],
+        }}
+        attendanceStatusLabel={attendanceStatusLabel}
+        formatDate={formatDate}
+      />
+    )
+
+    expect(screen.getByText("activity:timeline.today")).toBeInTheDocument()
+    expect(screen.getByText("activity:timeline.yesterday")).toBeInTheDocument()
   })
 })

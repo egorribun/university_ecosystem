@@ -10,6 +10,8 @@ gracefully falls back to the standard asyncio event loop.
 
 from __future__ import annotations
 
+import warnings
+
 from app.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -26,7 +28,9 @@ def configure_uvloop() -> bool:
 
         import uvloop
 
-        asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())
         logger.info("uvloop installed as default event loop")
         return True
     except ImportError:
@@ -45,7 +49,9 @@ def get_loop_implementation() -> str:
     try:
         import asyncio
 
-        loop = asyncio.get_event_loop_policy()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            loop = asyncio.get_event_loop_policy()
         return type(loop).__name__
     except Exception:  # RZ-22-01-JUSTIFIED: optional dependency — loop detection failure returns "unknown" (reviewed TD-27-04)
         return "unknown"

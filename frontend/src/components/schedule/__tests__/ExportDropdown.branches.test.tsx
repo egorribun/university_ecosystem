@@ -88,16 +88,22 @@ describe("ExportDropdown — branches", () => {
     expect(shouldShowExportSpinner(false, "png")).toBe(true)
     expect(shouldShowExportSpinner(true, null)).toBe(true)
     expect(getExportChevronClass(false)).toBe(
-      "shrink-0 opacity-50 transition-transform duration-200 "
+      "shrink-0 opacity-50 transition-transform duration-200 motion-reduce:transition-none "
     )
     expect(getExportChevronClass(true)).toBe(
-      "shrink-0 opacity-50 transition-transform duration-200 rotate-180"
+      "shrink-0 opacity-50 transition-transform duration-200 motion-reduce:transition-none rotate-180"
     )
     expect(getExportMenuMotion()).toEqual({
       initial: { opacity: 0, y: -4, scale: 0.95 },
       animate: { opacity: 1, y: 0, scale: 1 },
       exit: { opacity: 0, y: -4, scale: 0.95 },
       transition: { duration: 0.15 },
+    })
+    expect(getExportMenuMotion(true)).toEqual({
+      initial: { opacity: 1, y: 0, scale: 1 },
+      animate: { opacity: 1, y: 0, scale: 1 },
+      exit: { opacity: 0, y: 0, scale: 1 },
+      transition: { duration: 0 },
     })
   })
 
@@ -295,7 +301,7 @@ describe("ExportDropdown — branches", () => {
     await user.click(screen.getByRole("menuitem", { name: "schedule:export.googleCalendar" }))
 
     expect(openSpy).toHaveBeenCalledTimes(1)
-    expect(openSpy).toHaveBeenCalledWith(calendarUrl, "_blank", "noopener")
+    expect(openSpy).toHaveBeenCalledWith(calendarUrl, "_blank", "noopener,noreferrer")
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
     openSpy.mockRestore()
   })
@@ -492,6 +498,34 @@ describe("ExportDropdown — branches", () => {
       expect(openSpy).not.toHaveBeenCalled()
     } finally {
       openSpy.mockRestore()
+    }
+  })
+
+  it("wires reduced-motion classes and zero-duration menu transitions when reduced motion is preferred", async () => {
+    const user = userEvent.setup()
+    const matchMediaSpy = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+    }))
+    try {
+      render(<ExportDropdown isExporting gridRef={gridRefWithEl()} />)
+      const button = trigger()
+      const triggerSpinner = button.querySelector(".animate-spin")
+      expect(triggerSpinner).toHaveClass("motion-reduce:animate-none")
+      expect(triggerSpinner).toHaveAttribute("aria-hidden", "true")
+      const icons = button.querySelectorAll("svg")
+      expect(icons[icons.length - 1]).toHaveClass("motion-reduce:transition-none")
+
+      await user.click(button)
+      expect(screen.getByRole("menu")).toBeInTheDocument()
+    } finally {
+      matchMediaSpy.mockRestore()
     }
   })
 })

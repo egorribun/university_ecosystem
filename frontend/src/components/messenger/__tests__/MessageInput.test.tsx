@@ -282,6 +282,57 @@ describe("MessageInput", () => {
     })
   })
 
+  describe("composer height", () => {
+    it("grows with a multi-line draft and shrinks back once it is cleared", () => {
+      render(<MessageInput onSend={() => {}} />)
+      const textarea = screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: "messenger:typeMessage",
+      })
+      // jsdom has no layout: report 24 px per line, as a browser would.
+      Object.defineProperty(textarea, "scrollHeight", {
+        configurable: true,
+        get: () => textarea.value.split("\n").length * 24,
+      })
+
+      fireEvent.change(textarea, { target: { value: "one\ntwo\nthree" } })
+      expect(textarea.style.height).toBe("72px")
+
+      fireEvent.change(textarea, { target: { value: "" } })
+      expect(textarea.style.height).toBe("24px")
+    })
+  })
+
+  describe("attach menu dismissal", () => {
+    const openAttachMenu = () => {
+      render(
+        <div>
+          <p data-testid="outside">outside</p>
+          <MessageInput onSend={() => {}} />
+        </div>
+      )
+      const toggle = screen.getByRole("button", { name: "messenger:aria.attachments" })
+      fireEvent.click(toggle)
+      expect(toggle).toHaveAttribute("aria-expanded", "true")
+      return toggle
+    }
+
+    it("closes on Escape and returns focus to the attach button", () => {
+      const toggle = openAttachMenu()
+      act(() => document.querySelector<HTMLButtonElement>("#chat-attach-type-photo")!.focus())
+      fireEvent.keyDown(document, { key: "Escape" })
+      expect(toggle).toHaveAttribute("aria-expanded", "false")
+      expect(toggle).toHaveFocus()
+    })
+
+    it("closes on a press outside, not on one inside the menu", () => {
+      const toggle = openAttachMenu()
+      fireEvent.mouseDown(document.querySelector("#chat-attach-type-document")!)
+      expect(toggle).toHaveAttribute("aria-expanded", "true")
+      fireEvent.mouseDown(screen.getByTestId("outside"))
+      expect(toggle).toHaveAttribute("aria-expanded", "false")
+    })
+  })
+
   describe("send behaviour", () => {
     it("send button is disabled when no text + no files", () => {
       render(<MessageInput onSend={() => {}} />)
@@ -323,6 +374,30 @@ describe("MessageInput", () => {
 
       fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false })
       await waitFor(() => expect(textarea).toHaveValue(""))
+    })
+
+    it("says why the draft is still there when the send is refused or rejected", async () => {
+      const onSend = vi.fn<(text: string, files: File[]) => Promise<boolean>>()
+      onSend
+        .mockResolvedValueOnce(false)
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValueOnce(true)
+      render(<MessageInput onSend={onSend} />)
+      const textarea = screen.getByRole("textbox", { name: "messenger:typeMessage" })
+      fireEvent.change(textarea, { target: { value: "Retry me" } })
+      expect(screen.queryByRole("alert")).toBeNull()
+
+      fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false })
+      expect(await screen.findByRole("alert")).toHaveTextContent("messenger:error.sendFailed")
+
+      fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false })
+      await waitFor(() => expect(onSend).toHaveBeenCalledTimes(2))
+      expect(await screen.findByRole("alert")).toHaveTextContent("messenger:error.sendFailed")
+
+      // A new attempt clears the notice; a delivered message keeps it cleared.
+      fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false })
+      await waitFor(() => expect(textarea).toHaveValue(""))
+      expect(screen.queryByRole("alert")).toBeNull()
     })
 
     it("keeps text typed while the send is still pending", async () => {

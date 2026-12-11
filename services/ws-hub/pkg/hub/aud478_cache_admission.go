@@ -117,7 +117,9 @@ func (h *Hub) startAuthCacheAdmission(appCtx context.Context) {
 		firstResetDone = true
 		h.Logger.InfoContext(appCtx, "Authorization cache reset at startup; WebSocket admission enabled")
 	}
-	StartTrackedGoroutine(func() { h.runAuthCacheAdmission(appCtx, firstResetDone) })
+	h.startAdmissionWatcher(appCtx, func(watchCtx context.Context) {
+		h.runAuthCacheAdmission(watchCtx, firstResetDone)
+	})
 }
 
 // runAuthCacheAdmission drives reconnect detection, resubscription and reset until the

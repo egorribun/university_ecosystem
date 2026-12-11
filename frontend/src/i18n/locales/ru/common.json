@@ -22,6 +22,7 @@
   "search": {
     "resultCount": "Найдено результатов: {{count}}",
     "loading": "Поиск…",
+    "searching": "Поиск…",
     "activeResult": "Выбранный результат: {{title}}",
     "title": "Поиск",
     "placeholder": "Поиск…",
@@ -42,13 +43,6 @@
     "switchToLight": "Включить светлую тему",
     "switchToDark": "Включить тёмную тему"
   },
-  "strength": {
-    "very_weak": "Очень слабый",
-    "weak": "Слабый",
-    "medium": "Средний",
-    "strong": "Сильный",
-    "very_strong": "Очень сильный"
-  },
   "notifications": {
     "relevance": {
       "high": "Высокая важность",
@@ -66,6 +60,10 @@
   },
   "select": {
     "placeholder": "Выберите..."
+  },
+  "placeholders": {
+    "email": "name@university.edu",
+    "inviteCode": "ABCD-1234"
   },
   "dialogs": {
     "unsavedChanges": {

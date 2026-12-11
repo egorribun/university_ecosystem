@@ -448,7 +448,7 @@ class NatsTaskBroker:
             if self._js:
                 await self._js.publish(
                     subject,
-                    json.dumps(payload).encode(),
+                    orjson.dumps(payload, default=str),
                     headers=msg_headers,
                 )
 

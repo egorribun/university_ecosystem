@@ -9,6 +9,7 @@ import {
   classifyLoginBudgetStatus,
   expectedRemainingAfterWindow,
   liveLoginRateLimitRule,
+  loginRateLimitMessage,
   maxAttemptsUntilRateLimited,
   parseRateLimit,
   rateLimitLimitHeaderMatchesRule,
@@ -22,9 +23,9 @@ const specUrl = new URL(`./${SPEC_FILE}`, import.meta.url)
 const liveComposeUrl = new URL("../../../docker-compose.live.yml", import.meta.url)
 const middlewareUrl = new URL("../../../app/core/ratelimit/middleware.py", import.meta.url)
 const setupUrl = new URL("../../../app/core/middleware/setup.py", import.meta.url)
-const dictionaryUrl = new URL("../../../app/core/localization/dictionary.py", import.meta.url)
 const authLocaleUrl = new URL("../../src/i18n/locales/ru/auth.json", import.meta.url)
 const loginFlowUrl = new URL("../../src/hooks/auth/useLoginFlow.ts", import.meta.url)
+const serverErrorsUrl = new URL("../../src/features/auth/serverErrors.ts", import.meta.url)
 
 // R07: the live login limiter is checked with the same decision functions the spec
 // applies to real responses, and the rule is pinned to the owned live overlay.
@@ -91,28 +92,68 @@ test("the window drain covers the whole window behind the last admitted attempt"
   assert.throws(() => secondsUntilWindowDrained(1_000, Number.POSITIVE_INFINITY, rule), RangeError)
 })
 
+test("the login rate-limit copy names the Retry-After wait as the form words it", async () => {
+  const auth = JSON.parse(await readFile(authLocaleUrl, "utf8"))
+  const retry = (duration) => `Слишком много попыток. Попробуйте снова через ${duration}.`
+  assert.equal(auth.messages.rateLimitedRetry, retry("{{duration}}"))
+  const expected = [
+    ["1", "1 секунду"],
+    ["2", "2 секунды"],
+    ["5", "5 секунд"],
+    ["21", "21 секунду"],
+    ["42", "42 секунды"],
+    ["59", "59 секунд"],
+    ["60", "1 минуту"],
+    ["61", "2 минуты"],
+    ["3600", "1 час"],
+    ["3601", "2 часа"],
+  ]
+  for (const [header, duration] of expected) {
+    assert.equal(loginRateLimitMessage(header, auth), retry(duration), `Retry-After ${header}`)
+  }
+  for (const header of [undefined, "", "0", "-1", "1.5", " 5", "01", "abc"]) {
+    assert.throws(() => loginRateLimitMessage(header, auth), TypeError, `accepted ${header}`)
+  }
+})
+
 test("the limiter and the login form emit the copy and headers the spec asserts", async () => {
-  const [spec, middleware, dictionary, authLocale, loginFlow] = await Promise.all([
+  const [spec, middleware, authLocale, loginFlow, serverErrors] = await Promise.all([
     readFile(specUrl, "utf8"),
     readFile(middlewareUrl, "utf8"),
-    readFile(dictionaryUrl, "utf8"),
     readFile(authLocaleUrl, "utf8"),
     readFile(loginFlowUrl, "utf8"),
+    readFile(serverErrorsUrl, "utf8"),
   ])
-  const rateLimitMessage = spec.match(/const RATE_LIMIT_MESSAGE = "([^"]+)"/u)?.[1]
   const credentialsMessage = spec.match(/const REJECTED_CREDENTIALS_MESSAGE = "([^"]+)"/u)?.[1]
-  assert.ok(rateLimitMessage)
   assert.ok(credentialsMessage)
-  assert.match(
-    dictionary,
-    new RegExp(`"errors\\.rate_limit\\.generic": \\{\\s*"ru": "${rateLimitMessage}"`, "u")
-  )
   assert.equal(JSON.parse(authLocale).login.error, credentialsMessage)
   assert.match(middleware, /headers = \{"Retry-After": str\(retry_after_seconds\)\}/u)
   assert.match(middleware, /headers\["X-RateLimit-Remaining"\] = "0"/u)
   assert.match(middleware, /detail_key="errors\.rate_limit\.generic"/u)
-  // A 429 keeps the API detail; only 401 swaps in the form's own credential copy.
+  // The rate-limited form shows the exact copy for its own 429's Retry-After, built
+  // from the ru auth.json the form renders, never the API detail.
+  assert.match(
+    spec,
+    /^import ruAuth from "\.\.\/\.\.\/src\/i18n\/locales\/ru\/auth\.json" with \{ type: "json" \}$/mu
+  )
+  assert.match(
+    spec,
+    /const uiHeaders = await uiRateLimited\.allHeaders\(\)[\s\S]*?await expect\(formAlert\)\.toHaveText\(loginRateLimitMessage\(uiHeaders\["retry-after"\], ruAuth\)\)/u
+  )
+  assert.doesNotMatch(spec, /RATE_LIMIT_MESSAGE|Слишком много запросов/u)
+  // Only 401 swaps in the form's own credential copy; a 429 takes the auth forms'
+  // shared rate-limit message before any API detail.
   assert.match(loginFlow, /error\.response\?\.status === 401\s*\?\s*t\("auth:login\.error"\)/u)
+  assert.match(loginFlow, /:\s*\(describeRateLimit\(error, t\) \?\?\s*resolveAuthErrorMessage\(/u)
+  assert.match(
+    serverErrors,
+    /export const describeRateLimit = [\s\S]*?if \(response\?\.status !== 429\) return null[\s\S]*?t\("auth:messages\.rateLimited"\)\s*:\s*t\("auth:messages\.rateLimitedRetry", \{ duration: formatRetryWait\(seconds, t\) \}\)/u
+  )
+  // The decision mirrors the form's wording thresholds and its rounding up.
+  assert.match(
+    serverErrors,
+    /if \(seconds < 60\) return t\("auth:login\.duration\.seconds", \{ count: seconds \}\)\s*if \(seconds < 3600\) \{\s*return t\("auth:login\.duration\.minutes", \{ count: Math\.ceil\(seconds \/ 60\) \}\)\s*\}\s*return t\("auth:login\.duration\.hours", \{ count: Math\.ceil\(seconds \/ 3600\) \}\)/u
+  )
 })
 
 test("the live acceptance keeps a real, self-draining limiter scenario", async () => {

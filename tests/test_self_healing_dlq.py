@@ -325,6 +325,12 @@ def test_admin_dlq_status_and_replay_api_routes() -> None:
     mock_db_result.__iter__.return_value = []
     mock_db.execute.return_value = mock_db_result
 
+    overridden_keys = (get_current_admin_user, get_db, get_read_db)
+    previous_overrides = {
+        dep: app.dependency_overrides[dep]
+        for dep in overridden_keys
+        if dep in app.dependency_overrides
+    }
     app.dependency_overrides[get_current_admin_user] = lambda: mock_admin
     app.dependency_overrides[get_db] = lambda: mock_db
     app.dependency_overrides[get_read_db] = lambda: mock_db
@@ -366,7 +372,11 @@ def test_admin_dlq_status_and_replay_api_routes() -> None:
             assert "in_memory_replayed" in data_replay
             assert "db_replayed" in data_replay
     finally:
-        app.dependency_overrides.clear()
+        for dep in overridden_keys:
+            if dep in previous_overrides:
+                app.dependency_overrides[dep] = previous_overrides[dep]
+            else:
+                app.dependency_overrides.pop(dep, None)
 
 
 @pytest.mark.asyncio

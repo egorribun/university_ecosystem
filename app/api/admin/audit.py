@@ -106,6 +106,7 @@ async def list_audit_logs(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail={
                     "error": "invalid_resource_type",
+                    "message": "Invalid resource_type filter",
                     "allowed": sorted(_ALLOWED_RESOURCE_TYPES),
                 },
             )
@@ -116,6 +117,7 @@ async def list_audit_logs(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail={
                     "error": "invalid_action",
+                    "message": "Invalid action filter",
                     "allowed": sorted(_ALLOWED_ACTIONS),
                 },
             )
@@ -209,6 +211,7 @@ async def get_time_travel_state(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={
                 "error": "invalid_aggregate_type",
+                "message": "Invalid aggregate_type query parameter",
                 "allowed": sorted(allowed_types),
             },
         )

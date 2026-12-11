@@ -129,7 +129,8 @@ class ReadOnlyRepository[T: Base, DTOT: BaseModel](abc.ABC):
             if order_column is not None
             else cast("type[Identifiable]", self.model).id
         )
-        stmt = select(self.model).order_by(col.asc()).limit(limit)
+        capped = min(max(limit, 1), self._LIST_MAX_LIMIT)
+        stmt = select(self.model).order_by(col.asc()).limit(capped)
         if extra_filters:
             for f in extra_filters:
                 stmt = stmt.where(f)
@@ -217,9 +218,9 @@ class BaseRepository[T: Base, DTOT: BaseModel, CreateT, UpdateT](
 ):
     async def create(self, obj_in: CreateT | dict[str, Any]) -> DTOT:
         if hasattr(obj_in, "model_dump"):
-            obj_data = obj_in.model_dump()
+            obj_data: dict[str, Any] = cast(Any, obj_in).model_dump()
         else:
-            obj_data = obj_in
+            obj_data = cast(dict[str, Any], obj_in)
 
         db_obj = self.model(**obj_data)
         self.db.add(db_obj)
@@ -241,9 +242,11 @@ class BaseRepository[T: Base, DTOT: BaseModel, CreateT, UpdateT](
             return None
 
         if hasattr(obj_in, "model_dump"):
-            update_data = obj_in.model_dump(exclude_unset=True)
+            update_data: dict[str, Any] = cast(Any, obj_in).model_dump(
+                exclude_unset=True
+            )
         else:
-            update_data = obj_in
+            update_data = cast(dict[str, Any], obj_in)
 
         for field, value in update_data.items():
             setattr(db_obj, field, value)

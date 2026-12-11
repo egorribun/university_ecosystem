@@ -37,12 +37,16 @@ type Config struct {
 	// (development fallback; pre-W141 W139 SW2 behavior). Closes W137 §Honesty
 	// #5 + W140 NEW #6 (Path (a-auth) full closure with SW3 image swap + SW4
 	// token mint).
+	// TemporalAPIKeyFile is the path to the Temporal service token.
 	TemporalAPIKeyFile string `mapstructure:"temporal_api_key_file"`
-	MinioBucket        string `mapstructure:"minio_bucket"`
-	MinioEndpoint      string `mapstructure:"minio_endpoint"`
-	MinioAccessKey     string `mapstructure:"minio_access_key"`
-	MinioSecretKey     string `mapstructure:"minio_secret_key"`
-	MinioSecure        bool   `mapstructure:"minio_secure"`
+	// MaxConcurrentActivities bounds parallel Temporal image-processing activities
+	// to match container memory budgets during upload bursts.
+	MaxConcurrentActivities int    `mapstructure:"max_concurrent_activities"`
+	MinioBucket             string `mapstructure:"minio_bucket"`
+	MinioEndpoint           string `mapstructure:"minio_endpoint"`
+	MinioAccessKey          string `mapstructure:"minio_access_key"`
+	MinioSecretKey          string `mapstructure:"minio_secret_key"`
+	MinioSecure             bool   `mapstructure:"minio_secure"`
 	// ProcessingCapabilitySecret authenticates backend-issued, object-bound
 	// processing capabilities at every ingress (gRPC, GraphQL and NATS).
 	ProcessingCapabilitySecret string `mapstructure:"processing_capability_secret"`
@@ -138,6 +142,7 @@ func configureViper() {
 	viper.SetDefault("nats_url", "nats://nats:4222")
 	viper.SetDefault("temporal_host", "temporal:7233")
 	viper.SetDefault("temporal_tls_disabled", true)
+	viper.SetDefault("max_concurrent_activities", 16)
 	viper.SetDefault("minio_bucket", "uploads")
 	viper.SetDefault("minio_endpoint", "minio:9000")
 	viper.SetDefault("minio_access_key", "minioadmin")
@@ -168,10 +173,13 @@ func configureViper() {
 func bindConfigEnvironment() error {
 	bindEnvs := map[string]string{
 		"grpc_port":                    "GRPC_PORT",
+		"graphql_port":                 "GRAPHQL_PORT",
+		"environment":                  "ENVIRONMENT",
 		"nats_url":                     "NATS_URL",
 		"temporal_host":                "TEMPORAL_HOST",
 		"temporal_api_key_file":        "TEMPORAL_API_KEY_FILE",
 		"temporal_tls_disabled":        "TEMPORAL_TLS_DISABLED",
+		"max_concurrent_activities":    "FP_MAX_CONCURRENT_ACTIVITIES",
 		"minio_bucket":                 "MINIO_BUCKET",
 		"minio_endpoint":               "MINIO_ENDPOINT",
 		"minio_access_key":             "MINIO_ACCESS_KEY",
@@ -219,7 +227,7 @@ func validateConfig(cfg *Config) error {
 		return err
 	}
 	if cfg.MinioAccessKey == "" || cfg.MinioSecretKey == "" {
-		return fmt.Errorf("MINIO_ACCESS_KEY and MINIO_SECRET_KEY are required")
+		return fmt.Errorf("FP_MINIO_ACCESS_KEY and FP_MINIO_SECRET_KEY are required")
 	}
 
 	if cfg.JWTSecret == "" && cfg.RSAPublicKeyPEM == "" && cfg.RSAPublicKeyFile == "" && cfg.JWKSURL == "" {

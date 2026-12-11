@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import signal
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
@@ -37,7 +38,12 @@ from tests.fixtures.owned_baseline_postgres import (
 )
 from tests.fixtures.owned_baseline_postgres import prepare_database as prepare_database
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(300, method="signal")]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.timeout(
+        300, method="signal" if hasattr(signal, "SIGALRM") else "thread"
+    ),
+]
 
 
 @pytest.mark.asyncio

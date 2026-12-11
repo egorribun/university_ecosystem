@@ -320,10 +320,10 @@ async def test_aud447_quarantine_tombstones_historical_error_with_invalid_auth_b
     assert (stored["id"], stored["job_hash"], stored["status"]) == (
         row_id,
         job_hash,
-        "pending",
+        "failed",
     )
     assert (stored["retry_count"], stored["max_retries"]) == (2, 4)
-    assert stored["next_retry_at"] == old_schedule.replace(tzinfo=None)
+    assert stored["next_retry_at"] is None
 
 
 @pytest.mark.asyncio

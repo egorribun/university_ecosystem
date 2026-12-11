@@ -55,7 +55,7 @@ function FeatureErrorFallback({
       className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border-subtle bg-surface p-6 text-center"
     >
       <div className="flex h-10 w-10 items-center justify-center rounded-full bg-warning-bg text-warning-text">
-        <AlertTriangle className="h-5 w-5 text-warning-text" />
+        <AlertTriangle className="h-5 w-5 text-warning-text" aria-hidden="true" />
       </div>
       <div>
         <h3 className="text-sm font-semibold text-text-primary">

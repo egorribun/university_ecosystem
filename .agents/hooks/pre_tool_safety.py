@@ -19,9 +19,9 @@ if str(current_dir) not in sys.path:
     sys.path.insert(0, str(current_dir))
 
 try:
-    from .common import find_repo_root, get_field
+    from .common import find_repo_root, get_field, run_process
 except (ImportError, ValueError):
-    from common import find_repo_root, get_field
+    from common import find_repo_root, get_field, run_process
 
 # Hard block patterns: strictly prohibited destructive operations
 DENY_COMMAND_PATTERNS = [
@@ -115,8 +115,9 @@ DENY_COMMAND_PATTERNS = [
     ),
 ]
 
-# High-impact operations requiring explicit confirmation (ask)
-ASK_COMMAND_PATTERNS = [
+# High-impact and release-class operations requiring forced confirmation
+# (force_ask ignores cached "Always Allow" grants, critical under always-proceed).
+FORCE_ASK_COMMAND_PATTERNS = [
     # Destructive SQL DDL
     (
         re.compile(
@@ -140,7 +141,45 @@ ASK_COMMAND_PATTERNS = [
         ),
         "Forced git clean removes untracked files and requires confirmation.",
     ),
+    # Release-class actions (aligned with .claude/hooks/guard.py)
+    (
+        re.compile(r"\bgit\s+tag\s+(?!-l\b|--list\b)\S", re.IGNORECASE),
+        "Creating a git tag requires explicit owner confirmation.",
+    ),
+    (
+        re.compile(r"\bgit\s+push\b[^\n;|&]*?--tags\b", re.IGNORECASE),
+        "Pushing git tags requires explicit owner confirmation.",
+    ),
+    (
+        re.compile(r"\bgh\s+release\s+(?:create|edit|delete|upload)\b", re.IGNORECASE),
+        "GitHub Release modifications require explicit owner confirmation.",
+    ),
+    (
+        re.compile(
+            r"\bgh\s+workflow\s+run\s+(?:release|build-release-images)\.yml\b",
+            re.IGNORECASE,
+        ),
+        "Release/GHCR workflow dispatch requires explicit owner confirmation.",
+    ),
+    (
+        re.compile(r"\bgh\s+secret\s+(?:set|delete)\b", re.IGNORECASE),
+        "Repository secret modifications require explicit owner confirmation.",
+    ),
+    (
+        re.compile(
+            r"\bgh\s+api\b[^\n;|&]*?(?:-X|--method)\s*(?:PUT|PATCH|POST|DELETE)\b[^\n;|&]*?(?:rulesets|protection|environments)",
+            re.IGNORECASE,
+        ),
+        "Repository protection/ruleset changes require explicit owner confirmation.",
+    ),
+    (
+        re.compile(r"\b(?:docker\s+push|cosign\s+(?:sign|attest))\b", re.IGNORECASE),
+        "Publishing or signing container images requires explicit owner confirmation.",
+    ),
 ]
+
+# Backward-compatible alias for tests referencing ASK_COMMAND_PATTERNS
+ASK_COMMAND_PATTERNS = FORCE_ASK_COMMAND_PATTERNS
 
 # Sensitive files that should not be directly overwritten with arbitrary data
 CRITICAL_PROTECTED_FILES = {
@@ -149,7 +188,38 @@ CRITICAL_PROTECTED_FILES = {
     ".git/config",
     ".git/HEAD",
 }
+BYTE_PINNED_FILES = frozenset(
+    {
+        "frontend/src/main.tsx",
+        "frontend/scripts/check-bundle-budget.test.mjs",
+        "frontend/scripts/authenticated-visual-audit.mjs",
+        ".github/workflows/nightly-full-gate.yml",
+    }
+)
+FORBIDDEN_UE_LIVE_PATH = re.compile(
+    r"(?:documents|\.\.)[/\\]+ue-live(?![\w-])", re.IGNORECASE
+)
+SUPPRESSION_PATTERNS = (
+    r"nosemgrep",
+    r"pragma:\s*allowlist secret",
+    r"type:\s*ignore",
+    r"eslint-disable",
+    r"@ts-ignore",
+    r"@ts-nocheck",
+    r"suppressHydrationWarning",
+    r"pragma:\s*no (?:cover|branch)",
+    r"(?:istanbul|c8|v8) ignore",
+    r"\b(?:test|it|describe)\.(?:only|fixme|skip)\(",
+    r"pytest\.mark\.(?:xfail|skip)",
+    r"pytest\.(?:skip|xfail)\(",
+    r"#\s*noqa",
+    r"//\s*nolint",
+    r"pylint:\s*disable",
+)
+CO_AUTHORED_BY_RE = re.compile(r"co-authored-by:", re.IGNORECASE)
 PROTECTED_GIT_BRANCHES = frozenset({"main", "master", "egorribun"})
+NO_PUSH_BRANCHES = frozenset({"main", "followups", "next-batch"})
+OFF_LIMITS_BRANCHES = frozenset({"followups", "next-batch"})
 HOOK_PATH_TOKEN = re.compile(
     r"(?i)(?:^|[^A-Za-z0-9_])\.agents/hooks(?:/|\.json(?=$|[^A-Za-z0-9_.-])|$)"
 )
@@ -265,7 +335,9 @@ def _git_call(tokens: list[str]) -> tuple[str, list[str]] | None:
     return tokens[index].casefold(), tokens[index + 1 :]
 
 
-def _protected_ref(value: str, *, refspec: bool = False) -> bool:
+def _ref_matches_set(
+    value: str, targets: frozenset[str], *, refspec: bool = False
+) -> bool:
     branch = value.strip("'\"")
     if refspec and ":" in branch:
         branch = branch.rsplit(":", 1)[1]
@@ -275,7 +347,7 @@ def _protected_ref(value: str, *, refspec: bool = False) -> bool:
             branch = branch[len(prefix) :]
     if branch.startswith("origin/"):
         branch = branch[len("origin/") :]
-    if branch in PROTECTED_GIT_BRANCHES:
+    if branch in targets:
         return True
     if branch.count("*") == 1:
         prefix, suffix = branch.split("*", 1)
@@ -283,9 +355,13 @@ def _protected_ref(value: str, *, refspec: bool = False) -> bool:
             name.startswith(prefix)
             and name.endswith(suffix)
             and len(name) >= len(prefix) + len(suffix)
-            for name in PROTECTED_GIT_BRANCHES
+            for name in targets
         )
     return False
+
+
+def _protected_ref(value: str, *, refspec: bool = False) -> bool:
+    return _ref_matches_set(value, PROTECTED_GIT_BRANCHES, refspec=refspec)
 
 
 def _push_state(args: list[str]) -> tuple[list[str], bool, bool]:
@@ -352,6 +428,12 @@ def _protected_git_reason(tokens: list[str]) -> str | None:
     if parsed is None:
         return None
     command, args = parsed
+    if "--no-verify" in {arg.casefold() for arg in args}:
+        return "--no-verify is banned; fix the hook failure instead."
+    if command in {"commit", "merge", "cherry-pick", "tag", "notes"} and any(
+        CO_AUTHORED_BY_RE.search(arg) for arg in args
+    ):
+        return "No Co-Authored-By trailer is allowed (AGENTS.md / CLAUDE.md)."
     if command == "push":
         refs, force, delete = _push_state(args)
         if any(option in {"--mirror", "--prune"} for option in args):
@@ -362,22 +444,72 @@ def _protected_git_reason(tokens: list[str]) -> str | None:
             not refs or any(_protected_ref(ref, refspec=True) for ref in refs)
         ):
             return "Force-pushing to main/master/egorribun is prohibited."
+        if any(_ref_matches_set(ref, NO_PUSH_BRANCHES, refspec=True) for ref in refs):
+            return "Pushes go to egorribun or topic/* only; main/followups/next-batch are off limits."
+    if command in {"checkout", "switch"}:
+        targets = [arg for arg in args if arg != "--" and not arg.startswith("-")]
+        if any(_ref_matches_set(target, OFF_LIMITS_BRANCHES) for target in targets):
+            return "followups/next-batch branches are off limits."
     if command in {"branch", "update-ref", "symbolic-ref"}:
         deleting = any(
             arg in {"-d", "-D", "--delete"}
-            or (arg.startswith("-") and "d" in arg[1:].casefold())
+            or (
+                arg.startswith("-")
+                and not arg.startswith("--")
+                and "d" in arg[1:].casefold()
+            )
+            for arg in args
+        )
+        mutating_off_limits = deleting or any(
+            arg in {"-m", "-M", "--move"}
+            or (
+                arg.startswith("-")
+                and not arg.startswith("--")
+                and "m" in arg[1:].casefold()
+            )
             for arg in args
         )
         targets = [arg for arg in args if arg != "--" and not arg.startswith("-")]
         if deleting and any(_protected_ref(target) for target in targets):
             return "Deleting main/master/egorribun refs is prohibited."
+        if mutating_off_limits and any(
+            _ref_matches_set(target, OFF_LIMITS_BRANCHES) for target in targets
+        ):
+            return "followups/next-batch branches are off limits."
     return None
 
 
-def _mutates_hook(tokens: list[str]) -> bool:
+def _protected_gh_reason(tokens: list[str]) -> str | None:
+    unwrapped = _unwrap_command(tokens)
+    if not unwrapped or _program(unwrapped[0]) not in {"gh", "gh.exe"}:
+        return None
+    args = unwrapped[1:]
+    if (
+        len(args) >= 2
+        and args[0].casefold() == "run"
+        and args[1].casefold() == "cancel"
+    ):
+        return "Cancelling CI runs via gh run cancel is prohibited."
+    if len(args) >= 2 and args[0].casefold() == "pr" and args[1].casefold() == "merge":
+        merge_args = args[2:]
+        lowered = [arg.casefold() for arg in merge_args]
+        forbidden = {"--admin", "--auto", "--squash", "--rebase"}
+        if any(arg in forbidden for arg in lowered):
+            return "Merge only with --merge --match-head-commit; no --admin/--auto/--squash/--rebase."
+        has_merge = "--merge" in lowered
+        has_match_head = any(
+            arg == "--match-head-commit" or arg.startswith("--match-head-commit=")
+            for arg in lowered
+        )
+        if not (has_merge and has_match_head):
+            return "gh pr merge requires --merge --match-head-commit <sha>."
+    return None
+
+
+def _tokens_mutate_target(tokens: list[str], matches_target: Any) -> bool:
     tokens = _unwrap_command(tokens)
     if not tokens or not any(
-        HOOK_PATH_TOKEN.search(token.replace("\\", "/")) for token in tokens
+        matches_target(token.replace("\\", "/")) for token in tokens
     ):
         return False
     program = _program(tokens[0])
@@ -418,6 +550,21 @@ def _mutates_hook(tokens: list[str]) -> bool:
     }
 
 
+def _mutates_hook(tokens: list[str]) -> bool:
+    return _tokens_mutate_target(
+        tokens, lambda normalized: bool(HOOK_PATH_TOKEN.search(normalized))
+    )
+
+
+def _mutates_byte_pinned(tokens: list[str]) -> bool:
+    return _tokens_mutate_target(
+        tokens,
+        lambda normalized: any(
+            pinned in normalized.casefold() for pinned in BYTE_PINNED_FILES
+        ),
+    )
+
+
 def _nested_shell(tokens: list[str]) -> list[list[str]]:
     tokens = _unwrap_command(tokens)
     if not tokens:
@@ -431,15 +578,22 @@ def _nested_shell(tokens: list[str]) -> list[list[str]]:
 
 
 def _pre_tool_command_policy(command: str) -> str | None:
+    if FORBIDDEN_UE_LIVE_PATH.search(command):
+        return "ue-live is never touched."
     try:
         segments = _shell_segments(command)
         for segment in segments:
             for tokens in [segment, *_nested_shell(segment)]:
                 if _mutates_hook(tokens):
                     return "Modifying files under .agents/hooks or .agents/hooks.json is prohibited."
+                if _mutates_byte_pinned(tokens):
+                    return "Byte-pinned files and nightly-full-gate.yml are read-only."
                 reason = _protected_git_reason(tokens)
                 if reason is not None:
                     return reason
+                gh_reason = _protected_gh_reason(tokens)
+                if gh_reason is not None:
+                    return gh_reason
     except ValueError:
         return "Unable to safely inspect malformed shell quoting; command denied."
     return None
@@ -467,21 +621,158 @@ def evaluate_run_command(cmd_line: str) -> dict[str, Any]:
                 "reason": f"[PreToolUse Safety Block] {reason} Command: {cmd_normalized[:80]}",
             }
 
-    # Check ASK patterns
-    for pattern, reason in ASK_COMMAND_PATTERNS:
+    # Check FORCE_ASK patterns (cannot be bypassed by cached Always Allow)
+    for pattern, reason in FORCE_ASK_COMMAND_PATTERNS:
         if pattern.search(cmd_normalized):
             return {
-                "decision": "ask",
+                "decision": "force_ask",
                 "reason": f"[PreToolUse Safety Prompt] {reason} Command: {cmd_normalized[:80]}",
             }
 
     return {"decision": "allow", "reason": "Command passed safety inspection."}
 
 
+def _is_permitted_antigravity_user_path(resolved_path: Path) -> str | None:
+    """Return decision ('allow' or 'deny') for ~/.gemini paths, or None otherwise."""
+    try:
+        gemini_root = (Path.home() / ".gemini").resolve()
+        rel_gemini = resolved_path.relative_to(gemini_root).as_posix().casefold()
+    except (ValueError, OSError):
+        return None
+    if rel_gemini == "config/config.json":
+        return "deny"
+    if (
+        rel_gemini.startswith("antigravity/brain/")
+        or rel_gemini == "config/mcp_config.json"
+        or rel_gemini.startswith("config/plugins/")
+        or rel_gemini.startswith("config/skills/")
+    ):
+        return "allow"
+    return None
+
+
+def _git_head_text(resolved_repo: Path, rel_path: str) -> str | None:
+    """Return tracked HEAD text ('' if new file), or None for ignored/non-git paths."""
+    if not (resolved_repo / ".git").exists():
+        return None
+    ign_code, _, _ = run_process(
+        ["git", "-C", str(resolved_repo), "check-ignore", "-q", rel_path],
+        cwd=resolved_repo,
+        timeout=5,
+    )
+    if ign_code == 0:
+        return None
+    show_code, stdout, _ = run_process(
+        ["git", "-C", str(resolved_repo), "show", f"HEAD:{rel_path}"],
+        cwd=resolved_repo,
+        timeout=5,
+    )
+    return stdout if show_code == 0 else ""
+
+
+def _extract_edit_texts(
+    tool_name: str, args: dict[str, Any], resolved_path: Path
+) -> tuple[str, str, str] | None:
+    """Return (current, added, final) text if edit payload includes content."""
+    current = ""
+    try:
+        if resolved_path.is_file():
+            with resolved_path.open(
+                "r", encoding="utf-8", errors="replace", newline=""
+            ) as fh:
+                current = fh.read()
+    except OSError:
+        current = ""
+
+    if tool_name in {"write_file", "write_to_file"}:
+        content = get_field(args, "Content", "CodeContent", "content")
+        if not isinstance(content, str):
+            return None
+        if args.get("Append") is True:
+            return current, content, current + content
+        return current, content, content
+
+    if tool_name in {"edit_file", "replace_file_content"}:
+        edits = args.get("Edits")
+        if isinstance(edits, list) and edits:
+            final = current
+            added_parts: list[str] = []
+            for item in edits:
+                if not isinstance(item, dict):
+                    continue
+                target = item.get("Target")
+                replacement = item.get("Replacement")
+                if not isinstance(target, str) or not isinstance(replacement, str):
+                    continue
+                if target and target not in final:
+                    return None
+                final = (
+                    final.replace(target, replacement)
+                    if target
+                    else final + replacement
+                )
+                added_parts.append(replacement)
+            if not added_parts:
+                return None
+            return current, "".join(added_parts), final
+
+        target = get_field(args, "Target", "TargetContent")
+        replacement = get_field(args, "Replacement", "ReplacementContent")
+        if not isinstance(replacement, str):
+            return None
+        if isinstance(target, str) and target:
+            if target not in current:
+                return None
+            final = current.replace(target, replacement)
+        else:
+            final = replacement
+        return current, replacement, final
+
+    return None
+
+
+def _evaluate_content_guards(
+    tool_name: str,
+    args: dict[str, Any],
+    resolved_repo: Path,
+    resolved_path: Path,
+    rel_path: str,
+) -> str | None:
+    """Apply LF, STATUS.md size, and suppression-marker guards when content is present."""
+    extracted = _extract_edit_texts(tool_name, args, resolved_path)
+    if extracted is None:
+        return None
+    current, added, final = extracted
+    rel_lower = rel_path.casefold()
+    if (
+        "\r\n" in added
+        and "\r\n" not in current
+        and not rel_lower.endswith((".ps1", ".bat", ".cmd"))
+    ):
+        return "Repository files use LF line endings."
+    if os.path.basename(rel_lower) == "status.md" and final.count("\n") > 150:
+        return "STATUS.md must stay at 150 lines or fewer."
+    baseline = _git_head_text(resolved_repo, rel_path)
+    if baseline is None:
+        return None
+    grown = [
+        pattern
+        for pattern in SUPPRESSION_PATTERNS
+        if len(re.findall(pattern, final)) > len(re.findall(pattern, baseline))
+    ]
+    if grown:
+        return (
+            "New suppression/skip/coverage-ignore markers are banned: "
+            + ", ".join(grown)
+            + "."
+        )
+    return None
+
+
 def evaluate_file_modification(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
     """Evaluate file creation or replacement for safety."""
     target_file = get_field(
-        args, "TargetFile", "target_file", "path", "file", default=""
+        args, "Path", "TargetFile", "target_file", "path", "file", default=""
     )
     if not target_file:
         return {"decision": "allow", "reason": "No target file specified."}
@@ -490,6 +781,11 @@ def evaluate_file_modification(tool_name: str, args: dict[str, Any]) -> dict[str
     # backslash separators before checking the final in-repository target.
     repo_root = find_repo_root()
     target_text = str(target_file)
+    if FORBIDDEN_UE_LIVE_PATH.search(target_text):
+        return {
+            "decision": "deny",
+            "reason": "[PreToolUse Safety Block] ue-live is never touched.",
+        }
     if os.name != "nt":
         target_text = target_text.replace("\\", "/")
         if re.match(r"^[a-zA-Z]:/", target_text):
@@ -545,12 +841,36 @@ def evaluate_file_modification(tool_name: str, args: dict[str, Any]) -> dict[str
                 "decision": "deny",
                 "reason": f"[PreToolUse Safety Block] Modifications to hook policy files are prohibited: '{rel_path}'.",
             }
+        if rel_path_key in BYTE_PINNED_FILES:
+            return {
+                "decision": "deny",
+                "reason": f"[PreToolUse Safety Block] Byte-pinned file '{rel_path}' is read-only.",
+            }
         if rel_path_key in {path.casefold() for path in CRITICAL_PROTECTED_FILES}:
             return {
-                "decision": "ask",
+                "decision": "force_ask",
                 "reason": f"[PreToolUse Safety Prompt] Target file '{rel_path}' is a critical security artifact. Overwrite requires confirmation.",
             }
+        content_reason = _evaluate_content_guards(
+            tool_name, args, resolved_repo, resolved_path, rel_path
+        )
+        if content_reason is not None:
+            return {
+                "decision": "deny",
+                "reason": f"[PreToolUse Safety Block] {content_reason}",
+            }
     except (ValueError, OSError):
+        antigravity_decision = _is_permitted_antigravity_user_path(resolved_path)
+        if antigravity_decision == "allow":
+            return {
+                "decision": "allow",
+                "reason": "Permitted Antigravity user customization/artifact path.",
+            }
+        if antigravity_decision == "deny":
+            return {
+                "decision": "deny",
+                "reason": "[PreToolUse Safety Block] Direct edits to ~/.gemini/config/config.json are prohibited; use Antigravity Settings UI.",
+            }
         return {
             "decision": "deny",
             "reason": f"[PreToolUse Safety Block] File modifications must stay inside the repository: '{target_file}'.",
@@ -613,7 +933,7 @@ def evaluate_pre_tool(payload: dict[str, Any]) -> dict[str, Any]:
         "edit_file",
         "apply_patch",
     }:
-        target_keys = ("TargetFile", "target_file", "path", "file")
+        target_keys = ("Path", "TargetFile", "target_file", "path", "file")
         if _has_conflicting_fields(args, *target_keys):
             return {"decision": "deny", "reason": "Ambiguous target file arguments."}
         target = get_field(args, *target_keys)

@@ -58,6 +58,7 @@ vi.mock("@/components/media/SmartImage", () => ({
 
 const sendTypingMock = vi.hoisted(() => vi.fn())
 const prefersReducedMotionMock = vi.hoisted(() => vi.fn(() => false))
+const messageInputState = vi.hoisted(() => ({ mounts: 0 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
   default: (query: string) => {
@@ -114,18 +115,25 @@ vi.mock("@/components/messenger", () => ({
       )}
     </div>
   ),
-  MessageInput: (props: { onTyping?: () => void; onCancelReply?: () => void }) => (
-    <div data-testid="mock-message-input">
-      <button type="button" data-testid="mock-message-input-typing" onClick={props.onTyping} />
-      {props.onCancelReply && (
-        <button
-          type="button"
-          data-testid="mock-message-input-cancel-reply"
-          onClick={props.onCancelReply}
-        />
-      )}
-    </div>
-  ),
+  MessageInput: (props: { onTyping?: () => void; onCancelReply?: () => void }) => {
+    const [mountId] = (() => {
+      // Track fresh mounts so tests can verify key={selectedChatId} remounts MessageInput.
+      const id = ++messageInputState.mounts
+      return [id]
+    })()
+    return (
+      <div data-testid="mock-message-input" data-mount-id={mountId}>
+        <button type="button" data-testid="mock-message-input-typing" onClick={props.onTyping} />
+        {props.onCancelReply && (
+          <button
+            type="button"
+            data-testid="mock-message-input-cancel-reply"
+            onClick={props.onCancelReply}
+          />
+        )}
+      </div>
+    )
+  },
   TypingIndicator: () => <div data-testid="mock-typing-indicator" />,
 }))
 
@@ -133,6 +141,8 @@ afterEach(() => {
   sendTypingMock.mockReset()
   prefersReducedMotionMock.mockReturnValue(false)
   navigateMock.mockReset()
+  queryClient.clear()
+  vi.restoreAllMocks()
 })
 
 const queryClient = new QueryClient()
@@ -397,6 +407,122 @@ describe("ChatArea — search interaction", () => {
     expect(setShowSearchInChat).toHaveBeenCalledWith(false)
     expect(setSearchQuery).toHaveBeenCalledWith("")
     expect(container.querySelector("#chat-search-input")).toBeTruthy()
+  })
+})
+
+describe("ChatArea — header with a long name", () => {
+  const longName =
+    "Konstantin Konstantinopolsky-Magnificent Alexandrovich von Strudelberger the Third"
+
+  it("keeps a long name on one truncated line with the full name as a tooltip", () => {
+    const chat = makeChat({
+      participants: [
+        makeParticipant({ id: "user-me" }),
+        makeParticipant({ id: "user-long", full_name: longName }),
+      ],
+    })
+    render(<ChatArea {...baseProps} selectedChatId={chat.id} activeChat={chat} />, { wrapper })
+
+    const heading = screen.getByRole("heading", { name: longName, level: 2 })
+    expect(heading).toHaveClass("truncate")
+    // Every flex ancestor up to the header row may shrink, so the ellipsis can apply.
+    expect(heading.parentElement).toHaveClass("min-w-0")
+    const profileButton = heading.closest("button")!
+    expect(profileButton).toHaveClass("min-w-0")
+    expect(profileButton.parentElement).toHaveClass("min-w-0")
+    expect(heading.parentElement).toHaveAttribute("title", longName)
+    // On the button the tooltip would be read again as its description.
+    expect(profileButton).not.toHaveAttribute("title")
+  })
+
+  it("names the profile button once and shows a keyboard focus ring", () => {
+    const chat = makeChat()
+    render(<ChatArea {...baseProps} selectedChatId={chat.id} activeChat={chat} />, { wrapper })
+
+    const profileButton = screen
+      .getByRole("heading", { name: "Alice Anderson", level: 2 })
+      .closest("button")!
+    // The avatar is decorative next to the visible name, so the name is not read twice.
+    expect(profileButton.querySelector("img")).toHaveAttribute("alt", "")
+    expect(profileButton).toHaveAttribute("type", "button")
+    expect(profileButton).toHaveClass("focus-visible:ring-2", "focus-visible:ring-brand")
+  })
+})
+
+describe("ChatArea — chat menu dismissal", () => {
+  const renderOpenMenu = (setShowChatMenu = vi.fn()) => {
+    const chat = makeChat()
+    const view = render(
+      <div>
+        <p data-testid="outside">outside</p>
+        <ChatArea
+          {...baseProps}
+          selectedChatId={chat.id}
+          activeChat={chat}
+          showChatMenu
+          setShowChatMenu={setShowChatMenu}
+        />
+      </div>,
+      { wrapper }
+    )
+    return { ...view, setShowChatMenu }
+  }
+
+  it("ties the toggle to the open menu", () => {
+    const { container } = renderOpenMenu()
+    const toggle = container.querySelector("#chat-menu-toggle")!
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(toggle).toHaveAttribute("aria-controls", "chat-actions-menu")
+    expect(container.querySelector("#chat-actions-menu")).toBeTruthy()
+  })
+
+  it("closes on Escape and returns focus to the toggle", () => {
+    const { container, setShowChatMenu } = renderOpenMenu()
+    const action = container.querySelector<HTMLButtonElement>("#chat-action-view-profile")!
+    action.focus()
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(setShowChatMenu).toHaveBeenCalledWith(false)
+    expect(container.querySelector("#chat-menu-toggle")).toHaveFocus()
+  })
+
+  it("stays open with focus on its action when any other key is pressed", () => {
+    const { container, setShowChatMenu } = renderOpenMenu()
+    const action = container.querySelector<HTMLButtonElement>("#chat-action-view-profile")!
+    action.focus()
+    fireEvent.keyDown(document, { key: "ArrowDown" })
+    fireEvent.keyDown(document, { key: "Tab" })
+    expect(setShowChatMenu).not.toHaveBeenCalled()
+    expect(container.querySelector("#chat-actions-menu")).toBeTruthy()
+    expect(action).toHaveFocus()
+  })
+
+  it("closes on a press outside the menu but not on one inside it", () => {
+    const { container, setShowChatMenu } = renderOpenMenu()
+    fireEvent.mouseDown(container.querySelector("#chat-action-view-profile")!)
+    fireEvent.mouseDown(container.querySelector("#chat-menu-toggle")!)
+    expect(setShowChatMenu).not.toHaveBeenCalled()
+    fireEvent.mouseDown(screen.getByTestId("outside"))
+    expect(setShowChatMenu).toHaveBeenCalledWith(false)
+  })
+
+  it("leaves the closed menu's toggle collapsed without listening for dismissal", () => {
+    const setShowChatMenu = vi.fn()
+    const chat = makeChat()
+    const { container } = render(
+      <ChatArea
+        {...baseProps}
+        selectedChatId={chat.id}
+        activeChat={chat}
+        setShowChatMenu={setShowChatMenu}
+      />,
+      { wrapper }
+    )
+    const toggle = container.querySelector("#chat-menu-toggle")!
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(toggle).not.toHaveAttribute("aria-controls")
+    fireEvent.keyDown(document, { key: "Escape" })
+    fireEvent.mouseDown(document.body)
+    expect(setShowChatMenu).not.toHaveBeenCalled()
   })
 })
 
@@ -705,5 +831,66 @@ describe("ChatArea — child component integration", () => {
 
     fireEvent.click(screen.getByTestId("mock-chat-window-clear-search"))
     expect(setSearchQuery).toHaveBeenCalledWith("")
+  })
+
+  it("ignores Object.prototype keys in presenceMap when resolving peer status", () => {
+    const chat = makeChat()
+    render(
+      <ChatArea
+        {...baseProps}
+        selectedChatId={chat.id}
+        activeChat={chat}
+        getOtherParticipant={() =>
+          ({ id: "toString", full_name: "Proto Peer", avatar_url: null }) as never
+        }
+        presenceMap={{}}
+      />,
+      { wrapper }
+    )
+    expect(screen.getByText("messenger:offline")).toBeTruthy()
+    expect(screen.queryByText("messenger:online")).toBeNull()
+  })
+
+  it("remounts MessageInput when switching selectedChatId so drafts do not leak (FE-UI-010)", () => {
+    messageInputState.mounts = 0
+    const chat1 = makeChat({ id: "chat-1" })
+    const chat2 = makeChat({ id: "chat-2" })
+    const { rerender } = render(
+      <ChatArea {...baseProps} selectedChatId={chat1.id} activeChat={chat1} />,
+      { wrapper }
+    )
+    const firstInputEl = screen.getByTestId("mock-message-input")
+    rerender(<ChatArea {...baseProps} selectedChatId={chat2.id} activeChat={chat2} />)
+    const secondInputEl = screen.getByTestId("mock-message-input")
+    expect(secondInputEl).not.toBe(firstInputEl)
+  })
+
+  it("renders Group info in the overflow menu for group chats instead of DM View profile (FE-UI-011)", () => {
+    const handleViewProfile = vi.fn()
+    const onOpenGroupInfo = vi.fn()
+    const setShowChatMenu = vi.fn()
+    const chat = makeChat({ id: "group-1" })
+    const { container } = render(
+      <ChatArea
+        {...baseProps}
+        selectedChatId={chat.id}
+        activeChat={chat}
+        activeChatDisplay={{ isGroup: true, name: "Study Group", avatar: "", memberCount: 3 }}
+        showChatMenu
+        setShowChatMenu={setShowChatMenu}
+        handleViewProfile={handleViewProfile}
+        onOpenGroupInfo={onOpenGroupInfo}
+      />,
+      { wrapper }
+    )
+
+    expect(container.querySelector("#chat-action-view-profile")).toBeNull()
+    const groupInfoBtn = container.querySelector("#chat-action-group-info")
+    expect(groupInfoBtn).toBeTruthy()
+    expect(groupInfoBtn).toHaveTextContent("messenger:groupInfo")
+    fireEvent.click(groupInfoBtn!)
+    expect(onOpenGroupInfo).toHaveBeenCalledTimes(1)
+    expect(setShowChatMenu).toHaveBeenCalledWith(false)
+    expect(handleViewProfile).not.toHaveBeenCalled()
   })
 })

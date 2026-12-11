@@ -52,8 +52,8 @@ async def test_simple_event_handlers_accept_normal_and_optional_payloads():
 
     assert info.call_args_list == [
         call("Domain event: %s (id=%s)", logged.event_type, logged.event_id),
-        call("New user registered: user_id=%d", created.user_id),
-        call("MFA enabled: user_id=%d, method=%s", mfa.user_id, mfa.method),
+        call("New user registered: user_id=%s", created.user_id),
+        call("MFA enabled: user_id=%s, method=%s", mfa.user_id, mfa.method),
         call(
             "Event created: event_id=%s, organizer=%s, title=%s",
             event.event_id_entity,
@@ -62,14 +62,14 @@ async def test_simple_event_handlers_accept_normal_and_optional_payloads():
         ),
     ]
     assert debug.call_args_list == [
-        call("User login: user_id=%d, ip=%s", login.user_id, "unknown"),
+        call("User login: user_id=%s, ip=%s", login.user_id, "unknown"),
         call(
-            "Event registration: event_id=%d, user_id=%d",
+            "Event registration: event_id=%s, user_id=%s",
             registration.event_id_entity,
             registration.user_id,
         ),
         call(
-            "Notification sent: notification_id=%s, user_id=%d, type=%s",
+            "Notification sent: notification_id=%s, user_id=%s, type=%s",
             notification.notification_id,
             notification.user_id,
             notification.notification_type,
@@ -298,12 +298,16 @@ async def test_active_provider_projection_failure_keeps_outbox_event_retryable(
     selection_result.scalars.return_value.all.return_value = [stored_event]
     pending_result = MagicMock()
     pending_result.scalar_one.return_value = 1
+    persist_result = MagicMock()
+    persist_result.scalar_one_or_none.return_value = stored_event
     outbox_db = AsyncMock()
     outbox_db.execute.side_effect = [
         selection_result,
         pending_result,
+        persist_result,
         selection_result,
         pending_result,
+        persist_result,
     ]
     monkeypatch.setattr(outbox_module, "async_session", lambda: _session(outbox_db))
 
@@ -607,7 +611,12 @@ async def test_message_handlers_skip_when_message_disappears_after_membership_ch
                 MessageDeleted(message_id=message_id, chat_id=chat_id)
             )
 
-    db.get.assert_awaited_once_with(event_handlers.models.Message, message_id)
+    if kind == "sent":
+        db.get.assert_awaited_once()
+        assert db.get.await_args.args == (event_handlers.models.Message, message_id)
+        assert len(db.get.await_args.kwargs.get("options", [])) == 1
+    else:
+        db.get.assert_awaited_once_with(event_handlers.models.Message, message_id)
     broadcast.assert_not_awaited()
 
 
@@ -659,7 +668,11 @@ async def test_chat_delete_notifications_and_attachment_handlers():
     ) as invalidate:
         await event_handlers.handle_chat_deleted(deleted)
     invalidate.assert_awaited_once_with(
-        str(deleted.participant_id), str(deleted.chat_id)
+        str(deleted.participant_id),
+        str(deleted.chat_id),
+        evict_room=True,
+        event_id=deleted.event_id,
+        raise_on_failure=True,
     )
 
     await event_handlers.handle_notifications_requested(
@@ -838,8 +851,13 @@ async def test_audit_only_producers_have_explicit_durable_acknowledgement(
     selected.scalars.return_value.all.return_value = stored_events
     pending = MagicMock()
     pending.scalar_one.return_value = len(stored_events)
+    persist_results = []
+    for event in stored_events:
+        row_result = MagicMock()
+        row_result.scalar_one_or_none.return_value = event
+        persist_results.append(row_result)
     outbox_db = AsyncMock()
-    outbox_db.execute.side_effect = [selected, pending]
+    outbox_db.execute.side_effect = [selected, pending, *persist_results]
     monkeypatch.setattr(outbox_module, "async_session", lambda: _session(outbox_db))
 
     processed = await outbox_module.OutboxWorker(
@@ -853,7 +871,7 @@ async def test_audit_only_producers_have_explicit_durable_acknowledgement(
     )
     dispatched_types = [call.args[0].event_type for call in acknowledge.await_args_list]
     assert sorted(dispatched_types) == sorted(audit_only)
-    outbox_db.commit.assert_awaited_once()
+    assert outbox_db.commit.await_count == len(stored_events)
 
 
 @pytest.mark.asyncio
@@ -1085,8 +1103,10 @@ async def test_message_sent_nats_failure_keeps_outbox_row_retryable(monkeypatch)
     selection.scalars.return_value.all.return_value = [stored_event]
     pending = MagicMock()
     pending.scalar_one.return_value = 1
+    persist_row = MagicMock()
+    persist_row.scalar_one_or_none.return_value = stored_event
     outbox_db = AsyncMock()
-    outbox_db.execute = AsyncMock(side_effect=[selection, pending])
+    outbox_db.execute = AsyncMock(side_effect=[selection, pending, persist_row])
     outbox_db.commit = AsyncMock()
     outbox_db.add = MagicMock()
     monkeypatch.setattr(outbox_module, "async_session", lambda: _session(outbox_db))

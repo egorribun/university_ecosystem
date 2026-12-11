@@ -26,7 +26,7 @@
 
 **University Ecosystem** is a high-performance, polyglot microservices platform engineered to centralize and revolutionize student interactions. From real-time scheduling and interactive campus navigation to enterprise-grade security and automated workflows, we provide the digital foundation for the next generation of academic excellence.
 
-[Explore Docs](docs/README.md) • [Deployment Guide](docs/DEPLOY.md) • [Testing Guide](TESTING.md) • [Security Policy](SECURITY.md) • [Contributing](docs/CONTRIBUTING.md)
+[Explore Docs](docs/README.md) • [Deployment Guide](docs/DEPLOY.en.md) • [Testing Guide](TESTING.md) • [Security Policy](SECURITY.md) • [Contributing](docs/CONTRIBUTING.md)
 
 </div>
 
@@ -41,7 +41,7 @@
 - 🖼️ **Media Intelligence & Workflows** – Asynchronous background processing and image optimization via **Go file-processor**, **Temporal.io**, and S3-compatible **SeaweedFS** storage; the backend can enforce malware scanning through a configured `clamd` service.
 - ⚡ **Gateway Session-Revocation Cache** – The local L1 cache stores positive revocation tombstones and uses XFetch probabilistic early refresh to spread Redis rechecks; this reduces synchronized-refresh risk but does not guarantee zero cache stampedes.
 - 🗺️ **Vectorized Search & Navigation** – Context-aware semantic search and campus routing leveraging **pgvector** and OpenAI/custom embedding providers.
-- 📊 **Full-Spectrum Observability** – End-to-end distributed tracing (**OTEL + Tempo**), metrics (**Prometheus**), profiling (**Pyroscope**), and centralized logs (**Grafana Loki + Fluent Bit**).
+- 📊 **Full-Spectrum Observability** – End-to-end distributed tracing (**OTEL + Tempo**), metrics (**Prometheus**), profiling (**Pyroscope**), and centralized logs (**Grafana Loki + Alloy/Fluent Bit**).
 
 ## ⚡ Performance & Benchmarks
 
@@ -182,26 +182,29 @@ sequenceDiagram
     actor ClientA as 📱 Client A
     actor ClientB as 📱 Client B
     participant Caddy as 🔒 Caddy Edge
+    participant Backend as 🐍 Gateway / Backend + Outbox
     participant WSHub as 📡 Go WS-Hub
     participant NATS as 📨 NATS Broker
-    participant Redis as ⚡ Valkey (Ticket Cache)
+    participant Redis as ⚡ Valkey (Tickets & Revocation)
 
     ClientA->>Caddy: GET /ws/chat?ticket=<one-time ticket> (Upgrade Request)
     Caddy->>WSHub: Proxy Upgrade to /ws
     WSHub->>WSHub: Origin, Rate Limit & Max Clients Pre-check
-    WSHub->>Redis: GETDEL Single-Use Ticket
+    WSHub->>Redis: GETDEL Single-Use Ticket & Session Revocation Check
     Redis-->>WSHub: Ticket Valid (user, JTI)
-    ClientA->>WSHub: Send Chat Message Frame (<60 KB Guard)
-    WSHub->>NATS: Publish to NATS Subject (chat.{room})
-    NATS-->>WSHub: Deliver Frame to Subscribed Hub Nodes
-    WSHub-->>ClientB: Broadcast Message Frame to Target Connection
+    ClientA->>WSHub: Control Frame only: join / leave / heartbeat_ping (<60 KB Guard)
+    ClientA->>Caddy: POST /api/v1/chats/{chat_id}/messages (JWT + CSRF)
+    Caddy->>Backend: Verify JWT, Sign X-Internal-Signature (HMAC), Persist + Outbox
+    Backend->>NATS: Outbox Worker Publishes to NATS Subject (chat.{room})
+    NATS-->>WSHub: Deliver Trusted Event to Subscribed Hub Nodes
+    WSHub-->>ClientB: Broadcast Message Frame to Authorized Room Connections
 ```
 
 ## 🛠️ Technological Stack
 
 | Layer | Technologies | Primary Role | Policy target / current evidence |
 | :--- | :--- | :--- | :---: |
-| **Frontend** | React 19, Vite 8/Rolldown, Valibot, Framer Motion, TanStack | Matte UX, accessibility (WCAG 2.2 AA), PWA | Policy target: 100%; fresh-SHA evidence required |
+| **Frontend** | React 19, Vite 8/Rolldown, Valibot, Framer Motion, TanStack | Flat Minimal (ADR-057), accessibility (WCAG 2.2 AA), PWA | Policy target: 100%; fresh-SHA evidence required |
 | **Backend API** | FastAPI, Python 3.14, Dishka DI, SQLAlchemy 2.0 | Core business logic and REST APIs | Policy target: 100%; fresh-SHA evidence required |
 | **Microservices** | Go 1.26, NATS, gRPC, Temporal Go SDK | WebSocket messaging & media orchestration | Policy target: 100%; fresh-SHA evidence required |
 | **Native Performance**| Rust, PyO3, Rayon, Maturin | Schedule conflict solver & HMAC | Policy target: 100%; fresh-SHA evidence required |

@@ -84,7 +84,7 @@ describe("ProfileSection closure", () => {
   it("renders empty-profile fallbacks without cover or remove controls", () => {
     const { container } = render(view())
 
-    expect(screen.getByAltText("avatar")).toBeInTheDocument()
+    expect(screen.getByAltText("profile:aria.avatarFallback")).toBeInTheDocument()
     expect(screen.getByRole("heading", { level: 2, name: "profile:aria.page" })).toBeVisible()
     expect(screen.getByText("profile:placeholders.email")).toBeInTheDocument()
     expect(
@@ -261,7 +261,8 @@ describe("ProfileSection closure", () => {
     const feedback = screen.getByTestId("profile-save-feedback")
     expect(feedback).toHaveTextContent("profile:snackbar.profileUpdated")
     fireEvent.click(screen.getByRole("button", { name: "common:buttons.close" }))
-    expect(feedback).toBeEmptyDOMElement()
+    // Closing removes the toast and empties the live region.
+    expect(feedback.textContent).toBe("")
   })
 
   it.each([
@@ -346,11 +347,21 @@ describe("ProfileSection closure", () => {
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
     profileState.user = studentUser
     render(view())
+    // Feedback is announced from a polite region mounted before any message.
+    const region = screen
+      .getByTestId("profile-save-feedback")
+      .querySelector('[aria-live="polite"][aria-atomic="true"].sr-only')
+    expect(region).toBeEmptyDOMElement()
 
     fireEvent.click(screen.getByRole("button", { name: "ada@example.test" }))
+    // A copy confirmation is a polite status, never an alert; the region speaks
+    // it, so the toast is not live itself and the message is heard once.
     await waitFor(() =>
-      expect(screen.getByRole("alert")).toHaveTextContent("profile:snackbar.copied")
+      expect(screen.getByRole("status")).toHaveTextContent("profile:snackbar.copied")
     )
+    expect(screen.getByRole("status")).toHaveAttribute("aria-live", "off")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(region).toHaveTextContent("profile:snackbar.copied")
     expect(writeText).toHaveBeenCalledWith("ada@example.test")
 
     writeText.mockRejectedValueOnce(new Error("denied"))
@@ -358,6 +369,8 @@ describe("ProfileSection closure", () => {
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent("profile:snackbar.error")
     )
+    // An error interrupts through its own alert; the polite region stays empty.
+    expect(region).toBeEmptyDOMElement()
     expect(writeText).toHaveBeenLastCalledWith("@ada")
 
     vi.stubGlobal("navigator", { ...navigator, clipboard: undefined })

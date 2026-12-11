@@ -1,3 +1,4 @@
+/** Coverage for the remote JWKS verification path in `src/utils/ssrAuth.ts`. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const joseMocks = vi.hoisted(() => ({
@@ -21,6 +22,7 @@ describe("ssrAuth real JWKS path", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
   })
 
   it("prefers the runtime backend origin for a reusable SSR image", async () => {

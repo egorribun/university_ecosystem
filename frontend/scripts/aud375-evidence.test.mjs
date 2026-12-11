@@ -87,6 +87,7 @@ test("receipt accepts real JSON reporter output and rejects altered evidence", a
     readFileSync(implementation)
   )
   git(root, "init", "--quiet")
+  git(root, "config", "core.autocrlf", "false")
   git(root, "add", ".")
   git(
     root,

@@ -7,9 +7,10 @@ import time
 import traceback
 import uuid
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse, urlunparse
 
 from app.core.logging import configure_logging, get_logger
@@ -34,6 +35,7 @@ from app.core.events import (
 )
 from app.core.tenant import bypass_rls_ctx, canonical_tenant_id, tenant_id_ctx
 from app.models.domain_events import StoredEvent
+from app.utils.uuid_v7 import generate_uuid7
 
 logger = get_logger(__name__)
 _deferred_logger = get_logger("app.workers.outbox")
@@ -43,6 +45,47 @@ tracer = trace.get_tracer(__name__)
 _OUTBOX_BATCH_RETRY_PENDING: ContextVar[bool] = ContextVar(
     "outbox_batch_retry_pending", default=False
 )
+
+# PERF-001: Process-local in-flight event IDs excluded from overlapping poll
+# snapshots while external dispatch runs outside any DB transaction/row lock.
+_IN_FLIGHT_EVENT_IDS: set[uuid.UUID] = set()
+
+_CRITICAL_CHAT_EVENTS = (
+    ChatParticipantRemoved.EVENT_TYPE,
+    ChatParticipantCacheInvalidation.EVENT_TYPE,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _ClaimedEvent:
+    """Detached snapshot of a StoredEvent row for dispatch outside a DB session."""
+
+    id: uuid.UUID
+    event_type: str
+    aggregate_type: str
+    aggregate_id: str
+    aggregate_id_uuid: uuid.UUID | None
+    sequence_number: int | None
+    payload: dict[str, Any]
+    metadata_: dict[str, Any] | None
+    error_count: int
+    created_at: datetime
+
+    @classmethod
+    def from_stored_event(cls, se: StoredEvent) -> _ClaimedEvent:
+        return cls(
+            id=se.id,
+            event_type=se.event_type,
+            aggregate_type=se.aggregate_type,
+            aggregate_id=se.aggregate_id,
+            aggregate_id_uuid=se.aggregate_id_uuid,
+            sequence_number=se.sequence_number,
+            payload=se.payload,
+            metadata_=se.metadata_,
+            error_count=se.error_count,
+            created_at=se.created_at,
+        )
+
 
 # ── MOD-04 (audit 2026-03-14): Prometheus metrics for outbox observability ─────
 # Module-level singletons; Prometheus scrapes /metrics on each poll cycle.
@@ -118,17 +161,21 @@ class OutboxWorker:
         max_retries: int = 5,
         heartbeat_path: Path | None = None,
         heartbeat_interval: float = 5.0,
+        backlog_count_interval: float = 30.0,
     ):
         self.poll_interval = poll_interval
         self.batch_size = batch_size
         self.max_retries = max_retries
         self.heartbeat_path = heartbeat_path
         self.heartbeat_interval = heartbeat_interval
+        self.backlog_count_interval = backlog_count_interval
         self._is_running = False
         self._wakeup_event = asyncio.Event()
         self._prefer_membership_retry_next = False
         self._ordinary_cursor: tuple[datetime, uuid.UUID] | None = None
         self._ordinary_sweep_remaining: int | None = None
+        self._last_backlog_count_at: float | None = None
+        self._last_pending_count: int = 0
 
     async def run_forever(self) -> None:
         self._is_running = True
@@ -180,7 +227,9 @@ class OutboxWorker:
         if heartbeat_path is None:
             return
         while self._is_running:
-            heartbeat_path.write_text(str(time.time_ns()), encoding="ascii")
+            await asyncio.to_thread(
+                heartbeat_path.write_text, str(time.time_ns()), encoding="ascii"
+            )
             await asyncio.sleep(self.heartbeat_interval)
 
     async def _listen_loop(self) -> None:
@@ -219,9 +268,15 @@ class OutboxWorker:
             except (
                 OSError,
                 ConnectionError,
+                TimeoutError,
                 asyncpg.ConnectionDoesNotExistError,
+                asyncpg.CannotConnectNowError,
             ) as e:  # RZ-22-01: narrowed — DB/network reconnect
-                logger.warning("OutboxWorker listen connection lost, retrying: %s", e)
+                logger.warning(
+                    "OutboxWorker listen connection lost (%s), retrying: %s",
+                    type(e).__name__,
+                    e,
+                )
                 await asyncio.sleep(5)
 
     def _on_notification(self, *args: Any) -> None:
@@ -231,199 +286,189 @@ class OutboxWorker:
         self._is_running = False
         self._wakeup_event.set()
 
-    async def process_batch(self) -> int:
-        # Keep the public integer result unchanged. The task-local marker carries
-        # retry state to run_forever without sharing outcome state between callers.
-        _OUTBOX_BATCH_RETRY_PENDING.set(False)
-        with tracer.start_as_current_span("outbox.process_batch") as span:
-            async with async_session() as db:
-                critical_chat_events = (
-                    ChatParticipantRemoved.EVENT_TYPE,
-                    ChatParticipantCacheInvalidation.EVENT_TYPE,
-                )
-                # Only the earliest pending row visible in this poll snapshot is
-                # eligible for its aggregate. A locked predecessor remains visible
-                # to the predecessor check, so SKIP LOCKED cannot expose its next
-                # committed successor to another worker. Writers that commit a
-                # lower-order row after this query snapshot need separate
-                # serialization; this check does not lock aggregate-key gaps.
-                membership_retry = and_(
-                    StoredEvent.processed_at.is_(None),
-                    StoredEvent.event_type.in_(critical_chat_events),
-                    StoredEvent.error_count > 0,
-                )
-                normal_pending = and_(
-                    StoredEvent.processed_at.is_(None),
-                    StoredEvent.error_count < self.max_retries,
-                    or_(
-                        StoredEvent.event_type.not_in(critical_chat_events),
-                        StoredEvent.error_count == 0,
-                    ),
-                )
+    async def _fetch_batch(self) -> tuple[list[_ClaimedEvent], int]:
+        """Fetch eligible outbox heads in a short read transaction and release DB."""
+        async with async_session() as db:
+            in_flight_snapshot = tuple(_IN_FLIGHT_EVENT_IDS)
+            # Only the earliest pending row visible in this poll snapshot is
+            # eligible for its aggregate. An in-flight or locked predecessor
+            # keeps processed_at IS NULL, so the predecessor check still blocks
+            # its committed successors from being claimed out of order.
+            membership_retry = and_(
+                StoredEvent.processed_at.is_(None),
+                StoredEvent.event_type.in_(_CRITICAL_CHAT_EVENTS),
+                StoredEvent.error_count > 0,
+            )
+            normal_pending = and_(
+                StoredEvent.processed_at.is_(None),
+                StoredEvent.error_count < self.max_retries,
+                or_(
+                    StoredEvent.event_type.not_in(_CRITICAL_CHAT_EVENTS),
+                    StoredEvent.error_count == 0,
+                ),
+            )
 
-                if self.batch_size <= 1:
-                    retry_first = (
-                        self.batch_size == 1 and self._prefer_membership_retry_next
-                    )
-                    sort_priority = case(
-                        (
-                            membership_retry,
-                            0 if retry_first else 1,
-                        ),
-                        else_=1 if retry_first else 0,
-                    )
-                else:
-                    # Select one retry candidate ahead of ordinary work, then
-                    # let the remaining batch slots retain the normal causal
-                    # ordering. The scalar subquery locks its candidate with
-                    # SKIP LOCKED so another worker can claim a different row.
-                    retry_candidate_id = (
-                        select(StoredEvent.id)
-                        .where(membership_retry)
-                        .order_by(
-                            StoredEvent.error_count,
-                            StoredEvent.created_at,
-                            StoredEvent.id,
-                        )
-                        .limit(1)
-                        .with_for_update(skip_locked=True)
-                        .scalar_subquery()
-                    )
-                    sort_priority = case(
-                        (
-                            and_(
-                                membership_retry,
-                                StoredEvent.id == retry_candidate_id,
-                            ),
-                            0,
-                        ),
-                        (normal_pending, 1),
-                        else_=2,
-                    )
-
-                membership_retry_pending = (
-                    select(StoredEvent.id).where(membership_retry).limit(1).exists()
+            if self.batch_size <= 1:
+                retry_first = (
+                    self.batch_size == 1 and self._prefer_membership_retry_next
                 )
-                stmt = (
-                    select(
-                        StoredEvent,
-                        membership_retry_pending.label("membership_retry_pending"),
-                    )
-                    if self.batch_size == 1
-                    else select(StoredEvent)
-                )
-                # Aggregate identity is the non-null (type, textual ID) pair;
-                # StoredEvent has no separate tenant key. Compare the complete
-                # persisted order key without requiring contiguous sequence IDs.
-                prior = aliased(StoredEvent)
-                same_sequence = or_(
-                    prior.sequence_number == StoredEvent.sequence_number,
-                    and_(
-                        prior.sequence_number.is_(None),
-                        StoredEvent.sequence_number.is_(None),
+                sort_priority = case(
+                    (
+                        membership_retry,
+                        0 if retry_first else 1,
                     ),
+                    else_=1 if retry_first else 0,
                 )
-                prior_order_key_is_less = or_(
-                    and_(
-                        prior.sequence_number.is_not(None),
-                        StoredEvent.sequence_number.is_(None),
-                    ),
-                    and_(
-                        prior.sequence_number.is_not(None),
-                        StoredEvent.sequence_number.is_not(None),
-                        prior.sequence_number < StoredEvent.sequence_number,
-                    ),
-                    and_(
-                        same_sequence,
-                        or_(
-                            prior.created_at < StoredEvent.created_at,
-                            and_(
-                                prior.created_at == StoredEvent.created_at,
-                                prior.id < StoredEvent.id,
-                            ),
-                        ),
-                    ),
-                )
-                has_pending_predecessor = (
-                    select(prior.id)
-                    .where(
-                        prior.aggregate_type == StoredEvent.aggregate_type,
-                        prior.aggregate_id == StoredEvent.aggregate_id,
-                        prior.processed_at.is_(None),
-                        prior_order_key_is_less,
+            else:
+                # Select one retry candidate ahead of ordinary work, then
+                # let the remaining batch slots retain the normal causal
+                # ordering.
+                retry_candidate_stmt = select(StoredEvent.id).where(membership_retry)
+                if in_flight_snapshot:
+                    retry_candidate_stmt = retry_candidate_stmt.where(
+                        StoredEvent.id.not_in(in_flight_snapshot)
                     )
-                    .exists()
-                )
-                retry_age_order = []
-                if self.batch_size == 1:
-                    # A singleton retry slot must serve the oldest durable retry;
-                    # aggregate-ID ordering alone can starve an older retry when
-                    # new membership failures keep arriving on other aggregates.
-                    retry_age_order = [
-                        case((membership_retry, StoredEvent.created_at), else_=None)
-                        .asc()
-                        .nulls_last(),
-                        case((membership_retry, StoredEvent.id), else_=None)
-                        .asc()
-                        .nulls_last(),
-                    ]
-                # Rotate eligible heads by immutable recording age across polls.
-                # Cross-aggregate type/ID order is not a causality requirement.
-                # Deferrals do not
-                # consume the error budget, so fixed lexical ordering would let
-                # a full batch of disconnected chat rows starve SMTP and other
-                # independent deliveries forever. This is only a fairness hint:
-                # the persisted predecessor predicate still enforces causality,
-                # and SKIP LOCKED still arbitrates concurrent workers. A restart
-                # resets the rotation but never removes or skips pending rows.
-                rotation_order = []
-                if self._ordinary_cursor is not None:
-                    cursor_created_at, cursor_id = self._ordinary_cursor
-                    after_cursor = or_(
-                        StoredEvent.created_at > cursor_created_at,
-                        and_(
-                            StoredEvent.created_at == cursor_created_at,
-                            StoredEvent.id > cursor_id,
-                        ),
-                    )
-                    rotation_order = [case((after_cursor, 0), else_=1)]
-                stmt = (
-                    stmt.where(or_(membership_retry, normal_pending))
-                    .where(~has_pending_predecessor)
-                    .order_by(
-                        sort_priority,
-                        *retry_age_order,
-                        *rotation_order,
+                retry_candidate_id = (
+                    retry_candidate_stmt.order_by(
+                        StoredEvent.error_count,
                         StoredEvent.created_at,
                         StoredEvent.id,
                     )
-                    .limit(self.batch_size)
-                    .with_for_update(skip_locked=True)
+                    .limit(1)
+                    .scalar_subquery()
                 )
-                result = await db.execute(stmt)
-                if self.batch_size == 1:
-                    selected_rows = result.all()
-                    events = [row[0] for row in selected_rows]
-                    retry_was_pending = bool(selected_rows and selected_rows[0][1])
+                sort_priority = case(
+                    (
+                        and_(
+                            membership_retry,
+                            StoredEvent.id == retry_candidate_id,
+                        ),
+                        0,
+                    ),
+                    (normal_pending, 1),
+                    else_=2,
+                )
+
+            membership_retry_pending = (
+                select(StoredEvent.id).where(membership_retry).limit(1).exists()
+            )
+            stmt = (
+                select(
+                    StoredEvent,
+                    membership_retry_pending.label("membership_retry_pending"),
+                )
+                if self.batch_size == 1
+                else select(StoredEvent)
+            )
+            # Aggregate identity is the non-null (type, textual ID) pair;
+            # StoredEvent has no separate tenant key. Compare the complete
+            # persisted order key without requiring contiguous sequence IDs.
+            prior = aliased(StoredEvent)
+            same_sequence = or_(
+                prior.sequence_number == StoredEvent.sequence_number,
+                and_(
+                    prior.sequence_number.is_(None),
+                    StoredEvent.sequence_number.is_(None),
+                ),
+            )
+            prior_order_key_is_less = or_(
+                and_(
+                    prior.sequence_number.is_not(None),
+                    StoredEvent.sequence_number.is_(None),
+                ),
+                and_(
+                    prior.sequence_number.is_not(None),
+                    StoredEvent.sequence_number.is_not(None),
+                    prior.sequence_number < StoredEvent.sequence_number,
+                ),
+                and_(
+                    same_sequence,
+                    or_(
+                        prior.created_at < StoredEvent.created_at,
+                        and_(
+                            prior.created_at == StoredEvent.created_at,
+                            prior.id < StoredEvent.id,
+                        ),
+                    ),
+                ),
+            )
+            has_pending_predecessor = (
+                select(prior.id)
+                .where(
+                    prior.aggregate_type == StoredEvent.aggregate_type,
+                    prior.aggregate_id == StoredEvent.aggregate_id,
+                    prior.processed_at.is_(None),
+                    prior_order_key_is_less,
+                )
+                .exists()
+            )
+            retry_age_order = []
+            if self.batch_size == 1:
+                # A singleton retry slot must serve the oldest durable retry;
+                # aggregate-ID ordering alone can starve an older retry when
+                # new membership failures keep arriving on other aggregates.
+                retry_age_order = [
+                    case((membership_retry, StoredEvent.created_at), else_=None)
+                    .asc()
+                    .nulls_last(),
+                    case((membership_retry, StoredEvent.id), else_=None)
+                    .asc()
+                    .nulls_last(),
+                ]
+            # Rotate eligible heads by immutable recording age across polls.
+            # Cross-aggregate type/ID order is not a causality requirement.
+            rotation_order = []
+            if self._ordinary_cursor is not None:
+                cursor_created_at, cursor_id = self._ordinary_cursor
+                after_cursor = or_(
+                    StoredEvent.created_at > cursor_created_at,
+                    and_(
+                        StoredEvent.created_at == cursor_created_at,
+                        StoredEvent.id > cursor_id,
+                    ),
+                )
+                rotation_order = [case((after_cursor, 0), else_=1)]
+            stmt = stmt.where(or_(membership_retry, normal_pending)).where(
+                ~has_pending_predecessor
+            )
+            if in_flight_snapshot:
+                stmt = stmt.where(StoredEvent.id.not_in(in_flight_snapshot))
+            stmt = stmt.order_by(
+                sort_priority,
+                *retry_age_order,
+                *rotation_order,
+                StoredEvent.created_at,
+                StoredEvent.id,
+            ).limit(self.batch_size)
+            result = await db.execute(stmt)
+            retry_was_pending = False
+            if self.batch_size == 1:
+                selected_rows = result.all()
+                events = [row[0] for row in selected_rows]
+                retry_was_pending = bool(selected_rows and selected_rows[0][1])
+            else:
+                events = result.scalars().all()
+
+            if self.batch_size == 1 and events:
+                selected_membership = events[0].event_type in _CRITICAL_CHAT_EVENTS
+                selected_retry = selected_membership and events[0].error_count > 0
+                if selected_retry:
+                    self._prefer_membership_retry_next = False
+                elif selected_membership:
+                    self._prefer_membership_retry_next = retry_was_pending
                 else:
-                    events = result.scalars().all()
+                    self._prefer_membership_retry_next = True
 
-                if self.batch_size == 1 and events:
-                    selected_membership = events[0].event_type in critical_chat_events
-                    selected_retry = selected_membership and events[0].error_count > 0
-                    if selected_retry:
-                        self._prefer_membership_retry_next = False
-                    elif selected_membership:
-                        # Let one fresh event run before retrying a just-failed
-                        # membership event. If an older retry was already
-                        # waiting when this fresh membership event was chosen,
-                        # give that retry the next singleton slot instead of
-                        # letting fresh revocations starve it indefinitely.
-                        self._prefer_membership_retry_next = retry_was_pending
-                    else:
-                        self._prefer_membership_retry_next = True
-
-                # MOD-04: Update pending gauge once per batch cycle (cheap COUNT).
+            # PERF-001: Only run COUNT(*) when starting a new sweep or when the
+            # backlog gauge refresh interval has elapsed.
+            now_mono = time.monotonic()
+            needs_sweep_bound = bool(events) and self._ordinary_sweep_remaining is None
+            gauge_stale = (
+                self._last_backlog_count_at is None
+                or (now_mono - self._last_backlog_count_at)
+                >= self.backlog_count_interval
+            )
+            if needs_sweep_bound or gauge_stale:
                 pending_count_result = await db.execute(
                     select(func.count())
                     .select_from(StoredEvent)
@@ -431,111 +476,189 @@ class OutboxWorker:
                 )
                 pending_count = pending_count_result.scalar_one() or 0
                 OUTBOX_PENDING_EVENTS.set(pending_count)
+                self._last_pending_count = pending_count
+                self._last_backlog_count_at = now_mono
+            else:
+                pending_count = self._last_pending_count
 
-                if not events:
-                    await db.commit()
-                    self._ordinary_cursor = None
-                    self._ordinary_sweep_remaining = None
-                    span.set_attribute("outbox.events_count", 0)
-                    return 0
+            if not events:
+                await db.commit()
+                self._ordinary_cursor = None
+                self._ordinary_sweep_remaining = None
+                return [], pending_count
 
-                span.set_attribute("outbox.events_count", len(events))
-                # Capture slot admission before dispatch can increment counters.
-                # Fresh membership failures consumed ordinary capacity; only
-                # already-retrying membership rows used reserved retry slots.
-                ordinary = [
-                    event
-                    for event in events
-                    if not (
-                        event.event_type in critical_chat_events
-                        and event.error_count > 0
-                    )
-                ]
-                deferred_count = 0
-                for se in events:
+            claimed = [_ClaimedEvent.from_stored_event(se) for se in events]
+            _IN_FLIGHT_EVENT_IDS.update(ev.id for ev in claimed)
+            return claimed, pending_count
+
+    async def _persist_event_outcome(
+        self,
+        claimed: _ClaimedEvent,
+        *,
+        outcome_kind: Literal["success", "failed"],
+        elapsed: float,
+        dispatch_exc: Exception | None,
+        last_error: str | None,
+    ) -> int:
+        """Persist a single event's dispatch outcome in its own short transaction.
+
+        Returns 1 if the event counts as deferred/unresolved for batch return
+        accounting, or 0 otherwise.
+        """
+        async with async_session() as db:
+            row = (
+                await db.execute(
+                    select(StoredEvent)
+                    .where(StoredEvent.id == claimed.id)
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            if row is None or row.processed_at is not None:
+                return 0
+
+            deferred_delta = 0
+            if outcome_kind == "success":
+                row.processed_at = datetime.now(UTC)
+                row.status = "processed"
+                await db.commit()
+                OUTBOX_PROCESSING_DURATION.labels(event_type=row.event_type).observe(
+                    elapsed
+                )
+                OUTBOX_EVENTS_PROCESSED.labels(
+                    event_type=row.event_type, status="success"
+                ).inc()
+                return 0
+
+            row.error_count += 1
+            error_text = last_error or ""
+            # Store first 500 chars of error for audit trail
+            row.last_error = error_text[:500]
+            retry_until_published = row.event_type in _CRITICAL_CHAT_EVENTS
+            # MOD-08: Move to DLQ after max_retries instead of silently
+            # abandoning the event. Membership revocation is security-critical:
+            # keep it pending until its durable JetStream publish is confirmed.
+            if not retry_until_published and (
+                isinstance(dispatch_exc, PermanentOutboxError)
+                or row.error_count >= self.max_retries
+            ):
+                try:
+                    await self._move_to_dlq(db, row, error_text)
+                except RuntimeError:
+                    # Poison-pill terminal row (e.g. invalid MFA delivery_id)
+                    # must not abort earlier dispatched events.
+                    row.error_count = max(row.error_count, self.max_retries)
+                    _OUTBOX_BATCH_RETRY_PENDING.set(True)
+                    deferred_delta = 1
+                    metric_status = "failed"
+                else:
+                    metric_status = "dead_lettered"
+                await db.commit()
+                if metric_status == "dead_lettered":
+                    OUTBOX_DLQ_TOTAL.labels(event_type=row.event_type).inc()
+                OUTBOX_EVENTS_PROCESSED.labels(
+                    event_type=row.event_type, status=metric_status
+                ).inc()
+            else:
+                _OUTBOX_BATCH_RETRY_PENDING.set(True)
+                logger.error(
+                    "Failed to process outbox event",
+                    extra={
+                        "error_type": type(dispatch_exc).__name__,
+                        "event_type": row.event_type,
+                        "error_count": row.error_count,
+                    },
+                )
+                if retry_until_published:
+                    deferred_delta = 1
+                await db.commit()
+                OUTBOX_EVENTS_PROCESSED.labels(
+                    event_type=row.event_type, status="failed"
+                ).inc()
+            return deferred_delta
+
+    async def process_batch(self) -> int:
+        # Keep the public integer result unchanged. The task-local marker carries
+        # retry state to run_forever without sharing outcome state between callers.
+        _OUTBOX_BATCH_RETRY_PENDING.set(False)
+        with tracer.start_as_current_span("outbox.process_batch") as span:
+            claimed_events, pending_count = await self._fetch_batch()
+            if not claimed_events:
+                span.set_attribute("outbox.events_count", 0)
+                return 0
+
+            span.set_attribute("outbox.events_count", len(claimed_events))
+            # Capture slot admission before dispatch can increment counters.
+            # Fresh membership failures consumed ordinary capacity; only
+            # already-retrying membership rows used reserved retry slots.
+            ordinary = [
+                event
+                for event in claimed_events
+                if not (
+                    event.event_type in _CRITICAL_CHAT_EVENTS and event.error_count > 0
+                )
+            ]
+            deferred_count = 0
+            remaining_in_flight = {ev.id for ev in claimed_events}
+            try:
+                for claimed in claimed_events:
                     _t0 = time.perf_counter()
+                    outcome_kind: Literal["success", "deferred", "failed"] = "success"
+                    dispatch_exc: Exception | None = None
+                    last_error: str | None = None
                     try:
-                        await self._dispatch_event(se)
-                        se.processed_at = datetime.now(UTC)
-                        # MOD-04: record success latency + count
-                        OUTBOX_PROCESSING_DURATION.labels(
-                            event_type=se.event_type
-                        ).observe(time.perf_counter() - _t0)
-                        OUTBOX_EVENTS_PROCESSED.labels(
-                            event_type=se.event_type, status="success"
-                        ).inc()
+                        await self._dispatch_event(claimed)
                     except DurableEventDeferred:
-                        # A live external delivery lease, or a broker that is
-                        # still reconnecting, is not a failed send. Keep the row
-                        # pending without burning the DLQ budget; the normal poll
-                        # retries after the lease expires or the broker returns.
-                        _OUTBOX_BATCH_RETRY_PENDING.set(True)
-                        deferred_count += 1
-                        _deferred_logger.info(
-                            "outbox_event_deferred", stored_event_id=str(se.id)
-                        )
+                        outcome_kind = "deferred"
                     except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — catch-all for dispatch errors, increments retry counter (reviewed TD-27-04)
-                        se.error_count += 1
+                        outcome_kind = "failed"
+                        dispatch_exc = exc
                         last_error = (
                             f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"
                         )
-                        # Store first 500 chars of error for audit trail
-                        se.last_error = last_error[:500]
-                        retry_until_published = se.event_type in critical_chat_events
-                        # MOD-08: Move to DLQ after max_retries instead of
-                        # silently abandoning the event. Membership revocation
-                        # is security-critical: keep it pending until its durable
-                        # JetStream publish is confirmed, even beyond this limit.
-                        if not retry_until_published and (
-                            isinstance(exc, PermanentOutboxError)
-                            or se.error_count >= self.max_retries
-                        ):
-                            await self._move_to_dlq(db, se, last_error)
-                            # MOD-04: DLQ counter (also tracked in _move_to_dlq log)
-                            OUTBOX_DLQ_TOTAL.labels(event_type=se.event_type).inc()
-                            OUTBOX_EVENTS_PROCESSED.labels(
-                                event_type=se.event_type, status="dead_lettered"
-                            ).inc()
-                        else:
-                            _OUTBOX_BATCH_RETRY_PENDING.set(True)
-                            logger.error(
-                                "Failed to process outbox event",
-                                extra={
-                                    "error_type": type(exc).__name__,
-                                    "event_type": se.event_type,
-                                    "error_count": se.error_count,
-                                },
-                            )
-                            if retry_until_published:
-                                # Make run_forever wait for its normal polling
-                                # interval after a failed revoke attempt, even
-                                # when the batch was full, rather than hot-loop.
-                                deferred_count += 1
-                            OUTBOX_EVENTS_PROCESSED.labels(
-                                event_type=se.event_type, status="failed"
-                            ).inc()
+                    elapsed = time.perf_counter() - _t0
 
-                # Bound each sweep by its initial backlog, not future arrivals.
-                # Otherwise a never-ending stream newer than the cursor can
-                # prevent older deferred or late-committed rows from retrying.
-                sweep_remaining = (
-                    pending_count
-                    if self._ordinary_sweep_remaining is None
-                    else self._ordinary_sweep_remaining
-                ) - len(ordinary)
-                next_cursor = (
-                    (ordinary[-1].created_at, ordinary[-1].id)
-                    if ordinary
-                    else self._ordinary_cursor
-                )
-                await db.commit()
-                self._ordinary_cursor = next_cursor if sweep_remaining > 0 else None
-                self._ordinary_sweep_remaining = (
-                    sweep_remaining if sweep_remaining > 0 else None
-                )
-                # Returning below the batch size also makes the worker wait
-                # instead of hot-spinning when a full batch is deferred.
-                return len(events) - deferred_count
+                    if outcome_kind == "deferred":
+                        # A live external delivery lease, or a broker that is
+                        # still reconnecting, is not a failed send. Keep the row
+                        # pending without burning the DLQ budget.
+                        _OUTBOX_BATCH_RETRY_PENDING.set(True)
+                        deferred_count += 1
+                        _deferred_logger.info(
+                            "outbox_event_deferred", stored_event_id=str(claimed.id)
+                        )
+                    else:
+                        deferred_count += await self._persist_event_outcome(
+                            claimed,
+                            outcome_kind=outcome_kind,
+                            elapsed=elapsed,
+                            dispatch_exc=dispatch_exc,
+                            last_error=last_error,
+                        )
+                    remaining_in_flight.discard(claimed.id)
+                    _IN_FLIGHT_EVENT_IDS.discard(claimed.id)
+            finally:
+                _IN_FLIGHT_EVENT_IDS.difference_update(remaining_in_flight)
+
+            # Bound each sweep by its initial backlog, not future arrivals.
+            # Otherwise a never-ending stream newer than the cursor can
+            # prevent older deferred or late-committed rows from retrying.
+            sweep_remaining = (
+                pending_count
+                if self._ordinary_sweep_remaining is None
+                else self._ordinary_sweep_remaining
+            ) - len(ordinary)
+            next_cursor = (
+                (ordinary[-1].created_at, ordinary[-1].id)
+                if ordinary
+                else self._ordinary_cursor
+            )
+            self._ordinary_cursor = next_cursor if sweep_remaining > 0 else None
+            self._ordinary_sweep_remaining = (
+                sweep_remaining if sweep_remaining > 0 else None
+            )
+            # Returning below the batch size also makes the worker wait
+            # instead of hot-spinning when a full batch is deferred.
+            return len(claimed_events) - deferred_count
 
     async def _move_to_dlq(
         self, db: AsyncSession, se: StoredEvent, last_error: str
@@ -560,6 +683,7 @@ class OutboxWorker:
         from app.models.failed_outbox_events import FailedOutboxEvent
 
         dlq_entry = FailedOutboxEvent(
+            id=generate_uuid7(),
             original_event_id=se.id,
             event_type=se.event_type,
             aggregate_type=se.aggregate_type,
@@ -591,6 +715,7 @@ class OutboxWorker:
                 )
             )
         se.processed_at = failed_at  # Mark as processed (dead-lettered)
+        se.status = "failed"
         logger.error(
             "OutboxWorker: event moved to DLQ after %d retries",
             se.error_count,
@@ -601,7 +726,7 @@ class OutboxWorker:
             },
         )
 
-    async def _dispatch_event(self, se: StoredEvent) -> None:
+    async def _dispatch_event(self, se: StoredEvent | _ClaimedEvent) -> None:
         """
         Reconstruct the DomainEvent from the StoredEvent and publish it.
 

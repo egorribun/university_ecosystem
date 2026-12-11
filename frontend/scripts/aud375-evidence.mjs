@@ -78,8 +78,11 @@ export function createReceipt({ raw, exitCode, before, after, root, environment 
   assert.equal(report.stats.expected, 2)
   for (const key of ["skipped", "unexpected", "flaky"]) assert.equal(report.stats[key], 0)
   const frontend = path.join(root, "frontend")
-  assert.equal(report.config.rootDir, toPosix(path.join(frontend, "tests/e2e")))
-  assert.equal(report.config.configFile, toPosix(path.join(frontend, "playwright.config.ts")))
+  assert.equal(toPosix(report.config.rootDir), toPosix(path.join(frontend, "tests/e2e")))
+  assert.equal(
+    toPosix(report.config.configFile),
+    toPosix(path.join(frontend, "playwright.config.ts"))
+  )
   assert.equal(report.config.workers, 1)
   assert.equal(report.config.shard, null)
   const projects = report.config.projects.filter(({ name }) => name === "chromium")
@@ -183,10 +186,15 @@ function assertArtifactTree(directory) {
 
 export function readEvidenceFile(file) {
   // The final component must never follow a link, including a dangling one.
-  assert.equal(typeof constants.O_NOFOLLOW, "number")
+  const preStat = lstatSync(file)
+  assert.equal(preStat.isSymbolicLink(), false, "report must not be a symbolic link")
+  assert.equal(preStat.isFile(), true, "report must be a regular file")
   const descriptor = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW)
   try {
-    assert.equal(fstatSync(descriptor).isFile(), true, "report must be a regular file")
+    const opened = fstatSync(descriptor)
+    assert.equal(opened.isFile(), true, "report must be a regular file")
+    assert.equal(opened.dev, preStat.dev, "report device changed during open")
+    assert.equal(opened.ino, preStat.ino, "report inode changed during open")
     return readFileSync(descriptor)
   } finally {
     closeSync(descriptor)

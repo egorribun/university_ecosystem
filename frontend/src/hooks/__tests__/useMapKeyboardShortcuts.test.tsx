@@ -273,4 +273,28 @@ describe("useMapKeyboardShortcuts hook", () => {
     unmount2()
     unmount()
   })
+
+  it("ignores numeric keys beyond the available BUILDING_IDS entries", async () => {
+    vi.resetModules()
+    vi.doMock("@/data/campusBuildings", () => ({
+      BUILDING_IDS: ["ГУК"],
+    }))
+    try {
+      const { useMapKeyboardShortcuts: useShortMapShortcuts } =
+        await import("../useMapKeyboardShortcuts")
+      const deps = {
+        onSelectBuilding: vi.fn(),
+        onToggleFullscreen: vi.fn(),
+        onFocusSearch: vi.fn(),
+        onToggleShortcuts: vi.fn(),
+      }
+      const { unmount } = renderHook(() => useShortMapShortcuts(deps))
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "9", bubbles: true }))
+      expect(deps.onSelectBuilding).not.toHaveBeenCalled()
+      unmount()
+    } finally {
+      vi.doUnmock("@/data/campusBuildings")
+      vi.resetModules()
+    }
+  })
 })

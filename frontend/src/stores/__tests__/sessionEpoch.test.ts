@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   acceptBrowserSessionGeneration,
+  adoptSignedOutBrowserSession,
   beginBrowserSessionTransition,
   captureSessionEpoch,
   establishBrowserSession,
@@ -12,6 +13,7 @@ import {
   isCurrentBrowserSession,
   matchesBrowserSession,
   rotateBrowserSession,
+  subscribeSessionIdentity,
 } from "../sessionEpoch"
 
 const KEY = "ecosystem.session.generation.v1"
@@ -880,4 +882,382 @@ describe("account lifetime epochs", () => {
       }
     }
   )
+})
+
+describe("site data cleared after a transition", () => {
+  it("recognises a transition whose marker was cleared with nothing written since", () => {
+    const transition = beginBrowserSessionTransition("logout")
+    expect(transition.status).toBe("verified")
+    expect(transition.isCleared()).toBe(false)
+
+    // A confirmed logout response's Clear-Site-Data removes the marker.
+    localStorage.clear()
+
+    expect(transition.isCurrent()).toBe(false)
+    expect(transition.isCleared()).toBe(true)
+  })
+
+  it("does not treat a successor's marker, a later transition or a new epoch as cleared", () => {
+    const succeeded = beginBrowserSessionTransition("logout")
+    localStorage.setItem(KEY, JSON.stringify({ nonce: "successor", hash: "profile-successor" }))
+    expect(succeeded.isCleared()).toBe(false)
+
+    resetBrowserSessionState()
+    const superseded = beginBrowserSessionTransition("logout")
+    expect(beginBrowserSessionTransition("login").status).toBe("verified")
+    localStorage.clear()
+    expect(superseded.isCleared()).toBe(false)
+
+    resetBrowserSessionState()
+    const invalidated = beginBrowserSessionTransition("logout")
+    localStorage.clear()
+    invalidateSessionEpoch()
+    expect(invalidated.isCleared()).toBe(false)
+  })
+
+  it("never reports a denied transition as cleared", () => {
+    localStorage.setItem(KEY, JSON.stringify({ nonce: "owned-generation", hash: "profile-a" }))
+    acceptBrowserSessionGeneration()
+    const originalSetItem = Storage.prototype.setItem.bind(localStorage)
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      originalSetItem(KEY, JSON.stringify({ nonce: "foreign-generation", hash: "profile-b" }))
+    })
+    let mismatched: ReturnType<typeof beginBrowserSessionTransition>
+    try {
+      mismatched = beginBrowserSessionTransition("logout")
+    } finally {
+      storageWrite.mockRestore()
+    }
+    expect(mismatched.status).toBe("denied")
+    localStorage.clear()
+    expect(mismatched.isCleared()).toBe(false)
+
+    localStorage.setItem(KEY, "not-json")
+    const refused = beginBrowserSessionTransition("logout")
+    localStorage.clear()
+    expect(refused.status).toBe("denied")
+    expect(refused.isCleared()).toBe(false)
+  })
+})
+
+describe("adopting a cleared marker in a signed-out tab", () => {
+  it("binds to the absence so the next login is verified", async () => {
+    localStorage.setItem(KEY, JSON.stringify({ nonce: "signed-out", hash: "profile-a" }))
+    acceptBrowserSessionGeneration()
+    localStorage.clear()
+    expect(isCurrentBrowserSession()).toBe(false)
+    expect(beginBrowserSessionTransition("login").status).toBe("denied")
+    const listener = vi.fn()
+    const unsubscribe = subscribeSessionIdentity(listener)
+
+    try {
+      adoptSignedOutBrowserSession()
+      await Promise.resolve()
+
+      expect(listener).toHaveBeenCalledOnce()
+      expect(isCurrentBrowserSession()).toBe(true)
+      expect(beginBrowserSessionTransition("login").status).toBe("verified")
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it("keeps a present marker stale", () => {
+    localStorage.setItem(KEY, JSON.stringify({ nonce: "tab-a", hash: "profile-a" }))
+    acceptBrowserSessionGeneration()
+    localStorage.setItem(KEY, JSON.stringify({ nonce: "tab-b", hash: "profile-b" }))
+
+    adoptSignedOutBrowserSession()
+
+    expect(hasStaleBrowserSessionBinding()).toBe(true)
+    expect(isCurrentBrowserSession()).toBe(false)
+  })
+
+  it("keeps a failed-rotation latch when the marker is later removed", () => {
+    localStorage.setItem(KEY, JSON.stringify({ nonce: "owned", hash: "profile-owned" }))
+    acceptBrowserSessionGeneration()
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError")
+    })
+    try {
+      rotateBrowserSession()
+    } finally {
+      storageWrite.mockRestore()
+    }
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
+    localStorage.clear()
+
+    adoptSignedOutBrowserSession()
+
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
+    expect(isCurrentBrowserSession()).toBe(false)
+  })
+})
+
+describe("a confirmed sign-in after a failed rotation", () => {
+  // The tab's rotation failed while it owned "owned": the latch keeps it from
+  // reusing that session, its keys and its caches.
+  const latchFailedRotation = () => {
+    localStorage.setItem(KEY, JSON.stringify({ nonce: "owned", hash: "profile-owned" }))
+    acceptBrowserSessionGeneration()
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError")
+    })
+    try {
+      rotateBrowserSession()
+    } finally {
+      storageWrite.mockRestore()
+    }
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
+  }
+  const marker = () => JSON.parse(localStorage.getItem(KEY) ?? "null") as unknown
+  const markerNonce = () => (marker() as { nonce: string }).nonce
+  const signedOutLogin = () => beginBrowserSessionTransition("login", { signedOut: true })
+  const expectLatched = () => {
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
+    expect(isCurrentBrowserSession()).toBe(false)
+    expect(captureSessionEpoch()()).toBe(false)
+  }
+
+  it("lets a signed-out tab sign in over a removed marker and releases the latch on confirmation", async () => {
+    latchFailedRotation()
+    // A sign-out's Clear-Site-Data removed the marker.
+    localStorage.clear()
+    adoptSignedOutBrowserSession()
+    expect(beginBrowserSessionTransition("login").status).toBe("denied")
+
+    const transition = signedOutLogin()
+    expect(transition.status).toBe("verified")
+    expect(transition.isCurrent()).toBe(true)
+    expect(marker()).toEqual({ nonce: expect.any(String), hash: null })
+    // Until the server answers, the latch still keeps every old binding out,
+    // and the API client still cancels all but the sign-in's own requests.
+    expectLatched()
+    expect(hasStaleBrowserSessionBinding()).toBe(true)
+    expect(establishBrowserSession("profile-next", markerNonce())).toBeNull()
+
+    const listener = vi.fn()
+    const unsubscribe = subscribeSessionIdentity(listener)
+    try {
+      expect(transition.confirmSignIn()).toBe(true)
+      await Promise.resolve()
+      expect(listener).toHaveBeenCalledOnce()
+    } finally {
+      unsubscribe()
+    }
+
+    expect(hasFailedBrowserSessionRotation()).toBe(false)
+    expect(hasStaleBrowserSessionBinding()).toBe(false)
+    expect(isCurrentBrowserSession()).toBe(true)
+    expect(transition.isCurrent()).toBe(true)
+    expect(transition.confirmSignIn()).toBe(false)
+    const nonce = markerNonce()
+    expect(establishBrowserSession("profile-next", nonce)).toBe(nonce)
+  })
+
+  it("continues a latched sign-in through its MFA and releases the latch on the MFA's confirmation", () => {
+    latchFailedRotation()
+    localStorage.clear()
+    const login = signedOutLogin()
+    expect(login.status).toBe("verified")
+    const loginNonce = markerNonce()
+
+    const mfa = beginBrowserSessionTransition("unauthenticated-mfa")
+    expect(mfa.status).toBe("verified")
+    expect(markerNonce()).not.toBe(loginNonce)
+    expect(login.isCurrent()).toBe(false)
+    expect(login.confirmSignIn()).toBe(false)
+    expectLatched()
+
+    expect(mfa.confirmSignIn()).toBe(true)
+    expect(hasFailedBrowserSessionRotation()).toBe(false)
+    expect(isCurrentBrowserSession()).toBe(true)
+  })
+
+  it("holds the latch over a sign-in on the owned or a stale marker until confirmation", () => {
+    latchFailedRotation()
+    const owned = beginBrowserSessionTransition("login")
+    expect(owned.status).toBe("verified")
+    expectLatched()
+    expect(owned.confirmSignIn()).toBe(true)
+    expect(isCurrentBrowserSession()).toBe(true)
+
+    resetBrowserSessionState()
+    latchFailedRotation()
+    localStorage.setItem(KEY, JSON.stringify({ nonce: "sibling", hash: "profile-sibling" }))
+    const takeover = beginBrowserSessionTransition("login")
+    expect(takeover.status).toBe("verified")
+    expectLatched()
+    expect(takeover.confirmSignIn()).toBe(true)
+    expect(isCurrentBrowserSession()).toBe(true)
+  })
+
+  it.each([
+    [
+      "another tab's sign-in",
+      () =>
+        localStorage.setItem(KEY, JSON.stringify({ nonce: "sibling", hash: "profile-sibling" })),
+    ],
+    [
+      "another tab's profile on this marker",
+      () =>
+        localStorage.setItem(
+          KEY,
+          JSON.stringify({ nonce: markerNonce(), hash: "profile-sibling" })
+        ),
+    ],
+    ["a cleared marker", () => localStorage.clear()],
+    ["a new epoch", () => invalidateSessionEpoch()],
+    ["a later transition", () => void beginBrowserSessionTransition("logout")],
+    ["a later sign-in", () => void signedOutLogin()],
+  ])("keeps the latch when %s supersedes the sign-in", (_label, supersede) => {
+    latchFailedRotation()
+    localStorage.clear()
+    const transition = signedOutLogin()
+    expect(transition.status).toBe("verified")
+
+    supersede()
+
+    expect(transition.isCurrent()).toBe(false)
+    expect(transition.confirmSignIn()).toBe(false)
+    expectLatched()
+  })
+
+  it("never releases the latch through a sign-out or a re-read of the marker", () => {
+    latchFailedRotation()
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem")
+    let logout: ReturnType<typeof beginBrowserSessionTransition>
+    try {
+      logout = beginBrowserSessionTransition("logout")
+      // The sign-out still reaches the server, on the snapshot this tab owns.
+      expect(logout.status).toBe("online-only")
+      expect(logout.isCurrent()).toBe(true)
+      expect(storageWrite).not.toHaveBeenCalled()
+    } finally {
+      storageWrite.mockRestore()
+    }
+    expect(marker()).toEqual({ nonce: "owned", hash: "profile-owned" })
+    expect(logout.confirmSignIn()).toBe(false)
+    expectLatched()
+
+    // The confirmed response's Clear-Site-Data, then the signed-out tab's re-reads.
+    localStorage.clear()
+    expect(logout.isCleared()).toBe(true)
+    adoptSignedOutBrowserSession()
+    acceptBrowserSessionGeneration()
+    expectLatched()
+
+    expect(signedOutLogin().confirmSignIn()).toBe(true)
+    expect(isCurrentBrowserSession()).toBe(true)
+  })
+
+  it("refuses a latched sign-out that no longer owns its snapshot", () => {
+    latchFailedRotation()
+    localStorage.setItem(KEY, JSON.stringify({ nonce: "sibling", hash: "profile-sibling" }))
+
+    const logout = beginBrowserSessionTransition("logout")
+
+    expect(logout.status).toBe("denied")
+    expect(logout.confirmSignIn()).toBe(false)
+    expect(localStorage.getItem(KEY)).toContain("sibling")
+    expectLatched()
+  })
+
+  it("keeps the latch through a rotation that lands when asked to", () => {
+    latchFailedRotation()
+
+    rotateBrowserSession({ keepFailedRotation: true })
+
+    expect(marker()).toEqual({ nonce: expect.any(String), hash: null })
+    expect(markerNonce()).not.toBe("owned")
+    expectLatched()
+    expect(hasStaleBrowserSessionBinding()).toBe(true)
+    expect(establishBrowserSession("profile-owned", markerNonce())).toBeNull()
+
+    // The next server-confirmed sign-in still recovers the tab.
+    expect(beginBrowserSessionTransition("login").confirmSignIn()).toBe(true)
+    expect(isCurrentBrowserSession()).toBe(true)
+  })
+
+  it("releases nothing for an online-only, a denied or an unlatched sign-in", () => {
+    latchFailedRotation()
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      throw new DOMException("blocked", "SecurityError")
+    })
+    let onlineOnly: ReturnType<typeof beginBrowserSessionTransition>
+    try {
+      onlineOnly = beginBrowserSessionTransition("login")
+    } finally {
+      storageWrite.mockRestore()
+    }
+    expect(onlineOnly.status).toBe("online-only")
+    expect(onlineOnly.isCurrent()).toBe(true)
+    expect(onlineOnly.confirmSignIn()).toBe(false)
+    expectLatched()
+
+    localStorage.setItem(KEY, "not-json")
+    const denied = signedOutLogin()
+    expect(denied.status).toBe("denied")
+    expect(denied.confirmSignIn()).toBe(false)
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
+
+    resetBrowserSessionState()
+    const unlatched = beginBrowserSessionTransition("login")
+    expect(unlatched.status).toBe("verified")
+    expect(unlatched.confirmSignIn()).toBe(false)
+    expect(unlatched.isCurrent()).toBe(true)
+    expect(isCurrentBrowserSession()).toBe(true)
+  })
+
+  it.each([
+    [
+      "no sign-in of this tab wrote",
+      () => localStorage.setItem(KEY, JSON.stringify({ nonce: "sibling", hash: null })),
+    ],
+    [
+      "another transition followed the sign-in",
+      () => {
+        signedOutLogin()
+        void beginBrowserSessionTransition("logout")
+      },
+    ],
+    [
+      "a profile was attached to the sign-in's marker",
+      () => {
+        signedOutLogin()
+        localStorage.setItem(KEY, JSON.stringify({ nonce: markerNonce(), hash: "profile-next" }))
+      },
+    ],
+  ])("refuses a latched MFA on a marker that %s", (_label, prepare) => {
+    latchFailedRotation()
+    localStorage.clear()
+    prepare()
+    const before = localStorage.getItem(KEY)
+
+    const mfa = beginBrowserSessionTransition("unauthenticated-mfa")
+
+    expect(mfa.status).toBe("denied")
+    expect(mfa.confirmSignIn()).toBe(false)
+    expect(localStorage.getItem(KEY)).toBe(before)
+    expectLatched()
+  })
+
+  it("refuses a latched MFA whose marker write does not land", () => {
+    latchFailedRotation()
+    localStorage.clear()
+    signedOutLogin()
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      throw new DOMException("blocked", "SecurityError")
+    })
+    let mfa: ReturnType<typeof beginBrowserSessionTransition>
+    try {
+      mfa = beginBrowserSessionTransition("unauthenticated-mfa")
+    } finally {
+      storageWrite.mockRestore()
+    }
+
+    expect(mfa.status).toBe("denied")
+    expect(mfa.confirmSignIn()).toBe(false)
+    expectLatched()
+  })
 })

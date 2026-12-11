@@ -1,6 +1,7 @@
 import type { Metric } from "web-vitals"
 import { onCLS, onFCP, onINP, onLCP, onTTFB } from "web-vitals"
 import { logDebug } from "@/app/logger"
+import { ensureCsrfCookie } from "@/api/client"
 
 type MetricRating = Metric["rating"]
 
@@ -169,23 +170,27 @@ function createTrustedReporter(endpoint: string): WebVitalReporter | undefined {
     }
     const renewalEnvelope = cachedEnvelope?.envelope
     const body = buildTrustedEnvelopeBody(pathname, deviceClass, renewalEnvelope)
-    const pending = fetch(`${base}/envelope`, {
-      method: "POST",
-      headers: trustedRequestHeaders(),
-      credentials: "include",
-      body: JSON.stringify(body),
-    }).then(async (response) => {
-      // Preserve the failed response as the rejection value.  The caller
-      // intentionally absorbs transport/protocol failures, and retaining the
-      // response avoids manufacturing an unobservable error string.
-      if (!response.ok) throw response
-      const { envelope, expiresAt } = parseTrustedEnvelope(await response.json())
-      cachedEnvelope = {
-        envelope,
-        expiresAt,
-      }
-      return cachedEnvelope
-    })
+    const pending = ensureCsrfCookie()
+      .then(() =>
+        fetch(`${base}/envelope`, {
+          method: "POST",
+          headers: trustedRequestHeaders(),
+          credentials: "include",
+          body: JSON.stringify(body),
+        })
+      )
+      .then(async (response) => {
+        // Preserve the failed response as the rejection value.  The caller
+        // intentionally absorbs transport/protocol failures, and retaining the
+        // response avoids manufacturing an unobservable error string.
+        if (!response.ok) throw response
+        const { envelope, expiresAt } = parseTrustedEnvelope(await response.json())
+        cachedEnvelope = {
+          envelope,
+          expiresAt,
+        }
+        return cachedEnvelope
+      })
     envelopeRequest = { promise: pending }
     const clearPending = () => {
       envelopeRequest = undefined
@@ -198,15 +203,16 @@ function createTrustedReporter(endpoint: string): WebVitalReporter | undefined {
   return (metric) => {
     if (!CERTIFICATION_METRICS.has(metric.name)) return
     void getEnvelope()
-      .then(({ envelope }) =>
-        fetch(`${base}/observations`, {
+      .then(async ({ envelope }) => {
+        await ensureCsrfCookie()
+        return fetch(`${base}/observations`, {
           method: "POST",
           headers: trustedRequestHeaders(),
           credentials: "include",
           keepalive: true,
           body: JSON.stringify({ envelope, metric: metric.name, value: metric.value }),
         })
-      )
+      })
       .catch(() => {
         // Performance collection is strictly non-blocking for the product UI.
       })

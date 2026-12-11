@@ -9,7 +9,7 @@
     --fs-activity-card-title: clamp(1.05rem, 1.8vw, 1.25rem);
 
     /* ── Card surface ─────────────────────────────── */
-    --activity-card-bg: color-mix(in srgb, var(--bg-surface) 96%, var(--color-emerald-50) 4%);
+    --activity-card-bg: var(--bg-surface);
 
     /* ── Status accent colors ─────────────────────── */
     --activity-present-accent: var(--color-emerald-500);
@@ -41,17 +41,13 @@
 
     /* ── Charts ───────────────────────────────────── */
     --activity-chart-grid: color-mix(in srgb, var(--color-stone-300) 30%, transparent);
-    --activity-chart-label: var(--color-stone-500);
+    --activity-chart-label: var(--text-tertiary);
     --activity-chart-min-h: 120px;
-
-    /* ── Comparative trend colors ────────────────── */
-    --activity-positive-accent: var(--color-emerald-500);
-    --activity-negative-accent: var(--color-rose-500);
   }
 
   /* ── Dark Theme Overrides ──────────────────────── */
   .dark .activity-theme {
-    --activity-card-bg: color-mix(in srgb, var(--bg-surface) 95%, var(--color-emerald-900) 5%);
+    --activity-card-bg: var(--bg-surface);
     --activity-timeline-line: color-mix(in srgb, var(--color-graphite-600) 50%, transparent);
     --activity-skeleton-bg: color-mix(
       in srgb,
@@ -64,7 +60,7 @@
     --activity-heat-3: color-mix(in srgb, var(--color-emerald-500) 75%, var(--bg-surface) 25%);
     --activity-heat-4: var(--color-emerald-400);
     --activity-chart-grid: color-mix(in srgb, var(--color-graphite-600) 30%, transparent);
-    --activity-chart-label: var(--color-graphite-400);
+    --activity-chart-label: var(--text-tertiary);
   }
 }
 
@@ -145,11 +141,28 @@
    HEATMAP CALENDAR
    ═══════════════════════════════════════════════════════ */
 
+/* The legend swatches keep this fixed size; the day cells fill their grid. */
 .activity-heatmap-cell {
   width: 12px;
   height: 12px;
-  border-radius: var(--radius-xs, 2px);
+  border-radius: 2px;
   transition: opacity 0.15s ease;
+}
+
+/* The week columns fill the card (ActivityHeatmap: minmax(min, 1fr)). A day
+   cell spans its column and is a square up to the cap; a wider column (a
+   short period on a wide card) gives a wider cell of the capped height. */
+.activity-heatmap-grid {
+  --heatmap-cell-min: 12px;
+  --heatmap-cell-max: 2.5rem;
+  gap: 4px;
+}
+
+.activity-heatmap-grid .activity-heatmap-cell {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  max-height: var(--heatmap-cell-max);
 }
 
 /* Days the backend did not report: an outlined cell, not an empty (zero-activity) one. */
@@ -163,12 +176,20 @@
     width: 10px;
     height: 10px;
   }
+  .activity-heatmap-grid {
+    --heatmap-cell-min: 10px;
+    gap: 3px;
+  }
 }
 
 @container activity-heatmap (max-width: 320px) {
   .activity-heatmap-cell {
     width: 8px;
     height: 8px;
+  }
+  .activity-heatmap-grid {
+    --heatmap-cell-min: 8px;
+    gap: 2px;
   }
 }
 
@@ -179,7 +200,7 @@
 
 .activity-comparative-card {
   background: var(--activity-card-bg);
-  border-radius: var(--radius-xl, 1rem);
+  border-radius: 1rem;
   padding: 1rem 1.25rem;
   transition:
     transform 0.2s var(--ease-premium, ease-out),

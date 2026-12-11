@@ -4,15 +4,19 @@
     "ms-python.vscode-pylance",
     "ms-python.mypy-type-checker",
     "charliermarsh.ruff",
+    "golang.go",
+    "rust-lang.rust-analyzer",
     "ms-azuretools.vscode-docker",
+    "ms-kubernetes-tools.vscode-kubernetes-tools",
     "esbenp.prettier-vscode",
     "dbaeumer.vscode-eslint",
     "bradlc.vscode-tailwindcss",
+    "vitest.explorer",
+    "ms-playwright.playwright",
     "editorconfig.editorconfig",
     "github.vscode-github-actions",
     "redhat.vscode-yaml",
-    "tamasfe.even-better-toml",
-    "ms-playwright.playwright"
+    "tamasfe.even-better-toml"
   ],
   "unwantedRecommendations": []
 }

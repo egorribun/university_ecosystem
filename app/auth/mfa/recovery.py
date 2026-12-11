@@ -146,7 +146,9 @@ async def verify_recovery_code(db: AsyncSession, *, user: User, code: str) -> bo
     return False
 
 
-async def count_remaining_recovery_codes(db: AsyncSession, *, user: _HasUserId) -> int:
+async def count_remaining_recovery_codes(
+    db: AsyncSession, *, user: User | _HasUserId
+) -> int:
     stmt = (
         select(func.count())
         .select_from(RecoveryCode)

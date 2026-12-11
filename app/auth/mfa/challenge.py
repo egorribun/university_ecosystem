@@ -84,6 +84,7 @@ async def _enforce_totp_attempt_budget(
     *,
     user_id: UUID,
     locale: str | None = None,
+    scope: str = "verify",
 ) -> None:
     """Charge one account-scoped TOTP verification slot in each budget window.
 
@@ -98,10 +99,13 @@ async def _enforce_totp_attempt_budget(
     # Challenge issuance does not charge this verification budget. Successful
     # and failed checks consume slots, restored only by sliding-window expiry.
     hourly_limit = max(0, settings.mfa_totp_attempt_hourly_limit)
+    key_prefix = (
+        "mfa:totp-attempts" if scope == "verify" else f"mfa:totp-{scope}-attempts"
+    )
     budgets = (
-        (f"mfa:totp-attempts:{user_id}", limit, window),
+        (f"{key_prefix}:{user_id}", limit, window),
         (
-            f"mfa:totp-attempts-hourly:{user_id}",
+            f"{key_prefix}-hourly:{user_id}",
             hourly_limit,
             _TOTP_HOURLY_WINDOW_SECONDS,
         ),
@@ -531,7 +535,17 @@ async def get_challenge(
     consumed_at = challenge.consumed_at
     if consumed_at is not None and consumed_at.tzinfo is None:
         consumed_at = consumed_at.replace(tzinfo=UTC)
-    if consumed_at is not None or (expires_at is not None and expires_at <= now):
+    if challenge.locked_at is not None or challenge.state == ChallengeState.LOCKED:
+        raise_http_error(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "errors.auth.mfa_challenge_locked",
+            locale,
+        )
+    if (
+        consumed_at is not None
+        or challenge.state != ChallengeState.PENDING
+        or (expires_at is not None and expires_at <= now)
+    ):
         raise_http_error(
             status.HTTP_400_BAD_REQUEST, "errors.mfa.invalid_challenge", locale
         )
@@ -629,7 +643,7 @@ async def consume_challenge(
         if mfa_session and mfa_session.revoked_at:
             raise_http_error(
                 status.HTTP_400_BAD_REQUEST,
-                "Associated session has been revoked",
+                "errors.auth.session_revoked",
                 locale,
             )
 
@@ -671,18 +685,19 @@ async def consume_challenge(
                 "errors.mfa.invalid_challenge",
                 locale,
             )
-        if not provided_code:
+        recovery_code = provided_recovery_code or provided_code
+        if not recovery_code:
             raise_http_error(
                 status.HTTP_400_BAD_REQUEST, "errors.mfa.code_required", locale
             )
         if not await verify_recovery_code(
-            db, user=locked_user, code=str(provided_code)
+            db, user=locked_user, code=str(recovery_code)
         ):
             await _register_failed_attempt(
                 db,
                 challenge,
                 method=MFA_METHOD_RECOVERY_CODE,
-                limit=settings.mfa_challenge_max_attempts,
+                limit=limit,
                 locale=locale,
             )
             raise_http_error(

@@ -146,6 +146,20 @@ describe("application query persistence isolation", () => {
     expect(await restoring).toBeUndefined()
   })
 
+  it("skips remaining v2 snapshot sanitizations when ownership flips mid-enumeration", async () => {
+    account("A")
+    idb.values.set("reactQuery:v2:A", client("A"))
+    idb.values.set("reactQuery:v2:B", client("B"))
+    let getCount = 0
+    idb.beforeGet = async () => {
+      getCount += 1
+      account("B")
+    }
+
+    await expect(idbPersister.restoreClient()).resolves.toBeUndefined()
+    expect(getCount).toBe(1)
+  })
+
   it("rolls back an old write after logout even if the same account logs in again", async () => {
     account("A")
     const entered = deferred()

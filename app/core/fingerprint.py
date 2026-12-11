@@ -46,9 +46,8 @@ def extract_request_fingerprint(request: Request) -> str:
     user_agent = headers.get("user-agent", "")[:512]
 
     raw = f"{ip}|{user_agent}"
-    key = (
-        settings.SECRET_KEY.encode()
-        if isinstance(settings.SECRET_KEY, str)
-        else settings.SECRET_KEY
-    )
+    # BE-CORE-004: Use symmetric settings.secret_key rather than settings.SECRET_KEY
+    # (which resolves to the asymmetric RS256 private key PEM in production/staging).
+    secret = settings.secret_key
+    key = secret.encode() if isinstance(secret, str) else secret
     return hmac.new(key, raw.encode(), hashlib.sha256).hexdigest()

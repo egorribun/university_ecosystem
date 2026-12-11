@@ -44,8 +44,11 @@ layout change:
 2. Verify row counts and representative relationships for users, events,
    registrations, news, messages, and audit records.
 3. Run `alembic upgrade head`, then execute the application smoke suite.
-4. Run the documented downgrade/upgrade round-trip on a disposable copy and
-   compare schema metadata plus representative data checksums.
+4. Run the documented downgrade/upgrade round-trip on a disposable copy for
+   post-baseline revisions (for example `202611200001 -> 202611020000`; per
+   [ADR-051](../adr/ADR-051-mvp-migration-baseline-squash.md), the MVP baseline
+   `202611020000` intentionally refuses downgrade to `base`) and compare schema
+   metadata plus representative data checksums.
 5. Restore object-storage metadata and verify a sample of file hashes,
    permissions, and download authorization.
 6. Exercise Redis/Valkey and NATS recovery, then confirm health, metrics,

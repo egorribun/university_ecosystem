@@ -40,6 +40,7 @@ import {
   TextField,
   SectionCard,
   Divider,
+  StatusMessage,
 } from "@/components/settings"
 import { Badge } from "@/components/ui/Badge"
 import { Card } from "@/components/ui/Card"
@@ -56,6 +57,14 @@ const STORY_DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
 }
 // Like the server default, a new story lasts 24 hours.
 const STORY_DEFAULT_LIFETIME_MS = 24 * 60 * 60 * 1000
+const ALLOWED_STORY_COVER_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+])
+const STORY_COVER_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,image/avif"
 
 type StoryDateErrorKey = "stories:errors.invalidDate" | "stories:errors.expirationAfterPublish"
 type StoryDates = { published_at: string; expires_at: string } | { error: StoryDateErrorKey }
@@ -185,8 +194,9 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
   const handleCoverChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file) return
-    if (!file.type.startsWith("image/")) {
+    if (!ALLOWED_STORY_COVER_TYPES.has(file.type)) {
       setActionError(t("stories:errors.invalidFileType"))
+      event.target.value = ""
       return
     }
     setCoverFile(file)
@@ -342,7 +352,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                   </Button>
                   <input
                     type="file"
-                    accept="image/*"
+                    accept={STORY_COVER_ACCEPT}
                     hidden
                     aria-label={t("stories:list.actions.pickCover")}
                     onChange={handleCoverChange}
@@ -381,12 +391,14 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                 label={t("stories:form.publishedAt")}
                 type="datetime-local"
                 value={formatEventDateInput(publishedAt, timeZone)}
+                fullWidth
                 onChange={(event) => setPublishedAt(event.target.value)}
               />
               <TextField
                 label={t("stories:form.expiresAt")}
                 type="datetime-local"
                 value={formatEventDateInput(expiresAt, timeZone)}
+                fullWidth
                 onChange={(event) => setExpiresAt(event.target.value)}
               />
             </div>
@@ -529,6 +541,11 @@ function StoriesAdminSession({
   const handleCoverChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file) return
+    if (!ALLOWED_STORY_COVER_TYPES.has(file.type)) {
+      setFormError(t("stories:errors.invalidFileType"))
+      event.target.value = ""
+      return
+    }
     setCoverFile(file)
     if (coverPreview) URL.revokeObjectURL(coverPreview)
     setCoverPreview(URL.createObjectURL(file))
@@ -611,7 +628,8 @@ function StoriesAdminSession({
   return (
     <Layout>
       <PageFadeIn>
-        <div className="mx-auto max-w-(--layout-max-page) px-fluid-x py-(--fluid-py) pb-12">
+        {/* The admin page width shared with users, audit, notifications and flags. */}
+        <div className="mx-auto w-full max-w-(--layout-max-wide) px-fluid-x py-(--fluid-py) pb-12">
           <h1 className="mb-6 text-2xl font-semibold tracking-tight text-text-primary">
             {t("stories:pageTitle")}
           </h1>
@@ -624,16 +642,19 @@ function StoriesAdminSession({
               <p className="mt-0.5 text-sm text-text-secondary">{t("stories:form.subtitle")}</p>
             </div>
             <div>
+              {/* Every field fills its grid column, as the text areas do. */}
               <div className="flex flex-col gap-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <TextField
                     label={t("stories:form.titleRu")}
                     value={formState.titleRu}
+                    fullWidth
                     onChange={(event) => handleFormChange("titleRu")(event.target.value)}
                   />
                   <TextField
                     label={t("stories:form.titleEn")}
                     value={formState.titleEn}
+                    fullWidth
                     onChange={(event) => handleFormChange("titleEn")(event.target.value)}
                   />
                 </div>
@@ -656,6 +677,7 @@ function StoriesAdminSession({
                 <TextField
                   label={t("stories:form.ctaUrl")}
                   value={formState.ctaUrl}
+                  fullWidth
                   onChange={(event) => handleFormChange("ctaUrl")(event.target.value)}
                 />
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -663,12 +685,14 @@ function StoriesAdminSession({
                     label={t("stories:form.publishedAt")}
                     type="datetime-local"
                     value={formatEventDateInput(formState.publishedAt, timeZone)}
+                    fullWidth
                     onChange={(event) => handleFormChange("publishedAt")(event.target.value)}
                   />
                   <TextField
                     label={t("stories:form.expiresAt")}
                     type="datetime-local"
                     value={formatEventDateInput(formState.expiresAt, timeZone)}
+                    fullWidth
                     onChange={(event) => handleFormChange("expiresAt")(event.target.value)}
                   />
                 </div>
@@ -687,7 +711,7 @@ function StoriesAdminSession({
                     </Button>
                     <input
                       type="file"
-                      accept="image/*"
+                      accept={STORY_COVER_ACCEPT}
                       hidden
                       aria-label={t("common:buttons.uploadPhoto")}
                       onChange={handleCoverChange}
@@ -716,10 +740,10 @@ function StoriesAdminSession({
                       </div>
                       <figcaption className="border-t border-border-subtle px-4 py-3">
                         <h4 className="text-sm font-semibold text-text-primary">
-                          {formState.titleRu || "Title"}
+                          {formState.titleRu || t("stories:form.previewTitleFallback")}
                         </h4>
                         <p className="line-clamp-2 text-sm text-text-secondary">
-                          {formState.shortTextRu || "Text"}
+                          {formState.shortTextRu || t("stories:form.previewTextFallback")}
                         </p>
                       </figcaption>
                     </figure>
@@ -745,7 +769,7 @@ function StoriesAdminSession({
                 </div>
 
                 {formError && <Alert severity="error">{formError}</Alert>}
-                {formSuccess && <Alert severity="success">{formSuccess}</Alert>}
+                <StatusMessage message={formSuccess} severity="success" />
               </div>
             </div>
           </SectionCard>

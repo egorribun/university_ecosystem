@@ -37,6 +37,13 @@ const MAX_SCRYPT_OUTPUT_LEN: usize = 64;
 // (N=1 in particular) make the memory-hard primitive trivially cheap. Production
 // callers use N=16384, so this floor only rejects degenerate parameters.
 const MIN_SCRYPT_N: u32 = 16;
+// RUST-004: explicit upper bounds prevent attacker-controlled scrypt parameters
+// from triggering OOM/CPU DoS inside the browser WASM linear memory while still
+// admitting all RFC 7914 KATs and OWASP RECOMMENDED (N=131072, r=8, p=1 = 128 MiB).
+const MAX_SCRYPT_N: u32 = 131_072; // 1 << 17
+const MAX_SCRYPT_R: u32 = 16;
+const MAX_SCRYPT_P: u32 = 16;
+const MAX_SCRYPT_MEMORY_BYTES: u64 = 128 * 1024 * 1024; // 128 MiB
 
 fn validate_scrypt_output_len(dk_len: usize) -> Result<(), ErrorType> {
     if !(MIN_SCRYPT_OUTPUT_LEN..=MAX_SCRYPT_OUTPUT_LEN).contains(&dk_len) {
@@ -55,13 +62,73 @@ fn validate_scrypt_log_n(log_n: u32, r: u32) -> Result<(), ErrorType> {
     Ok(())
 }
 
+fn validate_scrypt_memory(n: u64, r: u64) -> Result<(), ErrorType> {
+    // RFC 7914 ROMix table requires 128 * r * N bytes (exactly 128 MiB for
+    // OWASP RECOMMENDED N=131072, r=8, p=1). With r <= 16 and p <= 16, the
+    // auxiliary PBKDF2 and scratch buffers add at most 34 KiB.
+    match 128_u64
+        .checked_mul(r)
+        .and_then(|block_bytes| block_bytes.checked_mul(n))
+    {
+        Some(bytes) if bytes <= MAX_SCRYPT_MEMORY_BYTES => Ok(()),
+        _ => Err(make_err(
+            "Invalid scrypt params: memory cost exceeds 128 MiB",
+        )),
+    }
+}
+
+type ScryptParamsFn = fn(log_n: u8, r: u32, p: u32) -> Result<ScryptParams, ErrorType>;
+
+fn build_scrypt_params(log_n: u8, r: u32, p: u32) -> Result<ScryptParams, ErrorType> {
+    ScryptParams::new(log_n, r, p).map_err(|e| make_err(&format!("Invalid scrypt params: {:?}", e)))
+}
+
+fn validate_scrypt_params(
+    n: u32,
+    r: u32,
+    p: u32,
+    dk_len: usize,
+    build_params: ScryptParamsFn,
+) -> Result<ScryptParams, ErrorType> {
+    let log_n = n
+        .checked_ilog2()
+        .filter(|_| n.is_power_of_two())
+        .ok_or_else(|| make_err("Invalid scrypt params: N must be a non-zero power of two"))?;
+    if n < MIN_SCRYPT_N {
+        return Err(make_err("Invalid scrypt params: N must be at least 16"));
+    }
+    if n > MAX_SCRYPT_N {
+        return Err(make_err("Invalid scrypt params: N must not exceed 131,072"));
+    }
+    if !(1..=MAX_SCRYPT_R).contains(&r) {
+        return Err(make_err(
+            "Invalid scrypt params: r must be between 1 and 16",
+        ));
+    }
+    if !(1..=MAX_SCRYPT_P).contains(&p) {
+        return Err(make_err(
+            "Invalid scrypt params: p must be between 1 and 16",
+        ));
+    }
+    // Keep the old scrypt::Params::new(..., dk_len) validation order and
+    // reject attacker-controlled lengths before any output allocation.
+    validate_scrypt_output_len(dk_len)?;
+    validate_scrypt_log_n(log_n, r)?;
+    validate_scrypt_memory(u64::from(n), u64::from(r))?;
+    build_params(log_n as u8, r, p)
+}
+
 #[wasm_bindgen]
 pub fn pbkdf2_derive(
-    password: &str,
-    salt: &str,
+    password: String,
+    salt: String,
     iterations: u32,
     key_size: usize,
 ) -> Result<String, ErrorType> {
+    // Take ownership of wasm-bindgen's linear-memory allocations and wrap them
+    // in Zeroizing immediately so secret material is wiped on every exit path.
+    let password_bytes = Zeroizing::new(password.into_bytes());
+    let salt_bytes = Zeroizing::new(salt.into_bytes());
     if !(MIN_PBKDF2_ITERATIONS..=MAX_PBKDF2_ITERATIONS).contains(&iterations) {
         return Err(make_err(
             "PBKDF2 iterations must be between 1,000 and 1,000,000",
@@ -73,10 +140,6 @@ pub fn pbkdf2_derive(
         ));
     }
 
-    // Copy caller-provided secrets into zeroizing buffers so temporary Rust
-    // allocations are cleared as soon as this operation returns.
-    let password_bytes = Zeroizing::new(password.as_bytes().to_vec());
-    let salt_bytes = Zeroizing::new(salt.as_bytes().to_vec());
     let mut result = Zeroizing::new(vec![0_u8; key_size]);
     pbkdf2_hmac::<Sha256>(
         password_bytes.as_slice(),
@@ -89,31 +152,29 @@ pub fn pbkdf2_derive(
 }
 
 #[wasm_bindgen]
-pub fn hmac_sha256_sign(key: &str, message: &str) -> String {
+pub fn hmac_sha256_sign(key: String, message: String) -> String {
     let result = hmac_sha256_digest(key, message);
     hex::encode(result.as_slice())
 }
 
 /// Sign UTF-8 input and return standard RFC 4648 base64 with padding.
 #[wasm_bindgen]
-pub fn hmac_sha256_sign_base64(key: &str, message: &str) -> String {
+pub fn hmac_sha256_sign_base64(key: String, message: String) -> String {
     let result = hmac_sha256_digest(key, message);
     Base64::encode_string(result.as_slice())
 }
 
-fn hmac_sha256_digest(key: &str, message: &str) -> Zeroizing<Vec<u8>> {
-    let key_bytes = Zeroizing::new(key.as_bytes().to_vec());
-    let message_bytes = Zeroizing::new(message.as_bytes().to_vec());
+fn hmac_sha256_digest(key: String, message: String) -> Zeroizing<Vec<u8>> {
+    let key_bytes = Zeroizing::new(key.into_bytes());
+    let message_bytes = Zeroizing::new(message.into_bytes());
     let mut mac = HmacSha256::new_from_slice(key_bytes.as_slice())
         .expect("HMAC-SHA256 accepts arbitrary-length keys");
     mac.update(message_bytes.as_slice());
-    let mut digest = mac.finalize().into_bytes();
-    // Keep the heap-owned digest under a zeroizing guard for its entire
-    // lifetime.  The short GenericArray returned by ``finalize`` is copied
-    // immediately and never retained beyond this scope.
-    let result = Zeroizing::new(digest.to_vec());
-    digest.fill(0);
-    result
+    // CtOutput<HmacSha256> implements ZeroizeOnDrop (via hmac/zeroize ->
+    // digest/zeroize) and wipes its stack buffer with volatile zeroize on
+    // drop, avoiding LLVM dead-store elimination without an unzeroized copy.
+    let digest = mac.finalize();
+    Zeroizing::new(digest.as_bytes().to_vec())
 }
 
 fn fill_scrypt_output(
@@ -158,28 +219,18 @@ fn derive_scrypt_output(
 
 #[wasm_bindgen]
 pub fn scrypt_derive(
-    password: &[u8],
-    salt: &[u8],
+    password: Vec<u8>,
+    salt: Vec<u8>,
     n: u32,
     r: u32,
     p: u32,
     dk_len: usize,
 ) -> Result<Vec<u8>, ErrorType> {
-    let log_n = n
-        .checked_ilog2()
-        .filter(|_| n.is_power_of_two())
-        .ok_or_else(|| make_err("Invalid scrypt params: N must be a non-zero power of two"))?;
-    if n < MIN_SCRYPT_N {
-        return Err(make_err("Invalid scrypt params: N must be at least 16"));
-    }
-    // Keep the old scrypt::Params::new(..., dk_len) validation order and
-    // reject attacker-controlled lengths before any output allocation.
-    validate_scrypt_output_len(dk_len)?;
-    validate_scrypt_log_n(log_n, r)?;
-    let params = ScryptParams::new(log_n as u8, r, p)
-        .map_err(|e| make_err(&format!("Invalid scrypt params: {:?}", e)))?;
-    let password_bytes = Zeroizing::new(password.to_vec());
-    let salt_bytes = Zeroizing::new(salt.to_vec());
+    // Wrap wasm-bindgen's owned allocations in Zeroizing before validation so
+    // rejected inputs are still cleared from WASM linear memory on return.
+    let password_bytes = Zeroizing::new(password);
+    let salt_bytes = Zeroizing::new(salt);
+    let params = validate_scrypt_params(n, r, p, dk_len, build_scrypt_params)?;
     derive_scrypt_output(
         password_bytes.as_slice(),
         salt_bytes.as_slice(),

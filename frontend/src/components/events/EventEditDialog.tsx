@@ -122,6 +122,7 @@ export function EventEditDialog({
           {t("events:card.dialogs.edit.title")}
         </div>
       }
+      subtitle={t("events:card.dialogs.edit.description")}
       size="lg"
       footer={
         <>

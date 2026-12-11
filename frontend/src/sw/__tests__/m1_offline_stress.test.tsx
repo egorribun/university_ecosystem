@@ -34,6 +34,7 @@ describe("Milestone 1 — Offline-First Adversarial Stress Tests", () => {
 
   afterEach(async () => {
     if (onlineSpy) onlineSpy.mockRestore()
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
     globalThis.indexedDB = new IDBFactory() as unknown as typeof globalThis.indexedDB
   })

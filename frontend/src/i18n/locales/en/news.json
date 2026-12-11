@@ -4,6 +4,7 @@
   "states": {
     "empty": "No news yet",
     "loadError": "Failed to load the news.",
+    "listLoadError": "Failed to load the news.",
     "noComments": "No comments yet. Be the first!",
     "loadingComments": "Loading comments…",
     "commentsLoadError": "Could not load comments. Try again.",
@@ -28,9 +29,6 @@
     "deleteComment": "Delete",
     "postComment": "Submit",
     "loadMoreComments": "Load more comments"
-  },
-  "quickView": {
-    "readMore": "Read full article"
   },
   "toc": {
     "label": "Table of contents",
@@ -157,6 +155,8 @@
     "deleteNews": "Delete news",
     "shareNews": "Share this news",
     "bookmarkNews": "Bookmark this news",
-    "removeBookmark": "Remove bookmark"
+    "removeBookmark": "Remove bookmark",
+    "completedTask": "Completed task",
+    "incompleteTask": "Incomplete task"
   }
 }

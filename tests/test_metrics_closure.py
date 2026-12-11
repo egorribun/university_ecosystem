@@ -11,7 +11,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.requests import Request
-from starlette.responses import Response
 
 
 def _request(
@@ -381,9 +380,21 @@ def test_metrics_auth_configuration_covers_disabled_and_loopback_modes(
 async def test_request_metrics_middleware_records_success_error_and_noop() -> None:
     from app.core import metrics
 
-    request = _request()
-    response = Response(status_code=200)
-    call_next = AsyncMock(return_value=response)
+    scope = _request().scope
+    sent: list[dict] = []
+
+    async def _receive() -> dict:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def _send(message: dict) -> None:
+        sent.append(message)
+
+    async def _ok_app(call_scope, receive, send) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"part1", "more_body": True})
+        assert len(sent) == 2  # Non-buffering streaming proof
+        await send({"type": "http.response.body", "body": b"part2", "more_body": False})
+
     counter = MagicMock()
     duration = MagicMock()
     router_duration = MagicMock()
@@ -396,12 +407,11 @@ async def test_request_metrics_middleware_records_success_error_and_noop() -> No
         patch.object(metrics, "_ROUTER_ERRORS", router_errors),
         patch.object(metrics.time, "perf_counter", side_effect=[1.0, 1.2]),
     ):
-        result = await metrics.PrometheusRequestMetricsMiddleware(MagicMock()).dispatch(
-            request, call_next
+        await metrics.PrometheusRequestMetricsMiddleware(_ok_app)(
+            scope, _receive, _send
         )
 
-    assert result is response
-    call_next.assert_awaited_once_with(request)
+    assert len(sent) == 3
     counter.labels.assert_called_once_with(method="GET", path="unmatched", status="200")
     counter.labels.return_value.inc.assert_called_once_with()
     duration.labels.assert_called_once_with(method="GET", path="unmatched")
@@ -414,7 +424,7 @@ async def test_request_metrics_middleware_records_success_error_and_noop() -> No
     )
     router_errors.labels.assert_not_called()
 
-    async def raise_error(_request):
+    async def _raise_error(call_scope, receive, send) -> None:
         raise RuntimeError("handler failed")
 
     with (
@@ -425,8 +435,8 @@ async def test_request_metrics_middleware_records_success_error_and_noop() -> No
         patch.object(metrics.time, "perf_counter", side_effect=[2.0, 2.1]),
     ):
         with pytest.raises(RuntimeError, match="handler failed"):
-            await metrics.PrometheusRequestMetricsMiddleware(MagicMock()).dispatch(
-                request, raise_error
+            await metrics.PrometheusRequestMetricsMiddleware(_raise_error)(
+                scope, _receive, _send
             )
 
     router_errors.labels.assert_called_once_with(
@@ -434,21 +444,38 @@ async def test_request_metrics_middleware_records_success_error_and_noop() -> No
     )
     router_errors.labels.return_value.inc.assert_called_once_with()
 
-    no_count = AsyncMock(return_value=response)
+    ws_called = []
+
+    async def _ws_app(call_scope, receive, send) -> None:
+        ws_called.append(call_scope["type"])
+
+    with (
+        patch.object(metrics, "_REQUEST_COUNT", counter),
+        patch.object(metrics, "_REQUEST_DURATION", duration),
+    ):
+        await metrics.PrometheusRequestMetricsMiddleware(_ws_app)(
+            {"type": "websocket"}, _receive, _send
+        )
+    assert ws_called == ["websocket"]
+
+    noop_called = []
+
+    async def _noop_app(call_scope, receive, send) -> None:
+        noop_called.append(call_scope["path"])
+
     with (
         patch.object(metrics, "_REQUEST_COUNT", None),
         patch.object(metrics, "_REQUEST_DURATION", None),
     ):
-        assert (
-            await metrics.PrometheusRequestMetricsMiddleware(MagicMock()).dispatch(
-                request, no_count
-            )
-        ) is response
-    no_count.assert_awaited_once_with(request)
+        await metrics.PrometheusRequestMetricsMiddleware(_noop_app)(
+            scope, _receive, _send
+        )
+    assert noop_called == ["/metrics"]
 
     counter.reset_mock()
     duration.reset_mock()
     router_errors.reset_mock()
+    sent.clear()
     with (
         patch.object(metrics, "_REQUEST_COUNT", counter),
         patch.object(metrics, "_REQUEST_DURATION", duration),
@@ -456,10 +483,9 @@ async def test_request_metrics_middleware_records_success_error_and_noop() -> No
         patch.object(metrics, "_ROUTER_ERRORS", router_errors),
         patch.object(metrics.time, "perf_counter", side_effect=[3.0, 3.1]),
     ):
-        result = await metrics.PrometheusRequestMetricsMiddleware(MagicMock()).dispatch(
-            request, call_next
+        await metrics.PrometheusRequestMetricsMiddleware(_ok_app)(
+            scope, _receive, _send
         )
-    assert result is response
     counter.labels.assert_called_once_with(method="GET", path="unmatched", status="200")
     counter.labels.return_value.inc.assert_called_once_with()
     duration.labels.assert_called_once_with(method="GET", path="unmatched")
@@ -1229,6 +1255,10 @@ def test_configure_metrics_credential_and_otel_branches(monkeypatch) -> None:
     metrics.configure_metrics(app)
     assert app.state._metrics_configured is True
 
+    class _FakeMeterProvider:
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
     monkeypatch.setattr(settings, "metrics_basic_auth_username", "operator")
     monkeypatch.setattr(settings, "metrics_basic_auth_password", "different-secret")
     app = FastAPI()
@@ -1241,15 +1271,13 @@ def test_configure_metrics_credential_and_otel_branches(monkeypatch) -> None:
                 )
             },
         ),
-        patch.object(
-            otel_sdk_metrics,
-            "MeterProvider",
-            MagicMock(return_value=MagicMock()),
-        ),
+        patch.object(otel_sdk_metrics, "MeterProvider", _FakeMeterProvider),
+        patch("opentelemetry.metrics.get_meter_provider", return_value=object()),
         patch.object(otel_resources.Resource, "create", return_value=MagicMock()),
-        patch("opentelemetry.metrics.set_meter_provider"),
+        patch("opentelemetry.metrics.set_meter_provider") as set_provider,
     ):
         metrics.configure_metrics(app)
+    set_provider.assert_called_once()
     assert app.state._metrics_configured is True
 
     app = FastAPI()
@@ -1262,6 +1290,7 @@ def test_configure_metrics_credential_and_otel_branches(monkeypatch) -> None:
                 )
             },
         ),
+        patch("opentelemetry.metrics.get_meter_provider", return_value=object()),
         patch.object(
             otel_resources.Resource, "create", side_effect=RuntimeError("otel")
         ),

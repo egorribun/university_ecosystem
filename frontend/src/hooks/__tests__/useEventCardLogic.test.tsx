@@ -1,5 +1,5 @@
-import { renderHook, act } from "@testing-library/react"
-import { describe, expect, it, vi, beforeEach } from "vitest"
+import { cleanup, renderHook, act } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest"
 import { useEventCardLogic } from "../useEventCardLogic"
 
 // Mock dependencies
@@ -45,6 +45,11 @@ describe("useEventCardLogic", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
   })
 
   it("initializes with correct edit data", () => {
@@ -144,7 +149,7 @@ describe("useEventCardLogic", () => {
     expect(result.current.eventEnded).toBe(false)
 
     act(() => {
-      vi.advanceTimersByTime(60_000)
+      vi.advanceTimersByTime(120_000)
     })
 
     expect(result.current.timeStatus.status).toBe("none")

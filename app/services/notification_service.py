@@ -35,4 +35,5 @@ class NotificationService:
             body=body,
             type="security",
             user_ids=[_coerce_user_id(uid) for uid in user_ids],
+            push_via_outbox_only=True,
         )

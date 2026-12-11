@@ -20,6 +20,7 @@ export {
   Radio,
   // Feedback components
   Alert,
+  StatusMessage,
   Chip,
   Divider,
   Avatar,

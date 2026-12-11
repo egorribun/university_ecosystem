@@ -1,6 +1,23 @@
+type CampusTimezoneModule = typeof import("@/contexts/CampusTimezoneContext")
+
 import { useState } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
+
+const campusTimezoneMock = vi.hoisted(() => ({
+  override: undefined as string | null | undefined,
+}))
+
+vi.mock("@/contexts/CampusTimezoneContext", async (importOriginal) => {
+  const actual = await importOriginal<CampusTimezoneModule>()
+  return {
+    ...actual,
+    useCampusDisplayTimezone: () =>
+      campusTimezoneMock.override !== undefined
+        ? campusTimezoneMock.override
+        : actual.useCampusDisplayTimezone(),
+  }
+})
 
 import { useLanguage } from "@/contexts/LanguageContext"
 import { ActivityHeatmap } from "@/features/activity/components/ActivityHeatmap"
@@ -11,6 +28,11 @@ import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 // reads useLanguage() (LanguageProvider, supplied by renderWithRouter). It has no
 // empty-state branch — it always renders the date grid + a 5-swatch legend, each
 // cell/swatch carrying role="img".
+
+/** The grid's column template: the day-label column, then one share per week. */
+function weekColumns(weeks: number): string {
+  return `auto repeat(${weeks}, minmax(var(--heatmap-cell-min), 1fr))`
+}
 
 function todayIso(): string {
   const today = new Date()
@@ -31,6 +53,7 @@ function dateOffset(offset: number): string {
 
 describe("ActivityHeatmap", () => {
   afterEach(() => {
+    campusTimezoneMock.override = undefined
     vi.useRealTimers()
   })
 
@@ -190,9 +213,38 @@ describe("ActivityHeatmap", () => {
       expect.arrayContaining(["var(--activity-heat-2)", "var(--activity-heat-1)"])
     )
 
-    const grid = container.querySelector<HTMLElement>(".inline-grid")
-    expect(grid?.style.gridTemplateRows).toBe("auto repeat(7, 1fr)")
-    expect(grid?.style.gridTemplateColumns).toBe("auto repeat(5, 1fr)")
+    const grid = container.querySelector<HTMLElement>("[data-heatmap-grid]")
+    expect(grid?.style.gridTemplateRows).toBe("auto repeat(7, auto)")
+    expect(grid?.style.gridTemplateColumns).toBe(weekColumns(5))
+  })
+
+  it("stretches the week grid across the card and keeps the legend swatches outside it", async () => {
+    const { container } = await renderWithRouter({
+      ui: () => <ActivityHeatmap ariaLabel="Wide heatmap" period="90d" data={new Map()} />,
+      authProvider: false,
+    })
+
+    const grid = gridOf(container)
+    // A block grid of fractional week columns, not a content-sized inline grid.
+    expect(grid).toHaveClass("activity-heatmap-grid", "grid", "w-full")
+    expect(grid).not.toHaveClass("inline-grid")
+    expect(grid.style.gridTemplateColumns).toMatch(
+      /^auto repeat\(\d+, minmax\(var\(--heatmap-cell-min\), 1fr\)\)$/u
+    )
+    // Every day cell is a grid item; the fixed-size legend swatches are not.
+    const card = screen.getByRole("group", { name: "Wide heatmap" })
+    for (const level of [0, 1, 2, 3, 4]) {
+      const swatch = within(card).getByRole("img", { name: `Activity level ${level}` })
+      expect(grid.contains(swatch)).toBe(false)
+    }
+    const dayCells = [...grid.querySelectorAll(".activity-heatmap-cell")]
+    expect(dayCells).toHaveLength(90)
+    // Accessibility is unchanged: each day keeps its label and tooltip.
+    for (const cell of dayCells) {
+      expect(cell).toHaveAttribute("role", "img")
+      expect(cell.getAttribute("aria-label")).toBeTruthy()
+      expect(cell.getAttribute("title")).toBe(cell.getAttribute("aria-label"))
+    }
   })
 })
 
@@ -202,7 +254,7 @@ describe("ActivityHeatmap", () => {
 const WEDNESDAY = new Date(2024, 2, 13, 15, 12)
 
 function gridOf(container: HTMLElement): HTMLElement {
-  const grid = container.querySelector<HTMLElement>(".inline-grid")
+  const grid = container.querySelector<HTMLElement>("[data-heatmap-grid]")
   if (!grid) throw new Error("heatmap grid not rendered")
   return grid
 }
@@ -214,7 +266,7 @@ function gridTexts(container: HTMLElement): string[] {
 /** Month header row (without the empty corner cell). */
 function monthHeader(container: HTMLElement): string[] {
   const weeks = Number(
-    /repeat\((\d+), 1fr\)$/u.exec(gridOf(container).style.gridTemplateColumns)?.[1]
+    /^auto repeat\((\d+), /u.exec(gridOf(container).style.gridTemplateColumns)?.[1]
   )
   return gridTexts(container).slice(1, 1 + weeks)
 }
@@ -222,7 +274,7 @@ function monthHeader(container: HTMLElement): string[] {
 /** Day-label column: the first child of each of the seven day rows. */
 function dayColumn(container: HTMLElement): string[] {
   const weeks = Number(
-    /repeat\((\d+), 1fr\)$/u.exec(gridOf(container).style.gridTemplateColumns)?.[1]
+    /^auto repeat\((\d+), /u.exec(gridOf(container).style.gridTemplateColumns)?.[1]
   )
   const texts = gridTexts(container)
   return Array.from({ length: 7 }, (_, row) => {
@@ -284,6 +336,7 @@ describe("ActivityHeatmap grid geometry and labels", () => {
   })
 
   afterEach(() => {
+    campusTimezoneMock.override = undefined
     vi.useRealTimers()
   })
 
@@ -317,7 +370,7 @@ describe("ActivityHeatmap grid geometry and labels", () => {
     })
 
     const grid = gridOf(container)
-    expect(grid.style.gridTemplateColumns).toBe("auto repeat(5, 1fr)")
+    expect(grid.style.gridTemplateColumns).toBe(weekColumns(5))
     // corner + 5 month cells + 7 rows x (label + 5 weeks)
     expect(grid.children).toHaveLength(1 + 5 + 7 * 6)
     expect(monthHeader(container)).toEqual([
@@ -453,7 +506,7 @@ describe("ActivityHeatmap grid geometry and labels", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "period-90" }))
     // 90 days: Fri 2023-12-15 .. 2024-03-13, grid from Mon 2023-12-11, 14 weeks.
-    expect(gridOf(container).style.gridTemplateColumns).toBe("auto repeat(14, 1fr)")
+    expect(gridOf(container).style.gridTemplateColumns).toBe(weekColumns(14))
     expect(container.querySelectorAll(".activity-heatmap-cell[title]")).toHaveLength(90)
     expect(monthHeader(container)).toEqual([
       monthName("en-US", 2023, 11),
@@ -486,5 +539,25 @@ describe("ActivityHeatmap grid geometry and labels", () => {
       "",
     ])
     expect(monthHeader(container)[0]).toBe(monthName("ru-RU", 2023, 11))
+  })
+
+  it("falls back to the local clock date when campus display timezone is unavailable", async () => {
+    campusTimezoneMock.override = null
+
+    const { container } = await renderWithRouter({
+      ui: () => (
+        <ActivityHeatmap
+          ariaLabel="Fallback timezone heatmap"
+          period="30d"
+          data={new Map([["2024-03-13", 4]])}
+        />
+      ),
+      authProvider: false,
+    })
+
+    expect(container.querySelectorAll(".activity-heatmap-cell[title]")).toHaveLength(30)
+    expect(heatOf("2024-03-13")).toBe("var(--activity-heat-4)")
+    expect(heatOf("2024-02-13")).toBe("var(--activity-heat-0)")
+    expect(heatOf("2024-02-12")).toBeNull()
   })
 })

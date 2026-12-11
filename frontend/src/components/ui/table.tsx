@@ -60,6 +60,7 @@ function TableRowImpl(
     <tr
       ref={ref}
       className={cn(
+        // The divider takes the global default border colour (--border-subtle).
         "border-b transition-colors hover:bg-surface-hover/50 data-[state=selected]:bg-brand-subtle",
         className
       )}

@@ -48,6 +48,8 @@ vi.mock("react-map-gl/maplibre", async () => {
       onClose,
       className,
       maxWidth,
+      anchor,
+      offset,
     }: {
       children?: ReactNode
       closeButton?: boolean
@@ -55,11 +57,15 @@ vi.mock("react-map-gl/maplibre", async () => {
       onClose?: () => void
       className?: string
       maxWidth?: string
+      anchor?: string
+      offset?: unknown
     }) => (
       <div
         className={className}
         data-close-on-click={String(closeOnClick)}
         data-max-width={maxWidth}
+        data-anchor={anchor}
+        data-offset={JSON.stringify(offset)}
       >
         {children}
         {closeButton ? (
@@ -163,6 +169,19 @@ describe("POIMarker", () => {
     fireEvent.keyDown(pin, { key: "Escape" })
     fireEvent.keyDown(pin, { key: "a" })
     expect(onPopupOpen).toHaveBeenCalledTimes(2)
+  })
+
+  it("opens its tooltip and popup clear of the hovered dot, following the marker offset", () => {
+    // The 44px dot scaled 1.2 reaches 27px above its centre, plus a 2px gap.
+    const { rerender } = render(<POIMarker {...baseProps} offset={[68, 0]} />)
+    fireEvent.pointerEnter(screen.getByRole("button", { name: /poi\.items\.cafe-1\.name/ }))
+    expect(document.querySelector(".map-poi-tooltip")).toHaveAttribute("data-anchor", "bottom")
+    expect(document.querySelector(".map-poi-tooltip")).toHaveAttribute("data-offset", "[68,-29]")
+
+    rerender(<POIMarker {...baseProps} isPopupOpen />)
+    expect(document.querySelector(".map-poi-tooltip")).toBeNull()
+    expect(document.querySelector(".map-popup-premium")).toHaveAttribute("data-anchor", "bottom")
+    expect(document.querySelector(".map-popup-premium")).toHaveAttribute("data-offset", "[0,-29]")
   })
 
   it("is safe when popup callbacks are omitted", () => {

@@ -8,16 +8,6 @@
 import cryptoWorkerUrl from "../workers/crypto.worker.ts?worker&url"
 import { createTrustedScriptURL } from "./trustedTypes"
 
-// Worker instance
-const worker =
-  typeof Worker !== "undefined"
-    ? new Worker(createTrustedScriptURL(cryptoWorkerUrl) as unknown as string, {
-        type: "module",
-      })
-    : ({
-        postMessage: () => {},
-      } as unknown as Worker)
-
 // Promise handling
 interface WorkerMessage {
   id: string
@@ -34,34 +24,76 @@ export function getPendingCryptoRequestCountForTesting(): number {
   return pendingPromises.size
 }
 
-// FE-01 (audit 2026-03-08 Wave 5): Drain all pending promises when the worker
-// crashes (OOM, uncaught exception) so callers receive a rejection rather than
-// hanging forever. Without this, scrypt / PBKDF2 calls block indefinitely
-// if the worker thread dies unexpectedly.
-worker.onerror = (event: ErrorEvent) => {
-  const err = new Error(`Crypto worker crashed: ${event.message ?? "unknown error"}`)
-  for (const { reject } of pendingPromises.values()) {
-    reject(err)
-  }
-}
+let worker: Worker | null = null
 
-worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
-  const msg = event.data
-  // Guard against empty messages; any other malformed message (e.g. from a
-  // compromised worker) carries no id of a pending request and is ignored.
-  if (!msg) return
-
-  const { id, result, error } = msg
-  const pending = pendingPromises.get(id)
-
-  if (pending) {
-    if (error) {
-      pending.reject(new Error(error))
-    } else {
-      pending.resolve(result)
+function attachWorkerHandlers(instance: Worker): Worker {
+  // FE-01 (audit 2026-03-08 Wave 5): Drain all pending promises when the worker
+  // crashes (OOM, uncaught exception) so callers receive a rejection rather than
+  // hanging forever. Reset `worker = null` so the next call transparently spawns
+  // a fresh worker instance instead of failing permanently.
+  instance.onerror = (event: ErrorEvent) => {
+    if (worker === instance) {
+      worker = null
+      if (typeof instance.terminate === "function") {
+        try {
+          instance.terminate()
+        } catch {
+          // Ignore terminate failures on an already-dead worker.
+        }
+      }
+    }
+    const err = new Error(`Crypto worker crashed: ${event.message ?? "unknown error"}`)
+    for (const { reject } of [...pendingPromises.values()]) {
+      reject(err)
     }
   }
+
+  instance.onmessageerror = () => {
+    const err = new Error("Crypto worker message deserialization failed")
+    for (const { reject } of [...pendingPromises.values()]) {
+      reject(err)
+    }
+  }
+
+  instance.onmessage = (event: MessageEvent<WorkerMessage>) => {
+    const msg = event.data
+    // Guard against empty messages; any other malformed message (e.g. from a
+    // compromised worker) carries no id of a pending request and is ignored.
+    if (!msg) return
+
+    const { id, result, error } = msg
+    const pending = pendingPromises.get(id)
+
+    if (pending) {
+      if (error) {
+        pending.reject(new Error(error))
+      } else {
+        pending.resolve(result)
+      }
+    }
+  }
+
+  return instance
 }
+
+function createWorkerInstance(): Worker | null {
+  if (typeof Worker === "undefined") return null
+  return attachWorkerHandlers(
+    new Worker(createTrustedScriptURL(cryptoWorkerUrl) as unknown as string, {
+      type: "module",
+    })
+  )
+}
+
+function getOrCreateWorker(): Worker | null {
+  if (!worker) {
+    worker = createWorkerInstance()
+  }
+  return worker
+}
+
+// Eagerly instantiate when running in a Worker-capable browser environment.
+worker = createWorkerInstance()
 
 // FE-01 (audit 2026-03-08 Wave 5): 30-second timeout on every worker message.
 // Scrypt with N=16384 takes ~5-20 s depending on hardware; 30 s provides
@@ -69,6 +101,11 @@ worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
 const CRYPTO_WORKER_TIMEOUT_MS = 30_000
 
 const post = <T, P = unknown>(type: string, payload: P): Promise<T> => {
+  const activeWorker = getOrCreateWorker()
+  if (!activeWorker) {
+    return Promise.reject(new Error(`Crypto worker is unavailable (op: ${type})`))
+  }
+
   return new Promise((resolve, reject) => {
     const id = crypto.randomUUID()
     const release = () => {
@@ -95,7 +132,7 @@ const post = <T, P = unknown>(type: string, payload: P): Promise<T> => {
     pendingPromises.set(id, entry)
 
     try {
-      worker.postMessage({ type, payload, id })
+      activeWorker.postMessage({ type, payload, id })
     } catch (error) {
       // A synchronous clone/dispatch failure never reaches a worker reply or timeout.
       release()
@@ -135,10 +172,9 @@ export const cryptoWorker = {
   },
 
   /**
-   * Scrypt key derivation (via Worker - uses high-iter PBKDF2 shim)
+   * Scrypt key derivation (via Worker - uses Rust WASM scrypt_derive)
    */
   async scrypt(params: ScryptParams): Promise<Uint8Array> {
-    // We pass the raw parameters. The worker handles the re-mapping to PBKDF2
     const result = await post<number[]>("SCRYPT", params)
     return new Uint8Array(result)
   },

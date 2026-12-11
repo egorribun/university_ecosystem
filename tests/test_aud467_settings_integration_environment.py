@@ -546,7 +546,7 @@ async def test_api_lifespan_rejects_missing_smtp_before_resources(
     startup = AsyncMock(
         side_effect=AssertionError("API resources reached before SMTP validation")
     )
-    scheduler_stop = SimpleNamespace(clear=Mock())
+    scheduler_stop = SimpleNamespace(clear=Mock(), set=Mock())
     monkeypatch.setattr(lifecycle, "settings", configured)
     monkeypatch.setattr(lifecycle, "_SCHEDULER_STOP", scheduler_stop)
     monkeypatch.setattr(lifecycle, "_reset_closed_dishka_container", reset)
@@ -591,7 +591,7 @@ async def test_api_lifespan_allows_configured_relay_and_development_defaults(
     app = FastAPI()
     reset = Mock()
     startup = AsyncMock(side_effect=RuntimeError("api startup reached"))
-    scheduler_stop = SimpleNamespace(clear=Mock())
+    scheduler_stop = SimpleNamespace(clear=Mock(), set=Mock())
     monkeypatch.setattr(lifecycle, "settings", configured)
     monkeypatch.setattr(lifecycle, "_SCHEDULER_STOP", scheduler_stop)
     monkeypatch.setattr(lifecycle, "_reset_closed_dishka_container", reset)

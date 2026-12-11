@@ -141,3 +141,58 @@ async def test_check_connection_error_is_reraised():
 
     with pytest.raises(rexc.ConnectionError):
         await _strategy().check("user:1", 10, 60)
+
+
+def test_lua_script_uses_argv4_nonce_instead_of_deterministic_math_random():
+    assert "math.random" not in redis_strat._RATE_LIMIT_SCRIPT
+    assert "ARGV[4]" in redis_strat._RATE_LIMIT_SCRIPT
+
+
+@pytest.mark.asyncio
+async def test_concurrent_same_ms_calls_pass_distinct_argv4_nonces(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    import asyncio
+
+    monkeypatch.setattr(redis_strat.time, "time", lambda: 1700000000.123)
+    seen_nonces: list[str] = []
+
+    async def fake_evalsha(sha, numkeys, key, limit, now_ms, window_ms, nonce):
+        seen_nonces.append(nonce)
+        return [1, 10 - len(seen_nonces), 0]
+
+    fake = AsyncMock()
+    fake.script_load.return_value = "sha-abc"
+    fake.evalsha.side_effect = fake_evalsha
+    _install(fake)
+
+    strat = _strategy()
+    results = await asyncio.gather(
+        *[strat.check("burst-user", 10, 60) for _ in range(5)]
+    )
+
+    assert all(r.allowed for r in results)
+    assert len(seen_nonces) == 5
+    assert len(set(seen_nonces)) == 5
+    assert all(
+        len(n) == 16 and all(c in "0123456789abcdef" for c in n) for n in seen_nonces
+    )
+
+
+@pytest.mark.asyncio
+async def test_noscript_eval_fallback_also_passes_argv4_nonce():
+    fake = AsyncMock()
+    fake.script_load.return_value = "sha-abc"
+    fake.evalsha.side_effect = NoScriptError("NOSCRIPT No matching script")
+    fake.eval.return_value = [1, 4, 0]
+    _install(fake)
+
+    info = await _strategy().check("user:1", 10, 60)
+
+    assert info.allowed is True
+    eval_args = fake.eval.await_args.args
+    # (script, numkeys, redis_key, limit, now_ms, window_ms, nonce)
+    assert len(eval_args) == 7
+    nonce = eval_args[6]
+    assert isinstance(nonce, str) and len(nonce) == 16
+    assert eval_args[6] == fake.evalsha.await_args.args[6]

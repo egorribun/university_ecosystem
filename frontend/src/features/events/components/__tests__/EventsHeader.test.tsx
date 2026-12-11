@@ -23,8 +23,6 @@ vi.mock("framer-motion", async () => {
 })
 
 describe("EventsHeader", () => {
-  let intersectionCallback: IntersectionObserverCallback | undefined
-
   const defaultProps = {
     onAddClick: vi.fn(),
     isAdmin: false,
@@ -47,46 +45,48 @@ describe("EventsHeader", () => {
     vi.clearAllMocks()
     vi.mocked(useMediaQuery).mockReturnValue(false)
     vi.mocked(useSlidingIndicator).mockReturnValue(null)
-
-    // Mock IntersectionObserver
-    class MockIntersectionObserver {
-      readonly root = null
-      readonly rootMargin = "0px"
-      readonly scrollMargin = "0px"
-      readonly thresholds: readonly number[] = []
-
-      constructor(callback: IntersectionObserverCallback) {
-        intersectionCallback = callback
-      }
-
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-      takeRecords(): IntersectionObserverEntry[] {
-        return []
-      }
-    }
-    window.IntersectionObserver = MockIntersectionObserver
   })
 
   it("renders correctly", () => {
     render(<EventsHeader {...defaultProps} />)
-    expect(screen.getByRole("heading", { name: /Events/i })).toBeInTheDocument()
-    expect(screen.getByText("42")).toBeInTheDocument()
+    // The count is a status pill beside the heading, not part of its name.
+    expect(screen.getByRole("heading", { level: 1, name: "Events" })).toBeInTheDocument()
+    expect(screen.getByRole("status", { name: "Events: 42" })).toHaveTextContent("42")
+  })
+
+  it("omits the count badge when eventsCount is undefined", () => {
+    render(<EventsHeader {...defaultProps} eventsCount={undefined} />)
+    expect(screen.getByRole("heading", { level: 1, name: "Events" })).toBeInTheDocument()
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
 
   it("shows Add button only for admins", () => {
     const { rerender } = render(<EventsHeader {...defaultProps} isAdmin={false} />)
-    expect(screen.queryByText(/\+ Add event/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Add event" })).not.toBeInTheDocument()
 
     rerender(<EventsHeader {...defaultProps} isAdmin={true} />)
-    expect(screen.getByText(/\+ Add event/i)).toBeInTheDocument()
+    // The Plus icon is the only plus sign: the label itself carries none.
+    const addButton = screen.getByRole("button", { name: "Add event" })
+    expect(addButton).toHaveTextContent(/^Add event$/)
+    expect(addButton.querySelector("svg")).not.toBeNull()
   })
 
   it("calls onAddClick when Add button is clicked", () => {
     render(<EventsHeader {...defaultProps} isAdmin={true} />)
-    fireEvent.click(screen.getByText(/\+ Add event/i))
+    fireEvent.click(screen.getByRole("button", { name: "Add event" }))
     expect(defaultProps.onAddClick).toHaveBeenCalledTimes(1)
+  })
+
+  it("reserves search padding only for the buttons that are shown", () => {
+    const { rerender } = render(<EventsHeader {...defaultProps} searchQuery="" />)
+    const input = screen.getByPlaceholderText(/Search events/i)
+    // Only the filter button: one 44px slot, so the placeholder is not clipped.
+    expect(input).toHaveClass("pr-12")
+    expect(input).not.toHaveClass("pr-24")
+
+    rerender(<EventsHeader {...defaultProps} searchQuery="talk" />)
+    expect(input).toHaveClass("pr-24")
+    expect(input).not.toHaveClass("pr-12")
   })
 
   it("calls onSearchChange when typing in search input", () => {
@@ -144,24 +144,24 @@ describe("EventsHeader", () => {
     expect(reveal).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" })
   })
 
-  it("centers the status capsule while it fits and scrolls the row sideways when it does not", () => {
+  it("starts the status capsule at the left edge and scrolls the row sideways when it does not fit", () => {
     render(<EventsHeader {...defaultProps} />)
 
     const tablist = screen.getByRole("tablist")
-    // The tablist itself is the scroll container and bleeds to the phone's
-    // screen edge exactly like the category toolbar below it.
-    expect(tablist).toHaveClass("flex", "max-sm:-mx-4", "max-sm:px-4")
-    expect(tablist).not.toHaveClass("justify-center", "w-full")
+    // The tablist itself is the scroll container. Like the category row it
+    // stays inside the page gutter instead of bleeding to the screen edge.
+    expect(tablist).toHaveClass("flex")
+    expect(tablist).not.toHaveClass("justify-center", "w-full", "max-sm:-mx-4", "max-sm:px-4")
     expectBaseUtility(tablist, "overflow-x", "auto")
     expectBaseUtility(tablist, "scrollbar-width", "none")
 
-    // Auto margins centre the capsule only while there is free space; an
-    // overflowing capsule starts at the scroll origin instead of being clipped
-    // on the left. It keeps its full width rather than squeezing the tabs.
+    // Every segmented control is left-aligned: no auto margins centre the
+    // capsule, so it starts at the scroll origin and an overflowing capsule is
+    // never clipped on the left. It keeps its full width rather than
+    // squeezing the tabs.
     const capsule = screen.getAllByRole("tab")[0]!.parentElement!
     expect(capsule).toHaveClass("inline-flex")
-    expect(capsule).not.toHaveClass("max-w-full")
-    expectBaseUtility(capsule, "margin-inline", "auto")
+    expect(capsule).not.toHaveClass("max-w-full", "mx-auto")
     expectBaseUtility(capsule, "flex-shrink", "0")
     for (const tab of screen.getAllByRole("tab")) expect(tab).toHaveClass("min-h-11")
   })
@@ -204,6 +204,8 @@ describe("EventsHeader", () => {
 
     expect(tabs[0]).toHaveAttribute("tabindex", "0")
     expect(tabs[1]).toHaveAttribute("tabindex", "-1")
+    // The container handles the keys but is not a tab stop itself.
+    expect(screen.getByRole("tablist")).toHaveAttribute("tabindex", "-1")
     tabs[0]!.focus()
     fireEvent.keyDown(screen.getByRole("tablist"), { key: "ArrowRight" })
 
@@ -336,43 +338,19 @@ describe("EventsHeader", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
-  it("updates sticky state from IntersectionObserver and disconnects on unmount", () => {
-    const { container, unmount } = render(<EventsHeader {...defaultProps} />)
-    expect(container.querySelector(".events-sticky-categories")).toHaveAttribute(
-      "data-stuck",
-      "false"
-    )
+  it("keeps the category row in the page flow with the sort toggle outside the chip scroller", () => {
+    const { container } = render(<EventsHeader {...defaultProps} />)
+    const row = container.querySelector(".events-category-bar")
+    const toolbar = screen.getByRole("toolbar", { name: /category filter/i })
+    const sort = screen.getByRole("button", { name: /^Sort:/i })
 
-    act(() => {
-      intersectionCallback?.([], {} as IntersectionObserver)
-    })
-    expect(container.querySelector(".events-sticky-categories")).toHaveAttribute(
-      "data-stuck",
-      "false"
-    )
-
-    act(() => {
-      intersectionCallback?.(
-        [{ isIntersecting: false } as IntersectionObserverEntry],
-        {} as IntersectionObserver
-      )
-    })
-    expect(container.querySelector(".events-sticky-categories")).toHaveAttribute(
-      "data-stuck",
-      "true"
-    )
-
-    act(() => {
-      intersectionCallback?.(
-        [{ isIntersecting: true } as IntersectionObserverEntry],
-        {} as IntersectionObserver
-      )
-    })
-    expect(container.querySelector(".events-sticky-categories")).toHaveAttribute(
-      "data-stuck",
-      "false"
-    )
-    unmount()
+    // The row scrolls with the page: it has no stuck-state hook any more.
+    expect(row).not.toHaveAttribute("data-stuck")
+    expect(row).toContainElement(toolbar)
+    // On phones the chips scroll sideways; the sort toggle stays visible.
+    expect(row).toContainElement(sort)
+    expect(toolbar).not.toContainElement(sort)
+    expect(container.querySelector("header")).not.toContainElement(toolbar)
   })
 
   it("renders the sliding tab indicator with and without reduced motion", () => {
@@ -421,7 +399,7 @@ describe("EventsHeader", () => {
       "calc(var(--spacing) * 11)"
     )
     const buttons = Array.from(screen.getByRole("toolbar").querySelectorAll("button"))
-    for (const button of buttons.slice(0, -1)) {
+    for (const button of [...buttons, screen.getByRole("button", { name: /^Sort:/i })]) {
       expectBaseUtility(button, "min-width", "44px")
       expectBaseUtility(button, "justify-content", "center")
     }
@@ -440,7 +418,7 @@ describe("EventsHeader", () => {
     const buttons = toolbar.querySelectorAll("button")
     const allButton = buttons[0]!
     const lectureButton = buttons[1]!
-    const sortButton = buttons[buttons.length - 1]!
+    const lastCategoryButton = buttons[buttons.length - 1]!
 
     expect(lectureButton).toHaveAttribute("aria-current", "page")
     fireEvent.click(lectureButton)
@@ -448,7 +426,7 @@ describe("EventsHeader", () => {
 
     allButton.focus()
     fireEvent.keyDown(toolbar, { key: "ArrowLeft" })
-    expect(sortButton).toHaveFocus()
+    expect(lastCategoryButton).toHaveFocus()
     fireEvent.keyDown(toolbar, { key: "ArrowRight" })
     expect(allButton).toHaveFocus()
 

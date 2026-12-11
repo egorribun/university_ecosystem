@@ -51,7 +51,11 @@ async def _login_for_token(async_client, email: str, password: str) -> str:
     if response.status_code == status.HTTP_202_ACCEPTED:
         pytest.fail("Login unexpectedly returned an MFA challenge")
     assert response.status_code == status.HTTP_200_OK, response.text
-    return cast(str, response.cookies.get("access_token_v2"))
+    token = cast(str, response.cookies.get("access_token_v2"))
+    async_client.cookies.delete("access_token_v2")
+    csrf_refresh = await async_client.get("/auth/csrf-cookie")
+    assert csrf_refresh.status_code == 200
+    return token
 
 
 def _get_method_entry(payload: dict, method: str) -> dict:

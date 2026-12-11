@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/university-ecosystem/file-processor/internal/objectkey"
 )
@@ -35,15 +37,29 @@ type ValidationError struct{ Code string }
 
 func (e *ValidationError) Error() string { return "invalid process job: " + e.Code }
 
-// Validate validates a decoded job before any Temporal side effect.  Options
-// are intentionally limited to JSON scalar values; accepting arbitrary nested
-// objects or arrays would allow unbounded workflow history growth.
-func Validate(id, typ, sourceKey, destKey string, options map[string]interface{}) error {
+// ValidateID validates a job identifier across all file-processor ingresses.
+func ValidateID(id string) error {
 	if id == "" {
 		return &ValidationError{Code: "missing_id"}
 	}
 	if len(id) > MaxIDLen {
 		return &ValidationError{Code: "id_too_long"}
+	}
+	if !utf8.ValidString(id) || strings.IndexFunc(id, unicode.IsControl) >= 0 {
+		return &ValidationError{Code: "invalid_id"}
+	}
+	if strings.TrimSpace(id) == "" {
+		return &ValidationError{Code: "missing_id"}
+	}
+	return nil
+}
+
+// Validate validates a decoded job before any Temporal side effect.  Options
+// are intentionally limited to JSON scalar values; accepting arbitrary nested
+// objects or arrays would allow unbounded workflow history growth.
+func Validate(id, typ, sourceKey, destKey string, options map[string]interface{}) error {
+	if err := ValidateID(id); err != nil {
+		return err
 	}
 	if _, ok := AllowedTypes[typ]; !ok {
 		return &ValidationError{Code: "unsupported_type"}

@@ -1,3 +1,7 @@
+// Package spicedb provides an in-memory ReBAC evaluation helper reserved as a
+// post-MVP placeholder for Go services. In MVP v1.0.0, all live SpiceDB checks
+// execute in the Python backend (app/auth/rbac.py) and ws-hub authorizes room
+// joins via the backend internal API (/api/v1/chat/check-participant).
 package spicedb
 
 import (

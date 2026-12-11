@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   ),
   formatDate: vi.fn((value: string) => `formatted:${value}`),
   toDate: vi.fn((value: string) => new Date(value)),
+  language: "ru",
 }))
 
 vi.mock("@/contexts/AuthContext", () => ({
@@ -28,7 +29,7 @@ vi.mock("@/contexts/AuthContext", () => ({
 }))
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: mocks.t }),
+  useTranslation: () => ({ t: mocks.t, i18n: { language: mocks.language } }),
 }))
 
 vi.mock("@/api/client", () => ({
@@ -295,8 +296,24 @@ describe("useSessionManagement — campus display zone", () => {
         hour12: false,
         timeZone: "Europe/Moscow",
       },
-      "en-US"
+      "ru"
     )
+  })
+
+  it("formats session times in the interface language", () => {
+    mocks.language = "en"
+    try {
+      const { result } = renderSessionHook()
+
+      result.current.formatSessionTimestamp("2026-12-01T23:46:00Z")
+      expect(mocks.formatDate).toHaveBeenLastCalledWith(
+        "2026-12-01T23:46:00Z",
+        expect.objectContaining({ timeZone: "Europe/Moscow" }),
+        "en"
+      )
+    } finally {
+      mocks.language = "ru"
+    }
   })
 
   it("shows no session time, rather than never, before a display zone exists", () => {

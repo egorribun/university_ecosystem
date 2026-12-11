@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.12
+# syntax=docker/dockerfile:1.27.1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
 #checkov:skip=CKV_DOCKER_2:This disposable, non-networked benchmark image runs only inside GitHub-hosted CI and is never deployed as a service.
 # This image is built only from the protected base worktree with an empty build
 # context. Do not add COPY instructions that read candidate source files.

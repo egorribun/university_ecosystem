@@ -6,10 +6,11 @@
  */
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useTranslation } from "react-i18next"
-import { get, set } from "idb-keyval"
+import * as idbKeyval from "idb-keyval"
 import { type Lesson, parseMinutes } from "@/components/schedule/scheduleUtils"
 import { logError } from "@/app/logger"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
+import { useAuthStore } from "@/stores/useAuthStore"
 import { getCampusClockParts, getCampusDateKey } from "@/utils/campusTimezone"
 
 const REMINDER_PREFS_KEY = "schedule:reminder-prefs"
@@ -41,6 +42,8 @@ function readCampusClock(now: Date, timeZone: string | null) {
 export function useScheduleReminders(todayLessons: Lesson[]) {
   const { t } = useTranslation(["schedule"])
   const timeZone = useCampusTimezone()
+  const userId = useAuthStore((s) => s.user?.id ?? null)
+  const remindedPrefix = userId ? `${REMINDED_TODAY_KEY}:${userId}` : REMINDED_TODAY_KEY
   const [prefs, setPrefsState] = useState<ReminderPrefs>(DEFAULT_PREFS)
   const [permission, setPermission] = useState<NotificationPermission>("default")
   const [dayKey, setDayKey] = useState(() => getCampusDateKey(new Date(), timeZone))
@@ -72,18 +75,41 @@ export function useScheduleReminders(todayLessons: Lesson[]) {
     setHydratedDay(null)
     remindedRef.current = new Set()
 
-    const storedPrefs = get<ReminderPrefs>(REMINDER_PREFS_KEY).catch((err) => {
+    const storedPrefs = idbKeyval.get<ReminderPrefs>(REMINDER_PREFS_KEY).catch((err) => {
       logError("[schedule:reminders]", err)
       return undefined
     })
     // Without the campus zone there is no campus day whose reminders to restore.
+    const todayKey = dayKey === null ? null : `${remindedPrefix}:${dayKey}`
     const remindedIds =
-      dayKey === null
+      todayKey === null
         ? undefined
-        : get<string[]>(`${REMINDED_TODAY_KEY}:${dayKey}`).catch((err) => {
+        : idbKeyval.get<string[]>(todayKey).catch((err) => {
             logError("[schedule:reminders]", err)
             return undefined
           })
+
+    // Prune stale historical daily reminder keys for this scope so IDB stays bounded.
+    if (
+      todayKey !== null &&
+      typeof idbKeyval.keys === "function" &&
+      typeof idbKeyval.del === "function"
+    ) {
+      const prefixWithColon = `${remindedPrefix}:`
+      void idbKeyval
+        .keys()
+        .then((allKeys) =>
+          Promise.all(
+            allKeys
+              .filter(
+                (key): key is string =>
+                  typeof key === "string" && key.startsWith(prefixWithColon) && key !== todayKey
+              )
+              .map((staleKey) => idbKeyval.del(staleKey))
+          )
+        )
+        .catch(() => undefined)
+    }
 
     void Promise.all([storedPrefs, remindedIds]).then(([stored, ids]) => {
       if (cancelled) return
@@ -95,7 +121,7 @@ export function useScheduleReminders(todayLessons: Lesson[]) {
     return () => {
       cancelled = true
     }
-  }, [dayKey])
+  }, [dayKey, remindedPrefix])
 
   // Check notification permission
   useEffect(() => {
@@ -108,7 +134,7 @@ export function useScheduleReminders(todayLessons: Lesson[]) {
   const setPrefs = useCallback(async (update: Partial<ReminderPrefs>) => {
     setPrefsState((prev) => {
       const next = { ...prev, ...update }
-      set(REMINDER_PREFS_KEY, next).catch((err) => logError("[schedule:reminders]", err))
+      idbKeyval.set(REMINDER_PREFS_KEY, next).catch((err) => logError("[schedule:reminders]", err))
       return next
     })
   }, [])
@@ -138,9 +164,11 @@ export function useScheduleReminders(todayLessons: Lesson[]) {
     const campusNow = readCampusClock(new Date(), timeZone)
     if (campusNow === null || hydratedDay !== campusNow.dayKey) return
     const campusDay = campusNow.dayKey
-    if (prefs.minutesBefore === 0) return
+    const hasAnyActiveReminder =
+      prefs.minutesBefore > 0 || Object.values(prefs.overrides).some((minutes) => minutes > 0)
+    if (!hasAnyActiveReminder) return
     if (permission !== "granted") {
-      if (prefs.minutesBefore > 0 && todayLessons.length > 0) {
+      if (hasAnyActiveReminder && todayLessons.length > 0) {
         if (import.meta.env.DEV)
           logError("[schedule:reminders] Reminders enabled but notification permission denied")
       }
@@ -169,9 +197,9 @@ export function useScheduleReminders(todayLessons: Lesson[]) {
       const timer = setTimeout(async () => {
         // Mark as reminded
         remindedRef.current.add(lesson.id)
-        set(`${REMINDED_TODAY_KEY}:${campusDay}`, [...remindedRef.current]).catch((err) =>
-          logError("[schedule:reminders]", err)
-        )
+        idbKeyval
+          .set(`${remindedPrefix}:${campusDay}`, [...remindedRef.current])
+          .catch((err) => logError("[schedule:reminders]", err))
 
         // Show notification
         const title = t("schedule:reminder.title")
@@ -205,13 +233,15 @@ export function useScheduleReminders(todayLessons: Lesson[]) {
       for (const timer of timersRef.current) clearTimeout(timer)
       timersRef.current = []
     }
-  }, [todayLessons, prefs, permission, hydratedDay, timeZone, t])
+  }, [todayLessons, prefs, permission, hydratedDay, timeZone, t, remindedPrefix])
 
   return {
     prefs,
     setPrefs,
     permission,
     requestPermission,
-    isEnabled: prefs.minutesBefore > 0 && permission === "granted",
+    isEnabled:
+      (prefs.minutesBefore > 0 || Object.values(prefs.overrides).some((minutes) => minutes > 0)) &&
+      permission === "granted",
   }
 }

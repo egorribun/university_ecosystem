@@ -1,5 +1,5 @@
 import { expect, loginAs, test } from "./fixtures"
-import type { Page } from "@playwright/test"
+import type { Locator, Page } from "@playwright/test"
 
 const CAMPUS_CENTER = { longitude: 37.81478, latitude: 55.7144 }
 const CENTER_TOLERANCE_DEGREES = 0.0001
@@ -151,10 +151,10 @@ async function openLiveMap(page: Page, viewport: { width: number; height: number
 
     await loginAs(page, "student")
     await page.goto(MAP_URL, { waitUntil: "commit" })
-    const placeholder = page.getByTestId("map-activation-placeholder")
-    await expect(placeholder).toBeVisible({ timeout: 30_000 })
-    await placeholder.scrollIntoViewIfNeeded()
-    await placeholder.click()
+    // The map loads with the page; its placeholder is only a loading state, not a control.
+    const mapViewport = mapFeatureViewport(page)
+    await expect(mapViewport).toBeVisible({ timeout: 30_000 })
+    await mapViewport.scrollIntoViewIfNeeded()
 
     const canvas = page.locator(".maplibregl-canvas")
     await expect(canvas).toBeVisible({ timeout: 30_000 })
@@ -317,7 +317,7 @@ test("live mobile map keeps pinch and one-finger pan inside the map", async ({
         { id: 1, x: centerX + 24, y: centerY, force: 1 },
       ],
     })
-    await page.waitForTimeout(60)
+    await waitForAnimationFrames(page, 2)
     await touchSession!.send("Input.dispatchTouchEvent", {
       type: "touchMove",
       touchPoints: [
@@ -325,7 +325,7 @@ test("live mobile map keeps pinch and one-finger pan inside the map", async ({
         { id: 1, x: centerX + 52, y: centerY, force: 1 },
       ],
     })
-    await page.waitForTimeout(60)
+    await waitForAnimationFrames(page, 2)
     await touchSession!.send("Input.dispatchTouchEvent", {
       type: "touchMove",
       touchPoints: [
@@ -353,12 +353,12 @@ test("live mobile map keeps pinch and one-finger pan inside the map", async ({
       type: "touchStart",
       touchPoints: [{ id: 0, x: panOrigin.x, y: panOrigin.y, force: 1 }],
     })
-    await page.waitForTimeout(60)
+    await waitForAnimationFrames(page, 2)
     await touchSession!.send("Input.dispatchTouchEvent", {
       type: "touchMove",
       touchPoints: [{ id: 0, x: panOrigin.x, y: panOrigin.y + 70, force: 1 }],
     })
-    await page.waitForTimeout(60)
+    await waitForAnimationFrames(page, 2)
     await touchSession!.send("Input.dispatchTouchEvent", {
       type: "touchMove",
       touchPoints: [{ id: 0, x: panOrigin.x, y: panOrigin.y + 145, force: 1 }],
@@ -373,10 +373,31 @@ test("live mobile map keeps pinch and one-finger pan inside the map", async ({
     expect(await readPagePosition(page)).toEqual(pagePositionBeforePan)
     await expectPagePositionStableForFrames(page, pagePositionBeforePan, "pan")
   } finally {
-    await touchSession!.send("Emulation.setTouchEmulationEnabled", { enabled: false })
-    await touchSession!.detach()
+    try {
+      await touchSession!
+        .send("Emulation.setTouchEmulationEnabled", { enabled: false })
+        .catch(() => undefined)
+    } finally {
+      await touchSession!.detach().catch(() => undefined)
+    }
   }
 })
+
+async function waitForAnimationFrames(page: Page, frameCount: number): Promise<void> {
+  await page.evaluate(
+    (count) =>
+      new Promise<void>((resolve) => {
+        let remaining = count
+        const step = () => {
+          remaining -= 1
+          if (remaining <= 0) resolve()
+          else requestAnimationFrame(step)
+        }
+        requestAnimationFrame(step)
+      }),
+    frameCount
+  )
+}
 
 // Arm before dispatch so the browser, not the test runner, captures the first
 // animation frame after the actual wheel or touchend event.
@@ -409,4 +430,14 @@ async function wheelAndReadEndFrame(page: Page): Promise<number> {
   await armGestureEndFrame(page, "wheel")
   await page.mouse.wheel(0, 500)
   return readGestureEndFrame(page)
+}
+
+/**
+ * The map feature's own viewport. While the lazy map feature loads, the /map route shows a
+ * skeleton that reuses the `.map-viewport` sizing class. A scroll resolves its element once,
+ * so a scroll bound to that skeleton fails when React replaces it; the feature viewport, the
+ * only fullscreen root, stays attached.
+ */
+function mapFeatureViewport(page: Page): Locator {
+  return page.locator(".map-viewport[data-map-fullscreen-root]")
 }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 
 from app.core.logging import get_logger
 from app.core.ratelimit.strategies.memory import (
@@ -22,7 +23,6 @@ async def _memory_cleanup_loop(interval_seconds: int = 300) -> None:
     while True:
         try:
             await asyncio.sleep(interval_seconds)
-            import time
 
             now = time.time()
             # Prune entries where all timestamps are older than this (1 hour default)

@@ -241,7 +241,9 @@ func TestValidateUpgradeTicketIdentity_UsesDedicatedRevocationStore(t *testing.T
 	h := mustNewTestHub(t, nil, newTestLogger(), nil, &config.Config{}, ticketClient, revocationClient)
 	t.Cleanup(h.Stop)
 
-	require.NoError(t, ticketStore.Set(wsTicketKeyPrefix+validTicket, "user-77:"+validSessionJTI+":9999999999"))
+	// SEC-001: Both one-time upgrade tickets and revocation tombstones live on
+	// the dedicated revocation store, isolated from volatile cache Redis.
+	require.NoError(t, revocationStore.Set(wsTicketKeyPrefix+validTicket, "user-77:"+validSessionJTI+":9999999999"))
 	require.NoError(t, revocationStore.Set("revoked:jti:"+validSessionJTI, "1"))
 
 	_, err := h.validateUpgradeTicketIdentity(context.Background(), validTicket)

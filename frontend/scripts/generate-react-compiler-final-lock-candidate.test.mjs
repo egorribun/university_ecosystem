@@ -508,8 +508,8 @@ test("committed final graph and strict fixture use the same current ESLint artif
   const committedManifest = JSON.parse(readFileSync(join(TEST_FRONTEND, "package.json"), "utf8"))
   const committedLock = JSON.parse(readFileSync(join(TEST_FRONTEND, "package-lock.json"), "utf8"))
   const snapshot = structuredClone({ committedManifest, committedLock })
-  assert.equal(committedManifest.devDependencies.eslint, "^10.14.0")
-  assert.equal(committedLock.packages["node_modules/eslint"].version, "10.15.0")
+  assert.equal(committedManifest.devDependencies.eslint, "^10.16.0")
+  assert.equal(committedLock.packages["node_modules/eslint"].version, "10.16.0")
   assert.equal(
     classifyFinalSourcePhase(committedManifest, committedLock),
     SOURCE_PHASE.ALREADY_FINAL
@@ -552,7 +552,7 @@ test("current source profile rejects mixed or unreviewed package versions", () =
   oldManifest.devDependencies.eslint = "^10.13.0"
   oldLock.packages[""].devDependencies.eslint = "^10.13.0"
   assert.throws(() => classifyFinalSourcePhase(oldManifest, oldLock), { name: "AssertionError" })
-  for (const range of ["^10.15.0", ">=10.14.0", "*"]) {
+  for (const range of ["^10.15.0", ">=10.16.0", "*"]) {
     const changed = structuredClone(committedManifest)
     changed.devDependencies.eslint = range
     assert.throws(() => prepareStrictManifest(changed), { name: "AssertionError" })
@@ -1157,10 +1157,10 @@ test("strict graph binds the exact target artifacts and original ESLint peer dec
 test("current strict graph and physical install bind the newly resolved ESLint artifact", () => {
   const project = expectedFinalLock()
   const strict = strictLock()
-  project.packages[""].devDependencies.eslint = "^10.14.0"
-  project.packages["node_modules/eslint"] = packageRecord("eslint", "10.15.0")
-  strict.packages[""].devDependencies.eslint = "10.15.0"
-  strict.packages["node_modules/eslint"] = packageRecord("eslint", "10.15.0")
+  project.packages[""].devDependencies.eslint = "^10.16.0"
+  project.packages["node_modules/eslint"] = packageRecord("eslint", "10.16.0")
+  strict.packages[""].devDependencies.eslint = "10.16.0"
+  strict.packages["node_modules/eslint"] = packageRecord("eslint", "10.16.0")
   assert.equal(assertStrictLock(strict, project), true)
   const changed = structuredClone(strict)
   changed.packages["node_modules/eslint"] = packageRecord("eslint", "10.13.0")
@@ -1170,10 +1170,10 @@ test("current strict graph and physical install bind the newly resolved ESLint a
     const controls = installedFixture(root)
     writePackage(root, "node_modules/eslint", {
       name: "eslint",
-      version: "10.15.0",
+      version: "10.16.0",
       main: "index.cjs",
     })
-    controls.eslintVersion = "10.15.0"
+    controls.eslintVersion = "10.16.0"
     assert.equal(assertFinalInstalledGraph(root, "full", controls), true)
     controls.eslintVersion = "10.13.0"
     assert.throws(() => assertFinalInstalledGraph(root, "full", controls), {

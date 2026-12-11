@@ -39,9 +39,9 @@
 // in a future polish wave; out of W131 Phase 4 scope.
 
 import { randomBytes } from "node:crypto"
-import { createReadStream, readFileSync, statSync } from "node:fs"
+import { createReadStream, lstatSync, readFileSync, realpathSync } from "node:fs"
 import { createServer } from "node:http"
-import { Readable } from "node:stream"
+import { Readable, pipeline } from "node:stream"
 import { createGzip } from "node:zlib"
 import path from "node:path"
 import process from "node:process"
@@ -141,14 +141,25 @@ function serveStatic(req, res, urlPath) {
   // filesystem.  Malformed URI encoding and traversal both fail closed.
   const filePath = resolveStaticFile(staticRoot, urlPath)
   if (!filePath) return false
+  const resolveRealPath = realpathSync.native ?? realpathSync
   let stat
+  let realRoot
+  let realFilePath
   try {
-    stat = statSync(filePath)
+    stat = lstatSync(filePath)
+    if (stat.isSymbolicLink() || !stat.isFile()) return false
+    realRoot = resolveRealPath(staticRoot)
+    realFilePath = resolveRealPath(filePath)
   } catch {
     return false
   }
-  if (!stat.isFile()) return false
-  const ext = path.extname(filePath).toLowerCase()
+  const relative = path.relative(realRoot, realFilePath)
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+    return false
+  }
+  const normalizedUrlPath = `/${relative.split(path.sep).join("/")}`
+  const ext = path.extname(realFilePath).toLowerCase()
+  if (ext === ".map") return false
   const contentType = CONTENT_TYPES[ext] ?? "application/octet-stream"
   const isHtml = contentType.toLowerCase().includes("text/html")
   const nonce = isHtml ? randomBytes(16).toString("base64") : undefined
@@ -183,9 +194,9 @@ function serveStatic(req, res, urlPath) {
   // immutable per Vite's hashing convention). Other static files in the
   // root (sw.js, manifest, fallbacks, etc.) get short cache + revalidation.
   if (!isHtml) {
-    if (urlPath.startsWith("/assets/") || urlPath.startsWith("/fonts/")) {
+    if (normalizedUrlPath.startsWith("/assets/") || normalizedUrlPath.startsWith("/fonts/")) {
       res.setHeader("cache-control", "public, max-age=31536000, immutable")
-    } else if (urlPath === "/sw.js" || urlPath === "/registerSW.js") {
+    } else if (normalizedUrlPath === "/sw.js" || normalizedUrlPath === "/registerSW.js") {
       // Service worker MUST NOT be cached — browsers re-check on every nav.
       res.setHeader("cache-control", "no-store, no-cache, must-revalidate, max-age=0")
       res.setHeader("service-worker-allowed", "/")
@@ -198,16 +209,15 @@ function serveStatic(req, res, urlPath) {
     res.end()
     return true
   }
-  const stream = createReadStream(filePath)
-  const reportStaticReadError = (err) => {
-    console.error("server-prod: read error for static file", filePath, err)
-    if (!res.writableEnded) res.end()
-  }
-  stream.on("error", reportStaticReadError)
-  const bodyStream = isHtml ? stream.pipe(createCspNoncePlaceholderTransform(nonce)) : stream
-  if (bodyStream !== stream) bodyStream.on("error", reportStaticReadError)
-  if (compress) bodyStream.pipe(createGzip()).pipe(res)
-  else bodyStream.pipe(res)
+  const streams = [createReadStream(realFilePath)]
+  if (isHtml) streams.push(createCspNoncePlaceholderTransform(nonce))
+  if (compress) streams.push(createGzip())
+  streams.push(res)
+  pipeline(streams, (err) => {
+    if (err && err.code !== "ERR_STREAM_PREMATURE_CLOSE") {
+      console.error("server-prod: read error for static file", realFilePath, err)
+    }
+  })
   return true
 }
 
@@ -252,7 +262,13 @@ async function pipeWebResponse(webResponse, res, extraHeaders) {
   res.statusCode = webResponse.status
   res.statusMessage = webResponse.statusText
   for (const [name, value] of webResponse.headers) {
+    if (name.toLowerCase() === "set-cookie") continue
     res.setHeader(name, value)
+  }
+  const setCookies =
+    typeof webResponse.headers.getSetCookie === "function" ? webResponse.headers.getSetCookie() : []
+  for (const cookie of setCookies) {
+    res.appendHeader("set-cookie", cookie)
   }
   // Caller-provided headers (for example Server-Timing for SSR observability).
   // Append AFTER copying upstream
@@ -393,8 +409,10 @@ const server = createServer(async (req, res) => {
         return
       }
       res.setHeader("content-type", "text/plain; charset=utf-8")
+      if (!res.writableEnded) res.end("Internal Server Error")
+      return
     }
-    if (!res.writableEnded) res.end("Internal Server Error")
+    if (!res.destroyed) res.destroy(err instanceof Error ? err : undefined)
   }
 })
 

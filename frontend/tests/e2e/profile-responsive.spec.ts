@@ -7,9 +7,9 @@ test("profile grid remains responsive at mobile, tablet, and desktop widths", as
 
   // The profile is the default Settings "Account" tab; its details form a
   // one-column list on phones and two columns from the small breakpoint up.
-  await page.goto("/settings")
+  await page.goto("/settings", { waitUntil: "domcontentloaded" })
   await page.waitForURL(/\/settings$/)
-  await page.waitForLoadState("networkidle")
+  await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
 
   const profileGrid = page.locator('[data-testid="profile-root"] dl.grid.grid-cols-1')
   await expect(profileGrid).toHaveCount(1)

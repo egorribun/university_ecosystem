@@ -6,7 +6,7 @@
      ═══════════════════════════════════════════════════════ */
   .map-theme {
     /* ── Card surface (popups) ─────────────────────── */
-    --map-card-bg: color-mix(in srgb, var(--bg-surface) 96%, var(--color-teal-50) 4%);
+    --map-card-bg: var(--bg-surface);
     --map-popup-link-color: var(--color-teal-900);
     --map-card-shadow:
       0 1px 2px color-mix(in srgb, black 5%, transparent),
@@ -15,18 +15,16 @@
     /* ── Sidebar ──────────────────────────────────── */
     --map-sidebar-bg: var(--bg-surface);
 
-    /* ── Badge / accent ───────────────────────────── */
-    --map-badge-bg: color-mix(in srgb, var(--color-teal-500) 12%, var(--bg-surface));
-    /* Small-text teal for the title badge: teal-700 is 5.24:1 on stone-50
-       (teal-500 measured ~2.4:1). Icons keep the brighter --map-accent-icon. */
-    --map-badge-text: var(--color-teal-700);
-    /* Selected category chip: the badge's AA teal copy on a slightly stronger
-       tint (its old teal-500 copy measured ~2.2:1 on this fill). */
-    --map-chip-active-bg: color-mix(in srgb, var(--color-teal-500) 15%, var(--bg-surface));
+    /* ── Accent ───────────────────────────────────── */
+    /* The title badge and category chips use the shared page-header and
+       filter-chip styles (ADR-057), not a map-specific teal. */
     --map-accent-icon: var(--color-teal-500);
     --map-on-accent: var(--text-inverse);
     --map-accent: var(--color-teal-500);
     --map-event-color: var(--color-amber-500);
+    /* Text on the event amber, which stays bright in both themes: dark copy
+       keeps 4.5:1 on it where white drops to 2.2:1 (tokenContrast.test.ts). */
+    --map-on-event: var(--color-stone-900);
 
     /* Building colors defined inline via building.colorVar/colorHex (campusBuildings.ts) */
     /* 9 buildings: ГУК (blue), ПА (amber), ЛК (emerald), А (stone), Б (rose), СК (indigo), О2 (sky), О6 (violet), ЦИТ (orange) */
@@ -43,16 +41,13 @@
 
   /* ── Dark Theme Overrides ──────────────────────── */
   .dark .map-theme {
-    --map-card-bg: color-mix(in srgb, var(--bg-surface) 95%, var(--color-teal-900) 5%);
+    --map-card-bg: var(--bg-surface);
     --map-popup-link-color: var(--color-teal-400);
     --map-card-shadow:
       0 1px 2px color-mix(in srgb, black 20%, transparent),
       0 4px 12px color-mix(in srgb, black 15%, transparent);
 
-    /* Badge / accent dark */
-    --map-badge-bg: color-mix(in srgb, var(--color-teal-400) 18%, var(--bg-surface));
-    --map-badge-text: var(--color-teal-400);
-    --map-chip-active-bg: color-mix(in srgb, var(--color-teal-400) 20%, var(--bg-surface));
+    /* Accent dark */
     --map-accent-icon: var(--color-teal-400);
     --map-accent: var(--color-teal-400);
     --map-event-color: var(--color-amber-400);
@@ -85,18 +80,17 @@
   left: 0;
   z-index: 20;
   width: min(360px, calc(100vw - 32px));
-  max-height: min(380px, calc(100dvh - 120px));
+  max-height: min(380px, calc(100dvh - 180px));
   overflow-y: auto;
   padding: 16px;
   border-radius: var(--radius-sm);
   background: var(--map-card-bg);
   box-shadow: var(--raw-shadow-sm);
 }
-/* Flip panel upward on short viewports (FIX-110-03) */
+/* Constrain panel height below badge on short viewports without clipping off top */
 @media (max-height: 600px) {
   .map-weather-panel {
-    top: auto;
-    bottom: calc(100% + 8px);
+    max-height: calc(100dvh - 140px);
   }
 }
 .map-weather-panel-hourly {
@@ -126,59 +120,33 @@
    PREMIUM BUILDING PIN MARKERS (Wave 102)
    ═══════════════════════════════════════════════════════ */
 
+/* MapLibre places a pin's bottom edge on its coordinate by transforming the
+   marker wrapper. Pin effects animate this inner element and scale it about
+   that bottom edge, so the point on the coordinate never moves. */
 .map-building-pin {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   cursor: pointer;
+  transform-origin: 50% 100%;
   transition:
     transform 0.2s var(--ease-premium, ease-out),
     filter 0.2s var(--ease-premium, ease-out);
 }
 
-/* Color-matched hover glow */
+/* Neutral hover shadow. BuildingMarker sizes its popup for these scales. */
 .map-building-pin:hover {
-  transform: scale(1.1) translateY(-2px);
-  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.3))
-    drop-shadow(
-      0 0 8px color-mix(in srgb, var(--_pin-color, var(--text-tertiary)) 50%, transparent)
-    );
+  transform: scale(1.1);
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.22));
 }
 
-/* Selected building — glow + ring */
-.map-building-pin--active {
-  transform: scale(1.15) translateY(-3px);
-  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.35))
-    drop-shadow(
-      0 0 12px color-mix(in srgb, var(--_pin-color, var(--text-tertiary)) 40%, transparent)
-    );
-  z-index: 10;
-}
-
-/* Expanding ring on selected building */
-@keyframes map-pin-ring {
-  0% {
-    transform: translate(-50%, -50%) scale(0.8);
-    opacity: 0.6;
-  }
-  100% {
-    transform: translate(-50%, -50%) scale(2.2);
-    opacity: 0;
-  }
-}
-
-.map-building-pin--active::after {
-  content: "";
-  position: absolute;
-  top: 35%;
-  left: 50%;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: 2px solid var(--_pin-color, var(--color-teal-500));
-  animation: map-pin-ring 1.5s ease-out infinite;
-  pointer-events: none;
+/* Selected building — lifted neutral shadow, hovered or not. Its marker wrapper
+   rises above the neighbouring pins (.map-marker--selected below). */
+.map-building-pin--active,
+.map-building-pin--active:hover {
+  transform: scale(1.15);
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.28));
 }
 
 .map-building-pin:focus-visible {
@@ -195,19 +163,21 @@
   pointer-events: none;
 }
 
-/* Event indicator badge — small amber dot on building pin (FIX-109-11) */
+/* Event indicator badge — small amber dot on building pin (FIX-109-11). The
+   count uses the shared badge type size; the dot grows 2px about the same
+   centre, outside the pin's layout, so the marker's anchoring is unchanged. */
 .map-event-badge {
   position: absolute;
-  top: -2px;
-  right: -4px;
-  min-width: 16px;
-  height: 16px;
+  top: -3px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
   border-radius: 9999px;
   background: var(--map-event-color);
-  color: white;
-  font-size: 9px;
+  color: var(--map-on-event);
+  font-size: var(--fs-badge);
   font-weight: 600;
-  line-height: 16px;
+  line-height: 18px;
   text-align: center;
   padding: 0 3px;
   pointer-events: none;
@@ -226,8 +196,10 @@
   }
 }
 
+/* Fill backwards only: a finished entrance that kept its last frame would hold
+   `transform` and hide the hover and selected scales. */
 .map-building-pin--entering {
-  animation: map-pin-enter 0.35s var(--ease-premium, ease-out) both;
+  animation: map-pin-enter 0.35s var(--ease-premium, ease-out) backwards;
   animation-delay: min(calc(var(--stagger-index, 0) * 80ms), 600ms);
 }
 
@@ -244,6 +216,15 @@
 
 .map-building-pin--pulse {
   animation: map-pin-pulse 2s ease-in-out infinite;
+}
+
+/* Keep the finished entrance in the list while the pulse runs: replacing it
+   would replay the entrance when the pulse ends. */
+.map-building-pin--entering.map-building-pin--pulse {
+  animation:
+    map-pin-enter 0.35s var(--ease-premium, ease-out) backwards,
+    map-pin-pulse 2s ease-in-out infinite;
+  animation-delay: min(calc(var(--stagger-index, 0) * 80ms), 600ms), 0s;
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -298,6 +279,8 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  /* Scale about the bottom edge MapLibre places on the coordinate. */
+  transform-origin: 50% 100%;
   transition:
     transform 0.2s,
     filter 0.2s;
@@ -390,7 +373,7 @@
   height: 140px;
   object-fit: cover;
   display: block;
-  border-radius: var(--radius-lg, 0.75rem);
+  border-radius: 0.75rem;
 }
 
 .map-sidebar-photo-placeholder {
@@ -399,7 +382,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-lg, 0.75rem);
+  border-radius: 0.75rem;
   color: color-mix(in srgb, var(--map-on-accent, white) 50%, transparent);
 }
 
@@ -425,6 +408,9 @@
   border-radius: 3px 3px 0 0;
 }
 
+/* BuildingMarker fills the badge with the building's badge shade, which keeps
+   white text at 4.5:1 in both themes (tokenContrast.test.ts), as in the
+   sidebar. --map-on-accent would turn graphite in dark mode. */
 .map-popup-badge {
   width: 32px;
   height: 32px;
@@ -432,7 +418,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--map-on-accent, white);
+  color: var(--color-white);
   font-weight: 600;
   font-size: 16px;
   flex-shrink: 0;
@@ -445,9 +431,11 @@
   color: var(--text-primary);
 }
 
+/* Muted by its colour, not by opacity: tertiary text keeps 4.5:1 on the card
+   in both themes (tokenContrast.test.ts); half opacity left 3.4:1. */
 .map-popup-structure {
   font-size: 11px;
-  opacity: 0.5;
+  color: var(--text-tertiary);
   margin-top: 1px;
 }
 
@@ -532,12 +520,15 @@
   }
 }
 
-/* ── Controls positioner — mobile: centered, desktop: right-aligned ── */
+/* ── Controls positioner — mobile: centered bottom strip, desktop: top-right column ── */
 .map-controls-positioner {
-  right: 16px; /* desktop default */
+  top: 12px;
+  right: 16px; /* desktop default: clears Building А pin at bottom-right */
 }
 @media (max-width: 640px) {
   .map-controls-positioner {
+    top: auto;
+    bottom: 12px;
     right: auto;
     left: 50%;
     transform: translateX(-50%);
@@ -677,7 +668,8 @@
 @media (prefers-reduced-motion: reduce) {
   .map-building-pin,
   .map-building-pin:hover,
-  .map-building-pin--active {
+  .map-building-pin--active,
+  .map-building-pin--active:hover {
     transition: none;
     transform: none;
     filter: none;
@@ -692,7 +684,8 @@
     display: none;
   }
 
-  .map-building-pin--pulse {
+  .map-building-pin--pulse,
+  .map-building-pin--entering.map-building-pin--pulse {
     animation: none;
   }
 
@@ -719,12 +712,6 @@
   }
 
   /* Merged from second reduced-motion block (Wave 109) */
-  .map-category-chip:hover {
-    transform: none;
-  }
-  .map-category-chip[data-active="true"] {
-    animation: none;
-  }
   .map-event-pin {
     animation: none;
   }
@@ -734,49 +721,6 @@
   .map-sidebar-fade-in {
     animation: none;
   }
-}
-
-/* ═══════════════════════════════════════════════════════
-   CATEGORY FILTER CHIPS
-   ═══════════════════════════════════════════════════════ */
-
-.map-category-chip {
-  background: color-mix(in srgb, var(--bg-surface-hover) 60%, transparent);
-  border: 1px solid var(--border-subtle);
-  border-radius: 9999px;
-  padding: 6px 14px;
-  font-size: var(--fs-sm, 0.875rem);
-  font-weight: 600;
-  transition:
-    border-color 0.15s ease,
-    background-color 0.15s ease,
-    transform 0.15s ease;
-}
-
-.map-category-chip:hover {
-  background: color-mix(in srgb, var(--bg-surface-hover) 80%, transparent);
-  border-color: var(--border-strong);
-  transform: translateY(-1px);
-}
-
-@keyframes map-chip-select {
-  0% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.05);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-/* Theme-aware AA pair (light: teal-700 copy, dark: teal-400 copy); the token
-   contrast test resolves both declarations below in each theme. */
-.map-category-chip[data-active="true"] {
-  background: var(--map-chip-active-bg);
-  color: var(--map-badge-text);
-  animation: map-chip-select 0.25s var(--ease-premium, ease-out);
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -872,6 +816,27 @@
 
 .map-theme .maplibregl-map {
   font-family: var(--font-ui);
+  /* Keeps the layers below to the map. */
+  isolation: isolate;
+}
+
+/* Layers: MapLibre draws the map into a canvas and appends each marker after
+   it in one container, and each popup after that container. Weather draws in
+   a host MapLibreMap places right after the canvas, so it covers the imagery
+   but no marker; the selected building's marker rises above the others, and
+   popups above every marker. */
+.map-imagery-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* Whatever stacks inside stays under the markers. */
+  isolation: isolate;
+}
+.map-theme .maplibregl-marker.map-marker--selected {
+  z-index: 1;
+}
+.map-theme .maplibregl-popup {
+  z-index: 2;
 }
 
 /* Popup → card style */
@@ -948,4 +913,43 @@
    Hide default navigation/compass controls (we use MapControls). */
 .map-theme .maplibregl-ctrl-group {
   display: none;
+}
+
+/* ── OpenStreetMap attribution ───────────── */
+/* It floats over the tiles, so it brings its own opaque surface: tertiary text
+   keeps 4.5:1 on it in both themes whatever the imagery shows
+   (tokenContrast.test.ts). 12px type on 6px padding makes the link a 24px
+   target (WCAG 2.5.8). Inset 4px, its corner follows the map card's. */
+.map-attribution {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  z-index: 1;
+  min-height: 24px;
+  padding: 6px 8px;
+  font-size: var(--fs-xs);
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--text-tertiary);
+  text-decoration: none;
+  background: var(--bg-surface);
+  border-radius: var(--radius-xs);
+  box-shadow: 0 0 0 1px var(--border-subtle);
+  transition: color 0.15s ease;
+}
+.map-attribution:hover {
+  color: var(--text-secondary);
+  text-decoration: underline;
+}
+.map-attribution:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+/* Phones: the centred control strip (.map-controls-positioner, same
+   breakpoint) covers the bottom edge, so the link moves to the top corner. */
+@media (max-width: 640px) {
+  .map-attribution {
+    top: 4px;
+    bottom: auto;
+  }
 }

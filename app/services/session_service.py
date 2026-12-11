@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -53,9 +52,6 @@ async def register_session_bg(
                 "error_type": type(exc).__name__,
             },
         )
-
-
-_session_limit_lock = asyncio.Lock()
 
 
 class SessionService:

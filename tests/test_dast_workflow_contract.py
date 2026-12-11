@@ -746,12 +746,12 @@ def test_zap_real_shell_preserves_cli_arguments_and_failure(
     log = tmp_path / "argv.json"
     monkeypatch.delenv("BASH_ENV", raising=False)
     for key, value in {
-        "GITHUB_WORKSPACE": str(workspace),
-        "RUNNER_TEMP": str(private),
-        "GITHUB_STEP_SUMMARY": str(summary),
-        "SPY_LOG": str(log),
+        "GITHUB_WORKSPACE": workspace.as_posix(),
+        "RUNNER_TEMP": private.as_posix(),
+        "GITHUB_STEP_SUMMARY": summary.as_posix(),
+        "SPY_LOG": log.as_posix(),
         "SPY_EXIT": str(exit_code),
-        "TEST_GATE_PYTHON": sys.executable,
+        "TEST_GATE_PYTHON": Path(sys.executable).as_posix(),
     }.items():
         monkeypatch.setenv(key, value)
     spy = tmp_path / "spy.py"
@@ -762,31 +762,35 @@ def test_zap_real_shell_preserves_cli_arguments_and_failure(
         "raise SystemExit(int(os.environ['SPY_EXIT']))\n",
         encoding="utf-8",
     )
-    monkeypatch.setenv("SPY_SCRIPT", str(spy))
+    monkeypatch.setenv("SPY_SCRIPT", spy.as_posix())
     script = tmp_path / "workflow.sh"
     script.write_text(
         'python3() { "$TEST_GATE_PYTHON" "$SPY_SCRIPT" "$@"; }\n' + step["run"],
         encoding="utf-8",
+        newline="\n",
     )
-    bash = shutil.which("bash")
+    git_bash = Path("C:/Program Files/Git/bin/bash.exe")
+    bash = (
+        str(git_bash) if os.name == "nt" and git_bash.exists() else shutil.which("bash")
+    )
     assert bash
-    result = pytester.run(bash, "--noprofile", "--norc", str(script), timeout=20)
+    result = pytester.run(bash, "--noprofile", "--norc", script.as_posix(), timeout=20)
     assert result.ret == exit_code
     expected = [
         "-m",
         "scripts.quality.zap_workflow",
         command,
         "--repo-root",
-        str(workspace),
+        workspace.as_posix(),
         "--work",
-        str(private / "zap-private"),
+        (private / "zap-private").as_posix(),
         "--public",
-        str(workspace / "zap-public"),
+        (workspace / "zap-public").as_posix(),
     ]
     if command == "prepare":
-        expected += ["--status-in", str(private / "dast-stand-status.txt")]
+        expected += ["--status-in", (private / "dast-stand-status.txt").as_posix()]
     if command != "verify":
-        expected += ["--summary-file", str(summary)]
+        expected += ["--summary-file", summary.as_posix()]
     assert json.loads(log.read_text(encoding="utf-8")) == expected
 
 

@@ -122,12 +122,8 @@ test("live MapLibre zoom has no main-thread long task at or above 50 ms", async 
   await routeDeterministicMapResources(page)
 
   await loginAs(page, "student")
-  await page.goto(MAP_URL, { waitUntil: "commit" })
 
-  const placeholder = page.getByTestId("map-activation-placeholder")
-  await expect(placeholder).toBeVisible()
-  await placeholder.scrollIntoViewIfNeeded()
-
+  // The map loads with the page, so its pinned resources are awaited from the navigation on.
   const styleResponsePromise = page.waitForResponse((response) => {
     const url = new URL(response.url())
     return (
@@ -141,7 +137,8 @@ test("live MapLibre zoom has no main-thread long task at or above 50 ms", async 
     )
   })
 
-  await placeholder.click()
+  await page.goto(MAP_URL, { waitUntil: "commit" })
+  await mapFeatureViewport(page).scrollIntoViewIfNeeded()
   const [styleResponse, vectorTileResponse] = await Promise.all([
     styleResponsePromise,
     vectorTileResponsePromise,
@@ -275,13 +272,7 @@ test("live MapLibre wheel and pinch zoom have no long task at or above 50 ms", a
     })
     await page.emulateMedia({ colorScheme: "light" })
     await loginAs(page, "student")
-    await page.goto(MAP_URL, { waitUntil: "commit" })
-
-    const placeholder = page.getByTestId("map-activation-placeholder")
-    await expect(placeholder).toBeVisible()
-    await expect(page.locator("html")).toHaveAttribute("lang", "ru")
-    await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light")
-    await placeholder.scrollIntoViewIfNeeded()
+    // The map loads with the page, so its pinned resources are awaited from the navigation on.
     const styleResponsePromise = page.waitForResponse((response) => {
       const url = new URL(response.url())
       return (
@@ -294,7 +285,11 @@ test("live MapLibre wheel and pinch zoom have no long task at or above 50 ms", a
         url.hostname === MAP_RESOURCE_HOST && url.pathname.startsWith("/data/v3/") && response.ok()
       )
     })
-    await placeholder.click()
+    await page.goto(MAP_URL, { waitUntil: "commit" })
+
+    await expect(page.locator("html")).toHaveAttribute("lang", "ru")
+    await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light")
+    await mapFeatureViewport(page).scrollIntoViewIfNeeded()
     await Promise.all([styleResponsePromise, vectorTileResponsePromise])
 
     const canvas = page.locator(".maplibregl-canvas")
@@ -366,8 +361,13 @@ test("live MapLibre wheel and pinch zoom have no long task at or above 50 ms", a
       "wheel and pinch zoom must not create a main-thread long task of 50 ms or more"
     ).toEqual([])
   } finally {
-    await touchSession.send("Emulation.setTouchEmulationEnabled", { enabled: false })
-    await touchSession.detach()
+    try {
+      await touchSession
+        .send("Emulation.setTouchEmulationEnabled", { enabled: false })
+        .catch(() => undefined)
+    } finally {
+      await touchSession.detach().catch(() => undefined)
+    }
   }
 })
 
@@ -383,6 +383,16 @@ async function routeDeterministicMapResources(page: Page): Promise<void> {
   await page.route(`https://${MAP_RESOURCE_HOST}/data/v3/**`, (route) =>
     route.fulfill({ status: 200, contentType: "application/x-protobuf", body: Buffer.alloc(0) })
   )
+}
+
+/**
+ * The map feature's own viewport. While the lazy map feature loads, the /map route shows a
+ * skeleton that reuses the `.map-viewport` sizing class. A scroll resolves its element once,
+ * so a scroll bound to that skeleton fails when React replaces it; the feature viewport, the
+ * only fullscreen root, stays attached.
+ */
+function mapFeatureViewport(page: Page): Locator {
+  return page.locator(".map-viewport[data-map-fullscreen-root]")
 }
 
 async function startMapZoomLongTaskMeasurement(page: Page): Promise<boolean> {

@@ -16,6 +16,9 @@ async def _login(client: AsyncClient, email: str) -> dict[str, str]:
     )
     assert resp.status_code == 200, f"Login failed: {resp.status_code} {resp.text}"
     token = resp.cookies.get("access_token_v2") or client.cookies.get("access_token_v2")
+    client.cookies.delete("access_token_v2")
+    csrf_refresh = await client.get("/auth/csrf-cookie")
+    assert csrf_refresh.status_code == 200
     return {"Authorization": f"Bearer {token}", "X-Query-Budget": "15"}
 
 
@@ -99,4 +102,4 @@ async def test_admin_push_endpoints(
     resp = await async_client.post(
         "/push/broadcast", json={"title": "Test", "body": "Body"}, headers=headers
     )
-    assert resp.status_code in (200, 400, 500)
+    assert resp.status_code == 200

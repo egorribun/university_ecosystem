@@ -1,4 +1,12 @@
-import React, { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react"
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react"
 
 type Theme = "light" | "dark" | "system"
 
@@ -103,7 +111,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   }, [theme, themeReady])
 
-  const setTheme = (t: Theme) => {
+  const setTheme = useCallback((t: Theme) => {
     setThemeState(t)
     try {
       localStorage.setItem("ue-mode", t)
@@ -112,7 +120,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
     // Wave 127 SW2 — cookie-mirror alongside localStorage write
     setThemeCookie(t)
-  }
+  }, [])
 
   // Wave 127 SW2 — backfill cookie for returning users who have localStorage
   // but no cookie (post-W127 deploy migration path). Only writes when cookie
@@ -124,13 +132,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   }, [theme, themeReady])
 
-  return (
-    <ThemeContext.Provider
-      value={{ theme: themeReady ? theme : "system", setTheme, resolvedTheme }}
-    >
-      {children}
-    </ThemeContext.Provider>
+  const value = useMemo<ThemeContextType>(
+    () => ({ theme: themeReady ? theme : "system", setTheme, resolvedTheme }),
+    [themeReady, theme, setTheme, resolvedTheme]
   )
+
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }
 
 export function useTheme() {

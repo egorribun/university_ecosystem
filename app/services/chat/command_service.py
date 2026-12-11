@@ -424,6 +424,8 @@ class ChatMessageDispatcher:
                             _msg_id, user_id=user_id, chat_id=chat_id
                         )
                         if _full is not None:
+                            if isinstance(_full.deleted_at, datetime):
+                                _full = _full.model_copy(update={"attachments": []})
                             return MessageResponse(
                                 **_full.model_dump(exclude={"replied_to"}),
                                 reply_to=ReplyPreview.from_message(_full.replied_to),
@@ -527,7 +529,7 @@ class ChatMessageDispatcher:
                             await _change_idempotency_slot(
                                 _possible_lease_key, _possible_lease_value
                             )
-                    except Exception:
+                    except Exception:  # RZ-22-01-JUSTIFIED: best-effort cleanup — preserve original cancellation
                         logger.warning("chat_message_idempotency_cleanup_failed")
 
                 cleanup_task = asyncio.create_task(_cleanup_cancelled_reservation())
@@ -1487,6 +1489,11 @@ class ChatMaintenanceService:
         try:
             snapshot = await self._lock_group_membership(chat_id, user_id, locale)
             participant_ids = set(snapshot.participant_ids)
+            if (
+                new_user_id not in participant_ids
+                and len(participant_ids) >= settings.chat_group_max_members
+            ):
+                raise_validation_error("errors.chat.group_too_many_members", locale)
             target = await self.repository.get_user(new_user_id)
             ensure_exists(target, "users", locale)
             added = await self.repository.add_participant(chat_id, new_user_id)

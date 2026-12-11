@@ -1,5 +1,17 @@
 import { expect, test } from "./test"
+import type { Page } from "@playwright/test"
 import { useMockApi } from "./utils/mockApi"
+
+async function waitForVisualReady(page: Page, contentSelector: string): Promise<void> {
+  await page.waitForFunction(() => window.__APP_HYDRATED === true)
+  await expect(page.locator(contentSelector).first()).toBeVisible({ timeout: 15_000 })
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    )
+  })
+}
 
 test.describe("Visual regression tests", () => {
   // Restrict to chromium to prevent minor font/layout rendering variations between browser engines
@@ -23,9 +35,7 @@ test.describe("Visual regression tests", () => {
     const { login } = await useMockApi(page)
     await login(page)
 
-    // Wait for page load and animations to settle
-    await page.waitForLoadState("networkidle")
-    await page.waitForTimeout(1500)
+    await waitForVisualReady(page, "main h1")
 
     await expect(page).toHaveScreenshot("dashboard.png", {
       maxDiffPixelRatio: 0.005, // 0.5% threshold
@@ -39,8 +49,7 @@ test.describe("Visual regression tests", () => {
 
     await page.goto("/news")
     await page.waitForURL(/\/news$/)
-    await page.waitForLoadState("networkidle")
-    await page.waitForTimeout(1500)
+    await waitForVisualReady(page, "main h1")
 
     await expect(page).toHaveScreenshot("news-list.png", {
       maxDiffPixelRatio: 0.005, // 0.5% threshold
@@ -54,8 +63,7 @@ test.describe("Visual regression tests", () => {
 
     await page.goto("/schedule")
     await page.waitForURL(/\/schedule$/)
-    await page.waitForLoadState("networkidle")
-    await page.waitForTimeout(1500)
+    await waitForVisualReady(page, "main h1")
 
     await expect(page).toHaveScreenshot("schedule.png", {
       maxDiffPixelRatio: 0.005, // 0.5% threshold
@@ -69,8 +77,7 @@ test.describe("Visual regression tests", () => {
 
     await page.goto("/messenger")
     await page.waitForURL(/\/messenger$/)
-    await page.waitForLoadState("networkidle")
-    await page.waitForTimeout(1500)
+    await waitForVisualReady(page, "main h1")
 
     await expect(page).toHaveScreenshot("messenger.png", {
       maxDiffPixelRatio: 0.005, // 0.5% threshold
@@ -84,8 +91,7 @@ test.describe("Visual regression tests", () => {
 
     await page.goto("/settings")
     await page.waitForURL(/\/settings$/)
-    await page.waitForLoadState("networkidle")
-    await page.waitForTimeout(1500)
+    await waitForVisualReady(page, '[data-testid="settings-root"]')
 
     await expect(page).toHaveScreenshot("profile.png", {
       maxDiffPixelRatio: 0.005, // 0.5% threshold

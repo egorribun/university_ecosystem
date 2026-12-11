@@ -47,24 +47,28 @@ languages:
 Ensure any changes land in both locale files so the tooltip and aria-labels do
 not fall back to raw translation keys.
 
-## Campus map fallback
+## Campus map and loading/error states
 
-Privacy settings, reduced-motion preferences, or offline conditions can disable
-the MapLibre/OpenFreeMap map on the campus page. The replacement component relies on
-new strings in `system.json`:
+The interactive MapLibre/OpenFreeMap campus map (`frontend/src/features/map/MapFeature.tsx`)
+uses the dedicated `map` namespace (`frontend/src/i18n/locales/{en,ru}/map.json`)
+paired with structured building metadata in `frontend/src/data/campusBuildings.ts`:
 
-- `map.fallback.title` and `description.*` describe why the static view is
-  shown (load error vs. privacy preference).
-- `map.fallback.instructions`, `offlineNotice`, and `listLabel` provide the
-  keyboard/ARIA copy for the structured campus list.
-- `map.fallback.retry` labels the retry button, while `tags.*` and
-  `points.*.(title|description|address)` localize the individual campus tiles.
+- `campusMap.ariaLabel`, `campusMap.groundLabel`, `campusMap.loading`, and
+  `campusMap.loadError` provide the viewport ARIA label, `Suspense` loading
+  placeholder, and `WidgetErrorBoundary` error fallback strings.
+- `buildings.*`, `rooms.*`, `categories.*`, `poi.*`, `sidebar.*`, `controls.*`,
+  and `a11y.*` localize building details, room names, points of interest, and
+  keyboard/screen-reader hints.
+- The older `map.fallback.*` keys in `system.json` (`title`, `description.*`,
+  `instructions`, `offlineNotice`, `listLabel`, `retry`, `tags.*`) are legacy
+  and currently unreferenced in `frontend/src/`; `system.json` does not define
+  a `map.fallback.points.*` subtree.
 
-Update both locales when these values change so the fallback remains accessible
-and consistent with the interactive map. The MapLibre/OpenFreeMap chunks are
-lazy and intentionally network-only rather than install-time precached; a cold
-offline navigation therefore has only the generic shell fallback, while the
-map fallback remains usable offline once the map route has already loaded.
+Update both `en` and `ru` copies of `map.json` whenever campus map labels or
+fallback copy change so loading, error, and accessibility states stay consistent
+across languages. The MapLibre/OpenFreeMap chunks are lazy and intentionally
+network-only rather than install-time precached; a cold offline navigation
+therefore renders the generic shell fallback (`offlineFallback.*` in `system.json`).
 
 ## Documentation localization workflow
 

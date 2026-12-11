@@ -3,6 +3,7 @@
 import * as React from "react"
 import { m } from "framer-motion"
 import { cn } from "@/utils/cn"
+import useMediaQuery from "@/hooks/useMediaQuery"
 
 interface SwitchProps extends React.InputHTMLAttributes<HTMLInputElement> {
   checked: boolean
@@ -10,11 +11,12 @@ interface SwitchProps extends React.InputHTMLAttributes<HTMLInputElement> {
 }
 
 function SwitchImpl(
-  { className, checked, onCheckedChange, disabled, ...props }: SwitchProps,
+  { className, checked, onCheckedChange, disabled, onFocus, onBlur, ...props }: SwitchProps,
   ref: React.ForwardedRef<HTMLInputElement>
 ) {
   const [hover, setHover] = React.useState(false)
   const [focus, setFocus] = React.useState(false)
+  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     onCheckedChange?.(e.target.checked)
   }
@@ -24,7 +26,9 @@ function SwitchImpl(
       className={cn(
         "relative inline-flex min-h-11 w-14 cursor-pointer items-center rounded-full",
         "touch-manipulation select-none transition-premium",
-        disabled ? "cursor-not-allowed opacity-medium" : "hover:scale-105 active:scale-95",
+        disabled
+          ? "cursor-not-allowed opacity-medium"
+          : "hover:scale-105 active:scale-95 motion-reduce:hover:scale-100 motion-reduce:active:scale-100",
         className
       )}
       onMouseEnter={() => !disabled && setHover(true)}
@@ -58,17 +62,19 @@ function SwitchImpl(
               ? "var(--bg-surface-hover)"
               : "var(--bg-surface)",
         }}
-        transition={{ duration: 0.2 }}
+        transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2 }}
       />
 
       {/* Thumb */}
       <m.span
-        initial={{ x: checked ? 28 : 0, scale: 1 }}
+        initial={prefersReducedMotion ? false : { x: checked ? 28 : 0, scale: 1 }}
         animate={{
           x: checked ? 28 : 0,
-          scale: hover ? 1.1 : 1,
+          scale: hover && !prefersReducedMotion ? 1.1 : 1,
         }}
-        transition={{ type: "spring", stiffness: 500, damping: 30 }}
+        transition={
+          prefersReducedMotion ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 30 }
+        }
         className={cn(
           "relative z-deep ml-0.5 block h-5.5 w-5.5 rounded-full bg-surface shadow-surface",
           "border border-(--border-control)"
@@ -85,8 +91,14 @@ function SwitchImpl(
         checked={checked}
         disabled={disabled}
         onChange={handleChange}
-        onFocus={() => setFocus(true)}
-        onBlur={() => setFocus(false)}
+        onFocus={(e) => {
+          setFocus(true)
+          onFocus?.(e)
+        }}
+        onBlur={(e) => {
+          setFocus(false)
+          onBlur?.(e)
+        }}
         className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
         {...props}
       />

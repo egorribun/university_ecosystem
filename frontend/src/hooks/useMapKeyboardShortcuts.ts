@@ -57,13 +57,13 @@ export function useMapKeyboardShortcuts(deps: MapKeyboardDeps): void {
       const keyNum = parseInt(e.key, 10)
       if (keyNum >= 1 && keyNum <= 9) {
         const index = keyNum - 1
-        const buildingId = BUILDING_IDS[index]!
-        onSelectBuilding(buildingId)
+        const buildingId = BUILDING_IDS[index]
+        if (buildingId) onSelectBuilding(buildingId)
         return
       }
 
-      // F: toggle fullscreen (preventDefault avoids Firefox quick-find)
-      if (e.key === "f" || e.key === "F") {
+      // F: toggle fullscreen (e.code handles Russian/non-Latin keyboard layouts)
+      if (e.code === "KeyF" || e.key === "f" || e.key === "F") {
         e.preventDefault()
         onToggleFullscreen()
         return

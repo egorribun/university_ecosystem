@@ -142,7 +142,7 @@ class _SimulatedNetwork:
         limits = {
             "/api/v1/auth/login/json": 60,
             "/api/v1/auth/register": 5,
-            "/api/v1/auth/mfa/verify": 5,
+            "/api/v1/auth/mfa/verify": 60,
             "/api/v1/password/forgot": 3,
             "/ws": 120,
         }
@@ -196,7 +196,7 @@ def test_fixed_protocol_yields_a_decodable_bounded_frame_without_secrets():
         True,
         "not_assessed",
     )
-    assert len(network.requests) == 430
+    assert len(network.requests) == 485
     assert frame["http_requests"] == len(network.requests)
     assert b"token" not in encoded and b"nonce" not in encoded
     for address in (
@@ -295,7 +295,7 @@ def test_direct_backend_spoof_bypass_cannot_pass_backend_verdict(path):
         return response
 
     frame = probe._collect(config, bypass)
-    assert injected and len(network.requests) == 430
+    assert injected and len(network.requests) == 485
     result = PrivateProcessResult(
         ProcessOutcome.EXITED,
         0,
@@ -528,8 +528,8 @@ def test_elapsed_refill_depletes_within_derived_budget(monkeypatch, latency):
     allowed = len(observed.cases[4].allowed)
     assert 120 <= allowed <= 130
     assert (allowed > 120) == (latency > 0)
-    assert observed.http_requests == len(network.requests) == 430 + allowed - 120
-    assert observed.http_requests <= 440
+    assert observed.http_requests == len(network.requests) == 485 + allowed - 120
+    assert observed.http_requests <= 495
     assert observed.cases[4].elapsed_ms < 5000
     assert len(json.dumps(frame).encode()) + 1 <= 4096
 
@@ -542,7 +542,7 @@ def test_slow_or_non_exhausting_bucket_cannot_emit_frame(
     monkeypatch.setattr(probe.time, "monotonic", lambda: network.now)
     with pytest.raises(probe.ProbeError):
         probe._collect(probe.parse_input(_input()), network)
-    assert len(network.requests) <= 440
+    assert len(network.requests) <= 495
 
 
 @pytest.mark.parametrize("defect", ["other_client", "spoofed", "direct_untrusted"])
@@ -563,10 +563,10 @@ def test_ws_isolation_remains_strict_with_refill(monkeypatch, defect):
 
 def test_producer_refuses_frame_outside_its_declared_request_budget(monkeypatch):
     network = _SimulatedNetwork()
-    monkeypatch.setattr(probe, "_BASE_REQUESTS", 431)
+    monkeypatch.setattr(probe, "_BASE_REQUESTS", 486)
     with pytest.raises(probe.ProbeError, match="invalid observation frame"):
         probe._collect(probe.parse_input(_input()), network)
-    assert len(network.requests) == 430
+    assert len(network.requests) == 485
 
 
 @pytest.mark.parametrize("address", [None, "", "not-an-ip", "192.168.001.1", "8.8.8.8"])

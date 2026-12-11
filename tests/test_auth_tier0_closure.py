@@ -149,6 +149,7 @@ async def test_graphql_validator_allows_active_user_without_legacy_fingerprint()
     user_id = uuid4()
     active_session = SimpleNamespace(
         jti="live-jti",
+        user_id=user_id,
         expires_at=datetime.now(UTC) + timedelta(minutes=5),
         fingerprint_hash=None,
         mfa_epoch=0,
@@ -292,6 +293,7 @@ async def test_graphql_validator_fingerprint_success_and_failure_are_fail_closed
     active_session = SimpleNamespace(
         fingerprint_hash="stored",
         jti="jti",
+        user_id=user.id,
         mfa_epoch=0,
         expires_at=datetime.now(UTC) + timedelta(minutes=5),
     )

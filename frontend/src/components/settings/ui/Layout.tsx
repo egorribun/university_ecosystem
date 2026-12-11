@@ -94,7 +94,7 @@ export function SessionItem({
   return (
     <div
       className={cn(
-        "group relative flex items-stretch justify-between gap-4 rounded-lg px-4 py-3",
+        "data-revoked group relative flex items-stretch justify-between gap-4 rounded-lg px-4 py-3",
         "border border-border-subtle bg-surface text-text-primary",
         "transition-colors duration-fast hover:bg-surface-hover",
         "max-sm:flex-col max-sm:items-start",
@@ -127,6 +127,7 @@ export function AccordionSection({
   const [expanded, setExpanded] = useState(defaultExpanded)
   const unavailable = disableExpansion && !expanded
   const contentId = useId()
+  const subtitleId = useId()
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   return (
@@ -136,48 +137,62 @@ export function AccordionSection({
         className
       )}
     >
-      <button
-        type="button"
-        onClick={() => {
-          // Keep the description keyboard-accessible while blocking activation.
-          if (!unavailable) setExpanded(!expanded)
-        }}
-        aria-expanded={expanded}
-        aria-controls={contentId}
-        aria-disabled={unavailable || undefined}
-        className="w-full px-4 py-3 text-left transition-colors duration-fast hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand aria-disabled:cursor-wait aria-disabled:hover:bg-transparent"
-      >
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex flex-col gap-1 min-w-0">
-            <h3 className="text-sm font-medium text-text-primary">{title}</h3>
-            {subtitle && <p className="text-sm text-text-secondary">{subtitle}</p>}
-          </div>
-          <m.svg
-            key={String(prefersReducedMotion)}
-            initial={{ rotate: expanded ? 180 : 0 }}
-            animate={{ rotate: expanded ? 180 : 0 }}
-            transition={prefersReducedMotion ? { duration: 0 } : undefined}
-            className={cn(
-              "h-5 w-5 shrink-0 text-text-secondary transition-transform duration-base",
-              unavailable && "opacity-50"
-            )}
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-          </m.svg>
-        </div>
-      </button>
+      {/* The heading holds the button (the disclosure pattern): a heading inside
+          a button is invalid and loses its role. The button holds only the
+          title, so its accessible name is exactly its visible text; the
+          subtitle below describes it. The button's ::after covers the whole
+          header, so the subtitle and the chevron stay part of its target. */}
       <div
-        id={contentId}
-        hidden={!expanded}
         className={cn(
-          "overflow-hidden transition-all duration-slow",
-          expanded ? "max-h-[125rem] opacity-100" : "max-h-0 opacity-0"
+          "relative px-4 py-3 transition-colors duration-fast",
+          !unavailable && "hover:bg-surface-hover"
         )}
-        style={{ maxHeight: expanded ? "2000px" : "0px" }}
       >
+        <h3 className="pr-8">
+          <button
+            type="button"
+            onClick={() => {
+              // Keep the description keyboard-accessible while blocking activation.
+              if (!unavailable) setExpanded(!expanded)
+            }}
+            aria-expanded={expanded}
+            aria-controls={contentId}
+            aria-disabled={unavailable || undefined}
+            aria-describedby={subtitle ? subtitleId : undefined}
+            className="block w-full text-left text-sm font-medium text-text-primary focus-visible:outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-brand aria-disabled:cursor-wait"
+          >
+            {title}
+            {/* Centred on the header, beside the title and the subtitle. */}
+            <m.svg
+              key={String(prefersReducedMotion)}
+              initial={{ rotate: expanded ? 180 : 0 }}
+              animate={{ rotate: expanded ? 180 : 0 }}
+              transition={prefersReducedMotion ? { duration: 0 } : undefined}
+              className={cn(
+                "absolute right-4 top-1/2 h-5 w-5 -translate-y-1/2 text-text-secondary",
+                unavailable && "opacity-50"
+              )}
+              aria-hidden="true"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M19 9l-7 7-7-7"
+              />
+            </m.svg>
+          </button>
+        </h3>
+        {subtitle && (
+          <p id={subtitleId} className="mt-1 pr-8 text-sm text-text-secondary">
+            {subtitle}
+          </p>
+        )}
+      </div>
+      <div id={contentId} hidden={!expanded}>
         <div className="px-4 pb-4 pt-2">{children}</div>
       </div>
     </div>
@@ -357,21 +372,17 @@ export function Tab({
   label,
   selected,
   onClick,
-  layoutId = "settings-tab-indicator",
   tabId,
   panelId,
 }: {
   label: string
   selected?: boolean
   onClick?: () => void
-  layoutId?: string
   // Wave 175 SW6 — supplied by parent Tabs via cloneElement.
   index?: number
   tabId?: string
   panelId?: string
 }) {
-  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
-
   return (
     <button
       type="button"
@@ -394,14 +405,13 @@ export function Tab({
             "text-text-secondary hover:text-text-primary hover:bg-surface-hover"
       )}
     >
+      {/* The selected tab's static brand underline. A shared layoutId never
+          slid it: the app's LazyMotion loads domAnimation, without the layout
+          feature, so the selection changes at once, as on FilterChip. */}
       {selected && (
-        <m.div
-          key={String(prefersReducedMotion)}
-          layoutId={layoutId}
+        <span
+          aria-hidden="true"
           className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-brand"
-          transition={
-            prefersReducedMotion ? { duration: 0 } : { type: "spring", bounce: 0.2, duration: 0.6 }
-          }
         />
       )}
       <span>{label}</span>

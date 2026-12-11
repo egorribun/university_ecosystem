@@ -487,10 +487,16 @@ class EventService:
             if is_registered and attendance:
                 try:
                     my_qr_token = attendance_tokens.issue_token(attendance)
-                except (KeyError, ValueError, TypeError) as exc:
-                    # TD-W19-03 (Wave 19): narrowed from bare Exception.
-                    # Token issuance can fail due to missing secret (KeyError),
-                    # invalid input (ValueError), or wrong type (TypeError).
+                except (
+                    attendance_tokens.AttendanceTokenError,
+                    KeyError,
+                    ValueError,
+                    TypeError,
+                ) as exc:  # RZ-22-01
+                    # TD-W19-03 / BE-SVC-011: narrowed from bare Exception.
+                    # Token issuance can fail due to AttendanceTokenError
+                    # (missing qr_secret / invalid config), KeyError, ValueError,
+                    # or TypeError.
                     logger.debug(
                         "event.attendance_proof_generation_failed",
                         error_type=exc.__class__.__name__,

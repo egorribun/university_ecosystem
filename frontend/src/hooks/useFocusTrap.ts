@@ -10,6 +10,10 @@ export interface UseFocusTrapOptions {
   active: boolean
   /** Callback invoked when the underlying trap deactivates. */
   onDeactivate?: () => void
+  /** Called when another trap activates above this one and takes over focus. */
+  onPause?: () => void
+  /** Called when the trap above this one deactivates and focus returns here. */
+  onUnpause?: () => void
   /** Element focused when the trap activates. */
   initialFocus?: InitialFocusTarget
   /** Fallback target if no focusable element is found. */
@@ -25,6 +29,8 @@ export interface UseFocusTrapOptions {
 export default function useFocusTrap<T extends HTMLElement>({
   active,
   onDeactivate,
+  onPause,
+  onUnpause,
   initialFocus,
   fallbackFocus,
   allowOutsideClick = true,
@@ -34,13 +40,19 @@ export default function useFocusTrap<T extends HTMLElement>({
   const containerRef = useRef<T | null>(null)
   const trapRef = useRef<FocusTrap | null>(null)
   const deactivateRef = useRef(onDeactivate)
+  const pauseRef = useRef(onPause)
+  const unpauseRef = useRef(onUnpause)
   const skipDeactivateRef = useRef(false)
   const initialFocusRef = useRef<InitialFocusTarget | undefined>(initialFocus)
+  const fallbackFocusRef = useRef<FallbackFocusTarget | undefined>(fallbackFocus)
 
   useEffect(() => {
     deactivateRef.current = onDeactivate
+    pauseRef.current = onPause
+    unpauseRef.current = onUnpause
     initialFocusRef.current = initialFocus
-  }, [onDeactivate, initialFocus])
+    fallbackFocusRef.current = fallbackFocus
+  }, [onDeactivate, onPause, onUnpause, initialFocus, fallbackFocus])
 
   useEffect(() => {
     const container = containerRef.current
@@ -48,19 +60,24 @@ export default function useFocusTrap<T extends HTMLElement>({
       return undefined
     }
 
-    const fallbackTarget: FallbackFocusTarget =
-      typeof fallbackFocus !== "undefined"
-        ? fallbackFocus
-        : ((() => {
-            if (container.tabIndex < 0) container.tabIndex = -1
-            return container
-          }) as FallbackFocusTarget)
+    const fallbackTarget: FallbackFocusTarget = () => {
+      const customFallback = fallbackFocusRef.current
+      if (typeof customFallback === "function") {
+        return customFallback()
+      }
+      if (customFallback !== undefined) {
+        return customFallback
+      }
+      if (container.tabIndex < 0) container.tabIndex = -1
+      return container
+    }
 
     const options: FocusTrapOptions = {
       allowOutsideClick,
       escapeDeactivates,
       returnFocusOnDeactivate: returnFocus,
       fallbackFocus: fallbackTarget,
+      tabbableOptions: { getShadowRoot: true },
     }
 
     // `!== undefined` (not truthy) — supports `initialFocus: false` to prevent auto-focus
@@ -73,10 +90,19 @@ export default function useFocusTrap<T extends HTMLElement>({
         const callback = deactivateRef.current
         if (callback) callback()
       },
+      // focus-trap keeps one stack of traps: activating another one pauses
+      // this trap, and deactivating that one unpauses it again.
+      onPause: () => pauseRef.current?.(),
+      onUnpause: () => unpauseRef.current?.(),
     })
 
-    trap.activate()
-    trapRef.current = trap
+    try {
+      trap.activate()
+      trapRef.current = trap
+    } catch {
+      trapRef.current = null
+      return undefined
+    }
 
     return () => {
       skipDeactivateRef.current = true
@@ -84,7 +110,7 @@ export default function useFocusTrap<T extends HTMLElement>({
       skipDeactivateRef.current = false
       trapRef.current = null
     }
-  }, [active, allowOutsideClick, escapeDeactivates, fallbackFocus, returnFocus])
+  }, [active, allowOutsideClick, escapeDeactivates, returnFocus])
 
   return containerRef
 }

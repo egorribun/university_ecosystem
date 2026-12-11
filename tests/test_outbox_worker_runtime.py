@@ -245,7 +245,7 @@ async def test_process_batch_empty_returns_zero(worker: OutboxWorker):
 
 @pytest.mark.asyncio
 async def test_process_batch_successful_dispatch(worker: OutboxWorker):
-    """process_batch dispatches events and commits."""
+    """process_batch dispatches events outside Tx 1 and commits per event in Tx 2."""
     se1 = make_stored_event("Evt")
     se2 = make_stored_event("Evt")
 
@@ -256,7 +256,14 @@ async def test_process_batch_successful_dispatch(worker: OutboxWorker):
     mock_pending_result = MagicMock()
     mock_pending_result.scalar_one.return_value = 2
 
-    mock_db.execute = AsyncMock(side_effect=[mock_result, mock_pending_result])
+    mock_reload_1 = MagicMock()
+    mock_reload_1.scalar_one_or_none.return_value = se1
+    mock_reload_2 = MagicMock()
+    mock_reload_2.scalar_one_or_none.return_value = se2
+
+    mock_db.execute = AsyncMock(
+        side_effect=[mock_result, mock_pending_result, mock_reload_1, mock_reload_2]
+    )
     mock_db.commit = AsyncMock()
 
     with (
@@ -269,7 +276,42 @@ async def test_process_batch_successful_dispatch(worker: OutboxWorker):
         result = await worker.process_batch()
 
     assert result == 2
-    mock_db.commit.assert_called_once()
+    assert mock_db.commit.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_process_batch_skips_persist_when_row_already_finalized(
+    worker: OutboxWorker,
+):
+    """PERF-001: Concurrent finalization by another pod is a safe no-op in Tx 2."""
+    se = make_stored_event("Evt")
+
+    mock_db = AsyncMock()
+    mock_result = MagicMock()
+    mock_result.scalars.return_value.all.return_value = [se]
+
+    mock_pending_result = MagicMock()
+    mock_pending_result.scalar_one.return_value = 1
+
+    mock_missing = MagicMock()
+    mock_missing.scalar_one_or_none.return_value = None
+
+    mock_db.execute = AsyncMock(
+        side_effect=[mock_result, mock_pending_result, mock_missing]
+    )
+    mock_db.commit = AsyncMock()
+
+    with (
+        patch("app.workers.outbox.async_session") as mock_cm,
+        patch.object(worker, "_dispatch_event", new_callable=AsyncMock),
+    ):
+        mock_cm.return_value.__aenter__ = AsyncMock(return_value=mock_db)
+        mock_cm.return_value.__aexit__ = AsyncMock(return_value=False)
+
+        result = await worker.process_batch()
+
+    assert result == 1
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -285,7 +327,12 @@ async def test_process_batch_dispatch_failure_increments_error(worker: OutboxWor
     mock_pending_result = MagicMock()
     mock_pending_result.scalar_one.return_value = 1
 
-    mock_db.execute = AsyncMock(side_effect=[mock_result, mock_pending_result])
+    mock_reload = MagicMock()
+    mock_reload.scalar_one_or_none.return_value = se
+
+    mock_db.execute = AsyncMock(
+        side_effect=[mock_result, mock_pending_result, mock_reload]
+    )
     mock_db.commit = AsyncMock()
 
     async def dispatch_fail(event: Any) -> None:
@@ -320,7 +367,12 @@ async def test_process_batch_dispatch_failure_hits_dlq_at_max_retries(
     mock_pending_result = MagicMock()
     mock_pending_result.scalar_one.return_value = 1
 
-    mock_db.execute = AsyncMock(side_effect=[mock_result, mock_pending_result])
+    mock_reload = MagicMock()
+    mock_reload.scalar_one_or_none.return_value = se
+
+    mock_db.execute = AsyncMock(
+        side_effect=[mock_result, mock_pending_result, mock_reload]
+    )
     mock_db.add = MagicMock()
     mock_db.commit = AsyncMock()
 
@@ -596,3 +648,271 @@ async def test_run_forever_retry_marker_isolated_from_overlapping_task(
 
     assert calls == 2
     mock_wait.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_process_batch_releases_db_session_before_external_dispatch(
+    db_session, monkeypatch
+):
+    """PERF-001: No DB session/transaction may be held open across _dispatch_event."""
+    import contextlib
+
+    from app.models.domain_events import StoredEvent
+
+    active_sessions = 0
+    sessions_seen_during_dispatch: list[int] = []
+
+    @contextlib.asynccontextmanager
+    async def tracking_session():
+        nonlocal active_sessions
+        active_sessions += 1
+        try:
+            yield db_session
+        finally:
+            active_sessions -= 1
+
+    monkeypatch.setattr("app.workers.outbox.async_session", tracking_session)
+
+    se1 = StoredEvent(
+        id=uuid.uuid4(),
+        event_type="user.created",
+        aggregate_type="User",
+        aggregate_id=str(uuid.uuid4()),
+        payload={"user_id": "u1", "email": "a@example.com"},
+    )
+    se2 = StoredEvent(
+        id=uuid.uuid4(),
+        event_type="user.created",
+        aggregate_type="User",
+        aggregate_id=str(uuid.uuid4()),
+        payload={"user_id": "u2", "email": "b@example.com"},
+    )
+    db_session.add_all([se1, se2])
+    await db_session.flush()
+
+    worker = OutboxWorker(batch_size=2)
+
+    async def observe_dispatch(_event: Any) -> None:
+        sessions_seen_during_dispatch.append(active_sessions)
+
+    monkeypatch.setattr(worker, "_dispatch_event", observe_dispatch)
+
+    processed = await worker.process_batch()
+    assert processed == 2
+    assert sessions_seen_during_dispatch == [0, 0]
+    await db_session.refresh(se1)
+    await db_session.refresh(se2)
+    assert se1.processed_at is not None
+    assert se2.processed_at is not None
+
+
+@pytest.mark.asyncio
+async def test_process_batch_commits_each_event_independently(db_session, monkeypatch):
+    """PERF-001: Commit failure on event #2 must not lose committed progress for event #1."""
+    import contextlib
+
+    from app.models.domain_events import StoredEvent
+
+    @contextlib.asynccontextmanager
+    async def shared_session():
+        yield db_session
+
+    monkeypatch.setattr("app.workers.outbox.async_session", shared_session)
+
+    se1 = StoredEvent(
+        id=uuid.uuid4(),
+        event_type="user.created",
+        aggregate_type="User",
+        aggregate_id=str(uuid.uuid4()),
+        payload={"user_id": "u1", "email": "a@example.com"},
+    )
+    se2 = StoredEvent(
+        id=uuid.uuid4(),
+        event_type="user.created",
+        aggregate_type="User",
+        aggregate_id=str(uuid.uuid4()),
+        payload={"user_id": "u2", "email": "b@example.com"},
+    )
+    db_session.add_all([se1, se2])
+    await db_session.flush()
+
+    original_commit = db_session.commit
+    commit_count = 0
+
+    async def fail_on_second_commit() -> None:
+        nonlocal commit_count
+        commit_count += 1
+        if commit_count == 2:
+            raise RuntimeError("transient commit error on event #2")
+        await original_commit()
+
+    monkeypatch.setattr(db_session, "commit", fail_on_second_commit)
+
+    worker = OutboxWorker(batch_size=2)
+    monkeypatch.setattr(worker, "_dispatch_event", AsyncMock())
+
+    with pytest.raises(RuntimeError, match="transient commit error on event #2"):
+        await worker.process_batch()
+
+    assert commit_count == 2
+    await db_session.refresh(se1)
+    assert se1.processed_at is not None
+
+
+@pytest.mark.asyncio
+async def test_process_batch_throttles_backlog_count_query(db_session, monkeypatch):
+    """PERF-001: Idle rapid polls must not run COUNT(*) on every cycle."""
+    import contextlib
+
+    @contextlib.asynccontextmanager
+    async def shared_session():
+        yield db_session
+
+    monkeypatch.setattr("app.workers.outbox.async_session", shared_session)
+
+    count_queries = 0
+    original_execute = db_session.execute
+
+    async def spy_execute(statement, *args, **kwargs):
+        nonlocal count_queries
+        if "count(" in str(statement).lower():
+            count_queries += 1
+        return await original_execute(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "execute", spy_execute)
+
+    now = 1000.0
+    monkeypatch.setattr("app.workers.outbox.time.monotonic", lambda: now)
+
+    worker = OutboxWorker(batch_size=5, backlog_count_interval=30.0)
+    assert await worker.process_batch() == 0
+    assert await worker.process_batch() == 0
+    assert await worker.process_batch() == 0
+    assert count_queries == 1
+
+    # After interval elapses, COUNT(*) refreshes again
+    now += 31.0
+    assert await worker.process_batch() == 0
+    assert count_queries == 2
+
+
+@pytest.mark.asyncio
+async def test_process_batch_excludes_in_flight_events_from_concurrent_worker(
+    db_session, monkeypatch
+):
+    """PERF-001: Concurrent worker skips in-flight head and its successor while picking unrelated."""
+    import contextlib
+    from datetime import UTC, datetime, timedelta
+
+    from app.models.domain_events import StoredEvent
+
+    @contextlib.asynccontextmanager
+    async def shared_session():
+        yield db_session
+
+    monkeypatch.setattr("app.workers.outbox.async_session", shared_session)
+
+    base = datetime(2026, 1, 1, tzinfo=UTC)
+    agg_a = str(uuid.uuid4())
+    agg_b = str(uuid.uuid4())
+    head = StoredEvent(
+        id=uuid.uuid4(),
+        event_type="user.created",
+        aggregate_type="User",
+        aggregate_id=agg_a,
+        sequence_number=1,
+        payload={"user_id": agg_a, "email": "a@example.com"},
+        created_at=base,
+    )
+    successor = StoredEvent(
+        id=uuid.uuid4(),
+        event_type="user.created",
+        aggregate_type="User",
+        aggregate_id=agg_a,
+        sequence_number=2,
+        payload={"user_id": agg_a, "email": "a@example.com"},
+        created_at=base + timedelta(seconds=1),
+    )
+    unrelated = StoredEvent(
+        id=uuid.uuid4(),
+        event_type="user.created",
+        aggregate_type="User",
+        aggregate_id=agg_b,
+        sequence_number=1,
+        payload={"user_id": agg_b, "email": "b@example.com"},
+        created_at=base + timedelta(seconds=2),
+    )
+    db_session.add_all([head, successor, unrelated])
+    await db_session.flush()
+
+    head_started = asyncio.Event()
+    release_head = asyncio.Event()
+    w1_ids: list[uuid.UUID] = []
+    w2_ids: list[uuid.UUID] = []
+
+    async def w1_dispatch(ev: Any) -> None:
+        w1_ids.append(ev.id)
+        head_started.set()
+        await release_head.wait()
+
+    async def w2_dispatch(ev: Any) -> None:
+        w2_ids.append(ev.id)
+
+    w1 = OutboxWorker(batch_size=1)
+    w2 = OutboxWorker(batch_size=2)
+    monkeypatch.setattr(w1, "_dispatch_event", w1_dispatch)
+    monkeypatch.setattr(w2, "_dispatch_event", w2_dispatch)
+
+    task1 = asyncio.create_task(w1.process_batch())
+    try:
+        await asyncio.wait_for(head_started.wait(), timeout=2)
+        assert await w2.process_batch() == 1
+        assert w2_ids == [unrelated.id]
+        # Second poll while head is still in-flight must NOT pick head or successor
+        assert await w2.process_batch() == 0
+    finally:
+        release_head.set()
+        assert await asyncio.wait_for(task1, timeout=2) == 1
+
+    assert w1_ids == [head.id]
+    # Once head commits, successor becomes eligible
+    assert await w2.process_batch() == 1
+    assert w2_ids == [unrelated.id, successor.id]
+
+
+@pytest.mark.asyncio
+async def test_process_batch_poison_pill_dlq_runtime_error_marks_failed_and_commits(
+    db_session, monkeypatch
+):
+    """Poison-pill MFA DLQ RuntimeError is handled cleanly without aborting commit."""
+    import contextlib
+
+    from app.models.domain_events import StoredEvent
+
+    @contextlib.asynccontextmanager
+    async def shared_session():
+        yield db_session
+
+    monkeypatch.setattr("app.workers.outbox.async_session", shared_session)
+
+    se = StoredEvent(
+        id=uuid.uuid4(),
+        event_type="auth.mfa_email.requested",
+        aggregate_type="MfaChallenge",
+        aggregate_id=str(uuid.uuid4()),
+        payload={"delivery_id": "not-a-valid-uuid"},
+        error_count=0,
+    )
+    db_session.add(se)
+    await db_session.flush()
+
+    worker = OutboxWorker(batch_size=1, max_retries=1)
+    monkeypatch.setattr(
+        worker, "_dispatch_event", AsyncMock(side_effect=ValueError("delivery failed"))
+    )
+
+    assert await worker.process_batch() == 0
+    await db_session.refresh(se)
+    assert se.error_count == 1
+    assert se.processed_at is None
+    assert _OUTBOX_BATCH_RETRY_PENDING.get() is True

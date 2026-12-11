@@ -76,14 +76,16 @@ vi.mock("@/components/media/SmartImage", () => ({
 
 vi.mock("@/components/settings", async () => {
   const { Button } = await import("@/components/settings/ui/Form")
+  const { StatusMessage } = await import("@/components/settings/ui/Feedback")
   return {
     Alert: ({ children }: { children: React.ReactNode }) => <div role="alert">{children}</div>,
+    StatusMessage,
     Button,
     CircularProgress: () => <div aria-label="loading" />,
     Divider: () => <hr />,
     SectionCard: ({ children }: { children: React.ReactNode }) => <section>{children}</section>,
-    TextField: ({ label, multiline, ...props }: any) => (
-      <label>
+    TextField: ({ label, multiline, fullWidth, ...props }: any) => (
+      <label data-full-width={fullWidth ? "true" : undefined}>
         {label}
         {multiline ? <textarea {...props} /> : <input {...props} />}
       </label>
@@ -544,6 +546,26 @@ describe("StoriesAdmin", () => {
     }
   })
 
+  it("uses the wide admin page width shared with the other admin pages", async () => {
+    render(<StoriesAdmin />)
+    await screen.findByText("stories:list.empty")
+
+    const page = screen.getByRole("heading", { level: 1, name: "stories:pageTitle" }).parentElement
+    expect(page).toHaveClass("mx-auto", "w-full", "max-w-(--layout-max-wide)", "px-fluid-x")
+    expect(page).not.toHaveClass("max-w-(--layout-max-page)")
+  })
+
+  it("lets every single-line story field fill its grid column", async () => {
+    const { container } = render(<StoriesAdmin />)
+    await screen.findByText("stories:list.empty")
+
+    const singleLine = Array.from(container.querySelectorAll("label")).filter((label) =>
+      label.querySelector("input:not([type=file])")
+    )
+    expect(singleLine.length).toBeGreaterThanOrEqual(5)
+    for (const label of singleLine) expect(label).toHaveAttribute("data-full-width", "true")
+  })
+
   it("validates required fields before creating a story", async () => {
     render(<StoriesAdmin />)
     await screen.findByText("stories:list.empty")
@@ -555,8 +577,12 @@ describe("StoriesAdmin", () => {
   })
 
   it("submits a valid new story and refreshes the list", async () => {
-    render(<StoriesAdmin />)
+    const { container } = render(<StoriesAdmin />)
     await screen.findByText("stories:list.empty")
+    // The success is announced from a polite region mounted before it: a live
+    // region inserted already holding its text can be skipped.
+    const region = container.querySelector('[aria-live="polite"][aria-atomic="true"].sr-only')
+    expect(region).toBeEmptyDOMElement()
 
     fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
       target: { value: "New story" },
@@ -584,7 +610,12 @@ describe("StoriesAdmin", () => {
         })
       )
     })
-    expect(await screen.findByText("stories:form.success")).toBeInTheDocument()
+    // A success is a polite status, never an alert, and the region speaks it once.
+    const success = await screen.findByRole("status")
+    expect(success).toHaveTextContent("stories:form.success")
+    expect(success).toHaveAttribute("aria-live", "off")
+    expect(region).toHaveTextContent("stories:form.success")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(mocks.getStories).toHaveBeenCalledTimes(2)
   })
 
@@ -1063,8 +1094,8 @@ describe("StoriesAdmin", () => {
 
     fireEvent.change(coverInput, { target: { files: [] } })
     fireEvent.change(coverInput, { target: { files: [firstFile] } })
-    expect(screen.getByText("Title")).toBeInTheDocument()
-    expect(screen.getByText("Text")).toBeInTheDocument()
+    expect(screen.getByText("stories:form.previewTitleFallback")).toBeInTheDocument()
+    expect(screen.getByText("stories:form.previewTextFallback")).toBeInTheDocument()
     fireEvent.change(coverInput, { target: { files: [secondFile] } })
     expect(revokeObjectUrl).toHaveBeenCalledWith("blob:first-cover")
 
@@ -1260,5 +1291,43 @@ describe("StoriesAdmin", () => {
       createObjectUrl.mockRestore()
       revokeObjectUrl.mockRestore()
     }
+  })
+
+  it("rejects non-image cover files in the create form", async () => {
+    render(<StoriesAdmin />)
+    await screen.findByText("stories:list.empty")
+    const createCoverInput = screen.getByLabelText("common:buttons.uploadPhoto")
+    fireEvent.change(createCoverInput, {
+      target: { files: [new File(["hello"], "notes.txt", { type: "text/plain" })] },
+    })
+    expect(await screen.findByRole("alert")).toHaveTextContent("stories:errors.invalidFileType")
+    expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
+  })
+
+  it("restricts both cover inputs to raster images and resets invalid selections", async () => {
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    render(<StoriesAdmin />)
+    expect(await screen.findByText(story.title)).toBeInTheDocument()
+
+    const expectedAccept = "image/png,image/jpeg,image/webp,image/gif,image/avif"
+    const createCoverInput = screen.getByLabelText("common:buttons.uploadPhoto") as HTMLInputElement
+    const itemCoverInput = screen.getByLabelText(
+      "stories:list.actions.pickCover"
+    ) as HTMLInputElement
+
+    expect(createCoverInput).toHaveAttribute("accept", expectedAccept)
+    expect(itemCoverInput).toHaveAttribute("accept", expectedAccept)
+
+    const svgFile = new File(["<svg/>"], "vector.svg", { type: "image/svg+xml" })
+    fireEvent.change(createCoverInput, { target: { files: [svgFile] } })
+    expect(await screen.findByRole("alert")).toHaveTextContent("stories:errors.invalidFileType")
+    expect(createCoverInput.value).toBe("")
+
+    fireEvent.change(itemCoverInput, { target: { files: [svgFile] } })
+    expect(
+      screen.getAllByRole("alert").some((el) => el.textContent === "stories:errors.invalidFileType")
+    ).toBe(true)
+    expect(itemCoverInput.value).toBe("")
+    expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
   })
 })

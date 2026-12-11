@@ -33,6 +33,12 @@ spec:
         prometheus.io/port: "9121"
         prometheus.io/scrape: "true"
     spec:
+      {{- with (.Values.global).imagePullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . | quote }}
+        {{- end }}
+      {{- end }}
       serviceAccountName: {{ $masterName }}
       automountServiceAccountToken: false
       securityContext:
@@ -185,7 +191,7 @@ spec:
                 - export REDISCLI_AUTH="$(cat /run/redis-auth-source/password)"; redis-cli --no-auth-warning ping | grep -qx PONG
             initialDelaySeconds: 20
             periodSeconds: 5
-            timeoutSeconds: 1
+            timeoutSeconds: 3
             successThreshold: 1
             failureThreshold: 5
           resources:

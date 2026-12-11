@@ -145,21 +145,31 @@ describe("trustedTypes util", () => {
     }
   })
 
-  it("keeps server sanitization text-only if the WASM binding is cold", async () => {
+  it("keeps server sanitization text-only and HTML-escaped if the WASM binding is cold", async () => {
     const originalWindow = globalThis.window
     vi.stubGlobal("window", undefined)
-    vi.mocked(sanitize_rich_text).mockImplementationOnce(() => {
+    vi.mocked(sanitize_rich_text).mockImplementation(() => {
       throw new Error("WASM not initialized")
     })
 
     try {
-      await expect(sanitizeHTML("<p>safe &amp; sound</p>")).resolves.toBe("safe & sound")
+      await expect(sanitizeHTML("<p>safe &amp; sound</p>")).resolves.toBe("safe &amp; sound")
+      await expect(sanitizeHTML("&lt;img src=x onerror=alert(1)&gt;")).resolves.toBe(
+        "&lt;img src=x onerror=alert(1)&gt;"
+      )
+      await expect(
+        sanitizeHTML("<textarea>&lt;script&gt;alert(1)&lt;/script&gt;</textarea>")
+      ).resolves.toBe("&lt;script&gt;alert(1)&lt;/script&gt;")
+      await expect(sanitizeHTML(`<p>&quot;quoted&quot; &amp; &#39;single&#39;</p>`)).resolves.toBe(
+        "&quot;quoted&quot; &amp; &#39;single&#39;"
+      )
     } finally {
+      vi.mocked(sanitize_rich_text).mockImplementation((s: string) => s + " (sanitized)")
       vi.stubGlobal("window", originalWindow)
     }
   })
 
-  it("returns plain text when browser WASM initialization fails", async () => {
+  it("returns HTML-escaped plain text when browser WASM initialization fails", async () => {
     const originalTrustedTypes = (window as unknown as { trustedTypes: unknown }).trustedTypes
     const initialize = vi
       .fn<() => Promise<void>>()
@@ -185,6 +195,46 @@ describe("trustedTypes util", () => {
       expect(initialize).toHaveBeenCalledOnce()
       expect(sanitize).not.toHaveBeenCalled()
       expect(createPolicy).not.toHaveBeenCalled()
+    } finally {
+      vi.doUnmock("wasm-sanitizer")
+      vi.resetModules()
+      ;(window as unknown as { trustedTypes: unknown }).trustedTypes = originalTrustedTypes
+    }
+  })
+
+  it("HTML-escapes entity-encoded payloads when browser WASM initialization fails without Trusted Types", async () => {
+    const originalTrustedTypes = (window as unknown as { trustedTypes: unknown }).trustedTypes
+    const initialize = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValue(new Error("WASM compilation blocked"))
+    const sanitize = vi.fn((value: string) => `${value} (sanitized)`)
+    ;(window as unknown as { trustedTypes: unknown }).trustedTypes = undefined
+
+    vi.resetModules()
+    vi.doMock("wasm-sanitizer", () => ({
+      default: initialize,
+      sanitize_rich_text: sanitize,
+    }))
+
+    try {
+      const { sanitizeHTML: sanitizeAfterInitializationFailure } = await import("../trustedTypes")
+
+      const encodedImg = await sanitizeAfterInitializationFailure(
+        "&lt;img src=x onerror=alert(1)&gt;"
+      )
+      expect(encodedImg).toBe("&lt;img src=x onerror=alert(1)&gt;")
+      expect(encodedImg).not.toContain("<")
+
+      const encodedTextarea = await sanitizeAfterInitializationFailure(
+        "<textarea>&lt;script&gt;alert(1)&lt;/script&gt;</textarea>"
+      )
+      expect(encodedTextarea).toBe("&lt;script&gt;alert(1)&lt;/script&gt;")
+      expect(encodedTextarea).not.toContain("<")
+
+      expect(
+        await sanitizeAfterInitializationFailure(`<p>&quot;a&quot; &amp; &#39;b&#39;</p>`)
+      ).toBe("&quot;a&quot; &amp; &#39;b&#39;")
+      expect(sanitize).not.toHaveBeenCalled()
     } finally {
       vi.doUnmock("wasm-sanitizer")
       vi.resetModules()

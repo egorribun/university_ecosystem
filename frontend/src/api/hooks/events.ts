@@ -32,9 +32,9 @@ import {
   captureSessionEpoch,
   getBrowserSessionGeneration,
   getSessionEpoch,
-  isCurrentBrowserSession,
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
+import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { hasActiveProfileBootstrap } from "@/hooks/auth/profileBootstrapActivity"
 import { pickPrivateListControls, type PrivateListControls } from "./privateListControls"
 
@@ -210,6 +210,7 @@ const createEventsListQueryFn =
     const requestConfig = {
       query: params,
       signal,
+      throwOnError: true as const,
       validateStatus: acceptsEventsResponseStatus,
       ...(etagKey ? { etagCacheKey: etagKey } : {}),
     }
@@ -451,7 +452,7 @@ export const useMyEventsQuery = (
   const effectiveEnabled = enabled && normalized.userId != null
 
   const placeholderData = useMemo(() => {
-    if (typeof window === "undefined") return undefined
+    if (typeof window === "undefined" || normalized.userId == null) return undefined
     // StorageItem#get is itself fail-closed (including blocked browser storage
     // getters). Keeping this read path free of a second catch makes the
     // persistence contract single-owner and preserves the typed fallback.
@@ -470,6 +471,7 @@ export const useMyEventsQuery = (
       const etagKey = createMyEventsEtagKey(normalized)
       const config = {
         signal,
+        throwOnError: true as const,
         validateStatus: acceptsEventsResponseStatus,
         etagCacheKey: etagKey,
       }
@@ -540,6 +542,7 @@ export const useSuspenseMyEventsQuery = (
       const etagKey = createMyEventsEtagKey(normalized)
       const config = {
         signal,
+        throwOnError: true as const,
         validateStatus: acceptsEventsResponseStatus,
         etagCacheKey: etagKey,
       }
@@ -673,6 +676,7 @@ export const useMyEventsPageQuery = (params: MyEventsPageParams, options?: MyEve
         ...(params.dateAnchor ? { date_anchor: params.dateAnchor } : {}),
         ...(params.upcomingAfter ? { upcoming_after: params.upcomingAfter } : {}),
       }
+      // Propagate non-2xx responses as errors rather than resolving `{ data: undefined }`.
       const config = {
         query,
         headers: { "Cache-Control": "no-store", "Accept-Language": params.language },
@@ -842,7 +846,8 @@ function createEventNavigationStore(queryClient: QueryClient, sessionIsCurrent: 
 
 export function useEventNavigation(currentId: string): EventNav {
   const queryClient = useQueryClient()
-  const sessionIsCurrent = typeof window === "undefined" || isCurrentBrowserSession()
+  const [, , currentBrowserSession] = useSessionIdentity()
+  const sessionIsCurrent = typeof window === "undefined" || currentBrowserSession !== false
 
   const store = useMemo(
     () => createEventNavigationStore(queryClient, sessionIsCurrent),

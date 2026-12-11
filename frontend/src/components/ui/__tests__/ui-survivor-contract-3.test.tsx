@@ -93,7 +93,7 @@ describe("small UI primitive mutation contracts", () => {
       "text-xs",
       "font-medium",
       "leading-tight",
-      "text-(--text-tertiary)/[calc(var(--opacity-strong)*100%)]"
+      "text-text-secondary"
     )
     fireEvent.change(input, { target: { value: "next" } })
     fireEvent.blur(input)
@@ -191,15 +191,18 @@ describe("small UI primitive mutation contracts", () => {
     const { rerender, container } = render(
       <Snackbar open message="Saved" onClose={onClose} duration={500} />
     )
-    expect(screen.getByRole("status")).toHaveTextContent("Saved")
+    expect(screen.getByText("Saved", { ignore: ".sr-only" })).toBeInTheDocument()
     vi.advanceTimersByTime(499)
     expect(onClose).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1)
     expect(onClose).toHaveBeenCalledOnce()
+    // Only the empty live region stays mounted.
     rerender(<Snackbar open message="" onClose={onClose} />)
-    expect(container.firstChild).toBeNull()
+    expect(container.querySelector(".z-toast")).toBeNull()
+    expect(container.textContent).toBe("")
     rerender(<Snackbar open={false} message="Hidden" onClose={onClose} />)
-    expect(container.firstChild).toBeNull()
+    expect(container.querySelector(".z-toast")).toBeNull()
+    expect(container.textContent).toBe("")
     vi.useRealTimers()
   })
 })
@@ -245,6 +248,8 @@ describe("table primitive mutation contracts", () => {
       "th-custom"
     )
     expect(screen.getByText("Ada")).toHaveClass("p-2", "align-middle", "cell-custom")
+    // Row and footer dividers take the base layer's default border colour
+    // (--border-subtle) instead of repeating it.
     expect(screen.getByText("Name").closest("tr")).toHaveClass(
       "border-b",
       "transition-colors",
@@ -267,6 +272,13 @@ describe("table primitive mutation contracts", () => {
       "[&>tr]:last:border-b-0",
       "footer-custom"
     )
+    for (const element of [
+      screen.getByText("Name").closest("tr")!,
+      screen.getByText("Ada").closest("tr")!,
+      table.querySelector("tfoot")!,
+    ]) {
+      expect(element.className).not.toMatch(/(?:^|\s)border-(?:border-|\(|\[)/u)
+    }
   })
 })
 

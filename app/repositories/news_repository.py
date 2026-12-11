@@ -4,6 +4,7 @@ News repository for news data access operations.
 
 from __future__ import annotations
 
+import inspect
 import uuid
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
@@ -369,16 +370,33 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         return likes_count, is_liked
 
     async def toggle_like(self, news_id: uuid.UUID, user_id: uuid.UUID) -> bool:
-        """Atomic toggle like operation using Postgres-native Upsert."""
-        from sqlalchemy.dialects.postgresql import insert
-
+        """Atomic toggle like operation using dialect-aware ON CONFLICT DO NOTHING."""
         # RZ-004 Fix: Avoid SELECT ... FOR UPDATE on non-existent rows.
         # Use INSERT ON CONFLICT DO NOTHING for atomic seat-taking.
-        stmt = (
-            insert(models.NewsLike)
-            .values(news_id=news_id, user_id=user_id)
-            .on_conflict_do_nothing()
+        stmt: Any
+        get_bind = getattr(self.db, "get_bind", None)
+        bind = (
+            get_bind()
+            if callable(get_bind) and not inspect.iscoroutinefunction(get_bind)
+            else None
         )
+        dialect_name = getattr(getattr(bind, "dialect", None), "name", None)
+        if dialect_name == "sqlite":
+            from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+            stmt = (
+                sqlite_insert(models.NewsLike)
+                .values(news_id=news_id, user_id=user_id)
+                .on_conflict_do_nothing(index_elements=["user_id", "news_id"])
+            )
+        else:
+            from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+            stmt = (
+                pg_insert(models.NewsLike)
+                .values(news_id=news_id, user_id=user_id)
+                .on_conflict_do_nothing(index_elements=["user_id", "news_id"])
+            )
         result = await self.db.execute(stmt)
 
         if result.rowcount == 0:  # type: ignore[attr-defined]
@@ -513,9 +531,23 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         self, start_date: datetime | None = None, end_date: datetime | None = None
     ) -> tuple[Sequence[Any], Sequence[str]]:
         """Fetch raw news data for high-performance Polars analytics."""
-        likes_count = func.count(func.distinct(models.NewsLike.id)).label("likes_count")
-        comments_count = func.count(func.distinct(models.NewsComment.id)).label(
-            "comments_count"
+        # PERF-032: Pre-aggregate likes and comments in independent subqueries
+        # to eliminate the NewsLike x NewsComment cartesian join explosion.
+        likes_subq = (
+            select(
+                models.NewsLike.news_id.label("news_id"),
+                func.count(models.NewsLike.id).label("likes_count"),
+            )
+            .group_by(models.NewsLike.news_id)
+            .subquery()
+        )
+        comments_subq = (
+            select(
+                models.NewsComment.news_id.label("news_id"),
+                func.count(models.NewsComment.id).label("comments_count"),
+            )
+            .group_by(models.NewsComment.news_id)
+            .subquery()
         )
 
         stmt = (
@@ -523,13 +555,14 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
                 models.News.id,
                 models.News.title,
                 models.News.created_at,
-                likes_count,
-                comments_count,
+                func.coalesce(likes_subq.c.likes_count, 0).label("likes_count"),
+                func.coalesce(comments_subq.c.comments_count, 0).label(
+                    "comments_count"
+                ),
                 func.date_trunc("day", models.News.created_at).label("date"),
             )
-            .outerjoin(models.NewsLike, models.NewsLike.news_id == models.News.id)
-            .outerjoin(models.NewsComment, models.NewsComment.news_id == models.News.id)
-            .group_by(models.News.id)
+            .outerjoin(likes_subq, likes_subq.c.news_id == models.News.id)
+            .outerjoin(comments_subq, comments_subq.c.news_id == models.News.id)
         )
         if start_date:
             stmt = stmt.where(models.News.created_at >= start_date)

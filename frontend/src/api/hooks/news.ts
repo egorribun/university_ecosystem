@@ -592,8 +592,12 @@ export const prefetchNewsListQuery = (queryClient: QueryClient, filters: NewsLis
 // existing cache entries continue to hit.
 // ---------------------------------------------------------------------------
 
-const fetchNewsDetail = async (id: string, signal?: AbortSignal): Promise<NewsItem> => {
-  const response = await fetchNewsItem(id, { signal })
+const fetchNewsDetail = async (
+  id: string,
+  language: string,
+  signal?: AbortSignal
+): Promise<NewsItem> => {
+  const response = await fetchNewsItem(id, { language, signal })
   if (response.status === 304) throw new Error("Not modified")
   if (!response.data) throw new Error("Item not found")
   return response.data
@@ -607,7 +611,9 @@ export const newsDetailQueryOptions = (id: string, language: string, anonymous =
     ? (["news", "anonymous-detail", id, language] as const)
     : (["news", id, language] as const),
   queryFn: ({ signal }: { signal?: AbortSignal }) =>
-    anonymous ? fetchAnonymousNewsDetail(id, language, signal) : fetchNewsDetail(id, signal),
+    anonymous
+      ? fetchAnonymousNewsDetail(id, language, signal)
+      : fetchNewsDetail(id, language, signal),
   staleTime: 60_000,
   retry: 1,
   meta: anonymous ? { persist: false } : undefined,

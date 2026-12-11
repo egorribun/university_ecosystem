@@ -480,10 +480,8 @@ describe("NotificationsSection canonical topic load recovery", () => {
     try {
       fireEvent.click(
         screen.getByRole("button", {
-          name: [
-            i18n.t("settings:notifications.push.title"),
-            i18n.t("settings:notifications.push.subtitle"),
-          ].join(" "),
+          name: i18n.t("settings:notifications.push.title"),
+          description: i18n.t("settings:notifications.push.subtitle"),
         })
       )
       const group = await screen.findByRole("group", {

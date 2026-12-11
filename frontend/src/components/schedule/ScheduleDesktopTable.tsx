@@ -4,7 +4,11 @@ import { Plus as AddIcon, Calendar as TodayIcon } from "lucide-react"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { OfflineFallback } from "@/components/feedback/OfflineFallback"
 import { cn } from "@/utils/cn"
-import { buildTable, minutesDiff } from "@/components/schedule/scheduleUtils"
+import {
+  buildTable,
+  minutesDiff,
+  type LessonTypeLabelResolver,
+} from "@/components/schedule/scheduleUtils"
 import { LessonCard } from "@/components/schedule/LessonCard"
 import { useScheduleData } from "@/hooks/useScheduleData"
 import { useSchedulePage } from "@/contexts/SchedulePageContext"
@@ -26,7 +30,7 @@ type ScheduleDesktopTableProps = Pick<
 > & {
   isOnline: boolean
   getLessonTypeColor: (type?: string | null) => string
-  getLessonTypeLabel: (val?: string | null) => string
+  getLessonTypeLabel: LessonTypeLabelResolver
   onDeleteLesson: (id: string) => void
   /** Lesson note indicators (FIX-67-02). CQ-71-06: non-optional — default empty Map at source */
   notesMap: Map<string, boolean>
@@ -62,8 +66,12 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
       .filter((_, i) => !hiddenWeekdays.includes(i))
   }, [weekdayBackend, weekdayLabels, hiddenWeekdays])
 
-  /* ── Build grid data ──────────────────────────────────── */
-  const tableRows = useMemo(() => buildTable(schedule, weekdayBackend), [schedule, weekdayBackend])
+  /* ── Build grid data strictly from visible weekdays ───── */
+  const visibleWeekdayBackend = useMemo(() => visibleDays.map(({ day }) => day), [visibleDays])
+  const tableRows = useMemo(
+    () => buildTable(schedule, visibleWeekdayBackend),
+    [schedule, visibleWeekdayBackend]
+  )
 
   const canEdit = user?.role === "admin" || user?.role === "teacher"
   const colCount = visibleDays.length + 1
@@ -89,6 +97,9 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
 
   return (
     <div ref={containerRef} className="schedule-grid-container mx-auto w-full">
+      {/* The lesson cards are h3; this level-2 title keeps the outline
+          sequential when no current or next lesson heading precedes the grid. */}
+      <h2 className="sr-only">{t("schedule:table.heading")}</h2>
       {/* ── Scrollable wrapper ──────────────────────────── */}
       <div ref={scrollRef} className="sched-scroll-wrapper">
         <div
@@ -116,7 +127,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
             <div
               role="columnheader"
               aria-colindex={1}
-              className="sched-sticky-col sched-sticky-header flex items-center justify-center border-b border-r px-2 py-3 text-xs font-medium text-text-muted-subtle"
+              className="sched-sticky-col sched-sticky-header flex items-center justify-center border-b border-r px-2 py-3 text-xs font-medium text-text-secondary"
               style={{ borderColor: "var(--sched-grid-border)" }}
             >
               {t("schedule:table.rowNumber")}
@@ -194,8 +205,8 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
 
           {/* ── Data rows ─────────────────────────────────── */}
           {tableRows.map((row, rowIdx) => {
-            const visibleCells = visibleDays.map(({ idx: originalIdx }) => ({
-              lesson: row[originalIdx] ?? null,
+            const visibleCells = visibleDays.map(({ idx: originalIdx }, colI) => ({
+              lesson: row[colI] ?? null,
               originalIdx,
             }))
 
@@ -229,10 +240,14 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                         role="gridcell"
                         tabIndex={-1}
                         aria-colindex={colI + 2}
-                        aria-label={t("schedule:table.emptyCell", {
-                          day: visibleDays[colI]!.label,
-                          row: rowIdx + 1,
-                        })}
+                        aria-label={
+                          rowIdx === 0
+                            ? undefined
+                            : t("schedule:table.emptyCell", {
+                                day: visibleDays[colI]!.label,
+                                row: rowIdx + 1,
+                              })
+                        }
                         className={cn(
                           "sched-grid-cell sched-day-snap flex items-center justify-center border-b outline-none",
                           isTodayCol && "sched-today-col"
@@ -242,9 +257,11 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                         {/* Empty cells stay blank: no placeholder blocks that
                             read as loading skeletons. Lessons fill a day from
                             the first row down, so an empty first cell means
-                            the whole day is free; it carries one quiet label. */}
+                            the whole day is free; it carries one quiet label
+                            whose visible text also serves as its accessible name
+                            (WCAG 2.5.3 label-content-name-mismatch). */}
                         {rowIdx === 0 && (
-                          <span aria-hidden="true" className="text-xs text-text-tertiary">
+                          <span className="text-xs text-text-tertiary">
                             {t("schedule:table.emptyDay")}
                           </span>
                         )}
@@ -254,13 +271,13 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
 
                   let hasBreakBefore = false
                   if (rowIdx > 0) {
-                    const prev = tableRows[rowIdx - 1]![originalIdx]!
+                    const prev = tableRows[rowIdx - 1]![colI]!
                     hasBreakBefore = minutesDiff(prev.end_time, lesson.start_time) > 0
                   }
 
                   const isConflict = conflictedIds.has(lesson.id)
                   const breakMinutes = hasBreakBefore
-                    ? minutesDiff(tableRows[rowIdx - 1]?.[originalIdx]?.end_time, lesson.start_time)
+                    ? minutesDiff(tableRows[rowIdx - 1]?.[colI]?.end_time, lesson.start_time)
                     : 0
 
                   return (
@@ -293,6 +310,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                         index={rowIdx * visibleDays.length + colI}
                         compact={compactMode}
                         hasNote={notesMap.get(lesson.id) ?? false}
+                        onOpen={() => openDialog("details", lesson)}
                         onDelete={() => onDeleteLesson(lesson.id)}
                         canEdit={canEdit}
                         getLessonTypeColor={getLessonTypeColor}

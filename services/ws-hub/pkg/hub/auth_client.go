@@ -49,7 +49,10 @@ type RoomAuthorizationRefresher interface {
 // and L2 (Redis) cache lifetimes.  WSH-P3-02 (audit Wave 10): previously L1
 // was 1 min and L2 was 5 min, so a miss on L1 would repopulate from Redis
 // with data up to 4 min stale — defeating the shorter TTL entirely.
-const authCacheTTL = 1 * time.Minute
+const (
+	authCacheTTL         = 1 * time.Minute
+	authRedisCallTimeout = 500 * time.Millisecond
+)
 
 type cacheEntry struct {
 	allowed    bool
@@ -81,12 +84,14 @@ type InternalAPIAuthClient struct {
 	cache *lru.Cache[string, cacheEntry]
 	redis *redis.Client
 
-	// genMu orders cache reads and writes against generation resets. Readers and
-	// writers hold it shared; a reset holds it exclusively while it bumps the
-	// generation and purges L1 and L2. A write whose generation is stale is dropped.
-	genMu         sync.RWMutex
-	generation    uint64
-	invalidations map[string]int // active scoped barriers only; guarded by genMu
+	// genMu orders cache reads, writes, and L1 secondary index updates against
+	// generation resets. Never hold genMu across Redis network I/O (PERF-027).
+	genMu            sync.RWMutex
+	generation       uint64
+	resetsInFlight   int
+	invalidations    map[string]int                 // active scoped barriers only; guarded by genMu
+	keysByUser       map[string]map[string]struct{} // L1 keys per user for O(rooms) wildcard invalidation
+	indexedCacheKeys int
 
 	callMu sync.Mutex
 	calls  map[string]*call
@@ -167,9 +172,10 @@ func newInternalAPIAuthClient(baseURL, internalAuthToken string, redisClient *re
 				DisableCompression:    true, // internal API — no benefit from gzip
 			},
 		},
-		cache: cache,
-		calls: make(map[string]*call),
-		cb:    cb,
+		cache:      cache,
+		keysByUser: make(map[string]map[string]struct{}),
+		calls:      make(map[string]*call),
+		cb:         cb,
 	}
 	return client, nil
 }
@@ -232,6 +238,38 @@ func (c *InternalAPIAuthClient) Invalidate(userID, roomID string) {
 	_ = c.invalidateRoomAuthorizationCache(ctx, userID, roomID) //nolint:errcheck // best-effort compatibility path; RefreshRoomAuthorization reports failures
 }
 
+func (c *InternalAPIAuthClient) addLocalCacheLocked(userID, key string, entry cacheEntry) {
+	userKeys := c.keysByUser[userID]
+	if userKeys == nil {
+		userKeys = make(map[string]struct{})
+		c.keysByUser[userID] = userKeys
+	}
+	if _, existed := userKeys[key]; !existed {
+		userKeys[key] = struct{}{}
+		c.indexedCacheKeys++
+	}
+	c.cache.Add(key, entry)
+}
+
+func (c *InternalAPIAuthClient) removeLocalCacheLocked(userID, key string) {
+	if userKeys := c.keysByUser[userID]; userKeys != nil {
+		if _, existed := userKeys[key]; existed {
+			delete(userKeys, key)
+			c.indexedCacheKeys--
+			if len(userKeys) == 0 {
+				delete(c.keysByUser, userID)
+			}
+		}
+	}
+	c.cache.Remove(key)
+}
+
+func (c *InternalAPIAuthClient) purgeLocalCacheLocked() {
+	c.cache.Purge()
+	clear(c.keysByUser)
+	c.indexedCacheKeys = 0
+}
+
 // retireLocalRoomAuthorization orders targeted invalidation against cache
 // reads/publication. The caller must hold genMu exclusively.
 func (c *InternalAPIAuthClient) retireLocalRoomAuthorization(userID, roomID string) {
@@ -242,7 +280,7 @@ func (c *InternalAPIAuthClient) retireLocalRoomAuthorization(userID, roomID stri
 			active.retired = true
 		}
 		c.callMu.Unlock()
-		c.cache.Remove(key)
+		c.removeLocalCacheLocked(userID, key)
 		return
 	}
 	prefix := userID + ":"
@@ -253,6 +291,17 @@ func (c *InternalAPIAuthClient) retireLocalRoomAuthorization(userID, roomID stri
 		}
 	}
 	c.callMu.Unlock()
+	if c.cache.Len() == c.indexedCacheKeys {
+		if userKeys := c.keysByUser[userID]; userKeys != nil {
+			for candidate := range userKeys {
+				c.cache.Remove(candidate)
+			}
+			c.indexedCacheKeys -= len(userKeys)
+			delete(c.keysByUser, userID)
+		}
+		return
+	}
+	delete(c.keysByUser, userID)
 	for _, candidate := range c.cache.Keys() {
 		if strings.HasPrefix(candidate, prefix) {
 			c.cache.Remove(candidate)
@@ -260,9 +309,32 @@ func (c *InternalAPIAuthClient) retireLocalRoomAuthorization(userID, roomID stri
 	}
 }
 
-// invalidationActive requires genMu and covers both a room and its user wildcard.
+// invalidationActive requires genMu and covers global resets, a room, and its user wildcard.
 func (c *InternalAPIAuthClient) invalidationActive(userID, key string) bool {
-	return c.invalidations[key] > 0 || c.invalidations[userID+":"] > 0
+	return c.resetsInFlight > 0 || c.invalidations[key] > 0 || c.invalidations[userID+":"] > 0
+}
+
+func (c *InternalAPIAuthClient) deleteSharedAuthKeysByPattern(ctx context.Context, pattern string, batchSize int64) error {
+	iter := c.redis.Scan(ctx, 0, pattern, batchSize).Iterator()
+	batch := make([]string, 0, batchSize)
+	for key := range iter.Vals(ctx) {
+		batch = append(batch, key)
+		if int64(len(batch)) >= batchSize {
+			if err := c.redis.Del(ctx, batch...).Err(); err != nil {
+				return fmt.Errorf("delete shared authorization cache entry: %w", err)
+			}
+			batch = batch[:0]
+		}
+	}
+	if err := iter.Err(); err != nil {
+		return fmt.Errorf("scan shared authorization cache: %w", err)
+	}
+	if len(batch) > 0 {
+		if err := c.redis.Del(ctx, batch...).Err(); err != nil {
+			return fmt.Errorf("delete shared authorization cache entry: %w", err)
+		}
+	}
+	return nil
 }
 
 // Hold a scoped admission barrier across Redis I/O, not the generation mutex.
@@ -291,21 +363,15 @@ func (c *InternalAPIAuthClient) invalidateRoomAuthorizationCache(ctx context.Con
 	if roomID != "" {
 		return c.redis.Del(ctx, "auth:perms:"+userID+":"+roomID).Err()
 	}
-	iter := c.redis.Scan(ctx, 0, "auth:perms:"+userID+":*", 100).Iterator()
-	for key := range iter.Vals(ctx) {
-		if err := c.redis.Del(ctx, key).Err(); err != nil {
-			return err
-		}
-	}
-	return iter.Err()
+	return c.deleteSharedAuthKeysByPattern(ctx, "auth:perms:"+userID+":*", 100)
 }
 
-// isValidUUID accepts the UUID encodings supported by uuid.Parse.
-// Rejects empty strings, non-UUID garbage, and injection payloads before
-// they can reach the query string or the cache key.
+// isValidUUID accepts only canonical lowercase hyphenated UUID strings.
+// Rejects empty strings, non-UUID garbage, and non-canonical aliases
+// (uppercase, 32-hex, braced, or urn:uuid:) that would alias L1/L2 cache keys.
 func isValidUUID(s string) bool {
-	_, err := uuid.Parse(s)
-	return err == nil
+	parsed, err := uuid.Parse(s)
+	return err == nil && parsed.String() == s
 }
 
 // doRequest performs the actual HTTP check against the backend.
@@ -418,26 +484,26 @@ func (c *InternalAPIAuthClient) RefreshRoomAuthorization(
 
 // ResetAuthorizationCache drops every L1 entry, bumps the generation so that
 // in-flight backend answers from earlier generations are discarded, and removes
-// the shared L2 permission entries. Any failure is returned, and the caller keeps
-// admission closed until a reset succeeds (AUD-478).
+// the shared L2 permission entries without holding genMu across Redis I/O.
+// Any failure is returned, and the caller keeps admission closed until a reset
+// succeeds (AUD-478, PERF-027).
 func (c *InternalAPIAuthClient) ResetAuthorizationCache(ctx context.Context) error {
 	c.genMu.Lock()
-	defer c.genMu.Unlock()
 	c.generation++
-	c.cache.Purge()
+	c.resetsInFlight++
+	c.purgeLocalCacheLocked()
+	c.genMu.Unlock()
+	defer func() {
+		c.genMu.Lock()
+		c.generation++
+		c.purgeLocalCacheLocked()
+		c.resetsInFlight--
+		c.genMu.Unlock()
+	}()
 	if c.redis == nil {
 		return nil
 	}
-	iter := c.redis.Scan(ctx, 0, "auth:perms:*", 500).Iterator()
-	for key := range iter.Vals(ctx) {
-		if err := c.redis.Del(ctx, key).Err(); err != nil {
-			return fmt.Errorf("delete shared authorization cache entry: %w", err)
-		}
-	}
-	if err := iter.Err(); err != nil {
-		return fmt.Errorf("scan shared authorization cache: %w", err)
-	}
-	return nil
+	return c.deleteSharedAuthKeysByPattern(ctx, "auth:perms:*", 500)
 }
 
 // authorizationCacheGeneration snapshots the generation used by a room join.
@@ -480,30 +546,44 @@ func (c *InternalAPIAuthClient) CanJoinRoom(ctx context.Context, userID, roomID 
 }
 
 func (c *InternalAPIAuthClient) cachedRoomAuthorization(ctx context.Context, userID, key string) (uint64, bool, bool) {
-	// 1 and 2. Fast path (L1) and shared path (L2, PERF-006) under the shared
-	// generation lock. A reset cannot interleave with these reads.
+	// 1. Fast path (L1) under the shared generation lock.
 	c.genMu.RLock()
-	defer c.genMu.RUnlock()
 	generation := c.generation
 	if c.invalidationActive(userID, key) {
+		c.genMu.RUnlock()
 		return generation, false, true
 	}
 	entry, ok := c.cache.Get(key)
 	if ok && entry.generation == generation && time.Now().Before(entry.expiresAt) {
+		c.genMu.RUnlock()
 		return generation, entry.allowed, true
 	}
-	if c.redis != nil {
-		allowed, expiresAt, ok := c.cachedRedisRoomAuthorization(ctx, "auth:perms:"+key)
-		if ok {
-			c.cache.Add(key, cacheEntry{
-				allowed:    allowed,
-				expiresAt:  expiresAt,
-				generation: generation,
-			})
-			return generation, allowed, true
-		}
+	c.genMu.RUnlock()
+
+	if c.redis == nil {
+		return generation, false, false
 	}
-	return generation, false, false
+
+	// 2. Shared path (L2) runs OUTSIDE genMu with a bounded timeout so resets
+	// and invalidations never stall on Redis network latency (PERF-027).
+	redisCtx, cancel := context.WithTimeout(ctx, authRedisCallTimeout)
+	allowed, expiresAt, ok := c.cachedRedisRoomAuthorization(redisCtx, "auth:perms:"+key)
+	cancel()
+	if !ok {
+		return generation, false, false
+	}
+
+	c.genMu.Lock()
+	defer c.genMu.Unlock()
+	if c.generation != generation || c.invalidationActive(userID, key) {
+		return c.generation, false, false
+	}
+	c.addLocalCacheLocked(userID, key, cacheEntry{
+		allowed:    allowed,
+		expiresAt:  expiresAt,
+		generation: generation,
+	})
+	return generation, allowed, true
 }
 
 // cachedRedisRoomAuthorization reads a decision and its remaining lease in one
@@ -594,7 +674,8 @@ func (c *InternalAPIAuthClient) roomFlightCurrent(userID, key string, flight *ca
 }
 
 // publishRoomAuthorization records the flight's answer for its waiters and
-// caches only a successful, still-current decision in L1 and L2.
+// caches only a successful, still-current decision in L1 and L2 without holding
+// genMu across Redis network I/O (PERF-027).
 func (c *InternalAPIAuthClient) publishRoomAuthorization(
 	ctx context.Context,
 	userID, key string,
@@ -602,27 +683,41 @@ func (c *InternalAPIAuthClient) publishRoomAuthorization(
 	allowed bool,
 	authErr error,
 ) bool {
-	c.genMu.RLock()
-	defer c.genMu.RUnlock()
+	shouldWriteRedis := false
+	c.genMu.Lock()
 	if !c.roomFlightCurrent(userID, key, newCall) {
 		// A reset or targeted invalidation retires the answer for this caller as well as its waiters.
 		allowed = false
 	} else if authErr == nil {
-		c.cache.Add(key, cacheEntry{
+		c.addLocalCacheLocked(userID, key, cacheEntry{
 			allowed:    allowed,
 			expiresAt:  time.Now().Add(authCacheTTL),
 			generation: newCall.generation,
 		})
-
-		if c.redis != nil {
-			redisKey := "auth:perms:" + key
-			val := "0"
-			if allowed {
-				val = "1"
-			}
-			c.redis.Set(ctx, redisKey, val, authCacheTTL)
-		}
+		shouldWriteRedis = c.redis != nil
 	}
 	newCall.res = allowed
+	c.genMu.Unlock()
+
+	if shouldWriteRedis {
+		redisKey := "auth:perms:" + key
+		val := "0"
+		if allowed {
+			val = "1"
+		}
+		redisCtx, cancel := context.WithTimeout(ctx, authRedisCallTimeout)
+		setErr := c.redis.Set(redisCtx, redisKey, val, authCacheTTL).Err()
+		cancel()
+		if setErr == nil {
+			c.genMu.RLock()
+			stale := !c.roomFlightCurrent(userID, key, newCall)
+			c.genMu.RUnlock()
+			if stale {
+				delCtx, delCancel := context.WithTimeout(context.WithoutCancel(ctx), authRedisCallTimeout)
+				c.redis.Del(delCtx, redisKey)
+				delCancel()
+			}
+		}
+	}
 	return allowed
 }

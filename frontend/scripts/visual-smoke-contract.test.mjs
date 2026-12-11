@@ -526,18 +526,25 @@ test("Events visual readiness requires the linked loaded panel and visible cards
   )
 })
 
-test("Events localized heading ignores the nested count badge while preserving visibility", async () => {
-  const [audit, eventsHeader, eventsFeature] = await Promise.all([
+test("Events localized heading ignores a count badge while preserving visibility", async () => {
+  const [audit, eventsHeader, pageHeader, eventsFeature] = await Promise.all([
     readFile(new URL("./authenticated-visual-audit.mjs", import.meta.url), "utf8"),
     readFile(
       sourceFile("frontend", "src", "features", "events", "components", "EventsHeader.tsx"),
       "utf8"
     ),
+    readFile(sourceFile("frontend", "src", "components", "ui", "PageHeader.tsx"), "utf8"),
     readFile(sourceFile("frontend", "src", "features", "events", "EventsFeature.tsx"), "utf8"),
   ])
-  const headingMarkup = eventsHeader.match(/<h1\b[\s\S]*?<\/h1>/u)?.[0] ?? ""
-  assert.match(headingMarkup, /\{t\("events:pageTitle"\)\}/u)
-  assert.match(headingMarkup, /\{eventsCount != null && \([\s\S]*?<span[\s\S]*?\{eventsCount\}/u)
+  assert.match(
+    eventsHeader,
+    /<PageHeader[\s\S]*?title=\{t\("events:pageTitle"\)\}[\s\S]*?badge=\{eventsCount\}/u
+  )
+  // The shared header renders the title as the heading's only text and the
+  // count pill after the heading, so the audit's direct text nodes are the title.
+  const headingMarkup = pageHeader.match(/<h1\b[\s\S]*?<\/h1>/u)?.[0] ?? ""
+  assert.match(headingMarkup, />\s*\{title\}\s*<\/h1>$/u)
+  assert.match(pageHeader, /<\/h1>[\s\S]*?\{badge != null && \([\s\S]*?<span[\s\S]*?\{badge\}/u)
   assert.match(
     eventsFeature,
     /<EventsHeader[\s\S]*?eventsCount=\{tab === "my" \? undefined : filteredEvents\.length\}/u

@@ -9,6 +9,7 @@ import path from "node:path"
  * route handling without ever touching an unsafe filesystem path.
  */
 export function resolveStaticFile(staticRoot, urlPath) {
+  if (typeof urlPath !== "string") return null
   let decodedPath
   try {
     decodedPath = decodeURIComponent(urlPath)
@@ -18,14 +19,18 @@ export function resolveStaticFile(staticRoot, urlPath) {
     return null
   }
 
+  if (decodedPath.includes("\0")) return null
+
+  const resolvedRoot = path.resolve(staticRoot)
   const requested = path.normalize(decodedPath).replace(/^[/\\]+/, "")
-  const filePath = path.resolve(staticRoot, requested)
-  const relative = path.relative(staticRoot, filePath)
+  const filePath = path.resolve(resolvedRoot, requested)
+  const relative = path.relative(resolvedRoot, filePath)
 
   // A sibling such as `dist/client_secrets` must not pass a string-prefix
   // check against `dist/client`.  `path.relative` handles platform separators
-  // and drive roots, while the absolute check rejects a different volume.
-  if (relative.startsWith("..") || path.isAbsolute(relative)) return null
+  // and drive roots, while the absolute check rejects a different volume and
+  // `!relative` rejects `staticRoot` itself (`"/"` or `"/.."`).
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return null
 
   return filePath
 }

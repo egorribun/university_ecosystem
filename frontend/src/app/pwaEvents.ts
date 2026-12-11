@@ -28,12 +28,14 @@ export function requestPushEducation(userId: string): void {
 
 export function consumePendingPushEducation(userId: string): boolean {
   const pending = pendingEducation
+  if (pending === null) return false
+  if (Date.now() - pending.requestedAt > PENDING_EDUCATION_TTL_MS) {
+    pendingEducation = null
+    return false
+  }
+  if (pending.userId !== userId) return false
   pendingEducation = null
-  return (
-    pending !== null &&
-    pending.userId === userId &&
-    Date.now() - pending.requestedAt <= PENDING_EDUCATION_TTL_MS
-  )
+  return true
 }
 
 export type ServiceWorkerUpdateEventDetail = {

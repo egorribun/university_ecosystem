@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
         fallbackFocus: HTMLElement | (() => HTMLElement)
         initialFocus?: false
         onDeactivate: () => void
+        onPause: () => void
+        onUnpause: () => void
         allowOutsideClick: boolean
         returnFocusOnDeactivate: boolean
         escapeDeactivates: boolean
@@ -37,6 +39,8 @@ function TrapHarness({
   initialFocus,
   fallbackFocus,
   onDeactivate,
+  onPause,
+  onUnpause,
   escapeDeactivates,
 }: {
   active: boolean
@@ -44,6 +48,8 @@ function TrapHarness({
   initialFocus?: false
   fallbackFocus?: HTMLElement
   onDeactivate?: () => void
+  onPause?: () => void
+  onUnpause?: () => void
   escapeDeactivates?: boolean
 }) {
   const ref = useFocusTrap<HTMLDivElement>({
@@ -51,6 +57,8 @@ function TrapHarness({
     initialFocus,
     fallbackFocus,
     onDeactivate,
+    onPause,
+    onUnpause,
     allowOutsideClick: false,
     returnFocus: false,
     escapeDeactivates,
@@ -99,7 +107,7 @@ describe("useFocusTrap deterministic lifecycle", () => {
       <TrapHarness active tabIndex={0} fallbackFocus={fallback} escapeDeactivates={false} />
     )
 
-    expect(mocks.options?.fallbackFocus).toBe(fallback)
+    expect((mocks.options?.fallbackFocus as () => unknown)()).toBe(fallback)
     expect(mocks.options?.initialFocus).toBeUndefined()
     expect(mocks.options?.escapeDeactivates).toBe(false)
     unmount()
@@ -135,6 +143,28 @@ describe("useFocusTrap deterministic lifecycle", () => {
     rerender(<TrapHarness active={false} initialFocus={undefined} onDeactivate={nextDeactivate} />)
     rerender(<TrapHarness active initialFocus={undefined} onDeactivate={nextDeactivate} />)
     expect(Object.prototype.hasOwnProperty.call(mocks.options, "initialFocus")).toBe(false)
+  })
+
+  it("forwards stack pauses to the latest callbacks without recreating the trap", () => {
+    const firstPause = vi.fn()
+    const nextPause = vi.fn()
+    const onUnpause = vi.fn()
+    const { rerender } = render(<TrapHarness active onPause={firstPause} onUnpause={onUnpause} />)
+    const options = mocks.options
+
+    options?.onPause()
+    options?.onUnpause()
+    expect(firstPause).toHaveBeenCalledOnce()
+    expect(onUnpause).toHaveBeenCalledOnce()
+
+    rerender(<TrapHarness active onPause={nextPause} />)
+    expect(mocks.options).toBe(options)
+    options?.onPause()
+    expect(firstPause).toHaveBeenCalledOnce()
+    expect(nextPause).toHaveBeenCalledOnce()
+    // Removed callbacks are skipped safely without throwing.
+    expect(() => options?.onUnpause()).not.toThrow()
+    expect(onUnpause).toHaveBeenCalledOnce()
   })
 
   it("deactivates safely when no callback is supplied", () => {

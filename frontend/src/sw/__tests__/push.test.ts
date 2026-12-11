@@ -1295,5 +1295,291 @@ describe("Service Worker - Push Notifications", () => {
         sessionNonce: null,
       })
     })
+
+    it("drops array report payloads while preserving the notification id", async () => {
+      vi.mocked(storePendingReport).mockClear()
+      vi.mocked(sanitizeReportPayload).mockReturnValueOnce(["unexpected"] as never)
+      ;((self as any).clients.matchAll as any).mockResolvedValue([])
+      ;((self as any).clients.openWindow as any).mockResolvedValue(null)
+      vi.stubGlobal("self", {
+        ...globalThis,
+        location: globalThis.location,
+        navigator: { onLine: false },
+      })
+
+      const mockEvent = {
+        notification: {
+          close: vi.fn(),
+          data: {
+            url: "/mock-url",
+            reportUrl: "/api/report-click",
+            notificationId: "array-payload",
+            reportPayload: ["ignored"],
+          },
+        },
+        waitUntil: vi.fn((promise) => promise),
+      }
+      await (eventListeners.notificationclick as any)(mockEvent)
+      await (mockEvent.waitUntil.mock.results[0] as any).value
+
+      expect(storePendingReport).toHaveBeenCalledWith({
+        url: `${window.location.origin}/mock-url`,
+        reportUrl: `${window.location.origin}/api/report-click`,
+        timestamp: expect.any(Number),
+        payload: { notificationId: "array-payload" },
+        sessionNonce: null,
+      })
+    })
+
+    it("drops null report payloads while preserving the notification id", async () => {
+      vi.mocked(storePendingReport).mockClear()
+      vi.mocked(sanitizeReportPayload).mockReturnValueOnce(null)
+      ;((self as any).clients.matchAll as any).mockResolvedValue([])
+      ;((self as any).clients.openWindow as any).mockResolvedValue(null)
+      vi.stubGlobal("self", {
+        ...globalThis,
+        location: globalThis.location,
+        navigator: { onLine: false },
+      })
+
+      const mockEvent = {
+        notification: {
+          close: vi.fn(),
+          data: {
+            url: "/mock-url",
+            reportUrl: "/api/report-click",
+            notificationId: "null-payload",
+            reportPayload: { ignored: true },
+          },
+        },
+        waitUntil: vi.fn((promise) => promise),
+      }
+      await (eventListeners.notificationclick as any)(mockEvent)
+      await (mockEvent.waitUntil.mock.results[0] as any).value
+
+      expect(storePendingReport).toHaveBeenCalledWith({
+        url: `${window.location.origin}/mock-url`,
+        reportUrl: `${window.location.origin}/api/report-click`,
+        timestamp: expect.any(Number),
+        payload: { notificationId: "null-payload" },
+        sessionNonce: null,
+      })
+    })
+
+    it("queues report when fetch responds with a redirect", async () => {
+      vi.mocked(storePendingReport).mockClear()
+      ;((self as any).clients.matchAll as any).mockResolvedValue([])
+      ;((self as any).clients.openWindow as any).mockResolvedValue({
+        url: `${window.location.origin}/mock-url`,
+      })
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({
+          ok: true,
+          redirected: true,
+          status: 200,
+        })
+      )
+
+      const mockEvent = {
+        notification: {
+          close: vi.fn(),
+          data: {
+            url: "/mock-url",
+            reportUrl: "/api/report-click",
+            notificationId: "redirected-report",
+          },
+        },
+        waitUntil: vi.fn((promise) => promise),
+      }
+      await (eventListeners.notificationclick as any)(mockEvent)
+      await (mockEvent.waitUntil.mock.results[0] as any).value
+
+      expect(storePendingReport).toHaveBeenCalledWith({
+        url: `${window.location.origin}/mock-url`,
+        reportUrl: `${window.location.origin}/api/report-click`,
+        timestamp: expect.any(Number),
+        payload: { notificationId: "redirected-report" },
+        sessionNonce: null,
+      })
+    })
+
+    it.each([
+      "https://evil.example/phish",
+      "javascript:alert(1)",
+      "/\\evil.com",
+      `${window.location.origin}//evil.com`,
+    ])("sanitizes unsafe in-app toast URL %s to root", async (unsafeUrl) => {
+      const helpers = await vi.importActual<typeof import("@/push/notification-helpers")>(
+        "@/push/notification-helpers"
+      )
+      vi.mocked(parsePushEventData).mockImplementationOnce(helpers.parsePushEventData)
+      vi.mocked(buildNotificationDetails).mockImplementationOnce(helpers.buildNotificationDetails)
+      const mockClient = { visibilityState: "visible", postMessage: vi.fn() }
+      ;((self as any).clients.matchAll as any).mockResolvedValue([mockClient])
+
+      const mockEvent = {
+        data: {
+          json: () => ({
+            title: "Toast security",
+            body: "Body",
+            url: unsafeUrl,
+            data: { type: "in-app", url: unsafeUrl },
+          }),
+          text: () => "",
+        },
+        waitUntil: vi.fn((promise) => promise),
+      }
+      await (eventListeners.push as any)(mockEvent)
+      expect(mockEvent.waitUntil).toHaveBeenCalledExactlyOnceWith(expect.any(Promise))
+      await mockEvent.waitUntil.mock.calls[0]?.[0]
+
+      expect(mockClient.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "PUSH_NOTIFICATION",
+          toast: expect.objectContaining({ url: "/" }),
+        })
+      )
+    })
+
+    it("falls back from whitespace or unsafe payload.url to safe notificationData.url and strips raw fields from toast.data", async () => {
+      const helpers = await vi.importActual<typeof import("@/push/notification-helpers")>(
+        "@/push/notification-helpers"
+      )
+      vi.mocked(parsePushEventData).mockReturnValueOnce({
+        title: "Toast fallback",
+        body: "Body",
+        url: "   ",
+        data: {
+          type: "in-app",
+          url: "/safe-fallback",
+          notificationId: "notif-safe-1",
+          severity: "warning",
+          reportUrl: "/api/report",
+          reportPayload: { note: "raw" },
+        },
+      } as any)
+      vi.mocked(buildNotificationDetails).mockImplementationOnce(helpers.buildNotificationDetails)
+      const mockClient = { visibilityState: "visible", postMessage: vi.fn() }
+      ;((self as any).clients.matchAll as any).mockResolvedValue([mockClient])
+
+      const mockEvent = {
+        data: { json: () => ({}), text: () => "" },
+        waitUntil: vi.fn((promise) => promise),
+      }
+      await (eventListeners.push as any)(mockEvent)
+      await mockEvent.waitUntil.mock.calls[0]?.[0]
+
+      expect(mockClient.postMessage).toHaveBeenCalledExactlyOnceWith({
+        type: "PUSH_NOTIFICATION",
+        notificationId: "notif-safe-1",
+        toast: {
+          id: "notif-safe-1",
+          title: "Toast fallback",
+          body: "Body",
+          url: "/safe-fallback",
+          data: {
+            url: "/safe-fallback",
+            type: "in-app",
+            notificationId: "notif-safe-1",
+            severity: "warning",
+          },
+        },
+      })
+
+      vi.mocked(parsePushEventData).mockReturnValueOnce({
+        title: "No type field",
+        body: "Body",
+        data: { type: "in-app" },
+      } as any)
+      vi.mocked(buildNotificationDetails).mockReturnValueOnce({
+        title: "No type field",
+        options: { body: "Body", data: { url: "/" } },
+        data: { url: "/", notificationId: "notif-no-type" },
+      } as any)
+      mockClient.postMessage.mockClear()
+      await (eventListeners.push as any)(mockEvent)
+      await mockEvent.waitUntil.mock.calls.at(-1)?.[0]
+      expect(mockClient.postMessage).toHaveBeenCalledExactlyOnceWith({
+        type: "PUSH_NOTIFICATION",
+        notificationId: "notif-no-type",
+        toast: {
+          id: "notif-no-type",
+          title: "No type field",
+          body: "Body",
+          url: "/",
+          data: {
+            url: "/",
+            notificationId: "notif-no-type",
+          },
+        },
+      })
+
+      vi.mocked(parsePushEventData).mockReturnValueOnce({
+        title: "Unsafe URL toast",
+        body: "Body",
+        url: "https://evil.example/payload",
+        data: { type: "in-app", url: "https://evil.example/data" },
+      } as any)
+      vi.mocked(buildNotificationDetails).mockReturnValueOnce({
+        title: "Unsafe URL toast",
+        options: { body: "Body", data: {} },
+        data: { url: "https://evil.example/data" },
+      } as any)
+      mockClient.postMessage.mockClear()
+      await (eventListeners.push as any)(mockEvent)
+      await mockEvent.waitUntil.mock.calls.at(-1)?.[0]
+      expect(mockClient.postMessage).toHaveBeenCalledExactlyOnceWith({
+        type: "PUSH_NOTIFICATION",
+        toast: {
+          title: "Unsafe URL toast",
+          body: "Body",
+          url: "/",
+        },
+      })
+    })
+
+    it("honors event.action against clickData.actionUrls and guards unsafe or prototype actions", async () => {
+      ;((self as any).clients.matchAll as any).mockResolvedValue([])
+      ;((self as any).clients.openWindow as any).mockResolvedValue({})
+
+      const validActionEvent = {
+        action: "open",
+        notification: {
+          close: vi.fn(),
+          data: {
+            url: "/default",
+            actionUrls: { open: "/events/42", evil: "https://evil.example/phish" },
+          },
+        },
+        waitUntil: vi.fn((promise) => promise),
+      }
+      await (eventListeners.notificationclick as any)(validActionEvent)
+      await (validActionEvent.waitUntil.mock.results[0] as any).value
+      expect((self as any).clients.openWindow).toHaveBeenCalledWith(
+        `${window.location.origin}/events/42`
+      )
+      expect(validActionEvent.notification.close).toHaveBeenCalledOnce()
+
+      for (const action of ["evil", "toString", "constructor", "missing"]) {
+        ;((self as any).clients.openWindow as any).mockClear()
+        const fallbackEvent = {
+          action,
+          notification: {
+            close: vi.fn(),
+            data: {
+              url: "/default",
+              actionUrls: { open: "/events/42", evil: "https://evil.example/phish" },
+            },
+          },
+          waitUntil: vi.fn((promise) => promise),
+        }
+        await (eventListeners.notificationclick as any)(fallbackEvent)
+        await (fallbackEvent.waitUntil.mock.results[0] as any).value
+        expect((self as any).clients.openWindow).toHaveBeenCalledWith(
+          `${window.location.origin}/default`
+        )
+      }
+    })
   })
 })

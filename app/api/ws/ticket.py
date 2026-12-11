@@ -30,11 +30,11 @@ from redis.exceptions import RedisError
 from app.api.deps.auth import get_current_user_from_dishka
 from app.api.openapi_responses import CSRF_REJECTED, UNAUTHENTICATED, combine
 from app.api.validation import raise_unauthorized
+from app.auth.revocation import get_revocation_redis_client
 from app.core.config import settings
 from app.core.localization import resolve_locale
 from app.core.log_reference import log_reference
 from app.core.logging import get_logger
-from app.deps.cache import get_cache_client
 from app.models import ActiveSession, User
 
 logger = get_logger(__name__)
@@ -120,13 +120,19 @@ async def issue_ws_upgrade_ticket(
     ttl = _get_ticket_ttl()
 
     try:
-        redis = await get_cache_client()
+        # SEC-001: store one-time WS upgrade tickets in the isolated, durable
+        # revocation Redis (noeviction + AOF) rather than evictable cache Redis.
+        redis = await get_revocation_redis_client()
         await redis.set(
             f"{TICKET_KEY_PREFIX}{ticket}",
             redis_value,
             ex=ttl,
         )
-    except (RuntimeError, RedisError, OSError) as exc:  # RZ-22-01: cache failures
+    except (
+        RuntimeError,
+        RedisError,
+        OSError,
+    ) as exc:  # RZ-22-01: revocation store failures
         logger.warning(
             "WS upgrade ticket storage unavailable",
             user_ref=log_reference("ws-user", user_id),
@@ -134,7 +140,10 @@ async def issue_ws_upgrade_ticket(
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"error": "ws_ticket_service_unavailable"},
+            detail={
+                "error": "ws_ticket_service_unavailable",
+                "message": "WebSocket ticket service is temporarily unavailable",
+            },
         ) from None
 
     logger.debug("Issued WS upgrade ticket", user_ref=log_reference("ws-user", user_id))

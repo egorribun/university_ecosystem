@@ -23,10 +23,7 @@ const story: StoryItem = {
   is_active: true,
 }
 
-let now = 5_000
 let hidden = false
-let nextFrameId = 0
-const frames = new Map<number, FrameRequestCallback>()
 
 function renderStories() {
   return render(
@@ -61,31 +58,25 @@ function pointerUp(pointerId = 1) {
   })
 }
 
-function visibility(isHidden: boolean, timestamp: number) {
+function visibility(isHidden: boolean) {
   hidden = isHidden
-  now = timestamp
   act(() => document.dispatchEvent(new Event("visibilitychange")))
 }
 
-function tick(timestamp: number) {
-  now = timestamp
-  expect(frames.size).toBe(1)
-  const [id, callback] = [...frames.entries()][0]!
-  frames.delete(id)
-  act(() => callback(timestamp))
+function advance(ms: number) {
+  act(() => vi.advanceTimersByTime(ms))
 }
 
 function expectProgress(value: number) {
   expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", String(value))
 }
 
-describe("DashboardStories real-viewer clock and frame ownership", () => {
+describe("DashboardStories real-viewer clock and timer ownership", () => {
   beforeEach(() => {
-    now = 5_000
     hidden = false
-    nextFrameId = 0
-    frames.clear()
-    vi.spyOn(performance, "now").mockImplementation(() => now)
+    // The application has already been running for a while when the story opens.
+    vi.useFakeTimers({ now: 5_000 })
+    vi.advanceTimersByTime(5_000)
     vi.spyOn(document, "visibilityState", "get").mockImplementation(() =>
       hidden ? "hidden" : "visible"
     )
@@ -102,36 +93,29 @@ describe("DashboardStories real-viewer clock and frame ownership", () => {
           dispatchEvent: vi.fn(),
         }) as MediaQueryList
     )
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      const id = nextFrameId++
-      frames.set(id, callback)
-      return id
-    })
-    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
-      // The browser's unsigned-long handle conversion makes null cancel handle 0.
-      // Model it so cleanup cannot accidentally cancel another provider's frame.
-      frames.delete(Number(id) >>> 0)
-    })
   })
 
   afterEach(() => {
     cleanup()
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
-  it("preserves a nonzero opening epoch across repeated interaction pauses", () => {
+  it("measures from the opening instant across repeated interaction pauses", () => {
     renderStories()
     openStory()
-    tick(6_300)
+    expectProgress(0)
+    advance(1300)
     expectProgress(20)
     pointerDown()
-    expect(frames.size).toBe(0)
-    now = 9_000
+    advance(2700)
+    // The held story keeps its elapsed time instead of running on.
+    expectProgress(20)
     pointerDown(2)
-    now = 9_500
+    advance(500)
     pointerUp(2)
-    tick(10_150)
-    expectProgress(30)
+    advance(1300)
+    expectProgress(40)
     expect(screen.getByRole("dialog", { name: "Clock story" })).toBeInTheDocument()
   })
 
@@ -139,45 +123,47 @@ describe("DashboardStories real-viewer clock and frame ownership", () => {
     hidden = true
     renderStories()
     openStory()
-    expect(frames.size).toBe(0)
+    advance(7000)
+    // A whole story duration passes without progress or an automatic close.
     expectProgress(0)
-    visibility(false, 9_000)
-    tick(9_650)
-    expectProgress(10)
+    expect(screen.getByRole("dialog", { name: "Clock story" })).toBeInTheDocument()
+    visibility(false)
+    advance(1300)
+    expectProgress(20)
   })
 
   it("retains interaction ownership through hidden and visible transitions before another press", () => {
     renderStories()
     openStory()
-    tick(6_300)
+    advance(1300)
     pointerDown()
-    visibility(true, 7_000)
-    visibility(false, 9_000)
-    expect(frames.size).toBe(0)
+    visibility(true)
+    advance(2000)
+    visibility(false)
     expectProgress(20)
-    now = 10_000
+    advance(1000)
+    expectProgress(20)
     pointerDown(2)
-    now = 11_000
+    advance(1000)
     pointerUp(2)
-    tick(11_650)
-    expectProgress(30)
+    advance(1300)
+    expectProgress(40)
   })
 
   it.each([false, true])(
-    "preserves another owner's frame during cleanup with viewer open=%s",
+    "leaves another owner's timer running through cleanup with viewer open=%s",
     (open) => {
       const outsideCallback = vi.fn()
-      const outsideFrame = window.requestAnimationFrame(outsideCallback)
+      setTimeout(outsideCallback, 60_000)
       const { unmount } = renderStories()
       if (open) openStory()
       unmount()
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-      expect([...frames.keys()]).toEqual([outsideFrame])
-      const callback = frames.get(outsideFrame)!
-      frames.delete(outsideFrame)
-      act(() => callback(6_500))
-      expect(outsideCallback).toHaveBeenCalledExactlyOnceWith(6_500)
-      expect(frames.size).toBe(0)
+      act(() => vi.advanceTimersByTime(1_000))
+      expect(vi.getTimerCount()).toBe(1)
+      act(() => vi.advanceTimersByTime(59_000))
+      expect(outsideCallback).toHaveBeenCalledOnce()
+      expect(vi.getTimerCount()).toBe(0)
     }
   )
 })

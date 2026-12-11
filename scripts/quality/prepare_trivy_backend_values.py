@@ -202,7 +202,7 @@ def prepare_profiles(
     generated["backend-evidence.json"] = _json_bytes(receipt)
 
     result_paths: dict[str, Path] = {"evidence": output_dir / "backend-evidence.json"}
-    for name, (values_relative, config) in profile_configs.items():
+    for name, (_values_relative, config) in profile_configs.items():
         profile_filename = name
         values_name = f"{profile_filename}-values.json"
         config_name = f"trivy-{profile_filename}-config.json"

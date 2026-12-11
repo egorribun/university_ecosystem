@@ -50,6 +50,28 @@ describe("ScheduleSettingsPanel", () => {
     )
   })
 
+  it("fills the selected parity like a selected chip, without a sliding pill", () => {
+    const parityButtons = () =>
+      (["odd", "even"] as const).map((parity) =>
+        screen.getByRole("button", { name: `schedule:parity.${parity}` })
+      )
+    const { rerender } = render(<ScheduleSettingsPanel {...baseProps} currentParity="odd" />)
+    let [odd, even] = parityButtons()
+    expect(odd).toHaveAttribute("aria-pressed", "true")
+    expect(odd).toHaveClass("border-transparent", "bg-brand-solid", "text-on-brand")
+    expect(even).toHaveClass("border-border-subtle", "bg-surface", "text-text-secondary")
+    expect(even).not.toHaveClass("bg-brand-solid")
+    // The label is each button's only content: no layoutId pill sits behind it.
+    for (const button of [odd!, even!]) expect(button.children).toHaveLength(0)
+
+    rerender(<ScheduleSettingsPanel {...baseProps} currentParity="even" />)
+    ;[odd, even] = parityButtons()
+    expect(even).toHaveAttribute("aria-pressed", "true")
+    expect(even).toHaveClass("bg-brand-solid", "text-on-brand")
+    expect(odd).toHaveAttribute("aria-pressed", "false")
+    expect(odd).not.toHaveClass("bg-brand-solid")
+  })
+
   it("fires onClose from the close button", async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()

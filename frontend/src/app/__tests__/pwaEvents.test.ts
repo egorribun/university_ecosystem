@@ -35,10 +35,10 @@ describe("requestPushEducation", () => {
     try {
       requestPushEducation("student-1")
       expect(listener).toHaveBeenCalledTimes(1)
+      // Mismatched userId must NOT discard the queued prompt for student-1.
       expect(consumePendingPushEducation("student-2")).toBe(false)
-
-      requestPushEducation("student-1")
       expect(consumePendingPushEducation("student-1")).toBe(true)
+      expect(consumePendingPushEducation("student-1")).toBe(false)
     } finally {
       window.removeEventListener(PUSH_EDUCATION_REQUEST_EVENT, listener)
     }

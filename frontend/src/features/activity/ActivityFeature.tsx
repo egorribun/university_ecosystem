@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties } from "react"
+import { useRef, type CSSProperties, type KeyboardEvent } from "react"
 import { Activity as TimelineIcon } from "lucide-react"
 import { cn } from "@/utils/cn"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -8,6 +8,7 @@ import useActivityData from "@/hooks/useActivityData"
 import { useActivityComparative } from "@/hooks/useActivityComparative"
 import { useSlidingIndicator } from "@/hooks/ui/useSlidingIndicator"
 import { Card } from "@/components/ui/Card"
+import { PageHeader } from "@/components/ui/PageHeader"
 
 import { ActivityMotivation } from "./components/ActivityMotivation"
 import { AttendanceCard } from "./components/AttendanceCard"
@@ -20,6 +21,9 @@ import { ActivityComparativeCard } from "./components/ActivityComparativeCard"
 import { ActivityExportButton } from "./components/ActivityExportButton"
 import { ActivityTimeline } from "./components/ActivityTimeline"
 import { ActivityUnavailableCard } from "./components/ActivityUnavailableCard"
+
+// The attendance trend is a daily share in percent.
+const PERCENT_DOMAIN = [0, 100] as const
 
 const RETRY_BUTTON_CLASS =
   "min-h-[44px] rounded-lg border border-border-subtle bg-surface px-5 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
@@ -65,10 +69,13 @@ export function ActivityFeature() {
   const hasAvailableActivitySection = Object.values(availability).some(Boolean)
 
   const reduce = useMediaQuery("(prefers-reduced-motion: reduce)")
-  const isSm = useMediaQuery(`(max-width: ${breakpoints.small})`)
-  const isMd = useMediaQuery(`(max-width: ${breakpoints.mobile})`)
-  const isXl = useMediaQuery(`(min-width: ${breakpoints.desktop})`)
-  const isLgCompact = useMediaQuery("(min-width: 1024px) and (max-width: 1199px)")
+  // Range syntax with `width <`, like the messenger: a `max-width` bound also
+  // matched exactly 640 and 768 px, where the `sm:` and `md:` layouts (and the
+  // bottom nav's `md:hidden`) have already switched.
+  const isSm = useMediaQuery(`(width < ${breakpoints.small})`)
+  const isMd = useMediaQuery(`(width < ${breakpoints.mobile})`)
+  const isXl = useMediaQuery(`(width >= ${breakpoints.desktop})`)
+  const isLgCompact = useMediaQuery(`(${breakpoints.tablet} <= width < 1200px)`)
   const ringSize = isSm ? 68 : isMd ? 84 : isLgCompact ? 72 : isXl ? 104 : 96
 
   const contentRef = useRef<HTMLDivElement>(null)
@@ -80,27 +87,36 @@ export function ActivityFeature() {
   const periodSelectorRef = useRef<HTMLDivElement>(null)
   const periodRect = useSlidingIndicator(periodSelectorRef, period)
 
+  const handlePeriodKeyDown = (index: number, event: KeyboardEvent<HTMLButtonElement>) => {
+    let nextIndex: number | null = null
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      nextIndex = (index + 1) % periodOptions.length
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      nextIndex = (index - 1 + periodOptions.length) % periodOptions.length
+    } else if (event.key === "Home") {
+      nextIndex = 0
+    } else if (event.key === "End") {
+      nextIndex = periodOptions.length - 1
+    }
+    if (nextIndex === null) return
+    event.preventDefault()
+    const nextOption = periodOptions[nextIndex]!
+    setPeriod(nextOption.value)
+    const radios = periodSelectorRef.current!.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+    radios[nextIndex]!.focus()
+  }
+
   return (
     <div className="activity-theme relative w-full overflow-x-clip py-6 sm:py-8 md:py-10 px-4 sm:px-6 md:px-10 lg:px-14">
       <div ref={contentRef} className="relative">
         {/* ── Header ──────────────────────────────── */}
-        <header>
-          <FadeSection delay="60ms" className="mb-4 flex flex-wrap items-center gap-3 sm:gap-4">
-            <div className="hidden sm:flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface text-[var(--activity-present-accent)]">
-              <TimelineIcon size={20} aria-hidden="true" />
-            </div>
-            <h1 className="flex-1 text-2xl font-semibold tracking-tight text-text-primary">
-              {t("activity:title")}
-              <span
-                className="ml-2 inline-flex items-center justify-center rounded-full border border-border-subtle bg-surface px-2 py-0.5 align-middle font-medium leading-none text-text-secondary"
-                style={{ fontSize: "0.6em" }}
-              >
-                {t("activity:hero.badge")}
-              </span>
-            </h1>
-            <ActivityExportButton contentRef={contentRef} />
-          </FadeSection>
-        </header>
+        <PageHeader
+          icon={TimelineIcon}
+          title={t("activity:title")}
+          badge={t("activity:hero.badge")}
+          className="mb-4"
+          actions={<ActivityExportButton contentRef={contentRef} />}
+        />
 
         {/* ── Motivation ──────────────────────────── */}
         {!isError && hasAnyData && (
@@ -118,14 +134,14 @@ export function ActivityFeature() {
         <FadeSection delay="100ms">
           <div
             ref={periodSelectorRef}
-            className="relative isolate mx-auto mb-6 flex w-fit items-center gap-1 rounded-full border border-border-subtle bg-surface p-1 print:hidden"
+            className="relative isolate mb-6 flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-full border border-border-subtle bg-surface p-1 print:hidden"
             role="radiogroup"
             aria-label={t("activity:a11y.periodSelector")}
           >
             {periodRect && (
               <span
                 aria-hidden="true"
-                className="absolute left-0 top-0 rounded-full bg-[var(--activity-present-accent)] z-negative"
+                className="absolute left-0 top-0 rounded-full bg-brand-solid z-negative"
                 style={{
                   transform: `translate3d(${periodRect.left}px, ${periodRect.top}px, 0)`,
                   width: periodRect.width,
@@ -136,20 +152,22 @@ export function ActivityFeature() {
                 }}
               />
             )}
-            {periodOptions.map((option) => (
+            {periodOptions.map((option, index) => (
               <button
                 key={option.value}
                 data-tab-key={option.value}
                 type="button"
                 role="radio"
                 aria-checked={period === option.value}
+                tabIndex={period === option.value ? 0 : -1}
                 onClick={() => setPeriod(option.value)}
+                onKeyDown={(event) => handlePeriodKeyDown(index, event)}
                 className={cn(
                   "relative min-h-[44px] rounded-full border-0 px-4 py-1.5 text-sm font-medium transition-colors duration-rapid",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
                   period === option.value
-                    ? "text-[var(--text-inverse)]"
-                    : "bg-transparent text-text-primary hover:text-[var(--activity-present-accent)]"
+                    ? cn("text-on-brand", !periodRect && "bg-brand-solid")
+                    : "bg-transparent text-text-primary hover:text-brand"
                 )}
               >
                 <span className="relative z-base">{option.label}</span>
@@ -265,6 +283,7 @@ export function ActivityFeature() {
                       colorVar="var(--activity-present-accent)"
                       ariaLabel={t("activity:a11y.attendanceTrend")}
                       formatDate={formatDate}
+                      valueDomain={PERCENT_DOMAIN}
                     />
                   ) : (
                     <ActivityUnavailableCard title={t("activity:charts.attendanceTrend")} />

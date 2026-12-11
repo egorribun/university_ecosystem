@@ -3,7 +3,7 @@
  * Shows when next lesson starts in < 30 minutes.
  * CSS 3D card-flip on digit change. Wave 66 (Idea #13).
  */
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, useSyncExternalStore } from "react"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
@@ -74,8 +74,8 @@ function FlipDigit({ value, label }: { value: string; label: string }) {
       setCurrent(value)
       currentRef.current = value
       setFlipping(true)
-      // Duration synced with CSS --sched-flip-duration (FIX-69-03)
-      const FLIP_DURATION_MS = 500
+      // Duration synced with CSS bottom flap (0.25s delay + 0.5s duration = 750ms)
+      const FLIP_DURATION_MS = 750
       return createFlipResetCleanup(() => setFlipping(false), FLIP_DURATION_MS)
     }
   }, [value])
@@ -108,11 +108,16 @@ function FlipDigit({ value, label }: { value: string; label: string }) {
   )
 }
 
+const subscribeToHydration = () => () => undefined
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
+
 export function FlipCountdown({ targetMinutes, onComplete, className }: FlipCountdownProps) {
   const { t } = useTranslation(["schedule"])
   const timeZone = useCampusTimezone()
-  const [secondsLeft, setSecondsLeft] = useState(() =>
-    getSecondsUntilTarget(targetMinutes, new Date(), timeZone)
+  const isClient = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(() =>
+    isClient ? getSecondsUntilTarget(targetMinutes, new Date(), timeZone) : null
   )
   const onCompleteRef = useRef(onComplete)
   useEffect(() => {
@@ -122,21 +127,29 @@ export function FlipCountdown({ targetMinutes, onComplete, className }: FlipCoun
   /* FIX-67-06: setInterval(1000) replaces rAF — countdown only needs 1fps.
      Pauses when tab hidden (Page Visibility API) to save battery. */
   useEffect(() => {
-    setSecondsLeft(getSecondsUntilTarget(targetMinutes, new Date(), timeZone))
+    const initial = getSecondsUntilTarget(targetMinutes, new Date(), timeZone)
+    setSecondsLeft(initial)
+    if (shouldCompleteCountdown(initial)) {
+      return
+    }
     const id = setInterval(() => {
       if (!shouldTickCountdown(document.visibilityState)) return
       const next = getSecondsUntilTarget(targetMinutes, new Date(), timeZone)
-      if (shouldCompleteCountdown(next)) invokeCountdownCompletion(onCompleteRef.current)
       setSecondsLeft(next)
+      if (shouldCompleteCountdown(next)) {
+        invokeCountdownCompletion(onCompleteRef.current)
+        clearInterval(id)
+      }
     }, 1000)
     return () => clearInterval(id)
   }, [targetMinutes, timeZone])
 
-  const mins = Math.floor(secondsLeft / 60)
-  const secs = secondsLeft % 60
-  const minStr = padTwo(mins)
-  const secStr = padTwo(secs)
-  const isUrgent = isCountdownUrgent(secondsLeft) // Last 5 minutes (FIX-68-17)
+  const activeSeconds = isClient ? secondsLeft : null
+  const mins = activeSeconds === null ? 0 : Math.floor(activeSeconds / 60)
+  const secs = activeSeconds === null ? 0 : activeSeconds % 60
+  const minStr = activeSeconds === null ? "--" : padTwo(mins)
+  const secStr = activeSeconds === null ? "--" : padTwo(secs)
+  const isUrgent = activeSeconds !== null && isCountdownUrgent(activeSeconds) // Last 5 minutes (FIX-68-17)
 
   return (
     <div

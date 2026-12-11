@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import threading
+import weakref
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
@@ -38,6 +40,7 @@ from app.core.config import settings
 from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
+from app.core.ratelimit import sensitive_route_limit
 from app.models import SpotifyIntegration, User
 from app.schemas.integrations import is_spotify_image_url
 from app.schemas.schemas import SpotifyAuthURL, SpotifyNowPlayingOut
@@ -250,6 +253,49 @@ async def _save_tokens(
     # turn the Spotify GET hot path into an avoidable N+1-style query burst.
 
 
+_refresh_locks_guard = threading.Lock()
+_refresh_locks: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop,
+    weakref.WeakValueDictionary[str, asyncio.Lock],
+] = weakref.WeakKeyDictionary()
+
+
+def _get_user_refresh_lock(user_id: Any) -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    key = str(user_id)
+    with _refresh_locks_guard:
+        per_loop = _refresh_locks.get(loop)
+        if per_loop is None:
+            per_loop = weakref.WeakValueDictionary()
+            _refresh_locks[loop] = per_loop
+        lock: asyncio.Lock | None = per_loop.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            per_loop[key] = lock
+        return lock
+
+
+def _parse_token_response(r: httpx.Response, locale: str) -> tuple[dict[str, Any], str]:
+    try:
+        data = r.json()
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise_http_error(503, "errors.spotify.service_unavailable", locale)
+    access_token = data.get("access_token")
+    if not isinstance(access_token, str) or not access_token.strip():
+        raise_http_error(503, "errors.spotify.service_unavailable", locale)
+    return data, access_token
+
+
+def _sync_spotify_fields(target: Any, source: SpotifyIntegration) -> None:
+    target.access_token = source.access_token
+    target.refresh_token = source.refresh_token
+    target.token_expires_at = source.token_expires_at
+    target.scope = source.scope
+    target.is_connected = source.is_connected
+
+
 async def _ensure_access_token(
     db: AsyncDatabaseSession, user: User, *, locale: str | None = None
 ) -> str | None:
@@ -270,102 +316,134 @@ async def _ensure_access_token(
     exp = _ensure_utc(user.spotify.token_expires_at)
     if token and exp and exp > now:
         return str(token)
-    refresh_token = user.spotify.refresh_token or None
-    if not refresh_token:
-        if not token and not user.spotify.is_connected:
-            # The user never connected Spotify or already disconnected it;
-            # returning ``None`` allows the caller to fall back gracefully.
-            return None
-        _disconnect_user(user, clear_refresh=True)
-        await db.commit()
-        raise_unauthorized(locale or "en", "errors.spotify.reconnect_required")
-    try:
-        async with _spotify_circuit_breaker:
-            # TD-W16-07: Reuse module-level HTTP/2 client instead of per-request creation.
-            r = await _spotify_http_client.post(
-                "https://accounts.spotify.com/api/token",
-                data={
-                    "grant_type": "refresh_token",
-                    "refresh_token": refresh_token,
-                },
-                headers={
-                    "Authorization": "Basic "
-                    + _b64(
-                        f"{settings.spotify_client_id}:{settings.spotify_client_secret}"
-                    )
-                },
-            )
-    except CircuitBreakerOpenError as exc:
-        logger.warning(
-            "Spotify circuit breaker open, using fallback",
-            extra={"remaining_seconds": exc.remaining_seconds},
-        )
+    if (
+        not (user.spotify.refresh_token or None)
+        and not token
+        and not user.spotify.is_connected
+    ):
+        # The user never connected Spotify or already disconnected it;
+        # returning ``None`` allows the caller to fall back gracefully.
         return None
-    except httpx.TransportError:
-        # Preserve stored credentials and let the caller use cached playback.
-        return None
-    if r.status_code == 429:
-        try:
-            retry_after = max(1, int(float(r.headers.get("Retry-After", "5"))))
-        except (TypeError, ValueError, OverflowError):
-            retry_after = 5
-        raise HTTPException(
-            status_code=429,
-            detail=translate("errors.spotify.rate_limited", locale=locale or "en"),
-            headers={"Retry-After": str(retry_after)},
-        )
-    if r.status_code != 200:
-        # Spotify identifies expired/revoked refresh tokens with invalid_grant.
-        # Other failures (including invalid_client) do not revoke user consent.
-        # https://developer.spotify.com/documentation/web-api/tutorials/refreshing-tokens
-        if r.status_code in {400, 401}:
-            try:
-                error = r.json()
-            except ValueError:
-                error = None
-            if isinstance(error, dict) and error.get("error") == "invalid_grant":
-                _disconnect_user(user, clear_refresh=True)
-                await db.commit()
-                raise_unauthorized(locale or "en", "errors.spotify.reconnect_required")
-        raise_http_error(503, "errors.spotify.service_unavailable", locale or "en")
-    try:
-        data = r.json()
-    except ValueError:
-        data = None
-    access_token = data.get("access_token") if isinstance(data, dict) else None
-    if not isinstance(access_token, str) or not access_token.strip():
-        # A malformed success response does not establish revoked consent.
-        # Retain credentials for recovery; never expose the provider payload.
-        raise_http_error(503, "errors.spotify.service_unavailable", locale or "en")
 
-    # TD-W5-06: Detect scope downgrade — Spotify may return a reduced scope when
-    # the user revoked individual permissions in their Spotify account settings.
-    # If any previously-granted scope is missing, disconnect to force re-auth so
-    # the user knows their integration lost capabilities (vs silent 403 on next call).
-    new_scope_str: str = data.get("scope") or ""
-    old_scope_str: str = user.spotify.scope or ""
-    if old_scope_str:
-        old_scope_set = set(old_scope_str.split())
-        new_scope_set = set(new_scope_str.split())
-        missing_scope_count = len(old_scope_set - new_scope_set)
-        if missing_scope_count:
-            logger.warning(
-                "Spotify token refresh returned downgraded scope — disconnecting integration",
-                missing_scope_count=missing_scope_count,
+    lock = _get_user_refresh_lock(user.id)
+    was_contended = lock.locked()
+    async with lock:
+        now = _now_utc()
+        token = user.spotify.access_token or None
+        exp = _ensure_utc(user.spotify.token_expires_at)
+        if token and exp and exp > now:
+            return str(token)
+        if was_contended:
+            latest = await db.scalar(
+                select(SpotifyIntegration).where(SpotifyIntegration.user_id == user.id)
             )
+            if isinstance(latest, SpotifyIntegration):
+                _sync_spotify_fields(user.spotify, latest)
+                token = user.spotify.access_token or None
+                exp = _ensure_utc(user.spotify.token_expires_at)
+                if token and exp and exp > now:
+                    return str(token)
+        refresh_token = user.spotify.refresh_token or None
+        if not refresh_token:
+            if not token and not user.spotify.is_connected:
+                return None
             _disconnect_user(user, clear_refresh=True)
             await db.commit()
-            raise_unauthorized(locale or "en", "errors.spotify.scope_downgraded")
+            raise_unauthorized(locale or "en", "errors.spotify.reconnect_required")
+        try:
+            async with _spotify_circuit_breaker:
+                # TD-W16-07: Reuse module-level HTTP/2 client instead of per-request creation.
+                r = await _spotify_http_client.post(
+                    "https://accounts.spotify.com/api/token",
+                    data={
+                        "grant_type": "refresh_token",
+                        "refresh_token": refresh_token,
+                    },
+                    headers={
+                        "Authorization": "Basic "
+                        + _b64(
+                            f"{settings.spotify_client_id}:{settings.spotify_client_secret}"
+                        )
+                    },
+                )
+        except CircuitBreakerOpenError as exc:
+            logger.warning(
+                "Spotify circuit breaker open, using fallback",
+                extra={"remaining_seconds": exc.remaining_seconds},
+            )
+            return None
+        except httpx.TransportError:
+            # Preserve stored credentials and let the caller use cached playback.
+            return None
+        if r.status_code == 429:
+            try:
+                retry_after = max(1, int(float(r.headers.get("Retry-After", "5"))))
+            except (TypeError, ValueError, OverflowError):
+                retry_after = 5
+            raise HTTPException(
+                status_code=429,
+                detail=translate("errors.spotify.rate_limited", locale=locale or "en"),
+                headers={"Retry-After": str(retry_after)},
+            )
+        if r.status_code != 200:
+            # Spotify identifies expired/revoked refresh tokens with invalid_grant.
+            # Other failures (including invalid_client) do not revoke user consent.
+            # https://developer.spotify.com/documentation/web-api/tutorials/refreshing-tokens
+            if r.status_code in {400, 401}:
+                try:
+                    error = r.json()
+                except ValueError:
+                    error = None
+                if isinstance(error, dict) and error.get("error") == "invalid_grant":
+                    latest = await db.scalar(
+                        select(SpotifyIntegration).where(
+                            SpotifyIntegration.user_id == user.id
+                        )
+                    )
+                    if (
+                        isinstance(latest, SpotifyIntegration)
+                        and latest.refresh_token
+                        and latest.refresh_token != refresh_token
+                    ):
+                        _sync_spotify_fields(user.spotify, latest)
+                        if latest.access_token:
+                            return str(latest.access_token)
+                    _disconnect_user(user, clear_refresh=True)
+                    await db.commit()
+                    raise_unauthorized(
+                        locale or "en", "errors.spotify.reconnect_required"
+                    )
+            raise_http_error(503, "errors.spotify.service_unavailable", locale or "en")
+        data, access_token = _parse_token_response(r, locale or "en")
 
-    await _save_tokens(
-        db,
-        user,
-        access_token,
-        data.get("refresh_token"),
-        new_scope_str,
-        data.get("expires_in"),
-    )
-    return str(user.spotify.access_token) if user.spotify.access_token else None
+        # TD-W5-06: Detect scope downgrade — Spotify may return a reduced scope when
+        # the user revoked individual permissions in their Spotify account settings.
+        # If any previously-granted scope is missing, disconnect to force re-auth so
+        # the user knows their integration lost capabilities (vs silent 403 on next call).
+        new_scope_str: str = data.get("scope") or ""
+        old_scope_str: str = user.spotify.scope or ""
+        if old_scope_str:
+            old_scope_set = set(old_scope_str.split())
+            new_scope_set = set(new_scope_str.split())
+            missing_scope_count = len(old_scope_set - new_scope_set)
+            if missing_scope_count:
+                logger.warning(
+                    "Spotify token refresh returned downgraded scope — disconnecting integration",
+                    missing_scope_count=missing_scope_count,
+                )
+                _disconnect_user(user, clear_refresh=True)
+                await db.commit()
+                raise_unauthorized(locale or "en", "errors.spotify.scope_downgraded")
+
+        await _save_tokens(
+            db,
+            user,
+            access_token,
+            data.get("refresh_token"),
+            new_scope_str,
+            data.get("expires_in"),
+        )
+        return str(user.spotify.access_token) if user.spotify.access_token else None
 
 
 # Token refresh in _ensure_access_token: Spotify throttling is relayed with its
@@ -379,7 +457,12 @@ _SPOTIFY_REFRESH_FAILURES: ResponseDocs = {
 }
 
 
-@router.get("/auth-url", response_model=SpotifyAuthURL, responses=UNAUTHENTICATED)
+@router.get(
+    "/auth-url",
+    response_model=SpotifyAuthURL,
+    responses=UNAUTHENTICATED,
+    dependencies=[Depends(sensitive_route_limit())],
+)
 async def spotify_auth_url(
     request: Request,
     user: User = Depends(get_current_user_from_dishka),
@@ -388,6 +471,8 @@ async def spotify_auth_url(
     session = getattr(request.state, "active_session", None)
     if session is None:
         raise_unauthorized(locale)
+    if not settings.spotify_oauth_state_secret:
+        raise_http_error(503, "errors.spotify.misconfigured", locale)
     nonce = str(uuid4())
     state_token = _mint_state_token(
         str(user.id), session_id=str(session.id), nonce=nonce, expires_minutes=10
@@ -449,18 +534,19 @@ async def spotify_callback(
                     )
                 },
             )
-    except CircuitBreakerOpenError:
+    except (CircuitBreakerOpenError, httpx.TransportError):
         raise_http_error(503, "errors.spotify.service_unavailable", locale)
     if r.status_code != 200:
         raise_validation_error("errors.spotify.token_exchange_failed", locale)
-    data = r.json()
+    data, access_token = _parse_token_response(r, locale)
+    created_integration = user.spotify is None
     await _save_tokens(
         db,
         user,
-        data["access_token"],
+        access_token,
         data.get("refresh_token"),
         data.get("scope"),
-        int(data.get("expires_in", 3600)),
+        data.get("expires_in"),
         commit=False,
     )
     me: httpx.Response | None = None
@@ -478,8 +564,9 @@ async def spotify_callback(
             me = None
         if me is not None and me.status_code == 200:
             info = me.json()
-            spotify_user_id = info.get("id") or None
-            display_name = info.get("display_name") or None
+            if isinstance(info, dict):
+                spotify_user_id = info.get("id") or None
+                display_name = info.get("display_name") or None
     except asyncio.CancelledError:
         # Tokens were committed before this optional profile lookup in the
         # previous callback flow; retain that behavior while propagating cancel.
@@ -507,6 +594,30 @@ async def spotify_callback(
             if owner_user_id is not None and owner_user_id != callback_user_id:
                 frontend_base = settings.frontend_origin.rstrip("/")
                 target = f"{frontend_base}/profile?spotify=error"
+                return RedirectResponse(target, status_code=302)
+        if created_integration:
+            existing = await db.scalar(
+                select(SpotifyIntegration).where(
+                    SpotifyIntegration.user_id == callback_user_id
+                )
+            )
+            if existing is not None:
+                user.spotify = existing
+                await _save_tokens(
+                    db,
+                    user,
+                    access_token,
+                    data.get("refresh_token"),
+                    data.get("scope"),
+                    data.get("expires_in"),
+                    commit=False,
+                )
+                if me is not None and me.status_code == 200:
+                    existing.spotify_user_id = spotify_user_id
+                    existing.display_name = display_name
+                await db.commit()
+                frontend_base = settings.frontend_origin.rstrip("/")
+                target = f"{frontend_base}/profile?spotify=connected"
                 return RedirectResponse(target, status_code=302)
         raise
 
@@ -602,11 +713,24 @@ async def now_playing(
         )
     if r.status_code != 200:
         return _as_response(_fallback_now_playing(user))
-    j = r.json()
-    item = j.get("item") or {}
-    artists = [a.get("name") for a in item.get("artists", []) if a.get("name")]
-    album = item.get("album") or {}
-    images = album.get("images") or []
+    try:
+        j = r.json()
+    except ValueError:
+        return _as_response(_fallback_now_playing(user))
+    if not isinstance(j, dict):
+        return _as_response(_fallback_now_playing(user))
+    raw_item = j.get("item")
+    item: dict[str, Any] = raw_item if isinstance(raw_item, dict) else {}
+    raw_artists = item.get("artists")
+    artists = [
+        str(a["name"])
+        for a in (raw_artists if isinstance(raw_artists, list) else [])
+        if isinstance(a, dict) and a.get("name")
+    ]
+    raw_album = item.get("album")
+    album: dict[str, Any] = raw_album if isinstance(raw_album, dict) else {}
+    raw_images = album.get("images")
+    images = raw_images if isinstance(raw_images, list) else []
     img = next(
         (
             image["url"]
@@ -615,7 +739,8 @@ async def now_playing(
         ),
         None,
     )
-    url = item.get("external_urls", {}).get("spotify")
+    raw_ext_urls = item.get("external_urls")
+    url = raw_ext_urls.get("spotify") if isinstance(raw_ext_urls, dict) else None
     preview = item.get("preview_url")
     user.spotify.is_playing = bool(j.get("is_playing"))
     user.spotify.last_checked_at = _now_utc()
@@ -664,11 +789,49 @@ async def list_playlists(
     if not token:
         raise_unauthorized(locale, "errors.spotify.reconnect_required")
 
-    # TD-W16-07: Reuse module-level HTTP/2 client.
-    r = await _spotify_http_client.get(
-        "https://api.spotify.com/v1/me/playlists",
-        headers={"Authorization": f"Bearer {token}"},
-    )
+    async def _fetch_playlists(access_token: str) -> httpx.Response:
+        try:
+            async with _spotify_circuit_breaker:
+                return await _spotify_http_client.get(
+                    "https://api.spotify.com/v1/me/playlists",
+                    headers={"Authorization": f"Bearer {access_token}"},
+                )
+        except (CircuitBreakerOpenError, httpx.TransportError):
+            raise_http_error(503, "errors.spotify.service_unavailable", locale)
+
+    r = await _fetch_playlists(token)
+    if r.status_code == 401 and user.spotify is not None:
+        user.spotify.access_token = None
+        user.spotify.token_expires_at = _now_utc() - timedelta(seconds=30)
+        refreshed = await _ensure_access_token(db, user, locale=locale)
+        if not refreshed:
+            raise_unauthorized(locale, "errors.spotify.reconnect_required")
+        r = await _fetch_playlists(refreshed)
+        if r.status_code == 401:
+            _disconnect_user(user, clear_refresh=True)
+            await db.commit()
+            raise_unauthorized(locale, "errors.spotify.reconnect_required")
+    if r.status_code == 429:
+        retry_after_header = r.headers.get("Retry-After")
+        try:
+            retry_after = (
+                max(1, int(float(retry_after_header))) if retry_after_header else 5
+            )
+        except (TypeError, ValueError):
+            retry_after = 5
+        raise HTTPException(
+            status_code=429,
+            detail=translate("errors.spotify.rate_limited", locale=locale),
+            headers={"Retry-After": str(retry_after)},
+        )
     if r.status_code != 200:
         raise_http_error(r.status_code, "errors.spotify.api_error", locale)
-    return r.json()
+    try:
+        return r.json()
+    except ValueError:
+        raise HTTPException(
+            status_code=502,
+            detail=translate(
+                "errors.spotify.api_error", locale=locale, status_code=502
+            ),
+        ) from None

@@ -55,6 +55,9 @@ type Message struct {
 	// expose the recipient list.
 	audienceUserIDs map[string]struct{}
 	audiencePresent bool
+	// marshaledData caches the wire JSON produced by sequencedChatUndeliverableReason
+	// so broadcastMessage does not marshal the same sequenced frame twice (PERF-004).
+	marshaledData []byte
 	*MessageReplayMetadata
 }
 
@@ -232,16 +235,19 @@ func (m *Message) replayStream() string {
 
 // Hub maintains the set of active clients and broadcasts messages.
 type Hub struct {
-	Clients    map[string]*Client
-	Rooms      map[string]map[*Client]bool
-	Register   chan *Client
-	Unregister chan *Client
-	Broadcast  chan *Message
-	Nats       *nats.Conn
-	Logger     *slog.Logger
-	mu         sync.RWMutex
-	authClient RoomAuthClient
-	subs       []*nats.Subscription
+	Clients         map[string]*Client
+	clientsByUserID map[string]map[*Client]struct{}
+	clientsByJTI    map[string]map[*Client]struct{}
+	indexedClients  int
+	Rooms           map[string]map[*Client]bool
+	Register        chan *Client
+	Unregister      chan *Client
+	Broadcast       chan *Message
+	Nats            *nats.Conn
+	Logger          *slog.Logger
+	mu              sync.RWMutex
+	authClient      RoomAuthClient
+	subs            []*nats.Subscription
 	// UpgradeLimiter caps per-IP WebSocket upgrade attempts.
 	UpgradeLimiter     *WSUpgradeRateLimiter
 	webTransportServer *webtransport.Server
@@ -303,6 +309,11 @@ type Hub struct {
 	// still route a revocation event.
 	sessionRevocationWG         sync.WaitGroup
 	sessionRevocationGeneration uint64
+	// admissionWatchCancel and admissionWatchWG track AUD-478 watcher goroutines
+	// (revocation catch-up and auth-cache admission) so Hub.Stop joins them
+	// before draining NATS subscriptions or closing Redis/NATS clients (GO-005).
+	admissionWatchCancel context.CancelFunc
+	admissionWatchWG     sync.WaitGroup
 	// sessionRevocationSubscribeTimeout bounds security-listener bootstrap.
 	// A listener that cannot establish within this interval fails closed rather
 	// than entering a degraded running state.
@@ -981,10 +992,26 @@ func (h *Hub) unregisterAfterRegistration(ctx context.Context, client *Client) {
 	h.handleUnregister(ctx, client)
 }
 
-func (h *Hub) dispatchBroadcast(ctx context.Context, msg *Message, broadcastCh, sequencedBroadcastCh chan<- *Message) {
+func roomShardIndex(room string, shards int) int {
+	h := 5381
+	for i := 0; i < len(room); i++ {
+		h = ((h << 5) + h + int(room[i])) & 0x7fffffff
+	}
+	return h % shards
+}
+
+func totalBroadcastQueueDepth(broadcastCh chan *Message, sequencedChs []chan *Message) int {
+	depth := len(broadcastCh)
+	for _, ch := range sequencedChs {
+		depth += len(ch)
+	}
+	return depth
+}
+
+func (h *Hub) dispatchBroadcast(ctx context.Context, msg *Message, broadcastCh chan<- *Message, sequencedChs []chan *Message) {
 	target := broadcastCh
 	if msg.replaySequence() > 0 {
-		target = sequencedBroadcastCh
+		target = sequencedChs[roomShardIndex(msg.Room, len(sequencedChs))]
 	}
 	select {
 	case target <- msg:
@@ -1045,7 +1072,7 @@ func (h *Hub) Run(ctx context.Context) {
 		workers = 4 // safe minimum
 	}
 	broadcastCh := make(chan *Message, cap(h.Broadcast))
-	sequencedBroadcastCh := make(chan *Message, cap(h.Broadcast))
+	sequencedChs := make([]chan *Message, workers)
 	// RZ-23-07 (audit 2026-03-25 Wave 23): Track broadcast worker goroutines
 	// with WaitGroup so shutdown can verify all workers drained.
 	var broadcastWg sync.WaitGroup
@@ -1058,16 +1085,20 @@ func (h *Hub) Run(ctx context.Context) {
 			}
 		})
 	}
-	// JetStream sequence order is a transport correctness boundary: multiple
-	// generic workers can otherwise complete seq N+1 before seq N. Keep the
-	// sequenced lane single-consumer while retaining the pool for core/control.
-	broadcastWg.Add(1)
-	StartTrackedGoroutine(func() {
-		defer broadcastWg.Done()
-		for msg := range sequencedBroadcastCh {
-			broadcastMessageFunc(h, runCtx, msg)
-		}
-	})
+	// PERF-004: Shard sequenced delivery across per-room single-consumer lanes so
+	// JetStream sequence order stays strict within each room while distinct rooms
+	// fan out concurrently without head-of-line blocking.
+	for i := 0; i < workers; i++ {
+		shardCh := make(chan *Message, cap(h.Broadcast))
+		sequencedChs[i] = shardCh
+		broadcastWg.Add(1)
+		StartTrackedGoroutine(func() {
+			defer broadcastWg.Done()
+			for msg := range shardCh {
+				broadcastMessageFunc(h, runCtx, msg)
+			}
+		})
+	}
 
 	// PERF-W17-03: Sample broadcast queue depth every 5s for Prometheus.
 	queueDepthTicker := time.NewTicker(queueDepthInterval)
@@ -1078,7 +1109,9 @@ func (h *Hub) Run(ctx context.Context) {
 		case <-runCtx.Done():
 			h.Logger.InfoContext(runCtx, "Hub.Run: context cancelled, stopping loop")
 			close(broadcastCh)
-			close(sequencedBroadcastCh)
+			for _, shardCh := range sequencedChs {
+				close(shardCh)
+			}
 			broadcastWg.Wait() // RZ-23-07: ensure all broadcast workers drained before return
 			return
 
@@ -1089,10 +1122,10 @@ func (h *Hub) Run(ctx context.Context) {
 			h.handleUnregister(ctx, client)
 
 		case msg := <-h.Broadcast:
-			h.dispatchBroadcast(ctx, msg, broadcastCh, sequencedBroadcastCh)
+			h.dispatchBroadcast(ctx, msg, broadcastCh, sequencedChs)
 
 		case <-queueDepthTicker.C:
-			BroadcastQueueDepth.Set(float64(len(broadcastCh) + len(sequencedBroadcastCh)))
+			BroadcastQueueDepth.Set(float64(totalBroadcastQueueDepth(broadcastCh, sequencedChs)))
 		}
 	}
 }
@@ -1126,6 +1159,21 @@ func (h *Hub) failRoomClients(room string) {
 	}
 }
 
+func rejectRegistration(client *Client, logMessage string) {
+	client.cancelConnection()
+	client.closeOnce.Do(func() { safeClose(client.Send) })
+	client.closeTransport(logMessage)
+}
+
+func (h *Hub) rejectMaxClients(runCtx context.Context, client *Client) {
+	if h.Logger != nil && h.Logger.Enabled(runCtx, slog.LevelWarn) {
+		h.Logger.WarnContext(runCtx, "Max connections reached, rejecting client",
+			"id", client.ID,
+			"max", h.maxClients)
+	}
+	rejectRegistration(client, "Failed to close connection after max connections")
+}
+
 func (h *Hub) handleRegister(runCtx context.Context, client *Client) {
 	registrationTracked := client.registrationStarted.Load()
 	if registrationTracked {
@@ -1139,30 +1187,24 @@ func (h *Hub) handleRegister(runCtx context.Context, client *Client) {
 	h.mu.Lock()
 	if h.stopped.Load() || runCtx == nil || runCtx.Err() != nil {
 		h.mu.Unlock()
-		client.cancelConnection()
-		client.closeOnce.Do(func() { safeClose(client.Send) })
-		client.closeTransport("Failed to close connection after hub shutdown")
+		rejectRegistration(client, "Failed to close connection after hub shutdown")
 		return
 	}
 
 	if h.maxClients > 0 && len(h.Clients) >= h.maxClients {
 		h.mu.Unlock()
-		if h.Logger != nil && h.Logger.Enabled(runCtx, slog.LevelWarn) {
-			h.Logger.WarnContext(runCtx, "Max connections reached, rejecting client",
-				"id", client.ID,
-				"max", h.maxClients)
-		}
-		client.closeOnce.Do(func() { safeClose(client.Send) })
-		if client.Conn != nil {
-			if err := client.Conn.Close(); err != nil {
-				if h.Logger != nil && h.Logger.Enabled(runCtx, slog.LevelError) {
-					h.Logger.ErrorContext(runCtx, "Failed to close connection after max connections", "id", client.ID, "err", err)
-				}
-			}
-		}
+		h.rejectMaxClients(runCtx, client)
 		return
 	}
+	if len(h.Clients) > 0 {
+		if prev, exists := h.Clients[client.ID]; exists && prev != client {
+			h.unindexClientLocked(prev)
+		}
+	}
 	h.Clients[client.ID] = client
+	if !client.hubIndexed {
+		h.indexClientLocked(client)
+	}
 	client.registrationAdmitted.Store(true)
 	ActiveConnections.Inc()
 	h.mu.Unlock()
@@ -1171,11 +1213,63 @@ func (h *Hub) handleRegister(runCtx context.Context, client *Client) {
 	}
 }
 
+func (h *Hub) indexClientLocked(client *Client) {
+	if client.UserID != "" {
+		if h.clientsByUserID == nil {
+			h.clientsByUserID = make(map[string]map[*Client]struct{})
+		}
+		set := h.clientsByUserID[client.UserID]
+		if set == nil {
+			set = make(map[*Client]struct{})
+			h.clientsByUserID[client.UserID] = set
+		}
+		set[client] = struct{}{}
+	}
+	if client.SessionJTI != "" {
+		if h.clientsByJTI == nil {
+			h.clientsByJTI = make(map[string]map[*Client]struct{})
+		}
+		set := h.clientsByJTI[client.SessionJTI]
+		if set == nil {
+			set = make(map[*Client]struct{})
+			h.clientsByJTI[client.SessionJTI] = set
+		}
+		set[client] = struct{}{}
+	}
+	client.indexedUserID = client.UserID
+	client.indexedJTI = client.SessionJTI
+	client.hubIndexed = true
+	h.indexedClients++
+}
+
+func (h *Hub) unindexClientLocked(client *Client) {
+	if !client.hubIndexed {
+		return
+	}
+	if set := h.clientsByUserID[client.indexedUserID]; set != nil {
+		delete(set, client)
+		if len(set) == 0 {
+			delete(h.clientsByUserID, client.indexedUserID)
+		}
+	}
+	if set := h.clientsByJTI[client.indexedJTI]; set != nil {
+		delete(set, client)
+		if len(set) == 0 {
+			delete(h.clientsByJTI, client.indexedJTI)
+		}
+	}
+	client.indexedUserID = ""
+	client.indexedJTI = ""
+	client.hubIndexed = false
+	h.indexedClients--
+}
+
 func (h *Hub) handleUnregister(ctx context.Context, client *Client) {
 	client.cancelAllRoomReplays()
 	h.mu.Lock()
 	if existingClient, ok := h.Clients[client.ID]; ok && existingClient == client {
 		delete(h.Clients, client.ID)
+		h.unindexClientLocked(client)
 	}
 	h.mu.Unlock()
 
@@ -1287,10 +1381,19 @@ func (h *Hub) collectNotificationRecipientsLocked(msg *Message, span trace.Span)
 	if msg.To == "" || msg.Room != "" {
 		return nil
 	}
-	recipients := make([]recipient, 0)
-	for _, client := range h.Clients {
-		if client != nil && client.UserID == msg.To {
+	var recipients []recipient
+	if h.indexedClients == len(h.Clients) {
+		set := h.clientsByUserID[msg.To]
+		recipients = make([]recipient, 0, len(set))
+		for client := range set {
 			recipients = append(recipients, recipient{client: client})
+		}
+	} else {
+		recipients = make([]recipient, 0)
+		for _, client := range h.Clients {
+			if client != nil && client.UserID == msg.To {
+				recipients = append(recipients, recipient{client: client})
+			}
 		}
 	}
 	if span != nil && span.IsRecording() {
@@ -1336,12 +1439,16 @@ func (h *Hub) broadcastMessage(parentCtx context.Context, msg *Message) {
 	)
 	defer span.End()
 
-	data, err := hubJSONMarshalFunc(msg)
-	if err != nil {
-		if h.Logger != nil && h.Logger.Enabled(bctx, slog.LevelError) {
-			h.Logger.ErrorContext(bctx, "Failed to marshal broadcast message", "err", err)
+	data := msg.marshaledData
+	if len(data) == 0 {
+		var err error
+		data, err = hubJSONMarshalFunc(msg)
+		if err != nil {
+			if h.Logger != nil && h.Logger.Enabled(bctx, slog.LevelError) {
+				h.Logger.ErrorContext(bctx, "Failed to marshal broadcast message", "err", err)
+			}
+			return
 		}
-		return
 	}
 
 	if h.isOversized(bctx, msg, data, span) {
@@ -1496,6 +1603,13 @@ func (h *Hub) ensureJetStreamContext() error {
 	return nil
 }
 
+func (h *Hub) log() *slog.Logger {
+	if h == nil {
+		return nil
+	}
+	return h.Logger
+}
+
 // subscribeChatAndNotifications binds the chat and notification subjects. The
 // JetStream path is used only when enabled; the Core NATS fallback delivers the
 // same subjects without replay.
@@ -1510,7 +1624,9 @@ func (h *Hub) subscribeChatAndNotifications(appCtx context.Context) error {
 	if err != nil {
 		return err
 	}
+	h.subsMu.Lock()
 	h.subs = append(h.subs, chatSub, notifSub)
+	h.subsMu.Unlock()
 	return nil
 }
 
@@ -1668,13 +1784,41 @@ func (h *Hub) subscribeCacheRevocation(appCtx context.Context) (*nats.Subscripti
 // the cache.revoke consumer position while the replay is still draining.
 const revocationCatchUpPollInterval = 50 * time.Millisecond
 
+// startAdmissionWatcher runs an AUD-478 watcher under a Hub-owned cancellable
+// child context tracked by admissionWatchWG so Hub.Stop joins it cleanly (GO-005).
+func (h *Hub) startAdmissionWatcher(appCtx context.Context, fn func(context.Context)) {
+	h.lifecycleMu.Lock()
+	if h.stopped.Load() {
+		h.lifecycleMu.Unlock()
+		return
+	}
+	watchCtx, watchCancel := context.WithCancel(appCtx)
+	prevCancel := h.admissionWatchCancel
+	h.admissionWatchCancel = func() {
+		watchCancel()
+		if prevCancel != nil {
+			prevCancel()
+		}
+	}
+	h.admissionWatchWG.Add(1)
+	h.lifecycleMu.Unlock()
+
+	StartTrackedGoroutine(func() {
+		defer h.admissionWatchWG.Done()
+		defer watchCancel()
+		fn(watchCtx)
+	})
+}
+
 // watchRevocationCatchUp starts the watcher that opens the admission barrier. A
 // nil subscription has no replay to observe, so the barrier stays closed.
 func (h *Hub) watchRevocationCatchUp(appCtx context.Context, sub *nats.Subscription) {
 	if sub == nil {
 		return
 	}
-	StartTrackedGoroutine(func() { h.awaitRevocationCatchUp(appCtx, sub) })
+	h.startAdmissionWatcher(appCtx, func(watchCtx context.Context) {
+		h.awaitRevocationCatchUp(watchCtx, sub)
+	})
 }
 
 // awaitRevocationCatchUp ties the admission barrier to the cache.revoke consumer for
@@ -1772,7 +1916,9 @@ func (h *Hub) subscribeControl(appCtx context.Context) error {
 		h.Logger.ErrorContext(appCtx, "NATS control subscription failed — hub cannot receive session control events", "err", err)
 		return err
 	}
+	h.subsMu.Lock()
 	h.subs = append(h.subs, ctrlSub)
+	h.subsMu.Unlock()
 	return nil
 }
 
@@ -1787,7 +1933,9 @@ func (h *Hub) subscribeKeyRotation(appCtx context.Context) {
 		h.Logger.WarnContext(appCtx, "NATS keys.rotated subscription failed — falling back to on-demand refresh", "err", err)
 		return
 	}
+	h.subsMu.Lock()
 	h.subs = append(h.subs, jwksSub)
+	h.subsMu.Unlock()
 }
 
 func (h *Hub) handleChat(appCtx context.Context) nats.MsgHandler {
@@ -1948,6 +2096,7 @@ func sequencedChatUndeliverableReason(wsMsg *Message) string {
 	if len(data) > maxBroadcastBytes {
 		return "oversized"
 	}
+	wsMsg.marshaledData = data
 	return ""
 }
 
@@ -2248,14 +2397,18 @@ func (h *Hub) applyCacheInvalidation(
 			safeNakWithDelay(msg, 5*time.Second)
 			return false
 		}
-	} else if h.authClient != nil && !runAuthorizationCallback(func() {
-		h.authClient.Invalidate(payload.Data.UserID, payload.Data.RoomID)
-	}) {
-		err := errors.New("authorization cache invalidation panicked")
-		h.Logger.ErrorContext(ctx, "Cache invalidation failed; retrying", "err", err)
-		span.RecordError(err)
-		safeNakWithDelay(msg, 5*time.Second)
-		return false
+		CacheInvalidationsTotal.Inc()
+	} else if h.authClient != nil {
+		if !runAuthorizationCallback(func() {
+			h.authClient.Invalidate(payload.Data.UserID, payload.Data.RoomID)
+		}) {
+			err := errors.New("authorization cache invalidation panicked")
+			h.Logger.ErrorContext(ctx, "Cache invalidation failed; retrying", "err", err)
+			span.RecordError(err)
+			safeNakWithDelay(msg, 5*time.Second)
+			return false
+		}
+		CacheInvalidationsTotal.Inc()
 	}
 	return true
 }
@@ -2709,6 +2862,56 @@ func (h *Hub) handleControlMessageCallback(appCtx context.Context, msg *nats.Msg
 	}
 }
 
+func (h *Hub) targetsForUserLocked(userID string) []*Client {
+	if h.indexedClients == len(h.Clients) {
+		set := h.clientsByUserID[userID]
+		targets := make([]*Client, 0, len(set)+1)
+		for client := range set {
+			targets = append(targets, client)
+		}
+		if byID, ok := h.Clients[userID]; ok {
+			if _, already := set[byID]; !already {
+				targets = append(targets, byID)
+			}
+		}
+		return targets
+	}
+	var targets []*Client
+	for _, client := range h.Clients {
+		if client.UserID == userID || client.ID == userID {
+			targets = append(targets, client)
+		}
+	}
+	return targets
+}
+
+func (h *Hub) targetsForJTILocked(jti string) []*Client {
+	if h.indexedClients == len(h.Clients) {
+		set := h.clientsByJTI[jti]
+		targets := make([]*Client, 0, len(set))
+		for client := range set {
+			targets = append(targets, client)
+		}
+		return targets
+	}
+	var targets []*Client
+	for _, client := range h.Clients {
+		if client.SessionJTI == jti {
+			targets = append(targets, client)
+		}
+	}
+	return targets
+}
+
+func fenceClientsForDisconnect(targets []*Client, closeCode int, reason string) {
+	for _, client := range targets {
+		client.reserveControlFrameClose(closeCode, reason)
+		client.sessionGate.Lock()
+		client.sessionRevoked.Store(true)
+		client.sessionGate.Unlock()
+	}
+}
+
 // DisconnectUser finds active client(s) for the given userID under a read lock (Hub.mu.RLock),
 // then writes a WebSocket close control frame (code 4401, reason) and triggers unregistration.
 // Adheres strictly to RZ-22-04: Hub.mu is released BEFORE transport teardown begins.
@@ -2718,12 +2921,7 @@ func (h *Hub) DisconnectUser(userID string, closeCode int, reason string) {
 	}
 
 	h.mu.RLock()
-	var targets []*Client
-	for _, client := range h.Clients {
-		if client.UserID == userID || client.ID == userID {
-			targets = append(targets, client)
-		}
-	}
+	targets := h.targetsForUserLocked(userID)
 	h.mu.RUnlock()
 
 	if len(targets) == 0 {
@@ -2734,6 +2932,7 @@ func (h *Hub) DisconnectUser(userID string, closeCode int, reason string) {
 	h.Logger.InfoContext(context.Background(), "Disconnecting active user sessions",
 		"count", len(targets), "code", closeCode, "reason", reason)
 
+	fenceClientsForDisconnect(targets, closeCode, reason)
 	closeClientTransportsInParallelWithAfterDispatch(targets, closeCode, reason, func(client *Client) {
 		client.closeTransportWithControlFrame(closeCode, reason)
 	}, func() {
@@ -2753,12 +2952,7 @@ func (h *Hub) disconnectSessionContext(ctx context.Context, jti string, closeCod
 	}
 
 	h.mu.RLock()
-	var targets []*Client
-	for _, client := range h.Clients {
-		if client.SessionJTI == jti {
-			targets = append(targets, client)
-		}
-	}
+	targets := h.targetsForJTILocked(jti)
 	h.mu.RUnlock()
 
 	if len(targets) == 0 {
@@ -2772,12 +2966,7 @@ func (h *Hub) disconnectSessionContext(ctx context.Context, jti string, closeCod
 	}
 	// Reserve the event close before publishing revocation to concurrent pumps.
 	// Close each action gate before transport teardown can block on a write mutex.
-	for _, client := range targets {
-		client.reserveControlFrameClose(closeCode, reason)
-		client.sessionGate.Lock()
-		client.sessionRevoked.Store(true)
-		client.sessionGate.Unlock()
-	}
+	fenceClientsForDisconnect(targets, closeCode, reason)
 	closeClientTransportsInParallelWithAfterDispatch(targets, closeCode, reason, func(client *Client) {
 		client.closeTransportWithControlFrame(closeCode, reason)
 	}, func() {
@@ -2874,8 +3063,13 @@ func (h *Hub) stop(ctx context.Context) {
 			h.sessionRevocationCancel()
 			h.sessionRevocationCancel = nil
 		}
+		if h.admissionWatchCancel != nil {
+			h.admissionWatchCancel()
+			h.admissionWatchCancel = nil
+		}
 		h.lifecycleMu.Unlock()
 		h.limiterCleanupWG.Wait()
+		h.admissionWatchWG.Wait()
 		h.runWG.Wait()
 		h.clientEvictionWG.Wait()
 		h.closeActiveClients(ctx)

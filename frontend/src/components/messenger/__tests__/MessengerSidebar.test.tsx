@@ -178,8 +178,8 @@ describe("MessengerSidebar", () => {
 
   it("stretches the search input across the sidebar content width", () => {
     render(<MessengerSidebar {...baseProps} />, { wrapper })
-    // The input itself must be full width: TextField's default leaves the
-    // <input> at `w-auto` (about 20ch), short of the sidebar's right padding.
+    // The input itself must be full width: a `w-auto` <input> stays about
+    // 20ch wide, short of the sidebar's right padding.
     const search = screen.getByPlaceholderText("messenger:search")
     expect(search).toHaveAttribute("id", "messenger-sidebar-search")
     expect(search).toHaveClass("w-full", "min-h-11", "py-2.5")

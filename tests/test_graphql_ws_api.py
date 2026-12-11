@@ -269,12 +269,22 @@ async def test_ws_rate_limiter_first_call_initializes() -> None:
     assert limiter.last_update > 0.0
 
 
-def test_broadcast_semaphore_limit() -> None:
-    """Semaphore cap is 100 as per Wave 13 audit — now inlined in ConnectionManager."""
-    from app.api.ws.connection_manager import ConnectionManager
+@pytest.mark.asyncio
+async def test_broadcast_semaphore_limit() -> None:
+    """Verify per-room and presence broadcast semaphore limits in ConnectionManager module."""
+    from app.api.ws.connection_manager import (
+        _MAX_CONCURRENT_SENDS_PER_ROOM,
+        _get_presence_semaphore,
+        _get_room_semaphore,
+    )
 
-    # _BROADCAST_SEMAPHORE was moved into ConnectionManager; verify the class exists
-    assert ConnectionManager is not None
+    assert _MAX_CONCURRENT_SENDS_PER_ROOM == 5
+    room_sem = await _get_room_semaphore("test-room-limit")
+    assert isinstance(room_sem, asyncio.Semaphore)
+    assert room_sem._value == 5
+    presence_sem = _get_presence_semaphore()
+    assert isinstance(presence_sem, asyncio.Semaphore)
+    assert presence_sem._value == 20
 
 
 def test_connection_manager_max_per_user() -> None:

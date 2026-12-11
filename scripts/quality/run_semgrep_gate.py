@@ -79,6 +79,7 @@ HELM_GUARD_ONLY_PATHS = frozenset(
 REVIEWED_UNIGNORED_MTS_TARGETS = frozenset(
     {
         "frontend/scripts/contentTypes.d.mts",
+        "frontend/scripts/live-audit-case-selection.d.mts",
         "frontend/scripts/live-e2e-credentials.d.mts",
         "frontend/scripts/live-e2e-output-dir.d.mts",
         "frontend/scripts/live-registration-admission.d.mts",

@@ -123,7 +123,27 @@ describe("NewsDetailEditDialog branches", () => {
         content: "Исходный текст",
         title_en: "",
         content_en: "",
-        image_url: "",
+        image_url: null,
+      })
+    )
+  })
+
+  it("sends image_url as null instead of empty string when editing imageless Russian news", async () => {
+    const user = userEvent.setup()
+    renderDialog({
+      ...baseProps,
+      initialData: { ...initialData, image_url: "" },
+    })
+
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() =>
+      expect(updateNews).toHaveBeenCalledWith("news-1", {
+        title: initialData.title,
+        content: initialData.content,
+        title_en: initialData.title_en,
+        content_en: initialData.content_en,
+        image_url: null,
       })
     )
   })

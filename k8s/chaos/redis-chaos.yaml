@@ -2,10 +2,13 @@ apiVersion: chaos-mesh.org/v1alpha1
 kind: PodChaos
 metadata:
   name: redis-pod-failure
+  namespace: university-ecosystem
 spec:
   action: pod-failure
   mode: one
   selector:
+    namespaces:
+      - university-ecosystem
     labelSelectors:
       app.kubernetes.io/name: redis
   duration: "30s"
@@ -14,10 +17,13 @@ apiVersion: chaos-mesh.org/v1alpha1
 kind: NetworkChaos
 metadata:
   name: redis-network-delay
+  namespace: university-ecosystem
 spec:
   action: delay
   mode: all
   selector:
+    namespaces:
+      - university-ecosystem
     labelSelectors:
       app.kubernetes.io/name: redis
   delay:

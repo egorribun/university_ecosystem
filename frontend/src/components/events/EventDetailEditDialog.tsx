@@ -65,6 +65,15 @@ export function EventDetailEditDialog({
   )
 
   const [draft, setDraft] = useState<EventEditDraft>(initialDraft)
+  // Every opening starts from the event as it is now: the detail page keeps
+  // this dialog mounted, so an inline About edit or a refetch while it is
+  // closed must not leave a stale draft that a later save would write back.
+  // Adjusted during render (not in an effect) so the first open frame is fresh.
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) setDraft(initialDraft)
+  }
   const [loading, setLoading] = useState(false)
   const [imageLoading, setImageLoading] = useState(false)
   const [newImage, setNewImage] = useState<File | null>(null)
@@ -83,6 +92,13 @@ export function EventDetailEditDialog({
     }
     setPreviewUrl(null)
   }, [newImage])
+
+  // Reset state when dialog closes
+  const handleClose = useCallback(() => {
+    setDraft(initialDraft)
+    setNewImage(null) // triggers useEffect → revokes ObjectURL + clears previewUrl
+    onClose()
+  }, [initialDraft, onClose])
 
   const handleSave = useCallback(async () => {
     const dateRange = resolveCampusEventDateRange(draft.starts_at, draft.ends_at, campusTimezone, {
@@ -123,7 +139,7 @@ export function EventDetailEditDialog({
       await queryClient.invalidateQueries({ queryKey: ["events", "list"] })
 
       onSuccess(t("events:card.messages.saveSuccess"))
-      onClose()
+      handleClose()
     } catch (err) {
       logError("[EventDetailEditDialog] Save failed:", err)
       onError(t("events:card.messages.saveFailure"))
@@ -142,16 +158,9 @@ export function EventDetailEditDialog({
     queryClient,
     onSuccess,
     onError,
-    onClose,
+    handleClose,
     t,
   ])
-
-  // Reset state when dialog closes
-  const handleClose = useCallback(() => {
-    setDraft(initialDraft)
-    setNewImage(null) // triggers useEffect → revokes ObjectURL + clears previewUrl
-    onClose()
-  }, [initialDraft, onClose])
 
   // initialDraft normalizes all editable fields to strings, and the controlled
   // inputs in EventEditDialog preserve that invariant on every update.

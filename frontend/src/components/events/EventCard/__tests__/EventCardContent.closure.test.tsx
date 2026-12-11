@@ -1,5 +1,5 @@
 import { createElement } from "react"
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 const { formatDateMock, useTranslationMock, translationMock, language } = vi.hoisted(() => {
@@ -79,8 +79,11 @@ describe("EventCardContent closure", () => {
     const title = screen.getByRole("link", { name: "Campus lecture" })
     expect(title).toHaveAttribute("href", "/events/$id")
     expect(title).toHaveAttribute("data-params", '{"id":"event-1"}')
-    expect(title).toHaveAttribute("tabindex", "-1")
+    // The title link is the card's keyboard stop (and hover-preview trigger).
+    expect(title).not.toHaveAttribute("tabindex")
     expect(title).toHaveClass("before:absolute", "before:inset-0", "outline-none")
+    // The clamped heading would clip a ring on the link; the card draws it instead.
+    expect(title.className).not.toMatch(/focus-visible:ring/u)
     expect(screen.getByRole("heading", { level: 3 })).toHaveAttribute("id", "event-title-event-1")
     expect(screen.getByText("Dr. Ada Lovelace")).toBeInTheDocument()
     expect(screen.getByText("Main hall")).toBeInTheDocument()
@@ -165,6 +168,32 @@ describe("EventCardContent closure", () => {
       expect(status).toHaveClass(className)
     }
   )
+
+  it("wires the hover-preview trigger to the title link and marks the clamped texts", () => {
+    const ref = vi.fn()
+    const onFocus = vi.fn()
+    render(
+      <EventCardContent
+        {...baseProps}
+        speaker="Dr. Ada Lovelace"
+        location="Main hall"
+        description="A practical lecture"
+        previewTrigger={{ ref, onFocus, "aria-describedby": "preview-1" }}
+      />
+    )
+
+    const link = screen.getByRole("link", { name: "Campus lecture" })
+    expect(ref).toHaveBeenCalledWith(link)
+    expect(link).toHaveAttribute("aria-describedby", "preview-1")
+    fireEvent.focus(link)
+    expect(onFocus).toHaveBeenCalledOnce()
+    expect(screen.getByText("Dr. Ada Lovelace")).toHaveAttribute("data-card-clip", "speaker")
+    expect(screen.getByText("Dr. Ada Lovelace")).toHaveClass("truncate")
+    expect(screen.getByText("Main hall")).toHaveAttribute("data-card-clip", "location")
+    expect(screen.getByText("Main hall")).toHaveClass("truncate")
+    expect(screen.getByText("A practical lecture")).toHaveAttribute("data-card-clip", "description")
+    expect(screen.getByText("A practical lecture")).toHaveClass("line-clamp-2")
+  })
 
   it("formats campus dates with the Russian locale when selected", () => {
     const previousLanguage = language.current

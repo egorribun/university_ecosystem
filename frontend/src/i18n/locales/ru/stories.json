@@ -14,6 +14,8 @@
     "submit": "Опубликовать сторис",
     "success": "Сторис успешно создана.",
     "previewAlt": "Предпросмотр обложки сторис",
+    "previewTitleFallback": "Заголовок",
+    "previewTextFallback": "Текст",
     "resetCover": "Убрать обложку"
   },
   "list": {

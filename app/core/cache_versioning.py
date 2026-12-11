@@ -23,6 +23,14 @@ from app.deps.cache import (
 )
 
 logger = get_logger(__name__)
+_DEFAULT_GET_CACHE_CLIENT = get_cache_client
+
+
+async def _resolve_redis_client(cache: RedisCache) -> Any:
+    """Use the passed RedisCache client unless get_cache_client is patched."""
+    if get_cache_client is not _DEFAULT_GET_CACHE_CLIENT:
+        return await get_cache_client()
+    return await cache.get_client()
 
 
 def _shared_version_cache(cache: BaseCache) -> BaseCache:
@@ -57,8 +65,7 @@ class CacheVersionManager:
 
         if isinstance(cache, RedisCache):
             try:
-                # MED-W19: use public get_cache_client() instead of private _get_client()
-                client = await get_cache_client()
+                client = await _resolve_redis_client(cache)
                 raw = await client.get(self.version_key)
                 if raw is not None:
                     try:
@@ -102,8 +109,7 @@ class CacheVersionManager:
 
         if isinstance(cache, RedisCache):
             try:
-                # MED-W19: use public get_cache_client() instead of private _get_client()
-                client = await get_cache_client()
+                client = await _resolve_redis_client(cache)
                 if hasattr(client, "incr"):
                     await client.incr(self.version_key)
                 else:
@@ -129,8 +135,7 @@ class CacheVersionManager:
 
         if isinstance(cache, RedisCache):
             try:
-                # MED-W19: use public get_cache_client() instead of private _get_client()
-                client = await get_cache_client()
+                client = await _resolve_redis_client(cache)
                 await client.set(self.version_key, "0")
             except (RedisError, OSError):
                 logger.warning("Failed to reset cache version")

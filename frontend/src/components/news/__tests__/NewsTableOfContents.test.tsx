@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest"
 
 const { mediaMock, observerState } = vi.hoisted(() => ({
   mediaMock: vi.fn(),
@@ -85,6 +85,10 @@ describe("NewsTableOfContents", () => {
         }
       }
     )
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
   })
 
   it("renders nothing when there are fewer than 3 headings", () => {

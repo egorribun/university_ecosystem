@@ -257,7 +257,12 @@ async def test_email_password_compliance_and_media_adapters() -> None:
     auth.initiate_email_change = AsyncMock(return_value=user)
     auth.confirm_email_change = AsyncMock(return_value=user)
     own_out = AsyncMock(return_value=expected)
-    with patch.object(api, "_own_profile_out", own_out):
+    with (
+        patch.object(api, "_own_profile_out", own_out),
+        patch.object(
+            api, "confirm_email_change_locked", AsyncMock(return_value=user)
+        ) as confirm_email,
+    ):
         result = await call_injected(
             api.change_email,
             schemas.UserEmailChangeIn(email="new@example.com", password="pw"),
@@ -275,6 +280,7 @@ async def test_email_password_compliance_and_media_adapters() -> None:
             provides={"AuthService": auth, "AsyncDatabaseSession": db},
         )
     assert result is expected
+    confirm_email.assert_awaited_once_with(auth, user, "token", request)
 
     auth.change_password = AsyncMock(return_value=(True, 2))
     result = await call_injected(
@@ -360,7 +366,10 @@ async def test_create_and_list_users_roles() -> None:
     service = MagicMock()
     service.create_user = AsyncMock(return_value=user)
     expected = object()
-    with _patch_user_out(expected):
+    with (
+        _patch_user_out(expected),
+        patch.object(api, "create_admin_user", AsyncMock(return_value=user)),
+    ):
         assert (
             await call_injected(
                 api.create_user,
@@ -613,6 +622,8 @@ async def test_admin_user_list_uses_the_authenticated_subject_for_full_profiles(
             request: Request,
             current_user: UserDTO | None = None,
             filters: schemas.UserSearchFilter | None = None,
+            *,
+            is_admin: bool | None = None,
         ) -> list[UserDTO]:
             return self.users
 

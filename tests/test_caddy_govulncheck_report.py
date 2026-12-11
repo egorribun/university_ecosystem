@@ -562,7 +562,28 @@ class CaddyReportTests(unittest.TestCase):
                 newline="\n",
             )
             python3.chmod(0o700)
-            bash = shutil.which("bash")
+            bash_candidates = (
+                [
+                    Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+                    / "Git"
+                    / "bin"
+                    / "bash.exe",
+                    Path(r"C:\Program Files\Git\bin\bash.exe"),
+                ]
+                if os.name == "nt"
+                else []
+            )
+            which_bash = shutil.which("bash")
+            if which_bash is not None:
+                bash_candidates.append(Path(which_bash))
+            bash = next(
+                (
+                    str(candidate)
+                    for candidate in bash_candidates
+                    if candidate.is_file()
+                ),
+                None,
+            )
             if bash is None:
                 self.fail(
                     "bash is required to execute the reviewed Caddy scan step; "

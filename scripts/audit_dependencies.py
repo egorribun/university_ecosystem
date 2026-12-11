@@ -3,7 +3,9 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import pathlib
+import shutil
 import subprocess
 import sys
 from typing import TYPE_CHECKING, Any
@@ -29,7 +31,7 @@ def load_allowlist(path: pathlib.Path) -> dict[str, Any]:
     if not path.exists():
         raise AuditFailure(f"Allowlist file not found: {path}")
 
-    data = yaml.safe_load(path.read_text()) or {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     return data
 
 
@@ -51,12 +53,24 @@ def ensure_not_expired(entries: Iterable[dict[str, Any]], *, label: str) -> None
 
 
 def collect_npm_advisory_ids(package_dir: pathlib.Path) -> set[str]:
-    cmd = ["npm", "audit", "--audit-level=high", "--json"]
-    import os
-
-    result = subprocess.run(  # noqa: S603
-        cmd, cwd=package_dir, capture_output=True, text=True, shell=os.name == "nt"
+    npm_executable = (
+        (shutil.which("npm.cmd") or shutil.which("npm") or "npm")
+        if os.name == "nt"
+        else (shutil.which("npm") or "npm")
     )
+    cmd = [npm_executable, "audit", "--audit-level=high", "--json"]
+    try:
+        result = subprocess.run(  # noqa: S603
+            cmd,
+            cwd=package_dir,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            timeout=120,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise AuditFailure(f"npm audit failed to execute: {exc}") from exc
 
     if result.returncode not in (0, 1):
         raise AuditFailure(f"npm audit failed: {result.stderr or result.stdout}")
@@ -110,7 +124,7 @@ def validate_npm_overrides(
     if not package_json.exists():
         raise AuditFailure(f"package.json not found at {package_json}")
 
-    package_data = json.loads(package_json.read_text())
+    package_data = json.loads(package_json.read_text(encoding="utf-8"))
     configured_overrides = package_data.get("overrides") or {}
 
     for entry in overrides:

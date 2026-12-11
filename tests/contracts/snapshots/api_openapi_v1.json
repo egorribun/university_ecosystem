@@ -2819,10 +2819,10 @@
           }
         },
         "required": [
-          "title",
-          "content",
           "created_at",
-          "id"
+          "id",
+          "title",
+          "content"
         ],
         "title": "NewsOut",
         "type": "object"
@@ -7545,7 +7545,6 @@
         },
         "summary": "Logout",
         "tags": [
-          "auth",
           "auth"
         ]
       }

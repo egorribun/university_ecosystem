@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 # MED-W19: converted from BaseHTTPMiddleware to a raw ASGI middleware so that
 # `send` is a proper parameter rather than the non-standard
 # request.scope["asgi"]["send"] accessor.  This also avoids BaseHTTPMiddleware's
@@ -17,6 +19,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.exceptions.handlers import asgi_json_problem
 from app.core.localization import resolve_locale
+
+_ASCII_DIGITS_RE = re.compile(r"[0-9]+")
 
 
 class ContentSizeLimitMiddleware:
@@ -64,41 +68,30 @@ class ContentSizeLimitMiddleware:
         # HTTP routes under /ws (including POST /ws/ticket) still have bounded bodies.
 
         # Fast path: Content-Length declared → reject immediately, no body read.
-        cl_header = request.headers.get("content-length")
+        cl_headers = request.headers.getlist("content-length")
+        has_transfer_encoding = "transfer-encoding" in request.headers
+        if len(cl_headers) > 1 or (cl_headers and has_transfer_encoding):
+            await self._send_invalid_content_length(request, send)
+            return
+
+        cl_header = cl_headers[0] if cl_headers else None
         if cl_header is not None:
-            try:
-                cl = int(cl_header)
-            except ValueError:
-                locale = resolve_locale(request=request)
-                # MED-W19: send is passed as a proper parameter, not via scope
-                await asgi_json_problem(
-                    send,
-                    status_code=HTTP_400_BAD_REQUEST,
-                    title_key="titles.bad_request",
-                    detail_key="errors.config.invalid_content_length",
-                    locale=locale,
-                    instance=str(request.url),
-                )
+            normalized_cl = cl_header.strip(" \t")
+            if not _ASCII_DIGITS_RE.fullmatch(normalized_cl):
+                await self._send_invalid_content_length(request, send)
                 return
+            cl = int(normalized_cl)
             if cl > self._max_bytes:
-                locale = resolve_locale(request=request)
-                await asgi_json_problem(
-                    send,
-                    status_code=HTTP_413_CONTENT_TOO_LARGE,
-                    title_key="titles.bad_request",
-                    detail_key="errors.config.payload_too_large",
-                    locale=locale,
-                    instance=str(request.url),
-                    limit=self._max_bytes // (1024 * 1024),
-                )
+                await self._send_payload_error(request, send)
                 return
 
         # Slow path: chunked / unknown length — stream, accumulate, replay.
         # Extend to DELETE because RFC 9110 permits DELETE with a body, and
         # payloads without Content-Length would bypass the fast path.
+        # Enforce streaming limits whenever Transfer-Encoding is present on any method.
         method = request.method.upper()
         has_body = method in {"POST", "PUT", "PATCH", "DELETE"}
-        if has_body and cl_header is None:
+        if has_transfer_encoding or (has_body and cl_header is None):
             new_request, rejected = await self._read_and_replay_body(request, send)
             if rejected:
                 return
@@ -132,20 +125,9 @@ class ContentSizeLimitMiddleware:
         # temp file on disk when data exceeds max_size — a blocking open() syscall.
         # Run construction in a thread pool to keep the event loop responsive.
         _threshold = self._MEM_BUFFER_THRESHOLD
-        # Fast-path for data knowing length is small (RAM only without spooled threads)
-        cl_header = request.headers.get("content-length")
-        if cl_header is not None and int(cl_header) <= _threshold:
-            chunks: list[bytes] = []
-            async for chunk in request.stream():
-                chunks.append(chunk)
-            body_bytes = b"".join(chunks)
-            if len(body_bytes) > self._max_bytes:
-                # Should not happen if cl_header exists, but keep safety parity
-                await self._send_payload_error(request, send)
-                return None, True
-            return self._build_replay(request, body_bytes), False
 
-        # Slow-path for chunked data or huge files
+        # Stream chunked / unknown-length bodies into RAM up to _threshold,
+        # spilling to a SpooledTemporaryFile above that.
         buffer = bytearray()
         tmpfile: Any = None
         accumulated = 0
@@ -198,6 +180,19 @@ class ContentSizeLimitMiddleware:
             return {"type": "http.request", "body": body_bytes, "more_body": False}
 
         return Request(request.scope, receive=_replay_receive)
+
+    async def _send_invalid_content_length(self, request: Request, send: Send) -> None:
+        """Send a 400 error response via the ASGI send callable."""
+        locale = resolve_locale(request=request)
+        # MED-W19: send is passed as a proper parameter, not via scope
+        await asgi_json_problem(
+            send,
+            status_code=HTTP_400_BAD_REQUEST,
+            title_key="titles.bad_request",
+            detail_key="errors.config.invalid_content_length",
+            locale=locale,
+            instance=str(request.url),
+        )
 
     async def _send_payload_error(self, request: Request, send: Send) -> None:
         """Send a 413 error response via the ASGI send callable."""

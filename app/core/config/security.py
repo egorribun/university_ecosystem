@@ -205,8 +205,6 @@ class SecuritySettings(
     """
 
     # ── General ──────────────────────────────────────────────────────────────
-    api_v2_prefix: str = "/api/v2"
-    monitoring_heavy_probe_enabled: bool = False
     geoip_database_path: str | None = None
 
     # ── ABAC & Subnet Security ─────────────────────────────────────────────

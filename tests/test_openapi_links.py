@@ -6,18 +6,9 @@ of the links.
 
 from __future__ import annotations
 
-import os
-
 import pytest
 import schemathesis
 from fastapi.testclient import TestClient
-
-# Prevent any loopback address parsing issue in httpx if it leaks
-for proxy_key in ["no_proxy", "NO_PROXY"]:
-    if proxy_key in os.environ:
-        os.environ[proxy_key] = ",".join(
-            item for item in os.environ[proxy_key].split(",") if ":" not in item
-        )
 
 from app.main import app
 

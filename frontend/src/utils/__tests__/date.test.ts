@@ -117,6 +117,13 @@ describe("formatRelativeTime", () => {
     expect(formatRelativeTime(ago(60 * 86400), "en-US")).toBe("2 months ago")
     expect(formatRelativeTime(ago(-95 * 86400), "en-US")).toBe("in 3 months")
   })
+
+  it("returns empty string for invalid dates", () => {
+    expect(formatRelativeTime("invalid-date", "en-US")).toBe("")
+    expect(
+      formatRelativeTime(new Date("2025-06-01T12:00:00Z"), "en-US", new Date("invalid-now"))
+    ).toBe("")
+  })
 })
 
 // ---------------------------------------------------------------------------

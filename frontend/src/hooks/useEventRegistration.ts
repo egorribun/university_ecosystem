@@ -2,12 +2,13 @@ import {
   useState,
   useEffect,
   useCallback,
-  useLayoutEffect,
+  useContext,
   useMemo,
   useOptimistic,
   useRef,
   useTransition,
 } from "react"
+import { QueryClientContext } from "@tanstack/react-query"
 import { isAxiosError } from "axios"
 import api from "@/api/client"
 import type { EventAttendanceOut } from "@/api/generated/types.gen"
@@ -15,6 +16,7 @@ import type { Event } from "@/types/Event"
 import type { User } from "@/types/User"
 import { useTranslation } from "react-i18next"
 import { requestPushEducation } from "@/app/pwaEvents"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 
 /** Keys for local storage */
 const regKey = (eventId: string, userId: number | string) => `event:reg:${eventId}:${userId}`
@@ -50,6 +52,7 @@ export function useEventRegistration({
   onNotify,
 }: UseEventRegistrationOptions) {
   const { t } = useTranslation(["events"])
+  const queryClient = useContext(QueryClientContext)
   const userId = user?.id
   const [isRegistered, setIsRegistered] = useState(initialRegistered)
   const [participantCount, setParticipantCount] = useState(initialParticipantCount)
@@ -61,17 +64,27 @@ export function useEventRegistration({
   }))
   const activeScopeRef = useRef<RegistrationScope | null>(stateScope)
   const restoringScopeRef = useRef<RegistrationScope | null>(null)
+  const inFlightScopeRef = useRef<RegistrationScope | null>(null)
+  const persistedQrKeyRef = useRef<string | null>(null)
   const [pendingOperations, setPendingOperations] = useState<
     ReadonlyMap<RegistrationScope, ReadonlySet<symbol>>
   >(() => new Map())
   const [, startTransition] = useTransition()
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     activeScopeRef.current = stateScope
+    if (userId == null && persistedQrKeyRef.current !== null) {
+      try {
+        localStorage.removeItem(persistedQrKeyRef.current)
+      } catch {
+        // ignore
+      }
+      persistedQrKeyRef.current = null
+    }
     return () => {
       activeScopeRef.current = null
     }
-  }, [stateScope])
+  }, [stateScope, userId])
 
   const isCurrentScope = useCallback(
     (operationScope: RegistrationScope) => activeScopeRef.current === operationScope,
@@ -270,6 +283,8 @@ export function useEventRegistration({
   const register = async (e?: React.MouseEvent) => {
     if (e) e.stopPropagation()
     const operationScope = stateScope
+    if (inFlightScopeRef.current === operationScope) return
+    inFlightScopeRef.current = operationScope
     const releasePending = beginPendingOperation(operationScope)
     startTransition(async () => {
       try {
@@ -287,10 +302,13 @@ export function useEventRegistration({
           setQrToken(code)
           setParticipantCount((c) => c + 1)
           onNotify?.(t("events:card.messages.registerSuccess"))
+          void queryClient?.invalidateQueries({ queryKey: ["events"] })
           if (userId != null) requestPushEducation(String(userId))
           if (code && qrStorage !== "memory") {
+            const storageKey = qrKey(eventId, userId)
             try {
-              localStorage.setItem(qrKey(eventId, userId), code)
+              localStorage.setItem(storageKey, code)
+              persistedQrKeyRef.current = storageKey
             } catch {
               // ignore
             }
@@ -311,6 +329,7 @@ export function useEventRegistration({
             if (!isCurrentScope(operationScope)) return
             if (restored === "registered") {
               onNotify?.(t("events:card.messages.registerSuccess"))
+              void queryClient?.invalidateQueries({ queryKey: ["events"] })
               if (userId != null) requestPushEducation(String(userId))
               return
             }
@@ -323,6 +342,7 @@ export function useEventRegistration({
           onNotify?.(detail)
         }
       } finally {
+        if (inFlightScopeRef.current === operationScope) inFlightScopeRef.current = null
         releasePending()
       }
     })
@@ -331,6 +351,8 @@ export function useEventRegistration({
   const unregister = async (e?: React.MouseEvent) => {
     if (e) e.stopPropagation()
     const operationScope = stateScope
+    if (inFlightScopeRef.current === operationScope) return
+    inFlightScopeRef.current = operationScope
     const releasePending = beginPendingOperation(operationScope)
     startTransition(async () => {
       try {
@@ -345,8 +367,11 @@ export function useEventRegistration({
           setQrToken(undefined)
           setParticipantCount((c) => Math.max(0, c - 1))
           onNotify?.(t("events:card.messages.unregisterSuccess"))
+          void queryClient?.invalidateQueries({ queryKey: ["events"] })
           try {
-            localStorage.removeItem(qrKey(eventId, userId))
+            const storageKey = qrKey(eventId, userId)
+            localStorage.removeItem(storageKey)
+            if (persistedQrKeyRef.current === storageKey) persistedQrKeyRef.current = null
           } catch {
             // ignore
           }
@@ -366,6 +391,7 @@ export function useEventRegistration({
             if (!isCurrentScope(operationScope)) return
             if (restored === "unregistered") {
               onNotify?.(t("events:card.messages.unregisterSuccess"))
+              void queryClient?.invalidateQueries({ queryKey: ["events"] })
               return
             }
           }
@@ -377,6 +403,7 @@ export function useEventRegistration({
           onNotify?.(detail)
         }
       } finally {
+        if (inFlightScopeRef.current === operationScope) inFlightScopeRef.current = null
         releasePending()
       }
     })

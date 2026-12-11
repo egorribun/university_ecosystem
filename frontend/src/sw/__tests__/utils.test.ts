@@ -61,4 +61,19 @@ describe("service-worker utilities", () => {
     expect(sanitizeValue("too-deep", 6)).toBeUndefined()
     expect(sanitizeValue([[[[[[["too-deep"]]]]]]])).toEqual([[[[[[]]]]]])
   })
+
+  it("strips prototype-pollution keys and returns null-prototype records", () => {
+    const malicious = JSON.parse(
+      '{"__proto__":{"polluted":true},"constructor":{"prototype":{"evil":true}},"safe":"yes"}'
+    ) as Record<string, unknown>
+
+    const sanitized = sanitizeValue(malicious) as Record<string, unknown>
+
+    expect(Object.getPrototypeOf(sanitized)).toBeNull()
+    expect(Object.prototype.hasOwnProperty.call(sanitized, "__proto__")).toBe(false)
+    expect(Object.prototype.hasOwnProperty.call(sanitized, "constructor")).toBe(false)
+    expect(Object.prototype.hasOwnProperty.call(sanitized, "prototype")).toBe(false)
+    expect(sanitized.safe).toBe("yes")
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+  })
 })

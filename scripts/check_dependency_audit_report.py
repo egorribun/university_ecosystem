@@ -27,6 +27,25 @@ class PipAllowance:
     identifier: str
 
 
+@dataclass(frozen=True)
+class CargoFinding:
+    identifier: str
+    package: str
+    version: str
+
+
+@dataclass(frozen=True)
+class CargoAllowance:
+    identifier: str
+    package: str
+    version: str
+    lockfile: str
+
+
+_CARGO_ALLOWANCE_FIELDS = frozenset(
+    {"id", "package", "version", "lockfile", "owner", "reason", "expires"}
+)
+
 _PACKAGE_NORMALIZER = re.compile(r"[-_.]+")
 
 _CVSS_V3_METRICS: dict[str, frozenset[str]] = {
@@ -139,12 +158,12 @@ def _load_json_report(path: pathlib.Path) -> object:
         raise AuditReportError(f"audit report is not valid JSON: {exc}") from exc
 
 
-def _load_pip_allowlist(path: pathlib.Path) -> list[PipAllowance]:
+def _load_allowlist_root(path: pathlib.Path, *, mode: str) -> dict[str, object]:
     try:
         import yaml
     except ModuleNotFoundError as exc:
         raise AuditReportError(
-            "pip allowlist validation requires the PyYAML package"
+            f"{mode} allowlist validation requires the PyYAML package"
         ) from exc
 
     if not path.is_file():
@@ -153,11 +172,31 @@ def _load_pip_allowlist(path: pathlib.Path) -> list[PipAllowance]:
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise AuditReportError(f"could not load audit allowlist {path}: {exc}") from exc
+    return _mapping(raw, label="allowlist")
 
-    root = _mapping(raw, label="allowlist")
+
+def _require_unexpired(entry: dict[str, object], *, label: str) -> None:
+    expires_raw = entry.get("expires")
+    if isinstance(expires_raw, dt.datetime):
+        raise AuditReportError(f"{label}.expires must use YYYY-MM-DD")
+    if isinstance(expires_raw, dt.date):
+        expires = expires_raw
+    else:
+        expires_text = _nonempty_string(expires_raw, label=f"{label}.expires")
+        try:
+            expires = dt.date.fromisoformat(expires_text)
+        except ValueError as exc:
+            raise AuditReportError(f"{label}.expires must use YYYY-MM-DD") from exc
+    if expires < dt.datetime.now(dt.UTC).date():
+        raise AuditReportError(
+            f"{label} expired on {expires.isoformat()} and is invalid"
+        )
+
+
+def _load_pip_allowlist(path: pathlib.Path) -> list[PipAllowance]:
+    root = _load_allowlist_root(path, mode="pip")
     pip_policy = _mapping(root.get("pip"), label="allowlist.pip")
     entries = _list(pip_policy.get("advisories"), label="allowlist.pip.advisories")
-    today = dt.datetime.now(dt.UTC).date()
     allowances: list[PipAllowance] = []
     for index, raw_entry in enumerate(entries):
         label = f"allowlist.pip.advisories[{index}]"
@@ -166,26 +205,57 @@ def _load_pip_allowlist(path: pathlib.Path) -> list[PipAllowance]:
         package = _nonempty_string(entry.get("package"), label=f"{label}.package")
         _nonempty_string(entry.get("owner"), label=f"{label}.owner")
         _nonempty_string(entry.get("reason"), label=f"{label}.reason")
-
-        expires_raw = entry.get("expires")
-        if isinstance(expires_raw, dt.date):
-            expires = expires_raw
-        else:
-            expires_text = _nonempty_string(expires_raw, label=f"{label}.expires")
-            try:
-                expires = dt.date.fromisoformat(expires_text)
-            except ValueError as exc:
-                raise AuditReportError(f"{label}.expires must use YYYY-MM-DD") from exc
-        if expires < today:
-            raise AuditReportError(
-                f"{label} expired on {expires.isoformat()} and is invalid"
-            )
+        _require_unexpired(entry, label=label)
         allowances.append(
             PipAllowance(
                 package=_canonical_package(package),
                 identifier=identifier.casefold(),
             )
         )
+    return allowances
+
+
+def _exact_string(value: object, *, label: str) -> str:
+    text = _nonempty_string(value, label=label)
+    if text != value:
+        raise AuditReportError(f"{label} must not contain surrounding whitespace")
+    return text
+
+
+def _load_cargo_allowlist(path: pathlib.Path) -> list[CargoAllowance]:
+    """Load exact, lockfile-scoped RustSec allowances from the audit allowlist.
+
+    Every entry names one advisory, one crate version and one repository-relative
+    lockfile, with an owner, a reason and an expiry. Any malformed, duplicate or
+    expired entry invalidates the whole policy, whichever lockfile it names.
+    """
+
+    root = _load_allowlist_root(path, mode="cargo")
+    cargo_policy = _mapping(root.get("cargo"), label="allowlist.cargo")
+    entries = _list(cargo_policy.get("advisories"), label="allowlist.cargo.advisories")
+    allowances: list[CargoAllowance] = []
+    for index, raw_entry in enumerate(entries):
+        label = f"allowlist.cargo.advisories[{index}]"
+        entry = _mapping(raw_entry, label=label)
+        if set(entry) != _CARGO_ALLOWANCE_FIELDS:
+            missing = sorted(_CARGO_ALLOWANCE_FIELDS - set(entry))
+            unexpected = sorted(set(entry) - _CARGO_ALLOWANCE_FIELDS)
+            raise AuditReportError(
+                f"{label} fields do not match schema "
+                f"(missing: {missing}; unexpected: {unexpected})"
+            )
+        allowance = CargoAllowance(
+            identifier=_exact_string(entry["id"], label=f"{label}.id"),
+            package=_exact_string(entry["package"], label=f"{label}.package"),
+            version=_exact_string(entry["version"], label=f"{label}.version"),
+            lockfile=_exact_string(entry["lockfile"], label=f"{label}.lockfile"),
+        )
+        _nonempty_string(entry["owner"], label=f"{label}.owner")
+        _nonempty_string(entry["reason"], label=f"{label}.reason")
+        _require_unexpired(entry, label=label)
+        if allowance in allowances:
+            raise AuditReportError(f"{label} duplicates an earlier cargo allowance")
+        allowances.append(allowance)
     return allowances
 
 
@@ -334,7 +404,7 @@ def _validate_cvss_vector(value: object, *, label: str) -> None:
         )
 
 
-def _parse_cargo_findings(payload: object) -> list[dict[str, object]]:
+def _parse_cargo_findings(payload: object) -> list[CargoFinding]:
     root = _mapping(payload, label="cargo-audit report")
     required_sections = {
         "database",
@@ -410,18 +480,22 @@ def _parse_cargo_findings(payload: object) -> list[dict[str, object]]:
             "cargo-audit found/count/list fields are internally inconsistent"
         )
 
-    findings: list[dict[str, object]] = []
+    findings: list[CargoFinding] = []
     for index, raw_finding in enumerate(raw_findings):
         label = f"cargo-audit report.vulnerabilities.list[{index}]"
         finding = _mapping(raw_finding, label=label)
         advisory = _mapping(finding.get("advisory"), label=f"{label}.advisory")
         package = _mapping(finding.get("package"), label=f"{label}.package")
-        _nonempty_string(advisory.get("id"), label=f"{label}.advisory.id")
-        _nonempty_string(package.get("name"), label=f"{label}.package.name")
-        _nonempty_string(package.get("version"), label=f"{label}.package.version")
+        identifier = _nonempty_string(advisory.get("id"), label=f"{label}.advisory.id")
+        name = _nonempty_string(package.get("name"), label=f"{label}.package.name")
+        version = _nonempty_string(
+            package.get("version"), label=f"{label}.package.version"
+        )
         if "cvss" in advisory:
             _validate_cvss_vector(advisory.get("cvss"), label=f"{label}.advisory.cvss")
-        findings.append(finding)
+        findings.append(
+            CargoFinding(identifier=identifier, package=name, version=version)
+        )
     return findings
 
 
@@ -430,7 +504,25 @@ def validate_cargo_report(
     *,
     scanner_status: int,
     report_only: bool,
-) -> None:
+    allowlist_path: pathlib.Path | None = None,
+    lockfile: str | None = None,
+) -> list[CargoAllowance]:
+    """Validate a cargo-audit report and return the exact allowances it used.
+
+    Without an allowlist every finding blocks. With one, a finding passes only
+    when an unexpired entry names its advisory id, crate, crate version and the
+    audited lockfile exactly; an entry for that lockfile that matches no
+    finding blocks as dormant. Report-only validation accepts no allowlist.
+    """
+
+    if (allowlist_path is None) != (lockfile is None):
+        raise AuditReportError(
+            "cargo mode requires --allowlist and --lockfile together"
+        )
+    if report_only and allowlist_path is not None:
+        raise AuditReportError(
+            "cargo --report-only does not accept --allowlist or --lockfile"
+        )
     _validate_scanner_status(scanner_status)
     findings = _parse_cargo_findings(payload)
     if scanner_status == 0 and findings:
@@ -439,17 +531,49 @@ def validate_cargo_report(
         raise AuditReportError(
             "cargo-audit exited 1 but its report contains no findings"
         )
-    if findings and not report_only:
-        identifiers = ", ".join(
-            _nonempty_string(
-                _mapping(finding["advisory"], label="cargo advisory").get("id"),
-                label="cargo advisory.id",
-            )
-            for finding in findings
+    if report_only:
+        return []
+
+    audited_lockfile = ""
+    scoped_allowances: list[CargoAllowance] = []
+    if allowlist_path is not None:
+        audited_lockfile = _exact_string(lockfile, label="--lockfile")
+        scoped_allowances = [
+            allowance
+            for allowance in _load_cargo_allowlist(allowlist_path)
+            if allowance.lockfile == audited_lockfile
+        ]
+
+    used: list[CargoAllowance] = []
+    unapproved: list[CargoFinding] = []
+    for finding in findings:
+        candidate = CargoAllowance(
+            identifier=finding.identifier,
+            package=finding.package,
+            version=finding.version,
+            lockfile=audited_lockfile,
         )
+        if candidate not in scoped_allowances:
+            unapproved.append(finding)
+        elif candidate not in used:
+            used.append(candidate)
+
+    if unapproved:
+        identifiers = ", ".join(finding.identifier for finding in unapproved)
         raise AuditReportError(
             f"Rust high/critical/unknown vulnerability findings: {identifiers}"
         )
+
+    dormant = [allowance for allowance in scoped_allowances if allowance not in used]
+    if dormant:
+        formatted = ", ".join(
+            f"{allowance.identifier}:{allowance.package}@{allowance.version}"
+            for allowance in dormant
+        )
+        raise AuditReportError(
+            f"dormant Rust advisory allowances for {audited_lockfile}: {formatted}"
+        )
+    return used
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -460,6 +584,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--report", type=pathlib.Path, required=True)
     parser.add_argument("--scanner-status", type=int, required=True)
     parser.add_argument("--allowlist", type=pathlib.Path)
+    parser.add_argument(
+        "--lockfile",
+        help=(
+            "Repository-relative Cargo.lock audited by the cargo report; only "
+            "allowlist entries naming exactly this lockfile can approve findings."
+        ),
+    )
     parser.add_argument(
         "--report-only",
         action="store_true",
@@ -477,6 +608,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise AuditReportError("pip mode requires --allowlist")
             if args.report_only:
                 raise AuditReportError("--report-only is supported only in cargo mode")
+            if args.lockfile is not None:
+                raise AuditReportError("--lockfile is supported only in cargo mode")
             validate_pip_report(
                 payload,
                 scanner_status=args.scanner_status,
@@ -484,18 +617,24 @@ def main(argv: list[str] | None = None) -> int:
             )
             print("pip-audit report passed the known-vulnerability allowlist policy.")
         else:
-            if args.allowlist is not None:
-                raise AuditReportError("cargo mode does not accept --allowlist")
-            validate_cargo_report(
+            accepted = validate_cargo_report(
                 payload,
                 scanner_status=args.scanner_status,
                 report_only=args.report_only,
+                allowlist_path=args.allowlist,
+                lockfile=args.lockfile,
             )
             if args.report_only:
                 print(
                     "cargo-audit report is structurally valid and operationally complete."
                 )
             else:
+                for allowance in accepted:
+                    print(
+                        "Accepted exact cargo advisory allowance "
+                        f"{allowance.identifier} for {allowance.package} "
+                        f"{allowance.version} in {allowance.lockfile}."
+                    )
                 print("cargo-audit report contains no blocking findings.")
     except AuditReportError as exc:
         print(f"::error::{exc}", file=sys.stderr)

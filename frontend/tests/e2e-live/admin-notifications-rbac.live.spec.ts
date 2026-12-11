@@ -79,7 +79,7 @@ test("admin can read the seeded notification queue without changing it", async (
     const totalCount = typeof total === "number" ? total : 0
     expect(itemCount).toBeLessThanOrEqual(totalCount)
 
-    const emptyStateAlert = page.getByRole("alert").filter({
+    const emptyStateAlert = page.getByRole("status").filter({
       hasText: /No dead-lettered jobs at the moment\.|В отложенной очереди нет задач\./u,
     })
     const fetchErrorAlert = page

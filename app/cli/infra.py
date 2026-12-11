@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 from app.core.config import settings
 from app.core.database import engine
-from app.deps.cache import RedisCache, get_cache
+from app.deps.cache import RedisCache, TieredCache, get_cache
 from app.services.nats_messaging import get_nats_service
 
 app = typer.Typer(help="Infrastructure health checks.")
@@ -43,10 +43,12 @@ async def check_infra() -> None:
     # 2. Redis (Cache)
     try:
         cache = get_cache()
+        if isinstance(cache, TieredCache):
+            cache = cache.l2
         if isinstance(cache, RedisCache):
             from typing import Any, cast
 
-            client = await cache._get_client()
+            client = await cache.get_client()
             await cast(Any, client.ping())
             table.add_row(COMPONENT_REDIS, STATUS_ONLINE, "Ping successful")
         else:
@@ -78,12 +80,18 @@ async def check_infra() -> None:
         from app.services.storage import get_storage_backend
 
         try:
-            get_storage_backend(settings)
+            backend = get_storage_backend(settings)
+            if hasattr(backend, "exists"):
+                await asyncio.wait_for(
+                    backend.exists("__infra_health_probe__"), timeout=5.0
+                )
             table.add_row(
                 COMPONENT_S3,
                 STATUS_ONLINE,
                 f"Backend: {settings.storage_backend}",
             )
+        except TimeoutError:
+            table.add_row(COMPONENT_S3, STATUS_OFFLINE, "Connection timed out (5s)")
         except Exception as e:  # RZ-22-01-JUSTIFIED: health probe — reports status for any S3 error (reviewed TD-27-04)
             table.add_row(COMPONENT_S3, STATUS_OFFLINE, str(e))
     else:

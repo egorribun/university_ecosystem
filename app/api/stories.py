@@ -21,7 +21,7 @@ from app.api.deps import (
 )
 from app.api.deps.etag import cached_endpoint
 from app.api.utils import save_upload
-from app.api.validation import ensure_exists, raise_http_error
+from app.api.validation import raise_http_error, raise_not_found
 from app.core.cache_versioning import (
     STORIES_GENERATION_TTL_SECONDS,
     StoriesVersionResolver,
@@ -29,11 +29,8 @@ from app.core.cache_versioning import (
 from app.core.config import settings
 from app.core.di.read_replica import READ_COMPONENT
 from app.core.localization import (
-    DEFAULT_LOCALE,
-    SUPPORTED_LOCALES,
     resolve_locale,
 )
-from app.core.logging import get_logger
 from app.core.ratelimit import sensitive_route_limit
 from app.deps.cache import get_cache
 from app.schemas import schemas
@@ -44,13 +41,9 @@ from app.services.story_service import (
     StoryService,
 )
 
-logger = get_logger(__name__)
-
-
 router = APIRouter(prefix="/stories", tags=["stories"])
 
 _STORIES_LIST_CACHE_KEY = "stories:list"
-_CACHE_LOCALES: tuple[str, ...] = tuple(sorted({DEFAULT_LOCALE, *SUPPORTED_LOCALES}))
 
 
 stories_version_resolver = StoriesVersionResolver()
@@ -147,7 +140,7 @@ async def update_story(
             locale,
         )
     except ValueError:
-        ensure_exists(None, "stories", locale)
+        raise_not_found("stories", locale)
 
     cache = get_cache()
     await cache.invalidate("ue:stories:list:*", _STORIES_LIST_CACHE_KEY)
@@ -173,7 +166,7 @@ async def delete_story(
 
     deleted = await service.delete_story(story_id)
     if not deleted:
-        ensure_exists(None, "stories", locale)
+        raise_not_found("stories", locale)
 
     cache = get_cache()
     await cache.invalidate("ue:stories:list:*", _STORIES_LIST_CACHE_KEY)

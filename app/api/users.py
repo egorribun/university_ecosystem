@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
@@ -15,6 +16,7 @@ from fastapi import (
     BackgroundTasks,
     Depends,
     File,
+    HTTPException,
     Query,
     Request,
     UploadFile,
@@ -23,6 +25,10 @@ from fastapi.responses import Response
 
 import app.models as models
 from app.api import deps
+from app.api.auth.password_rejection import (
+    coded_password_rejection,
+    password_rejected_detail,
+)
 from app.api.deps import (
     get_current_admin_user_from_dishka,
     get_current_user_full,
@@ -35,10 +41,11 @@ from app.api.openapi_responses import (
     UNAUTHENTICATED,
     combine,
 )
-from app.api.validation import raise_validation_error
+from app.api.validation import raise_http_error, raise_validation_error
 from app.auth.mfa import count_remaining_recovery_codes
 from app.auth.rbac import PermissionChecker, SpiceDBUnavailableError
 from app.auth.relationships import sync_group_participant
+from app.auth.security import PasswordPolicyError
 from app.core.config import settings
 from app.core.di.read_replica import READ_COMPONENT
 from app.core.localization import resolve_locale
@@ -50,6 +57,7 @@ from app.schemas import schemas
 from app.schemas.dtos import UserAuthDTO, UserDTO
 from app.schemas.mappers.user_mapper import map_user_orm_to_dict
 from app.services.audit_service import AuditService
+from app.services.auth.email_change import confirm_email_change_locked
 from app.services.auth_service import AuthService
 from app.services.data_access import (
     batch_log_data_access,
@@ -58,6 +66,7 @@ from app.services.data_access import (
 from app.services.file_scanner import scan_for_malware
 from app.services.group_service import GroupService
 from app.services.notifications import create_notifications_for_users
+from app.services.user.admin_creation import create_admin_user
 from app.services.user.compliance_service import UserComplianceService
 from app.services.user.media_service import UserMediaService
 from app.services.user.profile_service import UserProfileService
@@ -144,7 +153,11 @@ def _enforce_profile_cache_integrity(request: Request) -> None:
     # remain authoritative for the returned profile.
     try:
         val = payload["expiresAt"]
+        if isinstance(val, bool):
+            raise ValueError("boolean expiresAt is invalid")
         if isinstance(val, (int, float)):
+            if not math.isfinite(val):
+                raise ValueError("non-finite expiresAt is invalid")
             expires_at = datetime.fromtimestamp(val / 1000.0, UTC)
         else:
             expires_at = datetime.fromisoformat(str(val))
@@ -154,7 +167,7 @@ def _enforce_profile_cache_integrity(request: Request) -> None:
         if datetime.now(UTC) > expires_at:
             # An expired signed envelope is a cache miss; its data is never read.
             return
-    except (ValueError, TypeError, OSError):
+    except (ValueError, TypeError, OSError, OverflowError):
         raise_validation_error("errors.profile_cache.invalid_expires_at", locale)
 
 
@@ -183,7 +196,15 @@ async def reset_password(
     request: Request,
     auth_service: FromDishka[AuthService],
 ) -> dict[str, bool]:
-    await auth_service.perform_password_reset(payload.token, payload.password, request)
+    try:
+        await auth_service.perform_password_reset(
+            payload.token, payload.password, request
+        )
+    except HTTPException as exc:
+        # A rejected new password names its field and rule for the form.
+        if (coded := coded_password_rejection(exc)) is None:
+            raise
+        raise coded from exc
     return {"ok": True}
 
 
@@ -282,7 +303,9 @@ async def verify_email_change(
     auth_service: FromDishka[AuthService],
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
 ) -> schemas.UserOut:
-    user_dto = await auth_service.confirm_email_change(user, payload.token, request)
+    user_dto = await confirm_email_change_locked(
+        auth_service, user, payload.token, request
+    )
     return await _own_profile_out(db, user, user_dto)
 
 
@@ -299,7 +322,13 @@ async def change_password(
     _: None = Depends(require_fresh_mfa),
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
 ) -> schemas.PasswordChangeOut:
-    ok, revoked = await auth_service.change_password(user, payload, request)
+    try:
+        ok, revoked = await auth_service.change_password(user, payload, request)
+    except HTTPException as exc:
+        # A rejected new password names its field and rule for the form.
+        if (coded := coded_password_rejection(exc)) is None:
+            raise
+        raise coded from exc
     return schemas.PasswordChangeOut(ok=ok, revoked_sessions=revoked)
 
 
@@ -357,7 +386,8 @@ async def upload_avatar(
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
     service: FromDishka[UserMediaService],
 ) -> schemas.UserOut:
-    await scan_for_malware(file, locale=None, size_bytes=file.size)
+    locale = resolve_locale(request=request, user=user)
+    await scan_for_malware(file, locale=locale, size_bytes=file.size)
     user_dto = await service.upload_avatar(user, file)
     return await _own_profile_out(db, user, user_dto)
 
@@ -378,7 +408,8 @@ async def upload_cover(
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
     service: FromDishka[UserMediaService],
 ) -> schemas.UserOut:
-    await scan_for_malware(file, locale=None, size_bytes=file.size)
+    locale = resolve_locale(request=request, user=user)
+    await scan_for_malware(file, locale=locale, size_bytes=file.size)
     user_dto = await service.upload_cover(user, file)
     return await _own_profile_out(db, user, user_dto)
 
@@ -429,14 +460,18 @@ async def create_user(
     service: FromDishka[UserComplianceService],
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> schemas.UserOut:
-    from fastapi import HTTPException
-
     try:
-        user_dto = await service.create_user(data, request, user)
+        user_dto = await create_admin_user(
+            service.uow, service.audit, data, request, user
+        )
+    except PasswordPolicyError as exc:
+        raise HTTPException(
+            status_code=400, detail=password_rejected_detail(str(exc), exc)
+        ) from exc
     except ValueError as exc:
-        # AUD-392: password-policy violations are raised as ValueError before any
-        # write.  Map them to 400 as registration does instead of an unhandled 500.
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        locale = resolve_locale(request=request, user=user)
+        logger.debug("Admin create_user validation failed: %s", exc)
+        raise_http_error(400, "errors.common.bad_request", locale)
     # Best-effort SpiceDB group sync after the create commit.
     await sync_group_participant(user_dto.id, None, data.group_id)
     return schemas.UserOut.model_validate(user_dto)
@@ -473,10 +508,12 @@ async def get_users(
     Full profiles require the SpiceDB admin permission as well as the role column;
     an unreachable authorization service degrades to the public view.
     """
+    is_admin = await _is_spicedb_admin(checker, current_user)
     users = await service.get_users(
         request,
         current_user,
         filters=filters,
+        is_admin=is_admin,
     )
 
     # Log data access for each fetched user
@@ -492,7 +529,7 @@ async def get_users(
     ]
     bg.add_task(batch_log_data_access, db, entries=log_entries, request=request)
 
-    if not await _is_spicedb_admin(checker, current_user):
+    if not is_admin:
         # Force strict serialization to public schema for non-admins
         return [
             schemas.UserPublicOut.model_validate(u, from_attributes=True) for u in users

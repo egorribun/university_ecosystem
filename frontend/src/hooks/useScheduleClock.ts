@@ -1,10 +1,15 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 
 const TICKER_INTERVAL_MS = 30_000
+const SSR_EPOCH_DATE = new Date(0)
+const subscribeToHydration = () => () => undefined
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
 
 /** Share an actual minute-granular instant without creating a second active ticker. */
 export function useScheduleClock(enabled = true): Date {
-  const [nowTick, setNowTick] = useState(() => new Date())
+  const isClient = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
+  const [nowTick, setNowTick] = useState(() => (isClient ? new Date() : SSR_EPOCH_DATE))
 
   useEffect(() => {
     if (!enabled) return
@@ -29,5 +34,5 @@ export function useScheduleClock(enabled = true): Date {
     }
   }, [enabled])
 
-  return nowTick
+  return isClient ? nowTick : SSR_EPOCH_DATE
 }

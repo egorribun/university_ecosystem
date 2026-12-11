@@ -136,7 +136,11 @@ test("real wrong-password acceptance checks localized generic feedback without e
   assert.match(loginRoute, /lazy\(\(\) => import\(["']@\/pages\/Login["']\)\)/u)
   assert.match(loginRoute, /component:\s*Login/u)
   assert.match(loginPage, /<LoginCredentialForm\s+form=\{form\}\s*\/>/u)
-  assert.match(loginFlow, /resolveAuthErrorMessage\(error,\s*t\(["']auth:login\.error["']\)\)/u)
+  // The generic message is the fallback; a later argument covers an unreachable server.
+  assert.match(
+    loginFlow,
+    /resolveAuthErrorMessage\(\s*error,\s*t\(["']auth:login\.error["']\)[,)]/u
+  )
   assert.match(loginForm, /id="email"/u)
   assert.match(loginForm, /id="password"/u)
   assert.match(loginForm, /id="login-submit"/u)

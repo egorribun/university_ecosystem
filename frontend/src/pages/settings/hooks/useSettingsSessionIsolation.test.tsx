@@ -49,7 +49,9 @@ vi.mock("@/api/mfa", () => ({
   deleteTotpEnrollment: mocks.deleteTotpEnrollment,
   deletePendingTotpEnrollment: mocks.deletePendingTotpEnrollment,
 }))
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+}))
 const account = (id: string) =>
   ({
     id,

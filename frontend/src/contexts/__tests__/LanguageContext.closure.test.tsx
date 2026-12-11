@@ -29,6 +29,8 @@ afterEach(async () => {
   vi.unstubAllGlobals()
   window.localStorage.clear()
   delete window.__UE_SELECTED_LANG__
+  Reflect.deleteProperty(window, "__UE_THEME_INIT_SCRIPT_RAN__")
+  document.documentElement.removeAttribute("data-render-mode")
   await act(async () => {
     await i18n.changeLanguage("ru")
   })
@@ -283,5 +285,37 @@ describe("LanguageContext browser branches", () => {
 
     view.unmount()
     expect(secondOff).toHaveBeenCalledWith("languageChanged", expect.any(Function))
+  })
+
+  it("starts SSR hydration in fallback language when cookie is absent and reconciles localStorage override post-mount", async () => {
+    window.localStorage.setItem("ue:language", "en")
+    window.__UE_SELECTED_LANG__ = "en"
+    Reflect.set(window, "__UE_THEME_INIT_SCRIPT_RAN__", true)
+
+    expect(resolveInitialLanguage(i18n)).toBe("ru")
+
+    render(<Probe />, { wrapper })
+    await waitFor(() => expect(screen.getByRole("button")).toHaveTextContent("en:en,ru"))
+    expect(document.cookie).toContain("ue:language=en")
+  })
+
+  it("prefers the ue:language cookie during initial browser resolution", () => {
+    document.cookie = "ue:language=en; Path=/"
+    window.__UE_SELECTED_LANG__ = "ru"
+    Reflect.set(window, "__UE_THEME_INIT_SCRIPT_RAN__", true)
+
+    expect(resolveInitialLanguage(i18n)).toBe("en")
+  })
+
+  it("honors __UE_SELECTED_LANG__ on static-spa shells even without a cookie", () => {
+    document.documentElement.setAttribute("data-render-mode", "static-spa")
+    window.__UE_SELECTED_LANG__ = "en"
+    Reflect.set(window, "__UE_THEME_INIT_SCRIPT_RAN__", true)
+
+    expect(resolveInitialLanguage(i18n)).toBe("en")
+  })
+
+  it("falls back to the default language in browser when i18n language is unsupported", () => {
+    expect(resolveInitialLanguage({ language: "de" } as I18nInstance)).toBe("ru")
   })
 })

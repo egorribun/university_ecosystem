@@ -14,6 +14,7 @@ from typing import Literal
 from urllib.parse import unquote
 
 from PIL import Image
+from redis.exceptions import RedisError
 
 from app.core.config import settings
 from app.core.logging import get_logger
@@ -25,7 +26,9 @@ from app.utils.images import (
 )
 
 try:
-    import pillow_avif  # noqa: F401 - registers AVIF handler with Pillow
+    import pillow_avif  # registers AVIF handler with Pillow
+
+    del pillow_avif
 except ImportError:
     pass
 
@@ -41,12 +44,16 @@ def _cache_encode(data: bytes, mime: str) -> bytes:
 
 def _cache_decode(payload: bytes) -> tuple[bytes, str]:
     obj = json.loads(payload)
-    return base64.b64decode(obj["d"]), str(obj["m"])
+    if not isinstance(obj, dict):
+        raise ValueError("Invalid cached image payload")
+    return base64.b64decode(obj["d"], validate=True), str(obj["m"])
 
 
 # Bound retained transformed bytes to one day. User media is revalidated on
 # every cache hit, but expired entries should not linger in Redis for a week.
 _CACHE_TTL = 24 * 60 * 60
+_MAX_SOURCE_IMAGE_BYTES = 50 * 1024 * 1024
+_MAX_PATH_UNQUOTE_ITERATIONS = 8
 
 
 class _ImageTransformRuntime:
@@ -61,18 +68,32 @@ class _ImageTransformRuntime:
         self._slots: weakref.WeakKeyDictionary[
             asyncio.AbstractEventLoop, weakref.ReferenceType[asyncio.Semaphore]
         ] = weakref.WeakKeyDictionary()
+        self._original_slots: weakref.WeakKeyDictionary[
+            asyncio.AbstractEventLoop, weakref.ReferenceType[asyncio.Semaphore]
+        ] = weakref.WeakKeyDictionary()
 
-    def slots_for_running_loop(self) -> asyncio.Semaphore:
+    def _slots_for_loop(
+        self,
+        table: weakref.WeakKeyDictionary[
+            asyncio.AbstractEventLoop, weakref.ReferenceType[asyncio.Semaphore]
+        ],
+    ) -> asyncio.Semaphore:
         loop = asyncio.get_running_loop()
         with self._lock:
-            reference = self._slots.get(loop)
+            reference = table.get(loop)
             slots = reference() if reference is not None else None
             if slots is None:
                 slots = asyncio.Semaphore(self.limit)
                 # A strong semaphore value can retain its bound loop through
                 # asyncio internals. Weak references allow closed loops to die.
-                self._slots[loop] = weakref.ref(slots)
+                table[loop] = weakref.ref(slots)
             return slots
+
+    def slots_for_running_loop(self) -> asyncio.Semaphore:
+        return self._slots_for_loop(self._slots)
+
+    def original_slots_for_running_loop(self) -> asyncio.Semaphore:
+        return self._slots_for_loop(self._original_slots)
 
 
 _image_transform_runtime = _ImageTransformRuntime(
@@ -165,7 +186,13 @@ async def get_transformed_image(
             if " " in source_path or not await backend.exists(source_path):
                 try:
                     await redis_client.delete(redis_key)
-                except (ConnectionError, TimeoutError, OSError, RuntimeError) as exc:
+                except (
+                    RedisError,
+                    ConnectionError,
+                    TimeoutError,
+                    OSError,
+                    RuntimeError,
+                ) as exc:  # RZ-22-01
                     logger.warning("Redis stale image eviction failed: %s", exc)
                 if " " not in source_path:
                     raise ValueError(f"Could not load image: {path}")
@@ -174,18 +201,47 @@ async def get_transformed_image(
                 # authorize cached bytes from a deleted original or fallback.
             else:
                 # Safe JSON deserialization — no code execution risk.
-                data, mime = _cache_decode(cached_payload)
-                _validate_image_payload(data, max_pixels=_configured_image_max_pixels())
-                return data, mime
-    except (ConnectionError, TimeoutError, OSError, RuntimeError) as exc:
+                try:
+                    data, mime = _cache_decode(cached_payload)
+                    _validate_image_payload(
+                        data, max_pixels=_configured_image_max_pixels()
+                    )
+                except ImagePixelLimitError:
+                    raise
+                except (ValueError, KeyError, TypeError) as exc:
+                    logger.warning(
+                        "Redis cached image payload corrupt (%s)", type(exc).__name__
+                    )
+                    try:
+                        await redis_client.delete(redis_key)
+                    except (
+                        RedisError,
+                        ConnectionError,
+                        TimeoutError,
+                        OSError,
+                        RuntimeError,
+                    ) as d_exc:  # RZ-22-01
+                        logger.warning("Redis corrupt image eviction failed: %s", d_exc)
+                else:
+                    return data, mime
+    except (
+        RedisError,
+        ConnectionError,
+        TimeoutError,
+        OSError,
+        RuntimeError,
+    ) as exc:  # RZ-22-01
         # RZ-20-04: Narrowed from bare Exception — Redis unavailability.
         logger.warning("Redis cache read failed (%s)", type(exc).__name__)
     needs_transform = format_preference != "original" or width is not None
     runtime = _image_transform_runtime
-    if needs_transform:
-        # Wait before reading: queued requests must not retain image bytes.
-        slots = runtime.slots_for_running_loop()
-        await slots.acquire()
+    # Wait before reading: queued requests must not retain image bytes.
+    slots = (
+        runtime.slots_for_running_loop()
+        if needs_transform
+        else runtime.original_slots_for_running_loop()
+    )
+    await slots.acquire()
 
     handed_to_worker = False
     try:
@@ -221,7 +277,7 @@ async def get_transformed_image(
             partial(_release_image_slot, asyncio.get_running_loop(), slots)
         )
     finally:
-        if needs_transform and not handed_to_worker:
+        if not handed_to_worker:
             slots.release()
 
     try:
@@ -234,7 +290,13 @@ async def get_transformed_image(
             redis_client = await get_cache_client()
             payload = _cache_encode(transformed_data, mime)
             await redis_client.set(redis_key, payload, ex=_CACHE_TTL)
-        except (ConnectionError, TimeoutError, OSError, RuntimeError) as exc:
+        except (
+            RedisError,
+            ConnectionError,
+            TimeoutError,
+            OSError,
+            RuntimeError,
+        ) as exc:  # RZ-22-01
             # RZ-20-04: Narrowed — Redis write failure is non-fatal.
             logger.warning("Redis cache write failed (%s)", type(exc).__name__)
 
@@ -248,7 +310,12 @@ async def get_transformed_image(
         return source_bytes, _guess_mime(path)
 
 
-async def _fetch_source_bytes(backend: StorageBackend, path: str) -> bytes:
+async def _fetch_source_bytes(
+    backend: StorageBackend,
+    path: str,
+    *,
+    max_bytes: int = _MAX_SOURCE_IMAGE_BYTES,
+) -> bytes:
     """Read source bytes from backend.
 
     RZ-2 (audit 2026-03-05): Uses the abstract backend.read_file() method
@@ -258,13 +325,17 @@ async def _fetch_source_bytes(backend: StorageBackend, path: str) -> bytes:
     normalized_path = _backend_source_path(backend, path)
 
     try:
-        return await backend.read_file(normalized_path)
+        data = await backend.read_file(normalized_path, max_bytes=max_bytes)
     except FileNotFoundError:
         # Fallback for potential space/underscore mismatch
         if " " in normalized_path:
             underscored = normalized_path.replace(" ", "_")
-            return await backend.read_file(underscored)
-        raise
+            data = await backend.read_file(underscored, max_bytes=max_bytes)
+        else:
+            raise
+    if len(data) > max_bytes:
+        raise ValueError(f"Source image exceeds maximum size ({max_bytes} bytes)")
+    return data
 
 
 def _backend_source_path(backend: StorageBackend, path: str) -> str:
@@ -290,13 +361,16 @@ def _sanitize_path_input(path: str) -> str:
     Returns the cleaned relative path string.
     Raises ValueError if the path is malicious.
     """
-    # Step 1: URL-decode iteratively to catch multi-encoded sequences
+    # Step 1: URL-decode iteratively (bounded) to catch multi-encoded sequences
     decoded = path
-    while True:
+    for _ in range(_MAX_PATH_UNQUOTE_ITERATIONS):
         prev = decoded
         decoded = unquote(decoded)
         if decoded == prev:
             break
+    else:
+        if unquote(decoded) != decoded:
+            raise ValueError("Path URL encoding depth exceeded")
 
     # Step 2: Block null bytes in both raw and decoded forms
     if "\x00" in path or "\x00" in decoded:
@@ -320,6 +394,10 @@ def _sanitize_path_input(path: str) -> str:
     # Step 6: Block Windows absolute paths (C:\...) in the decoded form
     if len(decoded) > 1 and decoded[1] == ":":
         raise ValueError("Windows absolute path not allowed")
+
+    # Step 7: Block backslashes in both raw and decoded forms
+    if "\\" in path or "\\" in decoded:
+        raise ValueError("Backslash in path not allowed")
 
     # Return the raw (but decoded) path — the caller's _validate_path_within_base
     # does a full .resolve() + relative_to() check as a second line of defence.

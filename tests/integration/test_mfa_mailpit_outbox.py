@@ -6,6 +6,7 @@ import asyncio
 import base64
 import os
 import re
+import signal
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -42,7 +43,12 @@ default_database_guard = owned.default_database_guard
 owned_baseline_server = owned.owned_baseline_server
 
 pytestmark = [
-    pytest.mark.timeout(300, method="signal", func_only=False),
+    pytest.mark.integration,
+    pytest.mark.timeout(
+        300,
+        method="signal" if hasattr(signal, "SIGALRM") else "thread",
+        func_only=False,
+    ),
     pytest.mark.skipif(
         not (os.getenv("MFA_TEST_MAILPIT_API") and os.getenv("MFA_TEST_SMTP_PORT")),
         reason="requires an explicit local-only Mailpit SMTP/API sink",

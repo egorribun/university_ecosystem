@@ -913,3 +913,72 @@ def test_revocation_resource_alone_renders_and_validates(
     assert "revocation-store release identity and labels are immutable" in (
         caught.value.stderr
     )
+
+
+def test_revocation_store_images_match_kyverno_digest_only_allowlist() -> None:
+    """INFRA-001: rendered Redis and exporter images use digest-only refs matching Kyverno."""
+    resources = _render()
+    statefulset = next(
+        resource for resource in resources if resource.get("kind") == "StatefulSet"
+    )
+    containers = {
+        container["name"]: container
+        for container in statefulset["spec"]["template"]["spec"]["containers"]
+    }
+    redis_image = containers["redis"]["image"]
+    metrics_image = containers["metrics"]["image"]
+
+    # Kyverno restrict-image-registries rejects :tag@sha256: on Docker Hub images.
+    assert redis_image.startswith("docker.io/redis@sha256:")
+    assert ":" not in redis_image.split("@", 1)[0]
+    assert metrics_image.startswith("docker.io/oliver006/redis_exporter@sha256:")
+    assert ":" not in metrics_image.split("@", 1)[0]
+
+    staging_values = yaml.safe_load(
+        (CHART / "values-staging.yaml").read_text(encoding="utf-8")
+    )
+    policy = (ROOT / "k8s" / "kyverno" / "cluster-policies.yaml").read_text(
+        encoding="utf-8"
+    )
+    expected_redis = f"docker.io/redis@{staging_values['redis']['image']['digest']}"
+    expected_exporter = (
+        "docker.io/oliver006/redis_exporter@"
+        f"{staging_values['redis']['metrics']['image']['digest']}"
+    )
+    assert f"container.image == '{expected_redis}'" in policy
+    assert f"container.image == '{expected_exporter}'" in policy
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        (None, [{"name": "ghcr-pull"}]),
+        ([], []),
+        (
+            ["registry-a", "registry-b"],
+            [{"name": "registry-a"}, {"name": "registry-b"}],
+        ),
+    ],
+)
+def test_revocation_store_propagates_global_image_pull_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+    names: list[str] | None,
+    expected: list[dict[str, str]],
+) -> None:
+    """INFRA-003: StatefulSet propagates global.imagePullSecrets for GHCR initContainers."""
+    if names is not None:
+        base_command = _template_command
+        extra = ("--set-json", f"global.imagePullSecrets={json.dumps(names)}")
+        monkeypatch.setitem(
+            globals(),
+            "_template_command",
+            lambda: base_command(*extra),
+        )
+    resources = _render()
+    statefulset = next(
+        resource for resource in resources if resource.get("kind") == "StatefulSet"
+    )
+    pod_spec = statefulset["spec"]["template"]["spec"]
+    assert pod_spec.get("imagePullSecrets", []) == expected
+    if not expected:
+        assert "imagePullSecrets" not in pod_spec

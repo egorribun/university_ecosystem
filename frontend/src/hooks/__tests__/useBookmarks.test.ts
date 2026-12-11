@@ -7,10 +7,13 @@
  * vi.resetModules() gives a fresh module for the load-from-storage branches.
  */
 import { createElement } from "react"
+import { renderToString } from "react-dom/server"
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { useBookmarks } from "../useBookmarks"
+import { toggleNewsBookmark, useBookmarks, useIsBookmarked } from "../useBookmarks"
+import { useAuthStore } from "@/stores/useAuthStore"
+import type { User } from "@/types/User"
 
 const STORAGE_KEY = "news:bookmarks"
 const CHANNEL_NAME = "ecosystem.news.bookmarks"
@@ -69,6 +72,7 @@ afterEach(() => {
     for (const id of [...result.current.bookmarks]) result.current.toggleBookmark(id)
   })
   unmount()
+  useAuthStore.setState({ user: null, loading: true, pendingMfa: null, authOperation: false })
   localStorage.clear()
   vi.restoreAllMocks()
 })
@@ -639,5 +643,214 @@ describe("useBookmarks", () => {
     expect(result.current.isBookmarked("")).toBe(false)
     expect(setItem).not.toHaveBeenCalled()
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
+  })
+
+  it("scopes bookmarks per authenticated user and prevents cross-account leakage after logout (FE-CORE-008)", async () => {
+    await withTrackedBroadcastChannels(async () => {
+      vi.resetModules()
+      const { useAuthStore: freshAuthStore } = await import("@/stores/useAuthStore")
+      const tab = await import("../useBookmarks")
+
+      freshAuthStore.setState({ user: null, loading: false })
+      freshAuthStore.setState({ user: { id: "account-a" } as User, loading: false })
+      const { result, unmount } = renderHook(() => tab.useBookmarks())
+      const second = renderHook(() => tab.useBookmarks())
+      try {
+        act(() => result.current.toggleBookmark("article-a"))
+        expect(result.current.isBookmarked("article-a")).toBe(true)
+        expect(second.result.current.isBookmarked("article-a")).toBe(true)
+        expect(localStorage.getItem("news:bookmarks:account-a")).toContain("article-a")
+
+        // Unrelated storage key events must not clear or reset active bookmarks.
+        act(() => {
+          window.dispatchEvent(new StorageEvent("storage", { key: "unrelated:key" }))
+        })
+        expect(result.current.isBookmarked("article-a")).toBe(true)
+        second.unmount()
+
+        // Simulate explicit logout + Clear-Site-Data wiping localStorage.
+        localStorage.clear()
+        act(() => freshAuthStore.setState({ user: null, loading: false }))
+        expect(result.current.bookmarkCount).toBe(0)
+
+        // Account B signs in on the same tab: must not see or resurrect Account A's bookmark.
+        act(() => freshAuthStore.setState({ user: { id: "account-b" } as User, loading: false }))
+        expect(result.current.isBookmarked("article-a")).toBe(false)
+        expect(result.current.bookmarkCount).toBe(0)
+
+        act(() => result.current.toggleBookmark("article-b"))
+        expect([...result.current.bookmarks]).toEqual(["article-b"])
+        expect(localStorage.getItem("news:bookmarks:account-b")).toContain("article-b")
+        expect(localStorage.getItem("news:bookmarks:account-b")).not.toContain("article-a")
+        expect(localStorage.getItem("news:bookmarks:account-a")).toBeNull()
+
+        // Cross-tab BroadcastChannel operation from Account A must be ignored for Account B.
+        const publisher = new BroadcastChannel(CHANNEL_NAME)
+        try {
+          act(() => {
+            publisher.postMessage({
+              type: "bookmark-state",
+              scope: "account-a",
+              id: "leaked-a",
+              bookmarked: true,
+              clock: 99,
+              actor: "other-tab",
+            })
+            publisher.postMessage({
+              type: "bookmark-state",
+              scope: "account-b",
+              id: "shared-b",
+              bookmarked: true,
+              clock: 100,
+              actor: "other-tab",
+            })
+          })
+          await waitFor(() => expect(result.current.isBookmarked("shared-b")).toBe(true))
+          expect(result.current.isBookmarked("leaked-a")).toBe(false)
+        } finally {
+          publisher.close()
+        }
+
+        // Storage clear event wipes in-memory cache so toggling does not resurrect prior bookmarks.
+        localStorage.clear()
+        act(() => {
+          window.dispatchEvent(new StorageEvent("storage", { key: null }))
+        })
+        expect(result.current.bookmarkCount).toBe(0)
+        act(() => result.current.toggleBookmark("fresh-b"))
+        expect([...result.current.bookmarks]).toEqual(["fresh-b"])
+      } finally {
+        unmount()
+        freshAuthStore.setState({
+          user: null,
+          loading: true,
+          pendingMfa: null,
+          authOperation: false,
+        })
+      }
+    })
+  })
+
+  it("ignores stale cross-tab operations with a lower Lamport clock", async () => {
+    await withTrackedBroadcastChannels(async () => {
+      vi.resetModules()
+      const tab = await import("../useBookmarks")
+      const { result, unmount } = renderHook(() => tab.useBookmarks())
+      const publisher = new BroadcastChannel(CHANNEL_NAME)
+      try {
+        act(() => {
+          publisher.postMessage({
+            type: "bookmark-state",
+            id: "clock-order",
+            bookmarked: true,
+            clock: 10,
+            actor: "newer-tab",
+          })
+          publisher.postMessage({
+            type: "bookmark-state",
+            id: "clock-order",
+            bookmarked: false,
+            clock: 3,
+            actor: "older-tab",
+          })
+          publisher.postMessage({
+            type: "bookmark-state",
+            id: "clock-sentinel",
+            bookmarked: true,
+            clock: 11,
+            actor: "newer-tab",
+          })
+        })
+
+        await waitFor(() => {
+          expect(result.current.isBookmarked("clock-sentinel")).toBe(true)
+        })
+        expect(result.current.isBookmarked("clock-order")).toBe(true)
+      } finally {
+        publisher.close()
+        unmount()
+      }
+    })
+  })
+
+  it("prunes oldest tombstones beyond the 500-entry bound during durable writes", async () => {
+    await withBroadcastChannelUnavailable(async () => {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          version: 2,
+          items: {
+            "max-item": { bookmarked: true, clock: Number.MAX_SAFE_INTEGER, actor: "seed" },
+          },
+        })
+      )
+      vi.resetModules()
+      const tab = await import("../useBookmarks")
+      const { result, unmount } = renderHook(() => tab.useBookmarks())
+      try {
+        const items: Record<string, { bookmarked: boolean; clock: number; actor: string }> = {
+          "max-item": { bookmarked: true, clock: Number.MAX_SAFE_INTEGER, actor: "seed" },
+        }
+        for (let i = 0; i < 502; i++) {
+          items[`tomb-${i}`] = { bookmarked: false, clock: 502 - i, actor: "seed" }
+        }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 2, items }))
+
+        act(() => result.current.toggleBookmark("ignored-at-max"))
+
+        const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+          items: Record<string, { bookmarked: boolean; clock: number }>
+        }
+        const remainingTombstones = Object.entries(stored.items).filter(
+          ([, record]) => !record.bookmarked
+        )
+        expect(remainingTombstones).toHaveLength(500)
+        expect(stored.items["max-item"]?.bookmarked).toBe(true)
+        expect(stored.items["tomb-0"]?.clock).toBe(502)
+        expect(stored.items).not.toHaveProperty("tomb-500")
+        expect(stored.items).not.toHaveProperty("tomb-501")
+      } finally {
+        unmount()
+      }
+    })
+  })
+
+  it("ignores BroadcastChannel close failures when the last subscriber unmounts", async () => {
+    const closeMock = vi.fn(() => {
+      throw new Error("close blocked")
+    })
+    vi.stubGlobal(
+      "BroadcastChannel",
+      class {
+        onmessage: ((event: MessageEvent<unknown>) => void) | null = null
+        postMessage() {}
+        close = closeMock
+      }
+    )
+    try {
+      vi.resetModules()
+      const tab = await import("../useBookmarks")
+      const { unmount } = renderHook(() => tab.useBookmarks())
+      expect(() => unmount()).not.toThrow()
+      expect(closeMock).toHaveBeenCalledOnce()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("supports standalone toggleNewsBookmark and granular useIsBookmarked on client and SSR", () => {
+    const { result } = renderHook(() => useIsBookmarked("granular-card"))
+    expect(result.current).toBe(false)
+
+    act(() => toggleNewsBookmark("granular-card"))
+    expect(result.current).toBe(true)
+
+    act(() => toggleNewsBookmark("granular-card"))
+    expect(result.current).toBe(false)
+
+    function SsrProbe() {
+      return createElement("span", null, String(useIsBookmarked("granular-card")))
+    }
+    expect(renderToString(createElement(SsrProbe))).toBe("<span>false</span>")
   })
 })

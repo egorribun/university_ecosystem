@@ -53,5 +53,14 @@ describe("LessonDetailsDialog chip size", () => {
       expect(chip).not.toHaveClass("text-(length:--fs-badge-sm)")
       expectBaseUtility(chip, "font-size", "var(--text-base)")
     }
+    // Badges keep one line; the free-length room and teacher wrap instead of
+    // overflowing a narrow dialog.
+    expect(screen.getByText("lecture").parentElement).toHaveClass("whitespace-nowrap")
+    for (const value of ["A-101", "Ada Lovelace"]) {
+      const chip = screen.getByText(value).parentElement!
+      expect(chip).toHaveClass("whitespace-normal")
+      expect(chip).not.toHaveClass("whitespace-nowrap")
+      expectBaseUtility(chip, "white-space", "normal")
+    }
   })
 })

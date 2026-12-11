@@ -1,10 +1,19 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import postcss from "postcss"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import postcss from "postcss"
+import compiledCss from "@/styles/tailwind.css?inline"
 import eventStyles from "@/styles/tokens/events.css?inline"
+import type { CardPreviewTrigger } from "@/hooks/useCardHoverPreview"
 
-const previewState = vi.hoisted(() => ({ exiting: false }))
+const overlayRenderSpies = vi.hoisted(() => ({
+  editDialog: vi.fn(),
+  confirmDialog: vi.fn(),
+  snackbar: vi.fn(),
+}))
+
+// A desktop pointer: hover previews are enabled.
+vi.mock("@/hooks/useMediaQuery", () => ({ default: () => true }))
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
@@ -21,8 +30,9 @@ vi.mock("@/components/ui/ConfirmDialog", () => ({
     title: string
     onConfirm: () => void
     onCancel: () => void
-  }) =>
-    open ? (
+  }) => {
+    overlayRenderSpies.confirmDialog({ open })
+    return open ? (
       <div role="alertdialog" data-testid="confirm-dialog">
         <h2>{title}</h2>
         <button type="button" onClick={onCancel}>
@@ -32,16 +42,27 @@ vi.mock("@/components/ui/ConfirmDialog", () => ({
           confirm-delete
         </button>
       </div>
-    ) : null,
+    ) : null
+  },
 }))
 
 vi.mock("@/components/ui/Snackbar", () => ({
-  default: ({ open, message, onClose }: { open: boolean; message: string; onClose: () => void }) =>
-    open ? (
+  default: ({
+    open,
+    message,
+    onClose,
+  }: {
+    open: boolean
+    message: string
+    onClose: () => void
+  }) => {
+    overlayRenderSpies.snackbar({ open, message })
+    return open ? (
       <button type="button" data-testid="snackbar" onClick={onClose}>
         {message}
       </button>
-    ) : null,
+    ) : null
+  },
 }))
 
 vi.mock("@/components/events/EventCard/EventCardContent", () => ({
@@ -57,6 +78,7 @@ vi.mock("@/components/events/EventCard/EventCardContent", () => ({
     isRegistered: boolean
     isEnded: boolean
     hoveringDisabled?: boolean
+    previewTrigger?: CardPreviewTrigger
   }) => (
     <div
       data-testid="event-card-content"
@@ -71,7 +93,10 @@ vi.mock("@/components/events/EventCard/EventCardContent", () => ({
       data-ended={String(props.isEnded)}
       data-hovering-disabled={String(props.hoveringDisabled)}
     >
-      {props.title}
+      <a href="/events/event-1" {...props.previewTrigger}>
+        {props.title}
+      </a>
+      <span data-card-clip="location">{props.location}</span>
     </div>
   ),
 }))
@@ -101,22 +126,26 @@ vi.mock("@/components/events/EventCard/EventCardHero", () => ({
   ),
 }))
 
-vi.mock("@/components/events/EventQuickView", () => ({
-  EventQuickView: ({
-    visible,
-    position,
-    description,
-  }: {
-    visible: boolean
-    position: string
-    description: string
+type EventQuickViewModule = typeof import("@/components/events/EventQuickView")
+
+vi.mock("@/components/events/EventQuickView", async (importOriginal) => ({
+  ...(await importOriginal<EventQuickViewModule>()),
+  EventQuickView: (props: {
+    startsAt: string
+    endsAt?: string
+    speaker?: string
+    location?: string
+    description?: string
+    clipped: readonly string[]
   }) => (
     <div
-      className={visible || previewState.exiting ? "z-floating" : undefined}
       data-testid="event-quick-view"
-      data-visible={String(visible)}
-      data-position={position}
-      data-description={description}
+      data-starts={props.startsAt}
+      data-ends={props.endsAt}
+      data-speaker={props.speaker}
+      data-location={props.location}
+      data-description={props.description}
+      data-clipped={props.clipped.join(",")}
     />
   ),
 }))
@@ -153,17 +182,21 @@ vi.mock("@/components/events/EventEditDialog", () => ({
     open,
     onClose,
     onSave,
+    normalizedTitle,
     normalizedLocation,
     dateError,
   }: {
     open: boolean
     onClose: () => void
     onSave: () => void
+    normalizedTitle: string
     normalizedLocation: string
     dateError: boolean
-  }) =>
-    open ? (
+  }) => {
+    overlayRenderSpies.editDialog({ open })
+    return open ? (
       <div data-testid="event-edit-dialog">
+        <span data-testid="normalized-title">{normalizedTitle}</span>
         <span data-testid="normalized-location">{normalizedLocation}</span>
         <span data-testid="date-error">{String(dateError)}</span>
         <button type="button" onClick={onClose}>
@@ -173,14 +206,16 @@ vi.mock("@/components/events/EventEditDialog", () => ({
           save-edit
         </button>
       </div>
-    ) : null,
+    ) : null
+  },
 }))
 
 vi.mock("@/utils/eventsTransition", () => ({
   clearEventsHeroId: vi.fn(),
 }))
 
-import { EventCardView, resolveQuickViewPosition, type EventCardViewProps } from "../EventCardView"
+import { EventCardView, type EventCardViewProps } from "../EventCardView"
+import { CARD_PREVIEW_DELAY } from "@/hooks/useCardHoverPreview"
 import { clearEventsHeroId } from "@/utils/eventsTransition"
 
 const makeProps = (overrides: Partial<EventCardViewProps> = {}): EventCardViewProps => ({
@@ -231,36 +266,29 @@ const makeProps = (overrides: Partial<EventCardViewProps> = {}): EventCardViewPr
 
 afterEach(() => {
   vi.restoreAllMocks()
-  previewState.exiting = false
+  vi.useRealTimers()
+  overlayRenderSpies.editDialog.mockReset()
+  overlayRenderSpies.confirmDialog.mockReset()
+  overlayRenderSpies.snackbar.mockReset()
 })
 
-describe("EventCardView closure paths", () => {
-  it("keeps the default placement when a stale interaction has no article", () => {
-    expect(resolveQuickViewPosition(null)).toBe("top")
+const titleLink = () => screen.getByRole("link", { name: "Workshop" })
+const preview = () => screen.queryByTestId("card-hover-preview")
+const focusTitle = () =>
+  act(() => {
+    titleLink().focus()
   })
 
-  it("shows and hides the positioned quick view and tracks view transitions", async () => {
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
-      top: 120,
-      bottom: 420,
-      left: 0,
-      right: 300,
-      width: 300,
-      height: 300,
-      x: 0,
-      y: 120,
-      toJSON: () => ({}),
-    } as DOMRect)
-
+describe("EventCardView closure paths", () => {
+  it("opens the hover preview from the title link, outside the card, and tracks view transitions", async () => {
     await act(async () => {
       render(<EventCardView {...makeProps()} />)
     })
+    vi.useFakeTimers()
     const card = screen.getByTestId("event-card")
-    const quickView = screen.getByTestId("event-quick-view")
     const hero = screen.getByTestId("event-card-hero")
 
-    expect(quickView).toHaveAttribute("data-visible", "false")
-    expect(quickView).toHaveAttribute("data-position", "top")
+    expect(preview()).toBeNull()
     expect(card).toHaveClass("events-card-container", "cursor-pointer")
     expect(card).toHaveClass("overflow-hidden")
     expect(card).toHaveClass(
@@ -270,53 +298,62 @@ describe("EventCardView closure paths", () => {
       "bg-surface",
       "hover:border-border-strong"
     )
-    expect(quickView.parentElement).toBe(card.parentElement)
-    expect(card).not.toContainElement(quickView)
-    fireEvent.mouseEnter(card)
-    expect(quickView).toHaveAttribute("data-visible", "true")
-    expect(quickView).toHaveAttribute("data-position", "bottom")
+    fireEvent.mouseEnter(titleLink())
+    act(() => {
+      vi.advanceTimersByTime(CARD_PREVIEW_DELAY.open)
+    })
+    const panel = preview()!
+    expect(panel).toHaveAttribute("role", "tooltip")
+    expect(titleLink()).toHaveAttribute("aria-describedby", panel.id)
+    // Portalled to <body>: no card, grid item or wrapper can stack above it.
+    expect(card).not.toContainElement(panel)
+    expect(panel.parentElement?.parentElement).toBe(document.body)
+    const quickView = screen.getByTestId("event-quick-view")
+    expect(quickView).toHaveAttribute("data-starts", "2026-06-15T14:00:00Z")
+    expect(quickView).toHaveAttribute("data-ends", "2026-06-15T16:00:00Z")
+    expect(quickView).toHaveAttribute("data-speaker", "Speaker")
+    expect(quickView).toHaveAttribute("data-location", "Room 1")
     expect(quickView).toHaveAttribute("data-description", "Description")
+    // JSDOM lays nothing out, so the marked location counts as hidden on the card.
+    expect(quickView).toHaveAttribute("data-clipped", "location")
 
     fireEvent.pointerDown(card)
     expect(clearEventsHeroId).toHaveBeenCalledOnce()
     expect(hero).toHaveAttribute("data-transitioning", "true")
 
     fireEvent.mouseLeave(card)
-    expect(quickView).toHaveAttribute("data-visible", "false")
     expect(hero).toHaveAttribute("data-transitioning", "false")
   })
 
-  it("raises the grid item until its quick view finishes exiting", () => {
-    const view = () => (
+  it("renders the card without a stacking wrapper or a z-index hack", () => {
+    const { container } = render(
       <div className="events-theme">
         <div className="css-stagger-item" data-testid="grid-item">
           <EventCardView {...makeProps()} />
         </div>
       </div>
     )
-    const { rerender } = render(view())
-    const gridItem = screen.getByTestId("grid-item")
-    const card = screen.getByTestId("event-card")
-    const elevated = () => {
-      const values: string[] = []
-      postcss.parse(eventStyles).walkRules((rule) => {
-        if (!rule.selector.includes(":has(") || !gridItem.matches(rule.selector)) return
-        rule.walkDecls("z-index", (declaration) => {
-          values.push(declaration.value)
-        })
-      })
-      return values.includes("var(--z-surface)")
-    }
 
-    expect(elevated()).toBe(false)
-    fireEvent.mouseEnter(card)
-    expect(elevated()).toBe(true)
-    previewState.exiting = true
-    fireEvent.mouseLeave(card)
-    expect(elevated()).toBe(true)
-    previewState.exiting = false
-    rerender(view())
-    expect(elevated()).toBe(false)
+    expect(screen.getByTestId("event-card").parentElement).toBe(screen.getByTestId("grid-item"))
+    expect(container.querySelector(".event-quick-view-host")).toBeNull()
+    expect(eventStyles).not.toMatch(/quick-view|css-stagger-item:has/u)
+  })
+
+  it("shows the title link's keyboard focus on the whole card, outside its clamped heading", async () => {
+    await act(async () => {
+      render(<EventCardView {...makeProps()} />)
+    })
+    const focusRing = "has-[a:focus-visible]:shadow-focus"
+    expect(screen.getByTestId("event-card")).toHaveClass(focusRing)
+
+    // The compiled rule draws the design-system focus ring when the link has visible focus.
+    const rules: string[] = []
+    postcss.parse(compiledCss).walkRules((rule) => {
+      if (rule.selector.startsWith(`.${CSS.escape(focusRing)}`)) rules.push(rule.toString())
+    })
+    expect(rules.join("\n")).toMatch(
+      /:has\(:is\(a:focus-visible\)\) \{\s*--tw-shadow: var\(--raw-shadow-focus\);/u
+    )
   })
 
   it("keeps hover and transition behavior disabled when requested", () => {
@@ -326,79 +363,94 @@ describe("EventCardView closure paths", () => {
     expect(card).toHaveClass("cursor-default")
     expect(card).not.toHaveClass("hover:border-border-strong")
 
-    fireEvent.mouseEnter(card)
+    focusTitle()
     fireEvent.pointerDown(card)
 
-    expect(screen.queryByTestId("event-quick-view")).not.toBeInTheDocument()
+    expect(preview()).not.toBeInTheDocument()
     expect(screen.getByTestId("event-card-hero")).toHaveAttribute("data-transitioning", "false")
     expect(clearEventsHeroId).not.toHaveBeenCalled()
   })
 
-  it.each(["hoveringDisabled", "editOpen", "confirmDeleteOpen"] as const)(
-    "hides an open preview when %s becomes active",
-    async (state) => {
+  it.each([
+    ["hoveringDisabled", { hoveringDisabled: true }],
+    ["editOpen", { editOpen: true }],
+    ["confirmDeleteOpen", { confirmDeleteOpen: true }],
+    ["the admin menu", { menuAnchor: document.createElement("button") }],
+  ] as const)(
+    "hides an open preview when %s becomes active and keeps it closed",
+    async (_state, overrides) => {
       const { rerender } = render(<EventCardView {...makeProps()} />)
-      const card = screen.getByTestId("event-card")
-      fireEvent.mouseEnter(card)
-      expect(screen.getByTestId("event-quick-view")).toHaveAttribute("data-visible", "true")
+      focusTitle()
+      expect(preview()).toBeInTheDocument()
 
-      rerender(<EventCardView {...makeProps({ [state]: true })} />)
-      expect(screen.queryByTestId("event-quick-view")).not.toBeInTheDocument()
+      rerender(<EventCardView {...makeProps(overrides)} />)
+      expect(preview()).not.toBeInTheDocument()
+      rerender(<EventCardView {...makeProps()} />)
+      expect(preview()).not.toBeInTheDocument()
       await act(async () => undefined)
     }
   )
 
-  it("uses the top quick-view position and empty description fallback for sparse cards", () => {
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
-      top: 420,
-      bottom: 720,
-      left: 0,
-      right: 300,
-      width: 300,
-      height: 300,
-      x: 0,
-      y: 420,
-      toJSON: () => ({}),
-    } as DOMRect)
-
-    render(<EventCardView {...makeProps({ description: undefined })} />)
-    fireEvent.mouseEnter(screen.getByTestId("event-card"))
-
-    expect(screen.getByTestId("event-quick-view")).toHaveAttribute("data-visible", "true")
-    expect(screen.getByTestId("event-quick-view")).toHaveAttribute("data-position", "top")
-    expect(screen.getByTestId("event-quick-view")).toHaveAttribute("data-description", "")
-  })
-
-  it("keeps the top position when the card has no measurable client rect", () => {
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
-      undefined as unknown as DOMRect
+  it("closes the preview on Escape and passes sparse event fields through", () => {
+    render(
+      <EventCardView
+        {...makeProps({ endsAt: undefined, speaker: undefined, description: undefined })}
+      />
     )
+    focusTitle()
 
-    render(<EventCardView {...makeProps()} />)
-    const card = screen.getByTestId("event-card")
+    const quickView = screen.getByTestId("event-quick-view")
+    expect(quickView).not.toHaveAttribute("data-ends")
+    expect(quickView).not.toHaveAttribute("data-speaker")
+    expect(quickView).not.toHaveAttribute("data-description")
 
-    fireEvent.mouseEnter(card)
-
-    expect(screen.getByTestId("event-quick-view")).toHaveAttribute("data-position", "top")
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(preview()).toBeNull()
   })
 
-  it("keeps the quick-view boundary strict at the 280px threshold", () => {
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
-      top: 280,
-      bottom: 580,
-      left: 0,
-      right: 300,
-      width: 300,
-      height: 300,
-      x: 0,
-      y: 280,
-      toJSON: () => ({}),
-    } as DOMRect)
+  it("opens with the schedule in the browser zone while the campus zone is unavailable", () => {
+    // No campus zone is provided, and the card truncates nothing the event has.
+    render(<EventCardView {...makeProps({ location: undefined })} />)
+    focusTitle()
 
+    const panel = preview()!
+    expect(panel).toBeInTheDocument()
+    expect(titleLink()).toHaveAttribute("aria-describedby", panel.id)
+  })
+
+  it("does not open an empty preview: no schedule and no truncated text", () => {
+    render(<EventCardView {...makeProps({ startsAt: "not-a-date", location: undefined })} />)
+    focusTitle()
+
+    expect(preview()).toBeNull()
+    expect(screen.queryByTestId("event-quick-view")).toBeNull()
+    expect(titleLink()).not.toHaveAttribute("aria-describedby")
+  })
+
+  it("opens without a schedule when the card truncates a text", () => {
+    render(<EventCardView {...makeProps({ startsAt: "not-a-date" })} />)
+    focusTitle()
+
+    expect(screen.getByTestId("event-quick-view")).toHaveAttribute("data-clipped", "location")
+  })
+
+  it("closes the preview when a modal dialog opens over the page", async () => {
     render(<EventCardView {...makeProps()} />)
-    fireEvent.mouseEnter(screen.getByTestId("event-card"))
+    focusTitle()
+    expect(preview()).toBeInTheDocument()
 
-    expect(screen.getByTestId("event-quick-view")).toHaveAttribute("data-position", "top")
+    const modal = document.createElement("div")
+    modal.setAttribute("role", "dialog")
+    modal.setAttribute("aria-modal", "true")
+    try {
+      act(() => {
+        document.body.append(modal)
+      })
+      await waitFor(() => expect(preview()).toBeNull())
+      expect(titleLink()).not.toHaveAttribute("aria-describedby")
+    } finally {
+      modal.remove()
+    }
   })
 
   it("refreshes hover and transition callbacks when the disabled state changes", () => {
@@ -406,15 +458,17 @@ describe("EventCardView closure paths", () => {
     const { rerender } = render(<EventCardView {...makeProps()} />)
     const card = screen.getByTestId("event-card")
 
-    fireEvent.mouseEnter(card)
-    expect(screen.getByTestId("event-quick-view")).toHaveAttribute("data-visible", "true")
-    fireEvent.mouseLeave(card)
+    focusTitle()
+    expect(preview()).toBeInTheDocument()
 
     rerender(<EventCardView {...makeProps({ hoveringDisabled: true })} />)
-    fireEvent.mouseEnter(card)
+    act(() => {
+      titleLink().blur()
+    })
+    focusTitle()
     fireEvent.pointerDown(card)
 
-    expect(screen.queryByTestId("event-quick-view")).not.toBeInTheDocument()
+    expect(preview()).not.toBeInTheDocument()
     expect(clear).not.toHaveBeenCalled()
   })
 
@@ -511,5 +565,100 @@ describe("EventCardView closure paths", () => {
 
     await waitFor(() => expect(screen.getByTestId("event-edit-dialog")).toBeInTheDocument())
     expect(screen.getByTestId("date-error")).toHaveTextContent("false")
+  })
+
+  it.each([
+    {
+      label: "trimmed English title and location when present",
+      editDraft: {
+        title_en: "  English Title  ",
+        title: "Russian Title",
+        location_en: "  Room 101  ",
+        location: "Ауд. 101",
+      },
+      expectedTitle: "English Title",
+      expectedLocation: "Room 101",
+    },
+    {
+      label: "base title and location when English strings are whitespace",
+      editDraft: {
+        title_en: "   ",
+        title: "  Fallback Title  ",
+        location_en: "   ",
+        location: "  Fallback Room  ",
+      },
+      expectedTitle: "Fallback Title",
+      expectedLocation: "Fallback Room",
+    },
+    {
+      label: "base title and location when English fields are absent",
+      editDraft: {
+        title: "  Only Title  ",
+        location: "  Only Room  ",
+      },
+      expectedTitle: "Only Title",
+      expectedLocation: "Only Room",
+    },
+    {
+      label: "English title and location when base fields are absent",
+      editDraft: {
+        title_en: "  Only English  ",
+        location_en: "  Only Room EN  ",
+      },
+      expectedTitle: "Only English",
+      expectedLocation: "Only Room EN",
+    },
+    {
+      label: "empty strings when English fields are whitespace and base fields are absent",
+      editDraft: {
+        title_en: "   ",
+        location_en: "   ",
+      },
+      expectedTitle: "",
+      expectedLocation: "",
+    },
+  ])(
+    "normalizes $label in the edit dialog",
+    async ({ editDraft, expectedTitle, expectedLocation }) => {
+      render(<EventCardView {...makeProps({ isAdmin: true, editOpen: true, editDraft })} />)
+
+      await waitFor(() => expect(screen.getByTestId("event-edit-dialog")).toBeInTheDocument())
+      expect(screen.getByTestId("normalized-title").textContent).toBe(expectedTitle)
+      expect(screen.getByTestId("normalized-location").textContent).toBe(expectedLocation)
+    }
+  )
+
+  it("mounts lazy edit dialog, confirm dialog, and snackbar only when active", async () => {
+    const { rerender } = render(<EventCardView {...makeProps()} />)
+
+    expect(overlayRenderSpies.editDialog).not.toHaveBeenCalled()
+    expect(overlayRenderSpies.confirmDialog).not.toHaveBeenCalled()
+    expect(overlayRenderSpies.snackbar).not.toHaveBeenCalled()
+
+    rerender(<EventCardView {...makeProps({ isAdmin: true })} />)
+    expect(overlayRenderSpies.editDialog).not.toHaveBeenCalled()
+    expect(overlayRenderSpies.confirmDialog).not.toHaveBeenCalled()
+    expect(overlayRenderSpies.snackbar).not.toHaveBeenCalled()
+
+    rerender(
+      <EventCardView {...makeProps({ isAdmin: false, editOpen: true, confirmDeleteOpen: true })} />
+    )
+    expect(overlayRenderSpies.editDialog).not.toHaveBeenCalled()
+    expect(overlayRenderSpies.confirmDialog).not.toHaveBeenCalled()
+
+    rerender(
+      <EventCardView
+        {...makeProps({
+          isAdmin: true,
+          editOpen: true,
+          confirmDeleteOpen: true,
+          error: "Save error",
+        })}
+      />
+    )
+    await waitFor(() => expect(screen.getByTestId("event-edit-dialog")).toBeInTheDocument())
+    expect(overlayRenderSpies.editDialog).toHaveBeenCalledWith({ open: true })
+    expect(overlayRenderSpies.confirmDialog).toHaveBeenCalledWith({ open: true })
+    expect(overlayRenderSpies.snackbar).toHaveBeenCalledWith({ open: true, message: "Save error" })
   })
 })

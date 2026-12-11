@@ -94,7 +94,11 @@ export class StorageItem<T> {
    */
   exists(): boolean {
     if (!IS_BROWSER) return false
-    return window.localStorage.getItem(this.key) !== null
+    try {
+      return window.localStorage.getItem(this.key) !== null
+    } catch {
+      return false
+    }
   }
 }
 

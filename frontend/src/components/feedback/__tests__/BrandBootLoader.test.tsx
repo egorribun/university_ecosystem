@@ -1,5 +1,6 @@
 import { StrictMode } from "react"
 import { act, fireEvent, render, screen } from "@testing-library/react"
+import { renderToString } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { APP_HYDRATED_EVENT } from "@/app/hydration"
@@ -20,12 +21,14 @@ describe("BrandBootLoader", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     delete window.__APP_HYDRATED
+    delete window.__UE_SELECTED_LANG__
     hidden = false
     vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden)
   })
 
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllEnvs()
     vi.unstubAllGlobals()
     vi.useRealTimers()
   })
@@ -287,5 +290,44 @@ describe("BrandBootLoader", () => {
     hidden = false
     act(() => document.dispatchEvent(new Event("visibilitychange")))
     expect(loader).not.toHaveAttribute("data-paused")
+  })
+
+  it("uses the pre-hydration language hint for English and Russian boot labels", () => {
+    window.__UE_SELECTED_LANG__ = "en"
+    const { unmount } = render(<BrandBootLoader />)
+    expect(screen.getByRole("status", { name: "Loading" })).toBeInTheDocument()
+    expect(screen.getByText("Loading")).toBeVisible()
+    unmount()
+
+    window.__UE_SELECTED_LANG__ = "ru"
+    render(<BrandBootLoader />)
+    expect(screen.getByRole("status", { name: "Загрузка" })).toBeInTheDocument()
+    expect(screen.getByText("Загрузка")).toBeVisible()
+  })
+
+  it("renders the SSR request language when window is unavailable and falls back to Russian", async () => {
+    vi.stubGlobal("window", undefined)
+    vi.resetModules()
+    try {
+      const { BrandBootLoader: ServerBrandBootLoader } = await import("../BrandBootLoader")
+
+      vi.stubGlobal("__ssrI18nGetter__", () => ({ language: "en" }))
+      const enHtml = renderToString(<ServerBrandBootLoader />)
+      expect(enHtml).toContain('aria-label="Loading"')
+      expect(enHtml).toContain("<span>Loading</span>")
+
+      vi.stubGlobal("__ssrI18nGetter__", () => undefined)
+      const fallbackHtml = renderToString(<ServerBrandBootLoader />)
+      expect(fallbackHtml).toContain('aria-label="Загрузка"')
+      expect(fallbackHtml).toContain("<span>Загрузка</span>")
+
+      vi.stubGlobal("__ssrI18nGetter__", undefined)
+      const defaultHtml = renderToString(<ServerBrandBootLoader />)
+      expect(defaultHtml).toContain('aria-label="Загрузка"')
+      expect(defaultHtml).toContain("<span>Загрузка</span>")
+    } finally {
+      vi.unstubAllGlobals()
+      vi.resetModules()
+    }
   })
 })

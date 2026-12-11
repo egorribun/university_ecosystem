@@ -75,6 +75,8 @@ rebuild/provenance checks, and required CI must still pass on the updated source
 The owner is the approving reviewer; approval does not substitute for that
 validation evidence.
 
+Closure (historical): expired as scheduled on 2026-10-18 at 06:27:36 UTC after Ammonia `4.2.3` completed the seven-day maturity period; retained as history, not an active permission.
+
 ## Owner-approved Rclone exception, 2026-10-14
 
 The owner approved only `rclone/rclone:1.75.2` for the backup upload image in
@@ -90,6 +92,8 @@ reviewed Helm renders differ only in the upload image. No deployment, new
 secret disposition, advisory waiver or merge bypass is authorized by this
 decision. Ordinary hooks, vulnerability and backup compatibility checks,
 78 required contexts and blocking CodeQL remain required on the final source.
+
+Closure (historical): expired as scheduled on 2026-10-16 at 11:03:19 UTC after `rclone/rclone:1.75.2` completed the seven-day maturity period; retained as history, not an active permission.
 
 ## Owner-approved Certifi exception, 2026-10-20
 
@@ -194,6 +198,8 @@ the unmodified raw PyPI timestamp still must meet the original cutoff.
 Both the observed truncation and distinct-millisecond rejection controls pass
 inside the successful generator. No upload-time boundary was relaxed.
 
+Closure (historical): matured at 2026-10-23T22:18:10Z and closed in the 2026-11-03 routine Python cooldown cleanup below (temporary cutoff and exact constraint removed; durable floor `pillow>=13.0.0,<14` retained).
+
 ## Owner-approved Go exception, 2026-10-21
 
 The owner approved a narrowly scoped exception to the seven-day cooldown for
@@ -214,6 +220,8 @@ The seven-day policy for all other releases remains unchanged. No module or
 dependency requirements, go.mod/go.sum, scanner policy or dispositions,
 suppressions, baseline, hooks, required contexts, merge, or deployment are part
 of this approval. Ordinary security, test, and hosted gates remain required.
+
+Closure (historical): matured after seven days and superseded by the 2026-11-11 Go `1.26.11` / `1.27.4` update below; retained as history, not an active permission.
 
 ## Owner-approved Virtualenv exception, 2026-10-21
 
@@ -257,6 +265,8 @@ affected existing environments require recreation with patched tooling before
 use. The known trigger requires later execution of a generated POSIX launcher
 under an attacker-influenced destination path; this is not a claim of compromise.
 
+Closure (historical): matured at 2026-10-24T16:09:43Z and closed in the 2026-11-03 routine Python cooldown cleanup below (temporary cutoff and exact constraint removed; durable floor `virtualenv>=21.14.13` retained).
+
 ## Owner-approved ctutils exception, 2026-10-23
 
 The owner approved only `ctutils 0.4.4` in PR
@@ -277,11 +287,15 @@ final-source CI. All ordinary tests, WASM provenance, vulnerability gates, hooks
 and required contexts remain mandatory; no advisory waiver or scanner exception
 is authorized.
 
+Closure (historical): expired as scheduled on 2026-10-30 at 01:04:28.877964 UTC after `ctutils 0.4.4` completed the seven-day maturity period; retained as history, not an active permission.
+
 ## Owner-approved Brotli exception, 2026-10-23
 
 For PR [#1343](https://github.com/egorribun/university_ecosystem/pull/1343), the owner approved a package-specific artifact cutoff of `2026-10-22T14:00:13Z` for `brotli` `1.2.1`, addressing `PYSEC-2026-4322` / `CVE-2026-111497`. The temporary constraint is `brotli==1.2.1`; retain the durable floor `brotli>=1.2.1,<2`. The artifact cutoff and temporary exact constraint expire at `2026-10-29T14:00:13Z`; review and remove the temporary cutoff and pin at that time while retaining the patched floor. See [Brotli 1.2.1 on PyPI](https://pypi.org/project/brotli/1.2.1/).
 
 This approval is limited to the named package and cutoff. The routine seven-day policy for other releases remains unchanged. It does not authorize a global `exclude-newer` change, advisory suppression, scanner disposition, baseline edit, hook or required-context change, or workflow identity. This record does not claim lock generation, installation, vulnerability audit, final-source validation, hosted checks, or release success; the ordinary dependency and security gates remain required. See the [current policy checkpoint](https://github.com/egorribun/university_ecosystem/blob/d8891684fd0ac32f9e2512001c792d2712695375/docs/superpowers/plans/STATUS.md#owner-approved-scanner-and-brotli-boundaries-2026-10-23) (historical section, permalink at d8891684f).
+
+Closure (historical): matured at 2026-10-29T14:00:13Z and closed in the 2026-11-03 routine Python cooldown cleanup below (temporary cutoff and exact constraint removed; durable floor `brotli>=1.2.1,<2` retained).
 
 ## Owner-approved body-parser exception, 2026-10-24
 
@@ -327,6 +341,8 @@ disposition, baseline, hook, required context, merge or deployment. Normal
 lock consistency, tests, vulnerability gates and all required hosted checks
 remain mandatory on the final source.
 
+Closure (historical): expired as scheduled at `2026-10-29T11:38:27.889Z` after `body-parser 1.20.9` completed the seven-day maturity period; retained as history, not an active permission.
+
 ## Owner-approved Caddy Alpine Brotli exception, 2026-10-24
 
 The owner separately approved only `brotli-libs=1.2.1-r0` from the official
@@ -367,6 +383,8 @@ APK availability, installed-version proof, compatibility tests and final-source
 hosted checks remain pending. This exception authorizes no image push,
 deployment, merge, advisory waiver, scanner disposition, baseline or hook change,
 new required context, or global cooldown-policy change.
+
+Closure (historical): the administrative boundary `2026-10-31T02:00:00Z` passed after `brotli-libs=1.2.1-r0` matured and passed hosted Caddy Trivy verification (recorded below); retained as an ordinary reproducibility pin, not an active permission.
 
 ## Routine Undici repair (no exception), 2026-10-24
 
@@ -449,6 +467,8 @@ the final source. The earlier finite Brotli exception remains separate. See
 [ADR-047](adr/ADR-047-risk-based-quality-policy.md#exact-caddy-dependency-cooldown)
 for the bounded owner decision.
 
+Closure (historical): `curl=8.23.0-r0` and `libcurl=8.23.0-r0` completed the seven-day maturity period and remain as ordinary reproducibility pins; retained as history, not an active permission.
+
 ## Routine Python cooldown cleanup, 2026-11-03
 
 The pyasn1 0.6.5-only age exception approved by egorribun on 2026-11-02
@@ -504,6 +524,8 @@ minimum versions and dependency graphs remain unchanged. The ordinary tests,
 vulnerability checks, immutable image verification and all final-source hosted
 checks remain required. No advisory suppression, scanner bypass, merge or
 deployment is authorized by this exception.
+
+Closure (historical): Go `1.26.11` and fuzz-toolchain Go `1.27.4` completed the seven-day maturity period on 2026-11-17 and remain as ordinary reproducibility pins; retained as history, not an active permission.
 
 ## Exact Alpine OpenSSL security exception, 2026-11-24
 
@@ -566,6 +588,15 @@ audit commands and global maturity rule remain unchanged. No advisory
 suppression, scanner bypass, merge or deployment is authorized by this
 exception. All required hosted checks remain mandatory on the final source.
 
+Closure, 2026-12-06: this exception is closed. The exception expired as
+scheduled at `2026-12-06T03:57:00.653Z`, when cross-spawn 7.1.2 completed the
+ordinary seven-day maturity period. The 7.1.2 records in
+`frontend/package-lock.json` and `package-lock.json` remain unchanged. The
+frontend override `"cross-spawn": "7.1.2"` also remains, because
+`@hey-api/shared` 0.5.0 still pins 7.0.6 exactly; it is now an ordinary
+security override, not a cooldown exception. This entry is history, not an
+active permission.
+
 ## Exact Alpine OpenSSL and apk-tools exception, 2026-12-01
 
 On 2026-12-01 Alpine replaced the Caddy runtime pins in the `v3.23/main`
@@ -596,6 +627,14 @@ The frontend therefore pins exactly `libcrypto3=3.5.10-r0` and
 node base image digest and the other frontend APK pins are unchanged. The Caddy base image digest, the zlib backport, the other APK pins
 and the global maturity rule remain unchanged. No advisory suppression,
 scanner bypass, merge or deployment is authorized by this exception.
+
+Closure, 2026-12-08: this exception is closed. All three exact-package windows
+expired as scheduled on 2026-12-08: Caddy `libapk`/`apk-tools=3.0.11-r0` at
+`12:36:00 UTC`, frontend `libcrypto3`/`libssl3=3.5.10-r0` at `15:27:55 UTC`,
+and Caddy `libcrypto3`/`libssl3=3.5.10-r0` at `15:32:57 UTC`. The exact APK
+pins remain in `services/caddy/Dockerfile` and `frontend.Dockerfile` as
+ordinary reproducibility pins; no source change is required. This entry is
+history, not an active permission.
 
 ## Exact semver security exception, 2026-12-01
 
@@ -678,6 +717,15 @@ Closure procedure:
    source that the frontend and Caddy Trivy image scans report no
    CVE-2026-140044 finding.
 
+Closure, 2026-12-08: this exception is closed. Both releases completed the
+ordinary seven-day maturity period as scheduled on 2026-12-08: Caddy
+`1.37.0-r31` at `09:54:00 UTC` and frontend `1.37.0-r32` at `09:54:04 UTC`.
+The exact `busybox`, `busybox-binsh` and `ssl_client` pins remain in
+`services/caddy/Dockerfile` and `frontend.Dockerfile` as ordinary
+reproducibility pins; no source change is required. The required frontend and
+Caddy Trivy image scans remain blocking on the current source with no
+CVE-2026-140044 finding. This entry is history, not an active permission.
+
 ## Exact minimatch security exception, 2026-12-05
 
 [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w) (low)
@@ -714,4 +762,68 @@ Closure procedure: after `2026-12-07T19:39:15.988Z` the release is mature and
 the exact pins remain as ordinary reproducibility pins; no source change is
 required. Close the exception with a docs-only change that appends a closing
 paragraph to this entry and updates the early-exception tracking in
+`docs/superpowers/plans/STATUS.md`.
+
+Closure, 2026-12-08: this exception is closed. It expired as scheduled at
+`2026-12-07T19:39:15.988Z`, when `minimatch 11.0.10` completed the ordinary
+seven-day maturity period under `min-release-age=7`. The exact 11.0.10 pin,
+override and adapter records remain in `frontend/package.json`,
+`frontend/scripts/minimatch-3-compat/package.json` and
+`frontend/package-lock.json` as ordinary reproducibility pins; no source
+change is required. This entry is history, not an active permission.
+
+## Exact serde_json security exception, 2026-12-07
+
+[RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649) and
+[RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650), both
+dated 2026-12-06, affect `serde_json` before 1.0.157; 1.0.157 fixes both. From
+their publication the required Cargo Deny checks and the vulnerability gate for
+`native/rust_ext`, `frontend/rust-crypto` and `frontend/wasm-sanitizer` failed
+for the locked 1.0.151. On 2026-12-07 owner egorribun explicitly approved early
+adoption of exactly `serde_json 1.0.157` as an emergency exception to the
+cooldown. The owner is the approving security reviewer. The
+[official release metadata](https://crates.io/api/v1/crates/serde_json/1.0.157)
+gives the publication time `2026-12-07T03:08:15.108030Z`, so the exception
+expires at `2026-12-14T03:08:15.108030Z`.
+
+The exception covers only the version/checksum records of `serde_json` in
+`frontend/rust-crypto/Cargo.lock` and `frontend/wasm-sanitizer/Cargo.lock`; the
+approved checksum is the exact value in those records, verified against the
+release metadata. The fuzz lockfiles do not contain `serde_json`. The registry
+metadata of 1.0.157 keeps the license, `rust-version` and non-optional
+dependency list of 1.0.151; it adds only the optional `foldhash` dependency,
+which no crate here enables, so the `dependencies` lists of the lock records
+are unchanged.
+
+`native/rust_ext/Cargo.lock` initially stayed on `serde_json` 1.0.151 on
+2026-12-07 because in that crate `serde_json` arrives only through the
+dev-dependency bench harness (`criterion` → `serde_json`), is not linked into
+the extension module, and with 1.0.157 the required Rust Native Optimizer
+Regression Gate rejected `batch_detect_conflicts/500` in runs 47822411977 and
+47827798309. On 2026-12-07 the owner approved restoring the exact 1.0.151 lock
+record under a temporary advisory exception for `RUSTSEC-2026-0649` and
+`RUSTSEC-2026-0650`; see the
+[ADR-047 record](adr/ADR-047-risk-based-quality-policy.md#native-rust_ext-keeps-serde_json-10151-under-an-exact-cargo-audit-allowlist-owner-approved-2026-12-07).
+
+Extension, 2026-12-08: following publication of
+[RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659) (also
+affecting `serde_json` before 1.0.157), owner egorribun explicitly approved
+extending the exact `serde_json 1.0.157` cooldown exception to
+`native/rust_ext/Cargo.lock` (using the same verified version and checksum as
+the two WASM lockfiles) and retiring the temporary advisory exceptions in
+`native/rust_ext/deny.toml` (`ignore = []`) and `security/audit-allowlist.yaml`
+(`cargo.advisories = []`). The cooldown expiry for `serde_json 1.0.157` across
+all three lockfiles remains `2026-12-14T03:08:15.108030Z`.
+
+No other crate receives a cooldown exception, and the global maturity rule
+remains unchanged. The yanked `pin-project-lite` 0.2.17 stays locked: Cargo
+Deny reports it as a warning, and its successor 0.2.19 is taken only after it
+matures. No advisory suppression, scanner bypass, merge or deployment is
+authorized by this exception. All required hosted checks remain mandatory on
+the final source.
+
+Closure procedure: after `2026-12-14T03:08:15.108030Z` the release is mature
+and the exact lock records remain as ordinary reproducibility pins; no source
+change is required. Close the exception with a docs-only change that appends a
+closing paragraph to this entry and updates the early-exception tracking in
 `docs/superpowers/plans/STATUS.md`.

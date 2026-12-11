@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const { registerRouteMock, getSessionHashMock, fetchMock, publicCache, privateCache, cachesMock } =
   vi.hoisted(() => {
@@ -21,6 +21,7 @@ const { registerRouteMock, getSessionHashMock, fetchMock, publicCache, privateCa
           name === "media-public:v2" ? publicCache : privateCache
         ),
         has: vi.fn(),
+        delete: vi.fn().mockResolvedValue(true),
       },
     }
   })
@@ -56,6 +57,9 @@ vi.mock("workbox-strategies", () => ({
 
 vi.mock("@/sw/api", () => ({
   getSessionCacheScope: getSessionHashMock,
+  captureSessionFence: () => ({ scope: getSessionHashMock(), lineage: 1 }),
+  ownsSession: async (scope: string | null) => getSessionHashMock() === scope,
+  waitForIdentityWindow: vi.fn(async () => false),
   ensureSessionIdentity: vi.fn(
     async (event?: Event) => (event as FetchEvent | undefined)?.clientId === "controlled"
   ),
@@ -68,8 +72,10 @@ const loadMediaModule = async () => {
   vi.resetModules()
   const { handleMediaRequest, initMediaCaching } = await import("../media")
   return {
-    handleMediaRequest: (input: RequestInfo | URL) =>
-      handleMediaRequest(input, { clientId: "controlled" } as FetchEvent),
+    handleMediaRequest: (
+      input: RequestInfo | URL,
+      event: Event = { clientId: "controlled" } as FetchEvent
+    ) => handleMediaRequest(input, event),
     initMediaCaching,
   }
 }
@@ -85,6 +91,10 @@ beforeEach(() => {
   fetchMock.mockResolvedValue(new Response("network", { status: 200 }))
   vi.stubGlobal("self", { caches: cachesMock })
   vi.stubGlobal("fetch", fetchMock)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe("service-worker media cache", () => {
@@ -175,10 +185,30 @@ describe("service-worker media cache", () => {
     const staticMatcher = registerRouteMock.mock.calls[0]?.[0] as (input: { url: URL }) => boolean
     const explicitMatcher = registerRouteMock.mock.calls[1]?.[0] as (input: { url: URL }) => boolean
     const imageMatcher = registerRouteMock.mock.calls[2]?.[0] as (input: {
+      url?: URL
       request: Request
     }) => boolean
     expect(staticMatcher({ url: new URL("https://app.test/static/app.js") })).toBe(true)
     expect(imageMatcher({ request: { destination: "image" } as Request })).toBe(true)
+    expect(
+      imageMatcher({
+        url: new URL("https://app.test/assets/logo.png"),
+        request: { destination: "image" } as Request,
+      })
+    ).toBe(true)
+    for (const sensitivePath of [
+      "/api/v1/secret.png",
+      "/api/v1/users/me",
+      "/auth/login",
+      "/csrf",
+    ]) {
+      expect(
+        imageMatcher({
+          url: new URL(`https://app.test${sensitivePath}`),
+          request: { destination: "image" } as Request,
+        })
+      ).toBe(false)
+    }
     expect(explicitMatcher({ url: new URL("https://app.test/media/avatar.jpg") })).toBe(true)
     expect(explicitMatcher({ url: new URL("https://app.test/api/profile") })).toBe(false)
 
@@ -226,5 +256,75 @@ describe("service-worker media cache", () => {
 
     expect(response).toBe(cached)
     expect(cachesMock.open).toHaveBeenCalledWith("media-private:session-123")
+  })
+
+  it("drops the private session scope when session identity is unconfirmed", async () => {
+    getSessionHashMock.mockReturnValue("session-123")
+    const { handleMediaRequest } = await loadMediaModule()
+
+    await handleMediaRequest("https://app.test/media/unconfirmed.jpg", {
+      clientId: "uncontrolled",
+    } as FetchEvent)
+
+    expect(cachesMock.open).toHaveBeenCalledWith("media-public:v2")
+    expect(cachesMock.open).not.toHaveBeenCalledWith("media-private:session-123")
+  })
+
+  it("deletes the private cache entry and returns a network error when the session rotates mid-write", async () => {
+    getSessionHashMock.mockReturnValue("session-initial")
+    privateCache.put.mockImplementationOnce(async () => {
+      getSessionHashMock.mockReturnValue("session-rotated")
+    })
+    fetchMock.mockResolvedValueOnce(
+      new Response("private-race", {
+        status: 200,
+        headers: { "Cache-Control": "private" },
+      })
+    )
+    const { handleMediaRequest } = await loadMediaModule()
+
+    const response = await handleMediaRequest("https://app.test/media/race.jpg")
+
+    expect(cachesMock.delete).toHaveBeenCalledWith("media-private:session-initial")
+    expect(response.type).toBe("error")
+  })
+
+  it("bypasses cache lookup and storage for Request cache=no-store", async () => {
+    const { handleMediaRequest } = await loadMediaModule()
+    const request = new Request("https://app.test/media/direct.jpg", { cache: "no-store" })
+
+    const response = await handleMediaRequest(request)
+
+    expect(response.status).toBe(200)
+    expect(publicCache.match).not.toHaveBeenCalled()
+    expect(publicCache.put).not.toHaveBeenCalled()
+  })
+
+  it("returns a network error if the session rotates during fetch or private cache open", async () => {
+    getSessionHashMock.mockReturnValue("session-initial")
+    fetchMock.mockImplementationOnce(async () => {
+      getSessionHashMock.mockReturnValue("session-rotated-fetch")
+      return new Response("late-fetch", { status: 200 })
+    })
+    const { handleMediaRequest } = await loadMediaModule()
+
+    const fetchRaceResponse = await handleMediaRequest("https://app.test/media/fetch-race.jpg")
+    expect(fetchRaceResponse.type).toBe("error")
+
+    getSessionHashMock.mockReturnValue("session-initial")
+    cachesMock.open
+      .mockImplementationOnce(async () => publicCache)
+      .mockImplementationOnce(async () => privateCache)
+      .mockImplementationOnce(async () => {
+        getSessionHashMock.mockReturnValue("session-rotated-open")
+        return privateCache
+      })
+    fetchMock.mockResolvedValueOnce(
+      new Response("late-open", { status: 200, headers: { "Cache-Control": "private" } })
+    )
+
+    const openRaceResponse = await handleMediaRequest("https://app.test/media/open-race.jpg")
+    expect(openRaceResponse.type).toBe("error")
+    expect(privateCache.put).not.toHaveBeenCalled()
   })
 })

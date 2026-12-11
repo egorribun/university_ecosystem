@@ -200,3 +200,21 @@ it("keeps failed WASM initialisation attempts retryable until one succeeds", asy
     [{ id: 73, result: "third-result" }],
   ])
 })
+
+it("ignores non-object messages and rejects non-object payloads cleanly", async () => {
+  await scope.onmessage?.({ data: null } as MessageEvent)
+  await scope.onmessage?.({ data: "invalid" } as MessageEvent)
+  expect(scope.postMessage).not.toHaveBeenCalled()
+
+  await scope.onmessage?.({
+    data: { type: "HMAC_SHA256", id: 81, payload: null },
+  } as MessageEvent)
+  await scope.onmessage?.({
+    data: { type: "HMAC_SHA256", id: 82, payload: "invalid" },
+  } as MessageEvent)
+
+  expect(scope.postMessage.mock.calls).toStrictEqual([
+    [{ id: 81, error: "Invalid crypto worker payload" }],
+    [{ id: 82, error: "Invalid crypto worker payload" }],
+  ])
+})

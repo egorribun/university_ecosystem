@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, useEffect } from "react"
+import { useCallback, useId, useMemo, useState, useEffect } from "react"
 import SmartImage from "@/components/media/SmartImage"
 import { cn } from "@/utils/cn"
 import { useTranslation } from "react-i18next"
@@ -61,6 +61,8 @@ export function NewsDetailHero({ imageUrl, displayTitle }: NewsDetailHeroProps) 
   const { t } = useTranslation(["news", "common"])
   const [heroRatio, setHeroRatio] = useState<number | null>(null)
   const [lightboxOpen, setLightboxOpen] = useState(false)
+  const lightboxTitleId = useId()
+  const lightboxDescId = useId()
 
   const lightboxRef = useFocusTrap<HTMLDivElement>({
     active: lightboxOpen,
@@ -131,15 +133,23 @@ export function NewsDetailHero({ imageUrl, displayTitle }: NewsDetailHeroProps) 
       {/* Keep the lightbox outside the page stacking context. */}
       {lightboxOpen &&
         imageUrl &&
+        typeof document !== "undefined" &&
         createPortal(
           <div
             ref={lightboxRef}
             className="fixed inset-0 z-modal flex items-center justify-center bg-page p-4 sm:p-8"
             role="dialog"
             aria-modal="true"
-            aria-label={t("news:actions.zoomImage")}
+            aria-labelledby={lightboxTitleId}
+            aria-describedby={lightboxDescId}
             tabIndex={-1}
           >
+            <h2 id={lightboxTitleId} className="sr-only">
+              {t("news:actions.zoomImage")}
+            </h2>
+            <p id={lightboxDescId} className="sr-only">
+              {displayTitle || t("news:alt.heroFallback")}
+            </p>
             {/* Scrim click to close */}
             {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
             <div className="absolute inset-0" onClick={() => setLightboxOpen(false)} />

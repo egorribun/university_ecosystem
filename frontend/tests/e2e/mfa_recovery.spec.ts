@@ -5,9 +5,9 @@ test.describe("MFA Lost Recovery Flows", () => {
   test("completes login flow using backup recovery codes", async ({ page }) => {
     await useMockApi(page, { authenticated: false })
 
-    await page.goto("/login")
+    await page.goto("/login", { waitUntil: "domcontentloaded" })
     await page.waitForURL(/\/login$/)
-    await page.waitForLoadState("networkidle")
+    await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
 
     // Trigger MFA challenge by entering mfa@example.com
     await page.locator('input[name="email"]').fill("mfa@example.com")

@@ -49,6 +49,7 @@ describe("W174 SW2 — ensureCsrfCookie SSR + test-env guards", () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
+    vi.restoreAllMocks()
   })
 
   it("returns immediately when the SSR runtime has no document", async () => {
@@ -71,7 +72,6 @@ describe("W174 SW2 — ensureCsrfCookie SSR + test-env guards", () => {
     await ensureCsrfCookie()
 
     expect(fetchSpy).not.toHaveBeenCalled()
-    fetchSpy.mockRestore()
   })
 
   it("returns immediately for the side-effect-free Lighthouse preview", async () => {
@@ -177,6 +177,19 @@ describe("W174 SW2 — ensureCsrfCookie production behavior", () => {
 
     // Cookie still missing (mock fetch didn't actually set it) — next call
     // should re-fetch because singleton was cleared via .finally
+    await ensureCsrfCookie()
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it("does not short-circuit on suffix-colliding or empty csrf_token cookies", async () => {
+    document.cookie = "other_csrf_token=decoy; path=/;"
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null))
+
+    await ensureCsrfCookie()
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    document.cookie = "other_csrf_token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;"
+    document.cookie = "csrf_token=; path=/;"
     await ensureCsrfCookie()
     expect(fetchSpy).toHaveBeenCalledTimes(2)
   })

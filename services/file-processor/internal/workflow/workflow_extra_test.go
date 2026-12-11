@@ -16,21 +16,58 @@ import (
 	"image"
 	"image/jpeg"
 	"io"
+	"math"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/file-processor/internal/config"
 	"go.temporal.io/sdk/temporal"
+	"go.uber.org/goleak"
+)
+
+var (
+	slowDecodeMu      sync.Mutex
+	slowDecodeOnStart func()
+	slowDecodeOnExit  func()
 )
 
 func init() {
 	image.RegisterFormat("panickingformat", "PANIC", func(r io.Reader) (image.Image, error) {
 		panic("simulated panic in image decoder")
 	}, func(r io.Reader) (image.Config, error) {
+		return image.Config{Width: 1, Height: 1}, nil
+	})
+	image.RegisterFormat("slowcancelformat", "SLOW", func(r io.Reader) (image.Image, error) {
+		slowDecodeMu.Lock()
+		onStart := slowDecodeOnStart
+		onExit := slowDecodeOnExit
+		slowDecodeMu.Unlock()
+		if onStart != nil {
+			onStart()
+		}
+		_, err := io.ReadAll(r)
+		time.Sleep(25 * time.Millisecond)
+		if onExit != nil {
+			onExit()
+		}
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("unexpected eof")
+	}, func(r io.Reader) (image.Config, error) {
+		buf := make([]byte, 4)
+		if _, err := io.ReadFull(r, buf); err != nil {
+			return image.Config{}, err
+		}
 		return image.Config{Width: 1, Height: 1}, nil
 	})
 }
@@ -167,6 +204,12 @@ func TestSanitizeMinIOKey_AbsoluteKeysRejected(t *testing.T) {
 
 // ── NewFileActivities ─────────────────────────────────────────────────────────
 
+func TestNewFileActivities_NilConfigReturnsError(t *testing.T) {
+	_, err := NewFileActivities(nil, &minio.Client{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cfg must not be nil")
+}
+
 func TestNewFileActivities_NilClientReturnsError(t *testing.T) {
 	cfg := &config.Config{MinioBucket: "bucket"}
 	_, err := NewFileActivities(cfg, nil)
@@ -203,6 +246,23 @@ func TestBuildMinIOClient_Smoke(t *testing.T) {
 	client, err := BuildMinIOClient(cfg)
 	require.NoError(t, err)
 	require.NotNil(t, client)
+}
+
+func TestBuildMinIOClient_NilConfigReturnsError(t *testing.T) {
+	_, err := BuildMinIOClient(nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cfg must not be nil")
+}
+
+func TestGetValidatedDimension_Float64EdgeCases(t *testing.T) {
+	for _, v := range []float64{math.NaN(), math.Inf(1), 0, -5} {
+		_, err := getValidatedDimension(map[string]interface{}{"width": v}, "width", 800)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "must be positive")
+	}
+	_, err := getValidatedDimension(map[string]interface{}{"width": float64(maxImageDimension + 1)}, "width", 800)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "exceeds maximum allowed dimension")
 }
 
 // ── getValidatedDimension — additional branches ───────────────────────────────
@@ -248,12 +308,89 @@ func TestDownloadAndDecodeImage_ContextCancelledDuringFetch(t *testing.T) {
 	require.Error(t, err, "a pre-cancelled fetch must not report success")
 	require.Nil(t, img)
 	require.Empty(t, format)
+	// The decoder also finishes on a cancelled fetch (with "image: unknown
+	// format"), so this must hold whichever select case wins.
 	var applicationErr *temporal.ApplicationError
-	if errors.As(err, &applicationErr) {
-		require.Equal(t, "ContextCancelled", applicationErr.Type())
-	} else {
-		require.ErrorIs(t, err, context.Canceled)
+	require.ErrorAs(t, err, &applicationErr)
+	require.Equal(t, "ContextCancelled", applicationErr.Type())
+}
+
+func TestDownloadAndDecodeImage_CancelWaitsForDecodeGoroutineExit(t *testing.T) {
+	defer goleak.VerifyNone(t, goleak.IgnoreCurrent())
+
+	decodeStarted := make(chan struct{})
+	var startOnce sync.Once
+	var decodeExited atomic.Bool
+	slowDecodeMu.Lock()
+	slowDecodeOnStart = func() {
+		startOnce.Do(func() { close(decodeStarted) })
 	}
+	slowDecodeOnExit = func() {
+		decodeExited.Store(true)
+	}
+	slowDecodeMu.Unlock()
+	t.Cleanup(func() {
+		slowDecodeMu.Lock()
+		slowDecodeOnStart = nil
+		slowDecodeOnExit = nil
+		slowDecodeMu.Unlock()
+	})
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("ETag", `"deadbeef"`)
+		w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.Header().Set("Content-Length", "8192")
+		w.WriteHeader(http.StatusOK)
+		chunk := make([]byte, 4096)
+		copy(chunk, "SLOW")
+		_, _ = w.Write(chunk)
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	u, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	transport := &http.Transport{}
+	defer transport.CloseIdleConnections()
+	client, err := minio.New(u.Host, &minio.Options{
+		Creds:     credentials.NewStaticV4("test", "test", ""),
+		Secure:    false,
+		Region:    "us-east-1",
+		Transport: transport,
+	})
+	require.NoError(t, err)
+
+	a := &FileActivities{MinioClient: client, Bucket: "bucket"}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	type outcome struct {
+		err error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		_, _, dlErr := a.downloadAndDecodeImage(ctx, "in/slow-stream.bin")
+		done <- outcome{err: dlErr}
+	}()
+
+	select {
+	case <-decodeStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for decode goroutine to start")
+	}
+
+	cancel()
+	res := <-done
+	require.Error(t, res.err)
+	var applicationErr *temporal.ApplicationError
+	require.ErrorAs(t, res.err, &applicationErr)
+	require.Equal(t, "ContextCancelled", applicationErr.Type())
+	assert.True(t, decodeExited.Load(), "decode goroutine must exit before downloadAndDecodeImage returns")
 }
 
 func TestResizeImageActivity_InvalidSourceKey(t *testing.T) {

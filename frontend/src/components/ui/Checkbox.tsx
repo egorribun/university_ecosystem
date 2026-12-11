@@ -4,6 +4,7 @@ import * as React from "react"
 import { m, AnimatePresence } from "framer-motion"
 import { Check, Minus } from "lucide-react"
 import { cn } from "@/utils/cn"
+import useMediaQuery from "@/hooks/useMediaQuery"
 
 interface CheckboxProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "checked"> {
   checked?: boolean | "indeterminate"
@@ -13,6 +14,7 @@ interface CheckboxProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>
 const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
   ({ className, checked, onCheckedChange, disabled, ...props }, ref) => {
     const inputRef = React.useRef<HTMLInputElement>(null)
+    const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
     const isIndeterminate = checked === "indeterminate"
     const isChecked = checked === true || isIndeterminate
 
@@ -58,16 +60,24 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
           <AnimatePresence mode="wait">
             {isChecked && (
               <m.div
-                initial={{ scale: 0.5, opacity: 0 }}
+                initial={prefersReducedMotion ? false : { scale: 0.5, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.5, opacity: 0 }}
-                transition={{ type: "spring", stiffness: 500, damping: 30 }}
+                exit={
+                  prefersReducedMotion
+                    ? { opacity: 0, transition: { duration: 0 } }
+                    : { scale: 0.5, opacity: 0 }
+                }
+                transition={
+                  prefersReducedMotion
+                    ? { duration: 0 }
+                    : { type: "spring", stiffness: 500, damping: 30 }
+                }
                 className="text-inverse-text"
               >
                 {isIndeterminate ? (
-                  <Minus className="h-3.5 w-3.5" style={{ strokeWidth: 3 }} />
+                  <Minus className="h-3.5 w-3.5" style={{ strokeWidth: 3 }} aria-hidden="true" />
                 ) : (
-                  <Check className="h-3.5 w-3.5" style={{ strokeWidth: 4 }} />
+                  <Check className="h-3.5 w-3.5" style={{ strokeWidth: 4 }} aria-hidden="true" />
                 )}
               </m.div>
             )}

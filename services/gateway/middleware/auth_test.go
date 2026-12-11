@@ -339,34 +339,44 @@ func TestOptional_ExtractsClaimsWhenTokenProvided(t *testing.T) {
 // the same function through verifySession + real Redis.
 func TestShouldRefreshProbabilistic_BoundaryAndStatistical(t *testing.T) {
 	t.Run("expired_always_refreshes", func(t *testing.T) {
-		// storedAt 2s ago, TTL 1s → remaining = -1s; line 452 short-circuit.
-		require.True(t, shouldRefreshProbabilistic(time.Now().Add(-2*time.Second), time.Second, 1.0),
-			"expired entries (remaining ≤ 0) must always trigger refresh")
+		// storedAt 2s ago, TTL 1s -> remaining = -1s; immediate refresh.
+		require.True(t, shouldRefreshProbabilistic(time.Now().Add(-2*time.Second), time.Second, 5*time.Millisecond, 1.0),
+			"expired entries (remaining <= 0) must always trigger refresh")
 	})
 
-	t.Run("fresh_one_third_rate", func(t *testing.T) {
-		// Just-stored entries with full 10s TTL remaining. Per the XFetch
-		// formula `rand < e^(-remaining/ttl)` for beta=1, fresh entries
-		// (remaining ≈ ttl) refresh at ~e^-1 ≈ 36.8%.
+	t.Run("fresh_entry_zero_false_misses", func(t *testing.T) {
+		// Fresh 30s entry with 5ms recompute delta has e^(-6000) ~= 0 refresh probability.
 		var fired int
 		for i := 0; i < 1000; i++ {
-			if shouldRefreshProbabilistic(time.Now(), 10*time.Second, 1.0) {
+			if shouldRefreshProbabilistic(time.Now(), 30*time.Second, 5*time.Millisecond, 1.0) {
+				fired++
+			}
+		}
+		require.Zero(t, fired, "fresh entries must not trigger false L1 misses")
+	})
+
+	t.Run("at_delta_remaining_one_third_rate", func(t *testing.T) {
+		// Entry with remaining == delta (100ms remaining, 100ms delta).
+		// Per XFetch `rand < e^(-remaining/delta)` for beta=1, P(refresh) = e^-1 ~= 36.8%.
+		storedAt := time.Now().Add(-9900 * time.Millisecond)
+		var fired int
+		for i := 0; i < 1000; i++ {
+			if shouldRefreshProbabilistic(storedAt, 10*time.Second, 100*time.Millisecond, 1.0) {
 				fired++
 			}
 		}
 		require.Greater(t, fired, 280,
-			"fresh entries must refresh at ~36.8%% (>28%%), got %d/1000", fired)
+			"entries with remaining==delta must refresh at ~36.8%% (>28%%), got %d/1000", fired)
 		require.Less(t, fired, 470,
-			"fresh entries must refresh at ~36.8%% (<47%%), got %d/1000", fired)
+			"entries with remaining==delta must refresh at ~36.8%% (<47%%), got %d/1000", fired)
 	})
 
 	t.Run("near_expiry_high_rate", func(t *testing.T) {
-		// 8s of 10s TTL elapsed → 2s remaining. Per `rand < e^(-remaining/ttl)`,
-		// refresh probability is e^-0.2 ≈ 81.9%.
-		storedAt := time.Now().Add(-8 * time.Second)
+		// 20ms remaining with 100ms delta -> remaining/delta = 0.2 -> e^-0.2 ~= 81.9%.
+		storedAt := time.Now().Add(-9980 * time.Millisecond)
 		var fired int
 		for i := 0; i < 1000; i++ {
-			if shouldRefreshProbabilistic(storedAt, 10*time.Second, 1.0) {
+			if shouldRefreshProbabilistic(storedAt, 10*time.Second, 100*time.Millisecond, 1.0) {
 				fired++
 			}
 		}

@@ -28,6 +28,24 @@ from app.models import Event, News, User
 logger = get_logger(__name__)
 
 
+def _requests_total_count(info: Any) -> bool:
+    """Return True when the GraphQL query selects pageInfo.totalCount (or metadata is absent)."""
+    selected_fields = getattr(info, "selected_fields", None)
+    if not selected_fields:
+        return True
+
+    stack = list(selected_fields)
+    while stack:
+        node = stack.pop()
+        name = getattr(node, "name", None)
+        if name in ("totalCount", "total_count"):
+            return True
+        selections = getattr(node, "selections", None)
+        if selections:
+            stack.extend(selections)
+    return False
+
+
 def _user_to_type(user: User, show_email: bool = False) -> UserType:
     """Convert ``User`` ORM row to ``UserType`` with PII protection.
 
@@ -132,7 +150,7 @@ class Query:
         OFFSET O(N) because Postgres can use the (created_at DESC, id DESC) index
         to seek directly to the starting row.
         """
-        limit = min(limit, 200)
+        limit = max(1, min(limit, 200))
         session = info.context.session
         from sqlalchemy import and_, or_
 
@@ -142,14 +160,13 @@ class Query:
         # Normalise strawberry.UNSET → None
         cursor_str: str | None = None if after is strawberry.UNSET else after
 
-        # PERF-GQL-02 (audit Wave 10): use direct COUNT(id) with a separate
-        # WHERE clause instead of .select_from(subquery()).  The subquery
-        # materializes the full result set in a CTE before counting — O(N) at
-        # large table sizes.  func.count(News.id) uses the primary key index
-        # directly and is O(log N).
-        count_stmt = select(func.count(News.id))
-        count_result = await session.execute(count_stmt)
-        total = count_result.scalar() or 0
+        # PERF-032: Skip COUNT(*) unless the GraphQL selection set asks for
+        # totalCount; fall back to computing it when selected_fields is absent.
+        total = 0
+        if _requests_total_count(info):
+            count_stmt = select(func.count(News.id))
+            count_result = await session.execute(count_stmt)
+            total = count_result.scalar() or 0
 
         # PERF-GQL-01 (audit Wave 10): add selectinload(News.author) so all
         # authors are fetched in a single IN query instead of N lazy loads.
@@ -239,7 +256,7 @@ class Query:
 
         ``after`` is an opaque base64-encoded cursor returned in PageInfo.cursor.
         """
-        limit = min(limit, 200)
+        limit = max(1, min(limit, 200))
         from sqlalchemy import and_, or_
 
         from app.models import Event
@@ -253,13 +270,14 @@ class Query:
         if active_only:
             filters.append(Event.is_active == True)  # noqa: E712
 
-        # PERF-GQL-02 (audit Wave 10): direct COUNT(id) with the same WHERE
-        # conditions avoids subquery materialization O(N) → index O(log N).
-        count_query = select(func.count(Event.id))
-        if filters:
-            count_query = count_query.where(*filters)
-        count_result = await session.execute(count_query)
-        total = count_result.scalar() or 0
+        # PERF-032: Skip COUNT(*) unless the GraphQL selection set asks for totalCount.
+        total = 0
+        if _requests_total_count(info):
+            count_query = select(func.count(Event.id))
+            if filters:
+                count_query = count_query.where(*filters)
+            count_result = await session.execute(count_query)
+            total = count_result.scalar() or 0
 
         query = select(Event).order_by(Event.starts_at.desc(), Event.id.desc())
         if filters:
@@ -348,7 +366,14 @@ class Query:
             return []
 
         result = await info.context.session.execute(
-            select(Schedule).where(Schedule.group_id == uid)
+            select(Schedule)
+            .where(Schedule.group_id == uid)
+            .order_by(
+                Schedule.weekday.asc(),
+                Schedule.start_time.asc(),
+                Schedule.id.asc(),
+            )
+            .limit(500)
         )
         entries = result.scalars().all()
 

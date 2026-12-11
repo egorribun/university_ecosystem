@@ -2077,7 +2077,7 @@ def test_ws_hub_is_a_restricted_helm_managed_atomic_workload() -> None:
     pdb = _component_resource(resources, "PodDisruptionBudget", "ws-hub")
     service_account = _component_resource(resources, "ServiceAccount", "ws-hub")
 
-    assert deployment["spec"]["replicas"] >= 2
+    assert "replicas" not in deployment["spec"]
     pod = deployment["spec"]["template"]
     spec = pod["spec"]
     security = spec["securityContext"]
@@ -2433,7 +2433,7 @@ def test_revocation_store_bootstrap_render_is_durable_isolated_and_bound() -> No
         for container in statefulset["spec"]["template"]["spec"]["containers"]
         if container["name"] == "redis"
     )
-    assert redis_container["image"].startswith("docker.io/redis:7.4.11-alpine@sha256:")
+    assert redis_container["image"].startswith("docker.io/redis@sha256:")
     assert redis_container["imagePullPolicy"] == "Always"
     assert 'rename-command FLUSHDB ""' in configuration["data"]["master.conf"]
     assert 'rename-command FLUSHALL ""' in configuration["data"]["master.conf"]
@@ -3705,3 +3705,206 @@ def test_first_party_image_pull_secrets_render_local_object_references(names):
         "backup",
         "partition-maintenance",
     }
+
+
+@pytest.mark.parametrize(
+    "names", [None, [], ["registry-primary", "registry-secondary"]]
+)
+def test_cache_redis_subchart_propagates_global_image_pull_secrets(
+    names: list[str] | None,
+) -> None:
+    """INFRA-003: redis-compat StatefulSet propagates global.imagePullSecrets."""
+    extra = []
+    if names is not None:
+        extra = ["--set-json", f"global.imagePullSecrets={json.dumps(names)}"]
+    resources = _render_staging(*extra)
+    expected = [
+        {"name": name} for name in (names if names is not None else ["ghcr-pull"])
+    ]
+    redis_sts = next(
+        resource
+        for resource in resources
+        if resource.get("kind") == "StatefulSet"
+        and resource["metadata"]["name"].endswith("-redis-master")
+    )
+    pod_spec = redis_sts["spec"]["template"]["spec"]
+    assert pod_spec.get("imagePullSecrets", []) == expected
+    if not expected:
+        assert "imagePullSecrets" not in pod_spec
+
+
+def test_backend_and_outbox_wire_clamav_scanner_host_port_and_network_policy() -> None:
+    """INFRA-004: Helm exposes ClamAV host/port and allows TCP 3310 egress on backend-policy."""
+    resources = _render_staging(
+        "--set-string",
+        "backend.config.eventFileScannerHost=clamav.security.svc.cluster.local",
+        "--set",
+        "backend.config.eventFileScannerPort=3311",
+        release_name="clamav-contract",
+    )
+    for component in ("backend", "outbox-worker"):
+        deployment = _component_resource(resources, "Deployment", component)
+        env = {
+            item["name"]: item.get("value")
+            for item in deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+        }
+        assert env["EVENT_FILE_SCANNER_ENABLED"] == "true"
+        assert env["EVENT_FILE_SCANNER_HOST"] == "clamav.security.svc.cluster.local"
+        assert env["EVENT_FILE_SCANNER_PORT"] == "3311"
+
+    backend_policy = next(
+        resource
+        for resource in resources
+        if resource.get("kind") == "NetworkPolicy"
+        and resource["metadata"]["name"] == "clamav-contract-backend-policy"
+    )
+    assert any(
+        peer.get("podSelector", {}).get("matchLabels")
+        == {"app.kubernetes.io/name": "clamav"}
+        and {"protocol": "TCP", "port": 3311} in rule.get("ports", [])
+        for rule in backend_policy["spec"]["egress"]
+        for peer in rule.get("to", [])
+    )
+
+    for bad_host in ("", "127.0.0.1", "localhost", "::1"):
+        with pytest.raises(subprocess.CalledProcessError) as failure:
+            _render_staging(
+                "--set-string",
+                f"backend.config.eventFileScannerHost={bad_host}",
+                release_name="clamav-reject",
+            )
+        assert "eventFileScannerHost" in (failure.value.stderr or "")
+
+
+def test_backup_cronjob_uses_pinned_pgvector_digest_always_pull_and_kyverno_allowlist() -> (
+    None
+):
+    """INFRA-006: backup CronJob aligns pgvector digest, Always pullPolicy, and Kyverno."""
+    compose_source = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    compose_pgvector = next(
+        line.split("image:", 1)[1].strip()
+        for line in compose_source.splitlines()
+        if "pgvector/pgvector:pg17@sha256:" in line
+    )
+    values = _values(CHART / "values.yaml")
+    assert values["backup"]["postgresImage"] == compose_pgvector
+
+    dev_resources = _render_staging(
+        "--set-string",
+        "global.environment=development",
+        "--set",
+        "backup.enabled=true",
+        release_name="backup-dev-contract",
+    )
+    cronjob = next(
+        resource
+        for resource in dev_resources
+        if resource.get("kind") == "CronJob"
+        and resource["metadata"]["name"].endswith("-db-backup")
+    )
+    pod_spec = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    containers = pod_spec.get("initContainers", []) + pod_spec.get("containers", [])
+    assert len(containers) == 2
+    assert all(c["imagePullPolicy"] == "Always" for c in containers)
+
+    policy = (ROOT / "k8s" / "kyverno" / "cluster-policies.yaml").read_text(
+        encoding="utf-8"
+    )
+    assert f"container.image == '{values['backup']['postgresImage']}'" in policy
+    assert f"container.image == '{values['backup']['s3ClientImage']}'" in policy
+
+
+def test_ws_hub_omits_static_replicas_only_when_hpa_is_enabled() -> None:
+    """INFRA-008: ws-hub Deployment omits spec.replicas when HPA manages scaling."""
+    staging_resources = _render_staging(release_name="ws-hub-hpa-contract")
+    ws_hub_staging = _component_resource(staging_resources, "Deployment", "ws-hub")
+    assert "replicas" not in ws_hub_staging["spec"]
+
+    dev_resources = _render_staging(
+        "--set-string",
+        "global.environment=development",
+        "--set",
+        "wsHub.enabled=true",
+        "--set",
+        "wsHub.autoscaling.enabled=false",
+        "--set",
+        "wsHub.replicaCount=3",
+        release_name="ws-hub-static-contract",
+    )
+    ws_hub_dev = _component_resource(dev_resources, "Deployment", "ws-hub")
+    assert ws_hub_dev["spec"]["replicas"] == 3
+
+
+def test_validate_config_handles_absent_global_security_without_nil_pointer() -> None:
+    """INFRA-010: values.yaml defines global.security and validate-config guards nil safely."""
+    values = _values(CHART / "values.yaml")
+    assert values["global"]["security"] == {"allowInsecureImages": False}
+
+    # Explicit null global.security must not trigger a Go-template nil pointer dereference.
+    resources = _render_staging(
+        "--set",
+        "global.security=null",
+        release_name="nil-security-guard",
+    )
+    assert any(resource.get("kind") == "Deployment" for resource in resources)
+
+
+def test_backend_network_policy_allows_flagd_and_in_cluster_elasticsearch() -> None:
+    """INFRA-011: backend-policy permits flagd gRPC and conditional in-cluster Elasticsearch."""
+    resources = _render_staging(
+        *IN_CLUSTER_ELASTICSEARCH_ARGS,
+        "--set",
+        "backend.config.flagdPort=8014",
+        release_name="backend-egress-contract",
+    )
+    backend_policy = next(
+        resource
+        for resource in resources
+        if resource.get("kind") == "NetworkPolicy"
+        and resource["metadata"]["name"] == "backend-egress-contract-backend-policy"
+    )
+    egress = backend_policy["spec"]["egress"]
+    assert any(
+        peer.get("podSelector", {}).get("matchLabels") == {"app": "flagd"}
+        and {"protocol": "TCP", "port": 8014} in rule.get("ports", [])
+        for rule in egress
+        for peer in rule.get("to", [])
+    )
+    assert any(
+        peer.get("podSelector", {}).get("matchLabels")
+        == {"app.kubernetes.io/name": "elasticsearch"}
+        and {"protocol": "TCP", "port": 9200} in rule.get("ports", [])
+        for rule in egress
+        for peer in rule.get("to", [])
+    )
+
+
+def test_deployment_contract_includes_migration_database_url_key_when_needed() -> None:
+    """INFRA-012: deployment-contract exports migrationDatabaseURLKey for migrations/partitions."""
+    with_migrations = _render_staging("--set", "deploymentContract.enabled=true")
+    contract = next(
+        resource
+        for resource in with_migrations
+        if resource.get("kind") == "ConfigMap"
+        and resource["metadata"]["name"].endswith("-deployment-contract")
+    )
+    keys = json.loads(contract["data"]["connection-secret-keys.json"])
+    assert "migration-database-url" in keys
+
+    without_ddl_jobs = _render_staging(
+        "--set",
+        "deploymentContract.enabled=true",
+        "--set",
+        "migrations.enabled=false",
+        "--set",
+        "partitionMaintenance.enabled=false",
+    )
+    contract_no_ddl = next(
+        resource
+        for resource in without_ddl_jobs
+        if resource.get("kind") == "ConfigMap"
+        and resource["metadata"]["name"].endswith("-deployment-contract")
+    )
+    assert "migration-database-url" not in json.loads(
+        contract_no_ddl["data"]["connection-secret-keys.json"]
+    )

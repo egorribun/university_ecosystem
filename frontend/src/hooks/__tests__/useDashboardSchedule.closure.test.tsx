@@ -85,7 +85,8 @@ describe("useDashboardSchedule closure", () => {
       validateStatus: (status: number) => boolean
     }
     expect(requestConfig.validateStatus(200)).toBe(true)
-    expect(requestConfig.validateStatus(399)).toBe(true)
+    expect(requestConfig.validateStatus(304)).toBe(true)
+    expect(requestConfig.validateStatus(399)).toBe(false)
     expect(requestConfig.validateStatus(199)).toBe(false)
     expect(requestConfig.validateStatus(400)).toBe(false)
 
@@ -106,7 +107,7 @@ describe("useDashboardSchedule closure", () => {
 
     client.removeQueries({ queryKey: options.queryKey })
     mockGet.mockResolvedValueOnce({ status: 304, data: [] })
-    expect(await options.queryFn?.(queryContext())).toEqual([])
+    await expect(options.queryFn?.(queryContext())).rejects.toThrow("304 Not Modified")
 
     expect(options.placeholderData([lesson])).toEqual([lesson])
     expect(options.placeholderData(undefined)).toEqual([])

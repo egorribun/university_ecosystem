@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback, type KeyboardEvent, type RefObject } from "react"
 import { useTranslation } from "react-i18next"
 import { Download, FileImage, FileText, Loader2, Check, AlertCircle } from "lucide-react"
+import { logError } from "@/app/logger"
 import { cn } from "@/utils/cn"
 import { exportActivityAsPng, exportActivityAsPdf } from "@/utils/activityExport"
 
@@ -94,9 +95,12 @@ export function ActivityExportButton({ contentRef }: ActivityExportButtonProps) 
         if (result.success) {
           setFeedback({ type: "success", message: t("activity:export.success") })
         } else {
-          setFeedback({ type: "error", message: result.error ?? t("activity:export.error") })
+          // `result.error` is an untranslated diagnostic the export util has
+          // already logged; the user gets the localized failure message.
+          setFeedback({ type: "error", message: t("activity:export.error") })
         }
-      } catch {
+      } catch (error) {
+        logError("[ActivityExportButton] Export failed:", error)
         setFeedback({ type: "error", message: t("activity:export.error") })
       } finally {
         exportingRef.current = false
@@ -105,6 +109,15 @@ export function ActivityExportButton({ contentRef }: ActivityExportButtonProps) 
     },
     [contentRef, t]
   )
+
+  // Progress and feedback replace the label; unlike the idle label, which the
+  // icon stands for below `sm`, they stay visible at every width.
+  const showsStatus = exporting || feedback !== null
+  const label = exporting
+    ? t("activity:export.exporting")
+    : feedback
+      ? feedback.message
+      : t("activity:export.title")
 
   return (
     <div
@@ -123,31 +136,25 @@ export function ActivityExportButton({ contentRef }: ActivityExportButtonProps) 
           "inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover print:hidden",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         )}
-        aria-label={t("activity:export.title")}
         aria-expanded={open}
         aria-haspopup="menu"
       >
         {exporting ? (
           <Loader2 size={16} className="animate-spin" aria-hidden="true" />
         ) : feedback?.type === "success" ? (
-          <Check size={16} className="text-[var(--activity-positive-accent)]" aria-hidden="true" />
+          <Check size={16} className="text-success-text" aria-hidden="true" />
         ) : feedback?.type === "error" ? (
-          <AlertCircle
-            size={16}
-            className="text-[var(--activity-negative-accent)]"
-            aria-hidden="true"
-          />
+          <AlertCircle size={16} className="text-error-text" aria-hidden="true" />
         ) : (
           <Download size={16} aria-hidden="true" />
         )}
-        <span className="hidden sm:inline">
-          {exporting
-            ? t("activity:export.exporting")
-            : feedback
-              ? feedback.message
-              : t("activity:export.title")}
-        </span>
+        {/* The text names the button, so it is never removed from the accessibility tree. */}
+        <span className={showsStatus ? undefined : "sr-only sm:not-sr-only"}>{label}</span>
       </button>
+      {/* Announces the export result; mounted up front so the change is heard. */}
+      <p role="status" className="sr-only">
+        {feedback?.message}
+      </p>
 
       {open && (
         <div

@@ -7,7 +7,7 @@ import {
   useEffectEvent,
   type FormEvent,
 } from "react"
-import api from "@/api/client"
+import api, { type ApiRequestConfig } from "@/api/client"
 import { useLocation, useNavigate, useRouter, Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { m, AnimatePresence } from "framer-motion"
@@ -30,9 +30,10 @@ import {
   authLinkClassName,
   authPrimaryButtonClassName,
 } from "@/components/auth/AuthLayout"
+import { PasswordRequirements } from "@/components/auth/PasswordRequirements"
+import { PasswordStrengthMeter } from "@/components/auth/PasswordStrengthMeter"
 import { Button } from "@/components/ui/Button"
 import { Input } from "@/components/ui/Input"
-import { ProgressBar } from "@/components/ui/ProgressBar"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { cn } from "@/utils/cn"
 import { newPasswordSchema, type NewPasswordValues } from "@/features/auth/schemas"
@@ -41,6 +42,7 @@ import {
   clearLegacyResetTokenForMigration,
   type CapturedLegacyResetToken,
 } from "@/features/auth/legacyResetTokenState"
+import { describeAuthSubmitError } from "@/features/auth/serverErrors"
 import { API_SUBMITTED_FORM } from "@/utils/apiSubmittedForm"
 import { analyzePasswordStrength } from "@/utils/passwordStrength"
 import {
@@ -51,7 +53,6 @@ import {
 const RESET_URL = "/password/reset"
 const MISSING_RESET_TOKEN_ERROR = "missing-token-source"
 const UNAVAILABLE_RESET_TOKEN_ERROR = "unavailable-at-submit"
-const STRENGTH_VALUES = [10, 30, 55, 75, 100]
 const LEGACY_RESET_TOKEN_TTL_MS = 45 * 60 * 1000
 const MAX_LEGACY_RESET_TOKEN_ENTRIES = 64
 const MAX_TIMER_DELAY_MS = 2_147_483_647
@@ -584,9 +585,11 @@ export default function ResetPassword() {
       return
     }
 
+    // A 429 is reported at once instead of retried behind Retry-After.
+    const requestOptions: ApiRequestConfig = { skipRateLimitQueue: true }
     try {
       await telemetryContext.run(() =>
-        api.post(RESET_URL, { token: submittedToken, password: data.password })
+        api.post(RESET_URL, { token: submittedToken, password: data.password }, requestOptions)
       )
       setIsSuccess(true)
       forgetLegacyResetToken(historyEntryKey)
@@ -611,12 +614,16 @@ export default function ResetPassword() {
         })
       }
     } catch (error: unknown) {
-      const detail = (error as { response?: { data?: { detail?: unknown } } } | null | undefined)
-        ?.response?.data?.detail
-      setError("root", {
-        type: "server",
-        message: typeof detail === "string" && detail ? detail : t("auth:reset.errorGeneric"),
-      })
+      const failure = describeAuthSubmitError(
+        error,
+        "password-reset",
+        t,
+        t("auth:reset.errorGeneric")
+      )
+      if (failure.fields.password) {
+        setError("password", { type: "server", message: failure.fields.password })
+      }
+      if (failure.form) setError("root", { type: "server", message: failure.form })
     }
   }
 
@@ -708,6 +715,7 @@ export default function ResetPassword() {
                 method="post"
                 onSubmit={handleTelemetrySubmit}
                 autoComplete="on"
+                noValidate
                 className="flex flex-col gap-6"
               >
                 <div className="flex flex-col gap-4">
@@ -719,7 +727,6 @@ export default function ResetPassword() {
                       <Input
                         id="reset-password-input"
                         {...register("password")}
-                        value={password}
                         type={showPass ? "text" : "password"}
                         onKeyUp={(event: React.KeyboardEvent<HTMLInputElement>) =>
                           setCapsPass(event.getModifierState("CapsLock"))
@@ -730,9 +737,7 @@ export default function ResetPassword() {
                         autoComplete="new-password"
                         disabled={controlsDisabled}
                         error={!!errors.password}
-                        aria-describedby={
-                          errors.password?.message ? "reset-password-error" : undefined
-                        }
+                        aria-describedby={`reset-password-hint${errors.password?.message ? " reset-password-error" : ""}`}
                         className={cn(authInputClassName, "pr-14")}
                       />
                       <button
@@ -752,43 +757,28 @@ export default function ResetPassword() {
                         )}
                       </button>
                     </div>
+                    <p id="reset-password-hint" className="text-xs text-text-secondary">
+                      {t("auth:register.policyHint")}
+                    </p>
+                    {/* The meter registration shows, in the same place. */}
+                    <PasswordStrengthMeter password={password} score={strength} />
+                    <PasswordRequirements
+                      password={password}
+                      extra={[
+                        {
+                          id: "match",
+                          label: "auth:register.passwordChip.match",
+                          met: confirmPassword.length > 0 && password === confirmPassword,
+                        },
+                      ]}
+                    />
                     {errors.password?.message ? (
                       <p id="reset-password-error" role="alert" className="text-xs text-error-text">
-                        {t(errors.password.message)}
+                        {errors.password.type === "server"
+                          ? errors.password.message
+                          : t(errors.password.message)}
                       </p>
                     ) : null}
-
-                    {strength !== null && (
-                      <div className="flex flex-col gap-1">
-                        <ProgressBar
-                          value={STRENGTH_VALUES[strength]}
-                          barClassName={
-                            strength < 2
-                              ? "bg-error-text"
-                              : strength < 3
-                                ? "bg-warning-text"
-                                : "bg-success-text"
-                          }
-                          className="h-1.5"
-                        />
-                        <div className="flex items-center justify-between gap-4 text-xs">
-                          <p className="text-text-secondary">
-                            {t("auth:register.passwordStrength")}
-                          </p>
-                          <p className="font-medium text-text-primary">
-                            {
-                              [
-                                t("common:strength.very_weak"),
-                                t("common:strength.weak"),
-                                t("common:strength.medium"),
-                                t("common:strength.strong"),
-                                t("common:strength.very_strong"),
-                              ][strength]
-                            }
-                          </p>
-                        </div>
-                      </div>
-                    )}
                   </div>
 
                   {!!feedback && (
@@ -809,7 +799,6 @@ export default function ResetPassword() {
                       <Input
                         id="reset-confirm-input"
                         {...register("confirmPassword")}
-                        value={confirmPassword}
                         type={showConfirm ? "text" : "password"}
                         onKeyUp={(event: React.KeyboardEvent<HTMLInputElement>) =>
                           setCapsConfirm(event.getModifierState("CapsLock"))

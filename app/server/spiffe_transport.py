@@ -209,15 +209,16 @@ class TransportGuard:
         """Retire old generations, including already-upgraded WebSockets."""
         if self._closed:
             return
-        current: TLSGeneration | None = None
+        loaded: TLSGeneration | None = None
         try:
             current = self.context()
+            loaded = current
         except _FAILURES:
             return
         finally:
             # Unexpected SDK/adapter failures also retire authority, while the
             # original exception propagates instead of a broad catch hiding it.
-            if current is None:
+            if loaded is None:
                 self.abort_all()
         now = datetime.now(UTC)
         for transport, peer in tuple(self.connections.items()):
@@ -392,7 +393,9 @@ def guarded_protocols(
                 super().handle_events()
 
         def connection_lost(self, exc: Exception | None) -> None:
-            guard.remove(self.transport)
+            transport = getattr(self, "transport", None)
+            if transport is not None:
+                guard.remove(transport)
             if self.admitted:
                 super().connection_lost(exc)
 
@@ -442,7 +445,9 @@ def guarded_protocols(
             await super().send(message)
 
         def connection_lost(self, exc: Exception | None) -> None:
-            guard.remove(self.transport)
+            transport = getattr(self, "transport", None)
+            if transport is not None:
+                guard.remove(transport)
             if self.admitted:
                 super().connection_lost(exc)
 

@@ -102,15 +102,11 @@ vi.mock("@/api/client", () => ({
 
 // ---------- Helpers ----------
 
-const wrapper = ({ children }: { children: ReactNode }) => {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, gcTime: 0 },
-      mutations: { retry: false },
-    },
-  })
-  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-}
+let activeQueryClient: QueryClient
+
+const wrapper = ({ children }: { children: ReactNode }) => (
+  <QueryClientProvider client={activeQueryClient}>{children}</QueryClientProvider>
+)
 
 let useMessengerController: typeof import("../useMessengerController").useMessengerController
 
@@ -118,8 +114,15 @@ let useMessengerController: typeof import("../useMessengerController").useMessen
 
 beforeEach(async () => {
   ;({ useMessengerController } = await import("../useMessengerController"))
+  activeQueryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: 0 },
+      mutations: { retry: false },
+    },
+  })
   vi.clearAllMocks()
   mocks.paramsRef.current = {}
+  mocks.testUser.role = "student"
 
   // URL spies — restored each test (vi.clearAllMocks would wipe their
   // return values otherwise).
@@ -164,6 +167,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  activeQueryClient.clear()
   vi.restoreAllMocks()
 })
 
@@ -658,7 +662,7 @@ describe("useMessengerController", () => {
     )
   })
 
-  describe("Blob URL lifecycle (W183 SW3 regression)", { retry: 2 }, () => {
+  describe("Blob URL lifecycle (W183 SW3 regression)", () => {
     it("writes a deferred send result to the originating chat after a route switch", async () => {
       mocks.paramsRef.current = { chatId: "chat-1" }
       mocks.chatApi.getChats.mockResolvedValue({
@@ -1294,7 +1298,7 @@ describe("useMessengerController", () => {
     })
   })
 
-  describe("Wave 205 SW6 — optimistic edit/delete mutations", { retry: 2 }, () => {
+  describe("Wave 205 SW6 — optimistic edit/delete mutations", () => {
     const seedChatWithMessage = () => {
       mocks.paramsRef.current = { chatId: "chat-1" }
       mocks.chatApi.getChats.mockResolvedValue({
@@ -1469,7 +1473,7 @@ describe("useMessengerController", () => {
   // flips the aggregate (count ±1 + reactedByMe) before the add/remove request.
   // The transform maps the cached API shape (reacted_by_me) to the UI shape
   // (reactedByMe), so result.current.messages reflects it without a refetch.
-  describe("Wave 206 — optimistic reaction toggle", { retry: 2 }, () => {
+  describe("Wave 206 — optimistic reaction toggle", () => {
     const seedChatWithReactions = (
       reactions?: Array<{ emoji: string; count: number; reacted_by_me: boolean }>
     ) => {
@@ -1641,12 +1645,17 @@ describe("useMessengerController", () => {
     })
   })
 
-  // Wave 208 SW5 — date dividers + sender grouping. The transform annotates each
-  // message with showDateDivider/dateLabel/isGroupStart; result.current.messages
-  // reflects them (transformedMessages flows through optimisticMessages). retry: 2
-  // absorbs the rare midnight straddle between the test's `new Date()` and the
-  // transform's, matching the codebase hook-timing-flake convention.
-  describe("Wave 208 SW5 — date dividers + sender grouping", { retry: 2 }, () => {
+  // Wave 208 SW5 — date dividers + sender grouping. Freeze `Date` to midday so
+  // calendar-day comparisons are deterministic with zero midnight straddle.
+  describe("Wave 208 SW5 — date dividers + sender grouping", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] })
+      vi.setSystemTime(new Date("2026-08-25T15:00:00Z"))
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
     const seedChatWithMessages = (
       items: Array<{ id: string; sender_id: string; content: string; created_at: string }>
     ) => {

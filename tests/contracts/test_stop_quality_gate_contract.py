@@ -58,23 +58,28 @@ def test_go_vet_uses_bounded_parallelism_and_preserves_module_contract(
             "module example.invalid/" + module.replace("/", "-") + "\n\ngo 1.22\n",
             encoding="utf-8",
         )
+    (tmp_path / "go.work").write_text("go 1.26\n\nuse .\n", encoding="utf-8")
 
     lock = threading.Lock()
     first_started = threading.Event()
     second_started = threading.Event()
     active = 0
     max_active = 0
-    calls: list[tuple[tuple[str, ...], Path, int]] = []
+    calls: list[tuple[tuple[str, ...], Path, int, dict[str, str] | None]] = []
 
     def fake_run_process(
-        command: list[str], *, cwd: Path, timeout: int
+        command: list[str],
+        *,
+        cwd: Path,
+        timeout: int,
+        env: dict[str, str] | None = None,
     ) -> tuple[int, str, str]:
         nonlocal active, max_active
         with lock:
             call_index = len(calls)
             active += 1
             max_active = max(max_active, active)
-            calls.append((tuple(command), cwd, timeout))
+            calls.append((tuple(command), cwd, timeout, env))
 
         # Synchronize the first two calls without an unbounded sleep.  If the
         # implementation regresses to one worker, the bounded wait releases
@@ -98,11 +103,12 @@ def test_go_vet_uses_bounded_parallelism_and_preserves_module_contract(
     assert passed, diagnostics
     assert max_active == stop_quality_gate.GO_VET_MAX_WORKERS == 2
     assert len(calls) == len(GO_MODULES)
-    assert {path.relative_to(tmp_path).as_posix() for _, path, _ in calls} == {
+    assert {path.relative_to(tmp_path).as_posix() for _, path, _, _ in calls} == {
         f"services/{module}" for module in GO_MODULES
     }
-    assert {command for command, _, _ in calls} == {("go", "vet", "./...")}
-    assert {timeout for _, _, timeout in calls} == {90}
+    assert {command for command, _, _, _ in calls} == {("go", "vet", "./...")}
+    assert {timeout for _, _, timeout, _ in calls} == {90}
+    assert all(env is not None and env.get("GOWORK") == "off" for _, _, _, env in calls)
 
 
 def test_go_vet_diagnostics_are_sorted_independent_of_completion_order(
@@ -117,7 +123,11 @@ def test_go_vet_diagnostics_are_sorted_independent_of_completion_order(
     b_completed = threading.Event()
 
     def fake_run_process(
-        command: list[str], *, cwd: Path, timeout: int
+        command: list[str],
+        *,
+        cwd: Path,
+        timeout: int,
+        env: dict[str, str] | None = None,
     ) -> tuple[int, str, str]:
         if cwd.name == "b-module":
             return 1, "", "failure b"
@@ -169,7 +179,11 @@ def test_go_vet_shares_one_deadline_and_fails_for_unvisited_modules(
             return clock[0]
 
     def fake_run_process(
-        command: list[str], *, cwd: Path, timeout: int
+        command: list[str],
+        *,
+        cwd: Path,
+        timeout: int,
+        env: dict[str, str] | None = None,
     ) -> tuple[int, str, str]:
         module = cwd.relative_to(services_dir).as_posix()
         calls.append((module, timeout))
@@ -194,6 +208,49 @@ def test_go_vet_shares_one_deadline_and_fails_for_unvisited_modules(
     assert "services/c-module" in diagnostics
     assert "services/d-module" in diagnostics
     assert "Not Run" in diagnostics
+
+
+def test_go_vet_sets_gowork_off_only_for_modules_outside_go_work(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    services_dir = tmp_path / "services"
+    for module in ("gateway", "pkg/new-module"):
+        module_dir = services_dir / module
+        module_dir.mkdir(parents=True)
+        (module_dir / "go.mod").write_text("module example.invalid\n", encoding="utf-8")
+
+    envs_by_module: dict[str, dict[str, str] | None] = {}
+
+    def fake_run_process(
+        command: list[str],
+        *,
+        cwd: Path,
+        timeout: int,
+        env: dict[str, str] | None = None,
+    ) -> tuple[int, str, str]:
+        envs_by_module[cwd.relative_to(tmp_path).as_posix()] = env
+        return 0, "", ""
+
+    monkeypatch.setattr(stop_quality_gate, "find_executable", lambda _: True)
+    monkeypatch.setattr(stop_quality_gate, "run_process", fake_run_process)
+
+    passed, diagnostics = stop_quality_gate.check_services_subsystem(tmp_path)
+    assert passed, diagnostics
+    assert envs_by_module == {
+        "services/gateway": None,
+        "services/pkg/new-module": None,
+    }
+
+    envs_by_module.clear()
+    (tmp_path / "go.work").write_text(
+        "go 1.26\n\nuse (\n\t./services/gateway\n)\n", encoding="utf-8"
+    )
+    passed, diagnostics = stop_quality_gate.check_services_subsystem(tmp_path)
+    assert passed, diagnostics
+    assert envs_by_module == {
+        "services/gateway": None,
+        "services/pkg/new-module": {"GOWORK": "off"},
+    }
 
 
 def _gate_entry(path: Path, *, passed: bool, output: str = "") -> dict[str, Any]:

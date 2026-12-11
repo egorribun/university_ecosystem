@@ -263,6 +263,7 @@ COPY --chown=10001:10001 frontend/scripts/server-static.mjs ./scripts/server-sta
 #   dist/server/server.js (tanstackStart server entry — what wrapper imports)
 #   dist/sw.js + dist/sw.js.map (PWA service worker)
 COPY --from=builder --chown=10001:10001 /app/dist ./dist
+RUN find dist -type f -name '*.map' -delete
 
 # Drop to the dedicated non-root app account (UID/GID 10001).
 USER 10001:10001

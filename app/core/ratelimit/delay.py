@@ -78,8 +78,8 @@ class ProgressiveDelayTracker:
             now_ts = time.time()
             if now_ts - _delay_memory_last_cleanup >= _DELAY_MEMORY_CLEANUP_INTERVAL:
                 stale_keys = [
-                    key
-                    for key, entry in _delay_memory.items()
+                    entry_key
+                    for entry_key, entry in _delay_memory.items()
                     if now_ts - entry.last_time > entry.retention_seconds
                 ]
                 for k in stale_keys:

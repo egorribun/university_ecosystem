@@ -67,51 +67,41 @@ async def test_get_user_from_ticket_invalid_format() -> None:
 
 
 @pytest.mark.asyncio
-async def test_get_user_from_ticket_redis_missing() -> None:
+async def test_get_user_from_ticket_redis_missing(dedicated_revocation_store) -> None:
     ticket = secrets.token_hex(32)
-    mock_redis = AsyncMock()
-    mock_redis.getdel.return_value = None
+    dedicated_revocation_store.getdel.return_value = None
 
-    with (
-        patch("app.deps.cache.get_cache_client", return_value=mock_redis),
-        patch("app.api.ws.auth.logger.debug") as debug,
-    ):
+    with patch("app.api.ws.auth.logger.debug") as debug:
         user, jti = await get_user_from_ticket(ticket)
 
     assert (user, jti) == (None, None)
-    mock_redis.getdel.assert_awaited_once_with(f"ott:ws:{ticket}")
+    dedicated_revocation_store.getdel.assert_awaited_once_with(f"ott:ws:{ticket}")
     debug.assert_called_once_with("WS ticket not found or already used")
 
 
 @pytest.mark.asyncio
-async def test_get_user_from_ticket_malformed_payload() -> None:
+async def test_get_user_from_ticket_malformed_payload(
+    dedicated_revocation_store,
+) -> None:
     ticket = secrets.token_hex(32)
-    mock_redis = AsyncMock()
 
     # Case 1: No colon at all in the Redis payload
-    mock_redis.getdel.return_value = "no-colon-payload"
-    with patch("app.deps.cache.get_cache_client", return_value=mock_redis):
-        user, jti = await get_user_from_ticket(ticket)
-        assert user is None
-        assert jti is None
+    dedicated_revocation_store.getdel.return_value = "no-colon-payload"
+    user, jti = await get_user_from_ticket(ticket)
+    assert user is None
+    assert jti is None
 
     # Case 2: Colon at index 0 (empty user_id)
-    mock_redis.getdel.return_value = ":some-jti-here"
-    with (
-        patch("app.deps.cache.get_cache_client", return_value=mock_redis),
-        patch("app.api.ws.auth._resolve_user_from_ids", new=AsyncMock()) as resolve,
-    ):
+    dedicated_revocation_store.getdel.return_value = ":some-jti-here"
+    with patch("app.api.ws.auth._resolve_user_from_ids", new=AsyncMock()) as resolve:
         user, jti = await get_user_from_ticket(ticket)
         assert user is None
         assert jti is None
     resolve.assert_not_awaited()
 
     # Case 3: Colon at the very end (empty JTI)
-    mock_redis.getdel.return_value = "some-user-id:"
-    with (
-        patch("app.deps.cache.get_cache_client", return_value=mock_redis),
-        patch("app.api.ws.auth._resolve_user_from_ids", new=AsyncMock()) as resolve,
-    ):
+    dedicated_revocation_store.getdel.return_value = "some-user-id:"
+    with patch("app.api.ws.auth._resolve_user_from_ids", new=AsyncMock()) as resolve:
         user, jti = await get_user_from_ticket(ticket)
         assert user is None
         assert jti is None
@@ -121,11 +111,8 @@ async def test_get_user_from_ticket_malformed_payload() -> None:
     # This also prevents the validation condition from degrading into a generic
     # destructuring exception, which would lose the safe diagnostic path.
     malformed_payload = "user-id:jti:unexpected"
-    mock_redis.getdel.return_value = malformed_payload
-    with (
-        patch("app.deps.cache.get_cache_client", return_value=mock_redis),
-        patch("app.api.ws.auth.logger.warning") as warning,
-    ):
+    dedicated_revocation_store.getdel.return_value = malformed_payload
+    with patch("app.api.ws.auth.logger.warning") as warning:
         user, jti = await get_user_from_ticket(ticket)
 
     assert user is None
@@ -138,17 +125,15 @@ async def test_get_user_from_ticket_malformed_payload() -> None:
 
 
 @pytest.mark.asyncio
-async def test_get_user_from_ticket_infrastructure_failure() -> None:
+async def test_get_user_from_ticket_infrastructure_failure(
+    dedicated_revocation_store,
+) -> None:
     ticket = secrets.token_hex(32)
-    mock_redis = AsyncMock()
-    mock_redis.getdel.side_effect = ConnectionError(
+    dedicated_revocation_store.getdel.side_effect = ConnectionError(
         f"GETDEL failed for ott:ws:{ticket}"
     )
 
-    with (
-        patch("app.deps.cache.get_cache_client", return_value=mock_redis),
-        patch("app.api.ws.auth.logger.warning") as warning,
-    ):
+    with patch("app.api.ws.auth.logger.warning") as warning:
         user, jti = await get_user_from_ticket(ticket)
 
     assert (user, jti) == (None, None)
@@ -158,15 +143,13 @@ async def test_get_user_from_ticket_infrastructure_failure() -> None:
 
 
 @pytest.mark.asyncio
-async def test_get_user_from_ticket_invalid_uuid() -> None:
+async def test_get_user_from_ticket_invalid_uuid(dedicated_revocation_store) -> None:
     ticket = secrets.token_hex(32)
-    mock_redis = AsyncMock()
-    mock_redis.getdel.return_value = f"not-a-uuid:valid-jti-string:{int((datetime.now(UTC) + timedelta(hours=1)).timestamp())}"
+    dedicated_revocation_store.getdel.return_value = f"not-a-uuid:valid-jti-string:{int((datetime.now(UTC) + timedelta(hours=1)).timestamp())}"
 
-    with patch("app.deps.cache.get_cache_client", return_value=mock_redis):
-        user, jti = await get_user_from_ticket(ticket)
-        assert user is None
-        assert jti is None
+    user, jti = await get_user_from_ticket(ticket)
+    assert user is None
+    assert jti is None
 
 
 @pytest.mark.asyncio
@@ -176,8 +159,7 @@ async def test_get_user_from_ticket_valid_lookup_flow(
     ticket = secrets.token_hex(32)
     user_id = str(uuid.uuid4())
     jti = "mocked-jti-session"
-    mock_redis = AsyncMock()
-    mock_redis.getdel.return_value = (
+    dedicated_revocation_store.getdel.return_value = (
         f"{user_id}:{jti}:{int((datetime.now(UTC) + timedelta(hours=1)).timestamp())}"
     )
 
@@ -193,10 +175,9 @@ async def test_get_user_from_ticket_valid_lookup_flow(
     mock_session_repo = MagicMock()
     mock_session_repo.get_by_jti = AsyncMock(return_value=mock_session)
 
-    mock_redis.exists = AsyncMock(return_value=False)
-
+    cache_client = AsyncMock()
     with (
-        patch("app.deps.cache.get_cache_client", return_value=mock_redis),
+        patch("app.deps.cache.get_cache_client", return_value=cache_client),
         patch("app.api.ws.auth.UserRepository", return_value=mock_user_repo),
         patch("app.api.ws.auth.SessionRepository", return_value=mock_session_repo),
         patch("app.api.ws.auth.async_session") as mock_async_session,
@@ -209,8 +190,10 @@ async def test_get_user_from_ticket_valid_lookup_flow(
         user, returned_jti = await get_user_from_ticket(ticket)
         assert user == mock_db_user
         assert returned_jti == jti
+        dedicated_revocation_store.getdel.assert_awaited_once_with(f"ott:ws:{ticket}")
         dedicated_revocation_store.exists.assert_awaited_once_with(f"revoked:jti:{jti}")
-        mock_redis.exists.assert_not_awaited()
+        cache_client.getdel.assert_not_awaited()
+        cache_client.exists.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -220,8 +203,7 @@ async def test_get_user_from_ticket_jti_revoked_redis(
     ticket = secrets.token_hex(32)
     user_id = str(uuid.uuid4())
     jti = "revoked-jti"
-    mock_redis = AsyncMock()
-    mock_redis.getdel.return_value = (
+    dedicated_revocation_store.getdel.return_value = (
         f"{user_id}:{jti}:{int((datetime.now(UTC) + timedelta(hours=1)).timestamp())}"
     )
 
@@ -233,7 +215,6 @@ async def test_get_user_from_ticket_jti_revoked_redis(
     dedicated_revocation_store.exists.return_value = True
 
     with (
-        patch("app.deps.cache.get_cache_client", return_value=mock_redis),
         patch("app.api.ws.auth.UserRepository", return_value=mock_user_repo),
         patch("app.api.ws.auth.async_session") as mock_async_session,
     ):
@@ -260,8 +241,7 @@ async def test_get_user_from_ticket_fails_closed_when_revocation_store_is_unavai
     user_id = str(uuid.uuid4())
     jti = "mocked-jti-session"
     provider_marker = "provider-diagnostic-marker"
-    mock_redis = AsyncMock()
-    mock_redis.getdel.return_value = (
+    dedicated_revocation_store.getdel.return_value = (
         f"{user_id}:{jti}:{int((datetime.now(UTC) + timedelta(hours=1)).timestamp())}"
     )
 
@@ -286,7 +266,7 @@ async def test_get_user_from_ticket_fails_closed_when_revocation_store_is_unavai
         revocation_failure = patch(
             "app.api.ws.auth.get_revocation_redis_client",
             new_callable=AsyncMock,
-            side_effect=failure,
+            side_effect=[dedicated_revocation_store, failure],
         )
     else:
         revocation_failure = patch.object(
@@ -298,7 +278,6 @@ async def test_get_user_from_ticket_fails_closed_when_revocation_store_is_unavai
 
     with (
         revocation_failure as revocation_client,
-        patch("app.deps.cache.get_cache_client", return_value=mock_redis),
         patch("app.api.ws.auth.UserRepository", return_value=mock_user_repo),
         patch("app.api.ws.auth.SessionRepository", return_value=mock_session_repo),
         patch("app.api.ws.auth.async_session") as mock_async_session,
@@ -311,13 +290,13 @@ async def test_get_user_from_ticket_fails_closed_when_revocation_store_is_unavai
         user, returned_jti = await get_user_from_ticket(ticket)
         assert user is None
         assert returned_jti is None
-        mock_redis.getdel.assert_awaited_once_with(f"ott:ws:{ticket}")
+        dedicated_revocation_store.getdel.assert_awaited_once_with(f"ott:ws:{ticket}")
         mock_async_session.assert_not_called()
         mock_user_repo.get.assert_not_awaited()
         mock_session_repo.get_by_jti.assert_not_awaited()
 
     if failure_stage == "client_initialization":
-        revocation_client.assert_awaited_once_with()
+        assert revocation_client.await_count == 2
     else:
         revocation_client.assert_awaited_once_with(f"revoked:jti:{jti}")
     assert provider_marker not in caplog.text
@@ -325,22 +304,22 @@ async def test_get_user_from_ticket_fails_closed_when_revocation_store_is_unavai
 
 
 @pytest.mark.asyncio
-async def test_get_user_from_ticket_resolve_user_edge_cases() -> None:
+async def test_get_user_from_ticket_resolve_user_edge_cases(
+    dedicated_revocation_store,
+) -> None:
     ticket = secrets.token_hex(32)
     user_id = str(uuid.uuid4())
     jti = "some-jti"
 
-    mock_redis = AsyncMock()
-    mock_redis.getdel.return_value = (
+    dedicated_revocation_store.getdel.return_value = (
         f"{user_id}:{jti}:{int((datetime.now(UTC) + timedelta(hours=1)).timestamp())}"
     )
-    mock_redis.exists = AsyncMock(return_value=False)
+    dedicated_revocation_store.exists = AsyncMock(return_value=False)
 
     # 1. User not found
     mock_user_repo = MagicMock()
     mock_user_repo.get = AsyncMock(return_value=None)
     with (
-        patch("app.deps.cache.get_cache_client", return_value=mock_redis),
         patch("app.api.ws.auth.UserRepository", return_value=mock_user_repo),
         patch("app.api.ws.auth.async_session") as mock_async_session,
     ):
@@ -355,7 +334,6 @@ async def test_get_user_from_ticket_resolve_user_edge_cases() -> None:
     inactive_user.is_active = False
     mock_user_repo.get = AsyncMock(return_value=inactive_user)
     with (
-        patch("app.deps.cache.get_cache_client", return_value=mock_redis),
         patch("app.api.ws.auth.UserRepository", return_value=mock_user_repo),
         patch("app.api.ws.auth.async_session") as mock_async_session,
     ):
@@ -374,7 +352,6 @@ async def test_get_user_from_ticket_resolve_user_edge_cases() -> None:
     mock_session_repo = MagicMock()
     mock_session_repo.get_by_jti = AsyncMock(return_value=None)
     with (
-        patch("app.deps.cache.get_cache_client", return_value=mock_redis),
         patch("app.api.ws.auth.UserRepository", return_value=mock_user_repo),
         patch("app.api.ws.auth.SessionRepository", return_value=mock_session_repo),
         patch("app.api.ws.auth.async_session") as mock_async_session,
@@ -388,11 +365,12 @@ async def test_get_user_from_ticket_resolve_user_edge_cases() -> None:
     # 4. Naive datetime support for expires_at (Line 244)
     naive_session = MagicMock()
     naive_session.user_id = active_user.id
-    naive_session.expires_at = datetime.now() + timedelta(hours=1)  # Naive
+    naive_session.expires_at = (datetime.now(UTC) + timedelta(hours=1)).replace(
+        tzinfo=None
+    )  # Naive UTC
     naive_session.revoked_at = None
     mock_session_repo.get_by_jti = AsyncMock(return_value=naive_session)
     with (
-        patch("app.deps.cache.get_cache_client", return_value=mock_redis),
         patch("app.api.ws.auth.UserRepository", return_value=mock_user_repo),
         patch("app.api.ws.auth.SessionRepository", return_value=mock_session_repo),
         patch("app.api.ws.auth.async_session") as mock_async_session,
@@ -412,7 +390,6 @@ async def test_get_user_from_ticket_resolve_user_edge_cases() -> None:
     expired_session.revoked_at = None
     mock_session_repo.get_by_jti = AsyncMock(return_value=expired_session)
     with (
-        patch("app.deps.cache.get_cache_client", return_value=mock_redis),
         patch("app.api.ws.auth.UserRepository", return_value=mock_user_repo),
         patch("app.api.ws.auth.SessionRepository", return_value=mock_session_repo),
         patch("app.api.ws.auth.async_session") as mock_async_session,
@@ -430,7 +407,6 @@ async def test_get_user_from_ticket_resolve_user_edge_cases() -> None:
     revoked_session.revoked_at = datetime.now(UTC)
     mock_session_repo.get_by_jti = AsyncMock(return_value=revoked_session)
     with (
-        patch("app.deps.cache.get_cache_client", return_value=mock_redis),
         patch("app.api.ws.auth.UserRepository", return_value=mock_user_repo),
         patch("app.api.ws.auth.SessionRepository", return_value=mock_session_repo),
         patch("app.api.ws.auth.async_session") as mock_async_session,
@@ -698,7 +674,9 @@ async def test_get_user_from_token_db_failures() -> None:
     # Case F: Naive datetime support (Line 86)
     naive_session = MagicMock()
     naive_session.user_id = mock_db_user.id
-    naive_session.expires_at = datetime.now() + timedelta(hours=1)  # Naive
+    naive_session.expires_at = (datetime.now(UTC) + timedelta(hours=1)).replace(
+        tzinfo=None
+    )  # Naive UTC
     naive_session.revoked_at = None
     mock_session_repo.get_by_jti = AsyncMock(return_value=naive_session)
     with (

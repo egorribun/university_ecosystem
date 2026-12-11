@@ -78,12 +78,20 @@ def build_reset_email_content(
         "display:inline-block;padding:10px 16px;background:#1d5fff;"
         "color:#fff;border-radius:8px;text-decoration:none"
     )
+    # Escape HTML attribute-breakout characters while preserving query-string
+    # ampersands verbatim for strict email link compatibility.
+    escaped_link = (
+        link.replace('"', "&quot;")
+        .replace("'", "&#x27;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+    )
     html = (
         f'<div style="font-family:Onest,Arial,sans-serif">\n'
         f"  <h2>{heading}</h2>\n"
         f"  <p>{greeting}</p>\n"
         f"  <p>{instructions}</p>\n"
-        f'  <p><a href="{link}" style="{button_style}">{button}</a></p>\n'
+        f'  <p><a href="{escaped_link}" style="{button_style}">{button}</a></p>\n'
         f"  <p>{ignore}</p>\n"
         "</div>\n"
     )

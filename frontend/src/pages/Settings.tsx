@@ -1,8 +1,10 @@
 import { useState, useCallback, useEffect, useId } from "react"
 import { useSearch, useNavigate } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
+import { Settings as SettingsIcon } from "lucide-react"
 
 import { PageLayout } from "@/components/layout/PageLayout"
+import { PageHeader } from "@/components/ui/PageHeader"
 import { Tabs, Tab, Snackbar } from "@/components/settings"
 import { StepUpDialog } from "@/components/mfa/StepUpDialog"
 import {
@@ -133,9 +135,7 @@ export default function Settings() {
         className="flex min-h-full w-full flex-col bg-page text-text-primary"
       >
         <div className="w-full">
-          <h1 className="mb-6 text-2xl font-semibold tracking-tight text-text-primary">
-            {t("settings:page.title")}
-          </h1>
+          <PageHeader icon={SettingsIcon} title={t("settings:page.title")} className="mb-4" />
 
           <div className="mb-6">
             {/* Below `md` the strip bleeds to the screen edges (the page
@@ -210,6 +210,8 @@ export default function Settings() {
           {/* Global Snackbar for Settings Page */}
           <Snackbar
             open={Boolean(snackbar)}
+            message={snackbar?.text ?? ""}
+            severity={snackbar?.severity}
             onClose={() => setSnackbar(null)}
             autoHideDuration={6000}
             anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
@@ -217,6 +219,8 @@ export default function Settings() {
             {snackbar ? (
               <div
                 role={snackbar.severity === "error" ? "alert" : "status"}
+                // The Snackbar's region announces a status, so the toast is not live itself.
+                aria-live={snackbar.severity === "error" ? undefined : "off"}
                 className={`rounded-lg border px-4 py-3 text-sm font-medium ${
                   snackbar.severity === "error"
                     ? "bg-error-bg text-error-text border-error-text/[calc(var(--opacity-dim)*100%)]"

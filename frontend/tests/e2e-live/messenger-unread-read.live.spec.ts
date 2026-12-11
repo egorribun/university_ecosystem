@@ -90,7 +90,7 @@ async function registerSyntheticUser(page: Page, account: SyntheticAccount): Pro
   await stubBreachedPasswordLookup(page)
   await page.goto("/register")
   await page.getByLabel("Имя", { exact: true }).fill(account.fullName)
-  await page.getByRole("textbox", { name: "E-mail" }).fill(account.email)
+  await page.getByRole("textbox", { name: "Email" }).fill(account.email)
   await page.getByLabel("Пароль", { exact: true }).fill(account.password)
   await page.getByLabel("Повторите пароль", { exact: true }).fill(account.password)
 

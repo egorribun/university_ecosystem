@@ -2,8 +2,11 @@ import { cn } from "@/utils/cn"
 import { cva, type VariantProps } from "class-variance-authority"
 import type { ComponentPropsWithoutRef, ElementType, ReactNode } from "react"
 
+// A badge keeps its label on one line: a wrapped label broke the pill into a
+// two-line blob. A caller with free-length text (a teacher's name) opts back
+// in with whitespace-normal.
 const badgeVariants = cva(
-  "inline-flex items-center justify-center gap-1 font-medium tracking-tight transition-colors duration-fast ease-out leading-none",
+  "inline-flex items-center justify-center gap-1 whitespace-nowrap font-medium tracking-tight transition-colors duration-fast ease-out leading-none",
   {
     variants: {
       variant: {

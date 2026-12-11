@@ -310,8 +310,13 @@ async def test_outbox_worker_process_batch_increments_error_count_on_failure() -
     mock_count_result = MagicMock()
     mock_count_result.scalar_one.return_value = 1
 
+    mock_persist_result = MagicMock()
+    mock_persist_result.scalar_one_or_none.return_value = mock_event
+
     mock_db = AsyncMock()
-    mock_db.execute = AsyncMock(side_effect=[mock_result, mock_count_result])
+    mock_db.execute = AsyncMock(
+        side_effect=[mock_result, mock_count_result, mock_persist_result]
+    )
     mock_db.add = MagicMock()
     mock_db.__aenter__ = AsyncMock(return_value=mock_db)
     mock_db.__aexit__ = AsyncMock(return_value=None)
@@ -324,7 +329,8 @@ async def test_outbox_worker_process_batch_increments_error_count_on_failure() -
     with patch("app.workers.outbox.async_session", mock_session_factory):
         with patch.object(worker, "_dispatch_event", dispatch):
             await worker.process_batch()
-    dispatch.assert_awaited_once_with(mock_event)
+    dispatch.assert_awaited_once()
+    assert dispatch.await_args.args[0].id == mock_event.id
 
     # The worker must increment error_count on dispatch failure.
     assert mock_event.error_count == 1, (
@@ -428,8 +434,13 @@ async def test_outbox_worker_promotes_to_dlq_after_max_retries() -> None:
     mock_count_result = MagicMock()
     mock_count_result.scalar_one.return_value = 1
 
+    mock_persist_result = MagicMock()
+    mock_persist_result.scalar_one_or_none.return_value = mock_event
+
     mock_db = AsyncMock()
-    mock_db.execute = AsyncMock(side_effect=[mock_result, mock_count_result])
+    mock_db.execute = AsyncMock(
+        side_effect=[mock_result, mock_count_result, mock_persist_result]
+    )
     mock_db.add = MagicMock()
     mock_db.__aenter__ = AsyncMock(return_value=mock_db)
     mock_db.__aexit__ = AsyncMock(return_value=None)
@@ -442,7 +453,8 @@ async def test_outbox_worker_promotes_to_dlq_after_max_retries() -> None:
     with patch("app.workers.outbox.async_session", mock_session_factory):
         with patch.object(worker, "_dispatch_event", dispatch):
             await worker.process_batch()
-    dispatch.assert_awaited_once_with(mock_event)
+    dispatch.assert_awaited_once()
+    assert dispatch.await_args.args[0].id == mock_event.id
 
     assert mock_event.error_count == max_retries
     assert mock_event.processed_at is not None

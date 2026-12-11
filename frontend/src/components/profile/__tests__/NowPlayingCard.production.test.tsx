@@ -58,62 +58,61 @@ afterAll(() => {
 })
 
 describe("NowPlayingCard — production animation and defensive paths", () => {
-  it("advances and cancels the production RAF loop", () => {
-    const callbacks: FrameRequestCallback[] = []
-    let nextFrameId = 0
-    const requestFrame = vi.fn((callback: FrameRequestCallback) => {
-      callbacks.push(callback)
-      nextFrameId += 1
-      return nextFrameId
-    })
-    const cancelFrame = vi.fn()
-    vi.stubGlobal("requestAnimationFrame", requestFrame)
-    vi.stubGlobal("cancelAnimationFrame", cancelFrame)
-
-    const now = vi.spyOn(Date, "now")
-    now.mockReturnValue(1_000)
-    const { rerender, unmount } = render(<NowPlayingCard data={makeData()} />)
-
-    expect(requestFrame).toHaveBeenCalledTimes(1)
-    now.mockReturnValue(2_000)
-    act(() => callbacks.shift()?.(2_000))
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2000")
-    expect(requestFrame).toHaveBeenCalledTimes(2)
-
-    rerender(<NowPlayingCard data={makeData({ is_playing: false, progress_ms: 2_000 })} />)
-    expect(cancelFrame).toHaveBeenCalled()
-    unmount()
-  })
-
-  it("covers production motion-disabled modes without starting RAF", () => {
+  it("advances progress on a 1s interval without 60fps RAF or live-region timestamp spam", () => {
+    vi.useFakeTimers()
     const requestFrame = vi.fn(() => 1)
     vi.stubGlobal("requestAnimationFrame", requestFrame)
+
+    try {
+      const now = vi.spyOn(Date, "now")
+      now.mockReturnValue(1_000)
+      const { rerender, unmount } = render(<NowPlayingCard data={makeData()} />)
+
+      expect(requestFrame).not.toHaveBeenCalled()
+      const progressbar = screen.getByRole("progressbar")
+      expect(progressbar.closest("[aria-live]")).toBeNull()
+
+      now.mockReturnValue(2_000)
+      act(() => {
+        vi.advanceTimersByTime(1_000)
+      })
+      expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2000")
+
+      const clearIntervalSpy = vi.spyOn(window, "clearInterval")
+      rerender(<NowPlayingCard data={makeData({ is_playing: false, progress_ms: 2_000 })} />)
+      expect(clearIntervalSpy).toHaveBeenCalled()
+      unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("covers production motion-disabled modes without starting an interval", () => {
+    const setIntervalSpy = vi.spyOn(window, "setInterval")
 
     mediaState.reduced = true
     const { rerender } = render(<NowPlayingCard data={makeData()} />)
-    expect(requestFrame).not.toHaveBeenCalled()
+    expect(setIntervalSpy).not.toHaveBeenCalled()
 
     mediaState.reduced = false
     rerender(<NowPlayingCard data={makeData({ duration_ms: 0 })} />)
-    expect(requestFrame).not.toHaveBeenCalled()
+    expect(setIntervalSpy).not.toHaveBeenCalled()
 
     rerender(<NowPlayingCard data={makeData({ is_playing: false })} />)
-    expect(requestFrame).not.toHaveBeenCalled()
+    expect(setIntervalSpy).not.toHaveBeenCalled()
   })
 
-  it("cancels an active RAF when reduced motion disables playback animation", () => {
-    const requestFrame = vi.fn(() => 1)
-    const cancelFrame = vi.fn()
-    vi.stubGlobal("requestAnimationFrame", requestFrame)
-    vi.stubGlobal("cancelAnimationFrame", cancelFrame)
+  it("clears an active interval when reduced motion disables playback animation", () => {
+    const setIntervalSpy = vi.spyOn(window, "setInterval")
+    const clearIntervalSpy = vi.spyOn(window, "clearInterval")
 
     const { rerender } = render(<NowPlayingCard data={makeData()} />)
-    expect(requestFrame).toHaveBeenCalledOnce()
+    expect(setIntervalSpy).toHaveBeenCalledOnce()
 
     mediaState.reduced = true
     rerender(<NowPlayingCard data={makeData()} />)
 
-    expect(cancelFrame).toHaveBeenCalledWith(1)
+    expect(clearIntervalSpy).toHaveBeenCalled()
   })
 
   it("handles a playing track changing to a nullable track id while paused", () => {

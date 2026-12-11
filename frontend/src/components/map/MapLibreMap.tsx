@@ -2,17 +2,31 @@
  * MapLibreMap.tsx — Premium geographic map with MapLibre GL + OpenFreeMap.
  *
  * WebGL-powered: 3D buildings (generic + custom campus colors), sky, fog,
- * walking paths, cinematic camera intro, premium markers.
+ * walking paths, a campus fly-in intro, premium markers.
  *
  * Wave 100 — Leaflet → MapLibre; Wave 102-103 — premium visual masterpiece.
  * Wave 107 — reduced-motion, sky dedup, extrusion fix, timeout cleanup, POI perf.
  */
 
-import { startTransition, useState, useEffect, useMemo, useRef, useCallback } from "react"
-import { Map, Layer } from "react-map-gl/maplibre"
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useCallback,
+  type ReactNode,
+} from "react"
+import { createPortal } from "react-dom"
+import { Map, Layer, useMap } from "react-map-gl/maplibre"
 import type { MapRef, LayerProps } from "react-map-gl/maplibre"
 import { useTranslation } from "react-i18next"
-import { CAMPUS_COORDINATES, CAMPUS_DETAIL_ZOOM } from "@/constants/campus"
+import {
+  CAMPUS_AREA_BOUNDS,
+  CAMPUS_COORDINATES,
+  CAMPUS_DETAIL_ZOOM,
+  CAMPUS_MIN_ZOOM,
+} from "@/constants/campus"
 import { getCampusBuildings, type BuildingId, type MapCategory } from "@/data/campusBuildings"
 import { CAMPUS_POIS } from "@/data/campusPOI"
 import type { MapViewport } from "@/features/map/schema"
@@ -24,13 +38,11 @@ import { EventMarker } from "./EventMarker"
 import type { WeatherCondition } from "@/utils/weatherCodes"
 import type { MapEvent } from "@/hooks/useMapEvents"
 import { isLowPowerDevice } from "@/utils/deviceCapabilities"
+import { motion } from "@/theme/tokens"
 import {
-  layoutMapMarkerOffsets,
-  layoutProjectedMapMarkerOffsets,
-  type MapMarkerCollisionItem,
-  type MapMarkerOffset,
-  type ScreenPoint,
-} from "@/features/map/markerCollisionLayout"
+  layoutCollocatedMarkerOffsets,
+  type MapMarkerLayoutItem,
+} from "@/features/map/markerCollocationLayout"
 import "maplibre-gl/dist/maplibre-gl.css"
 
 /* ── Canvas density ── */
@@ -47,6 +59,61 @@ export const getMapPixelRatio = (devicePixelRatio: number | undefined): number =
       ? devicePixelRatio
       : 1
   return Math.min(ratio, MAX_MAP_PIXEL_RATIO)
+}
+
+/* ── Campus intro ── */
+/** The view every visit settles on: the campus at marker-detail zoom, tilted. */
+const CAMPUS_VIEW = {
+  longitude: CAMPUS_COORDINATES.lon,
+  latitude: CAMPUS_COORDINATES.lat,
+  zoom: CAMPUS_DETAIL_ZOOM,
+  pitch: 45,
+  bearing: 0,
+} as const
+
+/** Where the intro starts: the same centre zoomed out as far as the map goes,
+ *  seen from above. */
+const CAMPUS_INTRO_START_VIEW = {
+  longitude: CAMPUS_COORDINATES.lon,
+  latitude: CAMPUS_COORDINATES.lat,
+  zoom: CAMPUS_MIN_ZOOM,
+  pitch: 0,
+  bearing: -20,
+} as const
+
+/** The campus area as MapLibre bounds, [west, south, east, north]: the camera
+ *  cannot be panned out of it. */
+const CAMPUS_MAX_BOUNDS: [number, number, number, number] = [
+  CAMPUS_AREA_BOUNDS.west,
+  CAMPUS_AREA_BOUNDS.south,
+  CAMPUS_AREA_BOUNDS.east,
+  CAMPUS_AREA_BOUNDS.north,
+]
+
+/** The fly-in lasts one hero motion token (1.2 s). */
+export const CAMPUS_INTRO_DURATION_MS = motion.durationHero * 1000
+
+export interface CampusIntroConditions {
+  /** A complete viewport restored from the URL (`?z/lat/lng/p/b`). */
+  hasUrlViewport: boolean
+  prefersReducedMotion: boolean
+  /** An explicit constrained-device signal (see `isLowPowerDevice`). */
+  lowPowerDevice: boolean
+}
+
+/**
+ * Whether this page visit plays the campus fly-in. It is decided once, when the
+ * map mounts; a gesture or a building selection before the map has loaded still
+ * cancels it. The intro is decorative work on top of MapLibre's WebGL and style
+ * bootstrap, so reduced-motion users and constrained devices start at the campus
+ * view instead, and a restored URL viewport is kept as it is.
+ */
+export function shouldPlayCampusIntro({
+  hasUrlViewport,
+  prefersReducedMotion,
+  lowPowerDevice,
+}: CampusIntroConditions): boolean {
+  return !hasUrlViewport && !prefersReducedMotion && !lowPowerDevice
 }
 
 /* ── Tile styles ── */
@@ -122,6 +189,30 @@ function getSkyConfig(isDark: boolean, period?: TimePeriod) {
   }
 }
 
+/**
+ * Renders its children over the map imagery and under every marker and popup.
+ * MapLibre appends each marker after its canvas in one container, so a host
+ * right after the canvas is painted between them in document order. Render it
+ * inside `<Map>`, which provides the map.
+ */
+function MapImageryOverlay({ children }: { children: ReactNode }) {
+  const { current: map } = useMap()
+  const [host] = useState(() => {
+    const element = document.createElement("div")
+    element.className = "map-imagery-overlay"
+    return element
+  })
+
+  useLayoutEffect(() => {
+    const canvas = map?.getCanvas()
+    if (!canvas) return
+    canvas.after(host)
+    return () => host.remove()
+  }, [map, host])
+
+  return createPortal(children, host)
+}
+
 interface MapLibreMapProps {
   selectedBuilding: BuildingId | null
   activeCategory: MapCategory
@@ -134,8 +225,8 @@ interface MapLibreMapProps {
   weatherCondition?: WeatherCondition
   mapEvents?: MapEvent[]
   /** Wave 120 SW5 — restored viewport from URL `?z/lat/lng/p/b` (parsed
-   *  upstream by MapFeature). When non-null, skips the cinematic intro
-   *  and jumps straight to this viewport. */
+   *  upstream by MapFeature). When non-null, skips the campus intro
+   *  and starts straight at this viewport. */
   urlInitialViewport?: MapViewport | null
   /** Wave 120 SW5 — fires after pan/zoom/rotate/pitch settle. MapFeature
    *  debounces the URL write (~500ms) so rapid panning doesn't spam history. */
@@ -146,23 +237,6 @@ interface MapLibreMapProps {
     pitch: number
     bearing: number
   }) => void
-}
-
-type ProjectedMarkerLayout = {
-  markers: readonly MapMarkerCollisionItem[]
-  offsets: ReadonlyMap<string, MapMarkerOffset>
-}
-
-function haveSameMarkerOffsets(
-  offsets: ReadonlyMap<string, MapMarkerOffset>,
-  previousOffsets: ReadonlyMap<string, MapMarkerOffset>
-): boolean {
-  // Both layouts are produced from the same marker array, so their ids match.
-  for (const [id, offset] of offsets) {
-    const previous = previousOffsets.get(id)!
-    if (previous[0] !== offset[0] || previous[1] !== offset[1]) return false
-  }
-  return true
 }
 
 export function MapLibreMapComponent({
@@ -180,30 +254,31 @@ export function MapLibreMapComponent({
   onMapMoveEnd,
 }: MapLibreMapProps) {
   const { t, i18n } = useTranslation("map")
-  // The cinematic intro is decorative work on top of MapLibre's already
-  // expensive WebGL/style bootstrap. Respect the same explicit constrained
-  // device signals used by weather particles so low-power/Save-Data clients
-  // get an immediate usable viewport instead of a long-running camera tween.
-  const lowPowerDevice = isLowPowerDevice()
-  const hasAnimatedIntro = useRef(false)
+  const [playIntro] = useState(() =>
+    shouldPlayCampusIntro({
+      hasUrlViewport: !!urlInitialViewport,
+      prefersReducedMotion:
+        typeof window !== "undefined" && typeof window.matchMedia === "function"
+          ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          : false,
+      lowPowerDevice: isLowPowerDevice(),
+    })
+  )
+  /** True until the intro has started or something cancelled it. */
+  const introPendingRef = useRef(playIntro)
   const resizedMapInstancesRef = useRef(new WeakSet<ReturnType<MapRef["getMap"]>>())
-  const introTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** Single active popup — only one marker popup open at a time (FIX-109-07). */
   const [activePopupId, setActivePopupId] = useState<string | null>(null)
   // pixelRatio is a MapLibre init option, so read it once when the map mounts.
   // A server render has no devicePixelRatio, which getMapPixelRatio maps to 1.
   const [mapPixelRatio] = useState(() => getMapPixelRatio(globalThis.devicePixelRatio))
   /** Wave 120 SW5: latches when URL sync should fire. Programmatic moves
-   *  during cinematic intro (or building easeTo before any user input) must
+   *  during the campus intro (or building easeTo before any user input) must
    *  NOT write to URL — only user-initiated panning/zooming should. After
    *  the first user-initiated move, all subsequent moves (including
    *  programmatic easeTo for building selection) sync to URL since they
    *  represent user intent. */
   const enableUrlSyncRef = useRef(!!urlInitialViewport)
-  const projectedMarkerLayoutRef = useRef<ProjectedMarkerLayout | null>(null)
-  const [projectedMarkerLayout, setProjectedMarkerLayout] = useState<ProjectedMarkerLayout | null>(
-    null
-  )
 
   const buildings = useMemo(
     () => getCampusBuildings(i18n.resolvedLanguage ?? i18n.language),
@@ -221,9 +296,16 @@ export function MapLibreMapComponent({
     const building = buildings.find((b) => b.letter === selectedBuilding)
     if (!building) return
 
+    // A selection is user intent: an intro that has not started yet must not
+    // take the camera away from the selected building afterwards.
+    introPendingRef.current = false
+    const prefersReducedMotion =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        : false
     mapRef.current.easeTo({
       center: [building.geoCoords[1], building.geoCoords[0]],
-      duration: 600,
+      duration: prefersReducedMotion ? 0 : 600,
     })
   }, [selectedBuilding, buildings, mapRef])
 
@@ -240,7 +322,12 @@ export function MapLibreMapComponent({
     return counts
   }, [mapEvents])
 
-  const collisionMarkers = useMemo<readonly MapMarkerCollisionItem[]>(
+  /* ── Marker placement ──
+     Every marker is glued to its coordinate: MapLibre moves it with the map in
+     the same frame as the camera. Offsets come from the marker data only, so a
+     pan, zoom or camera animation never repositions a marker relative to the
+     map; only markers that share one coordinate sit beside each other. */
+  const layoutMarkers = useMemo<readonly MapMarkerLayoutItem[]>(
     () => [
       ...buildings.map((building) => ({
         id: `building-${building.letter}`,
@@ -270,42 +357,12 @@ export function MapLibreMapComponent({
     [buildings, mapEvents]
   )
 
-  const markerOffsets = useMemo(
-    () =>
-      projectedMarkerLayout?.markers === collisionMarkers
-        ? projectedMarkerLayout.offsets
-        : layoutMapMarkerOffsets(collisionMarkers),
-    [collisionMarkers, projectedMarkerLayout]
-  )
-
-  const updateCollisionProjection = useCallback(
-    (map: ReturnType<MapRef["getMap"]>) => {
-      const nextPoints = new globalThis.Map<string, ScreenPoint>()
-      for (const marker of collisionMarkers) {
-        const point = map.project([marker.longitude, marker.latitude])
-        nextPoints.set(marker.id, { x: point.x, y: point.y })
-      }
-      const offsets = layoutProjectedMapMarkerOffsets(collisionMarkers, nextPoints)
-      const previous = projectedMarkerLayoutRef.current
-      if (
-        previous?.markers === collisionMarkers &&
-        haveSameMarkerOffsets(offsets, previous.offsets)
-      ) {
-        return
-      }
-      const nextLayout = { markers: collisionMarkers, offsets }
-      projectedMarkerLayoutRef.current = nextLayout
-      // Marker repositioning is not urgent: let React yield while it renders,
-      // so the camera update after a zoom never shares one long task with it.
-      startTransition(() => setProjectedMarkerLayout(nextLayout))
-    },
-    [collisionMarkers]
-  )
+  const markerOffsets = useMemo(() => layoutCollocatedMarkerOffsets(layoutMarkers), [layoutMarkers])
 
   const mapStyle = isDark ? STYLE_DARK : STYLE_LIGHT
 
   /**
-   * Cinematic intro + sky/fog + canvas resize — all in one rAF polling loop.
+   * Campus intro + sky/fog + canvas resize — all in one rAF polling loop.
    *
    * WHY NOT onLoad: MapLibre GL's `load` is a one-shot event. In React 18
    * StrictMode, the component mounts twice: the `load` event can fire during
@@ -314,7 +371,7 @@ export function MapLibreMapComponent({
    * map.loaded() every frame until true, regardless of event timing.
    *
    * Handles all cases:
-   * - Fresh load: polls ~1-3s until tiles ready → intro animation
+   * - Fresh load: polls ~1-3s until the style and tiles are ready → intro
    * - StrictMode remount: map already loaded from first mount → runs on first frame
    * - Navigation back: a fresh, fully-owned instance restores the URL viewport
    *
@@ -322,64 +379,70 @@ export function MapLibreMapComponent({
    * unmount must release WebGL workers/listeners instead of retaining them.
    */
   useEffect(() => {
-    let raf: number
+    let raf = 0
     let cancelled = false
+    let applied = false
+    let polls = 0
+    const MAX_READY_POLLS = 600
+    let subscribedMap: ReturnType<NonNullable<MapRef["getMap"]>> | null = null
+    let loadHandler: (() => void) | null = null
 
-    const check = () => {
-      if (cancelled) return
-      const map = mapRef?.current?.getMap()
+    const onReady = (map: NonNullable<ReturnType<NonNullable<MapRef["getMap"]>>>) => {
+      if (cancelled || applied) return
 
-      if (!map || !map.loaded()) {
-        // Map not ready yet — keep polling
-        raf = requestAnimationFrame(check)
-        return
-      }
-
-      // ── Map is ready ──
-
-      // Keep the initial canvas resize, but do not interrupt gestures when
-      // marker data or theme changes rerun this readiness effect.
+      // Keep the initial canvas resize, but do not interrupt gestures when a
+      // theme or time-of-day change reruns this readiness effect.
       if (!resizedMapInstancesRef.current.has(map)) {
         map.resize()
         resizedMapInstancesRef.current.add(map)
       }
-      updateCollisionProjection(map)
+
+      applied = true
+      cancelAnimationFrame(raf)
+      if (subscribedMap && loadHandler && typeof subscribedMap.off === "function") {
+        subscribedMap.off("load", loadHandler)
+        subscribedMap = null
+        loadHandler = null
+      }
 
       // Sky/fog atmosphere
       map.setSky(getSkyConfig(isDark, timePeriod))
 
-      // Cinematic intro — only once per component lifetime.
-      // A saved URL viewport is already applied by initialViewState. Do not
-      // reapply it after loading: the user may have moved the map meanwhile.
-      if (hasAnimatedIntro.current) return
-      hasAnimatedIntro.current = true
-      if (urlInitialViewport) return
+      // Campus intro — at most once per visit, started the first time the
+      // loaded map is seen. flyTo then runs inside MapLibre, so a later rerun of
+      // this effect (theme or time of day) can neither cancel nor repeat it; a
+      // user gesture interrupts it as usual.
+      if (!introPendingRef.current) return
+      introPendingRef.current = false
       // Never take the camera back from a gesture that started before loading.
       if (enableUrlSyncRef.current) return
+      map.flyTo({
+        center: [CAMPUS_VIEW.longitude, CAMPUS_VIEW.latitude],
+        zoom: CAMPUS_VIEW.zoom,
+        pitch: CAMPUS_VIEW.pitch,
+        bearing: CAMPUS_VIEW.bearing,
+        duration: CAMPUS_INTRO_DURATION_MS,
+      })
+    }
 
-      const prefersReduced =
-        lowPowerDevice || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    const check = () => {
+      if (cancelled || applied) return
+      const map = mapRef?.current?.getMap()
 
-      if (prefersReduced) {
-        map.jumpTo({
-          center: [CAMPUS_COORDINATES.lon, CAMPUS_COORDINATES.lat],
-          zoom: CAMPUS_DETAIL_ZOOM,
-          pitch: 45,
-          bearing: 0,
-        })
-      } else {
-        introTimeoutRef.current = setTimeout(() => {
-          if (cancelled || enableUrlSyncRef.current) return
-          map.flyTo({
-            center: [CAMPUS_COORDINATES.lon, CAMPUS_COORDINATES.lat],
-            zoom: CAMPUS_DETAIL_ZOOM,
-            pitch: 45,
-            bearing: 0,
-            duration: 2500,
-            essential: true,
-          })
-        }, 300)
+      if (map && map.loaded()) {
+        onReady(map)
+        return
       }
+
+      if (map && !subscribedMap && typeof map.once === "function") {
+        subscribedMap = map
+        loadHandler = () => onReady(map)
+        map.once("load", loadHandler)
+      }
+
+      if (polls >= MAX_READY_POLLS) return
+      polls += 1
+      raf = requestAnimationFrame(check)
     }
 
     raf = requestAnimationFrame(check)
@@ -387,17 +450,11 @@ export function MapLibreMapComponent({
     return () => {
       cancelled = true
       cancelAnimationFrame(raf)
-      if (introTimeoutRef.current) {
-        clearTimeout(introTimeoutRef.current)
-        introTimeoutRef.current = null
+      if (subscribedMap && loadHandler && typeof subscribedMap.off === "function") {
+        subscribedMap.off("load", loadHandler)
       }
     }
-  }, [mapRef, isDark, lowPowerDevice, timePeriod, urlInitialViewport, updateCollisionProjection])
-
-  useEffect(() => {
-    const map = mapRef?.current?.getMap()
-    if (map?.loaded()) updateCollisionProjection(map)
-  }, [mapRef, updateCollisionProjection])
+  }, [mapRef, isDark, timePeriod])
 
   /* ── URL-sync latch ──
      A user gesture carries its DOM event from movestart on, while the intro
@@ -412,12 +469,6 @@ export function MapLibreMapComponent({
     (evt: { originalEvent?: unknown }) => {
       const map = mapRef?.current?.getMap()
       if (!map) return
-      const nextCamera = {
-        zoom: map.getZoom(),
-        pitch: map.getPitch(),
-        bearing: map.getBearing(),
-      }
-      updateCollisionProjection(map)
 
       // Skip programmatic moves until first user interaction (intro / sky setup).
       // After first user-initiated move, originalEvent is set on subsequent
@@ -432,14 +483,14 @@ export function MapLibreMapComponent({
       }
       const center = map.getCenter()
       onMapMoveEnd?.({
-        zoom: nextCamera.zoom,
+        zoom: map.getZoom(),
         latitude: center.lat,
         longitude: center.lng,
-        pitch: nextCamera.pitch,
-        bearing: nextCamera.bearing,
+        pitch: map.getPitch(),
+        bearing: map.getBearing(),
       })
     },
-    [mapRef, onMapMoveEnd, updateCollisionProjection]
+    [mapRef, onMapMoveEnd]
   )
 
   /* ── Update sky on theme/time-of-day change ── */
@@ -475,16 +526,12 @@ export function MapLibreMapComponent({
                 pitch: urlInitialViewport.pitch,
                 bearing: urlInitialViewport.bearing,
               }
-            : {
-                longitude: CAMPUS_COORDINATES.lon,
-                latitude: CAMPUS_COORDINATES.lat,
-                zoom: CAMPUS_DETAIL_ZOOM,
-                pitch: 0,
-                bearing: -20,
-              }
+            : playIntro
+              ? CAMPUS_INTRO_START_VIEW
+              : CAMPUS_VIEW
         }
         mapStyle={mapStyle}
-        style={{ width: "100%", height: "100%", minHeight: "inherit", borderRadius: 12 }}
+        style={{ width: "100%", height: "100%", minHeight: "inherit" }}
         attributionControl={false}
         pixelRatio={mapPixelRatio}
         onClick={() => {
@@ -494,6 +541,9 @@ export function MapLibreMapComponent({
         onMoveStart={handleMoveStart}
         onMoveEnd={handleMoveEnd}
         maxPitch={70}
+        // Campus scale: further out the markers pile up (constants/campus.ts).
+        minZoom={CAMPUS_MIN_ZOOM}
+        maxBounds={CAMPUS_MAX_BOUNDS}
       >
         {/* Generic 3D buildings (gray, surrounding area) */}
         <Layer {...GENERIC_BUILDINGS_LAYER} />
@@ -544,29 +594,36 @@ export function MapLibreMapComponent({
             offset={markerOffsets.get(`event-${event.id}`)}
           />
         ))}
+
+        {/* Weather particles — over the map imagery, under the markers */}
+        {weatherCondition && (
+          <MapImageryOverlay>
+            <WeatherParticles condition={weatherCondition} isDark={isDark} />
+          </MapImageryOverlay>
+        )}
       </Map>
 
-      {/* Weather particle overlay — above map, below markers */}
-      {weatherCondition && <WeatherParticles condition={weatherCondition} isDark={isDark} />}
-
-      {/* Premium map controls — mobile: centered bottom strip, desktop: right column.
-          Controls stay at bottom:12px — mobile bottom sheet (fixed z-50) overlays them naturally. */}
-      <div className="absolute z-10 map-controls-positioner" style={{ bottom: 12 }}>
-        {mapRef && <MapControls mapRef={mapRef} initialPitch={urlInitialViewport?.pitch ?? 45} />}
+      {/* Premium map controls — mobile: centered bottom strip, desktop: top-right column
+          (keeps bottom-right building А unobstructed at 1440px while mobile keeps thumb reach). */}
+      <div className="absolute z-10 map-controls-positioner">
+        {mapRef && (
+          <MapControls
+            mapRef={mapRef}
+            initialPitch={urlInitialViewport?.pitch ?? CAMPUS_VIEW.pitch}
+          />
+        )}
       </div>
 
-      {/* Minimal OSM attribution — replaces built-in widget */}
-      <div className="absolute bottom-1 left-1 text-[9px] leading-none opacity-40 pointer-events-auto z-[1]">
-        <a
-          href="https://www.openstreetmap.org/copyright"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="hover:opacity-80"
-          style={{ color: "var(--text-tertiary)" }}
-        >
-          © OpenStreetMap
-        </a>
-      </div>
+      {/* OSM attribution in place of the built-in control: map.css gives it an
+          opaque surface and a 24px target, clear of the phone control strip. */}
+      <a
+        href="https://www.openstreetmap.org/copyright"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="map-attribution"
+      >
+        © OpenStreetMap
+      </a>
     </div>
   )
 }

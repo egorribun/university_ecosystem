@@ -1,6 +1,7 @@
 package graphql
 
 import (
+	"strings"
 	"testing"
 
 	gql "github.com/graph-gophers/graphql-go"
@@ -104,15 +105,13 @@ func TestGenerateID_ReturnsNonEmptyString(t *testing.T) {
 	assert.NotEmpty(t, id)
 }
 
-// TD-33-11: generateID now returns "file-process-<uuid>" format (RZ-W19-17).
-func TestGenerateID_ReturnsPrefixedUUID(t *testing.T) {
+// GO-021 / ARCH-021: generateID returns a raw canonical UUID so workflow options
+// apply the single "file-process-" prefix without double-prefixing.
+func TestGenerateID_ReturnsCanonicalUUID(t *testing.T) {
 	id := generateID()
 
-	assert.True(t, len(id) > len("file-process-"), "ID should be longer than prefix")
-	assert.Contains(t, id, "file-process-")
-	// UUID portion: 36 chars of hex digits and dashes
-	uuidPart := id[len("file-process-"):]
-	assert.Regexp(t, `^[0-9a-f-]{36}$`, uuidPart)
+	assert.False(t, strings.HasPrefix(id, "file-process-"), "generateID must not double-prefix workflow IDs")
+	assert.Regexp(t, `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, id)
 }
 
 func TestProcessFileInput_FieldsAccessible(t *testing.T) {

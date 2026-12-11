@@ -71,6 +71,25 @@ class _EventInput(BaseModel):
     def _bound_image_url(cls, value: str | None) -> str | None:
         return _bound_event_string(value, 2048)
 
+    @field_validator(
+        "description",
+        "description_en",
+        "about",
+        "about_en",
+        mode="after",
+        check_fields=False,
+    )
+    @classmethod
+    def _bound_long_text(cls, value: str | None) -> str | None:
+        return _bound_event_string(value, 20_000)
+
+    @field_validator("title", mode="after", check_fields=False)
+    @classmethod
+    def _require_non_blank_title(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("Event title must not be empty")
+        return value
+
 
 class EventCreate(_EventInput):
     title: CleanStr
@@ -173,6 +192,13 @@ class PaginatedEvents(BaseModel):
 
 class EventAttendanceCreate(BaseModel):
     event_id: uuid.UUID | int
+
+    @field_validator("event_id", mode="after")
+    @classmethod
+    def _require_uuid_event_id(cls, value: uuid.UUID | int) -> uuid.UUID:
+        if not isinstance(value, uuid.UUID):
+            raise ValueError("event_id must be a valid UUID")
+        return value
 
 
 class EventAttendanceOut(OrmModel):

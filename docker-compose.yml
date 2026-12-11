@@ -210,6 +210,105 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # API Gateway (Go) — referenced by services/caddy/Caddyfile for /api/* and /ws/ticket.
+  gateway:
+    build:
+      context: .
+      dockerfile: services/gateway/Dockerfile
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      GATEWAY_PORT: "8080"
+      VITE_ENVIRONMENT: "${ENVIRONMENT:-development}"
+      GRPC_USE_TLS: "false"
+      # Comma-delimited exact proxy IPs/CIDRs. Empty fails closed and uses the
+      # immediate peer; never set this to a broad RFC1918 or cluster range.
+      GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES:-}"
+      BACKEND_URL: http://backend:8000
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required - set in .env file}@valkey:6379/3
+      REVOCATION_REDIS_URL: redis://:${REVOCATION_REDIS_PASSWORD:?REVOCATION_REDIS_PASSWORD is required - set in .env file}@revocation-valkey:6379/0
+      JWT_SECRET: ${SECRET_KEY:?SECRET_KEY must be explicitly set in .env}
+      JWT_AUDIENCE: university-ecosystem-api
+      JWT_ISSUER: ${JWT_ISSUER:-university-ecosystem}
+      JWKS_ENDPOINT: http://backend:8000/.well-known/jwks.json
+      JWKS_REFRESH_INTERVAL: "60"
+      INTERNAL_HMAC_SECRET: ${INTERNAL_HMAC_SECRET:?INTERNAL_HMAC_SECRET is required - set in .env file}
+      FILE_PROCESSING_CAPABILITY_SECRET: ${INTERNAL_HMAC_SECRET:?INTERNAL_HMAC_SECRET is required - set in .env file}
+      OTEL_EXPORTER_OTLP_ENDPOINT: tempo:4317
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+    depends_on:
+      backend:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      revocation-valkey:
+        condition: service_healthy
+    networks:
+      - public
+      - internal
+      - revocation_net
+      - cache_net
+    deploy:
+      resources:
+        limits:
+          cpus: "0.30"
+          memory: 256M
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # WebSocket Hub (Go) — referenced by services/caddy/Caddyfile for /ws/chat* and /ws/*.
+  ws-hub:
+    build:
+      context: .
+      dockerfile: services/ws-hub/Dockerfile
+    ports:
+      - "127.0.0.1:8083:8081"
+    environment:
+      WS_HUB_PORT: "8081"
+      # Trust only operator-supplied proxy peers; the default remains loopback-only.
+      TRUSTED_PROXIES: "${WS_HUB_TRUSTED_PROXIES:-127.0.0.1,::1}"
+      NATS_URL: nats://${NATS_PASSWORD:?NATS_PASSWORD is required - set in .env file}@nats:4222
+      REDIS_URL: valkey:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required - set in .env file}
+      REDIS_DB: "0"
+      REVOCATION_REDIS_URL: redis://:${REVOCATION_REDIS_PASSWORD:?REVOCATION_REDIS_PASSWORD is required - set in .env file}@revocation-valkey:6379/0
+      JWT_SECRET: ${SECRET_KEY:?SECRET_KEY must be explicitly set in .env}
+      WS_HUB_INTERNAL_SECRET: ${WS_HUB_INTERNAL_SECRET:?WS_HUB_INTERNAL_SECRET is required - set in .env file}
+      INTERNAL_AUTH_TOKEN: ${WS_HUB_INTERNAL_SECRET:?WS_HUB_INTERNAL_SECRET is required - set in .env file}
+      JWKS_URL: http://backend:8000/.well-known/jwks.json
+      OTEL_EXPORTER_OTLP_ENDPOINT: tempo:4317
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      AUTH_CLIENT_MAX_CONNS_PER_HOST: "50"
+    depends_on:
+      nats:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      revocation-valkey:
+        condition: service_healthy
+    networks:
+      - internal
+      - public
+      - revocation_net
+      - cache_net
+    deploy:
+      resources:
+        limits:
+          cpus: "0.30"
+          memory: 256M
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   notifications-worker:
     build:
       context: .
@@ -484,7 +583,7 @@ services:
     volumes:
       - valkey_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "valkey-cli -a $REDIS_PASSWORD ping"]
+      test: ["CMD-SHELL", "valkey-cli -a $$REDIS_PASSWORD --no-auth-warning ping"]
       interval: 5s
       timeout: 5s
       retries: 5

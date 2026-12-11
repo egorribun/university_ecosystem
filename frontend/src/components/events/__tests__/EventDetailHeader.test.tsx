@@ -61,6 +61,19 @@ const baseProps = {
 }
 
 describe("EventDetailHeader", () => {
+  it("shows the full location and speaker instead of truncating them", () => {
+    const location = "Main building, room 1234, third floor, east wing next to the library"
+    const speaker = "Professor Konstantinopolsky Alexander Vladimirovich"
+    render(<EventDetailHeader {...baseProps} location={location} speaker={speaker} />)
+
+    for (const text of [location, speaker]) {
+      const value = screen.getByText(text)
+      expect(value).not.toHaveClass("truncate")
+      expect(value.className).not.toMatch(/max-w-/)
+      expect(value).toHaveClass("break-words")
+    }
+  })
+
   it("renders title, meta pills, share and register actions", () => {
     const { container } = render(<EventDetailHeader {...baseProps} />)
     expect(screen.getByRole("heading", { level: 1, name: baseProps.title })).toBeInTheDocument()
@@ -226,6 +239,16 @@ describe("EventDetailHeader", () => {
     const { container } = render(<EventDetailHeader {...baseProps} endsAt={undefined} />)
 
     expect(container.querySelector("time")).toHaveTextContent(/^formatted:2026-06-15T14:00:00Z$/)
+  })
+
+  it("omits the dateTime attribute when startsAt is not a valid date", () => {
+    const { container } = render(
+      <EventDetailHeader {...baseProps} startsAt="not-a-date" endsAt={undefined} />
+    )
+
+    const time = container.querySelector("time")
+    expect(time).not.toBeNull()
+    expect(time).not.toHaveAttribute("dateTime")
   })
 
   it("announces a registered status before the ended status in the live region", () => {

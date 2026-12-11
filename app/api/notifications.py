@@ -36,6 +36,7 @@ from app.core.notification_contract import (
     infer_notification_topic,
 )
 from app.core.protocols import AsyncDatabaseSession
+from app.core.ratelimit import sensitive_route_limit
 from app.models import Notification, Schedule, User
 from app.schemas.schemas import (
     NotificationOut,
@@ -45,6 +46,7 @@ from app.services.notifications import (
     build_schedule_reminder_message,
     create_notifications_for_users,
 )
+from app.services.notifications.dedupe import lock_notification_dedupe
 from app.utils.pagination import decode_datetime_cursor, encode_datetime_cursor
 
 logger = get_logger(__name__)
@@ -340,16 +342,10 @@ def _serialize_notification(
     locale: str | None,
     recipient_user_id: object | None = None,
 ) -> NotificationOut:
-    if isinstance(record, Mapping):
-        getter = record.get
-    else:
-        # ``getattr`` gracefully falls back to a default value, unlike
-        # ``object.__getattribute__`` which expects only the attribute name.
-        # Using a small wrapper keeps the ``getter`` interface consistent for
-        # mapping and ORM objects alike, preventing ``TypeError`` when
-        # additional arguments are supplied (as ``dict.get`` supports).
-        def getter(key: str, default: Any = None) -> Any:
-            return getattr(record, key, default)
+    def getter(key: str, default: Any = None) -> Any:
+        if isinstance(record, Mapping):
+            return record.get(key, default)
+        return getattr(record, key, default)
 
     created_at = _ensure_utc(getter("created_at", None))
     read_at_raw = getter("read_at", None)
@@ -601,7 +597,11 @@ async def clear_notifications(
     return {"ok": True, "deleted": int(deleted)}
 
 
-@router.post("/check-schedule", response_model=NotificationsListOut)
+@router.post(
+    "/check-schedule",
+    response_model=NotificationsListOut,
+    dependencies=[Depends(sensitive_route_limit())],
+)
 @inject
 async def check_schedule_and_generate(
     request: Request,
@@ -629,74 +629,105 @@ async def check_schedule_and_generate(
             )
         )
         .order_by(Schedule.start_time.asc())
+        .limit(100)
     )
     lessons = (await db.execute(q)).scalars().all()
 
     url = "/schedule"
-    for les in lessons:
-        msg = build_schedule_reminder_message(les, locale=locale)
-        (
+    created_any = False
+    if lessons:
+        # BE-API-028: Serialize concurrent per-user schedule checks to eliminate TOCTOU
+        # duplicate notifications when multiple browser tabs mount together.
+        await lock_notification_dedupe(db, f"schedule-check:{user.id}")
+
+        # PERF-015: Pre-fetch existing deduplication keys and titles in a single query
+        # instead of issuing an N+1 COUNT(*) per upcoming lesson.
+        prepared: list[tuple[Any, ...]] = []
+        candidate_keys: set[str] = set()
+        candidate_titles: set[str] = set()
+        for les in lessons:
+            msg = build_schedule_reminder_message(les, locale=locale)
+            title, _body, tag, _data_payload, _tt, _bt, dedupe_key = msg
+            key_for_dedupe = dedupe_key or tag or title
+            if key_for_dedupe:
+                candidate_keys.add(key_for_dedupe)
+            if title:
+                candidate_titles.add(title)
+            prepared.append((*msg, key_for_dedupe))
+
+        predicates: list[Any] = []
+        if candidate_keys:
+            predicates.append(Notification.dedupe_key.in_(sorted(candidate_keys)))
+        if candidate_titles:
+            predicates.append(Notification.title.in_(sorted(candidate_titles)))
+
+        seen_keys: set[str] = set()
+        seen_titles: set[str] = set()
+        if predicates:
+            existing_rows = (
+                await db.execute(
+                    select(Notification.dedupe_key, Notification.title).where(
+                        and_(
+                            Notification.user_id == user.id,
+                            Notification.url == url,
+                            Notification.created_at >= now - timedelta(hours=1),
+                            or_(*predicates),
+                        )
+                    )
+                )
+            ).all()
+            for existing_key, existing_title in existing_rows:
+                if existing_key:
+                    seen_keys.add(str(existing_key))
+                if existing_title:
+                    seen_titles.add(str(existing_title))
+
+        action_title = translate("notifications.actions.open_schedule", locale=locale)
+        for (
             title,
             body,
             tag,
             data_payload,
             title_translations,
             body_translations,
-            dedupe_key,
-        ) = msg
+            _dedupe_key,
+            key_for_dedupe,
+        ) in prepared:
+            if (key_for_dedupe and key_for_dedupe in seen_keys) or (
+                title and title in seen_titles
+            ):
+                continue
 
-        key_for_dedupe = dedupe_key or tag or title
-        if key_for_dedupe:
-            dupe_stmt = select(func.count(Notification.id)).where(
-                and_(
-                    Notification.user_id == user.id,
-                    Notification.url == url,
-                    Notification.created_at >= now - timedelta(hours=1),
-                    or_(
-                        Notification.dedupe_key == key_for_dedupe,
-                        Notification.title == title,
-                    ),
-                )
+            await create_notifications_for_users(
+                db,
+                title=title,
+                body=body,
+                title_translations=title_translations,
+                body_translations=body_translations,
+                type="schedule.reminder",
+                url=url,
+                tag=tag,
+                dedupe_key=key_for_dedupe,
+                payload_data=data_payload,
+                actions=[
+                    {
+                        "action": "open-schedule",
+                        "title": action_title,
+                        "url": url,
+                    }
+                ],
+                user_ids=[user.id],
+                topic="schedule",
+                push_via_outbox_only=True,
             )
-        else:
-            dupe_stmt = select(func.count(Notification.id)).where(
-                and_(
-                    Notification.user_id == user.id,
-                    Notification.url == url,
-                    Notification.created_at >= now - timedelta(hours=1),
-                    Notification.title == title,
-                )
-            )
+            if key_for_dedupe:
+                seen_keys.add(key_for_dedupe)
+            if title:
+                seen_titles.add(title)
+            created_any = True
 
-        res = await db.execute(dupe_stmt)
-        exists = getattr(res, "scalar_one_or_none", lambda: None)()
-        if exists is None:
-            exists = getattr(res, "scalar_one", lambda: 0)()
-        if exists:
-            continue
-
-        action_title = translate("notifications.actions.open_schedule", locale=locale)
-        await create_notifications_for_users(
-            db,
-            title=title,
-            body=body,
-            title_translations=title_translations,
-            body_translations=body_translations,
-            type="schedule.reminder",
-            url=url,
-            tag=tag,
-            dedupe_key=key_for_dedupe,
-            payload_data=data_payload,
-            actions=[
-                {
-                    "action": "open-schedule",
-                    "title": action_title,
-                    "url": url,
-                }
-            ],
-            user_ids=[user.id],
-            topic="schedule",
-        )
+    if created_any:
+        await db.commit()
 
     return await _collect_notifications(
         request=request,

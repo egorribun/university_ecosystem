@@ -1,8 +1,9 @@
 import { createPortal } from "react-dom"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import { useTranslation } from "react-i18next"
 import { useAuth, ChallengeLockedError } from "@/contexts/AuthContext"
 import useFocusTrap from "@/hooks/useFocusTrap"
+import { resolveAuthErrorMessage } from "@/hooks/auth/useLoginFlow"
 import type { PendingMfaState, SubmitMfaChallengePayload } from "@/types/Auth"
 import { OtpEntry } from "./OtpEntry"
 
@@ -21,6 +22,9 @@ type ChallengeWithAttempts = NonNullable<ChallengeMethod> &
   Partial<{ attempt_limit: number | null; remaining_attempts: number | null }>
 
 const NOOP_CALLBACK = () => undefined
+const subscribeToNothing = () => () => {}
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
 
 export const StepUpDialog = ({
   open,
@@ -35,8 +39,9 @@ export const StepUpDialog = ({
   const [pending, setPending] = useState<PendingMfaState | null>(null)
   const [verifying, setVerifying] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const isClient = useSyncExternalStore(subscribeToNothing, getClientSnapshot, getServerSnapshot)
   const dialogRef = useFocusTrap<HTMLDivElement>({
-    active: open,
+    active: open && isClient,
     escapeDeactivates: false,
     returnFocus: true,
   })
@@ -71,7 +76,13 @@ export const StepUpDialog = ({
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : t("mfa.stepUp.requestFailed"))
+          setError(
+            resolveAuthErrorMessage(
+              err,
+              t("mfa.stepUp.requestFailed"),
+              t("messages.serviceUnavailable")
+            )
+          )
         }
       }
     })()
@@ -115,12 +126,22 @@ export const StepUpDialog = ({
               }
             } catch (refreshError) {
               setError(
-                refreshError instanceof Error ? refreshError.message : t("mfa.stepUp.requestFailed")
+                resolveAuthErrorMessage(
+                  refreshError,
+                  t("mfa.stepUp.requestFailed"),
+                  t("messages.serviceUnavailable")
+                )
               )
             }
           }
         } else {
-          setError(err instanceof Error ? err.message : t("mfa.stepUp.verifyFailed"))
+          setError(
+            resolveAuthErrorMessage(
+              err,
+              t("mfa.stepUp.verifyFailed"),
+              t("messages.serviceUnavailable")
+            )
+          )
         }
       } finally {
         setVerifying(false)
@@ -157,7 +178,7 @@ export const StepUpDialog = ({
 
   const helperText = formatRemainingAttempts(challenge)
 
-  if (!open) return null
+  if (!open || !isClient) return null
 
   return createPortal(
     <>
@@ -200,17 +221,33 @@ export const StepUpDialog = ({
                   loading={verifying}
                   error={error}
                   helperText={helperText}
+                  onErrorClear={() => setError(null)}
                   onSubmit={handleOtpSubmit}
                 />
               ) : error ? (
                 <p role="alert" className="text-sm font-medium text-error-text">
                   {error}
                 </p>
-              ) : null}
+              ) : (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex flex-col items-center justify-center gap-2 py-6"
+                >
+                  <div
+                    aria-hidden="true"
+                    className="h-6 w-6 animate-spin motion-reduce:animate-none rounded-full border-2 border-border-subtle border-t-brand"
+                  />
+                  <span className="text-xs text-text-secondary">
+                    {t("common:statuses.loading")}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
           <div className="flex gap-2 justify-end px-6 pb-6 pt-2">
             <button
+              type="button"
               onClick={onClose}
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-text-primary transition-colors duration-fast hover:bg-surface-hover"
             >

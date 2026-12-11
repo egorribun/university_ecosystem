@@ -66,7 +66,7 @@ export const CAMPUS_POIS: readonly CampusPOI[] = [
   {
     id: "canteen-guu",
     type: "food",
-    coords: [55.71387, 37.81585],
+    coords: [55.71387, 37.81605],
     icon: "UtensilsCrossed",
     i18nKey: "canteen-guu",
   },

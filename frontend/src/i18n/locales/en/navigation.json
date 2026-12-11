@@ -16,6 +16,7 @@
     "account": "Account",
     "settings": "Settings",
     "logout": "Sign out",
+    "logoutFailed": "Couldn't sign out. Try again.",
     "search": "Search",
     "notifications": "Notifications",
     "featureFlags": "Feature flags",
@@ -38,7 +39,11 @@
     "mobileMenuDescription": "Navigation and account actions",
     "overflowMenu": "More navigation",
     "close": "Close",
-    "messenger": "Open messenger"
+    "messenger": "Open messenger",
+    "messengerUnread_one": "Open messenger: {{shown}} unread",
+    "messengerUnread_few": "Open messenger: {{shown}} unread",
+    "messengerUnread_many": "Open messenger: {{shown}} unread",
+    "messengerUnread_other": "Open messenger: {{shown}} unread"
   },
   "footer": {
     "navigationTitle": "Explore",

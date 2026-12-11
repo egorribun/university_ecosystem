@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -127,4 +128,20 @@ func TestSubscribeToNATS_JetStreamFailureDoesNotSilentlyFallback(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, []string{"chat.*"}, calledSubjects)
 	assert.Empty(t, h.subs, "failed replay startup must not expose a partially initialized hub")
+}
+
+func TestApplyCacheInvalidation_IncrementsMetricOnSuccess(t *testing.T) {
+	before := testutil.ToFloat64(CacheInvalidationsTotal)
+
+	auth := &recordingAuthClient{}
+	h := newNatsTestHub(auth, "secret", 10)
+	handler := h.handleCacheInvalidation(context.Background())
+
+	payload := signedInvalidationPayload(t, "secret", invalidationData{
+		RoomID: "11111111-1111-1111-1111-111111111111",
+		UserID: "22222222-2222-2222-2222-222222222222",
+	})
+	handler(&nats.Msg{Subject: "cache.invalidate", Data: payload})
+
+	assert.Equal(t, before+1, testutil.ToFloat64(CacheInvalidationsTotal))
 }

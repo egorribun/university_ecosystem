@@ -6,6 +6,7 @@ import { nowPlayingQueryKey, useNowPlaying } from "@/hooks/useNowPlaying"
 import { useConfirmedIdentityPending } from "@/hooks/useConfirmedIdentityPending"
 import { useProfileSessionGuard } from "@/hooks/useProfileSessionGuard"
 import { sanitizeSpotifyAuthorizeUrl } from "@/utils/spotify"
+import { sanitizeHttpUrl } from "@/utils/sanitize"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
 import { Alert, Button } from "@/components/settings/SettingsUI"
@@ -128,11 +129,13 @@ export default function SpotifyConnect() {
 
   if (!user) return null
 
+  const safeTrackUrl = now?.track_url ? sanitizeHttpUrl(now.track_url) : null
+
   return (
     <div className="mt-4 overflow-hidden rounded-xl border border-border-subtle bg-surface">
       <div className="px-6 py-4 border-b border-border-subtle">
         <h3 className="text-lg font-semibold tracking-tight text-text-primary flex items-center gap-2">
-          <Music className="h-5 w-5 text-(--color-spotify)" />
+          <Music className="h-5 w-5 text-(--color-spotify)" aria-hidden="true" />
           {t("settings:integrations.spotify.title")}
         </h3>
       </div>
@@ -168,8 +171,16 @@ export default function SpotifyConnect() {
                   variant="outline"
                   size="sm"
                   disabled={identityPending || actionLoading || refreshing}
-                  className="rounded-lg h-9 px-4"
-                  startIcon={<RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />}
+                  className="rounded-lg min-h-11 px-4"
+                  startIcon={
+                    <RefreshCw
+                      className={cn(
+                        "h-4 w-4",
+                        refreshing && "animate-spin motion-reduce:animate-none"
+                      )}
+                      aria-hidden="true"
+                    />
+                  }
                 >
                   {t("common:buttons.refresh")}
                 </Button>
@@ -178,8 +189,8 @@ export default function SpotifyConnect() {
                   variant="outline"
                   size="sm"
                   disabled={identityPending || actionLoading}
-                  className="rounded-lg h-9 px-4 border-error-text text-error-text hover:bg-error-bg"
-                  startIcon={<LogOut className="h-4 w-4" />}
+                  className="rounded-lg min-h-11 px-4 border-error-text text-error-text hover:bg-error-bg"
+                  startIcon={<LogOut className="h-4 w-4" aria-hidden="true" />}
                 >
                   {t("settings:integrations.spotify.disconnect")}
                 </Button>
@@ -200,19 +211,19 @@ export default function SpotifyConnect() {
                       <p className="text-xs text-(--text-tertiary) truncate">{now.album_name}</p>
                     )}
                   </div>
-                  {now.track_url && (
+                  {safeTrackUrl && (
                     <a
                       aria-label={
                         now.track_name?.trim()
                           ? t("profile:nowPlaying.openSpotifyWithTrack", { track: now.track_name })
                           : t("profile:nowPlaying.openSpotify")
                       }
-                      href={now.track_url}
+                      href={safeTrackUrl}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-(--text-secondary) transition-colors hover:bg-(--bg-surface-hover) hover:text-text-primary"
                     >
-                      <ExternalLink className="h-4 w-4" />
+                      <ExternalLink className="h-4 w-4" aria-hidden="true" />
                     </a>
                   )}
                 </div>

@@ -74,9 +74,9 @@ async def add_schedule(
     try:
         command = CreateScheduleCommand(data=data, locale=locale, actor_id=user.id)
         result = await command_bus.execute(command)
-    except BusinessRuleViolation as e:
-        # Map domain exception to API conflict error
-        raise_conflict(str(e), locale, exact_key="errors.schedule.conflict")
+    except BusinessRuleViolation:
+        # Map domain exception to localized API conflict error without leaking str(e).
+        raise_conflict("errors.schedule.conflict", locale)
 
     return schemas.ScheduleOut.model_validate(result)
 
@@ -91,7 +91,7 @@ async def get_schedule(
     user: models.User | None = Depends(get_current_user_optional_from_dishka),
     if_none_match: str | None = Header(default=None),
 ) -> list[schemas.ScheduleOut] | Response:
-    locale = resolve_locale(request=request)
+    locale = resolve_locale(request=request, user=user)
     _get_vary_helper()(response, "Accept-Language")
     response.headers["Content-Language"] = locale
     _set_schedule_cache_headers(response)
@@ -106,6 +106,7 @@ async def get_schedule(
     if result.not_modified:
         cached_response = Response(status_code=status.HTTP_304_NOT_MODIFIED)
         cached_response.headers["ETag"] = result.etag
+        cached_response.headers["Content-Language"] = locale
         _get_vary_helper()(cached_response, "Accept-Language")
         _set_schedule_cache_headers(cached_response)
         return cached_response
@@ -166,8 +167,9 @@ async def update_schedule(
     if user.role == UserRole.ADMIN:
         await ensure_admin(checker, user, request)
 
-    from app.api.validation import raise_conflict
+    from app.api.validation import raise_conflict, raise_http_error
     from app.core.exceptions.domain import BusinessRuleViolation
+    from app.services.schedule_service import InvalidScheduleTimeRangeError
 
     try:
         command = UpdateScheduleCommand(
@@ -177,6 +179,12 @@ async def update_schedule(
             actor_role=UserRole(user.role) if user.role else UserRole.STUDENT,
         )
         updated = await command_bus.execute(command)
+    except InvalidScheduleTimeRangeError:
+        raise_http_error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "errors.schedule.invalid_time_range",
+            locale,
+        )
     except BusinessRuleViolation:
         raise_conflict("errors.schedule.conflict", locale)
     except PermissionError:

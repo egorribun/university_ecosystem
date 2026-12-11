@@ -1,5 +1,6 @@
-# MOD-W16-03 / ADR-012: Fluent Bit DaemonSet configuration for Grafana Loki.
-# Deploy Fluent Bit via Helm: helm install fluent-bit fluent/fluent-bit -f this-file.yaml
+# MOD-W16-03 / ADR-012: Fluent Bit DaemonSet ConfigMap for Grafana Loki.
+# Apply with: kubectl apply -f k8s/logging/fluent-bit-config.yaml
+# and mount the `fluent-bit-config` ConfigMap into the Fluent Bit DaemonSet.
 #
 # This ConfigMap is used by the Fluent Bit DaemonSet to parse JSON container logs,
 # enrich with Kubernetes metadata, and forward to Loki.
@@ -25,7 +26,7 @@ data:
     [INPUT]
         Name              tail
         Tag               kube.*
-        Path              /var/log/containers/university-ecosystem*.log
+        Path              /var/log/containers/*_university-ecosystem_*.log
         Parser            cri
         Mem_Buf_Limit     10MB
         Skip_Long_Lines   On

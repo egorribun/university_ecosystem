@@ -152,23 +152,27 @@ class LRUCache[T]:
     @property
     def size(self) -> int:
         """Current number of entries."""
-        return len(self._cache)
+        with self._lock:
+            return len(self._cache)
 
     @property
     def hit_rate(self) -> float:
         """Cache hit rate (0.0-1.0)."""
-        total = self._hits + self._misses
-        return self._hits / total if total > 0 else 0.0
+        with self._lock:
+            total = self._hits + self._misses
+            return self._hits / total if total > 0 else 0.0
 
     def stats(self) -> dict[str, Any]:
         """Return cache statistics."""
-        return {
-            "size": self.size,
-            "max_size": self._max_size,
-            "hits": self._hits,
-            "misses": self._misses,
-            "hit_rate": self.hit_rate,
-        }
+        with self._lock:
+            total = self._hits + self._misses
+            return {
+                "size": len(self._cache),
+                "max_size": self._max_size,
+                "hits": self._hits,
+                "misses": self._misses,
+                "hit_rate": self._hits / total if total > 0 else 0.0,
+            }
 
 
 class MultiLayerCache:
@@ -218,6 +222,9 @@ class MultiLayerCache:
                     # Populate L1 from L2
                     self.l1.set(key, value)
                     return value
+            except orjson.JSONDecodeError:  # RZ-22-01: corrupted L2 payload
+                logger.debug("Invalid L2 cache JSON payload, treating as miss")
+                return None
             except (AuthenticationError, AuthorizationError):
                 # Credential rejection is not an optional-cache network outage.
                 raise
@@ -254,7 +261,11 @@ class MultiLayerCache:
             try:
                 # PERF-W19-01: serialize with orjson so Redis stores valid bytes,
                 # not the str() representation of a Python object.
-                await self._redis.set(key, orjson.dumps(value), ex=int(self.l2_ttl))
+                l2_ttl_seconds = int(self.l2_ttl)
+                if l2_ttl_seconds > 0:
+                    await self._redis.set(key, orjson.dumps(value), ex=l2_ttl_seconds)
+                else:
+                    await self._redis.set(key, orjson.dumps(value))
             except (AuthenticationError, AuthorizationError):
                 # Credential rejection is not an optional-cache network outage.
                 raise

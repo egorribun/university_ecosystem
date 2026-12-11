@@ -6,13 +6,12 @@ import hmac
 import importlib.util
 import time
 from ipaddress import ip_address, ip_network
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import psutil
 from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse, Response
 from sqlalchemy import text
-from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.core.config import settings
 from app.core.database import engine
@@ -20,6 +19,8 @@ from app.core.logging import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+
+    from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 try:
     from prometheus_client import (
@@ -215,13 +216,6 @@ CDC_WAL_REPLICATION_LAG_BYTES = _get_or_create_metric(
     labelnames=["slot_name"],
 )
 
-PG_CDC_REPLICATION_LAG_BYTES = _get_or_create_metric(
-    Gauge,
-    "pg_cdc_replication_lag_bytes",
-    "PostgreSQL CDC replication LSN lag in bytes",
-    labelnames=["slot_name"],
-)
-
 PG_CDC_REPLICATION_LAG_SECONDS = _get_or_create_metric(
     Gauge,
     "pg_cdc_replication_lag_seconds",
@@ -251,13 +245,6 @@ NATS_JETSTREAM_CONSUMER_LAG = _get_or_create_metric(
     labelnames=["stream", "consumer"],
 )
 
-JETSTREAM_CONSUMER_LAG = _get_or_create_metric(
-    Gauge,
-    "jetstream_consumer_lag_messages",
-    "NATS JetStream consumer lag in messages",
-    labelnames=["stream", "consumer"],
-)
-
 NATS_JETSTREAM_ACKS_TOTAL = _get_or_create_metric(
     Counter,
     "nats_jetstream_acks_total",
@@ -265,24 +252,10 @@ NATS_JETSTREAM_ACKS_TOTAL = _get_or_create_metric(
     labelnames=["stream", "consumer"],
 )
 
-JETSTREAM_MESSAGES_ACKED = _get_or_create_metric(
-    Counter,
-    "jetstream_messages_acked_total",
-    "Total NATS JetStream messages ACKed",
-    labelnames=["stream", "consumer"],
-)
-
 NATS_JETSTREAM_NAKS_TOTAL = _get_or_create_metric(
     Counter,
     "nats_jetstream_naks_total",
     "Total NATS JetStream message NAKs",
-    labelnames=["stream", "consumer"],
-)
-
-JETSTREAM_MESSAGES_NACKED = _get_or_create_metric(
-    Counter,
-    "jetstream_messages_nacked_total",
-    "Total NATS JetStream messages NACKed",
     labelnames=["stream", "consumer"],
 )
 
@@ -613,23 +586,37 @@ logger = get_logger(__name__)
 psutil.cpu_percent(interval=None)
 
 
-class PrometheusRequestMetricsMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next: Any) -> Response:
-        if _REQUEST_COUNT is None or _REQUEST_DURATION is None:
-            return cast(Response, await call_next(request))
+class PrometheusRequestMetricsMiddleware:
+    """Pure ASGI HTTP request metrics middleware (PERF-012: zero body buffering)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            scope["type"] != "http"
+            or _REQUEST_COUNT is None
+            or _REQUEST_DURATION is None
+        ):
+            await self._app(scope, receive, send)
+            return
 
         start = time.perf_counter()
         status_code = "500"
-        method = request.method.upper()
+        method = str(scope.get("method", "GET")).upper()
+
+        async def _send_metrics(message: Message) -> None:
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = str(message["status"])
+            await send(message)
+
         try:
-            response = await call_next(request)
-            status_code = str(response.status_code)
-            return cast(Response, response)
-        except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — ensures metrics are recorded in finally block (reviewed TD-27-04)
-            raise
+            await self._app(scope, receive, _send_metrics)
         finally:
-            # Starlette sets the matched route inside call_next. Resolve both
+            # Starlette sets the matched route during inner dispatch. Resolve both
             # labels after routing so dynamic path values never become series.
+            request = Request(scope)
             router_label = _resolve_router_label(request)
             path_template = _resolve_path_template(request)
             _REQUEST_COUNT.labels(
@@ -702,8 +689,10 @@ def _is_authorized(request: Request) -> bool:
     provided_username, _, provided_password = decoded.partition(":")
     if not _:
         return False
-    return hmac.compare_digest(provided_username, username) and hmac.compare_digest(
-        provided_password, password
+    return hmac.compare_digest(
+        provided_username.encode("utf-8"), username.encode("utf-8")
+    ) and hmac.compare_digest(
+        provided_password.encode("utf-8"), password.encode("utf-8")
     )
 
 
@@ -882,7 +871,7 @@ def _record_pool_metrics() -> None:
                 _DB_POOL_CHECKEDOUT.set(float(checked_out))
 
         if hasattr(pool, "overflow"):
-            overflow = pool.overflow()
+            overflow = max(0, pool.overflow())
             if _DB_POOL_OVERFLOW is not None:
                 _DB_POOL_OVERFLOW.set(float(overflow))
 
@@ -1032,29 +1021,33 @@ def configure_metrics(app: FastAPI) -> None:
     # CFG-1 (audit 2026-03): Check BOTH username and password for placeholder
     # values.  The original code only checked the password.  Also check that
     # credentials aren't identical (admin:admin, metrics:metrics, etc.).
+    # BE-CORE-012: Loopback-only allowlists with both credentials empty are
+    # explicitly permitted by _metrics_auth_config_is_invalid() and _is_authorized().
     if settings.enable_metrics_endpoint:
         pw = settings.metrics_basic_auth_password.strip().lower()
         un = settings.metrics_basic_auth_username.strip().lower()
-        if pw in _PLACEHOLDER_PASSWORDS or un in _PLACEHOLDER_PASSWORDS:
-            # LOW-W19: Log at WARNING (not just silent return) so operators can
-            # see in application logs that the /metrics endpoint has been
-            # DISABLED due to weak/placeholder credentials.
-            logger.warning(
-                "Metrics endpoint is DISABLED: METRICS_BASIC_AUTH credentials "
-                "use a placeholder value — configure strong credentials via "
-                "METRICS_BASIC_AUTH_USERNAME / METRICS_BASIC_AUTH_PASSWORD to "
-                "re-enable the /metrics endpoint."
-            )
-            return
-        if un and pw and un == pw:
-            # LOW-W19: Same as above — warn explicitly that the endpoint is
-            # disabled so operators are not surprised by 404/503 responses.
-            logger.warning(
-                "Metrics endpoint is DISABLED: METRICS_BASIC_AUTH_USERNAME "
-                "equals METRICS_BASIC_AUTH_PASSWORD — configure distinct "
-                "credentials to re-enable the /metrics endpoint."
-            )
-            return
+        loopback_unauthenticated = not un and not pw and _allowlist_is_loopback_only()
+        if not loopback_unauthenticated:
+            if pw in _PLACEHOLDER_PASSWORDS or un in _PLACEHOLDER_PASSWORDS:
+                # LOW-W19: Log at WARNING (not just silent return) so operators can
+                # see in application logs that the /metrics endpoint has been
+                # DISABLED due to weak/placeholder credentials.
+                logger.warning(
+                    "Metrics endpoint is DISABLED: METRICS_BASIC_AUTH credentials "
+                    "use a placeholder value — configure strong credentials via "
+                    "METRICS_BASIC_AUTH_USERNAME / METRICS_BASIC_AUTH_PASSWORD to "
+                    "re-enable the /metrics endpoint."
+                )
+                return
+            if un == pw:
+                # LOW-W19: Same as above — warn explicitly that the endpoint is
+                # disabled so operators are not surprised by 404/503 responses.
+                logger.warning(
+                    "Metrics endpoint is DISABLED: METRICS_BASIC_AUTH_USERNAME "
+                    "equals METRICS_BASIC_AUTH_PASSWORD — configure distinct "
+                    "credentials to re-enable the /metrics endpoint."
+                )
+                return
 
     # MOD-23-05 (audit 2026-03-25 Wave 23): OTEL Metrics bridge.
     # Initializes OpenTelemetry MeterProvider with PrometheusMetricReader so that
@@ -1063,19 +1056,20 @@ def configure_metrics(app: FastAPI) -> None:
     # incremental migration: legacy metrics stay untouched, new code uses OTEL API.
     try:
         from opentelemetry.exporter.prometheus import PrometheusMetricReader
-        from opentelemetry.metrics import set_meter_provider
+        from opentelemetry.metrics import get_meter_provider, set_meter_provider
         from opentelemetry.sdk.metrics import MeterProvider
         from opentelemetry.sdk.resources import Resource
 
-        _otel_resource = Resource.create({"service.name": "university-backend"})
-        _otel_reader = PrometheusMetricReader()
-        _otel_provider = MeterProvider(
-            resource=_otel_resource, metric_readers=[_otel_reader]
-        )
-        set_meter_provider(_otel_provider)
-        logger.info(
-            "OTEL Metrics bridge initialized — new metrics use OTEL API, exposed via /metrics"
-        )
+        if not isinstance(get_meter_provider(), MeterProvider):
+            _otel_resource = Resource.create({"service.name": "university-backend"})
+            _otel_reader = PrometheusMetricReader()
+            _otel_provider = MeterProvider(
+                resource=_otel_resource, metric_readers=[_otel_reader]
+            )
+            set_meter_provider(_otel_provider)
+            logger.info(
+                "OTEL Metrics bridge initialized — new metrics use OTEL API, exposed via /metrics"
+            )
     except ImportError:
         logger.debug(
             "opentelemetry-exporter-prometheus not installed — OTEL metrics bridge skipped"

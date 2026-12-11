@@ -157,15 +157,15 @@ format working files or reset `.agents/hooks/.gate_state.json`.
 Real toolchain checks remain in `scripts/fast_preflight.py`, pre-commit and CI;
 a green verifier is not coverage, product acceptance or release certification.
 
-The existing `.agents/hooks.json` uses the Antigravity protocol and assumes the
-repository root as its working directory. Explicit invocation is available with
-`python .agents/hooks/runner.py pre-tool`, `post-tool` or `stop`, receiving JSON
-on stdin. It is not automatically discovered by Codex. Native Codex hooks need
-their own registration and protocol adapter; see the
+The existing `.agents/hooks.json` uses the Antigravity protocol, which runs
+commands with `.agents/` as its working directory (`python hooks/runner.py pre-tool`,
+`post-tool`, or `stop`), receiving camelCase JSON on stdin. Explicit invocation
+from the repository root is available with `python .agents/hooks/runner.py pre-tool`,
+`post-tool` or `stop`. It is not automatically discovered by Codex. Native Codex
+hooks need their own registration and protocol adapter; see the
 [official hook documentation](https://developers.openai.com/codex/hooks/).
-Profiles in `.agents/subagents.json` are role guidance, not processes: root
-assigns disjoint files in `egorribun`, caps concurrency at three, and controls
-heavy workloads and the 30-minute checkpoint budget.
+Native Antigravity subagent profiles and project runbook skills live in
+`.agents/plugins/university-ecosystem/` (`agents/*.md` and `skills/*/SKILL.md`).
 
 ## Browser tests
 

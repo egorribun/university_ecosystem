@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { createServer, request as httpRequest } from "node:http"
 import os from "node:os"
 import path from "node:path"
@@ -422,8 +422,15 @@ test("static asset resolution enforces a directory boundary", () => {
   assert.equal(resolveStaticFile(root, encodedOutside), null)
 })
 
-test("static asset resolution fails closed on malformed URI encoding", () => {
-  assert.equal(resolveStaticFile("C:/app/dist/client", "/%ff"), null)
+test("static asset resolution fails closed on malformed encoding, null bytes, and root paths", () => {
+  const root = "C:/app/dist/client"
+  assert.equal(resolveStaticFile(root, "/%ff"), null)
+  assert.equal(resolveStaticFile(root, "/assets/app.js%00.png"), null)
+  assert.equal(resolveStaticFile(root, "/assets/app.js\0.png"), null)
+  assert.equal(resolveStaticFile(root, "/"), null)
+  assert.equal(resolveStaticFile(root, "/.."), null)
+  assert.equal(resolveStaticFile(root, "/."), null)
+  assert.equal(resolveStaticFile(root, null), null)
 })
 
 test("Node production CSP defaults match the shared policy contract", async () => {
@@ -600,6 +607,18 @@ test(
     await writeFile(path.join(clientDirectory, "offline.html"), offlineHtml)
     // Fixed test-only markup; no request data is placed into this HTML.
     await writeFile(path.join(clientDirectory, "not-found.html"), SAFE_NOT_FOUND_HTML_FIXTURE)
+    await writeFile(path.join(clientDirectory, "sw.js"), "// sw\n")
+    await mkdir(path.join(clientDirectory, "assets"), { recursive: true })
+    await writeFile(path.join(clientDirectory, "assets", "app-abc.js"), "console.log(1)\n")
+    const outsideSecret = path.join(fixtureRoot, "outside-secret.txt")
+    await writeFile(outsideSecret, "secret\n")
+    let symlinkCreated = false
+    try {
+      await symlink(outsideSecret, path.join(clientDirectory, "leaked.txt"))
+      symlinkCreated = true
+    } catch {
+      // Unprivileged Windows environments without Developer Mode disallow file symlinks.
+    }
 
     let child
     try {
@@ -682,6 +701,34 @@ test(
       const json = await requestRaw(`${origin}/api-data`)
       assert.equal(json.headers["content-security-policy"], undefined)
       assert.equal(json.headers["content-security-policy-report-only"], undefined)
+
+      for (const swPath of ["/sw.js", "/assets/../sw.js", "/./sw.js", "/%73w.js"]) {
+        const swRes = await requestRaw(`${origin}${swPath}`)
+        assert.equal(swRes.status, 200, `expected 200 for ${swPath}`)
+        assert.equal(
+          swRes.headers["cache-control"],
+          "no-store, no-cache, must-revalidate, max-age=0",
+          `expected no-store cache-control for ${swPath}`
+        )
+        assert.equal(
+          swRes.headers["service-worker-allowed"],
+          "/",
+          `expected service-worker-allowed header for ${swPath}`
+        )
+      }
+
+      const assetRes = await requestRaw(`${origin}/assets/app-abc.js`)
+      assert.equal(assetRes.status, 200)
+      assert.equal(assetRes.headers["cache-control"], "public, max-age=31536000, immutable")
+      assert.equal(assetRes.headers["service-worker-allowed"], undefined)
+
+      const nullByteRes = await requestRaw(`${origin}/assets/app.js%00.png`)
+      assert.equal(nullByteRes.status, 404)
+
+      if (symlinkCreated) {
+        const symlinkRes = await requestRaw(`${origin}/leaked.txt`)
+        assert.equal(symlinkRes.status, 404)
+      }
     } finally {
       if (child) await stopFixtureServer(child)
       await rm(fixtureRoot, { recursive: true, force: true })
@@ -715,7 +762,8 @@ test("server nonce flows only through the trusted Start router option", async ()
   assert.match(routerSource, /ssr:\s*\{\s*nonce:\s*ssrNonce\s*\}/u)
   assert.match(routerSource, /globalThis\.__ssrNonceGetter__\?\.\(\)/u)
   assert.match(routerSource, /meta\[property="csp-nonce"\]/u)
-  assert.match(routerSource, /export function getRouter\(\)\s*\{\s*return createAppRouter\(true\)/u)
+  assert.match(routerSource, /export function getRouter\(\)\s*\{\s*return createAppRouter\(\)/u)
+  assert.doesNotMatch(routerSource, /\bexport const router\s*=/u)
   assert.doesNotMatch(shellSource, /injectCspNoncePlaceholders|replace\(\/<script/u)
   assert.match(shellSource, /markNotFoundTrustedScript/u)
   assert.match(serverProdSource, /createCspNoncePlaceholderTransform\(nonce\)/u)
@@ -723,4 +771,109 @@ test("server nonce flows only through the trusted Start router option", async ()
   assert.doesNotMatch(offlineSource, /\bonclick\s*=/iu)
   assert.match(offlineSource, /<script nonce="__CSP_NONCE__">/u)
   assert.match(offlineSource, /addEventListener\("click"/u)
+})
+
+test("server-prod preserves multiple Set-Cookie headers, uses pipeline for static streams, and blocks .map source maps (FE-CORE-009)", async () => {
+  const serverProdSource = await readFile(new URL("./server-prod.mjs", import.meta.url), "utf8")
+  const dockerfileSource = await readFile(
+    new URL("../../frontend.Dockerfile", import.meta.url),
+    "utf8"
+  )
+
+  assert.match(serverProdSource, /getSetCookie\(\)/u)
+  assert.match(serverProdSource, /appendHeader\("set-cookie"/u)
+  assert.match(serverProdSource, /\bpipeline\(/u)
+  assert.match(serverProdSource, /ext === "\.map"/u)
+  assert.match(dockerfileSource, /find dist -type f -name '\*\.map' -delete/u)
+
+  const fixtureRoot = await mkdtemp(path.join(os.tmpdir(), "ue-server-prod-cookies-"))
+  let child
+  try {
+    await mkdir(path.join(fixtureRoot, "dist", "server"), { recursive: true })
+    await mkdir(path.join(fixtureRoot, "dist", "client", "assets"), { recursive: true })
+    await writeFile(path.join(fixtureRoot, "package.json"), '{"type":"module"}\n', "utf8")
+    await writeFile(
+      path.join(fixtureRoot, "dist", "client", "assets", "app.js.map"),
+      '{"version":3,"sources":[]}',
+      "utf8"
+    )
+    await writeFile(
+      path.join(fixtureRoot, "dist", "server", "server.js"),
+      `export default {
+  async fetch(request) {
+    const url = new URL(request.url)
+    if (url.pathname === "/login" || url.pathname === "/healthz") {
+      return new Response("ok", { status: 200, headers: { "content-type": "text/html; charset=utf-8" } })
+    }
+    if (url.pathname === "/multi-cookie") {
+      const headers = new Headers({ "content-type": "text/plain; charset=utf-8" })
+      headers.append("set-cookie", "a=1; Path=/; HttpOnly")
+      headers.append("set-cookie", "b=2; Path=/; HttpOnly")
+      return new Response("cookies-ok", { status: 200, headers })
+    }
+    return new Response("not-found", { status: 404 })
+  },
+}
+`,
+      "utf8"
+    )
+
+    const port = await new Promise((resolve, reject) => {
+      const probe = createServer()
+      probe.once("error", reject)
+      probe.listen(0, "127.0.0.1", () => {
+        const address = probe.address()
+        probe.close(() => resolve(address.port))
+      })
+    })
+
+    child = spawn(
+      process.execPath,
+      [fileURLToPath(new URL("./server-prod.mjs", import.meta.url))],
+      {
+        cwd: fixtureRoot,
+        env: { ...process.env, HOST: "127.0.0.1", PORT: String(port) },
+        stdio: ["ignore", "pipe", "pipe"],
+      }
+    )
+
+    await new Promise((resolve, reject) => {
+      let stdout = ""
+      let stderr = ""
+      const timer = setTimeout(
+        () => reject(new Error(`server startup timeout:\n${stderr}`)),
+        10_000
+      )
+      child.stdout.on("data", (chunk) => {
+        stdout += String(chunk)
+        if (stdout.includes("server-prod: listening")) {
+          clearTimeout(timer)
+          resolve()
+        }
+      })
+      child.stderr.on("data", (chunk) => {
+        stderr += String(chunk)
+      })
+      child.once("exit", (code) => {
+        clearTimeout(timer)
+        reject(new Error(`server exited early (${code}):\n${stderr}`))
+      })
+    })
+
+    const cookieResponse = await fetch(`http://127.0.0.1:${port}/multi-cookie`)
+    assert.equal(cookieResponse.status, 200)
+    assert.deepEqual(cookieResponse.headers.getSetCookie(), [
+      "a=1; Path=/; HttpOnly",
+      "b=2; Path=/; HttpOnly",
+    ])
+
+    const mapResponse = await fetch(`http://127.0.0.1:${port}/assets/app.js.map`)
+    assert.equal(mapResponse.status, 404)
+  } finally {
+    if (child && child.exitCode === null) {
+      child.kill("SIGTERM")
+      await new Promise((resolve) => child.once("exit", resolve))
+    }
+    await rm(fixtureRoot, { recursive: true, force: true })
+  }
 })

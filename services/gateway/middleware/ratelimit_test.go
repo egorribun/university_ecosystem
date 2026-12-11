@@ -30,7 +30,7 @@ func TestNewRateLimiter_ReportsRedisCloseFailure(t *testing.T) {
 	assert.Contains(t, err.Error(), "failed to close Redis client")
 }
 
-func TestRateLimiter_GetClientKey_ReturnsUserIDWhenAuthenticated(t *testing.T) {
+func TestRateLimiter_GetClientIPKey_ReturnsIPWhenNotAuthenticated(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	rateLimiter := &RateLimiter{
@@ -40,29 +40,7 @@ func TestRateLimiter_GetClientKey_ReturnsUserIDWhenAuthenticated(t *testing.T) {
 	router := gin.New()
 	var capturedKey string
 	router.GET("/test", func(c *gin.Context) {
-		c.Set("user_id", "user-123")
-		capturedKey = rateLimiter.getClientKey(c)
-		c.Status(http.StatusOK)
-	})
-
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/test", nil)
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, request)
-
-	assert.Equal(t, "user:user-123", capturedKey)
-}
-
-func TestRateLimiter_GetClientKey_ReturnsIPWhenNotAuthenticated(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	rateLimiter := &RateLimiter{
-		rps: 100,
-	}
-
-	router := gin.New()
-	var capturedKey string
-	router.GET("/test", func(c *gin.Context) {
-		capturedKey = rateLimiter.getClientKey(c)
+		capturedKey = rateLimiter.getClientIPKey(c)
 		c.Status(http.StatusOK)
 	})
 
@@ -74,7 +52,7 @@ func TestRateLimiter_GetClientKey_ReturnsIPWhenNotAuthenticated(t *testing.T) {
 	assert.Contains(t, capturedKey, "ip:")
 }
 
-func TestRateLimiter_GetClientKey_UsesXForwardedFor(t *testing.T) {
+func TestRateLimiter_GetClientIPKey_UsesXForwardedFor(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	rateLimiter := &RateLimiter{
@@ -89,7 +67,7 @@ func TestRateLimiter_GetClientKey_UsesXForwardedFor(t *testing.T) {
 
 	var capturedKey string
 	router.GET("/test", func(c *gin.Context) {
-		capturedKey = rateLimiter.getClientKey(c)
+		capturedKey = rateLimiter.getClientIPKey(c)
 		c.Status(http.StatusOK)
 	})
 
@@ -102,7 +80,7 @@ func TestRateLimiter_GetClientKey_UsesXForwardedFor(t *testing.T) {
 	assert.Equal(t, "ip:10.0.0.1", capturedKey)
 }
 
-func TestRateLimiter_GetClientKey_TrimsWhitespaceFromForwardedIP(t *testing.T) {
+func TestRateLimiter_GetClientIPKey_TrimsWhitespaceFromForwardedIP(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	rateLimiter := &RateLimiter{
@@ -117,7 +95,7 @@ func TestRateLimiter_GetClientKey_TrimsWhitespaceFromForwardedIP(t *testing.T) {
 
 	var capturedKey string
 	router.GET("/test", func(c *gin.Context) {
-		capturedKey = rateLimiter.getClientKey(c)
+		capturedKey = rateLimiter.getClientIPKey(c)
 		c.Status(http.StatusOK)
 	})
 
@@ -130,7 +108,7 @@ func TestRateLimiter_GetClientKey_TrimsWhitespaceFromForwardedIP(t *testing.T) {
 	assert.Equal(t, "ip:172.16.0.1", capturedKey)
 }
 
-func TestRateLimiter_GetClientKey_DoesNotTrustSpoofedForwardedIPFromPrivatePeer(t *testing.T) {
+func TestRateLimiter_GetClientIPKey_DoesNotTrustSpoofedForwardedIPFromPrivatePeer(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	rateLimiter := &RateLimiter{rps: 100}
@@ -143,7 +121,7 @@ func TestRateLimiter_GetClientKey_DoesNotTrustSpoofedForwardedIPFromPrivatePeer(
 
 	var capturedKey string
 	router.GET("/test", func(c *gin.Context) {
-		capturedKey = rateLimiter.getClientKey(c)
+		capturedKey = rateLimiter.getClientIPKey(c)
 		c.Status(http.StatusOK)
 	})
 
@@ -157,7 +135,7 @@ func TestRateLimiter_GetClientKey_DoesNotTrustSpoofedForwardedIPFromPrivatePeer(
 	assert.Equal(t, "ip:10.41.2.7", capturedKey)
 }
 
-func TestRateLimiter_GetClientKey_UsesClientIPFromConfiguredTrustedProxyChain(t *testing.T) {
+func TestRateLimiter_GetClientIPKey_UsesClientIPFromConfiguredTrustedProxyChain(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	rateLimiter := &RateLimiter{rps: 100}
@@ -169,7 +147,7 @@ func TestRateLimiter_GetClientKey_UsesClientIPFromConfiguredTrustedProxyChain(t 
 
 	var capturedKey string
 	router.GET("/test", func(c *gin.Context) {
-		capturedKey = rateLimiter.getClientKey(c)
+		capturedKey = rateLimiter.getClientIPKey(c)
 		c.Status(http.StatusOK)
 	})
 
@@ -181,30 +159,6 @@ func TestRateLimiter_GetClientKey_UsesClientIPFromConfiguredTrustedProxyChain(t 
 
 	assert.Equal(t, http.StatusOK, recorder.Code)
 	assert.Equal(t, "ip:198.51.100.25", capturedKey)
-}
-
-func TestRateLimiter_GetClientKey_PrefersUserIDOverIP(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	rateLimiter := &RateLimiter{
-		rps: 100,
-	}
-
-	router := gin.New()
-	var capturedKey string
-	router.GET("/test", func(c *gin.Context) {
-		c.Set("user_id", "authenticated-user")
-		capturedKey = rateLimiter.getClientKey(c)
-		c.Status(http.StatusOK)
-	})
-
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/test", nil)
-	request.Header.Set("X-Forwarded-For", "10.0.0.1")
-	request.RemoteAddr = "192.168.1.1:12345"
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, request)
-
-	assert.Equal(t, "user:authenticated-user", capturedKey)
 }
 
 func TestRateLimiter_StructFields(t *testing.T) {
@@ -278,13 +232,16 @@ func TestRateLimiter_InMemoryAllow_ResetsAfterWindow(t *testing.T) {
 }
 
 func TestRateLimiter_IsHealthPath(t *testing.T) {
-	assert.True(t, isHealthPath("/health"))
-	assert.True(t, isHealthPath("/health/ready"))
-	assert.True(t, isHealthPath("/health/live"))
-	assert.True(t, isHealthPath("/health/dependencies"))
-	assert.True(t, isHealthPath("/readiness"))
-	assert.True(t, isHealthPath("/metrics"))
-	assert.False(t, isHealthPath("/api/v1/some-resource"))
+	assert.True(t, isHealthProbe(http.MethodGet, "/health"))
+	assert.True(t, isHealthProbe(http.MethodHead, "/health"))
+	assert.True(t, isHealthProbe(http.MethodGet, "/health/ready"))
+	assert.True(t, isHealthProbe(http.MethodGet, "/health/live"))
+	assert.False(t, isHealthProbe(http.MethodPost, "/health"))
+	assert.False(t, isHealthProbe(http.MethodPost, "/health/ready"))
+	assert.False(t, isHealthProbe(http.MethodGet, "/health/dependencies"))
+	assert.False(t, isHealthProbe(http.MethodGet, "/readiness"))
+	assert.False(t, isHealthProbe(http.MethodGet, "/metrics"))
+	assert.False(t, isHealthProbe(http.MethodGet, "/api/v1/some-resource"))
 }
 
 func TestRateLimiter_Middleware_InMemoryFallbackOnRedisError(t *testing.T) {
@@ -471,4 +428,164 @@ func TestNewFallbackRateLimiter_ExemptsPublicStaticReadsButNotOtherRoutes(t *tes
 		last = recorder.Code
 	}
 	assert.Equal(t, http.StatusTooManyRequests, last)
+}
+
+func TestRateLimiter_NegativeCleanupIntervalDoesNotPanic(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	rl := NewFallbackRateLimiter()
+	rl.cleanupInterval = -time.Second
+	t.Cleanup(func() {
+		cancel()
+		assert.NoError(t, rl.Close())
+	})
+
+	assert.NotPanics(t, func() {
+		rl.startFallbackCleanup(ctx)
+	})
+}
+
+func TestIsPublicStaticRead_RejectsTraversalAndDotSegments(t *testing.T) {
+	assert.False(t, isPublicStaticRead(nil))
+	assert.False(t, isPublicStaticRead(&http.Request{Method: http.MethodGet}))
+
+	cases := []struct {
+		method string
+		target string
+		want   bool
+	}{
+		{http.MethodGet, "/static/../api/v1/users/me", false},
+		{http.MethodHead, "/static/../api/v1/users/me", false},
+		{http.MethodGet, "/static/%2e%2e/api/v1/users/me", false},
+		{http.MethodGet, "/static/./img.png", false},
+		{http.MethodGet, `/static/..\api/v1/users/me`, false},
+		{http.MethodGet, "/static/", false},
+		{http.MethodGet, "//static/img/logo.png", false},
+		{http.MethodGet, "/static/img/logo.v1.png", true},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.target, nil)
+		assert.Equal(t, tc.want, isPublicStaticRead(req), "%s %s", tc.method, tc.target)
+	}
+}
+
+func TestRateLimiter_IsHealthPath_RejectsTraversalAndDotSegments(t *testing.T) {
+	assert.False(t, isHealthProbe(http.MethodGet, ""))
+	assert.False(t, isHealthProbe(http.MethodGet, "/health/../api/v1/users/me"))
+	assert.False(t, isHealthProbe(http.MethodGet, "/health/.."))
+	assert.False(t, isHealthProbe(http.MethodGet, "/health/./ready"))
+	assert.False(t, isHealthProbe(http.MethodGet, `/health/..\ready`))
+	assert.False(t, isHealthProbe(http.MethodGet, "//health/ready"))
+	assert.False(t, isHealthProbe(http.MethodGet, "/health/v1.0"))
+}
+
+func TestRateLimiter_Middleware_TraversalHitsRateLimit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, target := range []string{"/static/../api/v1/users/me", "/health/../api/v1/users/me"} {
+		t.Run(target, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			rl := NewFallbackRateLimiter()
+			t.Cleanup(func() {
+				cancel()
+				assert.NoError(t, rl.Close())
+			})
+
+			router := gin.New()
+			router.Use(rl.Middleware(ctx))
+			router.NoRoute(func(c *gin.Context) { c.Status(http.StatusOK) })
+
+			var last int
+			for range 4 {
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+				router.ServeHTTP(rec, req)
+				last = rec.Code
+			}
+			assert.Equal(t, http.StatusTooManyRequests, last)
+		})
+	}
+}
+
+func TestRateLimiter_CloseConcurrentWithMiddleware(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for range 20 {
+		ctx, cancel := context.WithCancel(context.Background())
+		rl := NewFallbackRateLimiter()
+		start := make(chan struct{})
+		done := make(chan error, 2)
+		go func() {
+			<-start
+			rl.Middleware(ctx)
+			done <- nil
+		}()
+		go func() {
+			<-start
+			done <- rl.Close()
+		}()
+		close(start)
+		require.NoError(t, <-done)
+		require.NoError(t, <-done)
+		cancel()
+		require.NoError(t, rl.Close())
+	}
+}
+
+func TestRateLimiter_InMemoryAllow_EvictsExpiredAndPreservesUserBucketsUnderIPFlood(t *testing.T) {
+	t.Run("evicts expired entries when at capacity", func(t *testing.T) {
+		expiredAt := time.Now().Unix() - 120
+		rl := &RateLimiter{
+			fallbackCounters: map[string]*fallbackEntry{
+				"ip:10.0.0.1": {count: 3, windowStart: expiredAt},
+				"ip:10.0.0.2": {count: 3, windowStart: expiredAt},
+			},
+			fallbackLimit:      3,
+			fallbackWindow:     60,
+			fallbackMaxEntries: 2,
+		}
+		assert.True(t, rl.inMemoryAllow("ip:10.0.0.3"))
+		assert.Len(t, rl.fallbackCounters, 1)
+	})
+
+	t.Run("user bucket evicts oldest active IP entry during IP flood", func(t *testing.T) {
+		now := time.Now().Unix()
+		rl := &RateLimiter{
+			fallbackCounters: map[string]*fallbackEntry{
+				"ip:10.0.0.1": {count: 1, windowStart: now - 5},
+				"ip:10.0.0.2": {count: 1, windowStart: now},
+			},
+			fallbackLimit:      3,
+			fallbackWindow:     60,
+			fallbackMaxEntries: 2,
+		}
+		assert.False(t, rl.inMemoryAllow("ip:10.0.0.3"))
+		assert.True(t, rl.inMemoryAllow("user:alice"))
+		assert.Len(t, rl.fallbackCounters, 2)
+		_, evicted := rl.fallbackCounters["ip:10.0.0.1"]
+		assert.False(t, evicted)
+	})
+
+	t.Run("active user buckets fail closed when no IP entry exists", func(t *testing.T) {
+		now := time.Now().Unix()
+		rl := &RateLimiter{
+			fallbackCounters: map[string]*fallbackEntry{
+				"user:a": {count: 1, windowStart: now},
+				"user:b": {count: 1, windowStart: now},
+			},
+			fallbackLimit:      3,
+			fallbackWindow:     60,
+			fallbackMaxEntries: 2,
+		}
+		assert.False(t, rl.inMemoryAllow("user:c"))
+	})
+
+	t.Run("zero fallbackWindow defaults to defaultFallbackWindow", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		rl := &RateLimiter{fallbackLimit: 1}
+		t.Cleanup(func() {
+			cancel()
+			assert.NoError(t, rl.Close())
+		})
+		assert.True(t, rl.inMemoryAllow("ip:default-window"))
+		assert.False(t, rl.inMemoryAllow("ip:default-window"))
+		rl.startFallbackCleanup(ctx)
+	})
 }

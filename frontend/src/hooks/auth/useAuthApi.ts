@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react"
 import {
+  adoptSignedOutBrowserSession,
   beginBrowserSessionTransition,
   captureSessionEpoch,
   type BrowserSessionTransitionOperation,
@@ -10,7 +11,7 @@ import type { TFunction } from "i18next"
 import { useQueryClient } from "@tanstack/react-query"
 import api, { API_UNAUTHORIZED_EVENT, type ApiRequestConfig } from "@/api/client"
 import { EVENTS_PAGE_SIZE, prefetchEventsListQuery } from "@/api/hooks/events"
-import { SPOTIFY_REAUTH_EVENT } from "@/hooks/useNowPlaying"
+import { SPOTIFY_REAUTH_EVENT } from "@/constants/spotify"
 import { prefetchDashboardEvents } from "@/hooks/useDashboardEvents"
 import { prefetchDashboardStories } from "@/hooks/useDashboardStories"
 import type { PendingMfaResponse, MfaVerifyPayload } from "@/types/Mfa"
@@ -23,7 +24,7 @@ import {
   type LogoutOptions,
   ChallengeLockedError,
 } from "@/types/Auth"
-import { fetchCurrentUser } from "./useProfileSync"
+import { fetchCurrentUser, type HandleUnauthorizedOptions } from "./useProfileSync"
 import i18n from "@/i18n/config"
 import {
   hasPushConsent,
@@ -34,8 +35,10 @@ import {
 import { logWarning } from "@/app/logger"
 import {
   clearLogoutNotice,
+  clearLogoutStateForSignIn,
   markLogoutUnconfirmed,
   markOfflineChangesDiscarded,
+  markSignedOut,
 } from "@/stores/logoutNoticeStore"
 import { captureOfflineSession, discardOfflineSession } from "@/api/offlineMutationQueue"
 import { incrementSessionEpoch } from "@/api/interceptors/etagCache"
@@ -99,12 +102,61 @@ const formatLockoutDuration = (
   return t("login.duration.hours", { count: value })
 }
 
+/** What a running sign-out reads when it settles; a caller that joins it may add to it. */
+type LogoutRequest = {
+  /** Some caller already knows the server revoked the current session. */
+  serverRevocationConfirmed: boolean
+}
+
+/** The sign-out in flight in this tab; a repeat for the same account joins it. */
+type LogoutFlight = {
+  account: User["id"] | null
+  request: LogoutRequest
+  outcome: Promise<boolean>
+}
+
+/**
+ * This tab leaves its account without touching what the browser session's
+ * owner shares: storage, the service worker's caches and the other tabs.
+ */
+const LOCAL_SIGN_OUT: HandleUnauthorizedOptions = {
+  broadcast: false,
+  persist: false,
+  purgeWorkerCache: false,
+}
+
+/** A sign-out chosen here: every tab leaves for the plain login page. */
+const EXPLICIT_SIGN_OUT: HandleUnauthorizedOptions = { signedOut: true }
+
+const UNCONFIRMED_SIGN_OUT: HandleUnauthorizedOptions = { signedOut: true, unconfirmed: true }
+
+/** The gateway's problem type for a session that is expired or revoked. */
+const SESSION_REVOKED_PROBLEM_TYPE = "https://api.university.edu/probs/session-revoked"
+
+/**
+ * The logout request learned that the server holds no session for these
+ * credentials: any 401, or a 403 whose problem type says the session is
+ * revoked. Anything else, such as a CSRF rejection, a 5xx or a network error,
+ * leaves the sign-out unconfirmed.
+ */
+const isAlreadySignedOutResponse = (error: unknown): boolean => {
+  if (!isAxiosError(error) || !error.response) return false
+  const { status, data } = error.response
+  if (status === 401) return true
+  return (
+    status === 403 &&
+    typeof data === "object" &&
+    data !== null &&
+    (data as { type?: unknown }).type === SESSION_REVOKED_PROBLEM_TYPE
+  )
+}
+
 export const useAuthApi = (
   user: UserState,
   setUser: (value: SetUserArg) => void,
   updatePendingMfa: (value: PendingMfaState | null, options?: { broadcast?: boolean }) => void,
-  handleUnauthorized: (options?: { broadcast?: boolean; persist?: boolean }) => void,
-  updateSessionSigningKey: (value: string | null) => void,
+  handleUnauthorized: (options?: HandleUnauthorizedOptions) => void,
+  updateSessionSigningKey: (value: string | null) => Promise<void> | void,
   authOperation: boolean,
   setAuthOperation: (value: boolean) => void,
   resetEtagCache: () => void,
@@ -114,24 +166,36 @@ export const useAuthApi = (
   const queryClient = useQueryClient()
   const mounted = useRef(true)
   const authTransitionAttemptRef = useRef(0)
+  const authOpIdRef = useRef(0)
+  const logoutFlightRef = useRef<LogoutFlight | null>(null)
+  // The account on screen now: a logout that loses its browser session to
+  // another tab compares it with the account it set out to sign out.
+  const shownAccountRef = useRef(user?.id ?? null)
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
     }
   }, [])
+  useEffect(() => {
+    shownAccountRef.current = user?.id ?? null
+  }, [user])
 
-  const beginAuthTransition = useCallback((operation: BrowserSessionTransitionOperation) => {
-    const localAttempt = ++authTransitionAttemptRef.current
-    const transition = beginBrowserSessionTransition(operation)
-    return {
-      status: transition.status,
-      isCurrent: () =>
-        mounted.current &&
-        authTransitionAttemptRef.current === localAttempt &&
-        transition.isCurrent(),
-    }
-  }, [])
+  const beginAuthTransition = useCallback(
+    (operation: BrowserSessionTransitionOperation, options?: { signedOut?: boolean }) => {
+      const localAttempt = ++authTransitionAttemptRef.current
+      const transition = beginBrowserSessionTransition(operation, options)
+      const isLatestLocalAttempt = () =>
+        mounted.current && authTransitionAttemptRef.current === localAttempt
+      return {
+        status: transition.status,
+        isCurrent: () => isLatestLocalAttempt() && transition.isCurrent(),
+        isCleared: () => isLatestLocalAttempt() && transition.isCleared(),
+        confirmSignIn: () => isLatestLocalAttempt() && transition.confirmSignIn(),
+      }
+    },
+    []
+  )
 
   const prefetchDashboardData = useCallback(
     async (profileUser: User) => {
@@ -176,9 +240,14 @@ export const useAuthApi = (
       trustDevice = false
     ): Promise<PendingMfaState | null> => {
       if (authOperation) return null
-      const transition = beginAuthTransition("login")
+      // A tab without an account may still be bound to the marker that a
+      // confirmed logout removed, here or in another tab; reloading would bind
+      // it to that absence too.
+      if (user === null) adoptSignedOutBrowserSession()
+      const transition = beginAuthTransition("login", { signedOut: user === null })
       if (transition.status === "denied") throw new Error(t("login.sessionChanged"))
       const ownsSession = transition.isCurrent
+      const opId = ++authOpIdRef.current
       setAuthOperation(true)
       let result: PendingMfaState | null = null
       try {
@@ -213,12 +282,16 @@ export const useAuthApi = (
             throw new Error("Invalid response from server")
           }
 
-          updateSessionSigningKey(extractSigningKey(data))
+          const signingKey = extractSigningKey(data)
+          // A failed-rotation latch ends only with a brand-new server session,
+          // before the key install moves this transition's epoch.
+          if (signingKey !== null) transition.confirmSignIn()
+          await Promise.resolve(updateSessionSigningKey(signingKey)).catch(() => undefined)
           // RED-02 (audit Wave 11): increment epoch AFTER replacing or clearing the session key.
           // Any HMAC computations that started under the previous session see the epoch
           // change and discard their results, preventing cross-session data leakage.
           incrementSessionEpoch()
-          clearLogoutNotice()
+          clearLogoutStateForSignIn()
           setUser(data.user)
           updatePendingMfa(null)
           if (data.user.spotify_connected) {
@@ -231,7 +304,6 @@ export const useAuthApi = (
         }
       } catch (error) {
         if (!ownsSession()) return null
-        setAuthOperation(false)
         if (isAxiosError(error) && error.response?.status === 423) {
           const retryAfter = error.response.headers["retry-after"]
           const seconds = retryAfter ? parseInt(retryAfter, 10) : null
@@ -244,8 +316,9 @@ export const useAuthApi = (
           throw new Error(t("login.locked"), { cause: error })
         }
         throw error
+      } finally {
+        if (mounted.current && authOpIdRef.current === opId) setAuthOperation(false)
       }
-      setAuthOperation(false)
       return result
     },
     [
@@ -257,15 +330,43 @@ export const useAuthApi = (
       t,
       updatePendingMfa,
       updateSessionSigningKey,
+      user,
     ]
   )
 
-  const logout = useCallback(
-    async ({ serverRevocationConfirmed = false }: LogoutOptions = {}) => {
+  // Leaves this tab's account without the server's answer for its own session:
+  // storage, the worker's caches and the other tabs stay with their owner.
+  const signOutLocally = useCallback(
+    (serverConfirmed: boolean) => {
+      if (!serverConfirmed) {
+        markLogoutUnconfirmed()
+        logWarning("Server logout could not be confirmed; local cleanup will continue")
+      }
+      markSignedOut()
+      handleUnauthorized(LOCAL_SIGN_OUT)
+    },
+    [handleUnauthorized]
+  )
+
+  const endSession = useCallback(
+    async (request: LogoutRequest): Promise<boolean> => {
       const endingOfflineSession = captureOfflineSession()
+      const endingAccount = user?.id ?? null
       const transition = beginAuthTransition("logout")
-      if (transition.status === "denied") return
+      if (transition.status === "denied") {
+        if (!mounted.current) return false
+        // Another tab changed or removed the shared generation, so the browser's
+        // cookies may belong to another sign-in: send nothing with them. This tab
+        // still leaves its account, without clearing shared storage or other tabs.
+        signOutLocally(request.serverRevocationConfirmed)
+        return true
+      }
       const ownsSession = transition.isCurrent
+      // A confirmed logout's Clear-Site-Data removes the generation marker this
+      // transition owns, so ownership alone would disown the server's own answer.
+      let serverSignedOut = false
+      const ownsOutcome = () => ownsSession() || (serverSignedOut && transition.isCleared())
+      let requestFailed = false
       try {
         // Owner decision 2026-11-24: sign-out discards the session's unsent offline changes
         // and says so. Do it first: a confirmed logout's Clear-Site-Data wipes them silently.
@@ -283,27 +384,78 @@ export const useAuthApi = (
             logWarning("Failed to release push binding on logout")
           })
           // Do not send an old account's request with a successor's cookies.
-          if (!ownsSession()) return
-          await api.post("/auth/logout")
-          if (ownsSession()) clearLogoutNotice()
-        } else if (serverRevocationConfirmed && ownsSession()) {
-          clearLogoutNotice()
-        }
-      } catch {
-        if (ownsSession()) {
-          if (serverRevocationConfirmed) {
-            clearLogoutNotice()
-            logWarning("Logout request failed after the current session was revoked")
-          } else {
-            markLogoutUnconfirmed()
-            logWarning("Server logout could not be confirmed; local cleanup will continue")
+          if (ownsSession()) {
+            try {
+              await api.post("/auth/logout")
+            } catch (error) {
+              if (!isAlreadySignedOutResponse(error)) throw error
+            }
+            serverSignedOut = true
           }
         }
-      } finally {
-        if (mounted.current && ownsSession()) handleUnauthorized()
+      } catch {
+        requestFailed = true
       }
+      if (!mounted.current) return false
+
+      if (ownsOutcome()) {
+        const serverConfirmed = serverSignedOut || request.serverRevocationConfirmed
+        if (requestFailed && !request.serverRevocationConfirmed) {
+          markLogoutUnconfirmed()
+          logWarning("Server logout could not be confirmed; local cleanup will continue")
+        } else if (requestFailed) {
+          clearLogoutNotice()
+          logWarning("Logout request failed after the current session was revoked")
+        } else if (serverConfirmed) {
+          clearLogoutNotice()
+        }
+        markSignedOut()
+        // Sibling tabs share the cookies, so a sign-out the server did not
+        // confirm leaves them the same doubt.
+        handleUnauthorized(serverConfirmed ? EXPLICIT_SIGN_OUT : UNCONFIRMED_SIGN_OUT)
+        if (serverSignedOut) adoptSignedOutBrowserSession()
+        return true
+      }
+
+      // Another tab's sign-in or sign-out replaced this transition's browser
+      // session, so its cookies may belong to another account. The account this
+      // sign-out set out to end may still be on screen here: it leaves locally.
+      const keepsEndingAccount = endingAccount !== null && shownAccountRef.current === endingAccount
+      logWarning(
+        keepsEndingAccount
+          ? "Logout lost its browser session; this tab signs its account out locally"
+          : "Logout was superseded by another session change"
+      )
+      if (!keepsEndingAccount) return false
+      signOutLocally(serverSignedOut || request.serverRevocationConfirmed)
+      return true
     },
-    [beginAuthTransition, handleUnauthorized, user]
+    [beginAuthTransition, handleUnauthorized, signOutLocally, user]
+  )
+
+  const logout = useCallback(
+    ({ serverRevocationConfirmed = false }: LogoutOptions = {}): Promise<boolean> => {
+      const account = user?.id ?? null
+      const running = logoutFlightRef.current
+      if (running?.account === account) {
+        // A second transition would disown the first one's confirmed response
+        // and leave this tab signed in, so a repeat sign-out joins this one.
+        if (serverRevocationConfirmed) running.request.serverRevocationConfirmed = true
+        return running.outcome
+      }
+      // A successor account on screen ends its own session, not the old one.
+      const request: LogoutRequest = { serverRevocationConfirmed }
+      const flight: LogoutFlight = {
+        account,
+        request,
+        outcome: endSession(request).finally(() => {
+          if (logoutFlightRef.current === flight) logoutFlightRef.current = null
+        }),
+      }
+      logoutFlightRef.current = flight
+      return flight.outcome
+    },
+    [endSession, user]
   )
 
   const submitMfaChallenge = useCallback(
@@ -318,7 +470,7 @@ export const useAuthApi = (
       const ownsSession = () =>
         mounted.current && (transition ? transition.isCurrent() : currentSession?.() === true)
       if (!ownsSession()) return false
-      let accepted = false
+      const opId = ++authOpIdRef.current
       setAuthOperation(true)
       try {
         const payload: MfaVerifyPayload = {
@@ -337,11 +489,13 @@ export const useAuthApi = (
           if (authenticatedStepUp && data.user.id !== user.id) {
             throw new Error("MFA response does not match the current account")
           }
-          accepted = true
-          if (!authenticatedStepUp) {
-            updateSessionSigningKey(extractSigningKey(data))
+          if (transition !== null) {
+            const signingKey = extractSigningKey(data)
+            // Only a brand-new server session ends a failed-rotation latch.
+            if (signingKey !== null) transition.confirmSignIn()
+            await Promise.resolve(updateSessionSigningKey(signingKey)).catch(() => undefined)
             incrementSessionEpoch() // RED-02 Wave 11: bump after replacing or clearing the session key
-            clearLogoutNotice()
+            clearLogoutStateForSignIn()
           }
           setUser(data.user)
           updatePendingMfa(null)
@@ -368,7 +522,7 @@ export const useAuthApi = (
         }
         throw error
       } finally {
-        if (accepted || ownsSession()) setAuthOperation(false)
+        if (mounted.current && authOpIdRef.current === opId) setAuthOperation(false)
       }
     },
     [
@@ -420,13 +574,12 @@ export const useAuthApi = (
     const currentSession = captureSessionEpoch()
     const ownsSession = () => mounted.current && currentSession()
     if (!ownsSession()) return
-    let accepted = false
+    const opId = ++authOpIdRef.current
     resetEtagCache()
     setAuthOperation(true)
     try {
       const profile = (await fetchCurrentUser()) as User
       if (!ownsSession()) return
-      accepted = true
       clearLogoutNotice()
       setUser(profile)
       syncPushAfterAuthentication(profile.id)
@@ -436,7 +589,7 @@ export const useAuthApi = (
         handleUnauthorized()
       }
     } finally {
-      if (accepted || ownsSession()) setAuthOperation(false)
+      if (mounted.current && authOpIdRef.current === opId) setAuthOperation(false)
     }
   }, [handleUnauthorized, resetEtagCache, setAuthOperation, setUser])
 

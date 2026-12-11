@@ -250,3 +250,30 @@ async def test_outbox_heartbeat_writes_with_ascii_encoding(monkeypatch) -> None:
 
     heartbeat_path.write_text.assert_called_once()
     assert heartbeat_path.write_text.call_args.kwargs["encoding"] == "ascii"
+
+
+@pytest.mark.asyncio
+async def test_outbox_heartbeat_offloads_write_via_to_thread(monkeypatch) -> None:
+    """PERF-001: _heartbeat_loop must offload blocking disk I/O via asyncio.to_thread."""
+    heartbeat_path = MagicMock()
+    worker = outbox.OutboxWorker(heartbeat_path=heartbeat_path)
+    worker._is_running = True
+    to_thread_calls: list[tuple[object, tuple[object, ...], dict[str, object]]] = []
+
+    async def fake_to_thread(func, *args, **kwargs):
+        to_thread_calls.append((func, args, kwargs))
+        return func(*args, **kwargs)
+
+    async def stop_after_first_heartbeat(_seconds: float) -> None:
+        worker._is_running = False
+
+    monkeypatch.setattr(outbox.asyncio, "to_thread", fake_to_thread)
+    monkeypatch.setattr(outbox.asyncio, "sleep", stop_after_first_heartbeat)
+
+    await worker._heartbeat_loop()
+
+    assert len(to_thread_calls) == 1
+    func, args, kwargs = to_thread_calls[0]
+    assert func == heartbeat_path.write_text
+    assert len(args) == 1 and str(args[0]).isdigit()
+    assert kwargs == {"encoding": "ascii"}

@@ -124,10 +124,12 @@ describe("public form feedback with production providers", () => {
     }
   )
 
+  // The login form words a 429 as the registration and reset forms do: its own
+  // copy in the UI's language with the Retry-After wait, not the API detail.
   it.each([
-    ["ru", "Слишком много запросов"],
-    ["en", "Too many requests"],
-  ])("shows the returned login rate-limit message in %s", async (language, detail) => {
+    ["ru", "Слишком много запросов", "Слишком много попыток. Попробуйте снова через 30 секунд."],
+    ["en", "Too many requests", "Too many attempts. Try again in 30 seconds."],
+  ])("shows the returned login rate-limit message in %s", async (language, detail, expected) => {
     localStorage.setItem("ue:language", language)
     await i18n.changeLanguage(language)
     const statuses: number[] = []
@@ -177,7 +179,8 @@ describe("public form feedback with production providers", () => {
       expect(unexpectedRequests).toEqual([])
       expect(profileBootstrap.mock.calls.filter(([url]) => url === "/users/me")).toHaveLength(1)
       expect(feedback).toBeVisible()
-      expect(feedback).toHaveTextContent(detail)
+      expect(feedback.textContent?.trim()).toBe(expected)
+      expect(feedback).not.toHaveTextContent(detail)
       expect(router.state.location.pathname).toBe("/login")
       expect(useAuthStore.getState().user).toBeNull()
     } finally {
@@ -191,11 +194,13 @@ describe("public form feedback with production providers", () => {
     localStorage.setItem("ue:language", "en")
     const token = "consumed-reset-token"
     const password = freshPassword()
+    // The backend localizes this detail for the request language.
+    const serverReason = "The reset link is invalid or has expired"
     const submitted: unknown[] = []
     server.use(
       http.post("*/password/reset", async ({ request }) => {
         submitted.push(await request.json())
-        return HttpResponse.json({ detail: "Invalid or expired token" }, { status: 400 })
+        return HttpResponse.json({ detail: serverReason }, { status: 400 })
       })
     )
     const router = await renderPublicForm(
@@ -226,7 +231,7 @@ describe("public form feedback with production providers", () => {
     expect(screen.getAllByRole("alert")).toEqual([feedback, backgroundAlert])
     expect(backgroundAlert).toBeEmptyDOMElement()
     expect(feedback).toBeVisible()
-    expect(feedback.textContent).toBe("Invalid or expired token")
+    expect(feedback.textContent).toBe(serverReason)
     expect(document.body).not.toHaveTextContent(token)
     expect(screen.queryByText(i18n.t("auth:reset.successTitle"))).not.toBeInTheDocument()
     expect(submitted).toEqual([{ token, password }])

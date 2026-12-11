@@ -69,6 +69,7 @@ spec:
           # SPIRE images are scratch and contain no shell. A dedicated pinned
           # init image creates the compatibility symlink on the mounted volume.
           image: busybox:1.38.0-musl@sha256:ea2b9914a16a4ac1981994af97b318f7c7d4db76b580c56177f08bf76f4a0be8
+          imagePullPolicy: Always
           command:
             - sh
             - -ec
@@ -76,6 +77,13 @@ spec:
               mkdir -p /tmp/spire-agent/public;
               ln -sf /run/spire/sockets/agent.sock /tmp/spire-agent/public/api.sock;
               until [ -s /run/spire/bundle/bundle.crt ]; do sleep 2; done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 32Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -92,6 +100,7 @@ spec:
       containers:
         - name: spire-agent
           image: ghcr.io/spiffe/spire-agent:1.15.3@sha256:41b0dcd8b258a69db9e2768292a060766fb76fd866e4bc925849981ea1b825ff
+          imagePullPolicy: Always
           args: ["-config", "/run/spire/config/agent.conf"]
           ports:
             - containerPort: 8080

@@ -159,7 +159,9 @@ const expectSavedAvatarSourceReady = async (
   image: Locator,
   profileAvatarUrl: string | null
 ): Promise<void> => {
-  await expect(page.getByText(/Аватар обновлён|Avatar updated/u)).toBeVisible()
+  await expect(
+    page.getByRole("status").filter({ hasText: /Аватар обновлён|Avatar updated/u })
+  ).toBeVisible()
   const changeAvatarButton = page
     .getByRole("tabpanel")
     .getByRole("button", { name: /Сменить|Change/u })
@@ -203,7 +205,7 @@ test("avatar upload persists across reload and rolls back server-rejected conten
 
     await page.goto("/register")
     await page.getByLabel("Имя", { exact: true }).fill(fullName)
-    await page.getByRole("textbox", { name: "E-mail" }).fill(email)
+    await page.getByRole("textbox", { name: "Email" }).fill(email)
     await page.getByLabel("Пароль", { exact: true }).fill(password)
     await page.getByLabel("Повторите пароль", { exact: true }).fill(password)
     await withLiveRegistrationAdmission(page, 1, async () => {

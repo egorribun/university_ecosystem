@@ -11,6 +11,8 @@ global:
   # component-specific image.tag takes precedence; Chart.AppVersion is fallback.
   imageTag: ""
   imagePullSecrets: []
+  security:
+    allowInsecureImages: false
 
 # Existing Secret containing complete, URL-encoded connection strings. Keeping
 # credentials out of values.yaml avoids leaking them through Helm release state.
@@ -151,7 +153,7 @@ backup:
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
   ttlSecondsAfterFinished: 86400
-  postgresImage: "pgvector/pgvector:pg17@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f"
+  postgresImage: "pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d"
   # S3 upload client. MinIO no longer publishes its mc image; rclone speaks
   # the S3 API of SeaweedFS and any other S3-compatible backup target.
   s3ClientImage: "rclone/rclone:1.75.2@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5"
@@ -251,6 +253,8 @@ backend:
     # Malware scanning is opt-in for local development and mandatory in
     # staging/production (validated by the chart and backend at startup).
     eventFileScannerEnabled: false
+    eventFileScannerHost: "clamav"
+    eventFileScannerPort: 3310
     # Public frontend origin used for emailed links and the API CORS allow-list.
     # Leave empty to derive https://<ingress.hosts[0].host>; staging/production
     # require it to equal that ingress origin.

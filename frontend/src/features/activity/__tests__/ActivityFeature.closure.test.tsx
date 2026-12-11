@@ -7,7 +7,7 @@ import type { AttendanceStats, GradeStats, ParticipationStats } from "@/features
 type ChildProps = { children?: ReactNode; ringSize?: number }
 
 const state = vi.hoisted(() => ({
-  viewport: "default" as "default" | "sm" | "md" | "lg" | "xl",
+  width: 900,
   reducedMotion: false,
   indicator: null as { left: number; top: number; width: number; height: number } | null,
   setPeriod: vi.fn(),
@@ -22,20 +22,48 @@ vi.mock("lucide-react", () => ({
   Activity: () => <span data-testid="timeline-icon" />,
 }))
 
+const compare = (left: number, operator: string, right: number) =>
+  operator === "<"
+    ? left < right
+    : operator === "<="
+      ? left <= right
+      : operator === ">"
+        ? left > right
+        : left >= right
+
+/**
+ * Evaluates a width media query, in min/max or range syntax, at `width` px the
+ * way a browser does, so the tests see each breakpoint's exact boundary.
+ */
+function matchesWidth(query: string, width: number): boolean {
+  const valueOf = (operand: string) => {
+    if (operand === "width") return width
+    if (!/^\d+px$/u.test(operand)) throw new Error(`Unsupported media query: ${query}`)
+    return Number.parseInt(operand, 10)
+  }
+  return query.split(" and ").every((feature) => {
+    const body = feature.trim().slice(1, -1).trim()
+    const legacy = /^(min|max)-width:\s*(\d+)px$/u.exec(body)
+    if (legacy) return compare(width, legacy[1] === "min" ? ">=" : "<=", Number(legacy[2]))
+    // Range syntax: `width < 640px`, `1024px <= width < 1200px`.
+    const parts = body.split(/\s*([<>]=?)\s*/u)
+    if (parts.length < 3 || parts.length % 2 === 0) {
+      throw new Error(`Unsupported media query: ${query}`)
+    }
+    for (let index = 1; index < parts.length; index += 2) {
+      if (!compare(valueOf(parts[index - 1]!), parts[index]!, valueOf(parts[index + 1]!))) {
+        return false
+      }
+    }
+    return true
+  })
+}
+
 vi.mock("@/hooks/useMediaQuery", () => ({
-  default: (query: string) => {
-    if (query.includes("prefers-reduced-motion")) return state.reducedMotion
-    if (query.includes("max-width: 640px")) return state.viewport === "sm"
-    if (query.includes("max-width: 768px")) {
-      return state.viewport === "sm" || state.viewport === "md"
-    }
-    if (query.includes("max-width: 1100px")) {
-      return state.viewport === "sm" || state.viewport === "md"
-    }
-    if (query.includes("min-width: 1280px")) return state.viewport === "xl"
-    if (query.includes("min-width: 1024px")) return state.viewport === "lg"
-    return false
-  },
+  default: (query: string) =>
+    query.includes("prefers-reduced-motion")
+      ? state.reducedMotion
+      : matchesWidth(query, state.width),
 }))
 
 vi.mock("react-i18next", () => ({
@@ -132,7 +160,9 @@ vi.mock("@/features/activity/components/ActivityUnavailableCard", () => ({
   ),
 }))
 vi.mock("@/features/activity/components/ActivityTrendChart", () => ({
-  ActivityTrendChart: () => <div data-testid="activity-trend-chart" />,
+  ActivityTrendChart: ({ valueDomain }: { valueDomain?: readonly number[] }) => (
+    <div data-testid="activity-trend-chart" data-value-domain={valueDomain?.join("-")} />
+  ),
 }))
 vi.mock("@/features/activity/components/ActivityBarChart", () => ({
   ActivityBarChart: () => <div data-testid="activity-bar-chart" />,
@@ -155,7 +185,7 @@ vi.mock("@/features/activity/components/ActivityTimeline", () => ({
 import { ActivityFeature } from "@/features/activity/ActivityFeature"
 
 beforeEach(() => {
-  state.viewport = "default"
+  state.width = 900
   state.reducedMotion = false
   state.indicator = null
   state.comparativeHasData = true
@@ -168,6 +198,50 @@ beforeEach(() => {
 })
 
 describe("ActivityFeature closure", () => {
+  it("applies a solid active fallback before the sliding indicator measures and supports radiogroup keyboard navigation", () => {
+    state.indicator = null
+    render(<ActivityFeature />)
+
+    const group = screen.getByRole("radiogroup", { name: "activity:a11y.periodSelector" })
+    expect(group).toHaveClass("max-w-full", "overflow-x-auto")
+
+    const radio30 = screen.getByRole("radio", { name: "30 days" })
+    const radio90 = screen.getByRole("radio", { name: "90 days" })
+    expect(radio90).toHaveClass("bg-brand-solid", "text-on-brand")
+    expect(radio90).toHaveAttribute("tabindex", "0")
+    expect(radio30).not.toHaveClass("bg-brand-solid")
+    expect(radio30).toHaveAttribute("tabindex", "-1")
+
+    radio90.focus()
+    fireEvent.keyDown(radio90, { key: "ArrowRight" })
+    expect(state.setPeriod).toHaveBeenLastCalledWith("30d")
+    expect(radio30).toHaveFocus()
+
+    fireEvent.keyDown(radio30, { key: "ArrowDown" })
+    expect(state.setPeriod).toHaveBeenLastCalledWith("90d")
+    expect(radio90).toHaveFocus()
+
+    fireEvent.keyDown(radio90, { key: "ArrowLeft" })
+    expect(state.setPeriod).toHaveBeenLastCalledWith("30d")
+    expect(radio30).toHaveFocus()
+
+    fireEvent.keyDown(radio30, { key: "ArrowUp" })
+    expect(state.setPeriod).toHaveBeenLastCalledWith("90d")
+    expect(radio90).toHaveFocus()
+
+    fireEvent.keyDown(radio90, { key: "Home" })
+    expect(state.setPeriod).toHaveBeenLastCalledWith("30d")
+    expect(radio30).toHaveFocus()
+
+    fireEvent.keyDown(radio30, { key: "End" })
+    expect(state.setPeriod).toHaveBeenLastCalledWith("90d")
+    expect(radio90).toHaveFocus()
+
+    state.setPeriod.mockClear()
+    fireEvent.keyDown(radio90, { key: "Enter" })
+    expect(state.setPeriod).not.toHaveBeenCalled()
+  })
+
   it("renders loaded conditional sections and selects a period", () => {
     state.indicator = { left: 4, top: 2, width: 60, height: 40 }
     const { rerender } = render(<ActivityFeature />)
@@ -179,6 +253,18 @@ describe("ActivityFeature closure", () => {
     expect(screen.getAllByTestId("activity-comparative-card")).toHaveLength(3)
     expect(screen.getByTestId("activity-timeline")).toBeInTheDocument()
     expect(screen.getByRole("radio", { name: "30 days" })).toHaveAttribute("aria-checked", "false")
+
+    // The registration share is plotted on a fixed 0-100 % axis.
+    expect(screen.getByTestId("activity-trend-chart")).toHaveAttribute("data-value-domain", "0-100")
+    // The segmented control uses the shared primary fill, like every other one.
+    expect(document.querySelector('[role="radiogroup"] > span[aria-hidden="true"]')).toHaveClass(
+      "bg-brand-solid"
+    )
+    expect(screen.getByRole("radio", { name: "90 days" })).toHaveClass("text-on-brand")
+    expect(screen.getByRole("radio", { name: "30 days" })).toHaveClass(
+      "text-text-primary",
+      "hover:text-brand"
+    )
 
     fireEvent.click(screen.getByRole("radio", { name: "30 days" }))
     expect(state.setPeriod).toHaveBeenCalledWith("30d")
@@ -194,30 +280,40 @@ describe("ActivityFeature closure", () => {
   it("covers every responsive ring size and the empty comparative branch", () => {
     const { rerender } = render(<ActivityFeature />)
 
-    state.viewport = "sm"
-    rerender(<ActivityFeature />)
-    expect(screen.getAllByText("68")).toHaveLength(3)
-
-    state.viewport = "md"
-    rerender(<ActivityFeature />)
-    expect(screen.getAllByText("84")).toHaveLength(3)
-
-    state.viewport = "lg"
-    rerender(<ActivityFeature />)
-    expect(screen.getAllByText("72")).toHaveLength(3)
-
-    state.viewport = "xl"
-    rerender(<ActivityFeature />)
-    expect(screen.getAllByText("104")).toHaveLength(3)
+    // Each size changes exactly at the Tailwind breakpoint the layout switches
+    // at: a max-width bound also matched 640 and 768 px, one pixel too far.
+    for (const [width, ringSize] of [
+      [375, 68],
+      [639, 68],
+      [640, 84],
+      [767, 84],
+      [768, 96],
+      [1023, 96],
+      [1024, 72],
+      [1199, 72],
+      [1200, 96],
+      [1279, 96],
+      [1280, 104],
+      [1440, 104],
+    ] as const) {
+      state.width = width
+      rerender(<ActivityFeature />)
+      expect(screen.getAllByText(String(ringSize)), `${width}px`).toHaveLength(3)
+    }
 
     state.comparativeHasData = false
     rerender(<ActivityFeature />)
     expect(screen.queryByTestId("activity-comparative-card")).not.toBeInTheDocument()
   })
 
-  it("centers the shared period control and exposes empty and retry states", () => {
+  it("left-aligns the period control like every segmented control and exposes empty and retry states", () => {
     const { rerender } = render(<ActivityFeature />)
-    expect(screen.getByRole("radiogroup")).toHaveClass("mx-auto")
+    const periodControl = screen.getByRole("radiogroup")
+    expect(periodControl).toHaveClass("w-fit")
+    expect(periodControl).not.toHaveClass("mx-auto")
+    // The shared page header: the heading is the bare title, the badge sits beside it.
+    expect(screen.getByRole("heading", { level: 1, name: "activity:title" })).toBeInTheDocument()
+    expect(screen.getByText("activity:hero.badge")).toBeInTheDocument()
 
     activityData.hasAnyData = false
     rerender(<ActivityFeature />)

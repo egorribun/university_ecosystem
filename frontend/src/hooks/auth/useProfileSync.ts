@@ -45,8 +45,10 @@ import {
   acceptBrowserSessionGeneration,
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
+import { markLogoutUnconfirmed, markSignedOut } from "@/stores/logoutNoticeStore"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import { getQueryCacheIdentity, setQueryCacheIdentity } from "@/app/queryClient"
+import type { SessionSigningKeyUpdateOptions } from "./useSessionCrypto"
 import {
   ENCRYPTED_CACHE_PLACEHOLDER_USER_ID,
   LHCI_USER_ID_PREFIX,
@@ -167,16 +169,31 @@ type CachedProfileEnvelope = {
 export type CacheSignaturePayload = Pick<CachedProfileEnvelope, "version" | "expiresAt" | "data">
 
 type ProfileBroadcastMessage =
-  | { type: "unauthorized" }
+  // The flags are optional so receivers of either version accept the other's message.
+  | { type: "unauthorized"; unconfirmed?: true; signedOut?: true }
   | { type: "mfa-pending"; payload: PendingMfaState }
   | { type: "mfa-cleared" }
 
 type UpdatePendingMfa = (value: PendingMfaState | null, options?: { broadcast?: boolean }) => void
 
-type HandleUnauthorizedOptions = {
+export type HandleUnauthorizedOptions = {
   broadcast?: boolean
   persist?: boolean
+  /**
+   * Purge the service worker's session caches. Every tab of the origin shares
+   * them, so a tab that leaves only itself keeps them for the session's owner.
+   */
+  purgeWorkerCache?: boolean
+  /** The server never confirmed this sign-out; sibling tabs say so as well. */
+  unconfirmed?: boolean
+  /**
+   * The user chose to sign out, so sibling tabs leave for the plain login page
+   * as well. A session that expired or was refused keeps its return page.
+   */
+  signedOut?: boolean
 }
+
+const keepWorkerCacheOptions = { purgeWorkerCache: false } as const
 
 type ProfileBroadcastOptions = {
   enabled?: boolean
@@ -311,16 +328,36 @@ export const createOptimisticUser = (snapshot: CachedUserSnapshot): User => {
   }
 }
 
-const clearProfileCacheStorage = (
-  reason:
-    | "parse_error"
-    | "invalid_signature"
-    | "expired"
-    | "version_mismatch"
-    | "invalid_data" = "parse_error"
-) => {
+/** Why a stored profile envelope was removed; reported with `profile_cache.cleared`. */
+type ProfileCacheClearReason =
+  | "parse_error"
+  | "invalid_signature"
+  | "expired"
+  | "version_mismatch"
+  | "invalid_data"
+  | "invalid_header"
+  | "header_rejected"
+  | "missing_signing_key"
+  | "user_cleared"
+  | "unauthorized"
+
+/**
+ * Report whether a profile envelope is stored. A store that cannot be read
+ * cannot prove that it is empty, so removal is still attempted.
+ */
+const hasStoredProfileCache = (storage: Storage): boolean => {
+  try {
+    return storage.getItem(PROFILE_CACHE_STORAGE_KEY) !== null
+  } catch {
+    return true
+  }
+}
+
+const clearProfileCacheStorage = (reason: ProfileCacheClearReason) => {
   const storage = getLocalStorage()
-  if (!storage) return
+  // Nothing to invalidate: skip the removal and its diagnostic, which would
+  // otherwise be reported on every signed-out or key-less bootstrap.
+  if (!storage || !hasStoredProfileCache(storage)) return
 
   // Clear the cache before emitting the diagnostic.  The test strict-console
   // guard (and a misconfigured telemetry sink in production) may throw from
@@ -599,7 +636,7 @@ export const readCachedUserAsync = async (
   isCurrent: () => boolean = () => true
 ): Promise<User | undefined> => {
   if (!signingKey) {
-    clearProfileCacheStorage()
+    clearProfileCacheStorage("missing_signing_key")
     return undefined
   }
   const generation = getBrowserSessionGeneration()
@@ -711,7 +748,7 @@ export const persistUserToCacheAsync = async (
       storage.setItem(PROFILE_CACHE_STORAGE_KEY, JSON.stringify(envelope))
       storage.setItem(PROFILE_CACHE_VERSION_KEY, String(PROFILE_CACHE_SCHEMA_VERSION))
     } else {
-      clearProfileCacheStorage()
+      clearProfileCacheStorage(value == null ? "user_cleared" : "missing_signing_key")
     }
   } catch {
     /* ignore */
@@ -762,7 +799,7 @@ export const fetchCurrentUser = async ({ signal }: FetchCurrentUserOptions = {})
     if (isAscii(cachedEnvelope)) {
       headers = { [PROFILE_CACHE_HEADER]: cachedEnvelope }
     } else {
-      clearProfileCacheStorage()
+      clearProfileCacheStorage("invalid_header")
     }
   }
   try {
@@ -776,7 +813,7 @@ export const fetchCurrentUser = async ({ signal }: FetchCurrentUserOptions = {})
     if (cachedEnvelope && isAxiosError(error) && !signal?.aborted && error.response) {
       // If the cached envelope causes the request to fail (even with a 500),
       // drop it and retry once without the header to recover gracefully.
-      clearProfileCacheStorage()
+      clearProfileCacheStorage("header_rejected")
       const retry = await api.get<User>("/users/me", {
         signal,
         skipRateLimitQueue: true,
@@ -1044,7 +1081,7 @@ export const resolveInitialInitializingState = (options: InitializingStateOption
 }
 
 export const useProfileSync = (
-  updateSessionSigningKey: (key: string | null) => void,
+  updateSessionSigningKey: (key: string | null, options?: SessionSigningKeyUpdateOptions) => void,
   sessionSigningKeyRef: React.MutableRefObject<string | null>,
   sessionSigningKeyPromiseRef: React.MutableRefObject<Promise<string | null> | null>,
   ensureSessionSigningKey: () => Promise<string | null>,
@@ -1190,7 +1227,7 @@ export const useProfileSync = (
     return () => {
       mountedRef.current = false
     }
-  })
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -1263,7 +1300,7 @@ export const useProfileSync = (
     ({ persist }: { persist: boolean }) => {
       // An authoritative local 401 invalidates the shared browser cache before
       // cross-tab listeners can enqueue their non-persisting logout updates.
-      if (persist) clearProfileCacheStorage()
+      if (persist) clearProfileCacheStorage("unauthorized")
       profileRequestRevisionRef.current += 1
       // Wave 135 SW1 — replace AbortController.abort() with
       // queryClient.cancelQueries. Was: `controller?.abort()` cancelling
@@ -1289,7 +1326,13 @@ export const useProfileSync = (
   )
 
   const handleUnauthorized = useCallback(
-    ({ broadcast = true, persist = true }: HandleUnauthorizedOptions = {}) => {
+    ({
+      broadcast = true,
+      persist = true,
+      purgeWorkerCache = true,
+      unconfirmed = false,
+      signedOut = false,
+    }: HandleUnauthorizedOptions = {}) => {
       // RED-02 (audit Wave 11): clearCachesOnLogout atomically increments the
       // session epoch AND clears both response/etag caches.  The epoch increment
       // races any in-flight async HMAC computations from the outgoing session,
@@ -1303,13 +1346,18 @@ export const useProfileSync = (
       // We need to call updateSessionSigningKey(null)
       // But we also need to clear the promise ref.
       sessionSigningKeyPromiseRef.current = null
-      updateSessionSigningKey(null)
+      if (purgeWorkerCache) updateSessionSigningKey(null)
+      else updateSessionSigningKey(null, keepWorkerCacheOptions)
       clearProfile({ persist })
       updatePendingMfa(null, { broadcast })
       setAuthOperation(false)
       setInitializing(false)
       if (shouldBroadcastProfileUnauthorized(broadcast)) {
-        broadcastProfileEvent({ type: "unauthorized" })
+        broadcastProfileEvent({
+          type: "unauthorized",
+          ...(unconfirmed ? { unconfirmed: true } : {}),
+          ...(signedOut ? { signedOut: true } : {}),
+        })
       }
     },
     [clearProfile, updatePendingMfa, updateSessionSigningKey, sessionSigningKeyPromiseRef]
@@ -1351,7 +1399,7 @@ export const useProfileSync = (
       }
       cachedUserRef.current = null
     }
-  })
+  }, [queryClient])
 
   useEffect(() => {
     // The LHCI identity is synthetic and must not be cleared by the normal
@@ -1458,7 +1506,13 @@ export const useProfileSync = (
       }
 
       if (data.type === "unauthorized") {
+        // A sign-out chosen in another tab starts the next sign-in here afresh
+        // too; an older sender omits the flag.
+        if (data.signedOut === true) markSignedOut()
         handleUnauthorized(remoteUnauthorizedOptions)
+        // The tabs share one cookie jar, so another tab's unconfirmed sign-out
+        // leaves the same doubt here. An older sender omits the flag.
+        if (data.unconfirmed === true) markLogoutUnconfirmed()
         return
       }
 

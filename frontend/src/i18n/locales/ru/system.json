@@ -15,14 +15,23 @@
   },
   "notificationsBell": {
     "open": "Открыть уведомления",
+    "openUnread_one": "Открыть уведомления: {{count}} непрочитанное",
+    "openUnread_few": "Открыть уведомления: {{count}} непрочитанных",
+    "openUnread_many": "Открыть уведомления: {{count}} непрочитанных",
+    "openUnread_other": "Открыть уведомления: {{count}} непрочитанного",
     "title": "Уведомления",
-    "new": "Новых",
+    "newCount_one": "{{count}} новое",
+    "newCount_few": "{{count}} новых",
+    "newCount_many": "{{count}} новых",
+    "newCount_other": "{{count}} нового",
     "markAll": "Прочитать все",
     "clear": "Очистить",
     "loading": "Загрузка…",
     "empty": "Пока пусто",
     "error": "Не удалось загрузить уведомления. Попробуйте ещё раз через минуту.",
     "markRead": "Прочитано",
+    "markReadItem": "Отметить «{{title}}» как прочитанное",
+    "justNow": "только что",
     "loadMore": "Показать ещё",
     "loadingMore": "Загрузка ещё…",
     "loadMoreError": "Не удалось загрузить дополнительные уведомления. Попробуйте снова."
@@ -111,6 +120,9 @@
     "activeTopics": "Активные темы: {{topics}}",
     "updateAvailable": "Доступно обновление",
     "reload": "Перезагрузить"
+  },
+  "routePending": {
+    "label": "Загружаем страницу…"
   },
   "offlineIndicator": {
     "offline": "Нет подключения к сети",

@@ -6,11 +6,12 @@ import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import test from "node:test"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { join, resolve } from "node:path"
+import { join, posix, resolve } from "node:path"
 
 import "./aud162-engine-contract.test.mjs"
 import "./maplibre-build-metadata.test.mjs"
 import strykerConfig, { mutationRunnerReuse, mutationThresholds } from "../stryker.config.mjs"
+import { PWA_INJECT_CONFIG } from "./workbox-config.mjs"
 
 const frontendRoot = new URL("../", import.meta.url)
 const repositoryRoot = new URL("../../", import.meta.url)
@@ -738,8 +739,8 @@ test("the transitive glob override is the supported non-deprecated release", asy
     .filter(([packagePath]) => packagePath.endsWith("node_modules/glob"))
     .map(([packagePath, metadata]) => ({ packagePath, version: metadata.version }))
 
-  assert.equal(packageJson.overrides.glob, "14.0.6")
-  assert.deepEqual(installedGlobEntries, [{ packagePath: "node_modules/glob", version: "14.0.6" }])
+  assert.equal(packageJson.overrides.glob, "14.0.7")
+  assert.deepEqual(installedGlobEntries, [{ packagePath: "node_modules/glob", version: "14.0.7" }])
   assert.equal(packageJson.overrides["chrome-launcher"], "1.2.1")
   assert.equal(
     Object.keys(packageLock.packages).some((packagePath) =>
@@ -1009,6 +1010,79 @@ test(
       )
       assert.notEqual(config[target].allowedHosts, true, "Host checks must not be disabled")
     }
+  }
+)
+
+test(
+  "Lucide icons follow the chunks that draw them, not the shell's vendor-ui chunk",
+  { timeout: 60_000 },
+  async () => {
+    const config = await defaultViteDevelopmentPolicy()
+    const { manualChunks } = config.build.rolldownOptions.output
+    const frontendPath = fileURLToPath(frontendRoot).replaceAll("\\", "/")
+    const chunkOf = (modulePath) =>
+      manualChunks(`${frontendPath}node_modules/${modulePath}`, { getModuleInfo: () => null })
+
+    // A manual group would put every icon of a lazy route or overlay in the
+    // initial preload graph; without one, each icon ships with its importers.
+    for (const icon of ["play", "pause", "chevron-left"]) {
+      assert.equal(chunkOf(`lucide-react/dist/esm/icons/${icon}.mjs`), undefined, icon)
+    }
+    // The runtime every icon renders through stays with the animation library.
+    for (const runtime of [
+      "lucide-react/dist/esm/createLucideIcon.mjs",
+      "lucide-react/dist/esm/Icon.mjs",
+      "framer-motion/dist/es/index.mjs",
+    ]) {
+      assert.equal(chunkOf(runtime), "vendor-ui", runtime)
+    }
+  }
+)
+
+test(
+  "a shared Lucide icon chunk stays in the service worker precache",
+  { timeout: 60_000 },
+  async () => {
+    const config = await defaultViteDevelopmentPolicy()
+    const { chunkFileNames } = config.build.rolldownOptions.output
+    const frontendPath = fileURLToPath(frontendRoot).replaceAll("\\", "/")
+    const fileNameOf = (name, modulePaths) =>
+      chunkFileNames({
+        name,
+        isEntry: false,
+        isDynamicEntry: false,
+        facadeModuleId: null,
+        moduleIds: modulePaths.map((modulePath) => `${frontendPath}${modulePath}`),
+        exports: [],
+      })
+        .replace("[name]", name)
+        .replace("[hash]", "AbCd1234")
+    // Workbox globs file names case-insensitively on Windows and macOS.
+    const precacheIgnore = (fileName) =>
+      (PWA_INJECT_CONFIG.globIgnores ?? []).find((pattern) =>
+        posix.matchesGlob(fileName.toLowerCase(), pattern.toLowerCase())
+      )
+
+    // The events and schedule routes draw map-pin; an excluded icon chunk
+    // fails their dynamic imports offline.
+    for (const icon of ["map-pin", "map", "chevron-left"]) {
+      const fileName = fileNameOf(icon, [`node_modules/lucide-react/dist/esm/icons/${icon}.mjs`])
+      assert.equal(fileName, `assets/icon-${icon}-AbCd1234.js`, icon)
+      assert.equal(precacheIgnore(fileName), undefined, fileName)
+    }
+    // The optional /map route keeps Vite's default name and stays excluded.
+    const mapRoute = fileNameOf("map", ["src/routes/map.tsx"])
+    assert.equal(mapRoute, "assets/map-AbCd1234.js")
+    assert.notEqual(precacheIgnore(mapRoute), undefined, mapRoute)
+    // Only a chunk of icon modules alone takes the icon prefix.
+    assert.equal(
+      fileNameOf("map-pin", [
+        "node_modules/lucide-react/dist/esm/icons/map-pin.mjs",
+        "src/components/schedule/LessonCard.tsx",
+      ]),
+      "assets/map-pin-AbCd1234.js"
+    )
+    assert.equal(fileNameOf("chunk", []), "assets/chunk-AbCd1234.js")
   }
 )
 

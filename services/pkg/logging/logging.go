@@ -190,7 +190,6 @@ func normalizeKey(key string) string {
 		}
 	}, normalized)
 	normalized = strings.ToLower(normalized)
-	normalized = strings.ReplaceAll(normalized, "_", "-")
 	normalized = strings.Join(strings.Fields(normalized), "-")
 	return normalized
 }

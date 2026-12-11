@@ -29,6 +29,7 @@ _PLAYWRIGHT_FAILURE_DECLARATION_SOURCES = (
     "tests/e2e-live/aud178-reset-referer-csp.live.spec.ts",
     "tests/e2e-live/auth-login-lockout.live.spec.ts",
     "tests/e2e-live/auth-login-rate-limit.live.spec.ts",
+    "tests/e2e-live/auth-logout.live.spec.ts",
     "tests/e2e-live/auth-roles.live.spec.ts",
     "tests/e2e-live/auth-safe-redirect.live.spec.ts",
     "tests/e2e-live/avatar-object-isolation.live.spec.ts",
@@ -2200,8 +2201,8 @@ _PLAYWRIGHT_HTTP_STATUS_CHECKS = {
         "topics-cleanup-retry",
     )
 }
-# Keep the existing hard output bound as the closed check set grows.
-_PLAYWRIGHT_HTTP_STATUS_LIMIT = 104
+# Match TS MAX_RECORDS (2 projects × closed check set × 2 attempts = 132).
+_PLAYWRIGHT_HTTP_STATUS_LIMIT = 2 * len(_PLAYWRIGHT_HTTP_STATUS_CHECKS) * 2
 
 
 _PLAYWRIGHT_RETRY_DECISION_LINE = re.compile(
@@ -3296,7 +3297,7 @@ _PLAYWRIGHT_SKIPPED_ROW_HEADER = re.compile(
     r"(?P<source>[^ :\t]{1,160}):(?P<line>[1-9][0-9]{0,4}):"
     r"(?P<column>[1-9][0-9]{0,4}) \u203a (?=.)"
 )
-_PLAYWRIGHT_FULL_COLLECTION_COUNT = 274
+_PLAYWRIGHT_FULL_COLLECTION_COUNT = 276
 _PLAYWRIGHT_SKIP_IDENTITY_LIMIT = _PLAYWRIGHT_FULL_COLLECTION_COUNT
 _PLAYWRIGHT_SKIP_SCAN_LINE_LIMIT = 8192
 _PLAYWRIGHT_SKIP_LINE_LENGTH_LIMIT = 4096
@@ -4060,28 +4061,34 @@ _HTTP_OPERATION_CASE_LINES = {
     "admin-users-rbac.live.spec.ts": (55,),
     "aud178-reset-referer-csp.live.spec.ts": (124,),
     "auth-login-lockout.live.spec.ts": (40,),
+    "auth-login-rate-limit.live.spec.ts": (38,),
+    "auth-logout.live.spec.ts": (10,),
     "auth-roles.live.spec.ts": (33, 210, 228),
-    "avatar-persistence.live.spec.ts": (169,),
+    "avatar-object-isolation.live.spec.ts": (120,),
+    "avatar-persistence.live.spec.ts": (171,),
     "chat-attachment-isolation.live.spec.ts": (229,),
+    "chat-xss-render.live.spec.ts": (87,),
     "core-a11y-live.live.spec.ts": (37,),
     "email-otp-mfa-login.live.spec.ts": (378,),
     "email-otp-verification.live.spec.ts": (102,),
     "events-tab-keyboard.live.spec.ts": (4,),
     "footer-bottom-navigation.live.spec.ts": (98, 282),
     "map-gesture-isolation.live.spec.ts": (178, 209, 248),
-    "map-zoom-longtask.live.spec.ts": (106,),
-    "messenger-a11y.live.spec.ts": (5,),
+    "map-zoom-longtask.live.spec.ts": (106, 247),
+    "messenger-a11y.live.spec.ts": (5, 185),
     "messenger-focus-trap.live.spec.ts": (3,),
     "messenger-group-isolation.live.spec.ts": (275,),
     "messenger-keyboard-focus.live.spec.ts": (58, 140),
+    "messenger-map-memory.live.spec.ts": (37, 65),
     "messenger-membership-revocation.live.spec.ts": (317,),
     "messenger-realtime.live.spec.ts": (260, 417, 881, 1122, 1359, 1703, 2084),
     "messenger-reconnect-ordering.live.spec.ts": (352,),
     "messenger-reconnect.live.spec.ts": (261,),
     "messenger-unread-read.live.spec.ts": (322,),
-    "navbar-layout-stability.live.spec.ts": (267, 375, 438, 479),
+    "navbar-layout-stability.live.spec.ts": (267, 375, 439, 480, 554),
+    "navigation-icons-motion.live.spec.ts": (50, 149),
     "new-chat-hit-targets.live.spec.ts": (3,),
-    "news-responsive-matrix.live.spec.ts": (336,),
+    "news-responsive-matrix.live.spec.ts": (336, 352),
     "news-scroll-restoration.live.spec.ts": (310,),
     "not-found-i18n.live.spec.ts": (11, 65),
     "notification-in-app.live.spec.ts": (293,),
@@ -4089,24 +4096,27 @@ _HTTP_OPERATION_CASE_LINES = {
     "notification-topics-delivery.live.spec.ts": (1153,),
     "password-reset.live.spec.ts": (129,),
     "profile-csrf.live.spec.ts": (99,),
-    "profile-persistence.live.spec.ts": (102, 302),
+    "profile-persistence.live.spec.ts": (102, 302, 410),
     "push-delivery.live.spec.ts": (493, 591, 936),
     "push-permission-default.live.spec.ts": (17,),
     "push-permission-denied.live.spec.ts": (44,),
+    "push-permission-prompt-geometry.live.spec.ts": (93,),
     "push-subscription.live.spec.ts": (115,),
     "pwa-offline-shell.live.spec.ts": (239, 323),
     "register-double-submit.live.spec.ts": (42,),
     "register-standard.live.spec.ts": (237, 241, 245, 249, 253, 257),
     "schedule-200-equivalent-reflow.live.spec.ts": (5,),
+    "schedule-conflict.live.spec.ts": (208, 265),
     "schedule-grid-keyboard.live.spec.ts": (5,),
     "schedule-hydration-i18n.live.spec.ts": (87, 91),
     "search-dialog-keyboard.live.spec.ts": (9, 62, 212, 219, 226),
-    "settings-password-change-rollback.live.spec.ts": (141,),
+    "settings-password-change-rollback.live.spec.ts": (142,),
     "settings-radio-focus.live.spec.ts": (20, 258, 330),
     "settings-tabs-keyboard.live.spec.ts": (5,),
     "settings-theme-roundtrip.live.spec.ts": (75,),
     "ssr-hydration-i18n.live.spec.ts": (442, 454, 468),
-    "story-viewer-keyboard.live.spec.ts": (6,),
+    "story-viewer-keyboard.live.spec.ts": (6, 51, 98),
+    "story-viewer-memory.live.spec.ts": (465,),
     "story-viewer-reduced-motion.live.spec.ts": (14,),
     "totp-recovery.live.spec.ts": (325,),
     "zzz-aud174-prehydration-caddy-log.live.spec.ts": (8,),

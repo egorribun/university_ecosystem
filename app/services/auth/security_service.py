@@ -25,7 +25,7 @@ class AuthSecurityService:
         if expires_at <= now:
             self._fail()
 
-    async def handle_mfa_ttl(self, session: ActiveSession) -> None:
+    async def handle_mfa_ttl(self, session: ActiveSession) -> bool:
         ttl = max(0, getattr(settings, "mfa_step_up_ttl_seconds", 0))
         if ttl > 0 and session.mfa_verified_at is not None:
             now = datetime.now(UTC)
@@ -36,6 +36,8 @@ class AuthSecurityService:
             if now - verified_at > timedelta(seconds=ttl):
                 session.mfa_verified_at = None
                 await self.db.commit()
+                return True
+        return False
 
     async def sync_last_seen(
         self, session: ActiveSession, cached_session: bool = False

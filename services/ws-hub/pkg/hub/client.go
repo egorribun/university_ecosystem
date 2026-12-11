@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"sort"
 	"strconv"
@@ -15,7 +16,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/nats-io/nats.go"
 	"github.com/quic-go/webtransport-go"
@@ -68,6 +68,11 @@ type Client struct {
 	registrationWG       sync.WaitGroup
 	registrationStarted  atomic.Bool
 	registrationAdmitted atomic.Bool
+	// hubIndexed records whether this client is present in Hub's secondary
+	// clientsByUserID and clientsByJTI maps (guarded exclusively by Hub.mu).
+	hubIndexed    bool
+	indexedUserID string
+	indexedJTI    string
 	// ctx / cancel are tied to this connection's lifetime.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -288,35 +293,60 @@ func (c *Client) cleanupReadPump() {
 	c.closeTransport("Failed to close session connection")
 }
 
+func (c *Client) log() *slog.Logger {
+	if c == nil {
+		return nil
+	}
+	return c.Hub.log()
+}
+
 func (c *Client) setupConnection() {
 	if c.Conn == nil {
 		return
 	}
 	c.Conn.SetReadLimit(64 * 1024)
 	if err := c.Conn.SetReadDeadline(time.Now().Add(60 * time.Second)); err != nil {
-		c.Hub.Logger.ErrorContext(c.ctx, "Failed to set read deadline", "err", err)
+		if logger := c.log(); logger != nil {
+			logger.ErrorContext(c.ctx, "Failed to set read deadline", "err", err)
+		}
 	}
 	c.Conn.SetPongHandler(func(string) error {
 		if err := c.Conn.SetReadDeadline(time.Now().Add(60 * time.Second)); err != nil {
-			c.Hub.Logger.ErrorContext(c.ctx, "Failed to update read deadline in pong handler", "err", err)
+			if logger := c.log(); logger != nil {
+				logger.ErrorContext(c.ctx, "Failed to update read deadline in pong handler", "err", err)
+			}
 		}
 		return nil
 	})
 }
 
+func (c *Client) refreshWebTransportReadDeadline(ctx context.Context) {
+	if c.Conn.TransportType() != "webtransport" {
+		return
+	}
+	if err := c.Conn.SetReadDeadline(time.Now().Add(60 * time.Second)); err != nil {
+		if logger := c.log(); logger != nil {
+			logger.ErrorContext(ctx, "Failed to update WebTransport read deadline", "err", err)
+		}
+	}
+}
+
 func (c *Client) processNextMessage(ctx context.Context) bool {
 	_, data, err := c.Conn.ReadMessage()
 	if err != nil {
-		if isNormalCloseError(err) {
-			c.Hub.Logger.DebugContext(ctx, "Session closed normally", "client_id", c.ID)
-		} else {
-			c.Hub.Logger.WarnContext(ctx, "Session read error",
-				"client_id", c.ID,
-				"transport", c.Conn.TransportType(),
-				"error_type", fmt.Sprintf("%T", err))
+		if logger := c.log(); logger != nil {
+			if isNormalCloseError(err) {
+				logger.DebugContext(ctx, "Session closed normally", "client_id", c.ID)
+			} else {
+				logger.WarnContext(ctx, "Session read error",
+					"client_id", c.ID,
+					"transport", c.Conn.TransportType(),
+					"error_type", fmt.Sprintf("%T", err))
+			}
 		}
 		return false
 	}
+	c.refreshWebTransportReadDeadline(ctx)
 	if c.rejectOversizedMessage(data) {
 		return true
 	}
@@ -402,8 +432,10 @@ func (c *Client) handleIncomingMessage(ctx context.Context, msg Message, data []
 	default:
 		// RZ-27-05: Log unknown message types for protocol drift detection.
 		UnknownMsgTypeTotal.Inc()
-		c.Hub.Logger.WarnContext(ctx, "Unknown message type",
-			"client_id", c.ID, "type", msg.Type)
+		if logger := c.log(); logger != nil {
+			logger.WarnContext(ctx, "Unknown message type",
+				"client_id", c.ID, "type", msg.Type)
+		}
 	}
 }
 
@@ -578,10 +610,7 @@ func decodeAdmissionValue(decoder *json.Decoder, key string, nonce *string) bool
 // ACK is requester-only, room-scoped and sent only after the existing membership
 // and revocation checks. It does not assert that replay catch-up has finished.
 func (c *Client) sendAdmissionAck(ctx context.Context, room, nonce string) {
-	if !isValidHeartbeatNonce(nonce) || c.Hub == nil || len(room) != 36 {
-		return
-	}
-	if _, err := uuid.Parse(room); err != nil {
+	if !isValidHeartbeatNonce(nonce) || c.Hub == nil || !isValidUUID(room) {
 		return
 	}
 	lock := c.Hub.roomMembershipLock(c.UserID, room)
@@ -1394,18 +1423,54 @@ func isReplayJoinRejection(data []byte, room string) bool {
 	return false
 }
 
+// parseLeadingTypeAndRoom extracts "type" and "room" without json.Unmarshal for
+// canonical hub-marshaled JSON objects on the hot WritePump path (PERF-004).
+func parseLeadingTypeAndRoom(data []byte) (msgType, room string, fastOK bool) {
+	const typePrefix = `{"type":"`
+	if data == nil || !bytes.HasPrefix(data, []byte(typePrefix)) {
+		return "", "", false
+	}
+	rest := data[len(typePrefix):]
+	typeEnd := bytes.IndexByte(rest, '"')
+	if typeEnd < 0 || bytes.IndexByte(rest[:typeEnd], '\\') >= 0 {
+		return "", "", false
+	}
+	msgType = string(rest[:typeEnd])
+	afterType := rest[typeEnd+1:]
+	const roomPrefix = `,"room":"`
+	if bytes.HasPrefix(afterType, []byte(roomPrefix)) {
+		roomRest := afterType[len(roomPrefix):]
+		roomEnd := bytes.IndexByte(roomRest, '"')
+		if roomEnd >= 0 && bytes.IndexByte(roomRest[:roomEnd], '\\') < 0 {
+			return msgType, string(roomRest[:roomEnd]), true
+		}
+		return "", "", false
+	}
+	if !bytes.Contains(afterType, []byte(`"room"`)) {
+		return msgType, "", true
+	}
+	return "", "", false
+}
+
 func queuedFrameRoom(data []byte) (string, bool) {
-	var frame struct {
-		Type string `json:"type"`
-		Room string `json:"room"`
+	msgType, room, ok := parseLeadingTypeAndRoom(data)
+	if !ok {
+		var frame struct {
+			Type string `json:"type"`
+			Room string `json:"room"`
+		}
+		if err := json.Unmarshal(data, &frame); err != nil {
+			return "", false
+		}
+		msgType, room = frame.Type, frame.Room
 	}
-	if err := json.Unmarshal(data, &frame); err != nil || frame.Room == "" {
+	if room == "" {
 		return "", false
 	}
-	if frame.Type == "error" && (isRoomAccessRevokedNotice(data, frame.Room) || isReplayJoinRejection(data, frame.Room)) {
+	if msgType == "error" && (isRoomAccessRevokedNotice(data, room) || isReplayJoinRejection(data, room)) {
 		return "", false
 	}
-	return frame.Room, true
+	return room, true
 }
 
 func (c *Client) shouldDeliverRoomFrame(room string, scoped bool) bool {
@@ -1450,12 +1515,35 @@ func (c *Client) personalizeRoomBroadcast(msg *Message, data []byte) ([]byte, er
 	if err != nil {
 		return nil, err
 	}
-	var frame map[string]any
-	if err := json.Unmarshal(data, &frame); err != nil {
-		return nil, err
-	}
-	if frame == nil {
+	return spliceResumeToken(data, resumeToken)
+}
+
+// spliceResumeToken inserts the base64url resume_token field into a pre-marshaled
+// JSON object without a map[string]any unmarshal/marshal round-trip (PERF-004).
+func spliceResumeToken(data []byte, resumeToken string) ([]byte, error) {
+	trimmed := bytes.TrimSpace(data)
+	if bytes.Equal(trimmed, []byte("null")) {
 		return nil, fmt.Errorf("broadcast frame is null")
+	}
+	if len(trimmed) < 2 || trimmed[0] != '{' || trimmed[len(trimmed)-1] != '}' {
+		return nil, fmt.Errorf("broadcast frame is not a JSON object")
+	}
+	if !bytes.Contains(trimmed, []byte(`"resume_token"`)) {
+		body := bytes.TrimSpace(trimmed[1 : len(trimmed)-1])
+		out := make([]byte, 0, len(trimmed)+len(`,"resume_token":""`)+len(resumeToken))
+		out = append(out, '{')
+		if len(body) > 0 {
+			out = append(out, body...)
+			out = append(out, ',')
+		}
+		out = append(out, `"resume_token":"`...)
+		out = append(out, resumeToken...)
+		out = append(out, `"}`...)
+		return out, nil
+	}
+	var frame map[string]any
+	if err := json.Unmarshal(trimmed, &frame); err != nil {
+		return nil, err
 	}
 	frame["resume_token"] = resumeToken
 	return hubJSONMarshalFunc(frame)
@@ -1609,8 +1697,10 @@ func (c *Client) rejectOversizedMessage(data []byte) bool {
 	if len(data) <= maxIncomingBytes {
 		return false
 	}
-	c.Hub.Logger.WarnContext(c.ctx, "Incoming message exceeds size limit, notifying client",
-		"client_id", c.ID, "size_bytes", len(data), "limit_bytes", maxIncomingBytes)
+	if logger := c.log(); logger != nil {
+		logger.WarnContext(c.ctx, "Incoming message exceeds size limit, notifying client",
+			"client_id", c.ID, "size_bytes", len(data), "limit_bytes", maxIncomingBytes)
+	}
 	IncomingDropsTotal.Inc()
 	if notice, err := json.Marshal(map[string]string{
 		"type":   "error",
@@ -1658,11 +1748,13 @@ func (c *Client) isInRoom(room string) bool {
 // WritePump pumps messages from the hub to the session connection.
 func (c *Client) WritePump() {
 	ticker := time.NewTicker(writePumpPingInterval)
-	sessionTicker := time.NewTicker(sessionDeliveryRecheckInterval)
+	sessionTicker := time.NewTicker(nextIdleSessionRecheckInterval())
 	defer func() {
 		ticker.Stop()
 		sessionTicker.Stop()
-		c.Hub.msgLimiters.Delete(c.ID) // TD-24-05: clean limiter on WritePump exit too
+		if c.Hub != nil {
+			c.Hub.msgLimiters.Delete(c.ID) // TD-24-05: clean limiter on WritePump exit too
+		}
 		c.closeTransport("Failed to close session connection in WritePump")
 	}()
 
@@ -1747,14 +1839,15 @@ func (c *Client) tryWriteQueuedMessage(
 		}
 	}()
 
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-
 	if ok {
 		if err := c.authorizeSession(c.ctx, time.Now(), true); err != nil {
 			return nil, errSessionInactive
 		}
 	}
+
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+
 	if !ok || !roomScoped || c.Hub == nil {
 		return nil, c.writeQueuedFrame(msg, ok, room, roomScoped)
 	}
@@ -1836,7 +1929,9 @@ func (c *Client) joinRoomLocked(room string) {
 	}
 	c.Hub.Rooms[room][c] = true
 
-	c.Hub.Logger.DebugContext(c.ctx, "Client joined room", "client", c.ID, "room", room)
+	if logger := c.log(); logger != nil {
+		logger.DebugContext(c.ctx, "Client joined room", "client", c.ID, "room", room)
+	}
 }
 
 // LeaveRoom removes the client from the specified room.

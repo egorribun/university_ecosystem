@@ -4,6 +4,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"testing"
@@ -304,4 +305,206 @@ func TestWebTransportValidWriteDeadlinePreservesDatagramFallback(t *testing.T) {
 	require.NoError(t, s.SetWriteDeadline(time.Now().Add(time.Minute)))
 	require.NoError(t, s.WriteMessage(websocket.TextMessage, []byte(`{"type":"notification"}`)))
 	assert.Equal(t, 1, session.datagramCalls)
+}
+
+type blockingAcceptWebTransportSession struct {
+	fakeWebTransportSession
+	entered       chan struct{}
+	release       chan struct{}
+	datagramCalls int
+}
+
+func (s *blockingAcceptWebTransportSession) AcceptStream(context.Context) (*webtransport.Stream, error) {
+	close(s.entered)
+	<-s.release
+	return s.accepted, s.acceptErr
+}
+
+func (s *blockingAcceptWebTransportSession) SendDatagram([]byte) error {
+	s.datagramCalls++
+	return s.datagramErr
+}
+
+func TestWebTransportSessionDoesNotHoldStreamMuAcrossAcceptStream(t *testing.T) {
+	accepted := &webtransport.Stream{}
+	transport := &blockingAcceptWebTransportSession{
+		fakeWebTransportSession: fakeWebTransportSession{accepted: accepted},
+		entered:                 make(chan struct{}),
+		release:                 make(chan struct{}),
+	}
+	s := &WebTransportSession{sess: transport}
+
+	firstDone := make(chan webTransportStream, 1)
+	firstErr := make(chan error, 1)
+	go func() {
+		st, err := s.getOrAcceptStream()
+		firstErr <- err
+		firstDone <- st
+	}()
+
+	<-transport.entered
+
+	deadlineDone := make(chan error, 3)
+	go func() {
+		deadlineDone <- s.SetWriteDeadline(time.Now().Add(time.Minute))
+	}()
+	go func() {
+		deadlineDone <- s.SetReadDeadline(time.Now().Add(time.Minute))
+	}()
+	go func() {
+		deadlineDone <- s.writeDatagram([]byte(`{"type":"notify"}`))
+	}()
+
+	for range 3 {
+		select {
+		case err := <-deadlineDone:
+			require.NoError(t, err)
+		case <-time.After(500 * time.Millisecond):
+			close(transport.release)
+			t.Fatal("deadline/datagram operation blocked on AcceptStream")
+		}
+	}
+	assert.Equal(t, 1, transport.datagramCalls)
+
+	// Start a second getOrAcceptStream that waits on acceptMu while the first
+	// completes, exercising the double-checked existingStream() path.
+	secondDone := make(chan webTransportStream, 1)
+	secondErr := make(chan error, 1)
+	go func() {
+		st, err := s.getOrAcceptStream()
+		secondErr <- err
+		secondDone <- st
+	}()
+
+	// Detach stream before releasing so applyStreamDeadlines is not called on zero-value *webtransport.Stream.
+	// Note: s.stream is set to accepted inside getOrAcceptStream, and applyStreamDeadlines runs only if
+	// readDeadline/writeDeadline are non-zero; reset them to zero so &webtransport.Stream{} doesn't panic.
+	require.NoError(t, s.SetReadDeadline(time.Time{}))
+	require.NoError(t, s.SetWriteDeadline(time.Time{}))
+	// Give the second goroutine a moment to pass the fast-path check and block on acceptMu.
+	time.Sleep(15 * time.Millisecond)
+	close(transport.release)
+
+	require.NoError(t, <-firstErr)
+	assert.Same(t, accepted, <-firstDone)
+	require.NoError(t, <-secondErr)
+	assert.Same(t, accepted, <-secondDone)
+}
+
+func TestWebTransportSessionAcceptCloseRaceReturnsEOF(t *testing.T) {
+	transport := &blockingAcceptWebTransportSession{
+		fakeWebTransportSession: fakeWebTransportSession{accepted: &webtransport.Stream{}},
+		entered:                 make(chan struct{}),
+		release:                 make(chan struct{}),
+	}
+	s := &WebTransportSession{sess: transport}
+
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := s.getOrAcceptStream()
+		errCh <- err
+	}()
+
+	<-transport.entered
+	require.NoError(t, s.Close())
+	close(transport.release)
+
+	require.ErrorIs(t, <-errCh, io.EOF)
+}
+
+type wtReadDeadlineTrackingConn struct {
+	payloads         [][]byte
+	readDeadlines    []time.Time
+	setDeadlineErrAt int
+	setDeadlineErr   error
+}
+
+func (c *wtReadDeadlineTrackingConn) ReadMessage() (int, []byte, error) {
+	if len(c.payloads) == 0 {
+		return 0, nil, io.EOF
+	}
+	p := c.payloads[0]
+	c.payloads = c.payloads[1:]
+	return websocket.TextMessage, p, nil
+}
+
+func (c *wtReadDeadlineTrackingConn) WriteMessage(int, []byte) error { return nil }
+func (c *wtReadDeadlineTrackingConn) Close() error                   { return nil }
+func (c *wtReadDeadlineTrackingConn) SetReadLimit(int64)             {}
+func (c *wtReadDeadlineTrackingConn) SetReadDeadline(t time.Time) error {
+	c.readDeadlines = append(c.readDeadlines, t)
+	if c.setDeadlineErrAt > 0 && len(c.readDeadlines) >= c.setDeadlineErrAt {
+		return c.setDeadlineErr
+	}
+	return nil
+}
+func (c *wtReadDeadlineTrackingConn) SetWriteDeadline(time.Time) error { return nil }
+func (c *wtReadDeadlineTrackingConn) SetPongHandler(func(string) error) {
+}
+func (c *wtReadDeadlineTrackingConn) RemoteAddr() net.Addr {
+	return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 443}
+}
+func (c *wtReadDeadlineTrackingConn) TransportType() string { return "webtransport" }
+
+func TestClientProcessNextMessageExtendsWebTransportReadDeadline(t *testing.T) {
+	t.Run("refreshes read deadline on valid read", func(t *testing.T) {
+		h := setupTestHub()
+		h.sessionRevocationCheck = func(context.Context, string) error { return nil }
+		conn := &wtReadDeadlineTrackingConn{
+			payloads: [][]byte{
+				[]byte(fmt.Sprintf(`{"type":"heartbeat_ping","nonce":%q}`, aud337ValidNonce())),
+			},
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		client := &Client{
+			ID:               "wt-deadline-client",
+			UserID:           "wt-user",
+			SessionJTI:       "wt-jti",
+			SessionExpiresAt: time.Now().Add(time.Hour),
+			Hub:              h,
+			Conn:             conn,
+			Rooms:            make(map[string]bool),
+			Send:             make(chan []byte, 4),
+			ctx:              ctx,
+			cancel:           cancel,
+		}
+		client.setupConnection()
+		require.Len(t, conn.readDeadlines, 1)
+
+		time.Sleep(15 * time.Millisecond)
+		require.True(t, client.processNextMessage(client.ctx))
+		require.Len(t, conn.readDeadlines, 2)
+		assert.True(t, conn.readDeadlines[1].After(conn.readDeadlines[0]),
+			"valid WebTransport read must extend SetReadDeadline beyond initial T0+60s")
+	})
+
+	t.Run("logs and continues when SetReadDeadline fails", func(t *testing.T) {
+		h := setupTestHub()
+		h.sessionRevocationCheck = func(context.Context, string) error { return nil }
+		conn := &wtReadDeadlineTrackingConn{
+			payloads: [][]byte{
+				[]byte(fmt.Sprintf(`{"type":"heartbeat_ping","nonce":%q}`, aud337ValidNonce())),
+			},
+			setDeadlineErrAt: 2,
+			setDeadlineErr:   errors.New("deadline update failed"),
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		client := &Client{
+			ID:               "wt-deadline-err-client",
+			UserID:           "wt-user",
+			SessionJTI:       "wt-jti",
+			SessionExpiresAt: time.Now().Add(time.Hour),
+			Hub:              h,
+			Conn:             conn,
+			Rooms:            make(map[string]bool),
+			Send:             make(chan []byte, 4),
+			ctx:              ctx,
+			cancel:           cancel,
+		}
+		client.setupConnection()
+		require.True(t, client.processNextMessage(client.ctx))
+		require.Len(t, conn.readDeadlines, 2)
+	})
 }

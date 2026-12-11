@@ -28,6 +28,9 @@ class NotificationAction(SecureBaseModel):
         return str(value).strip()
 
 
+_ALLOWED_URGENCIES = frozenset({"very-low", "low", "normal", "high"})
+
+
 class NotifyBody(SecureBaseModel):
     title: str
     body: str | None = None
@@ -46,6 +49,43 @@ class NotifyBody(SecureBaseModel):
     def _normalize_topic(cls, value: Any) -> Any:
         return normalize_topic(value)
 
+    @field_validator("ttl", mode="after")
+    @classmethod
+    def _validate_ttl(cls, value: int | None) -> int | None:
+        if value is not None and value < 0:
+            raise ValueError("ttl must be non-negative")
+        return value
+
+    @field_validator("urgency", mode="after")
+    @classmethod
+    def _validate_urgency(cls, value: str | None) -> str | None:
+        if value is not None and value not in _ALLOWED_URGENCIES:
+            raise ValueError(f"urgency must be one of {sorted(_ALLOWED_URGENCIES)}")
+        return value
+
+    @field_validator("title", mode="after")
+    @classmethod
+    def _validate_title_len(cls, value: str | None) -> str | None:
+        if value is not None and len(value) > 256:
+            raise ValueError("title must not exceed 256 characters")
+        return value
+
+    @field_validator("body", mode="after")
+    @classmethod
+    def _validate_body_len(cls, value: str | None) -> str | None:
+        if value is not None and len(value) > 4096:
+            raise ValueError("body must not exceed 4096 characters")
+        return value
+
+    @field_validator("actions", mode="after")
+    @classmethod
+    def _validate_actions_len(
+        cls, value: list[NotificationAction] | None
+    ) -> list[NotificationAction] | None:
+        if value is not None and len(value) > 10:
+            raise ValueError("actions must not exceed 10 items")
+        return value
+
 
 class PushSubscriptionKeys(SecureBaseModel):
     p256dh: str = Field(..., description="Base64-encoded public key")
@@ -56,7 +96,10 @@ class PushSubscriptionKeys(SecureBaseModel):
     def _ensure_not_blank(cls, value: Any) -> str:
         if value is None:
             return ""
-        return str(value).strip()
+        text = str(value).strip()
+        if len(text) > 512:
+            raise ValueError("Push subscription key exceeds maximum length")
+        return text
 
 
 class PushSubscriptionIn(SecureBaseModel):
@@ -72,7 +115,10 @@ class PushSubscriptionIn(SecureBaseModel):
     def _normalize_endpoint(cls, value: Any) -> str:
         if value is None:
             return ""
-        return str(value).strip()
+        text = str(value).strip()
+        if len(text) > 2048:
+            raise ValueError("Push subscription endpoint exceeds maximum length")
+        return text
 
     @field_validator("topics", mode="before")
     @classmethod
@@ -115,7 +161,10 @@ class PushSubscriptionTopicsUpdate(SecureBaseModel):
     def _normalize_endpoint(cls, value: Any) -> str:
         if value is None:
             return ""
-        return str(value).strip()
+        text = str(value).strip()
+        if len(text) > 2048:
+            raise ValueError("Push subscription endpoint exceeds maximum length")
+        return text
 
     @field_validator("topics", mode="before")
     @classmethod
@@ -133,7 +182,10 @@ class PushSubscriptionDelete(SecureBaseModel):
     def _normalize_endpoint(cls, value: Any) -> str:
         if value is None:
             return ""
-        return str(value).strip()
+        text = str(value).strip()
+        if len(text) > 2048:
+            raise ValueError("Push subscription endpoint exceeds maximum length")
+        return text
 
 
 class DisableUserPushRequest(SecureBaseModel):

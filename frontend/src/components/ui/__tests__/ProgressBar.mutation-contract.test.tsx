@@ -26,7 +26,6 @@ describe("ProgressBar mutation contracts", () => {
       <ProgressBar
         value={150}
         max={100}
-        liveRegion
         animated={false}
         className="track"
         barClassName="bar"
@@ -38,7 +37,7 @@ describe("ProgressBar mutation contracts", () => {
 
     expect(progress).toHaveAttribute("aria-valuemax", "100")
     expect(progress).toHaveAttribute("aria-valuenow", "100")
-    expect(progress).toHaveAttribute("aria-live", "polite")
+    expect(progress).not.toHaveAttribute("aria-live")
     expect(progress).toHaveClass("track")
     expect(bar).toHaveClass("bar")
     expect(bar).toHaveStyle({ width: "100%" })

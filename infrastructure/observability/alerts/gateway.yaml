@@ -14,7 +14,8 @@ groups:
       # token churn: nearly every lookup evicts a valid entry, collapsing the
       # hit rate and pushing every subsequent request to Redis.
       #
-      # Remediation: increase gateway MaxSize env var (default 1024).
+      # Remediation: review DefaultL1CacheConfig().MaxSize (default 10000 entries
+      # in services/gateway/middleware/auth.go) and token churn / TTL settings.
       # ------------------------------------------------------------------
       - alert: GatewayL1CacheEfficiencyLow
         expr: |
@@ -36,6 +37,6 @@ groups:
             Gateway L1 auth-token cache evictions are running at
             {{ $value | humanizePercentage }} of total lookups.
             Hit rate has collapsed — every token validation falls through
-            to Redis. Consider increasing GATEWAY_L1_CACHE_MAX_SIZE
-            (current default: 1024 entries).
-          runbook_url: "https://github.com/university-ecosystem/university_ecosystem/blob/main/CONFIGURATION.md#gateway-l1-cache"
+            to Redis. Review DefaultL1CacheConfig().MaxSize (current default:
+            10000 entries in services/gateway/middleware/auth.go) and token churn.
+          runbook_url: "https://github.com/egorribun/university_ecosystem/blob/main/CONFIGURATION.md"

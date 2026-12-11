@@ -93,10 +93,7 @@ export function NewsShortcutsOverlay() {
             </div>
           ))}
         </dl>
-        <p
-          id={descriptionId}
-          className="mt-4 text-[11px] text-(--text-secondary)/[calc(var(--opacity-medium)*100%)]"
-        >
+        <p id={descriptionId} className="mt-4 text-[11px] text-text-secondary">
           {t("news:keyboard.pressToClose")}
         </p>
       </div>

@@ -177,9 +177,7 @@ def test_sanitize_path_traversal_blocked(tmp_path):
 def test_sanitize_path_exact_base_dir(tmp_path):
     """Path that resolves to base_dir itself is accepted."""
     result = sanitize_path(".", tmp_path)
-    # Either accepted (equals base) or None depending on impl
-    # The impl returns non-None if user_path == base
-    assert result is not None or result is None  # not throwing
+    assert result == tmp_path.resolve()
 
 
 def test_sanitize_path_os_error_returns_none(tmp_path):
@@ -247,7 +245,7 @@ def test_sanitize_url_ftp_not_allowed_by_default():
 
 def test_sanitize_url_ftp_allowed_when_specified():
     result = sanitize_url("ftp://example.com/file", allowed_schemes=("ftp",))
-    assert result is not None
+    assert result == "ftp://example.com/file"
 
 
 def test_sanitize_url_localhost_blocked():
@@ -281,7 +279,7 @@ def test_sanitize_url_non_ascii_hostname_blocked():
 
 def test_sanitize_url_whitespace_stripped():
     result = sanitize_url("  https://example.com  ")
-    assert result is not None
+    assert result == "https://example.com"
 
 
 # ---------------------------------------------------------------------------
@@ -379,7 +377,6 @@ def test_sanitize_optional_text_integer():
 
 def test_sanitize_optional_text_bytes_with_invalid_utf8():
     """Invalid UTF-8 bytes should be decoded with 'ignore' fallback."""
-    # \xff is invalid UTF-8
+    # \xff\xfe is invalid UTF-8 and yields empty string after ignore-decoding -> None
     result = sanitize_optional_text(b"\xff\xfe")
-    # Should return None (empty after ignore-decoding) or a string
-    assert result is None or isinstance(result, str)
+    assert result is None

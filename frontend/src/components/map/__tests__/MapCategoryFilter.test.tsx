@@ -13,6 +13,22 @@ import { MapCategoryFilter } from "@/components/map/MapCategoryFilter"
 import { MAP_CATEGORIES, type MapCategory } from "@/data/campusBuildings"
 
 describe("MapCategoryFilter", () => {
+  it("keeps the chips on one scrolling row on phones and wraps them from sm, like FilterChipBar", () => {
+    useTranslationMock.mockReturnValue({ t: (key: string) => key })
+    render(<MapCategoryFilter active="all" onChange={vi.fn()} />)
+
+    const group = screen.getByRole("radiogroup")
+    expect(group).toHaveClass(
+      "max-sm:flex-nowrap",
+      "max-sm:overflow-x-auto",
+      "max-sm:scrollbar-none",
+      "sm:flex-wrap",
+      "-m-1",
+      "p-1"
+    )
+    expect(group).not.toHaveClass("flex-wrap")
+  })
+
   it("renders the complete localized radio contract and marks only the active category", () => {
     useTranslationMock.mockReturnValue({ t: (key: string) => `translated:${key}` })
     const onChange = vi.fn()
@@ -31,6 +47,11 @@ describe("MapCategoryFilter", () => {
     expect(radios.slice(2).every((radio) => radio.getAttribute("aria-checked") === "false")).toBe(
       true
     )
+    // The shared filter chip: 44px targets and the brand fill for the
+    // selection, as on the News and Events category rows.
+    for (const radio of radios) expect(radio).toHaveClass("min-h-[44px]", "rounded-full", "border")
+    expect(radios[1]).toHaveClass("bg-brand-solid", "text-on-brand")
+    expect(radios[0]).toHaveClass("bg-surface-mix", "text-text-secondary")
   })
 
   it("reports the selected category", async () => {

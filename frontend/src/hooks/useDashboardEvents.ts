@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query"
 
 import api from "@/api/client"
+import { etagCache } from "@/api/interceptors/etagCache"
 import type { Event } from "@/types/Event"
 import type { PaginatedResponse } from "@/types/Pagination"
 
@@ -84,13 +85,15 @@ const createEventsQueryFn = (
       const response = await api.get<PaginatedResponse<Event>>("/events", {
         params: { is_active: true, limit: 50 },
         signal,
-        validateStatus: (status: number) => status >= 200 && status < 400,
+        validateStatus: (status: number) => status === 304 || (status >= 200 && status < 300),
         etagCacheKey: DASHBOARD_EVENTS_ETAG_KEY,
       } as Parameters<typeof api.get>[1])
 
       if (response.status === 304) {
         const previous = getSafePrevious(queryClient)
         if (previous) return previous
+        etagCache.delete(DASHBOARD_EVENTS_ETAG_KEY)
+        throw new Error("Received 304 Not Modified without cached dashboard events")
       }
 
       const items = sortEventsByStart(ensureEventList(response.data)).map(toDashboardEvent)

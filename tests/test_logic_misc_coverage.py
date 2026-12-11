@@ -520,6 +520,7 @@ async def test_schedule_service_get_by_id_none():
     mock_uow = MagicMock()
     mock_uow.schedules = AsyncMock()
     mock_uow.schedules.get = AsyncMock(return_value=None)
+    mock_uow.schedules.get_for_update_fresh = AsyncMock(return_value=None)
     mock_uow.groups = AsyncMock()
 
     svc = ScheduleService(mock_uow, MagicMock())
@@ -534,7 +535,10 @@ async def test_schedule_service_delete_not_found():
     mock_uow = MagicMock()
     mock_uow.schedules = AsyncMock()
     mock_uow.schedules.get = AsyncMock(return_value=None)
+    mock_uow.schedules.get_for_update_fresh = AsyncMock(return_value=None)
     mock_uow.groups = AsyncMock()
+    mock_uow.__aenter__ = AsyncMock(return_value=mock_uow)
+    mock_uow.__aexit__ = AsyncMock(return_value=False)
 
     svc = ScheduleService(mock_uow, MagicMock())
     result = await svc.delete_schedule(uuid.uuid4())

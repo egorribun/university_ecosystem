@@ -13,11 +13,19 @@ export const dynamicTranslationRegistry = {
     "settings:integrations.spotify.snackbar.disconnectFailed",
   ],
   'errors.email.message || "auth:messages.invalidFormat"': [
+    "auth:messages.emailRequired",
     "auth:messages.invalidEmail",
     "auth:messages.invalidFormat",
   ],
-  'errors.full_name.message || "auth:validation.nameMinLength"': ["auth:validation.nameMinLength"],
-  "errors.password.message": ["auth:validation.passwordMinLength"],
+  'errors.full_name.message || "auth:validation.nameMinLength"': [
+    "auth:validation.nameMinLength",
+    "auth:fieldErrors.nameTooLong",
+  ],
+  "errors.password.message": [
+    "auth:validation.passwordMinLength",
+    "auth:validation.charClasses",
+    "auth:fieldErrors.password.tooLong",
+  ],
   'errors.confirmPassword.message || "auth:validation.confirmPasswordRequired"': [
     "auth:validation.confirmPasswordRequired",
     "auth:validation.passwordsMismatch",
@@ -47,6 +55,33 @@ export const dynamicTranslationRegistry = {
   ],
   'errors.password.message || "auth:validation.passwordMinLength"': [
     "auth:validation.passwordMinLength",
+    "auth:validation.charClasses",
+    "auth:fieldErrors.password.tooLong",
+  ],
+  // The new-password checklist (features/auth/schemas.ts PASSWORD_RULES) and
+  // the confirmation item the forms add.
+  "requirement.label": [
+    "auth:register.passwordChip.minLength",
+    "auth:register.passwordChip.uppercase",
+    "auth:register.passwordChip.lowercase",
+    "auth:register.passwordChip.digit",
+    "auth:register.passwordChip.special",
+    "auth:register.passwordChip.match",
+  ],
+  // A password rejection's `reason`, localized (features/auth/serverErrors.ts).
+  reasonKey: [
+    "auth:validation.passwordMinLength",
+    "auth:fieldErrors.password.tooLong",
+    "auth:validation.charClasses",
+    "auth:fieldErrors.password.tooWeak",
+    "auth:reset.pwnedWarning",
+    "auth:messages.serviceUnavailable",
+  ],
+  // The first policy rule a new password breaks (settings password change).
+  ruleIssue: [
+    "auth:validation.passwordMinLength",
+    "auth:validation.charClasses",
+    "auth:fieldErrors.password.tooLong",
   ],
   "dashboard:scope.${scope}": ["dashboard:scope.today", "dashboard:scope.week"],
   "errors.title.message": [
@@ -348,6 +383,7 @@ export const dynamicTranslationRegistry = {
     "auth:messages.invalidEmail",
     "auth:messages.invalidFormat",
     "auth:validation.emailInvalid",
+    "auth:fieldErrors.emailReserved",
   ],
   fallbackKey: [
     "settings:security.snackbar.emailMfaStartFailed",

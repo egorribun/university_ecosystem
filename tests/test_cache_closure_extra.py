@@ -124,6 +124,10 @@ async def test_redis_cache_pattern_scan_without_matches():
 
 @pytest.mark.asyncio
 async def test_cluster_backend_success_and_import_fallback(monkeypatch):
+    async def _empty_scan_iter(*, match: str, count: int):
+        if False:
+            yield ""
+
     cluster_client = SimpleNamespace(
         get=AsyncMock(
             return_value=cache_module.orjson.dumps(
@@ -132,7 +136,7 @@ async def test_cluster_backend_success_and_import_fallback(monkeypatch):
         ),
         set=AsyncMock(),
         delete=AsyncMock(),
-        scan=AsyncMock(return_value=(0, [])),
+        scan_iter=MagicMock(side_effect=_empty_scan_iter),
         aclose=AsyncMock(),
     )
     cache = RedisClusterCache("redis://cluster", default_ttl=10)
@@ -154,14 +158,17 @@ async def test_cluster_backend_success_and_import_fallback(monkeypatch):
     await cache.close()
     assert cache._client is None
 
+    async def _match_scan_iter(*, match: str, count: int):
+        yield "pattern:1"
+
     pattern_client = SimpleNamespace(
-        scan=AsyncMock(side_effect=[(1, ["pattern:1"]), (0, [])]),
+        scan_iter=MagicMock(side_effect=_match_scan_iter),
         delete=AsyncMock(),
     )
     pattern_cache = RedisClusterCache("redis://cluster", default_ttl=10)
     pattern_cache._client = pattern_client
     await pattern_cache.invalidate("pattern:*")
-    assert pattern_client.scan.await_count == 2
+    pattern_client.scan_iter.assert_called_once_with(match="pattern:*", count=100)
     pattern_client.delete.assert_awaited_once_with("pattern:1")
 
     sync_close_client = SimpleNamespace(close=AsyncMock())

@@ -79,8 +79,8 @@ const {
     pageState: {
       activeDialog: null,
       selectedLesson: null as any,
-      snackbarMessage: null,
-      snackbarSeverity: "success",
+      snackbarMessage: null as string | null,
+      snackbarSeverity: "success" as "success" | "error",
       showSnackbar: vi.fn(),
       hideSnackbar: vi.fn(),
       openDialog: vi.fn(),
@@ -320,11 +320,10 @@ vi.mock("@/components/ui/ConfirmDialog", () => ({
     ) : null,
 }))
 
-vi.mock("@/components/settings", () => ({
-  Alert: ({ children }: { children: ReactNode }) => <div role="alert">{children}</div>,
-  Snackbar: ({ open, children }: { open: boolean; children: ReactNode }) =>
-    open ? <div data-testid="snackbar">{children}</div> : null,
-}))
+vi.mock("@/components/settings", async () => {
+  const { Alert, Snackbar } = await import("@/components/settings/ui/Feedback")
+  return { Alert, Snackbar }
+})
 
 vi.mock("@/components/error/FeatureErrorBoundary", () => ({
   FeatureErrorBoundary: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -675,6 +674,42 @@ describe("Schedule page behavior", () => {
     expect(screen.queryByRole("button", { name: /reset filters/i })).not.toBeInTheDocument()
   })
 
+  it("filters past lessons encoded as ISO 8601 timestamps as well as HH:MM", async () => {
+    const isoPast = {
+      ...baseLesson,
+      id: "iso-past",
+      start_time: "1970-01-05T09:00:00",
+      end_time: "1970-01-05T10:30:00",
+    }
+    const isoFuture = {
+      ...baseLesson,
+      id: "iso-future",
+      start_time: "1970-01-05T11:15:00",
+      end_time: "1970-01-05T12:45:00",
+    }
+    const hhmmPast = {
+      ...baseLesson,
+      id: "hhmm-past",
+      start_time: "08:00",
+      end_time: "09:30",
+    }
+    const hhmmFuture = {
+      ...baseLesson,
+      id: "hhmm-future",
+      start_time: "13:00",
+      end_time: "14:30",
+    }
+    uiState.showPastLessons = false
+    scheduleState.hasToday = true
+    scheduleState.nowTick = new Date("2026-10-18T11:00:00Z")
+    scheduleState.schedule = [isoPast, isoFuture, hhmmPast, hhmmFuture]
+    scheduleState.rawSchedule = [...scheduleState.schedule]
+
+    await renderSchedule("UTC")
+
+    expect(screen.getByTestId("visible-lesson-ids")).toHaveTextContent(/^iso-future,hhmm-future$/)
+  })
+
   it("ignores stale keyboard cells and an unavailable current weekday index", async () => {
     scheduleState.hasToday = true
     scheduleState.todayIdx = 99
@@ -692,6 +727,31 @@ describe("Schedule page behavior", () => {
     expect(screen.getByText("Failed to load schedule")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: /retry/i }))
     expect(scheduleState.refresh).toHaveBeenCalledOnce()
+  })
+
+  it("does not present a failed load without lessons as an empty week", async () => {
+    scheduleState.error = new Error("network")
+    scheduleState.schedule = []
+    scheduleState.rawSchedule = []
+    await renderSchedule()
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Failed to load schedule")
+    expect(screen.queryByTestId("desktop-view")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("mobile-view")).not.toBeInTheDocument()
+  })
+
+  it("keeps cached lessons and the offline fallback views when a load fails", async () => {
+    scheduleState.error = new Error("network")
+    await renderSchedule()
+    expect(screen.getByRole("alert")).toBeInTheDocument()
+    expect(screen.getByTestId("desktop-view")).toBeInTheDocument()
+    cleanup()
+
+    scheduleState.schedule = []
+    scheduleState.rawSchedule = []
+    mediaState.online = false
+    await renderSchedule()
+    expect(screen.getByTestId("desktop-view")).toBeInTheDocument()
   })
 
   it("renders the skeleton while schedule data is loading", async () => {
@@ -804,6 +864,40 @@ describe("Schedule page behavior", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel delete" }))
   })
 
+  it("announces a success toast politely and lets an error toast interrupt", async () => {
+    const { container } = await renderSchedule(undefined, ScheduleRerenderHarness)
+    const rerender = rerenderMountedSchedule
+    if (!rerender) throw new Error("Schedule rerender harness is not mounted")
+    // The toast's live region is mounted, empty, before any message: a live
+    // region inserted already holding its text can be skipped.
+    const regions = [
+      ...container.querySelectorAll('[aria-live="polite"][aria-atomic="true"].sr-only'),
+    ]
+    expect(regions.map((region) => region.textContent)).not.toContain("Lesson saved")
+
+    act(() => {
+      pageState.snackbarMessage = "Lesson saved"
+      pageState.snackbarSeverity = "success"
+      rerender()
+    })
+    const saved = screen.getByText("Lesson saved", { ignore: ".sr-only" }).closest("[role]")
+    // A success is a polite status, never an alert; the region speaks it, so
+    // the toast is not live itself and the message is heard once.
+    expect(saved).toHaveAttribute("role", "status")
+    expect(saved).toHaveAttribute("aria-live", "off")
+    const region = regions.find((candidate) => candidate.textContent === "Lesson saved")
+    expect(region).toBeDefined()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+
+    act(() => {
+      pageState.snackbarMessage = "Could not save the lesson"
+      pageState.snackbarSeverity = "error"
+      rerender()
+    })
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not save the lesson")
+    expect(region).toBeEmptyDOMElement()
+  })
+
   it("announces positive and negative week offsets", async () => {
     uiState.weekOffset = 2
     const { rerender } = await renderSchedule()
@@ -842,5 +936,48 @@ describe("Schedule page behavior", () => {
     )
     expect(screen.getByTestId("mini-calendar")).toHaveAttribute("data-month", "8")
     expect(screen.getByTestId("mini-calendar")).toHaveAttribute("data-days", "7")
+  })
+
+  it("acts on the keyboard-focused grid cell for e/Delete instead of stale selectedLesson (FE-UI-007)", async () => {
+    const secondLesson = {
+      ...baseLesson,
+      id: "lesson-99",
+      weekday: "Tuesday",
+      subject: "Discrete Math",
+    }
+    scheduleState.user = { role: "admin" }
+    scheduleState.weekdayBackend = ["Monday", "Tuesday", "Wednesday"]
+    scheduleState.weekdayLabels = ["Monday", "Tuesday", "Wednesday"]
+    scheduleState.weekdayShort = ["Mon", "Tue", "Wed"]
+    scheduleState.schedule = [baseLesson, secondLesson]
+    scheduleState.rawSchedule = [baseLesson, secondLesson]
+    pageState.selectedLesson = baseLesson
+
+    await renderSchedule()
+
+    // Focus Tuesday row 0 (secondLesson) and press 'e' -> edits secondLesson, NOT stale baseLesson.
+    expect(keyboardState.options.onSelect).toBeTypeOf("function")
+    act(() => keyboardState.options.onSelect(0, 1))
+    act(() => keyboardState.options.onEdit())
+    expect(pageState.openDialog).toHaveBeenCalledWith("edit", secondLesson)
+
+    // Press Delete on Tuesday row 0 -> requests deletion of secondLesson.
+    act(() => keyboardState.options.onDelete())
+    await waitFor(() => expect(screen.getByTestId("confirm-delete")).toBeInTheDocument())
+    fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }))
+    await waitFor(() => expect(apiMocks.delete).toHaveBeenCalledWith("/schedule/lesson-99"))
+
+    // Focus an empty cell (Wednesday row 0) -> e/Delete must NOT act on stale selectedLesson.
+    pageState.openDialog.mockClear()
+    act(() => keyboardState.options.onSelect(0, 2))
+    act(() => keyboardState.options.onEdit())
+    act(() => keyboardState.options.onDelete())
+    expect(pageState.openDialog).not.toHaveBeenCalled()
+    expect(screen.queryByTestId("confirm-delete")).not.toBeInTheDocument()
+
+    // Clearing focus via Escape restores fallback to selectedLesson.
+    act(() => keyboardState.options.onClear())
+    act(() => keyboardState.options.onEdit())
+    expect(pageState.openDialog).toHaveBeenCalledWith("edit", baseLesson)
   })
 })

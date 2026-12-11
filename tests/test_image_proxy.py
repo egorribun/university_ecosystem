@@ -220,7 +220,9 @@ async def test_get_transformed_image_cache_miss_original():
 
         assert data == b"original-image-bytes"
         assert mime == "image/png"
-        mock_backend.read_file.assert_called_once_with("/static/avatar.png")
+        mock_backend.read_file.assert_called_once_with(
+            "/static/avatar.png", max_bytes=image_proxy._MAX_SOURCE_IMAGE_BYTES
+        )
 
 
 @pytest.mark.anyio
@@ -344,8 +346,12 @@ async def test_fetch_source_bytes_space_fallback():
     res = await _fetch_source_bytes(mock_backend, "/static/avatar name.png")
     assert res == b"underscored-bytes"
     assert mock_backend.read_file.call_count == 2
-    mock_backend.read_file.assert_any_call("/static/avatar name.png")
-    mock_backend.read_file.assert_any_call("/static/avatar_name.png")
+    mock_backend.read_file.assert_any_call(
+        "/static/avatar name.png", max_bytes=image_proxy._MAX_SOURCE_IMAGE_BYTES
+    )
+    mock_backend.read_file.assert_any_call(
+        "/static/avatar_name.png", max_bytes=image_proxy._MAX_SOURCE_IMAGE_BYTES
+    )
 
 
 @pytest.mark.anyio

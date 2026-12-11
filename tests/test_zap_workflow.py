@@ -76,6 +76,9 @@ def source(tmp_path):
         ".github/workflows/dast.yml": b"name: synthetic\n",
         ".zap/rules.tsv": b"# rules\n",
         ".zap/image.txt": b"ghcr.io/zaproxy/zaproxy@sha256:" + b"a" * 64 + b"\n",
+        "quality/zap-dispositions.json": (
+            b'{\n  "schema_version": 1,\n  "dispositions": []\n}\n'
+        ),
     }.items():
         dst = root / name
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -142,6 +145,7 @@ def test_untrusted_context_rejected(source, key, value):
         ".github/workflows/dast.yml",
         ".zap/rules.tsv",
         ".zap/image.txt",
+        "quality/zap-dispositions.json",
         *[f"scripts/quality/{n}.py" for n in MODULES],
     ],
 )
@@ -667,3 +671,69 @@ def test_scanner_diagnostics_publish_only_fixed_reason_and_no_success_evidence(
     assert m.main(["gate", *flags]) == 1
     assert "scan result is unknown" in capsys.readouterr().err
     assert not public.exists()
+
+
+def test_expired_or_undocumented_zap_disposition_fails_closed_before_scan(
+    source,
+):
+    root, env, work, public = source
+    (root / ".zap/rules.tsv").write_bytes(b"10015\tIGNORE\tcache\n")
+    (root / "quality/zap-dispositions.json").write_bytes(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "dispositions": [
+                    {
+                        "rule_id": "10015",
+                        "action": "IGNORE",
+                        "owner": "egorribun",
+                        "approved": "2026-03-13",
+                        "expires": "2026-04-01",
+                        "reason": "Expired synthetic rule.",
+                    }
+                ],
+            },
+            indent=2,
+        ).encode("utf-8")
+        + b"\n"
+    )
+    git(root, "add", ".zap/rules.tsv", "quality/zap-dispositions.json")
+    git(
+        root,
+        "-c",
+        "user.name=Synthetic",
+        "-c",
+        "user.email=synthetic@example.invalid",
+        "commit",
+        "-qm",
+        "expired zap disposition",
+    )
+    env["GITHUB_SHA"] = git(root, "rev-parse", "HEAD")
+
+    with pytest.raises(ValueError, match="expired"):
+        module().prepare(root, env, work, public, root.parent / "stand-status.txt")
+    assert not work.exists()
+    assert not public.exists()
+
+
+def test_real_repository_zap_rules_and_dispositions_pass_verify_source(source):
+    root, env, _, _ = source
+    (root / ".zap/rules.tsv").write_bytes((ROOT / ".zap/rules.tsv").read_bytes())
+    (root / "quality/zap-dispositions.json").write_bytes(
+        (ROOT / "quality/zap-dispositions.json").read_bytes()
+    )
+    git(root, "add", ".zap/rules.tsv", "quality/zap-dispositions.json")
+    git(
+        root,
+        "-c",
+        "user.name=Synthetic",
+        "-c",
+        "user.email=synthetic@example.invalid",
+        "commit",
+        "-qm",
+        "real zap policy",
+    )
+    env["GITHUB_SHA"] = git(root, "rev-parse", "HEAD")
+
+    verified = module().verify_source(root, env)
+    assert "quality/zap-dispositions.json" in verified["files"]

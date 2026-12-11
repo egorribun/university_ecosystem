@@ -3471,3 +3471,231 @@ through it the `_pdf_font` and micromatch policy layers. The inventory remains
 242 baseline identities, 524 dispositions, 27 Gitleaks fingerprints and 15
 Semgrep rows. The owner approved the one-to-one rebind on 2026-12-04. This
 record is not scanner, hosted-check or release evidence.
+
+## Decisions recorded on 2026-12-06
+
+### Shared page header Semgrep companion rebind (owner approved 2026-12-06)
+
+The Events heading moves into the shared `PageHeader` component, which renders
+the title as the heading's only text and the count pill after the `<h1>`. The
+visual smoke contract `frontend/scripts/visual-smoke-contract.test.mjs`
+follows that markup: its Events heading test reads `PageHeader.tsx` and checks
+that the pill follows the heading. The contract is the companion of the
+Semgrep `detect-redos` row for `frontend/scripts/authenticated-visual-audit.mjs`
+(ledger row 3, index 2). Its companion digest in
+`quality/semgrep-dispositions.json` moves from `4843bf21…` to `d3eb1805…`, and
+the public-integrity identity in disposition record 471 is rebound one-to-one
+to the SHA-1 of the new digest hex. As in the 2026-11-20 visual-readiness
+rebind of the same record, only the identity bytes change: path, detector
+type, category, owner, review date, evidence and the 2027-01-10 expiry are
+unchanged. The ledger row keeps its finding, reason, context, line digest,
+approval date and expiry, and the audit helper is unchanged.
+
+A newest `_page_header` projection layer in
+`tests/test_verify_secrets_baseline.py` heads the chain. In the ledger it
+reverses the companion digest, and the result must match the `_dompurify35`
+layer's pinned digest. In the contract it reverses three exact fragments of
+the Events heading test, and the result must match the visual-readiness
+layer's pinned digest. Record 471 must match its canonical digest before and
+after restoration, and only its identity bytes may differ; the `_dompurify35`
+policy layer applies this layer first. The inventory remains 242 baseline
+identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows.
+The owner approved the one-to-one rebind on 2026-12-06. This record is not
+scanner, hosted-check or release evidence.
+
+## Decisions recorded on 2026-12-07
+
+### serde_json 1.0.157 Semgrep companion and WASM provenance rebind (owner approved 2026-12-07)
+
+RUSTSEC-2026-0649 and RUSTSEC-2026-0650 make the required Cargo Deny checks
+for `native/rust_ext`, `frontend/rust-crypto` and `frontend/wasm-sanitizer`
+fail for the locked `serde_json` 1.0.151; 1.0.157 fixes both. The owner
+approved early adoption of exactly 1.0.157 on 2026-12-07; the cooldown
+exception is recorded in `docs/DEPENDENCY_COOLDOWN_EMERGENCY.md`. Only the
+version and checksum of the `serde_json` record change in the two WASM
+lockfiles; `native/rust_ext` keeps 1.0.151 under the exact advisory exception
+recorded below. Both WASM crates reach `serde_json` only through the
+dev-dependency `wasm-bindgen-test`, so no WASM binary, JavaScript glue, type
+declaration or package manifest is rebuilt or changed, and every `packages`
+size and digest in `frontend/WASM_SOURCE_PROVENANCE.json` is unchanged. The
+repository generator
+`writeSourceProvenance` in `frontend/scripts/wasm-source-provenance.mjs`
+re-records only the two lockfile digests, `rust-crypto/Cargo.lock` from
+`6c5916c2…` to `599e4bf3…` and `wasm-sanitizer/Cargo.lock` from `d0fc3bc8…`
+to `ec24246b…` with unchanged sizes, and the source tree digest from
+`b99d58af…` to `cbde411d…`.
+
+The sanitizer lockfile and the provenance are companions of the SafeHtml row
+(row 15, index 14). Their companion digests in
+`quality/semgrep-dispositions.json` move from `d0fc3bc8…` to `ec24246b…` and
+from `2ff284c3…` to `bca370ca…`, and the public-integrity identities in
+disposition records 447 and 444 are rebound one-to-one to the SHA-1 of the new
+digest hex. As in the 2026-11-22 Rust `url` dependency rebind of the same
+records, only the identity bytes change: path, detector type, category, owner,
+review date, evidence and the 2027-01-10 expiry are unchanged. The ledger row
+keeps its finding, reason, context, line digest, other companions, approval
+date and expiry.
+
+A newest `_serde_json` projection layer in
+`tests/test_verify_secrets_baseline.py` heads the chain. In the ledger it
+reverses the two companion digests, and the result must match the
+`_page_header` layer's pinned digest. In the provenance it reverses the two
+lockfile digests and the source tree digest, and in the sanitizer lockfile the
+exact `serde_json` record; both results must match the digests the RUSTSEC-2026
+`url` layer pinned as current. Records 444 and 447 must match their canonical
+digests before and after restoration, only their identity bytes may differ, and
+a partial rebind fails. The password copy policy layer and the RUSTSEC-2026
+source and policy layers apply this layer first, and the page header layer
+applies it first to the ledger. The inventory remains 242 baseline identities,
+524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. The owner
+approved the one-to-one rebind on 2026-12-07. This record is not scanner,
+hosted-check or release evidence.
+
+### Native rust_ext keeps serde_json 1.0.151 under an exact cargo audit allowlist (owner approved 2026-12-07)
+
+- **Context.** RUSTSEC-2026-0649 and RUSTSEC-2026-0650 are fixed in
+  `serde_json` 1.0.157, which the two WASM crates adopted under the cooldown
+  exception above. In `native/rust_ext`, `serde_json` arrives only through the
+  dev-dependency bench harness (`criterion` and its `tinytemplate`), so the
+  compiled extension module does not link it, and
+  `native/rust_ext/fuzz/Cargo.lock` does not contain it. As with rustix 1.1.5,
+  the Cargo.lock-only bump moved the paired native benchmark.
+- **Evidence.** The required Rust Native Optimizer Regression Gate
+  (`.github/workflows/benchmark.yml`, job `rust-native-regression`, comparator
+  `scripts/quality/compare_paired_benchmarks.py`, threshold 1.10) rejected the
+  bump twice. In run 47822411977 (base `c5fe46e80`, candidate `ced4ca18b`, the
+  merge commit of head `06c6eff9d`) `batch_detect_conflicts/500` had a median
+  paired ratio of 1.145 (one-sided 95% lower bound 1.133), while `/10`, `/50`
+  and `/100` passed with 1.005, 1.052 and 1.024. In run 47827798309 on head
+  `a9db4b947`, `/500` had 1.141 (lower bound 1.123), while `/10`, `/50` and
+  `/100` passed with 1.036, 1.071 and 1.094. The serde_json version and
+  checksum were the only native change against `main`, and both runs
+  reproduced the delta, so the gate signal is not treated as noise. With
+  1.0.151 the vulnerability gate reports both advisories for this lockfile
+  (run 47815299635), and its Rust path had no exception mechanism: the
+  validator refused `--allowlist` in cargo mode and any cargo-audit ignore
+  list, and the single `native/rust_ext/.cargo/audit.toml` applies to every
+  audited lockfile.
+- **Decision.** Restore the exact 1.0.151 `serde_json` record in
+  `native/rust_ext/Cargo.lock`, byte-identical to the file before the
+  adoption; the WASM lockfiles keep 1.0.157.
+  `scripts/check_dependency_audit_report.py` gains cargo-mode `--allowlist` and
+  `--lockfile` options. A finding passes only when an unexpired entry in the
+  `cargo.advisories` section of `security/audit-allowlist.yaml` names its
+  advisory ID, crate, crate version and the audited lockfile exactly. Each entry
+  carries exactly the fields `id`, `package`, `version`, `lockfile`, `owner`,
+  `reason` and `expires`. Unmatched findings still block, an entry for the
+  audited lockfile that matches no finding blocks as dormant, and a malformed,
+  duplicate or expired entry blocks every lockfile. The empty cargo-audit
+  ignore list, the `high` severity setting and the exit-status consistency
+  checks stay, and report-only validation accepts no allowlist. Both enforcing
+  Rust steps in `.github/workflows/sbom.yml` (`vuln-gate` and `vuln-gate-pr`)
+  pass `--allowlist ../../security/audit-allowlist.yaml` and
+  `--lockfile "$lockfile"`; the `sbom-rust` report path is unchanged.
+- **Exception entries.** The allowlist holds exactly two entries,
+  RUSTSEC-2026-0649 and RUSTSEC-2026-0650, each for package `serde_json`,
+  version `1.0.151` and lockfile `native/rust_ext/Cargo.lock`, with owner
+  egorribun, expiry 2027-01-10 and a reason naming the bench chain and both
+  runs. `native/rust_ext/deny.toml` ignores the same two IDs, each with a
+  reason. The three Cargo Deny matrix crates share that configuration, and
+  cargo-deny cannot scope an advisory ignore to one crate or version; the WASM
+  crates lock 1.0.157, so there the entries match nothing and only produce
+  `advisory-not-detected` warnings, which the owner accepted.
+  `tests/test_check_dependency_audit_report.py` pins the allowlist entries,
+  their matching rules and both gate invocations, and
+  `tests/test_rust_time_dependency_contract.py` pins the Cargo Deny entries and
+  the `serde_json` lock records. The invocation pin lives in the validator test
+  rather than in `tests/test_quality_workflow_contract.py`, because that file is
+  a byte-bound companion of Semgrep ledger row 13 and editing it would force a
+  companion rebind that this decision does not cover.
+- **Removal.** Remove both exceptions by 2027-01-10, or earlier once a
+  `criterion`/`serde_json` combination in `native/rust_ext` passes the
+  regression gate. The expiry then makes the vulnerability gate fail closed.
+  No other gate, threshold, comparator, crate or advisory changes. The owner
+  approved this route on 2026-12-07. This record is not scanner, hosted-check
+  or release evidence.
+
+### MVP Audit Wave 1b Helm chart values & schema source projection (owner approved 2026-12-08)
+
+The owner approved a source-only predecessor projection on 2026-12-08 for
+`charts/university-ecosystem/values.yaml` and
+`charts/university-ecosystem/values.schema.json` to close three infrastructure
+audit findings without altering any security disposition or scanner baseline:
+
+- `INFRA-010`: declare `global.security.allowInsecureImages: false` explicitly
+  in `charts/university-ecosystem/values.yaml` (matching the nil-safe guard in
+  `validate-config.yaml`).
+- `INFRA-004`: declare typed `backend.config.eventFileScannerHost` (`"clamav"`)
+  and `backend.config.eventFileScannerPort` (`3310`) in `values.yaml` and
+  `values.schema.json` so staging/production deployments render explicit clamd
+  endpoints and NetworkPolicy egress rules.
+- `INFRA-007`: synchronize `backup.postgresImage` in `values.yaml` with the
+  pinned `pgvector/pgvector:pg17` digest already used by Docker Compose and
+  enforced by Kyverno `cluster-policies.yaml`.
+
+The reversible source projection `_w1b_helm_values_source_predecessor` in
+`tests/test_verify_secrets_baseline.py` restores the exact 2026-12-03
+`campusTimezone` chart predecessors before any older chain layer runs. No
+disposition, baseline finding, Gitleaks fingerprint, Semgrep row or expiry
+changes: the inventory remains 524 dispositions, 242 baseline entries, 27
+Gitleaks fingerprints and 15 Semgrep rows. This record is not scanner,
+hosted-check or release evidence.
+
+### MVP Audit Wave 1c owner-approved rebinds & RustSec retirement (owner approved 2026-12-08)
+
+The owner explicitly approved Packages A, B, C (excluding `.agents/hooks/*`)
+and the retirement of the `native/rust_ext` `serde_json 1.0.151` advisory
+exception on 2026-12-08:
+
+- **Package A (Semgrep companion hardening):**
+  - `frontend/src/utils/trustedTypes.ts` (Semgrep row 15, policy record `441`):
+    enforce strict Trusted Types policy sanitization (`RUST-003`).
+  - `app/schemas/users.py` (Semgrep row 14, policy record `434`): reject
+    immutable `created_at` and unknown nested `preferences` keys while
+    preserving exact OpenAPI v1 schema compatibility (`BE-API-001`).
+  - `app/services/user/compliance_service.py` (Semgrep row 14, policy record
+    `431`): pass `original_email` into full GDPR erasure across all PII tables
+    and route admin creation through `create_admin_user` (`BE-SVC-003`).
+  - `app/core/observability.py` (Semgrep row 11, policy record `475`) and
+    `app/worker.py` (Semgrep row 11, policy record `415`): harden telemetry and
+    worker shutdown lifecycles (`BE-CORE-011/013/014/018/031`).
+- **Package B (WASM sanitizer/crypto hardening & deterministic rebuild):**
+  - `frontend/wasm-sanitizer/src/lib.rs` (Semgrep row 15, policy record `445`):
+    remove unsound unused `sanitize_rich_text_raw` (`RUST-002`).
+  - `frontend/rust-crypto/` & `native/rust_ext/`: enforce Scrypt DoS/OOM caps
+    and complete `zeroize` cleanup (`RUST-004/005`).
+  - Deterministic Linux Docker `wasm-builder` rebuild regenerating
+    `frontend/wasm-sanitizer/pkg/wasm_sanitizer.js` (policy record `449`),
+    `frontend/wasm-sanitizer/pkg/wasm_sanitizer_bg.wasm` (policy record `450`),
+    and `frontend/WASM_SOURCE_PROVENANCE.json` (policy record `444`).
+- **Package C (CI supply-chain hardening, ZAP fail-closed gate & approved action pins):**
+  - `.github/workflows/dependency-review.yml` (Semgrep row 2, policy record
+    `374`): harden dependency review scope (`CI-001`).
+  - `.github/workflows/deploy.yml` (Semgrep rows 8, 9, 10, policy record `476`)
+    and `.github/workflows/reusable-backend-tests.yml`: apply owner-approved
+    PR #1787 action bumps (`astral-sh/setup-uv` `v10.3.3` -> `v10.4.0`,
+    `aws-actions/configure-aws-credentials` `v6.3.0` -> `v6.3.1`, holding
+    `github/codeql-action/*` at `v4.39.3` and `trufflehog` at `v3.99.9`),
+    enforce `uv sync --frozen --group dev` (`CI-006`), and introduce
+    fail-closed `quality/zap-dispositions.json` (expiry `2027-01-10`, `CI-002`).
+  - `.agents/hooks/*` remains completely untouched per owner decision.
+- **RustSec `RUSTSEC-2026-0659` (`serde_json`) retirement:**
+  - Upgrade `serde_json` from `1.0.151` to `1.0.157` in
+    `native/rust_ext/Cargo.lock`, set `ignore = []` in
+    `native/rust_ext/deny.toml`, and set `cargo.advisories: []` in
+    `security/audit-allowlist.yaml` so zero Rust advisories remain ignored.
+
+Exactly eleven existing Semgrep companion digests in
+`quality/semgrep-dispositions.json` and their corresponding eleven
+`public_integrity_digest` identities in
+`quality/security-false-positive-dispositions.json` (records `374`, `415`,
+`431`, `434`, `441`, `444`, `445`, `449`, `450`, `475` and `476`) are rebound
+one-to-one. Only the SHA-1 `identity.hashed_secret_bytes` fields change; every
+path, detector type, category, owner, review date, evidence string and expiry
+(`2027-01-10`) is preserved unchanged. A newest `_mvp_w1c` layer in
+`tests/test_verify_secrets_baseline.py` heads the historical chain ahead of
+`_serde_json`, restoring the exact predecessor ledger, policy records, text
+sources and binary WASM seal (`_ProjectedDigest`). No identity is added and no
+expiry is extended: the inventory remains 524 dispositions, 242 baseline
+entries, 27 Gitleaks fingerprints and 15 Semgrep rows. This record is not
+scanner, hosted-check or release evidence.

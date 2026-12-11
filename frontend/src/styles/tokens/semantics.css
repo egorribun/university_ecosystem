@@ -243,23 +243,18 @@
      * Previously duplicated identically across events.css + news.css
      * (24 lines × 2 themes). Consolidated here so future themed pages can
      * reuse without re-declaring. .events-theme + .news-theme inherit via
-     * cascade. The light text shades are the 700/800 steps that keep 4.5:1
-     * on their own 12% tint over the page; the 600 steps measured 3.2–4.5:1.
+     * cascade. Each colour marks a category on the neutral surfaces (the
+     * card badge dot); the light shades are the 700/800 steps that keep
+     * 4.5:1 there. Selected filter chips use the shared brand fill, so the
+     * old 12% category tints are gone (ADR-057 "Filter chips").
      * "slate" is the category name; it renders in the warm neutral.
      */
-    --cat-blue-bg: color-mix(in srgb, var(--color-blue-500) 12%, transparent);
     --cat-blue-text: var(--color-blue-700);
-    --cat-purple-bg: color-mix(in srgb, var(--color-purple-500) 12%, transparent);
     --cat-purple-text: var(--color-purple-700);
-    --cat-amber-bg: color-mix(in srgb, var(--color-amber-500) 12%, transparent);
     --cat-amber-text: var(--color-amber-800);
-    --cat-emerald-bg: color-mix(in srgb, var(--color-emerald-500) 12%, transparent);
     --cat-emerald-text: var(--color-emerald-700);
-    --cat-sky-bg: color-mix(in srgb, var(--color-sky-500) 12%, transparent);
     --cat-sky-text: var(--color-sky-700);
-    --cat-rose-bg: color-mix(in srgb, var(--color-rose-500) 12%, transparent);
     --cat-rose-text: var(--color-rose-700);
-    --cat-slate-bg: color-mix(in srgb, var(--color-stone-400) 12%, transparent);
     --cat-slate-text: var(--color-stone-600);
   }
 
@@ -403,19 +398,12 @@
     --footer-accent-line: var(--border-subtle);
 
     /* Category badge colors — Wave 121 SW4 (dark overrides) */
-    --cat-blue-bg: color-mix(in srgb, var(--color-blue-400) 16%, transparent);
     --cat-blue-text: var(--color-blue-400);
-    --cat-purple-bg: color-mix(in srgb, var(--color-purple-400) 16%, transparent);
     --cat-purple-text: var(--color-purple-400);
-    --cat-amber-bg: color-mix(in srgb, var(--color-amber-400) 16%, transparent);
     --cat-amber-text: var(--color-amber-400);
-    --cat-emerald-bg: color-mix(in srgb, var(--color-emerald-400) 16%, transparent);
     --cat-emerald-text: var(--color-emerald-400);
-    --cat-sky-bg: color-mix(in srgb, var(--color-sky-400) 16%, transparent);
     --cat-sky-text: var(--color-sky-400);
-    --cat-rose-bg: color-mix(in srgb, var(--color-rose-400) 16%, transparent);
     --cat-rose-text: var(--color-rose-400);
-    --cat-slate-bg: color-mix(in srgb, var(--color-graphite-500) 16%, transparent);
     --cat-slate-text: var(--color-graphite-300);
   }
 }

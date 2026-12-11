@@ -67,6 +67,10 @@ describe("NewsCardContent closure", () => {
       "href",
       "/news/$id"
     )
+    // The clamped heading would clip a ring on the link; the card draws it instead.
+    const titleLink = screen.getByRole("link", { name: "Research update" })
+    expect(titleLink).toHaveClass("before:absolute", "before:inset-0", "focus:outline-none")
+    expect(titleLink.className).not.toMatch(/focus-visible:ring/u)
     expect(linkState.params).toEqual({ id: "news-1" })
     expect(translationState.namespaces.at(-1)).toEqual(["common"])
     expect(screen.getByText("5 common:time.minuteShort")).toBeInTheDocument()
@@ -255,6 +259,49 @@ describe("NewsCardContent closure", () => {
     fireEvent.click(screen.getByRole("button", { name: "common:aria.unlike 4" }))
     expect(onToggleLike).toHaveBeenCalledTimes(1)
     expect(onToggleBookmark).toHaveBeenCalledTimes(1)
+  })
+
+  it("wires the hover-preview trigger to the title link and marks the excerpt", () => {
+    const ref = vi.fn()
+    const onFocus = vi.fn()
+    render(
+      <NewsCardContent
+        {...baseProps}
+        previewTrigger={{ ref, onFocus, "aria-describedby": "preview-1" }}
+      />
+    )
+
+    const link = screen.getByRole("link", { name: "Research update" })
+    expect(ref).toHaveBeenCalledWith(link)
+    expect(link).toHaveAttribute("aria-describedby", "preview-1")
+    fireEvent.focus(link)
+    expect(onFocus).toHaveBeenCalledOnce()
+    expect(screen.getByText("A short preview")).toHaveAttribute("data-card-clip", "excerpt")
+    expect(screen.getByText("A short preview")).toHaveClass("line-clamp-2")
+  })
+
+  it("wraps an unbroken title and excerpt inside the card instead of clipping them", () => {
+    const word = "Unbreakablelongwordwithoutanyspacesthatmustwrapcorrectlyinthecard"
+    render(<NewsCardContent {...baseProps} title={word} preview={word.toLowerCase()} />)
+
+    expectBaseUtility(screen.getByRole("heading", { level: 2 }), "overflow-wrap", "break-word")
+    expectBaseUtility(screen.getByText(word.toLowerCase()), "overflow-wrap", "break-word")
+  })
+
+  it("reserves the excerpt's two lines before the sanitized preview arrives", () => {
+    // The preview is empty until the async sanitizer settles; the card must
+    // already be as tall as it will be, so later rows never move.
+    const { container, rerender } = render(<NewsCardContent {...baseProps} preview="" />)
+    const excerpt = container.querySelector<HTMLElement>('[data-card-clip="excerpt"]')
+    if (!excerpt) throw new Error("excerpt not rendered")
+    expect(excerpt).toBeEmptyDOMElement()
+    expectBaseUtility(excerpt, "min-height", "2lh")
+    expectBaseUtility(excerpt, "-webkit-line-clamp", "2")
+
+    rerender(<NewsCardContent {...baseProps} preview="A short preview" />)
+    expect(container.querySelector('[data-card-clip="excerpt"]')).toBe(excerpt)
+    expect(excerpt).toHaveTextContent("A short preview")
+    expectBaseUtility(excerpt, "min-height", "2lh")
   })
 
   it("omits the reading-time chip when the estimate is null", () => {

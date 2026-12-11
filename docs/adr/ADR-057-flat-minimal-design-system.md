@@ -59,10 +59,45 @@ The interface is minimal, premium and consistent:
 - Visual baselines, Lighthouse runs and the live UI checks must be refreshed
   on the final redesign source before the release freeze.
 
+## Addendum 2026-12-06: page headers and filter chips
+
+From the owner decision of 2026-12-06, the News, Events, Schedule, Activity,
+Map, Messenger and Settings pages share one header and one chip style. The
+dashboard keeps its own hero.
+
+- **Page header** (`PageHeader`). One row: a 44px icon tile (`rounded-xl`,
+  1px `--border-subtle`, `--bg-surface`, the page's navigation icon at 20px),
+  the page title as the only `<h1>` at the large Events size
+  (`text-fluid-h1`, `--fs-fluid-h1`, weight 600, `--text-primary`; it wraps
+  and breaks long words on a 320px phone), then an optional badge. The badge
+  is a neutral pill (`text-fluid-h3`, so it scales with the title; weight
+  500, `--text-secondary` on `--bg-surface`, 1px `--border-subtle`) placed
+  after the `<h1>`, so the heading's accessible name stays the exact title;
+  a live count badge is a labelled `status`. An
+  optional search field takes the full width on phones and 16rem (18rem from
+  `lg`) at the row's end from `sm`; page actions follow it. The header adds
+  `mb-4` before a control row and `mb-6 sm:mb-8` before content.
+- **Filter chips** (`FilterChip`, `FilterChipBar`). Chips are 44px pill
+  buttons (`text-sm`, weight 500). Idle chips use `--bg-surface-mix`,
+  `--text-secondary` and a 1px `--border-subtle`, with `--bg-surface-hover`,
+  `--border-strong` and `--text-primary` on hover. The selected chip uses the
+  primary fill (`bg-brand-solid`, `text-on-brand`) on every page, including
+  the map and per-category chips; category colour marks only category
+  badges on neutral surfaces. Chip rows sit outside the `<header>`, scroll
+  with the page and are never sticky. From `sm` they wrap; on phones they
+  scroll sideways and a trailing control, such as the sort toggle, stays
+  visible at the row's end.
+- **Segmented controls** (Events status tabs, the Activity period selector)
+  start at the left edge of the content column like the chip rows; the
+  sliding indicator still centres on the selected option.
+
 ## References
 
 - [Design tokens](../../frontend/src/styles/tokens/README.md)
 - [Token contrast checks](../../frontend/src/tests/accessibility/tokenContrast.test.ts)
 - [Button primitive](../../frontend/src/components/ui/Button.tsx)
+- [Page header](../../frontend/src/components/ui/PageHeader.tsx)
+- [Filter chip](../../frontend/src/components/ui/FilterChip.tsx) and
+  [chip row](../../frontend/src/components/ui/FilterChipBar.tsx)
 - [Settings account tab](../../frontend/src/pages/settings/SettingsAccount.tsx)
 - [Auth layout](../../frontend/src/components/auth/AuthLayout.tsx)

@@ -3,7 +3,12 @@ import { openDB, unwrap } from "idb"
 import { IDBFactory } from "fake-indexeddb"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { initOfflineQueue, storePendingNavigation, STORES } from "../offline"
+import {
+  initOfflineQueue,
+  processPendingNavigations,
+  storePendingNavigation,
+  STORES,
+} from "../offline"
 import { REPLAY_LEASE_STORE } from "../replayLease"
 
 const DB_NAME = "notification-interactions"
@@ -300,6 +305,59 @@ describe("offline database upgrade", () => {
       expect(Array.from(upgraded.objectStoreNames).sort()).toEqual(ALL_STORES)
     } finally {
       observer.close()
+      await pendingUpgrade?.then(
+        (database) => database.close(),
+        () => undefined
+      )
+    }
+  })
+
+  it("closes an active production connection on versionchange while a replay pass awaits its lease", async () => {
+    await initOfflineQueue()
+    const seed = await openDB(DB_NAME, NOTIFICATION_INTERACTIONS_DB_VERSION)
+    await seed.put(REPLAY_LEASE_STORE, {
+      id: "replay",
+      owner: "other-worker",
+      expiresAt: Date.now() + 60_000,
+    })
+    seed.close()
+
+    const observer = observeDatabaseConnections()
+    let pendingUpgrade: ReturnType<typeof openDB> | undefined
+    const pendingReplay = processPendingNavigations()
+    const replaySettled = pendingReplay.then(
+      () => null,
+      (error: unknown) => error
+    )
+
+    try {
+      while (observer.connections.size === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+
+      let rejectBlocked!: (reason: Error) => void
+      const blocked = new Promise<never>((_resolve, reject) => {
+        rejectBlocked = reject
+      })
+      const transitions: Array<[number, number | null]> = []
+      pendingUpgrade = openDB(DB_NAME, NOTIFICATION_INTERACTIONS_DB_VERSION + 1, {
+        blocked() {
+          rejectBlocked(new Error("An active production connection blocked the schema upgrade"))
+        },
+        upgrade(_db, oldVersion, newVersion) {
+          transitions.push([oldVersion, newVersion])
+        },
+      })
+      const upgraded = await Promise.race([pendingUpgrade, blocked])
+
+      expect(transitions).toEqual([
+        [NOTIFICATION_INTERACTIONS_DB_VERSION, NOTIFICATION_INTERACTIONS_DB_VERSION + 1],
+      ])
+      expect(upgraded.version).toBe(NOTIFICATION_INTERACTIONS_DB_VERSION + 1)
+      expect(await replaySettled).toMatchObject({ name: "InvalidStateError" })
+    } finally {
+      observer.close()
+      await replaySettled
       await pendingUpgrade?.then(
         (database) => database.close(),
         () => undefined

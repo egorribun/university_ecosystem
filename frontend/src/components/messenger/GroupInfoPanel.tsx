@@ -141,13 +141,15 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
   }
 
   return (
-    <AnimatePresence>
-      {open && chat && (
-        <BodyPortal key="group-info-panel" className="messenger-theme">
+    <BodyPortal className="messenger-theme">
+      <AnimatePresence>
+        {open && chat && (
           <m.div
-            initial={{ opacity: 0 }}
+            key="group-info-panel"
+            initial={prefersReducedMotion ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={prefersReducedMotion ? { duration: 0 } : undefined}
             className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay p-4"
             role="presentation"
             onClick={onClose}
@@ -157,6 +159,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
               role="dialog"
               aria-modal="true"
               aria-labelledby={titleId}
+              aria-describedby={`${titleId}-desc`}
               initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.92, y: 20 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.92, opacity: 0, y: 20 }}
@@ -172,7 +175,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                     <h3 id={titleId} className="truncate text-lg font-semibold tracking-tight">
                       {chat.name?.trim() || t("messenger:group.untitled")}
                     </h3>
-                    <p className="text-xs text-text-secondary">
+                    <p id={`${titleId}-desc`} className="text-xs text-text-secondary">
                       {t("messenger:group.members", { count: members.length })}
                     </p>
                   </div>
@@ -326,7 +329,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                     const id = String(member.id)
                     const isSelf = id === currentUserId
                     const isMemberOwner = ownerId === id
-                    const online = presenceMap[id]?.active
+                    const online = Object.hasOwn(presenceMap, id) ? presenceMap[id]?.active : false
                     // Owner can kick anyone but themselves; everyone can leave (self).
                     const canRemove = isSelf || (isOwner && !isMemberOwner)
                     return (
@@ -401,8 +404,8 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
               </div>
             </m.div>
           </m.div>
-        </BodyPortal>
-      )}
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
+    </BodyPortal>
   )
 })

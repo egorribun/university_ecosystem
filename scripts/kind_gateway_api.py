@@ -1673,7 +1673,7 @@ class KindGatewayApi:
             )
 
         if not state.crds_installed:
-            for identity, resource in expected.items():
+            for identity, _resource in expected.items():
                 if identity in before:
                     continue
                 self._assert_owned(state)

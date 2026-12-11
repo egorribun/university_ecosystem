@@ -27,10 +27,11 @@ type FieldProps = {
   htmlFor: string
   children: React.ReactNode
   error?: string
+  errorId?: string
   required?: boolean
 }
 
-function Field({ label, htmlFor, children, error, required = false }: FieldProps) {
+function Field({ label, htmlFor, children, error, errorId, required = false }: FieldProps) {
   return (
     <div className="space-y-2">
       <label htmlFor={htmlFor} className="text-sm font-medium text-(--text-secondary)">
@@ -38,7 +39,11 @@ function Field({ label, htmlFor, children, error, required = false }: FieldProps
         {required ? <span className="ml-1 text-error-text text-sm font-medium">*</span> : null}
       </label>
       {children}
-      {error ? <p className={errorClass}>{error}</p> : null}
+      {error ? (
+        <p id={errorId ?? `${htmlFor}-error`} role="alert" className={errorClass}>
+          {error}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -52,6 +57,7 @@ interface NewsFormDialogProps {
 export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps) => {
   const { t } = useTranslation(["news", "common"])
   const titleId = useId()
+  const descriptionId = useId()
   const queryClient = useQueryClient()
   const imageInputRef = useRef<HTMLInputElement>(null)
 
@@ -128,11 +134,11 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
   const onSubmit = async (data: NewsFormValues, telemetryContext: CapturedTelemetryContext) => {
     setSubmitError(null)
     try {
-      let image_url = ""
+      let image_url: string | undefined
       const image = data.image
       if (image) {
         const uploadedUrl = await telemetryContext.run(() => uploadNewsImage(image))
-        image_url = uploadedUrl || ""
+        image_url = uploadedUrl || undefined
       }
 
       await telemetryContext.run(() =>
@@ -161,8 +167,18 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
   }
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth ariaLabelledBy={titleId}>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      maxWidth="lg"
+      fullWidth
+      ariaLabelledBy={titleId}
+      ariaDescribedBy={descriptionId}
+    >
       <DialogTitle id={titleId}>{t("news:dialogs.create.title")}</DialogTitle>
+      <p id={descriptionId} className="sr-only">
+        {t("news:dialogs.create.title")}
+      </p>
       <DialogContent className="space-y-6 pt-4">
         <form
           id="news-form"
@@ -182,6 +198,8 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                 id="news-title"
                 type="text"
                 disabled={isSubmitting}
+                aria-invalid={Boolean(errors.title)}
+                aria-describedby={errors.title ? "news-title-error" : undefined}
                 className={cn(inputClass, errors.title && "border-error-text/50")}
                 maxLength={100}
                 {...register("title")}
@@ -197,6 +215,8 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
               <textarea
                 id="news-content"
                 disabled={isSubmitting}
+                aria-invalid={Boolean(errors.content)}
+                aria-describedby={errors.content ? "news-content-error" : undefined}
                 className={cn(textareaClass, errors.content && "border-error-text/50")}
                 maxLength={3000}
                 rows={6}
@@ -215,6 +235,8 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                 id="news-title-en"
                 type="text"
                 disabled={isSubmitting}
+                aria-invalid={Boolean(errors.title_en)}
+                aria-describedby={errors.title_en ? "news-title-en-error" : undefined}
                 className={cn(inputClass, errors.title_en && "border-error-text/50")}
                 maxLength={100}
                 {...register("title_en")}
@@ -229,6 +251,8 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
               <textarea
                 id="news-content-en"
                 disabled={isSubmitting}
+                aria-invalid={Boolean(errors.content_en)}
+                aria-describedby={errors.content_en ? "news-content-en-error" : undefined}
                 className={cn(textareaClass, errors.content_en && "border-error-text/50")}
                 maxLength={3000}
                 rows={6}
@@ -251,6 +275,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                         onClick={() => imageInputRef.current?.click()}
                         variant="outline"
                         size="sm"
+                        aria-describedby={errors.image ? "news-image-error" : undefined}
                         className={cn(
                           "w-full sm:w-auto",
                           errors.image && "border-error-text/50 text-error-text"
@@ -258,7 +283,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                         disabled={isSubmitting}
                       >
                         <span className="flex items-center gap-2">
-                          <PhotoCamera className="h-4 w-4" />
+                          <PhotoCamera className="h-4 w-4" aria-hidden="true" />
                           {imageFile
                             ? t("common:buttons.changePhoto")
                             : t("common:buttons.uploadPhoto")}
@@ -273,6 +298,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                         type="file"
                         accept="image/*"
                         hidden
+                        aria-describedby={errors.image ? "news-image-error" : undefined}
                         value="" // Important for file inputs to allow re-selecting same file
                         onChange={(e) => {
                           const file = e.target.files?.[0]
@@ -294,7 +320,9 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                 ) : null}
               </div>
               {errors.image?.message ? (
-                <p className={errorClass}>{t(errors.image.message)}</p>
+                <p id="news-image-error" role="alert" className={errorClass}>
+                  {t(errors.image.message)}
+                </p>
               ) : null}
             </div>
           </div>

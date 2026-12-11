@@ -1,7 +1,7 @@
 from collections.abc import Callable, Sequence
 from typing import Any, Protocol, TypeVar
 
-from dishka import AsyncContainer
+from dishka import DEFAULT_COMPONENT, AsyncContainer, Component
 
 from app.core.logging import get_logger
 from app.cqrs.base import Command, CommandHandler, Query, QueryHandler
@@ -74,10 +74,13 @@ class QueryBus:
         self,
         container: AsyncContainer,
         middleware: Sequence[Middleware] | None = None,
+        *,
+        component: Component = DEFAULT_COMPONENT,
     ) -> None:
         self._container = container
         self._registry: dict[type[Query], type[QueryHandler[Any, Any]]] = {}
         self._middleware = list(middleware) if middleware else []
+        self._component = component
 
     def register(
         self,
@@ -93,7 +96,12 @@ class QueryBus:
             raise ValueError(f"No handler registered for query: {type(query).__name__}")
 
         async def _handle(msg: Any) -> Any:
-            handler = await self._container.get(handler_type)
+            if self._component == DEFAULT_COMPONENT:
+                handler = await self._container.get(handler_type)
+            else:
+                handler = await self._container.get(
+                    handler_type, component=self._component
+                )
             return await handler.handle(msg)
 
         # LOW-W19: middleware chain construction delegated to shared _build_chain helper

@@ -41,7 +41,7 @@ export default function PageFadeIn({
 
     const timeout = window.setTimeout(markReady, 16)
     return () => window.clearTimeout(timeout)
-  })
+  }, [ready, isTestEnvironment])
 
   useEffect(() => {
     if (isTestEnvironment || mediaInitializedRef.current) return
@@ -68,7 +68,7 @@ export default function PageFadeIn({
     }
 
     return
-  })
+  }, [isTestEnvironment])
 
   const resolvedEffect = prefersReducedMotion
     ? undefined

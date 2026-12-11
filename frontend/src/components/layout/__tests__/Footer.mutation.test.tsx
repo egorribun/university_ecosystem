@@ -1,5 +1,7 @@
 import { render, screen } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { renderToString } from "react-dom/server"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 
 const translations: Record<string, string> = {
   "navigation:brandAlt": "GUU logo",
@@ -77,6 +79,10 @@ describe("Footer mutation contracts", () => {
     }))
   })
 
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it("requests the navigation namespace and renders every localized contract", () => {
     render(<Footer />)
 
@@ -112,5 +118,29 @@ describe("Footer mutation contracts", () => {
       screen.getByRole("link", { name: "Message us on Telegram (opens in a new tab)" })
     ).toHaveAttribute("href", "https://t.me/GUUmsk")
     expect(screen.getByText(`© ${new Date().getFullYear()} GUU Ecosystem`)).toBeInTheDocument()
+  })
+
+  it("derives the copyright year from the configured campus timezone and uses UTC on SSR fallback", () => {
+    vi.useFakeTimers()
+    // 22:00Z on Dec 31 is already Jan 1 (2027) in Europe/Moscow (UTC+3), still 2026 in UTC.
+    vi.setSystemTime(new Date("2026-12-31T22:00:00.000Z"))
+
+    const { unmount } = render(
+      <CampusTimezoneProvider timeZone="Europe/Moscow">
+        <Footer />
+      </CampusTimezoneProvider>
+    )
+    expect(screen.getByText("© 2027 GUU Ecosystem")).toBeInTheDocument()
+    unmount()
+
+    const ssrCampusHtml = renderToString(
+      <CampusTimezoneProvider timeZone="Europe/Moscow">
+        <Footer />
+      </CampusTimezoneProvider>
+    )
+    expect(ssrCampusHtml).toContain("© 2027 GUU Ecosystem")
+
+    const ssrFallbackHtml = renderToString(<Footer />)
+    expect(ssrFallbackHtml).toContain("© 2026 GUU Ecosystem")
   })
 })

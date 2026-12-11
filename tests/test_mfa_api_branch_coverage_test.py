@@ -270,3 +270,28 @@ async def test_generate_recovery_codes_endpoint(mock_generate):
     assert res.codes == ["code1", "code2"]
     db.commit.assert_awaited_once()
     audit.log.assert_called_once()
+
+
+@pytest.mark.asyncio
+@patch("app.api.auth.mfa.mfa.generate_recovery_codes", new_callable=AsyncMock)
+async def test_generate_recovery_codes_endpoint_translates_permission_error_to_428(
+    mock_generate,
+):
+    mock_generate.side_effect = PermissionError("fresh mfa required")
+
+    db = AsyncMock()
+    audit = MagicMock()
+    request = MagicMock()
+    request.headers = {}
+    request.query_params = {}
+    request.state.active_session = None
+    user = MagicMock(id="user_123", preferred_locale="en")
+
+    with pytest.raises(HTTPException) as exc:
+        await generate_recovery_codes_endpoint.__dishka_orig_func__(
+            request=request, db=db, audit=audit, _=None, user=user
+        )
+    assert exc.value.status_code == 428
+    assert exc.value.detail["error"] == "mfa_step_up_required"
+    db.commit.assert_not_awaited()
+    audit.log.assert_not_called()

@@ -1,0 +1,1115 @@
+{
+  "schemaVersion": 1,
+  "approval": {
+    "status": "owner-approved",
+    "date": "2026-12-09",
+    "scope": "Package1-ADR057-96PNG"
+  },
+  "provenance": {
+    "captureTarget": "package-1-adr057",
+    "captureMode": "authenticated-live-matrix",
+    "evidenceKind": "real-authenticated-browser-pinned-weather-fixture",
+    "browser": {
+      "engine": "chromium",
+      "platform": "Windows x64",
+      "version": "159.0.8154.6",
+      "linuxPlatformVerified": false
+    },
+    "sourceCommit": "https://github.com/egorribun/university_ecosystem/commit/b08abf0e8e45e0cb9bf23cd852a7998b3fb59d87",
+    "verifiedHeadCommit": "https://github.com/egorribun/university_ecosystem/commit/072d240f483e7100c992eebf2ff3c6a5a62243ab",
+    "sourceManifestDigest": "sha256:dbf11c192d9bf204b181d91afbe463c586ada00caeaa64e49449622db3f0386c",
+    "galleryManifestDigest": "sha256:3d38b4d2a288a3f14cd5deaee0318109422c5ee6bde21b57e3e36adaf0c90a3d"
+  },
+  "matrix": {
+    "routes": [
+      "/login",
+      "/register",
+      "/dashboard",
+      "/news",
+      "/news/<seeded-uuid>",
+      "/events",
+      "/events/<seeded-uuid>",
+      "/schedule",
+      "/map",
+      "/messenger",
+      "/activity",
+      "/settings"
+    ],
+    "locales": ["ru", "en"],
+    "themes": ["light", "dark"],
+    "widths": [390, 1440],
+    "height": 800,
+    "captureCount": 96
+  },
+  "checks": {
+    "httpNon200Count": 0,
+    "networkFailureCount": 0,
+    "hydrationErrorCount": 0,
+    "seriousOrCriticalAxeViolations": 0,
+    "authenticatedConsoleErrorCount": 0,
+    "profileRedirectVerified": true,
+    "uniquePngDigestCount": 96
+  },
+  "consumption": {
+    "type": "manual-visual-comparison",
+    "automatedConsumer": false
+  },
+  "captures": [
+    {
+      "file": "activity_en_dark_w1440.png",
+      "route": "/activity",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:cfcb9597d7fa8da41e7d80bae6677f886729e353165f476973a5bb6f9c14a088"
+    },
+    {
+      "file": "activity_en_dark_w390.png",
+      "route": "/activity",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:9bd9fe58945e9a9b5ef042b60545c1500330d9347586eaf498fa263e8fb959cc"
+    },
+    {
+      "file": "activity_en_light_w1440.png",
+      "route": "/activity",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:59528725972a84ef45f3838a792c8c0ade49b8ffbfc026ed0b4031dcb874b04f"
+    },
+    {
+      "file": "activity_en_light_w390.png",
+      "route": "/activity",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:3c5ac916df808837f62430cbaebc6e363942b138306b3450a3ae163a2913dafd"
+    },
+    {
+      "file": "activity_ru_dark_w1440.png",
+      "route": "/activity",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:8f29e889b327e900bb175b3ce548b7558dac8fa864103cc67bf15ae052ee8c6c"
+    },
+    {
+      "file": "activity_ru_dark_w390.png",
+      "route": "/activity",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:36f11638c60a5f4df8fa4aed0d336c9eb7880989bac312aed3cbb671fd12b4ba"
+    },
+    {
+      "file": "activity_ru_light_w1440.png",
+      "route": "/activity",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:3cebc1f06af90c0897714e7e0f09a9b1dd411bdf0d8b669f96d520657fdc62c3"
+    },
+    {
+      "file": "activity_ru_light_w390.png",
+      "route": "/activity",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:880a15dbd8c657c861cc80ef2ffe1899dab926319c37fd2305eef4dab30de6e0"
+    },
+    {
+      "file": "dashboard_en_dark_w1440.png",
+      "route": "/dashboard",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:af04b1c91b760c1e49b70e10a0fe3bfd332126e8a44ee520554d25560a3f5617"
+    },
+    {
+      "file": "dashboard_en_dark_w390.png",
+      "route": "/dashboard",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:86df16e0629579e6502b42f0d53baf840328fea7f970ceaa9f779730eef57f72"
+    },
+    {
+      "file": "dashboard_en_light_w1440.png",
+      "route": "/dashboard",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:b68d6693f2cf848be47dc422f44d4a22d73168528d0bf46a35af213a474eded7"
+    },
+    {
+      "file": "dashboard_en_light_w390.png",
+      "route": "/dashboard",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:a4613def2cbc70445e4b090a744427d233afd39118d7877e7d744c73c8937e31"
+    },
+    {
+      "file": "dashboard_ru_dark_w1440.png",
+      "route": "/dashboard",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:9a5bc8b63f4b687e3f71a8b7b9ac788a15a00eaea3b9f0dc0115fb80e7394292"
+    },
+    {
+      "file": "dashboard_ru_dark_w390.png",
+      "route": "/dashboard",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:517aad2b4513ff70e60c78e54ddf54affd524d90e2778ece9ec1c207751f255d"
+    },
+    {
+      "file": "dashboard_ru_light_w1440.png",
+      "route": "/dashboard",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:9edd09c179624ea65676655273716dc485ac356f97921b087c2fb80a9aa67308"
+    },
+    {
+      "file": "dashboard_ru_light_w390.png",
+      "route": "/dashboard",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:216455521c94e068130044df67d721da56e808609ed2466a79f373d952daffdc"
+    },
+    {
+      "file": "events_01a258bf-3bfb-7852-90bb-359d56de9d47_en_dark_w1440.png",
+      "route": "/events/<seeded-uuid>",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:995b683b22e03258901c31fde043a7b7b45290f6ae3d3c8fcb1be3fb2cdbbda4"
+    },
+    {
+      "file": "events_01a258bf-3bfb-7852-90bb-359d56de9d47_en_dark_w390.png",
+      "route": "/events/<seeded-uuid>",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:dd82c081fdb831d00926effc691c049b7f4841ff95515b835837e7395b87bb6a"
+    },
+    {
+      "file": "events_01a258bf-3bfb-7852-90bb-359d56de9d47_en_light_w1440.png",
+      "route": "/events/<seeded-uuid>",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:26456761fd81d149329257a5487622b31c4861d8a1398feb3c23724a2290afd8"
+    },
+    {
+      "file": "events_01a258bf-3bfb-7852-90bb-359d56de9d47_en_light_w390.png",
+      "route": "/events/<seeded-uuid>",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:648dfc58e278a6c7fc65e9ff01bb72c08d4de4ef30e8bc0a0331953183c58431"
+    },
+    {
+      "file": "events_01a258bf-3bfb-7852-90bb-359d56de9d47_ru_dark_w1440.png",
+      "route": "/events/<seeded-uuid>",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:2b57680c174bdadaaa48f7375d54da16575051a8af4223d9d3a3b0d00b808122"
+    },
+    {
+      "file": "events_01a258bf-3bfb-7852-90bb-359d56de9d47_ru_dark_w390.png",
+      "route": "/events/<seeded-uuid>",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:3b3c641276efaad3383d6036547e87e1683c5a13d47f892036deb204e3f76caf"
+    },
+    {
+      "file": "events_01a258bf-3bfb-7852-90bb-359d56de9d47_ru_light_w1440.png",
+      "route": "/events/<seeded-uuid>",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:ae80c7bea090e43c658512032a4ff1c63fd6b45dd23624de40e57eea8bfb980e"
+    },
+    {
+      "file": "events_01a258bf-3bfb-7852-90bb-359d56de9d47_ru_light_w390.png",
+      "route": "/events/<seeded-uuid>",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:e041f382fede6652619b2593ac3b7dfab64ded41538b55c45a21b1ec16eee86b"
+    },
+    {
+      "file": "events_en_dark_w1440.png",
+      "route": "/events",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:9c54688b7cf149aa4c7610f974781fdbe552daa02c41a8fe8572b2097289566e"
+    },
+    {
+      "file": "events_en_dark_w390.png",
+      "route": "/events",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:9903c1b64328cd651b985456423a052c5c270ab826f5ad8e707d1bf555be4fd0"
+    },
+    {
+      "file": "events_en_light_w1440.png",
+      "route": "/events",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:37e8ce83c3706bfd54bff3acd476dfe1cd49675dae4e65eaee317764a9adb764"
+    },
+    {
+      "file": "events_en_light_w390.png",
+      "route": "/events",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:5223d72f1ceff5f5a83b0647b1d9012c5aa6bbf7473a5c66cc3d530a0dd245eb"
+    },
+    {
+      "file": "events_ru_dark_w1440.png",
+      "route": "/events",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:9232375ed873b81b8a8d224b42167516e58453359d6ed54980aa67e3f0c63c12"
+    },
+    {
+      "file": "events_ru_dark_w390.png",
+      "route": "/events",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:46381c03cacefe2107e4f42e65cfbecd247ca55e7ce92218ead522a2881a1b82"
+    },
+    {
+      "file": "events_ru_light_w1440.png",
+      "route": "/events",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:52b0cd2a5431aeb5e203636aada039af36c3ba033a0040369a5f300825496844"
+    },
+    {
+      "file": "events_ru_light_w390.png",
+      "route": "/events",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:8d23b84bb4bae6c3c42708efe44d51896bc6e8ca5c2fb73fe64531677aaee05a"
+    },
+    {
+      "file": "login_en_dark_w1440.png",
+      "route": "/login",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:ebac211117cf1b474ec1624b9659e5962a0d56f6c0b8941002f1265b3112874a"
+    },
+    {
+      "file": "login_en_dark_w390.png",
+      "route": "/login",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:396650137dc4a22c6ef8bcd0a40f34fbb97e1e4e88d88f89cef275cab0315542"
+    },
+    {
+      "file": "login_en_light_w1440.png",
+      "route": "/login",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:a358f8ddbac31c04dd5fc52aa22fcd46f20972c0cb96c40edee55ff40b5b86dc"
+    },
+    {
+      "file": "login_en_light_w390.png",
+      "route": "/login",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:85e805d360415c239504a3ff689357973d5450c85bd456b43d254a4f979bf2b6"
+    },
+    {
+      "file": "login_ru_dark_w1440.png",
+      "route": "/login",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:26bde29a6cdf61d5b40cefdc69fd9bc8135a9907c7abd7180be1e93d9e777f9d"
+    },
+    {
+      "file": "login_ru_dark_w390.png",
+      "route": "/login",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:19559e00e658c95f1a64d4f5815c802cd9afed8adcba060a083d1de2199731e5"
+    },
+    {
+      "file": "login_ru_light_w1440.png",
+      "route": "/login",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:3ffe47ac8f595e75bdcfdb193c713c2ab297b5f068886107a703239997fd077a"
+    },
+    {
+      "file": "login_ru_light_w390.png",
+      "route": "/login",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:668fecda72fa693d9a8e4dd8f1b8a54a161855e33d9a07333baf1101ca4beccc"
+    },
+    {
+      "file": "map_en_dark_w1440.png",
+      "route": "/map",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:f7c8312d326d74dfb643fd7cd6365bae212739c28d6843f051327a0ae4f6ee70"
+    },
+    {
+      "file": "map_en_dark_w390.png",
+      "route": "/map",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:b181971c62f92349b21b240cd65062b9c0f5cb7c86d1576f2dff3a6f47d4429f"
+    },
+    {
+      "file": "map_en_light_w1440.png",
+      "route": "/map",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:04b2209661be9c4c38bfb2a46fb77b231aae35124ff36e7f8049b403be880226"
+    },
+    {
+      "file": "map_en_light_w390.png",
+      "route": "/map",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:d98932a3604cbfbc630eb939ae9a9a6e10b162ee7cb90c30a9aeadac082bd759"
+    },
+    {
+      "file": "map_ru_dark_w1440.png",
+      "route": "/map",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:009a1d4264c95c98753566687b58bff793a50e26cbe02d3f46c0700a9a66c5ac"
+    },
+    {
+      "file": "map_ru_dark_w390.png",
+      "route": "/map",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:f1f756fef7e971dd32b637df91600afe29df5f43aca26f595bce09f7fc149e78"
+    },
+    {
+      "file": "map_ru_light_w1440.png",
+      "route": "/map",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:2198051a71cbe6432f50102c25a9685b50009e7998e54e41752d97282ac721a2"
+    },
+    {
+      "file": "map_ru_light_w390.png",
+      "route": "/map",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:286c43bdca7bad7bf32e3e025ac159c5fd01042ad584ebbfa3d4344ab532f60d"
+    },
+    {
+      "file": "messenger_en_dark_w1440.png",
+      "route": "/messenger",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:d4f5b181a9f1803459fa9fe798642afcd7f23a6d1846b692ac84ce5a31afd337"
+    },
+    {
+      "file": "messenger_en_dark_w390.png",
+      "route": "/messenger",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:6ae38e9e2d47e0f91ee207cf41b2e309ab09d40bd4c7718d3155cb25c37b41eb"
+    },
+    {
+      "file": "messenger_en_light_w1440.png",
+      "route": "/messenger",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:03347e823c206c0debec27d95b23e184b00ee61a6dce3df9fb11df9ab7315082"
+    },
+    {
+      "file": "messenger_en_light_w390.png",
+      "route": "/messenger",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:56b5ba125ea4c595ee7a1f5a44d463ebc71094e08570e5184c7409c2a8b29d16"
+    },
+    {
+      "file": "messenger_ru_dark_w1440.png",
+      "route": "/messenger",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:17e169db69961d8dbfeb6c9f2e00876f2ee9e4b607fb0e2a558cc420a498f1b1"
+    },
+    {
+      "file": "messenger_ru_dark_w390.png",
+      "route": "/messenger",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:21a04584683990fef8fdce4e99a9f8c472c76b60a8152eff3093b0d64ad2b637"
+    },
+    {
+      "file": "messenger_ru_light_w1440.png",
+      "route": "/messenger",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:f999c9b2fd493bc0131e45c7715f9c40934029b23dde45fff62ef06241d76191"
+    },
+    {
+      "file": "messenger_ru_light_w390.png",
+      "route": "/messenger",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:cafc30f7bfd1469a1cc59df8d4438c1d389ad11671894521c182dcf99d28be06"
+    },
+    {
+      "file": "news_01a258bf-3ba7-765e-88dc-bbdffaa84364_en_dark_w1440.png",
+      "route": "/news/<seeded-uuid>",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:e672736c7ae99f4bea0d63b2b4030eb72da7a0ac30d1e48d1591db2503425536"
+    },
+    {
+      "file": "news_01a258bf-3ba7-765e-88dc-bbdffaa84364_en_dark_w390.png",
+      "route": "/news/<seeded-uuid>",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:43612e9a20ecff4b3676b17628a777e9871bf54f261abc650793ae286c35e635"
+    },
+    {
+      "file": "news_01a258bf-3ba7-765e-88dc-bbdffaa84364_en_light_w1440.png",
+      "route": "/news/<seeded-uuid>",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:2a0cad3fbde2b2b3094e75f1ee91a242e5b2690bf35567a4d4a14d9a0d51a794"
+    },
+    {
+      "file": "news_01a258bf-3ba7-765e-88dc-bbdffaa84364_en_light_w390.png",
+      "route": "/news/<seeded-uuid>",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:a5ebb3221aa8468512e2d416971f4f97c8e8f634bee4115ca2b6bce6a0299760"
+    },
+    {
+      "file": "news_01a258bf-3ba7-765e-88dc-bbdffaa84364_ru_dark_w1440.png",
+      "route": "/news/<seeded-uuid>",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:7f2102e60e16e1db9fd481035eefd17f2d1ed680cdd1485b0e977836b744885d"
+    },
+    {
+      "file": "news_01a258bf-3ba7-765e-88dc-bbdffaa84364_ru_dark_w390.png",
+      "route": "/news/<seeded-uuid>",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:e1f16d368a67287011b8f3361a9eff8326ebc784fea3514103e8632a6d53978d"
+    },
+    {
+      "file": "news_01a258bf-3ba7-765e-88dc-bbdffaa84364_ru_light_w1440.png",
+      "route": "/news/<seeded-uuid>",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:5520586790bff265ce151f344d190029efb216df574e8a0880f9af99251fe0ac"
+    },
+    {
+      "file": "news_01a258bf-3ba7-765e-88dc-bbdffaa84364_ru_light_w390.png",
+      "route": "/news/<seeded-uuid>",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:df901630d57be6145b95f1d1988c144aefb960cf32516f28bc4f69ed580bccec"
+    },
+    {
+      "file": "news_en_dark_w1440.png",
+      "route": "/news",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:cba81df7e00bb8a6e87047b21d64171621c326469ef7cc096113d780354835e2"
+    },
+    {
+      "file": "news_en_dark_w390.png",
+      "route": "/news",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:39f76575b456cda5a819212237279219a4057e7d7c8c40663dc5088612843a10"
+    },
+    {
+      "file": "news_en_light_w1440.png",
+      "route": "/news",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:3c9e6167dd6264fea64c056ef0b2c0d93101b3d076e4e7f04980a4fe5f75c366"
+    },
+    {
+      "file": "news_en_light_w390.png",
+      "route": "/news",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:99cca5a1aad8542c0ebf76426efbb7a469d631765edcaeef9da65c1febb81883"
+    },
+    {
+      "file": "news_ru_dark_w1440.png",
+      "route": "/news",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:33ab613b5baf5b60ec89e01233177d879a07be3c0b8d4255ddbe8f6adfb4583b"
+    },
+    {
+      "file": "news_ru_dark_w390.png",
+      "route": "/news",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:958c7b0c855683e2de9e0dd3b5b79053249fb40f4ed1e3223ad8af7a1be3745d"
+    },
+    {
+      "file": "news_ru_light_w1440.png",
+      "route": "/news",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:b9d0d34117433ba4228a3afdcd0ad637ccaf6f52fcda99550dfef6bce1da19e8"
+    },
+    {
+      "file": "news_ru_light_w390.png",
+      "route": "/news",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:f8fd47a0020a1e77d91022df88c5aed683b7a874b1c9975cb2b724dbb8791b82"
+    },
+    {
+      "file": "register_en_dark_w1440.png",
+      "route": "/register",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:223ed55017afa38a786184496f03c22c42987385dd872582b009f3f799cdac03"
+    },
+    {
+      "file": "register_en_dark_w390.png",
+      "route": "/register",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:4651b08f9d561bbce14e62023ee5acb48ea0107c799fbc1f2636599dcb38587d"
+    },
+    {
+      "file": "register_en_light_w1440.png",
+      "route": "/register",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:0164748e557772e4ecb0c9516913a74f01acf789c4ca19754899da295c3fbad5"
+    },
+    {
+      "file": "register_en_light_w390.png",
+      "route": "/register",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:e7103e374990edeb69d6c2fdb91b6583cb41baad2812a2bdf25d8529cd226975"
+    },
+    {
+      "file": "register_ru_dark_w1440.png",
+      "route": "/register",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:a3dcf0fec2ca2ac2f4a4a12aadc9b7923d0a31a308a13be8985662efc872d2f1"
+    },
+    {
+      "file": "register_ru_dark_w390.png",
+      "route": "/register",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:c7ad027ccc2e2b63bc7202ed05e4eba2c8731a77f07cdbeffea17f63fd7cbe46"
+    },
+    {
+      "file": "register_ru_light_w1440.png",
+      "route": "/register",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:5ed350476d3dc8facb5c3c58d864c2d429247aa38fa10e52c3413d0d74d66bcc"
+    },
+    {
+      "file": "register_ru_light_w390.png",
+      "route": "/register",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:2efd72e109f66c7fe428b5f9230b8797923be526911546cffd225238c3699472"
+    },
+    {
+      "file": "schedule_en_dark_w1440.png",
+      "route": "/schedule",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:271cc735cfa30d675df70ba185e9bac6c01b857c99f6b8e03ed3e5e96d187d9b"
+    },
+    {
+      "file": "schedule_en_dark_w390.png",
+      "route": "/schedule",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:bf06f323f2ecc697f207f07574af29cf27d6a7328897ca7123d64a8d241cdac8"
+    },
+    {
+      "file": "schedule_en_light_w1440.png",
+      "route": "/schedule",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:8172cc2dc10d47a05a3f37b2de99225211bafd86a9ba8f680c3a34f613e6fdcd"
+    },
+    {
+      "file": "schedule_en_light_w390.png",
+      "route": "/schedule",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:330254ba0bb366a53446cb34254341560223ec8faa675562fb5d42637d6e1203"
+    },
+    {
+      "file": "schedule_ru_dark_w1440.png",
+      "route": "/schedule",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:77c7463da91f6720b76ac3a61fa8f8ba7415c65ddaaeb397a4d6c7648b60e69f"
+    },
+    {
+      "file": "schedule_ru_dark_w390.png",
+      "route": "/schedule",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:d0fe67203ceffad6b8bea96bff24603c3eee42bd31e64ae063eb9a9f3295487b"
+    },
+    {
+      "file": "schedule_ru_light_w1440.png",
+      "route": "/schedule",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:4f3c2602587e1f785965886e5071bde1f3577e8558795d0e490895146388fcd4"
+    },
+    {
+      "file": "schedule_ru_light_w390.png",
+      "route": "/schedule",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:c0610d1a568500ab1f5b3e80bd6f9444bc682b8e804a4386f07478523f55c08e"
+    },
+    {
+      "file": "settings_en_dark_w1440.png",
+      "route": "/settings",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:f4b603554faa8559c644328c80cc3742983ffab3141ca6ea2a2b1b8d6e0a7b03"
+    },
+    {
+      "file": "settings_en_dark_w390.png",
+      "route": "/settings",
+      "locale": "en",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:b645dfbe27e14d3bfd685e344522837125062785e0fe1f2110d63b1d9b36ca43"
+    },
+    {
+      "file": "settings_en_light_w1440.png",
+      "route": "/settings",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:cb24bb0ce2e9b39f983f023a085314592564dd807dc7345ace7ad49933e8ef50"
+    },
+    {
+      "file": "settings_en_light_w390.png",
+      "route": "/settings",
+      "locale": "en",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:09aa48861b03878fcb442d7b9c40bbc0fc81885789bbce4e156d4a4538b3a8c5"
+    },
+    {
+      "file": "settings_ru_dark_w1440.png",
+      "route": "/settings",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:6a61f76c087a307b38c4ba0d4ca2842af93b2fff7778e6179679f5a5fae9d31a"
+    },
+    {
+      "file": "settings_ru_dark_w390.png",
+      "route": "/settings",
+      "locale": "ru",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:aa7b9d8a71fc0cb38763edec72fa4c996cd19d889003ddb27b96928b2dd46b10"
+    },
+    {
+      "file": "settings_ru_light_w1440.png",
+      "route": "/settings",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 800
+      },
+      "digest": "sha256:0c431a3c147d126f030c386113637816bc9dd85afea6f414b74c2823f3a890a6"
+    },
+    {
+      "file": "settings_ru_light_w390.png",
+      "route": "/settings",
+      "locale": "ru",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 800
+      },
+      "digest": "sha256:b8f9488df3d3ca8c5f6c3b14e2a7f61bed46baf35451971b6cdcfa36ab8f0367"
+    }
+  ]
+}

@@ -2,7 +2,7 @@ import { Skeleton } from "@/components/ui/Skeleton"
 
 export function NewsDetailSkeleton() {
   return (
-    <div className="news-theme relative min-h-screen">
+    <div aria-busy="true" className="news-theme relative min-h-screen">
       <div className="relative z-[1] px-4 sm:px-6 md:px-10 lg:px-14 py-8">
         <div className="max-w-4xl space-y-6">
           <Skeleton width="6rem" height="2.5rem" rounded="9999rem" />

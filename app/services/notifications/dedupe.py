@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from typing import TYPE_CHECKING
 
 from sqlalchemy import text
@@ -24,5 +25,13 @@ async def lock_notification_dedupe(db: AsyncDatabaseSession, dedupe_key: str) ->
     enforce a unique ``(user_id, dedupe_key)`` constraint on the parent table.
     SQLite tests run without the PostgreSQL-specific advisory lock.
     """
-    if db.get_bind().dialect.name == "postgresql":
+    get_bind = getattr(db, "get_bind", None)
+    if not callable(get_bind) or inspect.iscoroutinefunction(get_bind):
+        return
+    bind = get_bind()
+    if inspect.iscoroutine(bind):
+        bind.close()
+        return
+    dialect = getattr(bind, "dialect", None)
+    if dialect is not None and getattr(dialect, "name", None) == "postgresql":
         await db.execute(_DEDUPE_LOCK, {"dedupe_key": dedupe_key})

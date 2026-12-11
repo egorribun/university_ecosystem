@@ -29,7 +29,9 @@ async def test_issued_ticket_carries_true_session_expiry():
         user_id=user.id, jti="session-jti", revoked_at=None, expires_at=expiry
     )
     cache = AsyncMock()
-    with patch.object(ticket, "get_cache_client", AsyncMock(return_value=cache)):
+    with patch.object(
+        ticket, "get_revocation_redis_client", AsyncMock(return_value=cache)
+    ):
         result = await ticket.issue_ws_upgrade_ticket(request, user)
     cache.set.assert_awaited_once_with(
         f"ott:ws:{result.ticket}",
@@ -51,7 +53,9 @@ async def test_ticket_consumer_accepts_unexpired_three_field_contract(as_bytes):
     )
     resolve = AsyncMock(return_value=(user, "session-jti"))
     with (
-        patch("app.deps.cache.get_cache_client", AsyncMock(return_value=cache)),
+        patch(
+            "app.api.ws.auth.get_revocation_redis_client", AsyncMock(return_value=cache)
+        ),
         patch.object(auth, "_resolve_user_from_ids", resolve),
     ):
         assert await auth.get_user_from_ticket("a" * 64) == (user, "session-jti")
@@ -80,7 +84,9 @@ async def test_ticket_expiry_at_current_second_is_rejected_before_session_lookup
 
     with (
         patch.object(auth, "datetime", FrozenDateTime),
-        patch("app.deps.cache.get_cache_client", AsyncMock(return_value=cache)),
+        patch(
+            "app.api.ws.auth.get_revocation_redis_client", AsyncMock(return_value=cache)
+        ),
         patch.object(auth, "_resolve_user_from_ids", resolve),
     ):
         result = await auth.get_user_from_ticket("d" * 64)
@@ -116,7 +122,9 @@ async def test_ticket_consumer_rejects_legacy_expired_and_noncanonical_expiry(su
     )
     resolve = AsyncMock(return_value=(object(), "session-jti"))
     with (
-        patch("app.deps.cache.get_cache_client", AsyncMock(return_value=cache)),
+        patch(
+            "app.api.ws.auth.get_revocation_redis_client", AsyncMock(return_value=cache)
+        ),
         patch.object(auth, "_resolve_user_from_ids", resolve),
     ):
         assert await auth.get_user_from_ticket("b" * 64) == (None, None)
@@ -151,7 +159,7 @@ async def test_issuer_rejects_session_whose_floored_cutoff_has_elapsed():
     cache = AsyncMock()
     with (
         patch.object(ticket, "datetime", FixedDateTime),
-        patch.object(ticket, "get_cache_client", cache),
+        patch.object(ticket, "get_revocation_redis_client", cache),
         pytest.raises(HTTPException) as error,
     ):
         await ticket.issue_ws_upgrade_ticket(request, user)

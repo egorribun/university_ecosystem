@@ -22,6 +22,8 @@ const translationMocks = vi.hoisted(() => ({
 const focusTrapMocks = vi.hoisted(() => ({
   active: [] as boolean[],
   initialFocus: undefined as (() => unknown) | undefined,
+  onPause: undefined as (() => void) | undefined,
+  onUnpause: undefined as (() => void) | undefined,
   invokeInitialFocusDuringRender: false,
   initialFocusResults: [] as unknown[],
 }))
@@ -30,6 +32,7 @@ const swipeMocks = vi.hoisted(() => ({
   onPointerUp: vi.fn(),
   onPointerCancel: vi.fn(),
   onPointerLeave: vi.fn(),
+  style: { touchAction: "pan-y pinch-zoom" as const },
 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
@@ -40,9 +43,21 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 }))
 
 vi.mock("@/hooks/useFocusTrap", () => ({
-  default: ({ active, initialFocus }: { active: boolean; initialFocus?: () => unknown }) => {
+  default: ({
+    active,
+    initialFocus,
+    onPause,
+    onUnpause,
+  }: {
+    active: boolean
+    initialFocus?: () => unknown
+    onPause?: () => void
+    onUnpause?: () => void
+  }) => {
     focusTrapMocks.active.push(active)
     focusTrapMocks.initialFocus = initialFocus
+    focusTrapMocks.onPause = onPause
+    focusTrapMocks.onUnpause = onUnpause
     if (focusTrapMocks.invokeInitialFocusDuringRender) {
       focusTrapMocks.initialFocusResults.push(initialFocus?.())
     }
@@ -75,12 +90,17 @@ vi.mock("react-i18next", () => ({
 }))
 
 // Mock useSwipe
+const swipeOptions = vi.hoisted(() => [] as { pinchZoom?: boolean }[])
 vi.mock("@/hooks/useSwipe", () => ({
-  useSwipe: () => swipeMocks,
+  useSwipe: (options: { pinchZoom?: boolean }) => {
+    swipeOptions.push(options)
+    return swipeMocks
+  },
 }))
 
 beforeEach(() => {
   vi.clearAllMocks()
+  swipeOptions.length = 0
   motionMocks.prefersReducedMotion = false
   mediaQueryMocks.queries.length = 0
   translationMocks.namespaces.length = 0
@@ -89,6 +109,8 @@ beforeEach(() => {
   translationMocks.progressOptions.length = 0
   focusTrapMocks.active.length = 0
   focusTrapMocks.initialFocus = undefined
+  focusTrapMocks.onPause = undefined
+  focusTrapMocks.onUnpause = undefined
   focusTrapMocks.invokeInitialFocusDuringRender = false
   focusTrapMocks.initialFocusResults.length = 0
   document.body.style.overflow = ""
@@ -135,11 +157,15 @@ describe("StoryViewer", () => {
     stories: mockStories,
     activeStoryIndex: 0,
     progress: 0,
+    run: { key: "1#1:0", offsetMs: 0, durationMs: 6500, paused: false },
     onClose: vi.fn(),
     onNext: vi.fn(),
     onPrev: vi.fn(),
     onPause: vi.fn(),
     onResume: vi.fn(),
+    pausedByUser: false,
+    onTogglePause: vi.fn(),
+    onCoveredChange: vi.fn(),
   }
 
   const renderViewer = (props = {}) => {
@@ -371,6 +397,22 @@ describe("StoryViewer", () => {
     expect(handleClose).toHaveBeenCalled()
   })
 
+  it("offers a labelled pause button that becomes a play button while paused by the user", async () => {
+    const user = userEvent.setup()
+    const onTogglePause = vi.fn()
+    const view = await renderViewer({ onTogglePause })
+    const pause = screen.getByRole("button", { name: "stories.viewer.aria.pause" })
+    expect(screen.getByRole("status")).toBeEmptyDOMElement()
+
+    await user.click(pause)
+    expect(onTogglePause).toHaveBeenCalledOnce()
+
+    view.rerender(<StoryViewer {...defaultProps} onTogglePause={onTogglePause} pausedByUser />)
+    expect(screen.queryByRole("button", { name: "stories.viewer.aria.pause" })).toBeNull()
+    expect(screen.getByRole("button", { name: "stories.viewer.aria.play" })).toBeInTheDocument()
+    expect(screen.getByRole("status")).toHaveTextContent("stories.viewer.status.paused")
+  })
+
   it("calls onNext when next button clicked", async () => {
     const user = userEvent.setup()
     const handleNext = vi.fn()
@@ -425,10 +467,7 @@ describe("StoryViewer", () => {
         stories={[{ ...mockStories[0]!, cta_url: "mailto:stories@example.com" }]}
       />
     )
-    expect(screen.getByRole("link", { name: "stories.viewer.openLink" })).toHaveAttribute(
-      "href",
-      "mailto:stories@example.com"
-    )
+    expect(screen.queryByRole("link", { name: "stories.viewer.openLink" })).not.toBeInTheDocument()
   })
 
   it("normalizes CTA URLs and preserves the next-story preload contract", async () => {
@@ -476,15 +515,24 @@ describe("StoryViewer", () => {
         stories={[{ ...mockStories[0]!, cta_url: "prefixhttps://example.com" }]}
       />
     )
-    const prefixedLink = screen.getByRole("link", { name: "stories.viewer.openLink" })
-    expect(prefixedLink).toHaveAttribute("href", "prefixhttps://example.com")
-    expect(prefixedLink).not.toHaveAttribute("target", "_blank")
+    expect(screen.queryByRole("link", { name: "stories.viewer.openLink" })).not.toBeInTheDocument()
   })
 
-  it("distinguishes HTTP and HTTPS external CTAs while keeping relative links same-window", async () => {
+  it("distinguishes HTTP and HTTPS external CTAs while keeping internal paths same-window", async () => {
     const { rerender } = await renderViewer({
-      stories: [{ ...mockStories[0]!, cta_url: "http://example.com/story" }],
+      stories: [{ ...mockStories[0]!, cta_url: "/events" }],
     })
+    expect(screen.getByRole("link", { name: "stories.viewer.openLink" })).not.toHaveAttribute(
+      "target",
+      "_blank"
+    )
+
+    rerender(
+      <StoryViewer
+        {...defaultProps}
+        stories={[{ ...mockStories[0]!, cta_url: "http://example.com/story" }]}
+      />
+    )
     expect(screen.getByRole("link", { name: "stories.viewer.openLink" })).toHaveAttribute(
       "target",
       "_blank"
@@ -496,10 +544,7 @@ describe("StoryViewer", () => {
         stories={[{ ...mockStories[0]!, cta_url: "relative/story" }]}
       />
     )
-    expect(screen.getByRole("link", { name: "stories.viewer.openLink" })).not.toHaveAttribute(
-      "target",
-      "_blank"
-    )
+    expect(screen.queryByRole("link", { name: "stories.viewer.openLink" })).not.toBeInTheDocument()
   })
 
   it("uses an aria-label when the story has no title and ignores blank CTA urls", async () => {
@@ -635,32 +680,38 @@ describe("StoryViewer", () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it("uses reduced-motion progress settings", async () => {
-    motionMocks.prefersReducedMotion = true
-    await renderViewer({ progress: 35 })
-    const bar = screen.getAllByRole("progressbar")[0]!
-    expect(bar.firstElementChild?.className).toContain("motion-reduce:transition-none")
-    expect(bar.firstElementChild).not.toHaveClass("transition-all")
-    expect(bar).toHaveAttribute("aria-live", "polite")
-  })
-
-  it("fills the current segment statically under reduced motion", async () => {
+  it("steps the active segment through real progress under reduced motion", async () => {
     motionMocks.prefersReducedMotion = true
     const stories = [
       mockStories[0]!,
       mockStories[1]!,
       { ...mockStories[1]!, id: "3", title: "Story 3" },
     ]
-    // Without auto-advance the parent's progress stays at 0.
-    await renderViewer({ stories, activeStoryIndex: 1, progress: 0 })
+    // Playback still runs: the active segment shows its stepped progress, not a full bar.
+    await renderViewer({ stories, activeStoryIndex: 1, progress: 36 })
     const bars = screen.getAllByRole("progressbar")
-    expect(bars.map((bar) => bar.getAttribute("aria-valuenow"))).toEqual(["100", "100", "0"])
-    expect(bars.map((bar) => (bar.firstElementChild as HTMLElement).style.width)).toEqual([
-      "100%",
-      "100%",
-      "0%",
+    expect(bars.map((bar) => bar.getAttribute("aria-valuenow"))).toEqual(["100", "36", "0"])
+    expect(bars.map((bar) => (bar.firstElementChild as HTMLElement).style.transform)).toEqual([
+      "scaleX(1)",
+      "scaleX(0.36)",
+      "scaleX(0)",
     ])
+    for (const bar of bars) {
+      expect(bar.firstElementChild).not.toHaveClass("animate-story-progress")
+      expect((bar.firstElementChild as HTMLElement).style.animationDuration).toBe("")
+    }
     expect(bars.map((bar) => bar.getAttribute("aria-live"))).toEqual([null, "polite", null])
+  })
+
+  it("reports when another dialog covers the viewer and when it returns", async () => {
+    const onCoveredChange = vi.fn()
+    await renderViewer({ onCoveredChange })
+    expect(onCoveredChange).not.toHaveBeenCalled()
+
+    focusTrapMocks.onPause?.()
+    expect(onCoveredChange).toHaveBeenLastCalledWith(true)
+    focusTrapMocks.onUnpause?.()
+    expect(onCoveredChange.mock.calls).toEqual([[true], [false]])
   })
 
   it("fits the cover inside the stage instead of cropping it", async () => {
@@ -685,12 +736,11 @@ describe("StoryViewer", () => {
     expect(imageOverlay).not.toHaveClass("pt-12", "sm:pt-16")
     // The copy sits on a solid scrim: no inline gradient or backdrop filter.
     expect(imageOverlay).not.toHaveAttribute("style")
-    expect(screen.getAllByRole("progressbar")[0]!.firstElementChild).toHaveClass(
-      "bg-white",
-      "transition-all",
-      "duration-rapid",
-      "ease-linear"
-    )
+    const activeFill = screen.getAllByRole("progressbar")[0]!.firstElementChild as HTMLElement
+    expect(activeFill).toHaveClass("bg-white", "origin-left", "animate-story-progress")
+    expect(activeFill).not.toHaveClass("transition-all")
+    expect(activeFill.style.animationDuration).toBe("6500ms")
+    expect(activeFill.style.animationPlayState).toBe("running")
 
     firstRender.unmount()
     await renderViewer({ stories: [{ ...mockStories[0]!, cta_url: "/events" }] })
@@ -747,8 +797,11 @@ describe("StoryViewer", () => {
     const imageDialog = screen.getByRole("dialog", { name: "Story 1" })
     const imageStage = imageDialog.querySelector('[class*="aspect-9/16"]')!
     expect(imageStage).toHaveClass("bg-black", "rounded-none")
-    expectBaseUtility(imageStage as HTMLElement, "--tw-pan-y", "pan-y")
-    expectBaseUtility(imageStage as HTMLElement, "--tw-pinch-zoom", "pinch-zoom")
+    // The stage asks the swipe hook for pinch zoom and applies the touch-action
+    // the hook returns, so horizontal drags reach the swipe handlers.
+    expect(swipeOptions.length).toBeGreaterThan(0)
+    expect(swipeOptions.every((options) => options.pinchZoom === true)).toBe(true)
+    expect((imageStage as HTMLElement).style.touchAction).toBe("pan-y pinch-zoom")
     const imageOverlay = imageStage.querySelector('[class*="absolute bottom-0"]')!
     expect(imageOverlay).toHaveClass("bg-cover-scrim")
     expect(imageOverlay).not.toHaveAttribute("style")
@@ -829,5 +882,42 @@ describe("StoryViewer", () => {
     expect(document.body.style.overflow).toBe("hidden")
     rerender(<Shell locked={false} activeStoryIndex={null} />)
     expect(document.body.style.overflow).toBe("")
+  })
+
+  it("ignores unsafe cta_url schemes, control chars, and hardens external links", async () => {
+    const unsafeUrls = [
+      "javascript:alert(1)",
+      "javascript\t:alert(1)",
+      "\u0001javascript:alert(1)",
+      "java\u007fscript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "file:///etc/passwd",
+      "https:evil.example",
+      "//evil.example/phish",
+      "/\\evil.example",
+      ["https://user", "pass@example.com/phish"].join(":"),
+    ]
+    const { rerender } = await renderViewer({
+      stories: [{ ...mockStories[0]!, cta_url: unsafeUrls[0] }],
+    })
+    for (const unsafeUrl of unsafeUrls) {
+      rerender(
+        <StoryViewer {...defaultProps} stories={[{ ...mockStories[0]!, cta_url: unsafeUrl }]} />
+      )
+      expect(
+        screen.queryByRole("link"),
+        `expected ${JSON.stringify(unsafeUrl)} to be rejected`
+      ).not.toBeInTheDocument()
+    }
+
+    rerender(
+      <StoryViewer
+        {...defaultProps}
+        stories={[{ ...mockStories[0]!, cta_url: "https://example.edu/news" }]}
+      />
+    )
+    const external = screen.getByRole("link")
+    expect(external).toHaveAttribute("href", "https://example.edu/news")
+    expect(external).toHaveAttribute("rel", "noreferrer")
   })
 })

@@ -1,74 +1,14 @@
 from __future__ import annotations
 
-import sys
-from dataclasses import dataclass
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 from fastapi import status
 from starlette.requests import Request
 from starlette.responses import Response
 
-_MISSING = object()
-_STUBBED_MODULE_NAMES = (
-    "app.api.deps",
-    "app.core.middleware",
-    "app.core.ratelimit",
-    "app.cqrs.queries",
-)
-_ORIGINAL_MODULES = {
-    name: sys.modules.get(name, _MISSING) for name in _STUBBED_MODULE_NAMES
-}
-
-
-def _install_lightweight_imports() -> None:
-    deps = ModuleType("app.api.deps")
-    deps.get_current_user = lambda: None
-    sys.modules.setdefault("app.api.deps", deps)
-
-    middleware = ModuleType("app.core.middleware")
-
-    def ensure_vary_header(response, value: str) -> None:
-        response.headers["Vary"] = value
-
-    middleware._ensure_vary_header = ensure_vary_header
-    sys.modules.setdefault("app.core.middleware", middleware)
-
-    ratelimit = ModuleType("app.core.ratelimit")
-    ratelimit.sensitive_route_limit = lambda: (lambda: None)
-    sys.modules.setdefault("app.core.ratelimit", ratelimit)
-
-    queries = ModuleType("app.cqrs.queries")
-
-    @dataclass
-    class StatsQuery:
-        kind: str
-        user_id: object
-        period_key: str
-        period_days: int
-        locale: str
-        if_none_match: str | None
-        skip_cache: bool
-
-    class StatsHandler:
-        async def handle(self, query):  # pragma: no cover - supplied by tests
-            raise NotImplementedError
-
-    queries.GetStatsQuery = StatsQuery
-    queries.GetStatsHandler = StatsHandler
-    sys.modules.setdefault("app.cqrs.queries", queries)
-
-
-_install_lightweight_imports()
-
 from app.api import stats
 from tests.conftest import call_injected
-
-for _name, _original in _ORIGINAL_MODULES.items():
-    if _original is _MISSING:
-        sys.modules.pop(_name, None)
-    else:
-        sys.modules[_name] = _original
 
 
 class _Handler:

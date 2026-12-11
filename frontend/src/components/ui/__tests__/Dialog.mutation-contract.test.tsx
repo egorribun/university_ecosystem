@@ -1,5 +1,6 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import i18n from "@/i18n/config"
 
 const focusTrap = vi.hoisted(() => ({
   options: null as Record<string, unknown> | null,
@@ -28,7 +29,17 @@ describe("Dialog mutation contracts", () => {
     )
 
     const defaultDialog = await screen.findByRole("dialog", { name: "Default size" })
-    expect(defaultDialog).toHaveClass("relative", "z-surface", "w-full", "max-w-(--dialog-max-w)")
+    expect(defaultDialog).toHaveClass(
+      "relative",
+      "z-surface",
+      "w-full",
+      "max-w-(--dialog-max-w)",
+      "px-4",
+      "sm:px-6",
+      "max-h-[calc(100dvh-2rem)]"
+    )
+    expect(defaultDialog.parentElement).toHaveClass("px-fluid-x", "py-fluid-y")
+    expect(defaultDialog.parentElement).not.toHaveClass("p-0")
     expect(defaultDialog).toHaveClass("sm:max-w-[32rem]", "focus:outline-none")
     expect(defaultDialog).toHaveClass(
       "rounded-xl",
@@ -76,7 +87,15 @@ describe("Dialog mutation contracts", () => {
     )
 
     const dialog = await screen.findByRole("dialog", { name: "Full screen" })
-    expect(dialog).toHaveClass("h-dvh", "max-h-dvh", "rounded-none", "bg-surface")
+    expect(dialog).toHaveClass(
+      "h-dvh",
+      "max-h-dvh",
+      "rounded-none",
+      "bg-surface",
+      "px-4",
+      "sm:px-6"
+    )
+    expect(dialog.parentElement).toHaveClass("p-0", "sm:px-fluid-x", "sm:py-fluid-y")
     expect(dialog).toHaveClass("sm:rounded-xl", "sm:border", "sm:shadow-md")
     expect(dialog.className).not.toMatch(/glass|backdrop-blur|ring-white/)
     expect(document.querySelector("[data-dialog-root] [aria-hidden='true']")).toHaveClass(
@@ -171,6 +190,13 @@ describe("Dialog mutation contracts", () => {
     expect(dialog).not.toHaveAttribute("aria-describedby")
 
     view.rerender(
+      <Dialog open onClose={vi.fn()}>
+        content
+      </Dialog>
+    )
+    expect(await screen.findByRole("dialog", { name: "Close" })).toBeInTheDocument()
+
+    view.rerender(
       <Dialog open onClose={vi.fn()} title="Added title" subtitle="Added subtitle">
         content
       </Dialog>
@@ -179,6 +205,22 @@ describe("Dialog mutation contracts", () => {
       expect(screen.getByRole("dialog", { name: "Added title" })).toHaveAttribute("aria-labelledby")
     })
     expect(screen.getByRole("dialog", { name: "Added title" })).toHaveAttribute("aria-describedby")
+  })
+
+  it("localizes the default close button label when closeLabel is omitted", async () => {
+    const previousLanguage = i18n.language
+    await i18n.changeLanguage("ru")
+    try {
+      const view = render(
+        <Dialog open onClose={vi.fn()} title="Локализованный">
+          content
+        </Dialog>
+      )
+      expect(await screen.findByRole("button", { name: "Закрыть" })).toBeInTheDocument()
+      view.unmount()
+    } finally {
+      await i18n.changeLanguage(previousLanguage)
+    }
   })
 
   it.each([

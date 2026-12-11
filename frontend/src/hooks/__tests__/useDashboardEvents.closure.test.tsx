@@ -70,7 +70,9 @@ describe("useDashboardEvents closure", () => {
     )
     const request = mockGet.mock.calls[0]?.[1] as { validateStatus: (status: number) => boolean }
     expect(request.validateStatus(200)).toBe(true)
-    expect(request.validateStatus(399)).toBe(true)
+    expect(request.validateStatus(304)).toBe(true)
+    expect(request.validateStatus(302)).toBe(false)
+    expect(request.validateStatus(399)).toBe(false)
     expect(request.validateStatus(400)).toBe(false)
   })
 
@@ -95,7 +97,7 @@ describe("useDashboardEvents closure", () => {
     })
   })
 
-  it("returns the cached snapshot for 304 and uses an empty snapshot without cache", async () => {
+  it("returns the cached snapshot for 304 and throws when 304 arrives without cache", async () => {
     const client = new QueryClient()
     const options = createDashboardEventsQueryOptions(client)
     const previous = { items: [event("cached", "2026-01-01")] }
@@ -108,22 +110,7 @@ describe("useDashboardEvents closure", () => {
 
     client.removeQueries({ queryKey: dashboardEventsQueryKey })
     mockGet.mockResolvedValueOnce({ status: 304, data: undefined })
-    await expect(options.queryFn(context(client))).resolves.toEqual({ items: [] })
-
-    mockGet.mockResolvedValueOnce({
-      status: 304,
-      data: { items: [event("304-body", "2026-02-01", null)] },
-    })
-    await expect(options.queryFn(context(client))).resolves.toEqual({
-      items: [
-        {
-          id: "304-body",
-          title: "304-body",
-          starts_at: "2026-02-01",
-          location: null,
-        },
-      ],
-    })
+    await expect(options.queryFn(context(client))).rejects.toThrow("304 Not Modified")
   })
 
   it("projects valid display fields and rejects malformed cached snapshots", () => {
@@ -184,6 +171,9 @@ describe("useDashboardEvents closure", () => {
   it("rejects malformed item collections and prefetches through the canonical options", async () => {
     const client = new QueryClient()
     const options = createDashboardEventsQueryOptions(client)
+
+    mockGet.mockResolvedValueOnce({ status: 200, data: null })
+    await expect(options.queryFn(context(client))).resolves.toEqual({ items: [] })
 
     mockGet.mockResolvedValueOnce({ status: 200, data: { items: { invalid: true } } })
     await expect(options.queryFn(context(client))).resolves.toEqual({ items: [] })

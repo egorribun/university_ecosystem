@@ -4,7 +4,7 @@
 в истории файла: `git log -- docs/superpowers/plans/STATUS.md`. Покрытие строк ТЗ — в
 [матрице трассируемости](../../testing/mvp-traceability-matrix.md).
 
-## Текущий срез — 2026-12-03
+## Текущий срез — 2026-12-09
 
 ### Интеграция в `egorribun` поверх `main` `60ab05e1f`
 
@@ -14,7 +14,7 @@
 - PDF-экспорт активности и HTML писем используют Onest; 18 записей происхождения шрифта (264–281) перепривязаны один к одному ([ADR-047](../../adr/ADR-047-risk-based-quality-policy.md#pdf-export-font-provenance-rebind-owner-approved-2026-12-03)).
 - `create-admin` при сбросе пароля существующего администратора гасит его неиспользованные ссылки сброса пароля; тестовая роль RLS получила только нужные права на `password_reset_tokens`.
 - Production работает по времени кампуса Europe/Moscow: типизированный `backend.config.campusTimezone` в Helm (production-ветка `deploy-helm.sh`) и `CAMPUS_TIMEZONE` в production Compose; код, разработка и CI остаются в UTC ([ADR-047](../../adr/ADR-047-risk-based-quality-policy.md#campus-timezone-chart-source-projection-owner-approved-2026-12-03)).
-- DOMPurify 3.5.0 закрывает GHSA-qm7q-q8h9-jg8q (moderate) и GHSA-hrxw-jjj6-2g2j (high), из-за которых обязательные проверки Node.js Dependency Audit и Review Dependencies падали на PR #1782: override поднят до `>=3.4.18`, затем до `>=3.5.0`, в lock каждый раз изменены только версия, tarball и integrity записи `node_modules/dompurify`; 3.5.1 моложе семидневного минимального возраста релиза и не выбрана. Проекционные компаньоны SafeHtml и записи 451 и 494 перепривязаны один к одному только по identity, как требует решение D3; владелец одобрил обе перепривязки 2026-12-04 ([3.4.18](../../adr/ADR-047-risk-based-quality-policy.md#dompurify-3418-security-floor-projection-rebind-owner-approved-2026-12-04), [3.5.0](../../adr/ADR-047-risk-based-quality-policy.md#dompurify-350-security-floor-projection-rebind-owner-approved-2026-12-04)). minimatch 11.0.10 закрывает GHSA-3924-r96c-gp9w (low), из-за которого Node.js Dependency Audit падает с 2026-12-04: пин devDependencies, override `minimatch@>=10` и зависимость адаптера `minimatch-3-compat` подняты с 11.0.8, в lock изменены эти две ссылки и версия, tarball и integrity записи `node_modules/minimatch`. Проекции SafeHtml не выбирают minimatch, записи 451 и 494 не меняются; досрочное принятие — в [runbook](../../DEPENDENCY_COOLDOWN_EMERGENCY.md#exact-minimatch-security-exception-2026-12-05).
+- DOMPurify 3.5.0 закрывает GHSA-qm7q-q8h9-jg8q (moderate) и GHSA-hrxw-jjj6-2g2j (high), из-за которых обязательные проверки Node.js Dependency Audit и Review Dependencies падали на PR #1782: override поднят до `>=3.4.18`, затем до `>=3.5.0`, в lock каждый раз изменены только версия, tarball и integrity записи `node_modules/dompurify`; 3.5.1 моложе семидневного минимального возраста релиза и не выбрана. Проекционные компаньоны SafeHtml и записи 451 и 494 перепривязаны один к одному только по identity, как требует решение D3; владелец одобрил обе перепривязки 2026-12-04 ([3.4.18](../../adr/ADR-047-risk-based-quality-policy.md#dompurify-3418-security-floor-projection-rebind-owner-approved-2026-12-04), [3.5.0](../../adr/ADR-047-risk-based-quality-policy.md#dompurify-350-security-floor-projection-rebind-owner-approved-2026-12-04)). minimatch 11.0.10 закрывает GHSA-3924-r96c-gp9w (low), из-за которого Node.js Dependency Audit падал с 2026-12-04; исключение созрело и закрыто 2026-12-08 ([runbook](../../DEPENDENCY_COOLDOWN_EMERGENCY.md#exact-minimatch-security-exception-2026-12-05)). serde_json 1.0.157 закрывает RUSTSEC-2026-0649, RUSTSEC-2026-0650 и RUSTSEC-2026-0659 во всех трёх Rust lockfile (`frontend/rust-crypto`, `frontend/wasm-sanitizer` и `native/rust_ext` по расширению владельца от 2026-12-08); временный allowlist в `native/rust_ext/deny.toml` и `security/audit-allowlist.yaml` снят, единое окно охлаждения действует до `2026-12-14 03:08 UTC` ([runbook](../../DEPENDENCY_COOLDOWN_EMERGENCY.md#exact-serde_json-security-exception-2026-12-07), [ADR-047](../../adr/ADR-047-risk-based-quality-policy.md)).
 
 ### `main`
 
@@ -67,8 +67,8 @@ The current policy-file inventory is **524 dispositions / 242 baseline identitie
 | --- | --- |
 | 1. Решение и документы | Выполнен. |
 | 2. Q1 и Q4 в CI | Интегрированы. Каждый новый SHA требует свежих required-check results. |
-| 3. Core и продукт | Полный Core на `52bd1ee19` и историческая пара AUD-154 прошли. Локальные проверки R23, R29, R40, R59, R67 и R83 прошли (см. ниже). Пакеты A, B и C ([#1766](https://github.com/egorribun/university_ecosystem/pull/1766)) добавили правки и тесты для строк R12, R13, R13b, R14, R15, R17, R18, R19b, R32, R33, R35, R39b, R43, R47, R48, R56, R58, R62, R78 и R88. На интегрированном источнике группа E (R07, R10, R20, R33, R54, R62, R72, R74, R78, R85 и R86) получила live-спеки и unit-тесты; на стенде они ещё не запускались. Live-коллекция — 274 теста в 71 файле; полный прогон должен дать 266 passed и 8 утверждённых skip. Остаются приёмка строк матрицы на подписанном стенде и Core на финальном SHA кандидата. |
-| 4. Визуал и performance | Исправления ревью пакета 96 PNG влиты в #1770. Минималистичный редизайн (ADR-057) интегрирован; снимки экранов для утверждения владельцем снимаются на стенде с интегрированным источником, после утверждения — `approval.json` и Linux-эталоны. |
+| 3. Core и продукт | Полный Core на `52bd1ee19` и историческая пара AUD-154 прошли. Локальные проверки R23, R29, R40, R59, R67 и R83 прошли (см. ниже). Пакеты A, B и C ([#1766](https://github.com/egorribun/university_ecosystem/pull/1766)) добавили правки и тесты для строк R12, R13, R13b, R14, R15, R17, R18, R19b, R32, R33, R35, R39b, R43, R47, R48, R56, R58, R62, R78 и R88. На интегрированном источнике группа E (R07, R10, R20, R33, R54, R62, R72, R74, R78, R85 и R86) получила live-спеки и unit-тесты; на стенде они ещё не запускались. Live-коллекция — 276 тестов в 72 файлах (с 2026-12-06 добавлен `auth-logout.live.spec.ts` для выхода из меню аккаунта); полный прогон должен дать 268 passed и 8 утверждённых skip. Остаются приёмка строк матрицы на подписанном стенде и Core на финальном SHA кандидата. |
+| 4. Визуал и performance | Пакет 96 PNG редизайна ADR-057 снят на `b08abf0e8` (0 axe/hydration/HTTP ошибок, UI неизменен до `072d240f4`) и утверждён владельцем 2026-12-09 (`frontend/visual-baselines/live/package-1-adr057/approval.json`); Linux-эталоны `visual.spec.ts` обновлены в контейнере `playwright:v1.65.1-noble`. |
 | 5. Security, ledger, данные | Аудит 512/512. Restore DB/S3 повторён на стенде пакета экранов (ниже). Независимое review auth, сессий и данных (2026-12-02): 0 critical/high; два medium (ссылки сброса пароля после смены email/пароля, обход блокировки параллельными входами) и два low исправлены и влиты в #1770. Сброс пароля администратора через CLI гасит ссылки сброса (интеграция). |
 | 6. Выпуск | Предварительные проверки на `7e54feee` нужно повторить на финальном RC. Приёмка кандидата, freeze и публикация v1.0.0 ожидаются. |
 
@@ -109,9 +109,9 @@ Snapshot снят под владельцем схемы: роль прилож�
   другое исключение — только с согласия владельца.
 - Демо-изображения хранятся в репозитории (2026-11-21).
 - Dependabot принимается коммитом владельца; мажорные обновления разрешены (2026-11-22). Манифесты
-  привязаны проекцией D1–D4 (ADR-047). maplibre-gl 6.19.0 принят (ADR-049 — 292 KiB, 2026-11-25).
-  jsdom 31 принят. `@lhci/cli` держится на 0.15.1: 0.16 тянет `sentry` под FSL-1.1-Apache-2.0;
-  Dependabot его игнорирует (2026-11-24).
+  привязаны проекцией D1–D4 (ADR-047). maplibre-gl держится на 6.19.0 (ADR-049 — 292 KiB; 6.20.0 весит 295,07 KiB).
+  jsdom 31 принят. `@lhci/cli` держится на 0.15.1 (FSL-1.1 в 0.16); корневой `semantic-release` держится на 25.0.9
+  (26.0.1 требует Node ≥ 26.13 против закреплённой 24.21.0). Dependabot игнорирует `@lhci/cli` (2026-11-24).
 - Мутационные линии вне объёма MVP (2026-11-13).
 - Для frozen RC использовать smoke на X и release с Y после проверки ancestry и единственной
   разницы `quality/frozen-rc.json`.
@@ -125,13 +125,13 @@ Snapshot снят под владельцем схемы: роль прилож�
 - #1748 и #1749: одно изолированное разрешение по официальному PyPI без сборок; запись 213 перепривязана к
   charset-normalizer 3.5.3 с прежними категорией и сроком. Пакет 96 PNG переснимается на почти финальном
   источнике (2026-11-30).
-- Досрочно приняты: cross-spawn 7.1.2 (до 2026-12-06 03:57 UTC), OpenSSL 3.5.10-r0 и apk-tools 3.0.11-r0 в Caddy
-  (до 2026-12-08), BusyBox 1.37.0-r31 в Caddy и r32 в runtime frontend (до 2026-12-08 09:54 UTC, решение 2026-12-03),
-  minimatch 11.0.10 во frontend (до 2026-12-07 19:39 UTC, решение 2026-12-05). Исключение semver 3.1.3 закрыто
-  2026-12-03. Запись 483 перепривязана к доказательству baseline с часами ревизии 202607020001 на моменте baseline (2026-12-01).
-- OpenSSL 3.5.10-r0 досрочно принят и в runtime frontend (до 2026-12-08 15:27 UTC). Из #1752 отложены до
-  выпуска setup-uv, codeql-action и TruffleHog; cargo-deny-action 2.1.4 принят с явным `unmaintained = "all"`;
-  webtransport-go 0.14.0 — после 2026-12-06 08:39 UTC. Смена роли на admin и обратно через API отклоняется:
+- Активное досрочное исключение одно: `serde_json 1.0.157` во всех трёх Rust lockfile (`frontend/rust-crypto`,
+  `frontend/wasm-sanitizer`, `native/rust_ext`) до `2026-12-14 03:08 UTC` (временный allowlist снят 2026-12-08).
+  Закрыты 2026-12-08 по истечении окна: Caddy `OpenSSL 3.5.10-r0`/`apk-tools 3.0.11-r0`, frontend `OpenSSL 3.5.10-r0`,
+  BusyBox `1.37.0-r31`/`r32`, `minimatch 11.0.10` (ранее: `semver 3.1.3` и `cross-spawn 7.1.2`). Запись 483 перепривязана к baseline (2026-12-01).
+- Созревшие обновления Dependabot (`#1786` 31 пакет frontend, `#1787` 6/10 Actions, `#1788`–`#1790` Go с удержанием `go-spiffe v2.9.0`/`go-jose v4.1.7`) интегрированы 2026-12-08; из #1752 отложены
+  `codeql-action` и `TruffleHog`; `cargo-deny-action 2.1.4` принят с явным `unmaintained = "all"`;
+  `webtransport-go 0.14.0` принят в ws-hub после 2026-12-06 08:39 UTC. Смена роли на admin и обратно через API отклоняется:
   admin-права SpiceDB выдаёт оператор (ADR-008, 2026-12-02).
 - Live Web Push: выдержка 15 с и до двух переподписок (2026-11-25); ожидания: нативное 120 с, проба 60 с (2026-11-26);
   непоказанная проба повторяется один раз через 25 с в том же окне 60 с (2026-11-29).
@@ -145,6 +145,6 @@ Snapshot снят под владельцем схемы: роль прилож�
 ## Следующие шаги
 
 1. Опубликовать интеграцию из `egorribun`, получить push CI и обязательные проверки на её SHA.
-2. Прогнать полный live-набор на стенде с интегрированным источником (274 теста: 266 passed и 8 утверждённых skip, включая группу E) и снять экраны редизайна для утверждения владельцем; после утверждения подготовить `approval.json` и Linux-эталоны.
-3. Закрыть досрочные исключения по границам: cross-spawn 2026-12-06; Caddy OpenSSL/apk-tools, frontend OpenSSL и BusyBox 2026-12-08; принять webtransport-go 0.14.0 после 2026-12-06.
+2. Прогнать полный live-набор на стенде с интегрированным источником (276 тестов: 268 passed и 8 утверждённых skip, включая группу E и выход из меню аккаунта); пакет 96 PNG редизайна ADR-057 утверждён владельцем 2026-12-09 (`frontend/visual-baselines/live/package-1-adr057/approval.json`), Linux-эталоны обновлены.
+3. Закрыть оставшееся досрочное исключение `serde_json 1.0.157` (три Rust lockfile) после 2026-12-14 03:08 UTC (пять созревших исключений 2026-12-07/08 закрыты).
 4. Выпуск по §8 [мастер-плана](MVP_MASTER_PLAN.md): на финальном `main` push CI, полный Core, focused и nightly, приёмка строк этапа 3 на подписанном стенде; затем freeze, smoke на X и выпуск с Y, публикация образов и v1.0.0 — по решениям владельца.

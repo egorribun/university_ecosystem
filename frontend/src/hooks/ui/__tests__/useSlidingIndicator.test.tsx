@@ -90,4 +90,42 @@ describe("useSlidingIndicator", () => {
 
     expect(result.current).toEqual({ left: 4, top: 3, width: 80, height: 32 })
   })
+
+  it("handles active keys with quotes, brackets, or spaces safely", () => {
+    const specialKey = 'tab-"one" [1]\\x'
+    const container = document.createElement("div")
+    const target = document.createElement("button")
+    target.setAttribute("data-tab-key", specialKey)
+    container.appendChild(target)
+    container.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 40 }) as DOMRect
+    target.getBoundingClientRect = () => ({ left: 12, top: 4, width: 60, height: 24 }) as DOMRect
+    const ref = { current: container } as RefObject<HTMLElement | null>
+
+    const { result } = renderHook(() => useSlidingIndicator(ref, specialKey))
+    expect(result.current).toEqual({ left: 12, top: 4, width: 60, height: 24 })
+  })
+
+  it.each([
+    {
+      label: "CSS.escape present",
+      cssGlobal: { escape: vi.fn((v: string) => v.replace(/([^\w-])/g, "\\$1")) },
+    },
+    { label: "CSS without escape", cssGlobal: {} },
+    { label: "CSS undefined", cssGlobal: undefined },
+  ])("escapes attribute selectors cleanly when $label", ({ cssGlobal }) => {
+    vi.stubGlobal("CSS", cssGlobal)
+    const container = document.createElement("div")
+    const target = document.createElement("button")
+    target.setAttribute("data-custom:key", "item-1")
+    container.appendChild(target)
+    container.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 40 }) as DOMRect
+    target.getBoundingClientRect = () => ({ left: 10, top: 6, width: 50, height: 20 }) as DOMRect
+    const ref = { current: container } as RefObject<HTMLElement | null>
+
+    const { result } = renderHook(() => useSlidingIndicator(ref, "item-1", "data-custom:key"))
+    expect(result.current).toEqual({ left: 10, top: 6, width: 50, height: 20 })
+    if (cssGlobal && "escape" in cssGlobal) {
+      expect(cssGlobal.escape).toHaveBeenCalledWith("data-custom:key")
+    }
+  })
 })

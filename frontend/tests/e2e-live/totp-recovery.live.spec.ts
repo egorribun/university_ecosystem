@@ -434,7 +434,9 @@ test("TOTP enrollment enables login and recovery codes are single-use", async ({
     const enrollmentConfirmation = await enrollmentConfirmationPromise
     expect(enrollmentConfirmation.status()).toBe(200)
     await expect(
-      page.getByText(/Приложение-аутентификатор подключено|Authenticator app connected/iu)
+      page
+        .getByRole("status")
+        .filter({ hasText: /Приложение-аутентификатор подключено|Authenticator app connected/iu })
     ).toBeVisible()
 
     const recoveryCode = await issueOneRecoveryCode(page)

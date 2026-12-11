@@ -75,11 +75,14 @@ async def fake_cache(
     try:
         yield cache
     finally:
-        # Restore originals
+        # Restore originals without closing the session-scoped mock_global_redis
         core_cache.news_cache._redis = orig_news_redis
         core_cache.news_cache.l1.clear()
 
-        await cache.close()
+        if cache._client is mock_global_redis:
+            cache._client = None
+        else:
+            await cache.close()
         cache_module.set_cache_backend(None)
         settings.cache_enabled = original_enabled
 

@@ -37,13 +37,26 @@ _REVIEWED_WORKFLOW_PIN_REPLACEMENTS = (
         b"actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0",
     ),
     (
-        b"astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3",
+        b"astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0",
         b"astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0",
     ),
     (
         b"azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0",
         b"azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1",
     ),
+)
+
+# CI-006: reverse the reviewed unfrozen-to-frozen uv sync hardening back to the
+# immutable v4 baseline for the two workflows whose v4 baseline had no frozen
+# dev syncs. Nightly already had two frozen dev syncs in v4, so its two CI-006
+# sites are bound with exact surrounding step context in _REVIEWED_NIGHTLY_HUNKS.
+_REVIEWED_FROZEN_SYNC_COUNTS = {
+    "manual-mutation-evidence.yml": 2,
+    "reusable-full-backend-mutation.yml": 5,
+}
+_REVIEWED_FROZEN_SYNC_REPLACEMENT = (
+    b"run: uv sync --frozen --group dev",
+    b"run: uv sync --group dev",
 )
 
 
@@ -195,7 +208,7 @@ _REVIEWED_NIGHTLY_HUNKS = (
       # recovery assertion is reported as NOT EVALUATED (never a pass); the
       # dry-run still validates configuration and every manifest offline.
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Run chaos loadtest dry-runs
         run: |
@@ -235,6 +248,27 @@ _REVIEWED_NIGHTLY_HUNKS = (
     (
         "curl --fail-with-body --silent --show-error --connect-timeout 10 --max-time 30 --output /dev/null --request POST",
         "curl --fail-with-body --silent --show-error --request POST",
+    ),
+    # CI-006: reverse only the exact two unfrozen uv sync sites frozen since v4.
+    (
+        """      - name: Install dependencies
+        run: uv sync --frozen --group dev
+
+      - name: Run real SeaweedFS S3 and SpiceDB contract cells""",
+        """      - name: Install dependencies
+        run: uv sync --group dev
+
+      - name: Run real SeaweedFS S3 and SpiceDB contract cells""",
+    ),
+    (
+        """      - name: Install dependencies
+        run: uv sync --frozen --group dev
+
+      - name: Prepare full chaos compose environment""",
+        """      - name: Install dependencies
+        run: uv sync --group dev
+
+      - name: Prepare full chaos compose environment""",
     ),
 )
 
@@ -699,6 +733,13 @@ def _normalize_reviewed_workflow_pins(name: str, source: bytes) -> bytes:
         assert source.count(current) == count, "reviewed action pin population changed"
         assert frozen not in source, "frozen action pin was reintroduced"
         source = source.replace(current, frozen)
+    if name in _REVIEWED_FROZEN_SYNC_COUNTS:
+        current_sync, frozen_sync = _REVIEWED_FROZEN_SYNC_REPLACEMENT
+        assert source.count(current_sync) == _REVIEWED_FROZEN_SYNC_COUNTS[name], (
+            "reviewed frozen uv sync population changed"
+        )
+        assert frozen_sync not in source, "unfrozen uv sync was reintroduced"
+        source = source.replace(current_sync, frozen_sync)
     return source
 
 

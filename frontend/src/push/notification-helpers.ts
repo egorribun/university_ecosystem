@@ -1,3 +1,5 @@
+import { resolveOptionalSameOriginUrl } from "@/notifications/contract"
+
 const fallbackNotifications = {
   en: {
     defaultTitle: "University Ecosystem",
@@ -134,6 +136,21 @@ export function parsePushEventData(
   }
 }
 
+const getNotificationOrigin = (): string =>
+  typeof self !== "undefined" && self.location?.origin
+    ? self.location.origin
+    : "https://notification.invalid"
+
+const isSafeActionKey = (key: string): boolean =>
+  key !== "__proto__" && key !== "prototype" && !Object.hasOwn(Object.prototype, key)
+
+const sanitizeNotificationUrlValue = (value: unknown): string | undefined => {
+  if (typeof value !== "string") return undefined
+  const trimmed = value.trim()
+  if (!trimmed) return undefined
+  return resolveOptionalSameOriginUrl(trimmed, getNotificationOrigin()) ? trimmed : undefined
+}
+
 export function buildNotificationDetails(payload: PushPayload): {
   title: string
   options: ExtendedNotificationOptions
@@ -148,18 +165,24 @@ export function buildNotificationDetails(payload: PushPayload): {
   const rawTitle = typeof payload.title === "string" ? payload.title.trim() : ""
   const title = rawTitle || getDefaultNotificationTitle()
 
+  const { actionUrls: _ignoredActionUrls, ...restRawData } = rawData ?? {}
+  const safeDataUrl = sanitizeNotificationUrlValue(rawData?.url)
+  const safePayloadUrl = sanitizeNotificationUrlValue(payload.url)
   const data: NotificationData = {
-    url: payload.url || "/",
-    ...(rawData ?? {}),
+    ...restRawData,
+    url: safeDataUrl || safePayloadUrl || "/",
   }
 
   const rawBody = typeof payload.body === "string" ? payload.body.trim() : ""
   const body = rawBody || getDefaultNotificationBody()
 
+  const safeIcon = sanitizeNotificationUrlValue(payload.icon)
+  const safeBadge = sanitizeNotificationUrlValue(payload.badge)
+
   const options: ExtendedNotificationOptions = {
     body,
-    icon: payload.icon || DEFAULT_ICON,
-    badge: payload.badge || payload.icon || DEFAULT_ICON,
+    icon: safeIcon ?? DEFAULT_ICON,
+    badge: safeBadge ?? safeIcon ?? DEFAULT_ICON,
     tag: payload.tag,
     data,
     requireInteraction: payload.requireInteraction,
@@ -179,20 +202,22 @@ export function buildNotificationDetails(payload: PushPayload): {
   }
 
   if (payload.actions?.length) {
-    const actionUrls: Record<string, string> = {}
+    const actionUrls: Record<string, string> = Object.create(null) as Record<string, string>
     const validActions: NotificationActionOption[] = []
     for (const action of payload.actions) {
       if (!action || typeof action !== "object") continue
       const key = typeof action.action === "string" ? action.action.trim() : ""
       const actionTitle = typeof action.title === "string" ? action.title.trim() : ""
-      if (!key || !actionTitle) continue
+      if (!key || !actionTitle || !isSafeActionKey(key)) continue
       const entry: NotificationActionOption = { action: key, title: actionTitle }
-      if (action.icon && typeof action.icon === "string") {
-        entry.icon = action.icon
+      const safeActionIcon = sanitizeNotificationUrlValue(action.icon)
+      if (safeActionIcon) {
+        entry.icon = safeActionIcon
       }
       validActions.push(entry)
-      if (action.url && typeof action.url === "string" && action.url.trim()) {
-        actionUrls[key] = action.url
+      const safeActionUrl = sanitizeNotificationUrlValue(action.url)
+      if (safeActionUrl) {
+        actionUrls[key] = safeActionUrl
       }
     }
     if (validActions.length) {

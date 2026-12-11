@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom"
-import { useEffect, useCallback } from "react"
+import { useEffect, useCallback, useSyncExternalStore } from "react"
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { X } from "lucide-react"
@@ -31,6 +31,10 @@ interface MobileMenuProps {
   prefersReducedMotion: boolean
   drawerTrapRef: React.RefObject<HTMLDivElement | null>
 }
+
+const subscribeToNothing = () => () => {}
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
 
 const drawerSpring = {
   type: "spring" as const,
@@ -106,8 +110,12 @@ export function MobileMenu({
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }))
   }
 
+  const isClient = useSyncExternalStore(subscribeToNothing, getClientSnapshot, getServerSnapshot)
+
   // Keep the trigger's ID reference valid without mounting a closed dialog.
-  if (!isOpen) return <div id="mobile-drawer" hidden />
+  if (!isOpen || !isClient) {
+    return <div id="mobile-drawer" hidden />
+  }
 
   return createPortal(
     <>
@@ -129,7 +137,7 @@ export function MobileMenu({
         id="mobile-drawer"
         role="dialog"
         aria-modal="true"
-        aria-label={t("navigation:aria.mobileMenu")}
+        aria-labelledby="mobile-drawer-title"
         aria-describedby="mobile-drawer-description"
         ref={drawerTrapRef}
         initial={{ x: "100%" }}
@@ -144,6 +152,9 @@ export function MobileMenu({
         tabIndex={-1}
         {...handlers}
       >
+        <h2 id="mobile-drawer-title" className="sr-only">
+          {t("navigation:aria.mobileMenu")}
+        </h2>
         <p id="mobile-drawer-description" className="sr-only">
           {t("navigation:aria.mobileMenuDescription")}
         </p>
@@ -158,7 +169,7 @@ export function MobileMenu({
             className="flex size-11 items-center justify-center rounded-xl border-none bg-transparent text-(--text-secondary) transition-[transform,opacity,background-color,color] duration-200 hover:bg-(--bg-surface-hover)/[calc(var(--opacity-soft)*100%)] hover:text-(--text-primary) cursor-pointer"
             aria-label={t("navigation:aria.closeMenu")}
           >
-            <X size={20} />
+            <X size={20} aria-hidden="true" />
           </m.button>
         </div>
 
@@ -194,15 +205,15 @@ export function MobileMenu({
         <div className="mx-4 my-2 h-px bg-border-subtle" aria-hidden="true" />
 
         {/* Navigation items */}
-        <div className="flex-1 overflow-y-auto px-3 py-2">
-          <ul
-            className="flex flex-col gap-1"
-            role="navigation"
-            aria-label={t("navigation:aria.mobileMenu")}
-          >
+        <nav
+          className="flex-1 overflow-y-auto px-3 py-2"
+          aria-label={t("navigation:aria.mobileMenu")}
+        >
+          <ul className="flex flex-col gap-1">
             {menuLinks.map((item, index) => {
               const Icon = item.icon
               const active = isActive(item.to)
+              // Native view-transition snapshots can intercept subsequent taps.
               return (
                 <m.li
                   key={item.to}
@@ -217,18 +228,25 @@ export function MobileMenu({
                   <Link
                     id={`mobile-nav-link-${item.to.replace(/\//g, "") || "home"}`}
                     to={item.to}
+                    viewTransition={false}
                     onClick={onClose}
                     className="mobile-nav-link"
                     data-active={active || undefined}
                   >
-                    {Icon && <Icon className="mobile-nav-link-icon shrink-0" size={18} />}
+                    {Icon && (
+                      <Icon
+                        className="mobile-nav-link-icon shrink-0"
+                        size={18}
+                        aria-hidden="true"
+                      />
+                    )}
                     {item.label}
                   </Link>
                 </m.li>
               )
             })}
           </ul>
-        </div>
+        </nav>
 
         {/* Footer */}
         <div className="border-t border-border-subtle px-6 py-4">

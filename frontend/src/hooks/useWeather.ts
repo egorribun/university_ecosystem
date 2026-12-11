@@ -117,10 +117,12 @@ export const useWeather = (options: UseWeatherOptions = {}): UseWeatherResult =>
     }
   }, [query.data, query.error, prefersReducedMotion])
 
+  const { refetch } = query
+
   const refresh = useCallback(async () => {
     forceRefreshRef.current = true
-    await query.refetch()
-  }, [query])
+    await refetch()
+  }, [refetch])
 
   return {
     data,

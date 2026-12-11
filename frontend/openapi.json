@@ -2630,7 +2630,7 @@
             "title": "Title En"
           }
         },
-        "required": ["title", "content", "created_at", "id"],
+        "required": ["created_at", "id", "title", "content"],
         "title": "NewsOut",
         "type": "object"
       },
@@ -7161,7 +7161,7 @@
           }
         },
         "summary": "Logout",
-        "tags": ["auth", "auth"]
+        "tags": ["auth"]
       }
     },
     "/api/v1/auth/mfa/email": {

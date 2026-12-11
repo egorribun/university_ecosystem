@@ -1,6 +1,7 @@
 {{- if .Values.keda.enabled -}}
 
 {{- if .Values.keda.outboxWorker.enabled -}}
+{{- $outboxHibernated := and .Values.hibernation.enabled .Values.hibernation.workloads.outboxWorker.enabled -}}
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:
@@ -14,7 +15,7 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: {{ include "university-ecosystem.fullname" . }}-outbox-worker
-  minReplicaCount: {{ .Values.keda.outboxWorker.minReplicas }}
+  minReplicaCount: {{ ternary 0 .Values.keda.outboxWorker.minReplicas $outboxHibernated }}
   maxReplicaCount: {{ .Values.keda.outboxWorker.maxReplicas }}
   cooldownPeriod: {{ .Values.keda.outboxWorker.cooldownPeriod }}
   pollingInterval: {{ .Values.keda.outboxWorker.pollingInterval }}
@@ -28,17 +29,27 @@ spec:
       authenticationRef:
         name: {{ include "university-ecosystem.fullname" . }}-trigger-auth-postgresql
     {{- end }}
-    {{- if and .Values.hibernation.enabled .Values.hibernation.workloads.outboxWorker.enabled }}
+    {{- if $outboxHibernated }}
     - type: cron
       metadata:
         timezone: {{ .Values.hibernation.schedules.offPeak.timezone | quote }}
         start: {{ .Values.hibernation.schedules.offPeak.start | quote }}
         end: {{ .Values.hibernation.schedules.offPeak.end | quote }}
         desiredReplicas: {{ .Values.hibernation.schedules.offPeak.desiredReplicas | quote }}
+    - type: cron
+      metadata:
+        timezone: {{ .Values.hibernation.schedules.offPeak.timezone | quote }}
+        start: {{ .Values.hibernation.schedules.offPeak.end | quote }}
+        end: {{ .Values.hibernation.schedules.offPeak.start | quote }}
+        desiredReplicas: {{ .Values.hibernation.workloads.outboxWorker.minReplicasDay | quote }}
     {{- end }}
 {{- end }}
 
 {{- if and .Values.fileProcessor.enabled .Values.keda.fileProcessor.enabled }}
+{{- $fileProcessorHibernated := and .Values.hibernation.enabled .Values.hibernation.workloads.fileProcessor.enabled }}
+{{- $fpMonitoringRaw := default (printf "%s-nats:8222" .Release.Name) .Values.keda.fileProcessor.natsJetstream.monitoringEndpoint }}
+{{- $fpUseHttps := hasPrefix "https://" $fpMonitoringRaw }}
+{{- $fpMonitoringEndpoint := $fpMonitoringRaw | trimPrefix "https://" | trimPrefix "http://" }}
 ---
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
@@ -53,7 +64,7 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: {{ include "university-ecosystem.fullname" . }}-file-processor
-  minReplicaCount: {{ .Values.keda.fileProcessor.minReplicas }}
+  minReplicaCount: {{ ternary 0 .Values.keda.fileProcessor.minReplicas $fileProcessorHibernated }}
   maxReplicaCount: {{ .Values.keda.fileProcessor.maxReplicas }}
   cooldownPeriod: {{ .Values.keda.fileProcessor.cooldownPeriod }}
   pollingInterval: {{ .Values.keda.fileProcessor.pollingInterval }}
@@ -61,28 +72,35 @@ spec:
     {{- if .Values.keda.fileProcessor.natsJetstream.enabled }}
     - type: nats-jetstream
       metadata:
-        natsServerMonitoringEndpoint: {{ default (printf "http://%s-nats:8222" .Release.Name) .Values.keda.fileProcessor.natsJetstream.monitoringEndpoint | quote }}
-        account: "$SYS"
+        natsServerMonitoringEndpoint: {{ $fpMonitoringEndpoint | quote }}
+        useHttps: {{ ternary "true" "false" $fpUseHttps | quote }}
+        account: "$G"
         stream: {{ .Values.keda.fileProcessor.natsJetstream.stream | quote }}
         consumer: {{ .Values.keda.fileProcessor.natsJetstream.consumer | quote }}
         lagThreshold: {{ .Values.keda.fileProcessor.natsJetstream.lagThreshold | quote }}
         activationLagThreshold: "0"
-      {{- if .Values.keda.natsAuth.enabled }}
-      authenticationRef:
-        name: {{ include "university-ecosystem.fullname" . }}-trigger-auth-nats
-      {{- end }}
     {{- end }}
-    {{- if and .Values.hibernation.enabled .Values.hibernation.workloads.fileProcessor.enabled }}
+    {{- if $fileProcessorHibernated }}
     - type: cron
       metadata:
         timezone: {{ .Values.hibernation.schedules.offPeak.timezone | quote }}
         start: {{ .Values.hibernation.schedules.offPeak.start | quote }}
         end: {{ .Values.hibernation.schedules.offPeak.end | quote }}
         desiredReplicas: {{ .Values.hibernation.schedules.offPeak.desiredReplicas | quote }}
+    - type: cron
+      metadata:
+        timezone: {{ .Values.hibernation.schedules.offPeak.timezone | quote }}
+        start: {{ .Values.hibernation.schedules.offPeak.end | quote }}
+        end: {{ .Values.hibernation.schedules.offPeak.start | quote }}
+        desiredReplicas: {{ .Values.hibernation.workloads.fileProcessor.minReplicasDay | quote }}
     {{- end }}
 {{- end }}
 
 {{- if .Values.keda.backend.enabled }}
+{{- $backendHibernated := and .Values.hibernation.enabled .Values.hibernation.workloads.backend.enabled }}
+{{- $backendMonitoringRaw := default (printf "%s-nats:8222" .Release.Name) .Values.keda.backend.natsJetstream.monitoringEndpoint }}
+{{- $backendUseHttps := hasPrefix "https://" $backendMonitoringRaw }}
+{{- $backendMonitoringEndpoint := $backendMonitoringRaw | trimPrefix "https://" | trimPrefix "http://" }}
 ---
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
@@ -97,7 +115,7 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: {{ include "university-ecosystem.fullname" . }}-backend
-  minReplicaCount: {{ .Values.keda.backend.minReplicas }}
+  minReplicaCount: {{ ternary 0 .Values.keda.backend.minReplicas $backendHibernated }}
   maxReplicaCount: {{ .Values.keda.backend.maxReplicas }}
   cooldownPeriod: {{ .Values.keda.backend.cooldownPeriod }}
   pollingInterval: {{ .Values.keda.backend.pollingInterval }}
@@ -118,24 +136,27 @@ spec:
     {{- if .Values.keda.backend.natsJetstream.enabled }}
     - type: nats-jetstream
       metadata:
-        natsServerMonitoringEndpoint: {{ default (printf "http://%s-nats:8222" .Release.Name) .Values.keda.backend.natsJetstream.monitoringEndpoint | quote }}
-        account: "$SYS"
+        natsServerMonitoringEndpoint: {{ $backendMonitoringEndpoint | quote }}
+        useHttps: {{ ternary "true" "false" $backendUseHttps | quote }}
+        account: "$G"
         stream: {{ .Values.keda.backend.natsJetstream.stream | quote }}
         consumer: {{ .Values.keda.backend.natsJetstream.consumer | quote }}
         lagThreshold: {{ .Values.keda.backend.natsJetstream.lagThreshold | quote }}
         activationLagThreshold: "0"
-      {{- if .Values.keda.natsAuth.enabled }}
-      authenticationRef:
-        name: {{ include "university-ecosystem.fullname" . }}-trigger-auth-nats
-      {{- end }}
     {{- end }}
-    {{- if and .Values.hibernation.enabled .Values.hibernation.workloads.backend.enabled }}
+    {{- if $backendHibernated }}
     - type: cron
       metadata:
         timezone: {{ .Values.hibernation.schedules.offPeak.timezone | quote }}
         start: {{ .Values.hibernation.schedules.offPeak.start | quote }}
         end: {{ .Values.hibernation.schedules.offPeak.end | quote }}
         desiredReplicas: {{ .Values.hibernation.schedules.offPeak.desiredReplicas | quote }}
+    - type: cron
+      metadata:
+        timezone: {{ .Values.hibernation.schedules.offPeak.timezone | quote }}
+        start: {{ .Values.hibernation.schedules.offPeak.end | quote }}
+        end: {{ .Values.hibernation.schedules.offPeak.start | quote }}
+        desiredReplicas: {{ .Values.hibernation.workloads.backend.minReplicasDay | quote }}
     {{- end }}
 {{- end }}
 

@@ -3,11 +3,11 @@
     "enabled": true,
     "PreToolUse": [
       {
-        "matcher": "run_command|write_to_file|replace_file_content",
+        "matcher": "run_command|write_file|edit_file|write_to_file|replace_file_content",
         "hooks": [
           {
             "type": "command",
-            "command": "python .agents/hooks/runner.py pre-tool",
+            "command": "python hooks/runner.py pre-tool",
             "timeout": 15
           }
         ]
@@ -15,11 +15,11 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "write_to_file|replace_file_content|run_command",
+        "matcher": "write_file|edit_file|write_to_file|replace_file_content|run_command",
         "hooks": [
           {
             "type": "command",
-            "command": "python .agents/hooks/runner.py post-tool",
+            "command": "python hooks/runner.py post-tool",
             "timeout": 120
           }
         ]
@@ -28,7 +28,7 @@
     "Stop": [
       {
         "type": "command",
-        "command": "python .agents/hooks/runner.py stop",
+        "command": "python hooks/runner.py stop",
         "timeout": 120
       }
     ]

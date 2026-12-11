@@ -61,6 +61,12 @@ fi
 # contains characters the sed renderer below would misinterpret.
 : "${TEMPORAL_JWKS_URL:?TEMPORAL_JWKS_URL must be an https JWKS endpoint}"
 case "${TEMPORAL_JWKS_URL}" in
+  *"${LINE_BREAK}"*)
+    echo "TEMPORAL_JWKS_URL contains characters the config renderer does not accept" >&2
+    exit 1
+    ;;
+esac
+case "${TEMPORAL_JWKS_URL}" in
   https://?*) ;;
   *)
     echo "TEMPORAL_JWKS_URL must use the https scheme" >&2
@@ -109,11 +115,15 @@ export SSL_CERT_FILE=/tmp/temporal-jwks-ca-bundle.pem
 : "${BIND_ON_IP:=0.0.0.0}"
 export BIND_ON_IP
 
-sed \
-  -e "s|\${POSTGRES_USER}|${POSTGRES_USER}|g" \
-  -e "s|\${POSTGRES_PWD}|${POSTGRES_PWD}|g" \
-  -e "s|\${TEMPORAL_JWKS_URL}|${TEMPORAL_JWKS_URL}|g" \
-  /etc/temporal/config/docker.yaml > /tmp/docker.yaml
+(
+  umask 077
+  sed \
+    -e "s|\${POSTGRES_USER}|${POSTGRES_USER}|g" \
+    -e "s|\${POSTGRES_PWD}|${POSTGRES_PWD}|g" \
+    -e "s|\${TEMPORAL_JWKS_URL}|${TEMPORAL_JWKS_URL}|g" \
+    /etc/temporal/config/docker.yaml > /tmp/docker.yaml
+)
+chmod 600 /tmp/docker.yaml
 
 # Start temporal-server reading from the rendered /tmp/docker.yaml.
 # --root /tmp + --config . + --env docker → temporal-server reads /tmp/docker.yaml.

@@ -6,7 +6,7 @@ import asyncio
 import uuid
 from datetime import UTC, datetime
 from hashlib import sha256
-from typing import Annotated
+from typing import Annotated, Any
 
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -327,13 +327,15 @@ async def subscribe(
             )
     except RateLimitExceeded as exc:
         info: RateLimitInfo = exc.info
+        retry_after = max(0, int(info.retry_after))
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={
                 "error": "rate_limited",
                 "message": translate("errors.rate_limit.push_subscribe", locale=locale),
-                "retry_after": info.retry_after,
+                "retry_after": retry_after,
             },
+            headers={"Retry-After": str(retry_after)},
         ) from None
 
     # Charge the authenticated caller before DNS validation, which may block
@@ -517,6 +519,34 @@ async def update_subscription_topics(
 ) -> PushSubscriptionOut:
     caller_id = user.id
     locale = resolve_locale(request=request, user=user)
+    client_host = resolve_client_ip(request) if request.client else None
+    try:
+        await enforce_rate_limit(
+            identifier=f"user:{caller_id}",
+            limit=20,
+            window_seconds=60,
+            strategy=get_default_strategy("push:topics:user"),
+        )
+        if client_host:
+            await enforce_rate_limit(
+                identifier=f"ip:{client_host}",
+                limit=60,
+                window_seconds=60,
+                strategy=get_default_strategy("push:topics:ip"),
+            )
+    except RateLimitExceeded as exc:
+        info: RateLimitInfo = exc.info
+        retry_after = max(0, int(info.retry_after))
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "error": "rate_limited",
+                "message": translate("errors.rate_limit.push_subscribe", locale=locale),
+                "retry_after": retry_after,
+            },
+            headers={"Retry-After": str(retry_after)},
+        ) from None
+
     endpoint = payload.endpoint.strip()
     if not endpoint:
         raise HTTPException(
@@ -618,6 +648,7 @@ async def unsubscribe(
             )
     except RateLimitExceeded as exc:
         info: RateLimitInfo = exc.info
+        retry_after = max(0, int(info.retry_after))
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={
@@ -625,8 +656,9 @@ async def unsubscribe(
                 "message": translate(
                     "errors.rate_limit.push_unsubscribe", locale=locale
                 ),
-                "retry_after": info.retry_after,
+                "retry_after": retry_after,
             },
+            headers={"Retry-After": str(retry_after)},
         ) from None
 
     # ADR-041: removing a device never changes the user's canonical topics.
@@ -706,13 +738,15 @@ async def send_test(
             )
     except RateLimitExceeded as exc:
         info: RateLimitInfo = exc.info
+        retry_after = max(0, int(info.retry_after))
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={
                 "error": "rate_limited",
                 "message": translate("errors.rate_limit.push_test", locale=locale),
-                "retry_after": info.retry_after,
+                "retry_after": retry_after,
             },
+            headers={"Retry-After": str(retry_after)},
         ) from exc
 
     target_id = payload.user_id if payload and payload.user_id else user.id
@@ -746,16 +780,19 @@ async def send_test(
 
     normalized_topic = normalize_topic(payload.topic if payload else None) or "system"
     base_url = payload.url if payload and payload.url else settings.app_base_url or "/"
-    body = payload.body if payload else None
     title = (
         payload.title
-        if payload and payload.title
+        if payload and "title" in payload.model_fields_set and payload.title
         else translate("notifications.push.test.title_default", locale=locale)
     )
-    message = {
+    body = (
+        payload.body
+        if payload and "body" in payload.model_fields_set and payload.body
+        else translate("notifications.push.test.body_default", locale=locale)
+    )
+    message: dict[str, Any] = {
         "title": title,
-        "body": body
-        or translate("notifications.push.test.body_default", locale=locale),
+        "body": body,
         "url": base_url,
     }
     message["topic"] = normalized_topic
@@ -765,7 +802,12 @@ async def send_test(
         for field in optional_fields:
             value = getattr(payload, field, None)
             if value is not None:
-                message[field] = value
+                if field == "actions":
+                    message[field] = [
+                        action.model_dump(exclude_none=True) for action in value
+                    ]
+                else:
+                    message[field] = value
 
     results = await deliver_and_process_push_results(
         subscriptions,
@@ -949,13 +991,15 @@ async def announce_platform_release(
             window_seconds=3600,
         )
     except RateLimitExceeded as exc:
+        retry_after = max(0, int(exc.info.retry_after))
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={
                 "error": "rate_limited",
                 "message": translate("errors.rate_limit.push_broadcast", locale=locale),
-                "retry_after": exc.info.retry_after,
+                "retry_after": retry_after,
             },
+            headers={"Retry-After": str(retry_after)},
         ) from None
 
     result = await announce_release(
@@ -991,6 +1035,13 @@ async def broadcast(
     locale = resolve_locale(request=request, user=user)
     # RZ-33-18: Auth check BEFORE rate limit — prevents unauthenticated users
     # from exhausting the admin's rate-limit budget.
+    vapid_ready = bool(settings.VAPID_PRIVATE_KEY and settings.VAPID_PUBLIC_KEY)
+    allow_missing_credentials = settings.is_testing_environment
+    if not vapid_ready and not allow_missing_credentials:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=translate("errors.push.not_configured", locale=locale),
+        )
 
     # RZ-W19-18: rate limit broadcast — max 5 per hour to prevent DB/WebPush saturation
     try:
@@ -1001,13 +1052,15 @@ async def broadcast(
             window_seconds=3600,
         )
     except RateLimitExceeded as exc:
+        retry_after = max(0, int(exc.info.retry_after))
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={
                 "error": "rate_limited",
                 "message": translate("errors.rate_limit.push_broadcast", locale=locale),
-                "retry_after": exc.info.retry_after,
+                "retry_after": retry_after,
             },
+            headers={"Retry-After": str(retry_after)},
         ) from None
 
     topic = normalize_topic(data.topic)
@@ -1018,11 +1071,13 @@ async def broadcast(
         payload.pop("topic", None)
 
     # Stream subscriptions in batches to avoid loading all ORM objects at once.
-    # At 10k users × 2 devices each = 20k rows × ~2 KB per object = ~40 MB
-    # if loaded as a single query. Batching keeps peak memory bounded at
-    # BROADCAST_BATCH_SIZE × ~2 KB regardless of total subscription count.
+    # Accumulate integer counters per batch so peak memory stays strictly bounded
+    # at BROADCAST_BATCH_SIZE regardless of total subscription count.
     _BROADCAST_BATCH_SIZE = 500
-    results: list[WebPushResult] = []
+    total = 0
+    sent = 0
+    removed = 0
+    failed = 0
     last_subscription_id: uuid.UUID | None = None
 
     while True:
@@ -1044,7 +1099,10 @@ async def broadcast(
             concurrency=50,
             deliverer=deliver_push_to_subscriptions,
         )
-        results.extend(batch_results)
+        total += len(batch_results)
+        sent += sum(1 for r in batch_results if r.status == "sent")
+        removed += sum(1 for r in batch_results if r.status == "gone")
+        failed += sum(1 for r in batch_results if r.status == "error")
         last_raw_id = getattr(batch[-1], "id", None)
         try:
             last_subscription_id = uuid.UUID(str(last_raw_id))
@@ -1054,9 +1112,13 @@ async def broadcast(
             break
         # Yield to the event loop between batches so other requests are not starved.
         await asyncio.sleep(0)
-    summary = _aggregate_results(
-        results,
-        failure_detail=translate("notifications.push.broadcast_failure", locale=locale),
+    failure_detail = translate("notifications.push.broadcast_failure", locale=locale)
+    summary = SendTestResponse(
+        total=total,
+        sent=sent,
+        removed=removed,
+        failed=failed,
+        detail=failure_detail if (total and sent == 0 and failed) else None,
     )
     logger.info(
         "push.broadcast.summary",

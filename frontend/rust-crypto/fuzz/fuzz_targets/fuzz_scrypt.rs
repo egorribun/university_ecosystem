@@ -12,7 +12,7 @@ fuzz_target!(|data: &[u8]| {
     let r = 1;
     let p = 1;
     let salt = &data[..data.len().min(16)];
-    let output =
-        scrypt_derive(data, salt, n, r, p, 16).expect("bounded parameters are valid");
+    let output = scrypt_derive(data.to_vec(), salt.to_vec(), n, r, p, 16)
+        .expect("bounded parameters are valid");
     assert_eq!(output.len(), 16);
 });

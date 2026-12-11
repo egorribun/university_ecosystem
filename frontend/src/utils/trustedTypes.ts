@@ -11,6 +11,14 @@ import { ensureWasmSanitizerInitialized } from "@/utils/wasmSanitizer"
 
 const APP_POLICY_NAME = "app"
 
+const escapeHtml = (value: string): string =>
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;")
+
 // Wasm handles everything internally. No dompurify RETURN_TRUSTED_TYPE flag required.
 
 type TrustedTypesWindow = Window & {
@@ -106,11 +114,11 @@ export const sanitizeHTML = async (value: string): Promise<string | TrustedHTML>
     try {
       return sanitize_rich_text(value)
     } catch {
-      return htmlToPlainText(value)
+      return escapeHtml(htmlToPlainText(value))
     }
   }
   const win = window as TrustedTypesWindow
-  if (!(await ensureWasmSanitizerInitialized())) return htmlToPlainText(value)
+  if (!(await ensureWasmSanitizerInitialized())) return escapeHtml(htmlToPlainText(value))
   const policy = await ensureSanitizePolicy(win)
   if (policy) {
     // RED-01 (audit Wave 11): Do NOT swallow createHTML errors — a throw here means

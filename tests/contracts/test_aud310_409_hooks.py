@@ -355,12 +355,17 @@ def test_stop_runs_configured_checks_on_nonempty_isolated_fixture(
     service = tmp_path / "services" / "example"
     service.mkdir(parents=True)
     (service / "go.mod").write_text("module example.invalid\n", encoding="utf-8")
-    calls: list[tuple[list[str], Path]] = []
+    (tmp_path / "go.work").write_text("go 1.26\n\nuse .\n", encoding="utf-8")
+    calls: list[tuple[list[str], Path, dict[str, str] | None]] = []
 
     def fake_run(
-        command: list[str], *, cwd: Path, timeout: int
+        command: list[str],
+        *,
+        cwd: Path,
+        timeout: int,
+        env: dict[str, str] | None = None,
     ) -> tuple[int, str, str]:
-        calls.append((command, cwd))
+        calls.append((command, cwd, env))
         return 0, "", ""
 
     monkeypatch.setattr(stop_gate, "find_repo_root", lambda: tmp_path)
@@ -371,8 +376,18 @@ def test_stop_runs_configured_checks_on_nonempty_isolated_fixture(
     result = stop_gate.evaluate_stop({})
 
     assert result["decision"] == "allow"
-    assert {cwd for _, cwd in calls} == {tmp_path, frontend, service}
+    assert {cwd for _, cwd, _ in calls} == {tmp_path, frontend, service}
     assert len(calls) == 3
-    assert any(command[-2:] == ["check", "app/"] for command, _ in calls)
-    assert any("tsc" in " ".join(command) for command, _ in calls)
-    assert any(command == ["go", "vet", "./..."] for command, _ in calls)
+    assert any(command[-2:] == ["check", "app/"] for command, _, _ in calls)
+    assert any("tsc" in " ".join(command) for command, _, _ in calls)
+    assert any(command == ["go", "vet", "./..."] for command, _, _ in calls)
+    go_calls = [
+        (command, env) for command, _, env in calls if command == ["go", "vet", "./..."]
+    ]
+    non_go_calls = [
+        (command, env) for command, _, env in calls if command != ["go", "vet", "./..."]
+    ]
+    assert len(go_calls) == 1
+    assert all(env is not None and env.get("GOWORK") == "off" for _, env in go_calls)
+    assert len(non_go_calls) == 2
+    assert all(env is None for _, env in non_go_calls)

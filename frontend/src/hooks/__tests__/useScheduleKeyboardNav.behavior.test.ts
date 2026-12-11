@@ -293,4 +293,46 @@ describe("schedule keyboard interaction", () => {
     expect(press("ArrowDown").defaultPrevented).toBe(false)
     expect(opts.onSelect).not.toHaveBeenCalled()
   })
+
+  it("ignores keys dispatched from contentEditable and ARIA interactive widgets (QA-020)", () => {
+    const widgetSelectors: Array<[string, Record<string, string>]> = [
+      ["div", { contenteditable: "true" }],
+      ["div", { role: "combobox" }],
+      ["ul", { role: "listbox" }],
+      ["div", { role: "menu" }],
+      ["div", { role: "menubar" }],
+      ["div", { role: "tablist" }],
+      ["div", { role: "radiogroup" }],
+    ]
+    for (const [tag, attrs] of widgetSelectors) {
+      const container = document.createElement(tag)
+      for (const [k, v] of Object.entries(attrs)) container.setAttribute(k, v)
+      const child = document.createElement("span")
+      container.appendChild(child)
+      document.body.appendChild(container)
+      ownedElements.add(container)
+
+      const opts = options()
+      renderHook(() => useScheduleKeyboardNav(opts))
+      for (const key of ["ArrowRight", "Enter", "e", "Delete", "Backspace", "t", "?"]) {
+        expect(press(key, {}, child).defaultPrevented).toBe(false)
+      }
+      expect(opts.onSelect).not.toHaveBeenCalled()
+      expect(opts.onOpen).not.toHaveBeenCalled()
+      expect(opts.onEdit).not.toHaveBeenCalled()
+      expect(opts.onDelete).not.toHaveBeenCalled()
+      expect(opts.onToggleShortcuts).not.toHaveBeenCalled()
+    }
+  })
+
+  it("invokes onClear when Escape clears the active cell (FE-UI-007)", () => {
+    const onClear = vi.fn()
+    const opts = { ...options(), onClear }
+    const { result } = renderHook(() => useScheduleKeyboardNav(opts))
+    press("ArrowRight")
+    expect(result.current.activeCell).toEqual({ row: 0, col: 1 })
+    expect(press("Escape").defaultPrevented).toBe(true)
+    expect(result.current.activeCell).toBeNull()
+    expect(onClear).toHaveBeenCalledTimes(1)
+  })
 })

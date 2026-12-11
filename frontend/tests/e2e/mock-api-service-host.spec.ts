@@ -129,3 +129,82 @@ test("mock API rejects unauthenticated notification dead-letter access", async (
 
   expect(response).toEqual({ status: 401, body: { detail: "Unauthorized" } })
 })
+
+test("mock API answers the remaining shell and settings calls with their contracts", async ({
+  page,
+}) => {
+  const mock = await useMockApi(page)
+  await page.goto("/login")
+
+  type CallInit = { method?: string; headers?: Record<string, string>; body?: string }
+  const call = (path: string, init: CallInit = {}) =>
+    page.evaluate(
+      async ({ path, init }) => {
+        const response = await fetch(path, init)
+        const text = await response.text()
+        return { status: response.status, body: text ? (JSON.parse(text) as unknown) : null }
+      },
+      { path, init }
+    )
+  const expectContract = (
+    path: string,
+    method: string,
+    response: { status: number; body: unknown }
+  ) => validateResponseBody({ path, method, statusCode: response.status, body: response.body })
+
+  const cspReport = await call("/api/v1/csp-report", {
+    method: "POST",
+    headers: { "Content-Type": "application/csp-report" },
+    body: JSON.stringify({ "csp-report": { "violated-directive": "img-src" } }),
+  })
+  expect(cspReport).toEqual({ status: 204, body: null })
+
+  const stepUp = await call("/api/v1/auth/mfa/step-up", { method: "POST" })
+  expect(stepUp.status).toBe(202)
+  expectContract("/api/v1/auth/mfa/step-up", "POST", stepUp)
+  expect(stepUp.body).toEqual(mock.state.mfa.stepUpChallenge)
+
+  // The hook rejects a page whose limit, cursor or has_more/next_cursor pair
+  // disagrees with the request, so assert the same invariants here.
+  const myEvents = await call("/api/v1/events/my/page?limit=2")
+  expect(myEvents.status).toBe(200)
+  expectContract("/api/v1/events/my/page", "GET", myEvents)
+  expect(myEvents.body).toMatchObject({
+    total: null,
+    limit: 2,
+    cursor: null,
+    next_cursor: "2",
+    has_more: true,
+  })
+  const lastMyEvents = await call("/api/v1/events/my/page?limit=2&cursor=2")
+  expectContract("/api/v1/events/my/page", "GET", lastMyEvents)
+  expect(lastMyEvents.body).toMatchObject({ cursor: "2", next_cursor: null, has_more: false })
+  const registrations = [
+    ...(myEvents.body as { items: unknown[] }).items,
+    ...(lastMyEvents.body as { items: unknown[] }).items,
+  ]
+  expect(registrations).toHaveLength(3)
+  for (const event of registrations) {
+    expect(event).toMatchObject({ is_registered: true, my_qr_token: null })
+  }
+
+  const directory = await call("/api/v1/users?limit=10&full_name=%D1%80%D0%BE")
+  expect(directory.status).toBe(200)
+  expectContract("/api/v1/users", "GET", directory)
+  expect(directory.body).toEqual([
+    expect.objectContaining({ full_name: "Мария Петрова", role: "teacher" }),
+    expect.objectContaining({ full_name: "Пётр Сидоров", role: "student" }),
+  ])
+  for (const user of directory.body as Record<string, unknown>[]) {
+    expect(user).not.toHaveProperty("email")
+  }
+
+  mock.state.profile.role = "admin"
+  const adminList = await call(`/api/v1/users?group_id=${mock.state.profile.group_id}`)
+  expect(adminList.status).toBe(200)
+  expectContract("/api/v1/users", "GET", adminList)
+  expect(adminList.body).toEqual([
+    expect.objectContaining({ id: mock.state.profile.id, email: mock.state.profile.email }),
+    expect.objectContaining({ email: "classmate@example.com", is_active: true }),
+  ])
+})

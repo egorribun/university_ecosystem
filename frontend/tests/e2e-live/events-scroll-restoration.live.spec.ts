@@ -78,7 +78,7 @@ async function reportEventsGeometry(
 
 async function openLanguageOptions(page: Page) {
   const accordion = page
-    .locator("button:has(h3)")
+    .locator("h3 > button")
     .filter({ hasText: /Язык интерфейса|Interface language/u })
     .first()
   await expect(accordion).toBeVisible()
@@ -154,7 +154,7 @@ async function verifyEventsHistoryForLanguage(page: Page, locale: EventLocale) {
   await expect(page).toHaveURL(/\/events\?tab=archive$/u)
   const archiveUrl = page.url()
 
-  const categories = page.locator(".events-sticky-categories")
+  const categories = page.locator(".events-category-bar")
   const lecture = categories.getByRole("button", { name: locale.categoryOption })
   const allCategories = categories.getByRole("button", { name: locale.allCategories })
   await expectCategorySwitchPreservesScroll(page, {
@@ -204,7 +204,7 @@ async function verifyEventsHistoryForLanguage(page: Page, locale: EventLocale) {
 
   // The pointer still sits where the card was clicked. Once Back restores the card
   // under it, the CSS hover lift (hover:-translate-y-0.5) shifts the link by 2px and
-  // opens the quick view, which is hover drift rather than scroll drift. Move the
+  // opens the hover preview, which is hover drift rather than scroll drift. Move the
   // pointer off the content so the restored position is measured without hover.
   await page.mouse.move(0, 0)
   await page.goBack()

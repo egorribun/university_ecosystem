@@ -53,13 +53,32 @@ export function resolveNotificationDeepLink(value: unknown, origin: string): str
   return resolveOptionalSameOriginUrl(value, origin) ?? fallback
 }
 
+const ENCODED_CONTROL_CHAR_PATTERN = /%(?:0[0-9a-f]|1[0-9a-f]|7f)/iu
+const ENCODED_LEADING_SLASH_OR_BACKSLASH_PATTERN = /^\/%(?:2f|5c|25(?:2f|5c))/iu
+
+function hasUnsafeUrlChars(value: string): boolean {
+  return Array.from(value).some((character) => {
+    const code = character.charCodeAt(0)
+    return code < 32 || code === 127 || character === "\\"
+  })
+}
+
 export function resolveOptionalSameOriginUrl(value: unknown, origin: string): string | null {
-  if (typeof value !== "string" || !value.trim()) return null
+  if (typeof value !== "string") return null
+  const trimmed = value.trim()
+  if (!trimmed || hasUnsafeUrlChars(trimmed) || ENCODED_CONTROL_CHAR_PATTERN.test(trimmed)) {
+    return null
+  }
   try {
-    const resolved = new URL(value, origin)
+    const baseOrigin = new URL(origin)
+    const resolved = new URL(trimmed, baseOrigin)
     if (
-      resolved.origin !== new URL(origin).origin ||
-      !["http:", "https:"].includes(resolved.protocol)
+      resolved.origin !== baseOrigin.origin ||
+      !["http:", "https:"].includes(resolved.protocol) ||
+      resolved.username ||
+      resolved.password ||
+      resolved.pathname.startsWith("//") ||
+      ENCODED_LEADING_SLASH_OR_BACKSLASH_PATTERN.test(resolved.pathname)
     ) {
       return null
     }

@@ -62,7 +62,7 @@ def test_calculate_lock_until_normalizes_naive_time_and_keeps_longest_window(
         now,
     )
 
-    assert lock_until == datetime(2026, 7, 23, 12, 0, 15, tzinfo=UTC)
+    assert lock_until == datetime(2026, 7, 23, 12, 0, 19, tzinfo=UTC)
 
 
 def test_calculate_lock_until_skips_unmet_and_expired_rules(monkeypatch) -> None:
@@ -89,6 +89,39 @@ def test_calculate_lock_until_skips_unmet_and_expired_rules(monkeypatch) -> None
             now,
         )
         is None
+    )
+
+
+def test_calculate_lock_until_anchors_on_newest_attempt_closing_oldest_bypass(
+    monkeypatch,
+) -> None:
+    """SEC-002: an old failure in the 24h window must not disable lockouts for fresh bursts."""
+    from app.core.config import settings
+    from app.services.auth.lockout import LockoutService
+
+    monkeypatch.setattr(
+        settings.security, "auth_lockout_thresholds", "5:30,8:300,10:3600"
+    )
+    service = LockoutService(AsyncMock())
+    now = datetime(2026, 7, 23, 14, 0, 0, tzinfo=UTC)
+
+    # 1 stale failure 2 hours ago + 4 fresh failures right now = 5 failures total
+    attempts = [
+        _attempt(now - timedelta(hours=2)),
+        _attempt(now - timedelta(seconds=3)),
+        _attempt(now - timedelta(seconds=2)),
+        _attempt(now - timedelta(seconds=1)),
+        _attempt(now),
+    ]
+    assert service._calculate_lock_until(attempts, now) == now + timedelta(seconds=30)
+
+    # 9 failures 2 hours ago + 1 new failure right now = 10 failures total -> full 3600s lock
+    burst_after_expiry = [
+        *[_attempt(now - timedelta(hours=2) + timedelta(seconds=i)) for i in range(9)],
+        _attempt(now),
+    ]
+    assert service._calculate_lock_until(burst_after_expiry, now) == now + timedelta(
+        seconds=3600
     )
 
 

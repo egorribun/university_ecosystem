@@ -98,7 +98,7 @@ function DataTableInner<TData extends RowData>({ columns, data }: DataTableProps
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan={columns.length} className="h-24 text-center">
+                <TableCell colSpan={Math.max(1, columns.length)} className="h-24 text-center">
                   {t("common:noResults")}
                 </TableCell>
               </TableRow>

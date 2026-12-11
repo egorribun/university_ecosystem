@@ -59,7 +59,9 @@ export function useTotpEnrollment({
   setSnackbar,
   openStepUpFor,
 }: UseTotpEnrollmentOptions): UseTotpEnrollmentReturn {
-  const { t } = useTranslation(["settings", "common"])
+  const { t, i18n } = useTranslation(["settings", "common"])
+  // Enrollment times read in the interface language, like the rest of the page.
+  const locale = i18n.language
   const { user, setUser } = useAuth()
   const displayTimeZone = useCampusDisplayTimezone()
   const identityReady = !useConfirmedIdentityPending()
@@ -101,11 +103,11 @@ export function useTotpEnrollment({
           minute: "2-digit",
           hour12: false,
         },
-        "en-US",
+        locale,
         displayTimeZone
       )
     },
-    [displayTimeZone]
+    [locale, displayTimeZone]
   )
 
   // Computed values
@@ -279,10 +281,12 @@ export function useTotpEnrollment({
 
   const handleDisableTotp = useCallback(
     (enrollmentId: string) => {
+      if (totpBusy) return
       const isCurrent = captureOperation()
       if (!isCurrent()) return
       const action = async () => {
         if (!isCurrent()) return
+        setTotpBusy(true)
         try {
           const data = await deleteTotpEnrollment(enrollmentId)
           if (!isCurrent()) return
@@ -305,6 +309,8 @@ export function useTotpEnrollment({
             text: resolveDetailMessage(error, t("settings:security.snackbar.totpDisableFailed")),
             severity: "error",
           })
+        } finally {
+          if (isCurrent()) setTotpBusy(false)
         }
       }
       openStepUpFor(action)
@@ -317,6 +323,7 @@ export function useTotpEnrollment({
       setSnackbar,
       setUser,
       t,
+      totpBusy,
       user?.id,
     ]
   )

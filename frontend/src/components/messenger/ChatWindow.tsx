@@ -30,6 +30,24 @@ import { ReactionPill } from "./ReactionPill"
 interface ChatWindowProps {
   messages: Message[]
   /**
+   * Whether the open chat is a group. Group bubbles name their author: a
+   * visible label above the first bubble of another member's run, and
+   * screen-reader text on every other bubble, so each message is attributed.
+   */
+  isGroupChat?: boolean
+  /**
+   * The message the "unread messages" divider precedes (null = none). The
+   * controller resolves it once per chat visit, so arrivals never move it.
+   * The history opens at the divider when there is one, else at its end.
+   */
+  firstUnreadMessageId?: string | null
+  /**
+   * True while the divider is still being resolved (the chat's unread count
+   * or history is loading). The history then opens at its end and moves to
+   * the divider once it is known, unless the reader has scrolled meanwhile.
+   */
+  unreadDividerPending?: boolean
+  /**
    * Wave 184 SW1 (Path A) — search query threaded from ChatArea.
    * When non-empty, ChatWindow filters messages (case-insensitive substring
    * match on `message.text`) and renders a "no search match" empty state if
@@ -161,8 +179,29 @@ export const getMessageEntranceMotion = (animateEntrance: boolean) => ({
 // many px up from the bottom. Module-level per W202 SW1 hoist convention.
 const SCROLL_FAB_THRESHOLD = 240
 
+// A reader this close to the bottom counts as reading the latest message; the
+// same distance the virtualizer uses to decide whether to follow an append.
+const SCROLL_END_THRESHOLD = 48
+
+// Keys that scroll a focused list, so pressing one is the reader scrolling.
+const SCROLL_KEYS: ReadonlySet<string> = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+  " ",
+])
+
+// Stable fallback handler shared across standalone/Storybook ChatWindow renders.
+const NOOP = () => undefined
+
 export const ChatWindow = memo(function ChatWindow({
   messages,
+  isGroupChat = false,
+  firstUnreadMessageId = null,
+  unreadDividerPending = false,
   searchQuery = "",
   onClearSearch,
   isLoading = false,
@@ -189,12 +228,12 @@ export const ChatWindow = memo(function ChatWindow({
   // render.  Event handlers must remain total when ChatWindow is used in
   // Storybook/standalone contexts; keeping the no-op boundary outside JSX
   // also makes every interaction deterministic for keyboard and pointer input.
-  const handleEditingContentChange = onEditingContentChange ?? (() => undefined)
-  const handleEditMessage = onEditMessage ?? (() => undefined)
-  const handleSaveEdit = onSaveEdit ?? (() => undefined)
-  const handleCancelEdit = onCancelEdit ?? (() => undefined)
-  const handleDeleteMessage = onDeleteMessage ?? (() => undefined)
-  const handleToggleReaction = onToggleReaction ?? (() => undefined)
+  const handleEditingContentChange = onEditingContentChange ?? NOOP
+  const handleEditMessage = onEditMessage ?? NOOP
+  const handleSaveEdit = onSaveEdit ?? NOOP
+  const handleCancelEdit = onCancelEdit ?? NOOP
+  const handleDeleteMessage = onDeleteMessage ?? NOOP
+  const handleToggleReaction = onToggleReaction ?? NOOP
   // Wave 206 — which message's emoji picker is open (null = none). The "+react"
   // affordance toggles it; selecting an emoji or clicking outside / Escape closes.
   const [reactionPickerForId, setReactionPickerForId] = useState<string | null>(null)
@@ -236,11 +275,21 @@ export const ChatWindow = memo(function ChatWindow({
     getItemKey: (index) => filteredMessages[index]!.id,
     anchorTo: "end",
     followOnAppend: "auto",
-    scrollEndThreshold: 48,
+    scrollEndThreshold: SCROLL_END_THRESHOLD,
     overscan: 5,
   })
 
   const didInitialScrollRef = useRef(false)
+  // Whether the history opened before its unread divider was known, so it may
+  // still move there; and whether the reader has scrolled it since it opened.
+  const awaitingUnreadDividerRef = useRef(false)
+  const readerScrolledRef = useRef(false)
+  // Search results replace the history, so only the full history opens at the
+  // divider (the row index the virtualizer scrolls to).
+  const unreadDividerIndex =
+    isSearchActive || firstUnreadMessageId === null
+      ? -1
+      : messages.findIndex((message) => message.id === firstUnreadMessageId)
 
   // Wave 202 SW6 — animate ONLY newly-appended messages, not every virtualized
   // row that scrolls back into view (pre-W202 each remount re-fired the entrance
@@ -262,18 +311,28 @@ export const ChatWindow = memo(function ChatWindow({
   // they return to (or auto-scroll back to) the latest message.
   const [showJumpButton, setShowJumpButton] = useState(false)
 
-  // Scroll once when history first arrives. Subsequent append/prepend behavior
-  // belongs to Virtual Core: followOnAppend keeps a reader at the end only when
-  // they were already there, while anchorTo + stable keys preserve the visible
-  // item when older history is prepended.
+  // Scroll once when history first arrives: to the unread divider when the
+  // visit has one (it tops the view, the first unread message right below),
+  // otherwise to the latest message. Both jumps are instant, never smooth, so
+  // opening a chat adds no motion. Subsequent append/prepend behavior belongs
+  // to Virtual Core: followOnAppend keeps a reader at the end only when they
+  // were already there, while anchorTo + stable keys preserve the visible item
+  // when older history is prepended.
   useEffect(() => {
     const nextLength = messages.length
     if (nextLength === 0) {
       didInitialScrollRef.current = false
+      awaitingUnreadDividerRef.current = false
     } else {
       if (!isSearchActive && !didInitialScrollRef.current) {
-        virtualizer.scrollToIndex(nextLength - 1, { align: "end", behavior: "auto" })
+        if (unreadDividerIndex >= 0) {
+          virtualizer.scrollToIndex(unreadDividerIndex, { align: "start", behavior: "auto" })
+        } else {
+          virtualizer.scrollToIndex(nextLength - 1, { align: "end", behavior: "auto" })
+        }
         didInitialScrollRef.current = true
+        awaitingUnreadDividerRef.current = unreadDividerPending
+        readerScrolledRef.current = false
       }
       // The preceding render sees the prior boundary, so only an appended tail
       // animates. Always re-base after any non-empty length change: this prevents
@@ -281,7 +340,17 @@ export const ChatWindow = memo(function ChatWindow({
       // and lets a later append animate correctly after history contracts.
       setAnimateFromIndex(nextLength)
     }
-  }, [messages.length, isSearchActive, virtualizer])
+  }, [messages.length, isSearchActive, unreadDividerIndex, unreadDividerPending, virtualizer])
+
+  // The divider can settle after the history arrived (the chat's unread count
+  // was still loading), which opened the history at its end. Move to it then,
+  // once, unless the reader has already scrolled: their position wins.
+  useEffect(() => {
+    if (!awaitingUnreadDividerRef.current || unreadDividerPending) return
+    awaitingUnreadDividerRef.current = false
+    if (readerScrolledRef.current || unreadDividerIndex < 0) return
+    virtualizer.scrollToIndex(unreadDividerIndex, { align: "start", behavior: "auto" })
+  }, [unreadDividerIndex, unreadDividerPending, virtualizer])
 
   // Wave 208 SW4 — toggle the scroll-to-bottom FAB based on scroll position.
   // The scroll metrics are read inside the handler (ref access in a handler is
@@ -305,6 +374,62 @@ export const ChatWindow = memo(function ChatWindow({
     el.addEventListener("scroll", updateVisibility, { passive: true })
     return () => el.removeEventListener("scroll", updateVisibility)
   }, [filteredMessages.length, isLoading, isError])
+
+  // The virtualizer follows appended messages, not a shorter list box. When the
+  // box shrinks (a multi-line draft grows the composer, the reconnect banner
+  // opens) a reader at the latest message stays on it instead of losing its
+  // last lines under the composer.
+  const hasScrollableList = !isLoading && !isError && filteredMessages.length > 0
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el || !hasScrollableList || typeof ResizeObserver === "undefined") return undefined
+    const isAtEnd = () => el.scrollHeight - el.scrollTop - el.clientHeight <= SCROLL_END_THRESHOLD
+    let wasAtEnd = isAtEnd()
+    let height = el.clientHeight
+    const onScroll = () => {
+      wasAtEnd = isAtEnd()
+    }
+    const observer = new ResizeObserver(() => {
+      const nextHeight = el.clientHeight
+      if (nextHeight < height && wasAtEnd) el.scrollTop = el.scrollHeight
+      height = nextHeight
+    })
+    el.addEventListener("scroll", onScroll, { passive: true })
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      el.removeEventListener("scroll", onScroll)
+    }
+  }, [hasScrollableList])
+
+  // The reader's own scrolling (wheel, touch, scrollbar drag, keyboard), which
+  // a later move to the unread divider must not override. Scroll events alone
+  // cannot tell it apart from the virtualizer's positioning and measuring.
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el || !hasScrollableList) return undefined
+    const markReaderScroll = () => {
+      readerScrolledRef.current = true
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target === el) markReaderScroll()
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      const typing =
+        event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
+      if (!typing && SCROLL_KEYS.has(event.key)) markReaderScroll()
+    }
+    el.addEventListener("wheel", markReaderScroll, { passive: true })
+    el.addEventListener("touchmove", markReaderScroll, { passive: true })
+    el.addEventListener("pointerdown", onPointerDown)
+    el.addEventListener("keydown", onKeyDown)
+    return () => {
+      el.removeEventListener("wheel", markReaderScroll)
+      el.removeEventListener("touchmove", markReaderScroll)
+      el.removeEventListener("pointerdown", onPointerDown)
+      el.removeEventListener("keydown", onKeyDown)
+    }
+  }, [hasScrollableList])
 
   // Wave 206 — close the emoji picker on outside click / Escape. The +react
   // button + picker bar are tagged data-reaction-ui; a mousedown anywhere else
@@ -599,6 +724,24 @@ export const ChatWindow = memo(function ChatWindow({
                     </span>
                   </div>
                 ) : null}
+                {/* Unread boundary of this visit. Search results are not a
+                    contiguous history, so the boundary is hidden while searching. */}
+                {!isSearchActive && message.id === firstUnreadMessageId ? (
+                  <div
+                    role="separator"
+                    aria-label={t("messenger:unreadDivider")}
+                    className="flex items-center gap-3 py-2"
+                  >
+                    <span aria-hidden="true" className="h-px flex-1 bg-border-subtle" />
+                    <span
+                      aria-hidden="true"
+                      className="rounded-full bg-brand-subtle px-3 py-1 text-micro font-semibold text-brand-subtle-text"
+                    >
+                      {t("messenger:unreadDivider")}
+                    </span>
+                    <span aria-hidden="true" className="h-px flex-1 bg-border-subtle" />
+                  </div>
+                ) : null}
                 <m.div
                   {...entranceMotion}
                   className={cn(
@@ -621,7 +764,9 @@ export const ChatWindow = memo(function ChatWindow({
                       <SmartImage
                         srcRaw={message.senderAvatar || AVATAR_PLACEHOLDER_URL}
                         fallback={AVATAR_PLACEHOLDER_URL}
-                        alt={message.senderName || ""}
+                        // A group bubble names its author in text, so the
+                        // avatar would only repeat the name.
+                        alt={isGroupChat ? "" : message.senderName || ""}
                         className="w-8 h-8 md:w-9 md:h-9 rounded-full border border-border-subtle object-cover"
                       />
                     )}
@@ -637,6 +782,19 @@ export const ChatWindow = memo(function ChatWindow({
                       message.isMe ? "items-end" : "items-start"
                     )}
                   >
+                    {isGroupChat ? (
+                      !message.isMe && message.isGroupStart !== false ? (
+                        <span className="block max-w-full truncate px-1 text-micro font-semibold text-text-secondary">
+                          {message.senderName || t("messenger:unknownUser")}
+                        </span>
+                      ) : (
+                        <span className="sr-only">
+                          {message.isMe
+                            ? t("messenger:senderYou")
+                            : message.senderName || t("messenger:unknownUser")}
+                        </span>
+                      )
+                    ) : null}
                     {message.deletedAt ? (
                       // Wave 205 SW6 — deleted tombstone (D1: persistent, WhatsApp-style).
                       // The row stays; content was cleared server-side. Drops
@@ -824,10 +982,18 @@ export const ChatWindow = memo(function ChatWindow({
                                         className={
                                           message.isMe
                                             ? "text-micro font-medium text-[color:var(--text-inverse)]"
-                                            : "text-micro font-medium opacity-medium"
+                                            : "text-micro font-medium text-text-secondary"
                                         }
                                       >
-                                        {(attachment.size / 1024).toFixed(1)} KB
+                                        {t("messenger:attachmentSize", {
+                                          size: attachment.size / 1024,
+                                          formatParams: {
+                                            size: {
+                                              minimumFractionDigits: 1,
+                                              maximumFractionDigits: 1,
+                                            },
+                                          },
+                                        })}
                                       </p>
                                     </div>
                                   </a>
@@ -907,7 +1073,7 @@ export const ChatWindow = memo(function ChatWindow({
                                     "-m-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md p-1.5 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2",
                                     message.isMe
                                       ? "opacity-hover text-[var(--text-inverse)] focus-visible:ring-[var(--text-inverse)]"
-                                      : "opacity-medium text-(--text-secondary) focus-visible:ring-brand"
+                                      : "text-(--text-secondary) focus-visible:ring-brand"
                                   )}
                                 >
                                   <Reply className="size-4" strokeWidth={2} aria-hidden="true" />
@@ -927,7 +1093,7 @@ export const ChatWindow = memo(function ChatWindow({
                                     "-m-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md p-1.5 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2",
                                     message.isMe
                                       ? "opacity-hover text-[var(--text-inverse)] focus-visible:ring-[var(--text-inverse)]"
-                                      : "opacity-medium text-(--text-secondary) focus-visible:ring-brand"
+                                      : "text-(--text-secondary) focus-visible:ring-brand"
                                   )}
                                 >
                                   <Forward className="size-4" strokeWidth={2} aria-hidden="true" />
@@ -1062,7 +1228,7 @@ export const ChatWindow = memo(function ChatWindow({
                             }}
                             aria-label={t("messenger:reactions.add")}
                             aria-expanded={reactionPickerForId === message.id}
-                            className="-m-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-(--text-secondary) opacity-medium transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 focus-visible:ring-offset-(--bg-surface)"
+                            className="-m-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-text-secondary transition-colors hover:text-text-primary focus-visible:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 focus-visible:ring-offset-(--bg-surface)"
                           >
                             <SmilePlus className="size-4" strokeWidth={2} aria-hidden="true" />
                           </button>
@@ -1091,7 +1257,7 @@ export const ChatWindow = memo(function ChatWindow({
                               }
                             }}
                             aria-label={t("messenger:reactions.react", { emoji })}
-                            className="-m-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-xl transition-transform hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                            className="-m-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-xl transition-transform motion-safe:hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                           >
                             <span aria-hidden="true">{emoji}</span>
                           </button>
@@ -1140,7 +1306,7 @@ export const ChatWindow = memo(function ChatWindow({
           }
           whileHover={prefersReducedMotion ? undefined : { scale: 1.05 }}
           whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
-          className="absolute bottom-4 right-4 z-10 inline-flex size-11 items-center justify-center rounded-full border border-border-subtle bg-surface text-text-primary shadow-xs transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+          className="absolute bottom-4 right-4 z-surface inline-flex size-11 items-center justify-center rounded-full border border-border-subtle bg-surface text-text-primary shadow-xs transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
         >
           <ArrowDown className="size-5" strokeWidth={2.5} aria-hidden="true" />
         </m.button>

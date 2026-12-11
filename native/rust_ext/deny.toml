@@ -9,6 +9,10 @@ db-urls = ["https://github.com/rustsec/advisory-db"]
 # cargo-deny 0.22 narrowed the default to "workspace"; keep failing on
 # unmaintained advisories for every crate in the graph, as before.
 unmaintained = "all"
+# Owner decision 2026-12-08: retired the temporary 2026-12-07 RUSTSEC-2026-0649
+# and RUSTSEC-2026-0650 exceptions by extending serde_json 1.0.157 to
+# native/rust_ext/Cargo.lock (also addressing RUSTSEC-2026-0659).
+ignore = []
 
 [licenses]
 allow = [

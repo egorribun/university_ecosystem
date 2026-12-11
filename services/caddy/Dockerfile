@@ -36,15 +36,15 @@ RUN grep -Fq "github.com/caddyserver/caddy/v2 v${CADDY_VERSION}" go.mod \
 # ── Stage 2: runtime ──────────────────────────────────────────────────────────
 FROM caddy:2.11.7-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f
 
+# Create the 100:101 runtime account before pinned package installs (busybox
+# 1.37.0-r31 allocates klogd on the first free GID >=101 if created first).
+RUN addgroup -S -g 101 caddy \
+    && adduser -S -D -H -u 100 -G caddy caddy
+
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy
 
-# The pinned upstream Alpine image runs as root and does not ship a named
-# runtime account. Upgrade only the fixed, explicitly versioned security
-# packages so repeated builds cannot silently resolve different inputs, then
-# create the account used by Docker Compose and Kubernetes deployments.
-# Keep the mature zlib backport available after the moving APKINDEX replaces it.
-# Fetch only its byte range from the official Alpine 3.23.8 release ISO. The
-# checksum and Alpine's APK signature independently bind the downloaded bytes.
+# Upgrade only versioned security packages and verify the mature zlib backport
+# byte range from Alpine 3.23.8 ISO by checksum and Alpine APK signature.
 RUN zlib_arch="$(apk --print-arch)" \
     && case "$zlib_arch" in \
       x86_64) zlib_sha256="ee62e1864c235901e2aa4d1868c7ae8f7cc5d0740a98c48a2525332eb4bfda73" ;; \
@@ -91,9 +91,7 @@ RUN zlib_arch="$(apk --print-arch)" \
       curl=8.23.0-r0 \
       zlib=1.3.2-r1 /tmp/zlib.apk \
     && rm /tmp/zlib.apk \
-    && addgroup -S caddy \
-    && adduser -S -D -H -G caddy caddy \
-    && chown -R caddy:caddy /data /config /etc/caddy
+    && chown -R 100:101 /data /config /etc/caddy
 
 USER 100:101
 

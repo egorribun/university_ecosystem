@@ -211,6 +211,18 @@ func TestHTTPJWTMiddleware_DowngradeRejectedWhenRS256Configured(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
 }
 
+func TestHTTPJWTMiddleware_DowngradeRejectedWhenRequireRS256WithoutStaticKey(t *testing.T) {
+	hs := signedToken(t, jwt.SigningMethodHS256, []byte("secret"), jwt.MapClaims{"sub": "u"})
+	handler := httpJWTMiddlewareWithOptions("secret", nil, testLogger(), jwtAuthOptions{RequireRS256: true}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("downgraded HS256 token reached downstream handler")
+	}))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/graphql", nil)
+	req.Header.Set("Authorization", "Bearer "+hs)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+}
+
 func TestHTTPJWTMiddleware_ValidRS256SetsUserContext(t *testing.T) {
 	rsaKey := generateRSAKey(t)
 	rs := signedToken(t, jwt.SigningMethodRS256, rsaKey, validAuthClaims("user-42", "session-rs"))

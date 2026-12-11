@@ -134,8 +134,14 @@ class RedisSessionService:
             # not session authority. The caller still validates durable state.
             return None
 
+    _UPDATE_LAST_SEEN_LUA = (
+        "if redis.call('EXISTS', KEYS[1]) == 1 then "
+        "redis.call('HSET', KEYS[1], 'last_seen_at', ARGV[1]); "
+        "return 1 end; return 0"
+    )
+
     async def update_last_seen(self, jti: str) -> None:
-        """Update last_seen_at timestamp efficiently."""
+        """Update last_seen_at only if the session key still exists (without extending TTL)."""
         if not self.redis_url:
             return
 
@@ -143,10 +149,14 @@ class RedisSessionService:
         now_str = datetime.now(UTC).isoformat()
         try:
             client = await cast("Awaitable[Any]", _get_shared_client(self.redis_url))
-            # Fire and forget update
-            await cast("Awaitable[Any]", client.hset(key, "last_seen_at", now_str))
-            # Refresh TTL
-            await cast("Awaitable[Any]", client.expire(key, self.ttl_seconds))
+            eval_fn = getattr(client, "eval", None)
+            if callable(eval_fn):
+                await cast(
+                    "Awaitable[Any]",
+                    eval_fn(self._UPDATE_LAST_SEEN_LUA, 1, key, now_str),
+                )
+            elif await cast("Awaitable[Any]", client.exists(key)):
+                await cast("Awaitable[Any]", client.hset(key, "last_seen_at", now_str))
         except (RedisError, OSError):
             pass
 

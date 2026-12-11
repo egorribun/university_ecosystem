@@ -17,8 +17,8 @@ rayon = "=1.12.0"
 # Keep signed historical partition years supported while retaining the prior
 # date-range guard in the scheduler and retention code.
 time = { version = "=0.3.55", features = ["large-dates"] }
-hmac = "=0.13.0"
-sha2 = "=0.11.0"
+hmac = { version = "=0.13.0", features = ["zeroize"] }
+sha2 = { version = "=0.11.0", features = ["zeroize"] }
 hex = "=0.4.3"
 subtle = "=2.6.1"
 zeroize = "=1.9.1"

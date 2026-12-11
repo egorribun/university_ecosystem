@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 from redis.asyncio import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import RedisError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.core.config import settings
@@ -123,6 +124,7 @@ class PresencePubSub:
 
     def __init__(self) -> None:
         self._redis: Redis[Any] | None = None
+        self._owns_redis: bool = False
         self._pubsub_task: asyncio.Task[Any] | None = None
 
     async def initialize(self, redis: Redis[Any] | None = None) -> None:
@@ -130,11 +132,13 @@ class PresencePubSub:
             return
         if redis is not None:
             self._redis = redis
+            self._owns_redis = False
         elif settings.cache_redis_url:
             from app.deps.cache import get_cache_client
 
             try:
                 self._redis = await get_cache_client()
+                self._owns_redis = False
             except (
                 ConnectionError,
                 TimeoutError,
@@ -151,6 +155,7 @@ class PresencePubSub:
                     decode_responses=True,
                     max_connections=getattr(settings, "redis_pool_size", 20),
                 )
+                self._owns_redis = True
         if self._redis:
             self._pubsub_task = asyncio.create_task(self._listen_for_updates())
 
@@ -160,15 +165,48 @@ class PresencePubSub:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._pubsub_task
         self._pubsub_task = None
+        redis_client = self._redis
+        owns_redis = self._owns_redis
+        self._owns_redis = False
+        if owns_redis and redis_client is not None:
+            self._redis = None
+            try:
+                if hasattr(redis_client, "aclose"):
+                    await redis_client.aclose()
+                elif hasattr(redis_client, "close"):
+                    res = redis_client.close()
+                    if inspect.isawaitable(res):
+                        await res
+            except (
+                RedisError,
+                ConnectionError,
+                TimeoutError,
+                OSError,
+            ) as exc:  # RZ-22-01: narrowed — Redis close error
+                logger.debug(
+                    "Failed closing presence fallback Redis client: %s",
+                    type(exc).__name__,
+                )
 
     async def publish(self, payload: dict[str, Any]) -> None:
         if not self._redis or not settings.presence_pubsub_enabled:
             return
         envelope = dict(payload)
         envelope["instance_id"] = _PRESENCE_INSTANCE_ID
-        await self._redis.publish(
-            settings.presence_pubsub_channel, json.dumps(envelope, default=str)
-        )
+        try:
+            await self._redis.publish(
+                settings.presence_pubsub_channel, json.dumps(envelope, default=str)
+            )
+        except (
+            RedisError,
+            ConnectionError,
+            TimeoutError,
+            OSError,
+        ) as exc:  # RZ-22-01: narrowed — Redis publish failure must not abort WS lifecycle
+            logger.warning(
+                "Presence pub/sub publish failed: %s",
+                type(exc).__name__,
+            )
 
     async def _listen_for_updates(self) -> None:
         # Use the locally moved _handle_presence_pubsub

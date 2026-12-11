@@ -35,6 +35,7 @@ export function LoginCredentialForm({ form }: LoginCredentialFormProps) {
     form: {
       register,
       control,
+      setFocus,
       formState: { errors },
     },
     caps,
@@ -52,6 +53,13 @@ export function LoginCredentialForm({ form }: LoginCredentialFormProps) {
   // SSR and the first client render stay inert until the form handlers attach.
   // Gating fields as well as submit prevents input from racing RHF registration.
   const controlsDisabled = !hydrated || submitting
+
+  // The fields are locked while a sign-in runs, so the control that sent it
+  // loses focus. A failed attempt returns focus to the password, ready for
+  // another try, once the fields are enabled again.
+  useEffect(() => {
+    if (!submitting && submitError) setFocus("password")
+  }, [submitting, submitError, setFocus])
 
   const passwordToggleLabel = t(
     showPassword ? "auth:actions.hideCredential" : "auth:actions.showPassword"
@@ -151,7 +159,7 @@ export function LoginCredentialForm({ form }: LoginCredentialFormProps) {
                 required
                 error={!!errors.password}
                 aria-describedby={errors.password ? "login-password-error" : undefined}
-                className={authInputClassName}
+                className={caps ? `${authInputClassName} pr-24` : authInputClassName}
               />
               {caps ? (
                 <span className="absolute inset-y-0 right-4 flex items-center text-xs font-medium text-warning-text">

@@ -126,7 +126,11 @@ async def test_redis_cluster_normal_client_cached_and_async_close_fallback() -> 
         assert await cluster_cache._get_client() is cluster_client
     assert await cluster_cache._get_client() is cluster_client
     cluster_class.from_url.assert_called_once_with(
-        "redis://localhost", decode_responses=True
+        "redis://localhost",
+        decode_responses=True,
+        health_check_interval=30,
+        socket_timeout=5.0,
+        socket_connect_timeout=5.0,
     )
 
     close_client = MagicMock()
@@ -158,19 +162,27 @@ async def test_redis_cluster_normal_client_cached_and_async_close_fallback() -> 
 
 
 @pytest.mark.asyncio
-async def test_redis_cluster_pattern_scan_empty_then_cursor() -> None:
+async def test_redis_cluster_pattern_scan_empty_then_match() -> None:
     from app.deps.cache import RedisClusterCache
 
     cluster_cache = RedisClusterCache("redis://localhost", default_ttl=10)
     cluster_client = AsyncMock()
-    cluster_client.scan = AsyncMock(side_effect=[(3, []), (0, [])])
+
+    async def _empty_iter(*, match: str, count: int):
+        if False:
+            yield ""
+
+    cluster_client.scan_iter = MagicMock(side_effect=_empty_iter)
     cluster_client.delete = AsyncMock()
     cluster_cache._client = cluster_client
     await cluster_cache.invalidate("pattern:*")
-    assert cluster_client.scan.await_count == 2
+    cluster_client.scan_iter.assert_called_once_with(match="pattern:*", count=100)
     cluster_client.delete.assert_not_awaited()
 
-    cluster_client.scan = AsyncMock(return_value=(0, ["pattern:key"]))
+    async def _single_iter(*, match: str, count: int):
+        yield "pattern:key"
+
+    cluster_client.scan_iter = MagicMock(side_effect=_single_iter)
     await cluster_cache.invalidate("pattern:*")
     cluster_client.delete.assert_awaited_once_with("pattern:key")
 

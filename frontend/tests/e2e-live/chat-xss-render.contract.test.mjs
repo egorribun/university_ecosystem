@@ -92,7 +92,11 @@ test("the asserted surfaces render user text through React text nodes", async ()
   )
   assert.match(
     chatArea,
-    /<h2 className="[^"]*">\s*\{activeChatDisplay\?\.name \?\? getOtherParticipant\(activeChat\)\?\.full_name\}/u
+    /const otherParticipant = activeChat \? getOtherParticipant\(activeChat\) : undefined/u
+  )
+  assert.match(
+    chatArea,
+    /<h2 className="[^"]*">\s*\{activeChatDisplay\?\.name \?\? otherParticipant\?\.full_name\}/u
   )
   assert.match(newChat, /role="option"/u)
   assert.match(newChat, /\{user\.full_name\}/u)

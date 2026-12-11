@@ -18,13 +18,10 @@ spec:
     - Ingress
     - Egress
   ingress:
+    # Client pods may reach only the NATS client protocol port (4222).
     - ports:
         - protocol: TCP
           port: 4222
-        - protocol: TCP
-          port: 6222
-        - protocol: TCP
-          port: 8222
       from:
         - podSelector:
             matchLabels:
@@ -33,8 +30,48 @@ spec:
             matchLabels:
               app.kubernetes.io/instance: {{ .Release.Name }}
               app.kubernetes.io/name: nats
-  egress:
+    # Cluster routing port (6222) is restricted exclusively to NATS peers.
     - ports:
+        - protocol: TCP
+          port: 6222
+      from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/name: nats
+    # HTTP monitoring port (8222) is restricted to NATS peers and configured Prometheus pods.
+    - ports:
+        - protocol: TCP
+          port: 8222
+      from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/name: nats
+        - namespaceSelector:
+            matchLabels:
+              {{- range $k, $v := .Values.networkPolicy.prometheus.namespaceSelector }}
+              {{ $k }}: {{ $v | quote }}
+              {{- end }}
+          podSelector:
+            matchLabels:
+              {{- range $k, $v := .Values.networkPolicy.prometheus.podSelector }}
+              {{ $k }}: {{ $v | quote }}
+              {{- end }}
+  egress:
+    # DNS egress is restricted to the configured cluster DNS pods (AUD-189 / RZ-09).
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- range $k, $v := .Values.networkPolicy.dns.namespaceSelector }}
+              {{ $k }}: {{ $v | quote }}
+              {{- end }}
+          podSelector:
+            matchLabels:
+              {{- range $k, $v := .Values.networkPolicy.dns.podSelector }}
+              {{ $k }}: {{ $v | quote }}
+              {{- end }}
+      ports:
         - protocol: UDP
           port: 53
         - protocol: TCP

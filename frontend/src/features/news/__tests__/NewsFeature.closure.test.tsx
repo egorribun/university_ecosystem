@@ -15,6 +15,7 @@ const { state, mockResetEtagCache } = vi.hoisted(() => ({
       current: {
         news: [] as NewsItem[],
         queryKey: ["news", "list", { language: "en", limit: 12 }],
+        isPending: undefined as boolean | undefined,
         isLoading: false,
         isError: false,
         isFetching: false,
@@ -103,6 +104,7 @@ vi.mock("@/features/news/components/NewsHeader", () => ({
 vi.mock("@/features/news/components/NewsList", () => ({
   NewsList: (props: {
     newsList: Array<{ id: string; title: string }>
+    isInitialLoading?: boolean
     isError?: boolean
     hasNextPage: boolean
     fetchNextPage: () => void
@@ -111,6 +113,7 @@ vi.mock("@/features/news/components/NewsList", () => ({
   }) => (
     <div
       data-testid="news-list"
+      data-loading={String(Boolean(props.isInitialLoading))}
       data-count={String(props.newsList.length)}
       data-error={String(Boolean(props.isError))}
       data-next={String(props.hasNextPage)}
@@ -185,6 +188,7 @@ describe("NewsFeature closure", () => {
     state.query.current = {
       news: NEWS,
       queryKey: ["news", "list", { language: "en", limit: 12 }],
+      isPending: undefined,
       isLoading: false,
       isError: false,
       isFetching: false,
@@ -240,6 +244,18 @@ describe("NewsFeature closure", () => {
     renderFeature()
 
     expect(screen.getByTestId("news-list")).toHaveAttribute("data-error", "true")
+  })
+
+  it("keeps initial skeleton loading while online pending and yields offline", () => {
+    state.query.current = { ...state.query.current, isPending: true, isLoading: false }
+    state.online.current = true
+    const view = renderFeature()
+    expect(screen.getByTestId("news-list")).toHaveAttribute("data-loading", "true")
+    view.unmount()
+
+    state.online.current = false
+    renderFeature()
+    expect(screen.getByTestId("news-list")).toHaveAttribute("data-loading", "false")
   })
 
   it("applies saved/popular filters, translated search fields, and offline state", () => {

@@ -94,33 +94,63 @@ describe("Button semantic CSS", () => {
     }
   )
 
-  it.each(["disabled", "loading"] as const)(
+  // A loading button is aria-disabled rather than disabled, so it keeps focus;
+  // its aria-disabled utilities give it the same neutral fill.
+  it.each([
+    ["disabled", "disabled:", ":disabled"],
+    ["loading", "aria-disabled:", '[aria-disabled="true"]'],
+  ] as const)(
     "exposes the neutral solid background while %s and restores the enabled brand fill",
-    (state) => {
+    (state, prefix, selector) => {
       const { rerender } = render(<Button {...{ [state]: true }}>Save changes</Button>)
       const button = screen.getByRole("button", { name: "Save changes" })
-      expect(button).toBeDisabled()
+      expect(button.matches(selector)).toBe(true)
       expectUtility(
         button,
-        "disabled:bg-(--bg-disabled)",
+        `${prefix}bg-(--bg-disabled)`,
         "background-color",
         "var(--bg-disabled)",
-        ":disabled"
+        selector
       )
       expectUtility(
         button,
-        "disabled:text-(--text-disabled)",
+        `${prefix}text-(--text-disabled)`,
         "color",
         "var(--text-disabled)",
-        ":disabled"
+        selector
       )
 
       rerender(<Button>Save changes</Button>)
       expect(button).toBeEnabled()
-      expect(button.matches(":disabled")).toBe(false)
+      expect(button.matches(selector)).toBe(false)
       expectUtility(button, "bg-brand-solid", "background-color", "var(--color-brand-solid)")
     }
   )
+
+  it("gives a loading outline button the disabled outline treatment", () => {
+    render(
+      <Button variant="outline" loading>
+        Save changes
+      </Button>
+    )
+    const button = screen.getByRole("button", { name: "Save changes" })
+    const selector = '[aria-disabled="true"]'
+    expect(button.matches(selector)).toBe(true)
+    expectUtility(
+      button,
+      "aria-disabled:border-(--border-subtle)",
+      "border-color",
+      "var(--border-subtle)",
+      selector
+    )
+    expectUtility(
+      button,
+      "aria-disabled:text-(--text-tertiary)",
+      "color",
+      "var(--text-tertiary)",
+      selector
+    )
+  })
 
   it.each([undefined, "solid"] as const)(
     "renders the flat brand fill without a gradient for variant %s",
@@ -144,13 +174,16 @@ describe("Button semantic CSS", () => {
     expectUtility(button, "text-on-brand", "color", "var(--color-on-brand)")
   })
 
-  it.each(["disabled", "loading"] as const)(
-    "uses the existing opacity token while %s and restores the enabled treatment",
-    (state) => {
+  it.each([
+    ["disabled", true],
+    ["loading", false],
+  ] as const)(
+    "avoids stacking opacity fading on top of disabled color tokens while %s",
+    (state, nativelyDisabled) => {
       const { rerender } = render(<Button {...{ [state]: true }}>Save changes</Button>)
       const button = screen.getByRole("button", { name: "Save changes" })
-      expectUtility(button, "opacity-(--opacity-strong)", "opacity", "var(--opacity-strong)")
-      expect(button).toBeDisabled()
+      expect(button).not.toHaveClass("opacity-(--opacity-strong)")
+      expect(button.matches(":disabled")).toBe(nativelyDisabled)
       expect(button).toHaveAttribute("aria-disabled", "true")
 
       rerender(<Button>Save changes</Button>)

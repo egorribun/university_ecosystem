@@ -19,7 +19,8 @@ import { useAuthApi } from "@/hooks/auth/useAuthApi"
 import { Route as AuthRoute } from "@/routes/_auth"
 import { evaluateAuthGuard } from "@/routes/guards"
 import { useAuthStore } from "@/stores/useAuthStore"
-import { useLogoutNoticeStore } from "@/stores/logoutNoticeStore"
+import { markSignedOut, useLogoutNoticeStore } from "@/stores/logoutNoticeStore"
+import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { testUser } from "@/tests/mocks/handlers"
 import i18n from "@/i18n/config"
 import type { PendingMfaState, SetUserArg, UserState } from "@/types/Auth"
@@ -171,6 +172,8 @@ async function createLogoutRouter() {
 
 beforeEach(async () => {
   localStorage.clear()
+  // Each test starts as a tab bound to an absent marker, as after a reload.
+  acceptBrowserSessionGeneration()
   localStorage.setItem("ue:language", "en")
   useAuthStore.setState({ user: testUser, loading: false, pendingMfa: null, authOperation: false })
   useLogoutNoticeStore.getState().clear()
@@ -259,5 +262,80 @@ describe("logout feedback across the auth redirect", () => {
         })
       }
     }
+  })
+
+  it("leaves for the plain login page when the confirmed logout clears site data", async () => {
+    mocks.apiPost.mockImplementationOnce(async () => {
+      // The browser applies the response's Clear-Site-Data before the request settles.
+      localStorage.clear()
+      return { status: 200, data: {} }
+    })
+    mocks.apiPost.mockRejectedValueOnce(new Error("login was not accepted"))
+    const router = await createLogoutRouter()
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <LanguageProvider>
+          <LogoutAuthProvider>
+            <RouterProvider router={router as never} />
+          </LogoutAuthProvider>
+        </LanguageProvider>
+      </QueryClientProvider>
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }))
+
+    await screen.findByRole("button", { name: "Attempt another account login" })
+    expect(router.state.location.pathname).toBe("/login")
+    expect(router.state.location.search).toEqual({})
+    expect(useAuthStore.getState().user).toBeNull()
+    expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+
+    // The same tab signs in again without a reload.
+    fireEvent.click(screen.getByRole("button", { name: "Attempt another account login" }))
+    await waitFor(() =>
+      expect(mocks.apiPost).toHaveBeenLastCalledWith(
+        "/auth/login",
+        expect.any(URLSearchParams),
+        expect.objectContaining({ skipRateLimitQueue: true })
+      )
+    )
+    expect(mocks.logWarning).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["a sign-out chosen in another tab", true, {}],
+    ["a session that expired or was refused", false, { redirect: "/settings" }],
+  ] as const)("leaves this tab's protected page after %s", async (_label, chosen, search) => {
+    const router = await createLogoutRouter()
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <LanguageProvider>
+          <LogoutAuthProvider>
+            <RouterProvider router={router as never} />
+          </LogoutAuthProvider>
+        </LanguageProvider>
+      </QueryClientProvider>
+    )
+    await screen.findByRole("button", { name: "Sign out" })
+
+    // What this tab does with the other tab's cross-tab message.
+    act(() => {
+      if (chosen) markSignedOut()
+      useAuthStore.setState({ user: null, loading: false })
+    })
+
+    await screen.findByRole("button", { name: "Attempt another account login" })
+    expect(router.state.location.pathname).toBe("/login")
+    expect(router.state.location.search).toEqual(search)
+    expect(mocks.apiPost).not.toHaveBeenCalled()
   })
 })

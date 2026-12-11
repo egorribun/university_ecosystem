@@ -79,6 +79,20 @@ describe("guards.ts (W179 SW8)", () => {
       expect(() => evaluateAuthGuard(state, mockLocation)).not.toThrow()
       vi.unstubAllEnvs()
     })
+
+    it("omits search.redirect when user explicitly signed out (FE-CORE-004)", () => {
+      const state: GuardState = { user: null, loading: false, signedOut: true }
+      let caught: unknown
+      try {
+        evaluateAuthGuard(state, mockLocation)
+      } catch (e) {
+        caught = e
+      }
+      expect(caught).toBeDefined()
+      const r = caught as RedirectThrown
+      expect(r.options?.to).toBe("/login")
+      expect(r.options?.search).toBeUndefined()
+    })
   })
 
   describe("evaluatePublicGuard", () => {

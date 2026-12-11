@@ -17,6 +17,7 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import { useMapWeather } from "@/hooks/useMapWeather"
+import { Skeleton } from "@/components/ui/Skeleton"
 import { MapWeatherPanel } from "./MapWeatherPanel"
 
 const CONDITION_ICONS: Record<string, { day: LucideIcon; night: LucideIcon }> = {
@@ -34,7 +35,16 @@ export function MapWeatherBadge() {
   const [isExpanded, setIsExpanded] = useState(false)
   const dismissBoundaryRef = useRef<HTMLButtonElement>(null)
 
-  if (isLoading || !data) return null
+  // Hold the pill's row while the forecast loads, so the search row and the
+  // map below do not jump down when it arrives.
+  if (isLoading) {
+    return (
+      <div className="mb-4" data-testid="map-weather-placeholder">
+        <Skeleton rounded="full" className="h-11 w-20 sm:w-28" />
+      </div>
+    )
+  }
+  if (!data) return null
 
   const icons = CONDITION_ICONS[data.condition] ?? CONDITION_ICONS.clear!
   const Icon = data.isDay ? icons.day : icons.night

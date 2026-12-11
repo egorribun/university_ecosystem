@@ -1,5 +1,6 @@
 import type { ImgHTMLAttributes } from "react"
 import { render, screen } from "@testing-library/react"
+import { renderToString } from "react-dom/server"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 vi.mock("react-i18next", () => ({
@@ -24,7 +25,7 @@ vi.mock("@/utils/newsTransition", () => ({
 }))
 
 // SmartImage routes through media proxy utils — stub to a plain <img>
-// that surfaces alt + LCP overrides + the parallax data attribute.
+// that surfaces alt, LCP overrides and the image classes.
 vi.mock("@/components/media/SmartImage", () => ({
   default: ({
     srcRaw,
@@ -60,7 +61,11 @@ describe("NewsCardHero", () => {
     )
     const img = screen.getByTestId("smart-image")
     expect(img).toHaveAttribute("alt", "news:alt.hero:Big Story")
-    expect(img).toHaveAttribute("data-parallax-img")
+    // A static photo: no parallax hook, transform or zoom.
+    expect(img).not.toHaveAttribute("data-parallax-img")
+    expect(img).toHaveClass("absolute", "inset-0", "h-full", "w-full", "object-cover")
+    expect(img.className).not.toMatch(/scale|transform|transition/u)
+    expect(img.getAttribute("style")).toBeNull()
 
     const time = screen.getByText("5 months ago")
     expect(time.tagName.toLowerCase()).toBe("time")
@@ -157,5 +162,25 @@ describe("NewsCardHero", () => {
   it("renders without a date badge when created_at is empty", () => {
     render(<NewsCardHero image_url="https://picsum.photos/seed/news/800/450" created_at="" />)
     expect(screen.queryByText("5 months ago")).not.toBeInTheDocument()
+  })
+
+  it("renders without a date badge when created_at is invalid", () => {
+    const { container } = render(
+      <NewsCardHero image_url="https://picsum.photos/seed/news/800/450" created_at="not-a-date" />
+    )
+    expect(container.querySelector("time")).toBeNull()
+  })
+
+  it("renders the deterministic campus date label instead of relative time during SSR", () => {
+    const html = renderToString(
+      <NewsCardHero
+        id="a-ssr"
+        image_url="https://picsum.photos/seed/news/800/450"
+        title="SSR Story"
+        created_at={FIXED_DATE}
+      />
+    )
+    expect(html).toContain(">15 January 2026</time>")
+    expect(html).not.toContain(">5 months ago</time>")
   })
 })

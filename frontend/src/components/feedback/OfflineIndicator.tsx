@@ -63,9 +63,15 @@ export function OfflineIndicator() {
   // status region mounted even when there is no visible toast.
   if (!mounted || typeof document === "undefined") return null
 
+  // Avoid rendering a duplicate offline toast when Layout's top offline banner
+  // is already active in the document; always show the "back online" recovery
+  // toast and standalone renders (e.g. routes without Layout).
+  const layoutBannerPresent =
+    isOffline && Boolean(document.querySelector('[data-testid="offline-banner"]'))
+
   return createPortal(
     <div role="status" aria-live="polite" aria-atomic="true">
-      {statusReady && show && (
+      {statusReady && show && !layoutBannerPresent && (
         <div
           data-testid="offline-indicator-toast"
           className={cn(
@@ -74,7 +80,7 @@ export function OfflineIndicator() {
             "fixed inset-x-0 bottom-24 z-toast mx-auto w-fit",
             "flex items-center gap-2 rounded-lg px-4 py-2.5",
             "text-sm font-medium shadow-md border",
-            "transition-all duration-slow ease-out animate-in fade-in slide-in-from-bottom-4",
+            "transition-opacity duration-slow ease-out animate-fade-in motion-reduce:transition-none motion-reduce:animate-none",
             isOffline
               ? "bg-(--warning-bg) border-(--warning-text)/[calc(var(--opacity-dim)*100%)] text-(--warning-text)"
               : "bg-(--success-bg) border-(--success-text)/[calc(var(--opacity-dim)*100%)] text-(--success-text)"
@@ -82,12 +88,12 @@ export function OfflineIndicator() {
         >
           {isOffline ? (
             <>
-              <WifiOff className="h-4 w-4" />
+              <WifiOff className="h-4 w-4" aria-hidden="true" />
               <span>{t("offlineIndicator.offline")}</span>
             </>
           ) : (
             <>
-              <Wifi className="h-4 w-4" />
+              <Wifi className="h-4 w-4" aria-hidden="true" />
               <span>{t("offlineIndicator.online")}</span>
             </>
           )}

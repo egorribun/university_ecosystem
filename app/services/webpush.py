@@ -36,14 +36,27 @@ from app.core.config import settings
 from app.core.database import async_session
 from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
-from app.core.ssrf import validate_and_resolve, validate_public_https_url
+from app.core.ssrf import (
+    is_blocked_ip,
+    validate_and_resolve,
+    validate_public_https_url,
+)
 from app.models import PushSubscription, User
 
 if TYPE_CHECKING:
-    from requests.adapters import _HostParams, _PoolKwargs
+    from ssl import SSLContext
+    from typing import NotRequired, TypedDict
+
+    from requests.adapters import _HostParams
     from sqlalchemy.orm import Session
 
-    class _PinnedPoolKwargs(_PoolKwargs):
+    class _PinnedPoolKwargs(TypedDict):
+        ssl_context: NotRequired[SSLContext]
+        ca_certs: NotRequired[str]
+        ca_cert_dir: NotRequired[str]
+        cert_reqs: Literal["CERT_REQUIRED", "CERT_NONE"]
+        cert_file: NotRequired[str]
+        key_file: NotRequired[str]
         assert_hostname: str
         server_hostname: str
 
@@ -82,13 +95,6 @@ def _get_sync_url() -> URL:
 _sync_engine: Engine | None = None
 _Session: sessionmaker[Session] | None = None
 _sync_init_lock = Lock()
-
-# TD-002 / PERF-001: Cap concurrent outgoing WebPush HTTP connections to prevent
-# self-DoS when broadcasting to large subscriber lists (e.g. 500+ recipients).
-# Without a semaphore, asyncio.gather fires all connections simultaneously,
-# exhausting the connection pool and triggering APNS/GCM rate-limit bans.
-# 50 concurrent slots provide high throughput (~50 msg/s) without flooding.
-_PUSH_DELIVERY_SEMAPHORE = asyncio.Semaphore(50)
 
 
 class _PinnedHTTPSAdapter(HTTPAdapter):
@@ -218,7 +224,7 @@ def _reject_non_global_endpoint_host(endpoint: str) -> None:
         address = ipaddress.ip_address(hostname)
     except ValueError:
         return
-    if not address.is_global:
+    if not address.is_global or is_blocked_ip(address):
         raise ValueError("URL host must be a globally routable address")
 
 
@@ -237,7 +243,7 @@ def _reject_non_global_resolved_addresses(
             address = ipaddress.ip_address(raw_address)
         except (TypeError, ValueError) as exc:
             raise ValueError("DNS resolver returned an invalid address") from exc
-        if not address.is_global:
+        if not address.is_global or is_blocked_ip(address):
             if address.is_unspecified:
                 raise ValueError("URL resolved to an unspecified address")
             raise ValueError("URL resolved to a non-global address")
@@ -429,9 +435,6 @@ def _log_event(event: str, *, level: int = logging.INFO, **fields: Any) -> None:
         extra["endpoint"] = _mask_endpoint(str(extra["endpoint"]))
     extra["event"] = event
     logger.log(level, "webpush.%s", event, extra=extra)
-    root_logger = logging.getLogger()
-    if root_logger is not logger:  # type: ignore[comparison-overlap]
-        root_logger.log(level, "webpush.%s", event, extra={**extra})
 
 
 def _current_local_time(user: User | None = None) -> time:
@@ -695,7 +698,7 @@ def send_web_push(sub: PushSubscription, data: dict[str, Any]) -> WebPushResult:
     locale = resolve_locale(user=user)
     normalized_payload, meta = _normalize_payload(data, locale=locale)
     ttl = _resolve_ttl(meta)
-    headers = {"TTL": str(ttl)}
+    headers: dict[str, str | int | float] = {"TTL": str(ttl)}
     urgency = meta.get("urgency")
     if urgency:
         headers["Urgency"] = str(urgency)
@@ -722,8 +725,8 @@ def send_web_push(sub: PushSubscription, data: dict[str, Any]) -> WebPushResult:
         "keys": {"p256dh": sub.p256dh, "auth": sub.auth},
     }
     session: _NoRedirectWebPushSession | None = None
+    error_stage: _WebPushErrorStage = "endpoint_url_validation"
     try:
-        error_stage: _WebPushErrorStage = "endpoint_url_validation"
         validate_public_https_url(endpoint)
         error_stage = "endpoint_host_validation"
         _reject_non_global_endpoint_host(endpoint)
@@ -1038,7 +1041,6 @@ async def process_push_results(results: list[WebPushResult]) -> None:
     if not gone_results and not sent_results:
         return
 
-    await _ensure_async_sessionmaker()
     # A competing topic update can deadlock with a batch of subscription rows.
     # Retry only the rolled-back, idempotent database work, never the send.
     attempt = 0

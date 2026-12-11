@@ -202,19 +202,31 @@ describe("DashboardHero closure", () => {
       "border",
       "border-border-subtle",
       "bg-surface",
-      "px-8",
-      "py-8",
-      "md:px-10",
-      "md:py-9",
+      // The dashboard cards' padding rhythm.
+      "p-6",
+      "md:p-7",
       "greeting-morning"
     )
+    expect(header.className).not.toMatch(/\b(?:md:)?p[xy]-\d/)
     expect(header.className).not.toMatch(/glass|backdrop-blur/)
     expect(header).not.toHaveAttribute("style")
     // No decorative gradient accent line above the greeting.
     expect(header.querySelector(".inset-x-\\[20\\%\\]")).toBeNull()
 
+    // CLS reservations only where content can wrap: the phone-height section
+    // and the two-line greeting stop at `md`, where both fit on one line.
+    const section = header.closest("section")
+    expect(section).toHaveClass("min-h-[244px]", "md:min-h-0")
+    expect(section?.className).not.toContain("min-h-[260px]")
+
     const heading = screen.getByRole("heading")
-    expect(heading).toHaveClass("font-semibold", "leading-[1.15]", "tracking-tight", "min-h-[2lh]")
+    expect(heading).toHaveClass(
+      "font-semibold",
+      "leading-[1.15]",
+      "tracking-tight",
+      "min-h-[2lh]",
+      "md:min-h-[1lh]"
+    )
     expect(heading).not.toHaveClass("font-extrabold")
     expect(heading).not.toHaveClass("font-display")
     expect(heading).toHaveAttribute(
@@ -274,10 +286,11 @@ describe("DashboardHero closure", () => {
     expect(heading.querySelector("div")).toBeNull()
     expect(heading.contains(loadingStatus)).toBe(false)
     expect(loadingStatus).toHaveClass("sr-only")
-    expect(heading.querySelector("span.skeleton")).toHaveAttribute(
-      "style",
-      "width: 14rem; height: 2.5rem;"
-    )
+    // One line box tall and top-aligned, so the heading keeps its height when
+    // the greeting text replaces the placeholder.
+    const placeholder = heading.querySelector("span.skeleton")
+    expect(placeholder).toHaveAttribute("style", "width: 14rem;")
+    expect(placeholder).toHaveClass("inline-block", "h-[1lh]", "align-top")
     await checkA11y(container)
   })
 

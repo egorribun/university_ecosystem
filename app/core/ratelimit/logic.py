@@ -134,6 +134,16 @@ async def enforce_rate_limit(
     if not settings.rate_limit_enabled:
         return RateLimitInfo(allowed=True, remaining=limit, retry_after=0)
 
+    if isinstance(strategy, MemorySlidingWindowStrategy):
+        info = await strategy.check(
+            key=identifier,
+            limit=limit,
+            window_seconds=window_seconds,
+        )
+        if not info.allowed:
+            raise RateLimitExceeded(info)
+        return info
+
     cb = get_circuit_breaker()
 
     admission = cb.admit_request()

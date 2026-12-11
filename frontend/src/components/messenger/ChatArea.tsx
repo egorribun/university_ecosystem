@@ -16,9 +16,10 @@ import {
   Search,
   Trash2,
   User,
+  Users,
   X,
 } from "lucide-react"
-import { memo, Dispatch, SetStateAction, useEffect, useState } from "react"
+import { memo, Dispatch, SetStateAction, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router"
 
@@ -50,6 +51,10 @@ interface ChatAreaProps {
    */
   onOpenGroupInfo?: () => void
   messages: ReturnType<typeof useMessengerController>["messages"]
+  /** The message the "unread messages" divider precedes; see ChatWindowProps. */
+  firstUnreadMessageId?: string | null
+  /** Whether the divider may still appear; see ChatWindowProps. */
+  unreadDividerPending?: boolean
   /**
    * Wave 184 SW2 (Path B) — messages query loading flag lifted from
    * useMessengerController (`messagesLoading` at hook line 452). Passed
@@ -133,6 +138,8 @@ export const ChatArea = memo(function ChatArea({
   activeChatDisplay,
   onOpenGroupInfo,
   messages,
+  firstUnreadMessageId = null,
+  unreadDividerPending = false,
   messagesLoading = false,
   messagesError = false,
   onRetryMessages,
@@ -190,14 +197,35 @@ export const ChatArea = memo(function ChatArea({
   // inactive value is never rendered and keeps the branch allocation-free.
   const typingUsers = selectedChatId ? getTypingUsersForChat(selectedChatId) : null
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
+  const otherParticipant = activeChat ? getOtherParticipant(activeChat) : undefined
+  const chatTitle = activeChat
+    ? (activeChatDisplay?.name ?? otherParticipant?.full_name ?? undefined)
+    : undefined
+  const otherPresenceKey = otherParticipant?.id ?? ""
+  const otherPresence = Object.hasOwn(presenceMap, otherPresenceKey)
+    ? presenceMap[otherPresenceKey]
+    : undefined
+  const chatMenuRef = useRef<HTMLDivElement>(null)
+  const chatMenuToggleRef = useRef<HTMLButtonElement>(null)
   const chatMenuItems = [
-    {
-      id: "view-profile",
-      icon: User,
-      label: t("messenger:viewProfile"),
-      color: "text-brand",
-      action: handleViewProfile,
-    },
+    activeChatDisplay?.isGroup
+      ? {
+          id: "group-info",
+          icon: Users,
+          label: t("messenger:groupInfo"),
+          color: "text-brand",
+          action: () => {
+            setShowChatMenu(false)
+            openGroupInfo()
+          },
+        }
+      : {
+          id: "view-profile",
+          icon: User,
+          label: t("messenger:viewProfile"),
+          color: "text-brand",
+          action: handleViewProfile,
+        },
     ...(canManageChat
       ? [
           {
@@ -217,6 +245,27 @@ export const ChatArea = memo(function ChatArea({
         ]
       : []),
   ]
+
+  // The open actions menu closes on Escape (focus returns to its toggle) and
+  // on a press anywhere outside the toggle and the menu.
+  useEffect(() => {
+    if (!showChatMenu) return undefined
+    const onPointerDown = (event: MouseEvent) => {
+      if (event.target instanceof Node && chatMenuRef.current?.contains(event.target)) return
+      setShowChatMenu(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      setShowChatMenu(false)
+      chatMenuToggleRef.current?.focus()
+    }
+    document.addEventListener("mousedown", onPointerDown)
+    document.addEventListener("keydown", onKeyDown)
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown)
+      document.removeEventListener("keydown", onKeyDown)
+    }
+  }, [showChatMenu, setShowChatMenu])
 
   // Wait-mode presence can attach the input after search opens. Track the
   // mounted node and cancel pending focus when search closes or it detaches.
@@ -249,9 +298,12 @@ export const ChatArea = memo(function ChatArea({
                 initial={prefersReducedMotion ? false : { y: -20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={prefersReducedMotion ? { opacity: 0 } : { y: -20, opacity: 0 }}
-                className="z-deep flex h-(--navbar-h-base) shrink-0 items-center justify-between border-b border-border-subtle bg-surface px-(--spacing-4)"
+                transition={prefersReducedMotion ? { duration: 0 } : undefined}
+                className="z-deep flex h-(--navbar-h-base) shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-surface px-(--spacing-4)"
               >
-                <div className="flex items-center gap-3">
+                {/* min-w-0 down to the title lets a long chat name truncate on
+                    one line instead of wrapping out of the fixed-height bar. */}
+                <div className="flex min-w-0 items-center gap-3">
                   {isMobile && (
                     <m.button
                       type="button"
@@ -264,9 +316,10 @@ export const ChatArea = memo(function ChatArea({
                     </m.button>
                   )}
                   <m.button
+                    type="button"
                     whileHover={prefersReducedMotion ? undefined : { scale: 1.02 }}
                     whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
-                    className="flex cursor-pointer items-center gap-3 border-none bg-transparent text-left outline-none"
+                    className="flex min-w-0 cursor-pointer items-center gap-3 rounded-lg border-none bg-transparent text-left outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                     onClick={() => {
                       if (activeChatDisplay?.isGroup) {
                         openGroupInfo()
@@ -275,7 +328,7 @@ export const ChatArea = memo(function ChatArea({
                       handleViewProfile()
                     }}
                   >
-                    <div className="relative">
+                    <div className="relative shrink-0">
                       {/* Wave 211 G4 — group header: the GroupAvatar Users glyph +
                           "{n} members" (no per-user photo, no presence). DM header:
                           the peer photo + the Wave 202 SW5 pulsing presence ring
@@ -286,14 +339,14 @@ export const ChatArea = memo(function ChatArea({
                       ) : (
                         <>
                           <SmartImage
-                            srcRaw={
-                              getOtherParticipant(activeChat)?.avatar_url || AVATAR_PLACEHOLDER_URL
-                            }
+                            srcRaw={otherParticipant?.avatar_url || AVATAR_PLACEHOLDER_URL}
                             fallback={AVATAR_PLACEHOLDER_URL}
-                            alt={getOtherParticipant(activeChat)?.full_name || ""}
+                            // The name is the visible text right beside it; an
+                            // alt repeating it made the button read the name twice.
+                            alt=""
                             className="size-11 rounded-full border border-border-subtle object-cover"
                           />
-                          {presenceMap[getOtherParticipant(activeChat)?.id ?? ""]?.active && (
+                          {otherPresence?.active && (
                             <span
                               className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-surface bg-msg-online"
                               aria-hidden="true"
@@ -302,9 +355,11 @@ export const ChatArea = memo(function ChatArea({
                         </>
                       )}
                     </div>
-                    <div>
-                      <h2 className="text-lg font-semibold leading-tight">
-                        {activeChatDisplay?.name ?? getOtherParticipant(activeChat)?.full_name}
+                    {/* The tooltip sits on the title block, not the button, so it
+                        is not read again as the button's description. */}
+                    <div className="min-w-0" title={chatTitle}>
+                      <h2 className="truncate text-lg font-semibold leading-tight">
+                        {activeChatDisplay?.name ?? otherParticipant?.full_name}
                       </h2>
                       {activeChatDisplay?.isGroup ? (
                         <p className="text-xs font-medium text-text-secondary">
@@ -312,12 +367,13 @@ export const ChatArea = memo(function ChatArea({
                         </p>
                       ) : (
                         <AnimatePresence mode="wait">
-                          {presenceMap[getOtherParticipant(activeChat)?.id ?? ""]?.active ? (
+                          {otherPresence?.active ? (
                             <m.p
                               key="online"
-                              initial={{ opacity: 0, y: 5 }}
+                              initial={prefersReducedMotion ? false : { opacity: 0, y: 5 }}
                               animate={{ opacity: 1, y: 0 }}
-                              exit={{ opacity: 0, y: -5 }}
+                              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -5 }}
+                              transition={prefersReducedMotion ? { duration: 0 } : undefined}
                               className="text-xs font-medium text-success-text"
                             >
                               {t("messenger:online")}
@@ -325,9 +381,10 @@ export const ChatArea = memo(function ChatArea({
                           ) : (
                             <m.p
                               key="offline"
-                              initial={{ opacity: 0, y: 5 }}
+                              initial={prefersReducedMotion ? false : { opacity: 0, y: 5 }}
                               animate={{ opacity: 1, y: 0 }}
-                              exit={{ opacity: 0, y: -5 }}
+                              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -5 }}
+                              transition={prefersReducedMotion ? { duration: 0 } : undefined}
                               className="text-xs font-medium text-text-secondary"
                             >
                               {t("messenger:offline")}
@@ -339,8 +396,9 @@ export const ChatArea = memo(function ChatArea({
                   </m.button>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex shrink-0 items-center gap-1.5">
                   <m.button
+                    type="button"
                     id="chat-search-toggle"
                     aria-label={t("messenger:searchMessages")}
                     whileHover={prefersReducedMotion ? undefined : { scale: 1.05 }}
@@ -350,10 +408,14 @@ export const ChatArea = memo(function ChatArea({
                   >
                     <Search className="h-5 w-5 text-text-secondary" strokeWidth={2} />
                   </m.button>
-                  <div className="relative">
+                  <div ref={chatMenuRef} className="relative">
                     <m.button
+                      ref={chatMenuToggleRef}
                       id="chat-menu-toggle"
+                      type="button"
                       aria-label={t("messenger:chatActions")}
+                      aria-expanded={showChatMenu}
+                      aria-controls={showChatMenu ? "chat-actions-menu" : undefined}
                       whileHover={prefersReducedMotion ? undefined : { scale: 1.05 }}
                       whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
                       onClick={() => setShowChatMenu(!showChatMenu)}
@@ -367,6 +429,7 @@ export const ChatArea = memo(function ChatArea({
                     <AnimatePresence>
                       {showChatMenu && (
                         <m.div
+                          id="chat-actions-menu"
                           initial={
                             prefersReducedMotion ? false : { opacity: 0, scale: 0.9, y: 10, x: 5 }
                           }
@@ -376,6 +439,7 @@ export const ChatArea = memo(function ChatArea({
                               ? { opacity: 0 }
                               : { opacity: 0, scale: 0.9, y: 10 }
                           }
+                          transition={prefersReducedMotion ? { duration: 0 } : undefined}
                           className="z-navbar absolute right-0 top-full mt-2 min-w-sidebar overflow-hidden rounded-lg border border-border-subtle bg-surface py-1 shadow-xs"
                         >
                           {chatMenuItems.map((item) => (
@@ -402,6 +466,7 @@ export const ChatArea = memo(function ChatArea({
                 initial={prefersReducedMotion ? false : { y: -20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={prefersReducedMotion ? { opacity: 0 } : { y: -20, opacity: 0 }}
+                transition={prefersReducedMotion ? { duration: 0 } : undefined}
                 className="sticky top-0 z-deep flex h-(--navbar-h-base) shrink-0 items-center border-b border-border-subtle bg-surface px-(--spacing-4)"
               >
                 <m.button
@@ -444,6 +509,9 @@ export const ChatArea = memo(function ChatArea({
             key={selectedChatId}
             chatId={selectedChatId}
             messages={messages}
+            isGroupChat={activeChatDisplay?.isGroup ?? false}
+            firstUnreadMessageId={firstUnreadMessageId}
+            unreadDividerPending={unreadDividerPending}
             isLoading={messagesLoading}
             isError={messagesError}
             onRetry={onRetryMessages}
@@ -469,6 +537,7 @@ export const ChatArea = memo(function ChatArea({
           />
           <TypingIndicator users={typingUsers!} prefersReducedMotion={prefersReducedMotion} />
           <MessageInput
+            key={`message-input-${selectedChatId}`}
             onSend={handleSendMessage}
             replyingTo={replyingTo}
             onCancelReply={onCancelReply}

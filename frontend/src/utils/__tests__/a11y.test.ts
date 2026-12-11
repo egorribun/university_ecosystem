@@ -304,6 +304,26 @@ describe("a11y utilities", () => {
 
       expect(prefersReducedMotion()).toBe(false)
     })
+
+    it("returns false safely during SSR or when matchMedia is unavailable", () => {
+      const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window")
+      Reflect.deleteProperty(globalThis, "window")
+      try {
+        expect(prefersReducedMotion()).toBe(false)
+      } finally {
+        if (windowDescriptor) Object.defineProperty(globalThis, "window", windowDescriptor)
+      }
+
+      const matchMediaDescriptor = Object.getOwnPropertyDescriptor(window, "matchMedia")
+      Object.defineProperty(window, "matchMedia", { configurable: true, value: undefined })
+      try {
+        expect(prefersReducedMotion()).toBe(false)
+      } finally {
+        if (matchMediaDescriptor) {
+          Object.defineProperty(window, "matchMedia", matchMediaDescriptor)
+        }
+      }
+    })
   })
 
   describe("onReducedMotionChange", () => {
@@ -355,6 +375,28 @@ describe("a11y utilities", () => {
 
       expect(callback).toHaveBeenNthCalledWith(1, true)
       expect(callback).toHaveBeenNthCalledWith(2, false)
+    })
+
+    it("returns a no-op unsubscribe function during SSR or without matchMedia", () => {
+      const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window")
+      Reflect.deleteProperty(globalThis, "window")
+      try {
+        const unsub = onReducedMotionChange(vi.fn())
+        expect(() => unsub()).not.toThrow()
+      } finally {
+        if (windowDescriptor) Object.defineProperty(globalThis, "window", windowDescriptor)
+      }
+
+      const matchMediaDescriptor = Object.getOwnPropertyDescriptor(window, "matchMedia")
+      Object.defineProperty(window, "matchMedia", { configurable: true, value: undefined })
+      try {
+        const unsub = onReducedMotionChange(vi.fn())
+        expect(() => unsub()).not.toThrow()
+      } finally {
+        if (matchMediaDescriptor) {
+          Object.defineProperty(window, "matchMedia", matchMediaDescriptor)
+        }
+      }
     })
   })
 

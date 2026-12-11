@@ -85,13 +85,18 @@ export function EventAdminActions({
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
     event.preventDefault()
-    // The handler is mounted on the same menu node that owns this ref, so a
-    // keyboard event cannot reach it before the ref is attached.
+    const menu = event.currentTarget
     const items = Array.from(
-      menuRef.current!.querySelectorAll<HTMLButtonElement>("[role='menuitem']:not(:disabled)")
+      menu.querySelectorAll<HTMLButtonElement>("[role='menuitem']:not(:disabled)")
     )
+    if (items.length === 0) return
     const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement)
-    const nextIndex = (currentIndex + 1) % items.length
+    const nextIndex =
+      event.key === "ArrowDown"
+        ? (currentIndex + 1) % items.length
+        : currentIndex <= 0
+          ? items.length - 1
+          : currentIndex - 1
     focusMenuItemAt(items, nextIndex)
   }
 
@@ -107,7 +112,7 @@ export function EventAdminActions({
         aria-controls={menuOpen ? menuId : undefined}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
-        className="absolute top-3 right-3 z-decor min-h-11 min-w-11 p-2! rounded-full bg-surface hover:bg-surface-hover"
+        className="min-h-11 min-w-11 p-2! rounded-full bg-surface hover:bg-surface-hover"
         onClick={(e) => {
           e.stopPropagation()
           if (menuAnchor) closeMenu()

@@ -43,6 +43,7 @@ describe("event API runtime contract", () => {
     await expect(uploadEventImage(file, eventId)).resolves.toBe("https://cdn.test/e.webp")
     expect(generated.uploadEventImage).toHaveBeenCalledWith({
       body: { file, event_id: expectedEventId },
+      throwOnError: true,
     })
   })
 

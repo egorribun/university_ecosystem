@@ -91,14 +91,21 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({
     to,
     onClick,
+    viewTransition,
     children,
     ...props
   }: {
     to: string
     onClick?: () => void
+    viewTransition?: boolean
     children?: ReactNode
   }) => (
-    <a href={to} onClick={onClick} {...props}>
+    <a
+      href={to}
+      onClick={onClick}
+      data-view-transition={serializeMotionValue(viewTransition)}
+      {...props}
+    >
       {children}
     </a>
   ),
@@ -230,13 +237,20 @@ describe("MobileMenu closure paths", () => {
     expect(dialog).toHaveClass("h-dvh", "max-h-dvh")
     expect(dialog).toHaveAttribute("aria-describedby", "mobile-drawer-description")
     expect(dialog).toHaveAttribute("tabindex", "-1")
-    expect(
-      screen.getByRole("navigation", { name: "navigation:aria.mobileMenu" })
-    ).toBeInTheDocument()
+    const nav = screen.getByRole("navigation", { name: "navigation:aria.mobileMenu" })
+    expect(nav.tagName).toBe("NAV")
+    const list = screen.getByRole("list")
+    expect(list.tagName).toBe("UL")
+    expect(nav).toContainElement(list)
+    expect(screen.getAllByRole("listitem")).toHaveLength(links.length)
     expect(screen.getByTestId("schedule-icon")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute("data-active", "true")
     expect(document.getElementById("mobile-nav-link-home")).toBeInTheDocument()
     expect(document.getElementById("mobile-nav-link-schedule")).toBeInTheDocument()
+    // A route view-transition overlay would take the next tap on the drawer.
+    for (const link of screen.getAllByRole("link")) {
+      expect(link).toHaveAttribute("data-view-transition", "false")
+    }
     expect(
       screen.getByText(
         (content) => content === `© ${new Date().getFullYear()} navigation:brandName`

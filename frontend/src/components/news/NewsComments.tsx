@@ -82,8 +82,12 @@ export function NewsComments({
     clearSubmittedDraft()
   }
 
-  const handleUpdateComment = (id: string) => {
+  const handleUpdateComment = (id: string, triggerToRestore: HTMLButtonElement) => {
     setInteractionError(false)
+    const closeAndRestoreFocus = () => {
+      setEditingComment(null)
+      requestAnimationFrame(() => triggerToRestore.focus())
+    }
     try {
       const result = updateComment(id, editingCommentText)
       if (result && typeof result.then === "function") {
@@ -91,14 +95,16 @@ export function NewsComments({
         void result.then(
           () => {
             setEditPending(false)
-            setEditingComment(null)
+            closeAndRestoreFocus()
           },
           () => {
             setEditPending(false)
             setInteractionError(true)
           }
         )
-      } else setEditingComment(null)
+      } else {
+        closeAndRestoreFocus()
+      }
     } catch {
       setInteractionError(true)
     }
@@ -174,24 +180,26 @@ export function NewsComments({
                       {getMoscowDate(comment.created_at)}
                     </time>
 
-                    {/* Owner / admin actions */}
+                    {/* Owner / admin actions (backend allows author-only edit and author/admin delete) */}
                     {(user?.id === comment.user_id || user?.role === "admin") && (
                       <div className="flex items-center gap-0.5">
-                        <button
-                          type="button"
-                          disabled={
-                            editPending || comment.id.startsWith(OPTIMISTIC_COMMENT_ID_PREFIX)
-                          }
-                          onClick={(event) => {
-                            setEditingComment({ id: comment.id, trigger: event.currentTarget })
-                            setEditingCommentText(comment.content)
-                          }}
-                          className="inline-flex size-11 items-center justify-center rounded-lg hover:bg-surface-hover text-(--text-secondary) hover:text-text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/[calc(var(--opacity-medium)*100%)]"
-                          title={t("news:actions.editComment")}
-                          aria-label={t("news:actions.editComment")}
-                        >
-                          <EditIcon size={14} />
-                        </button>
+                        {user?.id === comment.user_id && (
+                          <button
+                            type="button"
+                            disabled={
+                              editPending || comment.id.startsWith(OPTIMISTIC_COMMENT_ID_PREFIX)
+                            }
+                            onClick={(event) => {
+                              setEditingComment({ id: comment.id, trigger: event.currentTarget })
+                              setEditingCommentText(comment.content)
+                            }}
+                            className="inline-flex size-11 items-center justify-center rounded-lg hover:bg-surface-hover text-(--text-secondary) hover:text-text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/[calc(var(--opacity-medium)*100%)]"
+                            title={t("news:actions.editComment")}
+                            aria-label={t("news:actions.editComment")}
+                          >
+                            <EditIcon size={14} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={
@@ -232,7 +240,7 @@ export function NewsComments({
                             ? "text-(--error-text) font-medium"
                             : editingCommentText.length >= COMMENT_MAX_LENGTH * 0.8
                               ? "text-warning-text font-medium"
-                              : "text-(--text-secondary)/[calc(var(--opacity-medium)*100%)]"
+                              : "text-text-tertiary"
                         )}
                       >
                         {editingCommentText.length}/{COMMENT_MAX_LENGTH}
@@ -252,7 +260,7 @@ export function NewsComments({
                       </Button>
                       <Button
                         size="sm"
-                        onClick={() => handleUpdateComment(comment.id)}
+                        onClick={() => handleUpdateComment(comment.id, editingComment.trigger)}
                         disabled={!editingCommentText.trim() || editPending}
                       >
                         {t("common:buttons.save")}
@@ -287,7 +295,7 @@ export function NewsComments({
                   ? "text-(--error-text) font-medium"
                   : commentText.length >= COMMENT_MAX_LENGTH * 0.8
                     ? "text-warning-text font-medium"
-                    : "text-(--text-secondary)/[calc(var(--opacity-medium)*100%)]"
+                    : "text-text-tertiary"
               )}
             >
               {commentText.length}/{COMMENT_MAX_LENGTH}

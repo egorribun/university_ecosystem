@@ -1,6 +1,7 @@
 import contextlib
 import uuid
 from datetime import datetime
+from typing import Any, cast
 
 from app.core.logging import get_logger
 from app.repositories.unit_of_work import UnitOfWork
@@ -140,8 +141,8 @@ class NewsService:
         return news
 
     async def toggle_like(self, news_id: uuid.UUID, user_id: uuid.UUID) -> bool:
-        liked = await self.repo.toggle_like(news_id, user_id)
         async with self.uow:
+            liked = await self.repo.toggle_like(news_id, user_id)
             await self.uow.commit()
         return bool(liked)
 
@@ -149,20 +150,16 @@ class NewsService:
         self, news_id: uuid.UUID, user_id: uuid.UUID | None = None
     ) -> NewsDTO | None:
         likes_count, is_liked = await self.repo.get_with_interactions(news_id, user_id)
-        news = await self.repo.get(news_id)
-        if news:
-            news.likes_count = likes_count  # type: ignore[attr-defined]
-            news.is_liked = is_liked  # type: ignore[attr-defined]
-            # Comments count is not fetched here in the repo method, might need it?
-            # The repo.get_with_interactions returns (likes_count, is_liked).
-            # The API get_news uses a complex query to get comments_count too.
-            # Let's fix get_with_interactions in repo properly first?
-            # Or just add a separate query?
-            # Actually, let's keep it simple here and assume we might need to fetch it.
-            # For now, let's stick to what we have or accept a small inconsistency
-            # OR better, update get_with_interactions to verify it matches needs.
-            pass
-        return news
+        news: Any = await self.repo.get(news_id)
+        if news is None:
+            return None
+        if isinstance(news, NewsDTO):
+            return news.model_copy(
+                update={"likes_count": likes_count, "is_liked": is_liked}
+            )
+        news.likes_count = likes_count
+        news.is_liked = is_liked
+        return cast("NewsDTO", news)
 
     async def get_news_item(
         self, news_id: uuid.UUID, user_id: uuid.UUID | None = None

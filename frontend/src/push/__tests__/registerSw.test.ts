@@ -113,6 +113,7 @@ describe("registerServiceWorker", () => {
       writable: true,
       configurable: true,
     })
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
     if (typeof window !== "undefined") {
       window.name = ""

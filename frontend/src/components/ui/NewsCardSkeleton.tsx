@@ -9,6 +9,7 @@ interface NewsCardSkeletonProps {
 export const NewsCardSkeleton = memo(({ featured }: NewsCardSkeletonProps) => {
   return (
     <article
+      aria-busy="true"
       className={cn(
         "relative flex h-full w-full overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary",
         featured ? "lg:flex-row flex-col" : "flex-col"

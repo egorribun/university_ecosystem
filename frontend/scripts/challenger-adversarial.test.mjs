@@ -62,7 +62,6 @@ export function initSync() {}
 export function sanitize_rich_text(html) { return "clean" }
 export function sanitize_html_basic(html) { return "clean" }
 export function strip_html(html) { return "clean" }
-export function sanitize_rich_text_raw(html) { return "clean" }
 `
 
 const validCryptoJs = `async function init() { return undefined }
@@ -393,6 +392,7 @@ describe("EMPIRICAL: Live WASM runtime stress testing & security fuzzing", () =>
 
     assert.equal(typeof sanitizer.sanitize_rich_text, "function")
     assert.equal(typeof sanitizer.strip_html, "function")
+    assert.equal("sanitize_rich_text_raw" in sanitizer, false)
     assert.equal(typeof crypto.pbkdf2_derive, "function")
     assert.equal(typeof crypto.hmac_sha256_sign, "function")
     assert.equal(typeof crypto.scrypt_derive, "function")

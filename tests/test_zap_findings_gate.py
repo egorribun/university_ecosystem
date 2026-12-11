@@ -6,6 +6,7 @@ import json
 import os
 import runpy
 import sys
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -387,3 +388,308 @@ def test_script_entry_point_exits_with_the_gate_status(
         runpy.run_path(str(script), run_name="__main__")
 
     assert raised.value.code == 1
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _disposition(
+    rule_id: str = "10015",
+    *,
+    action: str = "IGNORE",
+    owner: str = "egorribun",
+    approved: str = "2026-03-13",
+    expires: str = "2027-01-10",
+    reason: str = "Synthetic approved rule.",
+) -> dict[str, object]:
+    return {
+        "rule_id": rule_id,
+        "action": action,
+        "owner": owner,
+        "approved": approved,
+        "expires": expires,
+        "reason": reason,
+    }
+
+
+def _dispositions_doc(*entries: dict[str, object], schema_version: object = 1) -> str:
+    return json.dumps(
+        {"schema_version": schema_version, "dispositions": list(entries)},
+        indent=2,
+    )
+
+
+def _write_policy(
+    tmp_path: Path, rules_text: str, dispositions_text: str
+) -> tuple[Path, Path]:
+    rules = tmp_path / "rules.tsv"
+    dispositions = tmp_path / "zap-dispositions.json"
+    rules.write_text(rules_text, encoding="utf-8", newline="\n")
+    dispositions.write_text(dispositions_text, encoding="utf-8", newline="\n")
+    return rules, dispositions
+
+
+def test_repository_zap_dispositions_match_rules_tsv_and_enforce_expiry() -> None:
+    rules_path = REPO_ROOT / ".zap" / "rules.tsv"
+    dispositions_path = REPO_ROOT / "quality" / "zap-dispositions.json"
+
+    gate.validate_zap_dispositions(
+        rules_path, dispositions_path, today=date(2026, 12, 8)
+    )
+    gate.validate_zap_dispositions(
+        rules_path, dispositions_path, today=date(2027, 1, 10)
+    )
+    with pytest.raises(gate.ReportError, match="expired"):
+        gate.validate_zap_dispositions(
+            rules_path, dispositions_path, today=date(2027, 1, 11)
+        )
+
+    payload = json.loads(dispositions_path.read_text(encoding="utf-8"))
+    assert {entry["rule_id"] for entry in payload["dispositions"]} == {
+        "10015",
+        "10017",
+        "10027",
+        "10054",
+        "10055-6",
+        "10063",
+        "10106",
+        "10202",
+        "20012",
+        "40012",
+        "40014",
+        "40026",
+        "90022",
+    }
+
+
+def test_validate_zap_dispositions_uses_utc_today_by_default(tmp_path: Path) -> None:
+    rules, dispositions = _write_policy(
+        tmp_path,
+        "# header\n\n10015\tIGNORE\tcache\n40012\tWARN\treview\n99999\tFAIL\tstrict\n",
+        _dispositions_doc(
+            _disposition("10015", action="IGNORE", expires="2099-12-31"),
+            _disposition("40012", action="WARN", expires="2099-12-31"),
+            _disposition("10055-6", action="HOOK", expires="2099-12-31"),
+        ),
+    )
+
+    gate.validate_zap_dispositions(rules, dispositions)
+
+
+def test_validate_zap_dispositions_rejects_expired_entry(tmp_path: Path) -> None:
+    rules, dispositions = _write_policy(
+        tmp_path,
+        "10015\tIGNORE\tcache\n",
+        _dispositions_doc(_disposition("10015", expires="2026-12-01")),
+    )
+
+    with pytest.raises(gate.ReportError, match="expired"):
+        gate.validate_zap_dispositions(rules, dispositions, today=date(2026, 12, 2))
+
+
+@pytest.mark.parametrize(
+    ("rules_text", "dispositions_text"),
+    [
+        pytest.param("bad-line-without-tabs\n", _dispositions_doc(), id="no-tab"),
+        pytest.param("abc\tIGNORE\tbad-id\n", _dispositions_doc(), id="bad-rule-id"),
+        pytest.param("10015\tALLOW\tbad-act\n", _dispositions_doc(), id="bad-action"),
+        pytest.param(
+            "10015\tIGNORE\ta\n10015\tWARN\tb\n",
+            _dispositions_doc(_disposition("10015")),
+            id="dup-tsv-rule",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            "{",
+            id="invalid-json",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            '{"schema_version": 1, "schema_version": 1, "dispositions": []}',
+            id="dup-json-key",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            '{"schema_version": NaN, "dispositions": []}',
+            id="nan-json",
+        ),
+        pytest.param("10015\tIGNORE\ta\n", "[]", id="non-dict-root"),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            '{"schema_version": 1}',
+            id="missing-dispositions-key",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            _dispositions_doc(schema_version=True),
+            id="bool-schema-version",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            _dispositions_doc(schema_version=2),
+            id="wrong-schema-version",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            '{"schema_version": 1, "dispositions": {}}',
+            id="non-list-dispositions",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            '{"schema_version": 1, "dispositions": ["bad"]}',
+            id="non-dict-entry",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            json.dumps({"schema_version": 1, "dispositions": [{"rule_id": "10015"}]}),
+            id="missing-entry-keys",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            _dispositions_doc(_disposition("not-a-rule")),
+            id="bad-json-rule-id",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            _dispositions_doc(_disposition("10015"), _disposition("10015")),
+            id="duplicate-json-rule-id",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            _dispositions_doc(_disposition("10015", action="FAIL")),
+            id="bad-json-action",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            _dispositions_doc(_disposition("10015", owner="someone-else")),
+            id="wrong-owner",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            _dispositions_doc(_disposition("10015", approved="2026/03/13")),
+            id="bad-approved-format",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            _dispositions_doc(_disposition("10015", approved="2026-02-30")),
+            id="impossible-approved-date",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            _dispositions_doc(_disposition("10015", expires="not-a-date")),
+            id="bad-expires-format",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            _dispositions_doc(
+                _disposition("10015", approved="2027-01-11", expires="2027-01-10")
+            ),
+            id="approved-after-expires",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            _dispositions_doc(_disposition("10015", reason="   ")),
+            id="blank-reason",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n10017\tIGNORE\tb\n",
+            _dispositions_doc(_disposition("10015")),
+            id="undocumented-tsv-rule",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            _dispositions_doc(_disposition("10015"), _disposition("10017")),
+            id="orphaned-json-rule",
+        ),
+        pytest.param(
+            "10015\tIGNORE\ta\n",
+            _dispositions_doc(_disposition("10015", action="WARN")),
+            id="action-mismatch",
+        ),
+    ],
+)
+def test_validate_zap_dispositions_rejects_malformed_or_mismatched_policy(
+    tmp_path: Path, rules_text: str, dispositions_text: str
+) -> None:
+    rules, dispositions = _write_policy(tmp_path, rules_text, dispositions_text)
+
+    with pytest.raises(gate.ReportError):
+        gate.validate_zap_dispositions(rules, dispositions, today=date(2026, 12, 8))
+
+
+def test_validate_zap_dispositions_rejects_missing_and_symlinked_files(
+    tmp_path: Path,
+) -> None:
+    rules, dispositions = _write_policy(
+        tmp_path,
+        "10015\tIGNORE\ta\n",
+        _dispositions_doc(_disposition("10015")),
+    )
+    with pytest.raises(gate.ReportError):
+        gate.validate_zap_dispositions(
+            tmp_path / "missing.tsv", dispositions, today=date(2026, 12, 8)
+        )
+    with pytest.raises(gate.ReportError):
+        gate.validate_zap_dispositions(
+            rules, tmp_path / "missing.json", today=date(2026, 12, 8)
+        )
+    link = tmp_path / "link.json"
+    os.symlink(dispositions, link)
+    with pytest.raises(gate.ReportError):
+        gate.validate_zap_dispositions(rules, link, today=date(2026, 12, 8))
+
+
+def test_unreadable_report_and_policy_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report = tmp_path / "report_json.json"
+    report.write_text(_report(), encoding="utf-8", newline="\n")
+    rules, dispositions = _write_policy(
+        tmp_path,
+        "10015\tIGNORE\ta\n",
+        _dispositions_doc(_disposition("10015")),
+    )
+
+    def unreadable(*_args: object, **_kwargs: object) -> object:
+        raise OSError("simulated read error")
+
+    monkeypatch.setattr(Path, "open", unreadable)
+    with pytest.raises(gate.ReportError, match="Could not read"):
+        gate.read_alerts(report)
+    with pytest.raises(gate.ReportError, match="Could not validate ZAP dispositions"):
+        gate.validate_zap_dispositions(rules, dispositions, today=date(2026, 12, 8))
+
+
+def test_main_and_run_gate_validate_optional_policy_flags(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = tmp_path / "report_json.json"
+    report.write_text(_report(_alert("0")), encoding="utf-8", newline="\n")
+    rules, dispositions = _write_policy(
+        tmp_path,
+        "10015\tIGNORE\ta\n",
+        _dispositions_doc(_disposition("10015", expires="2099-12-31")),
+    )
+
+    assert (
+        gate.main(
+            [str(report), "--rules", str(rules), "--dispositions", str(dispositions)]
+        )
+        == 0
+    )
+    assert gate.main([str(report), "--rules", str(rules)]) == 1
+    assert "both --rules and --dispositions" in capsys.readouterr().err
+    assert gate.main([str(report), "--dispositions", str(dispositions)]) == 1
+    assert "both --rules and --dispositions" in capsys.readouterr().err
+
+    expired = tmp_path / "expired.json"
+    expired.write_text(
+        _dispositions_doc(_disposition("10015", expires="2026-04-01")),
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert (
+        gate.main([str(report), "--rules", str(rules), "--dispositions", str(expired)])
+        == 1
+    )
+    assert "expired" in capsys.readouterr().err

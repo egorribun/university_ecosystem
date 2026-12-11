@@ -14,11 +14,50 @@ from pydantic import (
 from app.core.localization import translate
 from app.schemas.common import BaseModel, OrmModel
 from app.schemas.validators import SanitizedInput
+from app.utils.sanitization import sanitize_optional_text, sanitize_url
 
 _REQUIRED_UPDATE_FIELDS = ("title", "short_text", "is_active")
 
 
 class _StoryInput(BaseModel):
+    @field_validator("title", "short_text", mode="after", check_fields=False)
+    @classmethod
+    def _sanitize_and_require_story_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = sanitize_optional_text(value)
+        if not cleaned:
+            raise ValueError(translate("validation.stories.required_field"))
+        return cleaned
+
+    @field_validator("title", "title_en", mode="after", check_fields=False)
+    @classmethod
+    def _bound_story_title(cls, value: str | None) -> str | None:
+        if value is not None and len(value) > 255:
+            raise ValueError("Story title must not exceed 255 characters")
+        return value
+
+    @field_validator("short_text", "short_text_en", mode="after", check_fields=False)
+    @classmethod
+    def _bound_story_short_text(cls, value: str | None) -> str | None:
+        if value is not None and len(value) > 2000:
+            raise ValueError("Story short_text must not exceed 2000 characters")
+        return value
+
+    @field_validator("cover_url", "cta_url", mode="after", check_fields=False)
+    @classmethod
+    def _bound_and_validate_urls(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if len(value) > 2048:
+            raise ValueError("URL must not exceed 2048 characters")
+        lowered = value.strip().lower()
+        if lowered.startswith(("javascript:", "data:", "vbscript:")):
+            raise ValueError("Unsafe URL scheme")
+        if "://" in lowered and sanitize_url(value) is None:
+            raise ValueError("Invalid URL")
+        return value
+
     @field_validator("published_at", "expires_at", check_fields=False)
     @classmethod
     def _normalize_timestamp(cls, value: datetime | None) -> datetime | None:

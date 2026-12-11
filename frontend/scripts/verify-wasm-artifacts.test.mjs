@@ -28,7 +28,6 @@ export function initSync() {}
 export function sanitize_rich_text() { return "clean" }
 export function sanitize_html_basic() { return "clean" }
 export function strip_html() { return "clean" }
-export function sanitize_rich_text_raw() { return "clean" }
 `,
   },
   "rust-crypto": {
@@ -129,7 +128,6 @@ export function initSync() {}
 export function sanitize_rich_text(dirty) { return dirty; }
 export function sanitize_html_basic(dirty) { return dirty; }
 export function strip_html(dirty) { return dirty; }
-export function sanitize_rich_text_raw() { return ""; }
 `,
     })
     await assert.rejects(() => validateWasmArtifacts(root), /pass-through placeholder/i)

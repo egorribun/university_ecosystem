@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { http, HttpResponse } from "msw"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -13,6 +13,7 @@ import { createTestQueryClient, renderWithRouter } from "@/tests/helpers/renderW
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { useLogoutNoticeStore } from "@/stores/logoutNoticeStore"
+import { useRegistrationNoticeStore } from "@/stores/registrationNoticeStore"
 
 // Login's successful path warms the dashboard in the background.  Keep the
 // page contract under test while making those optional dynamic imports settle
@@ -116,6 +117,7 @@ describe("Login page", () => {
         pendingMfa: null,
         authOperation: false,
       })
+      useRegistrationNoticeStore.setState({ email: null })
     })
   })
 
@@ -211,6 +213,63 @@ describe("Login page", () => {
     useLogoutNoticeStore.setState({ offlineChangesDiscarded: true })
     await renderLogin({ skipMeOverride: true })
     await waitFor(() => expect(useLogoutNoticeStore.getState().offlineChangesDiscarded).toBe(false))
+  })
+
+  it("confirms a registration and prefills its email, never its password", async () => {
+    useRegistrationNoticeStore.setState({ email: "new.student@example.com" })
+    await renderLogin()
+
+    const notice = await screen.findByRole("status")
+    expect(notice).toHaveTextContent(tAuth("login.registered"))
+    expect(notice).toHaveTextContent(tAuth("login.registeredExisting"))
+    expect(
+      within(notice).getByRole("link", { name: tAuth("login.registeredReset") })
+    ).toHaveAttribute("href", "/forgot-password")
+    expect(
+      screen.getByLabelText(matchText(tAuth("fields.email")), { selector: 'input[type="email"]' })
+    ).toHaveValue("new.student@example.com")
+    expect(
+      screen.getByLabelText(matchText(tAuth("fields.password")), {
+        selector: 'input[type="password"]',
+      })
+    ).toHaveValue("")
+  })
+
+  it("shows no registration notice without a registration", async () => {
+    await renderLogin()
+
+    expect(screen.queryByText(tAuth("login.registered"))).not.toBeInTheDocument()
+    expect(
+      screen.getByLabelText(matchText(tAuth("fields.email")), { selector: 'input[type="email"]' })
+    ).toHaveValue("")
+  })
+
+  it("clears the registration notice once an account signs in", async () => {
+    useRegistrationNoticeStore.setState({ email: "new.student@example.com" })
+    await renderLogin({ skipMeOverride: true })
+
+    await waitFor(() => expect(useRegistrationNoticeStore.getState().email).toBeNull())
+    expect(screen.queryByText(tAuth("login.registered"))).not.toBeInTheDocument()
+  })
+
+  it("forgets a registration once another account came and went outside the login page", async () => {
+    // This tab registered an address, then left /login (say, for a reset link).
+    useRegistrationNoticeStore.setState({ email: "new.student@example.com" })
+    window.localStorage.setItem("auth:lastEmail", JSON.stringify("other@example.com"))
+    // Another tab signs another account in, this tab adopts it, and that
+    // account signs out here later: the auth store mirrors both changes.
+    act(() => useAuthStore.setState({ user: { ...testUser, email: "other@example.com" } }))
+    act(() => useAuthStore.setState({ user: null }))
+
+    await renderLogin()
+
+    expect(useRegistrationNoticeStore.getState().email).toBeNull()
+    expect(screen.queryByText(tAuth("login.registered"))).not.toBeInTheDocument()
+    // The form offers the signed-out account's remembered address, never the
+    // registered one.
+    expect(
+      screen.getByLabelText(matchText(tAuth("fields.email")), { selector: 'input[type="email"]' })
+    ).toHaveValue("other@example.com")
   })
 
   it("redirects authed user away from /login (W174 §Honesty #3, W177 SW1)", async () => {
@@ -421,15 +480,11 @@ describe("Login page", () => {
     // OtpEntry auto-submits on complete
     await screen.findByText(/Invalid verification code|Неверный код/i)
 
-    // After error, user clears input and types new code
-    // Note: OtpEntry component auto-clears on error via useEffect, but mfaError prop stays set
-    // which blocks auto-submit. We need to wait for the input to be cleared, then type new code
-    // and click the button manually since auto-submit is blocked
+    // After error, OtpEntry auto-clears the inputs; typing the retry code clears
+    // the stale error banner via onErrorClear and auto-submits once complete.
     await waitFor(() => expect(otpInputs[0]!).toHaveValue(""))
     await user.click(otpInputs[0]!)
     await user.keyboard("123456")
-    // Must click button since error prop blocks auto-submit
-    await user.click(screen.getByRole("button", { name: /Verify|Подтвердить/i }))
     await waitFor(() => expect(screen.getByText("Welcome!")).toBeInTheDocument())
   }, 15000)
 

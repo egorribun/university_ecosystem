@@ -33,7 +33,11 @@ export const NewsFeature = () => {
 
   const {
     news: rawNewsList,
-    isLoading: isInitialLoading,
+    // Persistence restoration and unconfirmed auth pause fetching on the first
+    // client render, not the initial pending state. Keep SSR skeletons until
+    // data or a terminal error arrives (mirrors EventsFeature).
+    isPending: isNewsQueryPending,
+    isLoading: isNewsQueryLoading,
     isError: isNewsQueryError = false,
     isFetching,
     isFetchingNextPage,
@@ -41,6 +45,7 @@ export const NewsFeature = () => {
     fetchNextPage,
     queryKey,
   } = useNewsListQuery({ language })
+  const isInitialLoading = (isNewsQueryPending ?? isNewsQueryLoading) && isOnline
 
   const [addOpen, setAddOpen] = useState(false)
 

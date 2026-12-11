@@ -1,31 +1,28 @@
-import { describe, it, expect } from "vitest"
-
+import { describe, expect, it } from "vitest"
 import { parseCacheVersion } from "../cache"
 
 describe("parseCacheVersion", () => {
-  it("returns finite numbers unchanged", () => {
-    expect(parseCacheVersion(123)).toBe(123)
+  it("accepts finite numbers and rejects non-finite numbers", () => {
+    expect(parseCacheVersion(42)).toBe(42)
     expect(parseCacheVersion(0)).toBe(0)
-  })
-
-  it("parses numeric strings", () => {
-    expect(parseCacheVersion("456")).toBe(456)
-  })
-
-  it("parses date strings via Date.parse", () => {
-    expect(parseCacheVersion("2026-01-01T00:00:00.000Z")).toBe(
-      Date.parse("2026-01-01T00:00:00.000Z")
-    )
-  })
-
-  it("returns undefined for non-numeric, non-date strings", () => {
-    expect(parseCacheVersion("not-a-date")).toBeUndefined()
-  })
-
-  it("returns undefined for non-finite numbers and other types", () => {
     expect(parseCacheVersion(Number.NaN)).toBeUndefined()
     expect(parseCacheVersion(Number.POSITIVE_INFINITY)).toBeUndefined()
+    expect(parseCacheVersion(Number.NEGATIVE_INFINITY)).toBeUndefined()
+  })
+
+  it("rejects blank strings and non-finite numeric strings", () => {
+    expect(parseCacheVersion("")).toBeUndefined()
+    expect(parseCacheVersion("   ")).toBeUndefined()
+    expect(parseCacheVersion("Infinity")).toBeUndefined()
+    expect(parseCacheVersion("-Infinity")).toBeUndefined()
+    expect(parseCacheVersion("NaN")).toBeUndefined()
+  })
+
+  it("parses trimmed numeric strings and ISO dates", () => {
+    expect(parseCacheVersion(" 123 ")).toBe(123)
+    const iso = "2026-06-01T12:00:00.000Z"
+    expect(parseCacheVersion(iso)).toBe(Date.parse(iso))
+    expect(parseCacheVersion("not-a-version")).toBeUndefined()
     expect(parseCacheVersion(null)).toBeUndefined()
-    expect(parseCacheVersion({})).toBeUndefined()
   })
 })

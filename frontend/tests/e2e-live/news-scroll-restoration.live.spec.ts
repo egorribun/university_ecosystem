@@ -98,7 +98,7 @@ async function switchLanguageThroughSettings(page: Page, language: "en" | "ru") 
   await expect(page.getByRole("heading", { name: /Settings|Настройки/u })).toBeVisible()
 
   const languageAccordion = page
-    .locator("button:has(h3)")
+    .locator("h3 > button")
     .filter({ hasText: /Язык интерфейса|Interface language/u })
     .first()
   await expect(languageAccordion).toBeVisible()
@@ -126,7 +126,7 @@ async function verifyLanguagePersistsAfterReload(page: Page, language: "en" | "r
   await expect.poll(() => page.evaluate(() => document.cookie)).toContain(`ue:language=${language}`)
 
   const languageAccordion = page
-    .locator("button:has(h3)")
+    .locator("h3 > button")
     .filter({ hasText: /Язык интерфейса|Interface language/u })
     .first()
   if ((await languageAccordion.getAttribute("aria-expanded")) !== "true") {
@@ -147,7 +147,7 @@ async function verifyNewsHistoryForLanguage(page: Page, language: "en" | "ru") {
   await expect(listHeading).toBeVisible()
 
   const scienceFilter = page.getByRole("button", { name: locale.categoryOption })
-  const allCategories = page.locator(".news-sticky-categories").getByRole("button", {
+  const allCategories = page.locator(".news-category-bar").getByRole("button", {
     name: locale.allCategories,
   })
   const beforeFilterScrollY = await expectCategorySwitchPreservesScroll(page, {

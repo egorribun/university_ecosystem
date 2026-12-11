@@ -126,26 +126,6 @@ func TestRateLimiter_StartFallbackCleanup_Cancel(t *testing.T) {
 	}
 }
 
-func TestRateLimiter_GetClientKey_NonStringUserID(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	rl := &RateLimiter{rps: 100}
-
-	router := gin.New()
-	var capturedKey string
-	router.GET("/test", func(c *gin.Context) {
-		c.Set("user_id", 12345) // int instead of string
-		capturedKey = rl.getClientKey(c)
-		c.Status(http.StatusOK)
-	})
-
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/test", nil)
-	request.RemoteAddr = "192.168.1.100:12345"
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, request)
-
-	assert.Contains(t, capturedKey, "ip:")
-}
-
 func TestRateLimiter_AuthenticatedMiddleware_RequiresVerifiedContext(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

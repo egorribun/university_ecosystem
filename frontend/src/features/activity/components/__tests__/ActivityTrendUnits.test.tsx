@@ -153,6 +153,23 @@ describe("activity card type sizes", () => {
       expectBaseUtility(figure, "font-size", "var(--fs-activity-card-title)")
     }
   })
+
+  it("keeps each figure and trend on one line and moves the chip under a long figure", async () => {
+    await renderActivityCards("ru")
+
+    for (const [name, trend] of [
+      [ruActivity.a11y.attendanceCard, "+2,5 п.п."],
+      [ruActivity.a11y.gradesCard, "+0,5 балла"],
+      [ruActivity.a11y.participationCard, "+2 события"],
+    ] as const) {
+      const card = screen.getByRole("group", { name })
+      const chip = within(card).getByText(trend).parentElement!
+      const row = chip.parentElement!
+      expectBaseUtility(chip, "white-space", "nowrap")
+      expectBaseUtility(row.firstElementChild as HTMLElement, "white-space", "nowrap")
+      expectBaseUtility(row, "flex-wrap", "wrap")
+    }
+  })
 })
 
 describe("localized trend plurals", () => {

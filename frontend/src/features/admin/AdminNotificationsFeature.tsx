@@ -5,7 +5,14 @@ import { isAxiosError } from "axios"
 import { useTranslation } from "react-i18next"
 import { RotateCcw, Trash2, Loader2 } from "lucide-react"
 import { cn } from "@/utils/cn"
-import { Alert, Button, TextField, SectionCard, CircularProgress } from "@/components/settings"
+import {
+  Alert,
+  Button,
+  TextField,
+  SectionCard,
+  CircularProgress,
+  StatusMessage,
+} from "@/components/settings"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 
 import {
@@ -180,7 +187,7 @@ export function AdminNotificationsFeature() {
   }
 
   const handleSelectAll = () => {
-    const items = listQuery.data!.items
+    const items = jobs
     setSelected((previous) => {
       if (items.every((item) => previous.has(item.id))) {
         return new Set()
@@ -420,7 +427,10 @@ export function AdminNotificationsFeature() {
                       {job.attempts}
                     </td>
                     <td className="max-w-(--w-label-md) px-4 py-3 text-sm text-text-secondary">
-                      <span className="max-w-(--w-label-sm) truncate" title={job.last_error ?? ""}>
+                      <span
+                        className="block max-w-(--w-label-sm) truncate"
+                        title={job.last_error ?? ""}
+                      >
                         {job.last_error ?? t("admin:notifications.table.noError")}
                       </span>
                     </td>
@@ -502,6 +512,8 @@ export function AdminNotificationsFeature() {
                   resetTopicFeedback()
                 }}
                 disabled={topicsBusy}
+                // Full width in the stacked mobile column, like the button below it.
+                fullWidth
                 className="sm:min-w-(--min-w-filter)"
               />
               <Button
@@ -510,10 +522,10 @@ export function AdminNotificationsFeature() {
                 className="sm:min-w-(--min-w-btn)"
               >
                 {topicsBusy ? (
-                  <div className="flex items-center gap-2">
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                  <span className="inline-flex items-center gap-2">
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                     <span>{t("common:loading")}</span>
-                  </div>
+                  </span>
                 ) : (
                   t("admin:notifications.topics.load")
                 )}
@@ -525,11 +537,7 @@ export function AdminNotificationsFeature() {
                 {topicsError}
               </Alert>
             )}
-            {topicsMessage && (
-              <Alert severity="info" className="mt-4">
-                {topicsMessage}
-              </Alert>
-            )}
+            <StatusMessage message={topicsMessage} className="mt-4" />
 
             {topicsData && (
               <div className="mt-8 space-y-6">
@@ -558,9 +566,10 @@ export function AdminNotificationsFeature() {
                       const label = t(translationKey)
                       const resolvedLabel = label === translationKey ? topic : (label as string)
                       return (
-                        <div
+                        <label
                           key={topic}
-                          className="flex items-center gap-3 rounded-lg border border-border-subtle bg-surface px-4 py-3 transition-colors hover:bg-surface-hover"
+                          htmlFor={`topic-${normalized}`}
+                          className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border-subtle bg-surface px-4 py-2 transition-colors hover:bg-surface-hover"
                         >
                           <input
                             type="checkbox"
@@ -575,13 +584,10 @@ export function AdminNotificationsFeature() {
                             disabled={topicsBusy}
                             className={CHECKBOX_CLASS}
                           />
-                          <label
-                            htmlFor={`topic-${normalized}`}
-                            className="text-sm font-medium text-text-primary leading-none select-none"
-                          >
+                          <span className="text-sm font-medium text-text-primary leading-none select-none">
                             {resolvedLabel}
-                          </label>
-                        </div>
+                          </span>
+                        </label>
                       )
                     })
                   )}
@@ -590,10 +596,12 @@ export function AdminNotificationsFeature() {
                 <Button
                   onClick={handleSaveTopics}
                   disabled={topicsBusy || !topicsData.allowed_topics.length}
+                  aria-label={topicsBusy ? t("admin:notifications.topics.save") : undefined}
+                  aria-busy={topicsBusy || undefined}
                   className="min-w-36"
                 >
                   {topicsBusy ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                   ) : (
                     t("admin:notifications.topics.save")
                   )}
@@ -619,8 +627,9 @@ export function AdminNotificationsFeature() {
                   disabled={disableActions}
                   variant="outline"
                   className="flex-1 sm:flex-initial"
+                  // The icon slot keeps the icon on the label's line.
+                  leadingIcon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}
                 >
-                  <RotateCcw className="mr-2 h-4 w-4" aria-hidden="true" />
                   {t("admin:notifications.actions.retrySelected")}
                 </Button>
                 <Button
@@ -628,8 +637,8 @@ export function AdminNotificationsFeature() {
                   disabled={disableActions}
                   variant="outline"
                   className="flex-1 text-error-text hover:bg-error-bg sm:flex-initial"
+                  leadingIcon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
                 >
-                  <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
                   {t("admin:notifications.actions.purgeSelected")}
                 </Button>
               </div>

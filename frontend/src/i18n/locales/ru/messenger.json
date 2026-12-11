@@ -13,7 +13,10 @@
   "online": "В сети",
   "offline": "Не в сети",
   "typing": "{{name}} печатает...",
-  "typingMultiple": "{{count}} человек(а) печатают...",
+  "typingMultiple_one": "{{count}} человек печатает...",
+  "typingMultiple_few": "{{count}} человека печатают...",
+  "typingMultiple_many": "{{count}} человек печатают...",
+  "typingMultiple_other": "{{count}} человека печатают...",
   "isTyping": "Печатает",
   "seen": "Просмотрено · {{time}}",
   "seenByGroup": "Просмотрено {{count}} из {{total}}",
@@ -26,8 +29,10 @@
   "confirmDeleteMessage": "Удалить это сообщение для всех?",
   "attachPhoto": "Фото",
   "attachDocument": "Документ",
+  "attachmentSize": "{{size, number}} КБ",
   "attachFile": "Файл",
   "viewProfile": "Просмотр профиля",
+  "groupInfo": "О группе",
   "chatActions": "Действия чата",
   "clearChat": "Очистить чат",
   "deleteChat": "Удалить чат",
@@ -88,7 +93,8 @@
     "failedToLoadUsers": "Не удалось загрузить пользователей",
     "failedToLoadUsersHint": "Проверьте соединение и попробуйте снова.",
     "retry": "Повторить",
-    "minMembers": "Выберите минимум 2 человек"
+    "minMembers": "Выберите минимум двух человек",
+    "sendFailed": "Не удалось отправить сообщение. Попробуйте ещё раз."
   },
   "reactions": {
     "add": "Добавить реакцию",
@@ -112,9 +118,14 @@
   "forwardNoChats": "Нет чатов для пересылки",
   "forwardCurrentChat": "Текущий",
   "unknownUser": "Неизвестный пользователь",
+  "senderYou": "Вы",
+  "unreadDivider": "Непрочитанные сообщения",
   "group": {
     "untitled": "Групповой чат",
-    "members": "{{count}} участник(ов)"
+    "members_one": "{{count}} участник",
+    "members_few": "{{count}} участника",
+    "members_many": "{{count}} участников",
+    "members_other": "{{count}} участника"
   },
   "newGroup": "Новая группа",
   "modeToggle": "Тип чата",

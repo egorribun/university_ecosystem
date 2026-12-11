@@ -80,9 +80,9 @@ async def test_simple_handlers():
         call(
             "Domain event: %s (id=%s)", user_created.event_type, user_created.event_id
         ),
-        call("New user registered: user_id=%d", user_created.user_id),
+        call("New user registered: user_id=%s", user_created.user_id),
         call(
-            "MFA enabled: user_id=%d, method=%s",
+            "MFA enabled: user_id=%s, method=%s",
             mfa_enabled.user_id,
             mfa_enabled.method,
         ),
@@ -95,17 +95,17 @@ async def test_simple_handlers():
     ]
     assert debug.call_args_list == [
         call(
-            "User login: user_id=%d, ip=%s",
+            "User login: user_id=%s, ip=%s",
             logged_in.user_id,
             logged_in.ip_address,
         ),
         call(
-            "Event registration: event_id=%d, user_id=%d",
+            "Event registration: event_id=%s, user_id=%s",
             registration.event_id_entity,
             registration.user_id,
         ),
         call(
-            "Notification sent: notification_id=%s, user_id=%d, type=%s",
+            "Notification sent: notification_id=%s, user_id=%s, type=%s",
             notification.notification_id,
             notification.user_id,
             notification.notification_type,
@@ -238,8 +238,15 @@ async def test_handle_chat_deleted(monkeypatch):
         "app.services.ws_hub_client.invalidate_ws_hub_cache", mock_invalidate
     )
 
-    await handle_chat_deleted(ChatDeleted(chat_id="chat1", participant_id="p1"))
-    mock_invalidate.assert_called_once_with("p1", "chat1")
+    event = ChatDeleted(chat_id="chat1", participant_id="p1")
+    await handle_chat_deleted(event)
+    mock_invalidate.assert_called_once_with(
+        "p1",
+        "chat1",
+        evict_room=True,
+        event_id=event.event_id,
+        raise_on_failure=True,
+    )
 
 
 @pytest.mark.asyncio

@@ -40,4 +40,23 @@ describe("OfflineFallback closure paths", () => {
     fireEvent.click(screen.getByRole("button", { name: "offlineFallback.backHome" }))
     expect(navigate).toHaveBeenCalledWith({ to: "/" })
   })
+
+  it("renders cleanly when reduced motion is preferred", () => {
+    const matchMediaSpy = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+    }))
+    try {
+      render(<OfflineFallback />)
+      expect(screen.getByRole("heading", { name: "offlineFallback.title" })).toBeInTheDocument()
+    } finally {
+      matchMediaSpy.mockRestore()
+    }
+  })
 })

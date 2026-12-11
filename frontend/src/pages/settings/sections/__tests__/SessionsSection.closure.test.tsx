@@ -51,11 +51,20 @@ vi.mock("@/components/settings", () => ({
     <span data-testid={`progress-${size ?? "default"}`} />
   ),
   SectionSubtitle: ({ children }: { children?: ReactNode }) => <p>{children}</p>,
-  AccordionSection: ({ children, title }: { children?: ReactNode; title: string }) => (
-    <section aria-label={title}>{children}</section>
-  ),
-  SessionItem: ({ children, ...props }: { children?: ReactNode; [key: string]: unknown }) => (
-    <article {...props}>{children}</article>
+  SectionCard: ({ children }: { children?: ReactNode }) => <section>{children}</section>,
+  SectionTitle: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
+  SessionItem: ({
+    children,
+    revoked,
+    ...props
+  }: {
+    children?: ReactNode
+    revoked?: boolean
+    [key: string]: unknown
+  }) => (
+    <article data-revoked-prop={String(Boolean(revoked))} {...props}>
+      {children}
+    </article>
   ),
 }))
 
@@ -140,10 +149,24 @@ describe("SessionsSection closure paths", () => {
     expect(screen.getByTestId("session-status-active")).toHaveTextContent(
       "settings:sessions.status.active"
     )
+    // The revoked label keeps full-strength text for 4.5:1 contrast.
+    expect(screen.getByTestId("session-status-revoked")).toHaveAttribute("class", "font-semibold")
+    // A user agent may break anywhere, so one long token cannot widen the card.
+    expect(screen.getByText("Chrome")).toHaveClass("wrap-anywhere")
+    // Each session is titled by its device, one level below the card's h2
+    // (a styled paragraph would be axe's p-as-heading).
+    expect(
+      screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)
+    ).toEqual(["Chrome", "settings:sessions.unknownDevice", "Firefox"])
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("settings:sessions.title")
     expect(screen.getByText("settings:sessions.unknownDevice")).toBeInTheDocument()
     expect(screen.getByText(/settings:sessions\.ipUnknown/)).toBeInTheDocument()
     expect(screen.queryByTestId("session-revoke-current")).not.toBeInTheDocument()
     expect(screen.queryByTestId("session-revoke-revoked")).not.toBeInTheDocument()
+    const articles = screen.getAllByRole("article")
+    expect(articles[0]).toHaveAttribute("data-revoked-prop", "false")
+    expect(articles[1]).toHaveAttribute("data-revoked-prop", "true")
+    expect(articles[2]).toHaveAttribute("data-revoked-prop", "false")
 
     fireEvent.click(screen.getByTestId("session-revoke-active"))
     fireEvent.click(screen.getByRole("button", { name: "settings:sessions.revokeAll" }))

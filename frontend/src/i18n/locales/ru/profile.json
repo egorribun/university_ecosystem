@@ -12,7 +12,8 @@
     "copyEmail": "Скопировать email",
     "copyTelegram": "Скопировать ник в Telegram",
     "openEmail": "Открыть почтовый клиент",
-    "openTelegram": "Открыть Telegram"
+    "openTelegram": "Открыть Telegram",
+    "avatarFallback": "Аватар пользователя"
   },
   "menu": {
     "copy": "Скопировать",

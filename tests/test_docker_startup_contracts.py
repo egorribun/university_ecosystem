@@ -52,8 +52,8 @@ def _helm_skip_dep_flag(helm: str) -> list[str]:
         ).stdout
         if "--skip-dependency-check" in help_out:
             return ["--skip-dependency-check"]
-    except Exception:  # noqa: S110
-        pass
+    except (OSError, subprocess.SubprocessError):
+        return []
     return []
 
 

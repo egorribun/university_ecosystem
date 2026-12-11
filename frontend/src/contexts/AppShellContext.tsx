@@ -159,10 +159,13 @@ export const AppShellProvider = ({ children }: PropsWithChildren) => {
     }
 
     const values = Array.from(map.values())
-    setOverlayStatus({
-      blurred: values.some((s) => s.blurred),
-      scrollLocked: values.some((s) => s.scrollLocked),
-    })
+    const nextBlurred = values.some((s) => s.blurred)
+    const nextScrollLocked = values.some((s) => s.scrollLocked)
+    setOverlayStatus((prev) =>
+      prev.blurred === nextBlurred && prev.scrollLocked === nextScrollLocked
+        ? prev
+        : { blurred: nextBlurred, scrollLocked: nextScrollLocked }
+    )
   }, [])
 
   const cancelPendingScrollFrame = useCallback(() => {

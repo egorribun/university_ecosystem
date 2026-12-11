@@ -120,6 +120,7 @@ export class FocusTrap {
  * Check if user prefers reduced motion.
  */
 export function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches
 }
 
@@ -127,6 +128,9 @@ export function prefersReducedMotion(): boolean {
  * Subscribe to reduced motion preference changes.
  */
 export function onReducedMotionChange(callback: (prefersReduced: boolean) => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => undefined
+  }
   const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)")
 
   const handler = (event: MediaQueryListEvent) => {

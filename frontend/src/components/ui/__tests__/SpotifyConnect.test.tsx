@@ -1106,4 +1106,18 @@ describe("SpotifyConnect", () => {
       await waitFor(() => expect(mockState.apiGet).toHaveBeenCalledWith("/spotify/auth-url"))
     }
   )
+
+  it("omits external track link when track_url uses an unsafe protocol", () => {
+    mockState.user = { id: "user-1", spotify_connected: true }
+    mockState.nowPlaying = {
+      track_name: "Unsafe Track",
+      artists: ["Artist"],
+      track_url: "javascript:alert(1)",
+    }
+
+    render(<SpotifyConnect />)
+
+    expect(screen.getByText("Unsafe Track")).toBeInTheDocument()
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
+  })
 })

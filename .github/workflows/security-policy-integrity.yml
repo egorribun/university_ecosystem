@@ -152,10 +152,13 @@ jobs:
           while IFS= read -r path; do
             case "$path" in
               .github/workflows/*|\
+              .github/actions/*|\
               .github/CODEOWNERS|.github/actionlint.yaml|.github/codeql/*|\
               .github/dependency-review-config.yml|.checkov.yml|.gitleaks.toml|\
-              .semgrep.yml|.semgrepignore|.trivyignore|.trivyignore.yaml|\
-              .zap/rules.tsv|zizmor.yml|trivy.yaml|.pre-commit-config.yaml|\
+              .gitleaksignore|.semgrep.yml|.semgrepignore|.squawk.toml|\
+              .trivyignore|.trivyignore.yaml|\
+              .zap/rules.tsv|.zap/image.txt|zizmor.yml|trivy.yaml|.pre-commit-config.yaml|\
+              .husky/*|package.json|package-lock.json|tools/*|\
               pyproject.toml|uv.lock|frontend/package-lock.json|budget.json|\
               frontend/package.json|frontend/.npmrc|\
               frontend/scripts/ensure-wasm.mjs|\
@@ -168,7 +171,7 @@ jobs:
               frontend/scripts/authenticated-visual-audit.mjs|\
               frontend/scripts/build-orchestrated.mjs|\
               frontend/scripts/run-lhci.mjs|\
-              .secrets.baseline|.agents/hooks/*|\
+              .secrets.baseline|.agents/hooks.json|.agents/hooks/*|\
               .github/scripts/deploy-helm.sh|.github/scripts/deploy-revocation-store.sh|\
               .github/scripts/validate_mfa_smoke_path.py|\
               .github/scripts/verify_mfa_key_rotation.py|\
@@ -177,6 +180,16 @@ jobs:
               scripts/quality/dast_privacy.py|\
               scripts/quality/nuclei_findings_gate.py|\
               scripts/quality/zap_findings_gate.py|\
+              scripts/quality/zap_workflow.py|\
+              scripts/quality/zap_evidence_pipeline.py|\
+              scripts/quality/zap_origin_evidence.py|\
+              scripts/quality/zap_report_binding.py|\
+              scripts/quality/zap_run_provenance.py|\
+              scripts/quality/zap_runner.py|\
+              scripts/quality/zap_sarif_producer.py|\
+              scripts/quality/select_coverage_producer_artifacts.py|\
+              scripts/quality/select_same_run_artifact_cli.py|\
+              scripts/quality/verify_dependency_review_scope.py|\
               scripts/quality/sqlmap_scan_gate.py|\
               scripts/quality/scorecard_floors_gate.py|\
               scripts/audit_dependencies.py|scripts/ci/helm_dependency_build.py|\

@@ -62,8 +62,8 @@ updates:
       prefix: "build"
       include: "scope"
     ignore:
-      # semgrep (security group) requires jsonschema <4.26; the pin and its
-      # stubs move together once semgrep accepts 4.26.
+      # Keep jsonschema and types-jsonschema aligned with the 4.25.x pin in
+      # pyproject.toml until contract validators are upgraded together.
       - dependency-name: "jsonschema"
         versions: [">=4.26"]
       - dependency-name: "types-jsonschema"
@@ -123,9 +123,10 @@ updates:
     commit-message:
       prefix: "build"
       include: "scope"
-    # quic-go v0.65.x breaks github.com/quic-go/webtransport-go v0.13.0 with
+    # quic-go v0.65.x broke github.com/quic-go/webtransport-go v0.13.0 with
     # "assignment mismatch: ... HTTPStream returns 2 values"; v0.66.0 restores
-    # the single-value HTTPStream API, so only the v0.65 line stays ignored.
+    # the single-value HTTPStream API and is the minimum for webtransport-go
+    # v0.14.0, so only the v0.65 line stays ignored.
     ignore:
       - dependency-name: "github.com/quic-go/quic-go"
         versions: [">= 0.65.0, < 0.66.0"]
@@ -146,9 +147,10 @@ updates:
     commit-message:
       prefix: "build"
       include: "scope"
-    # quic-go v0.65.x breaks github.com/quic-go/webtransport-go v0.13.0 with
+    # quic-go v0.65.x broke github.com/quic-go/webtransport-go v0.13.0 with
     # "assignment mismatch: ... HTTPStream returns 2 values"; v0.66.0 restores
-    # the single-value HTTPStream API, so only the v0.65 line stays ignored.
+    # the single-value HTTPStream API and is the minimum for webtransport-go
+    # v0.14.0, so only the v0.65 line stays ignored.
     ignore:
       - dependency-name: "github.com/quic-go/quic-go"
         versions: [">= 0.65.0, < 0.66.0"]

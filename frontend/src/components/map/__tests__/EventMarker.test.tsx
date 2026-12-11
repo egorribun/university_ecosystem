@@ -119,6 +119,15 @@ describe("EventMarker", () => {
     mocks.logError.mockReset()
   })
 
+  it("opens its popup clear of the hovered pin, following the marker offset", () => {
+    const { rerender } = render(<EventMarker {...baseProps} isPopupOpen />)
+    // A 45px pin scaled 1.15 reaches 52px, plus a 2px gap.
+    expect(mocks.popupProps.at(-1)).toMatchObject({ anchor: "bottom", offset: [0, -54] })
+
+    rerender(<EventMarker {...baseProps} isPopupOpen offset={[-68, 0]} />)
+    expect(mocks.popupProps.at(-1)).toMatchObject({ anchor: "bottom", offset: [-68, -54] })
+  })
+
   it("renders the event pin with an accessible label", () => {
     render(<EventMarker {...baseProps} />)
     const pin = screen.getByRole("button", { name: "events.markerLabel" })

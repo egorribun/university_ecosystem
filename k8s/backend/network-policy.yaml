@@ -42,11 +42,14 @@ spec:
       ports:
         - protocol: TCP
           port: 8000
-    # Allow Prometheus scraping
+    # Allow Prometheus scraping (AND semantics — both namespace and pod selectors must match)
     - from:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
       ports:
         - protocol: TCP
           port: 8000
@@ -80,6 +83,23 @@ spec:
       ports:
         - protocol: TCP
           port: 6379
+    # Allow dedicated durable session-revocation Redis connection
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: revocation-redis
+              app.kubernetes.io/component: master
+      ports:
+        - protocol: TCP
+          port: 6379
+    # Allow ClamAV upload malware scanning daemon (clamd)
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: clamav
+      ports:
+        - protocol: TCP
+          port: 3310
     # Allow MinIO connection (consolidated)
     - to:
         - podSelector:
@@ -112,6 +132,22 @@ spec:
       ports:
         - protocol: TCP
           port: 7233
+    # Allow flagd OpenFeature gRPC evaluation (matches k8s/flagd/network-policy.yaml)
+    - to:
+        - podSelector:
+            matchLabels:
+              app: flagd
+      ports:
+        - protocol: TCP
+          port: 8013
+    # Allow NATS JetStream event publishing
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: nats
+      ports:
+        - protocol: TCP
+          port: 4222
     # Allow external HTTPS (for OAuth providers, HIBP API, external services).
     # MOD-2026-04 (audit 2026-03-15): Added 169.254.0.0/16 to blocked ranges.
     # AWS Instance Metadata Service (IMDS) at 169.254.169.254 is reachable via

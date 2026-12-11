@@ -7,6 +7,7 @@ import { Forward, X } from "lucide-react"
 import SmartImage from "@/components/media/SmartImage"
 import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
 import useFocusTrap from "@/hooks/useFocusTrap"
+import { GroupAvatar } from "./GroupAvatar"
 import type { Contact } from "./types"
 
 interface ForwardModalProps {
@@ -52,13 +53,14 @@ export function ForwardModal({
     active: open,
     onDeactivate: onClose,
     initialFocus: false,
+    escapeDeactivates: false,
     returnFocus: true,
   })
 
   useEffect(() => {
     if (!open) return
     const handler = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.defaultPrevented) {
         event.preventDefault()
         onClose()
       }
@@ -79,9 +81,10 @@ export function ForwardModal({
     <AnimatePresence>
       {open && (
         <m.div
-          initial={{ opacity: 0 }}
+          initial={prefersReducedMotion ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
+          transition={prefersReducedMotion ? { duration: 0 } : undefined}
           className="fixed inset-0 flex items-center justify-center z-modal p-4"
           role="presentation"
         >
@@ -95,6 +98,7 @@ export function ForwardModal({
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
+            aria-describedby={`${titleId}-desc`}
             initial={prefersReducedMotion ? false : { scale: 0.95, opacity: 0, y: 20 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.95, opacity: 0, y: 20 }}
@@ -103,6 +107,9 @@ export function ForwardModal({
             // backdrop, so pointer hits reach the destinations (see NewChatModal).
             className="relative w-full max-w-[28rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary"
           >
+            <p id={`${titleId}-desc`} className="sr-only">
+              {t("messenger:forwardTo")}
+            </p>
             <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
               <h3 id={titleId} className="text-lg font-semibold tracking-tight text-text-primary">
                 {t("messenger:forwardTo")}
@@ -156,12 +163,17 @@ export function ForwardModal({
                         className="w-full min-h-[60px] flex items-center gap-4 p-3.5 rounded-lg transition-colors text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand disabled:opacity-medium disabled:cursor-not-allowed"
                       >
                         <div className="relative shrink-0">
-                          <SmartImage
-                            srcRaw={contact.avatar || AVATAR_PLACEHOLDER_URL}
-                            fallback={AVATAR_PLACEHOLDER_URL}
-                            alt=""
-                            className="w-11 h-11 rounded-full border border-border-subtle object-cover"
-                          />
+                          {/* A group has no photo: the same glyph as its chat list row. */}
+                          {contact.isGroup ? (
+                            <GroupAvatar className="w-11 h-11" iconSize={20} />
+                          ) : (
+                            <SmartImage
+                              srcRaw={contact.avatar || AVATAR_PLACEHOLDER_URL}
+                              fallback={AVATAR_PLACEHOLDER_URL}
+                              alt=""
+                              className="w-11 h-11 rounded-full border border-border-subtle object-cover"
+                            />
+                          )}
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-base font-medium truncate leading-tight text-text-primary">

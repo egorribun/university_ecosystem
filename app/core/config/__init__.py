@@ -76,6 +76,20 @@ class _NamespaceView[T]:
             except AttributeError:
                 pass
 
+    def __dir__(self) -> list[str]:
+        mixin_cls = object.__getattribute__(self, "_mixin_cls")
+        fields = set(getattr(mixin_cls, "model_fields", ()))
+        computed = set(getattr(mixin_cls, "model_computed_fields", ()))
+        props = {
+            name
+            for cls in mixin_cls.__mro__
+            if cls is not object
+            for name, attr in cls.__dict__.items()
+            if not name.startswith("_")
+            and isinstance(attr, (property, cached_property))
+        }
+        return sorted(fields | computed | props)
+
     def __repr__(self) -> str:
         cls_name = object.__getattribute__(self, "_mixin_cls").__name__
         return f"<_NamespaceView({cls_name})>"
@@ -250,8 +264,10 @@ class Settings(
             )
 
         # Database pool coordination
-        pool_size = int(getattr(self, "database_pool_size", 5) or 5)
-        max_overflow = int(getattr(self, "database_max_overflow", 10) or 10)
+        raw_pool_size = getattr(self, "database_pool_size", None)
+        pool_size = 5 if raw_pool_size is None else int(raw_pool_size)
+        raw_overflow = getattr(self, "database_max_overflow", None)
+        max_overflow = 10 if raw_overflow is None else int(raw_overflow)
         if pool_size + max_overflow < 4:
             _logger.warning(
                 "TD-29-02: database_pool_size=%d + max_overflow=%d = %d connections — "

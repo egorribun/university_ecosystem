@@ -1,10 +1,13 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { screen } from "@testing-library/react"
 
 import { CardActionArea } from "@/components/ui/CardActionArea"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 
 describe("CardActionArea", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
   it("renders a type=button by default", async () => {
     await renderWithRouter({
       ui: () => <CardActionArea>Click me</CardActionArea>,
@@ -33,5 +36,23 @@ describe("CardActionArea", () => {
       authProvider: false,
     })
     expect(screen.getByRole("button", { name: "Link-like" })).not.toHaveAttribute("type")
+  })
+
+  it("disables hover and tap motion when reduced motion is preferred", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+    }))
+    await renderWithRouter({
+      ui: () => <CardActionArea>Reduced</CardActionArea>,
+      authProvider: false,
+    })
+    expect(screen.getByRole("button", { name: "Reduced" })).toBeInTheDocument()
   })
 })

@@ -48,9 +48,9 @@ spec:
             matchLabels:
               app.kubernetes.io/name: backend
       # MOD-06 (audit 2026-03-15 Wave 7): Allow in-flight requests to complete
-      # within the grace period before SIGKILL.  preStop sleep gives kube-proxy
-      # time to propagate the endpoint removal to all nodes (~2-5 s lag).
-      terminationGracePeriodSeconds: 30
+      # within the grace period before SIGKILL.  preStop sleep (5s) + Gunicorn
+      # --graceful-timeout (30s) require >35s before SIGKILL.
+      terminationGracePeriodSeconds: 40
       containers:
         - name: backend
           # RZ-W15-06 (audit 2026-03-23 Wave 15): Removed :latest fallback.
@@ -144,6 +144,7 @@ spec:
           securityContext:
             runAsNonRoot: true
             runAsUser: 10001
+            runAsGroup: 10001
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
@@ -153,12 +154,15 @@ spec:
             - name: tmp
               mountPath: /tmp
             - name: cache
-              mountPath: /app/.cache
+              mountPath: /app/cache
             - name: jwt-rsa
               mountPath: /run/secrets
               readOnly: true
       securityContext:
         runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       volumes:

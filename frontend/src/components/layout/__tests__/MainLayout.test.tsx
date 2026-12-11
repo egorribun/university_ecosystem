@@ -51,6 +51,10 @@ describe("MainLayout", () => {
     const main = screen.getByRole("main")
     expect(main).toHaveAttribute("tabindex", "-1")
     expect(main).toHaveClass("vt-page-content", "w-full", "outline-none", "min-h-dvh")
+    // The back-to-top shell sits between the page and the footer, so it sticks
+    // to the viewport's bottom edge and rests above the footer.
+    expect(main.nextElementSibling).toBe(screen.getByTestId("back-to-top"))
+    expect(screen.getByTestId("back-to-top").nextElementSibling).toBe(screen.getByTestId("footer"))
     fireEvent.click(screen.getByRole("link", { name: "common:skipToMain" }))
     expect(main).toHaveFocus()
     expect(main.scrollIntoView).toHaveBeenCalledWith({ block: "start" })
@@ -86,6 +90,7 @@ describe("MainLayout", () => {
       "overflow-hidden"
     )
     expect(screen.queryByTestId("footer")).not.toBeInTheDocument()
+    expect(screen.getByRole("main").nextElementSibling).toBe(screen.getByTestId("back-to-top"))
   })
 
   it("renders shell overlays after the chrome, outside the main stacking context", () => {

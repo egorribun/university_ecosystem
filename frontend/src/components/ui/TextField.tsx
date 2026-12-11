@@ -41,7 +41,9 @@ export const TextField = React.forwardRef<
       error = false,
       helperText,
       placeholder,
-      fullWidth = false,
+      // Fields fill their column, like the Input primitive; a compact field
+      // (a time picker, say) passes fullWidth={false}.
+      fullWidth = true,
       autoComplete,
       className = "",
       inputClassName = "",
@@ -87,6 +89,7 @@ export const TextField = React.forwardRef<
               }
               disabled={disabled}
               placeholder={placeholder}
+              error={error}
               rows={rows}
               id={controlId}
               aria-describedby={helperText ? helperId : undefined}
@@ -134,9 +137,9 @@ export const TextField = React.forwardRef<
             role={error ? "alert" : undefined}
             className={cn(
               "px-1 text-xs font-medium leading-tight",
-              error
-                ? "text-(--error-text)"
-                : "text-(--text-tertiary)/[calc(var(--opacity-strong)*100%)]"
+              // Full-strength secondary text: the faded tertiary tone measured
+              // 2.85:1 (light) and 3.13:1 (dark) at this 12px size.
+              error ? "text-(--error-text)" : "text-text-secondary"
             )}
           >
             {helperText}

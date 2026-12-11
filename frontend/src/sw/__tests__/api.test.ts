@@ -388,6 +388,43 @@ describe("initApiCaching — route matching", () => {
       await expect(response.json()).resolves.toEqual({ error: "sw_timeout" })
       vi.useRealTimers()
     })
+
+    it("absorbs late strategy rejections after the 6s timeout without unhandled rejection", async () => {
+      vi.useFakeTimers()
+      mod.setSessionHash("session-late-reject")
+      let rejectStrategy!: (reason?: unknown) => void
+      networkFirstHandleResult = new Promise<Response>((_resolve, reject) => {
+        rejectStrategy = reject
+      })
+
+      const responsePromise = privateRouteHandler()(privateRouteContext("/api/schedule"))
+      await vi.advanceTimersByTimeAsync(6000)
+      const response = await responsePromise
+      expect(response.status).toBe(504)
+
+      rejectStrategy(new Error("WorkboxError: no-response"))
+      await Promise.resolve()
+      await Promise.resolve()
+      vi.useRealTimers()
+    })
+
+    it("fails closed when client.postMessage throws in ensureSessionIdentity", async () => {
+      vi.stubGlobal("self", {
+        location: { origin: "http://localhost" },
+        clients: {
+          get: vi.fn().mockResolvedValue({
+            type: "window",
+            postMessage: () => {
+              throw new DOMException("Detached client")
+            },
+          }),
+        },
+      })
+
+      await expect(
+        mod.ensureSessionIdentity({ clientId: "detached" } as unknown as Event)
+      ).resolves.toBe(false)
+    })
   })
 
   // ── Query strings produce separate cache entries ──────────────────────────

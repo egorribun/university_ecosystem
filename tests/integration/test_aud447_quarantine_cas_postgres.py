@@ -215,13 +215,15 @@ async def test_quarantine_replaces_observed_bytes_and_scrubs_link_in_error_field
     assert after.payload == _QUARANTINED_AUTH_PAYLOAD
     assert after.error_message == _QUARANTINED_AUTH_PAYLOAD
     assert _LINK_TOKEN not in repr(tuple(after))
-    # Identity, hash, status and retry state survive the replacement.
+    # Identity, hash and retry counter survive while BE-SVC-015 permanently
+    # marks the quarantined auth row FAILED with no further scheduled retries.
     assert (after.id, after.job_hash, after.status, after.retry_count) == (
         before.id,
         before.job_hash,
-        before.status,
+        "failed",
         before.retry_count,
     )
+    assert after.next_retry_at is None
 
 
 @pytest.mark.asyncio

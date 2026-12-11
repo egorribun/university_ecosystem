@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
-import { isCurrentBrowserSession } from "@/stores/sessionEpoch"
+import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { type NewsItem } from "@/api/news"
 
 interface ArticleNav {
@@ -51,7 +51,8 @@ function createArticleNavigationStore(queryClient: QueryClient, sessionIsCurrent
 
 export function useArticleNavigation(currentId: string): ArticleNav {
   const queryClient = useQueryClient()
-  const sessionIsCurrent = typeof window === "undefined" || isCurrentBrowserSession()
+  const [, , currentBrowserSession] = useSessionIdentity()
+  const sessionIsCurrent = typeof window === "undefined" || currentBrowserSession !== false
 
   const store = useMemo(
     () => createArticleNavigationStore(queryClient, sessionIsCurrent),

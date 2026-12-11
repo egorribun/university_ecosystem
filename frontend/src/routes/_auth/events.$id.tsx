@@ -39,10 +39,14 @@ export const Route = createFileRoute("/_auth/events/$id")({
     if (import.meta.env.SSR) return
     // Best-effort browser warmup for client navigation; backend-down doesn't
     // crash the loader. EventDetail's own useQuery refetches on mount with
-    // normal error handling (cached or error UI).
+    // normal error handling (cached or error UI). The warmup does not retry,
+    // so a failure does not hold the router's pending screen.
     const language = resolveLoaderLang()
     await Promise.allSettled([
-      context.queryClient.ensureQueryData(eventDetailQueryOptions(params.id, language)),
+      context.queryClient.ensureQueryData({
+        ...eventDetailQueryOptions(params.id, language),
+        retry: false,
+      }),
     ])
   },
   component: EventDetailRoute,

@@ -200,10 +200,14 @@ async def _deliver_email_message(
         except BaseException:  # RZ-22-01-JUSTIFIED: abort queued SMTP bytes.
             # Abort is cleanup and must not replace the delivery error/cancellation.
             if client.transport is not None:
-                with contextlib.suppress(Exception):
+                with contextlib.suppress(
+                    Exception
+                ):  # RZ-22-01-JUSTIFIED: best-effort cleanup — preserve delivery error/cancellation
                     cast(asyncio.Transport, client.transport).abort()
             # Preserve cancellation/SMTP failure if synchronous close also fails.
-            with contextlib.suppress(Exception):
+            with contextlib.suppress(
+                Exception
+            ):  # RZ-22-01-JUSTIFIED: best-effort cleanup — preserve delivery error/cancellation
                 client.close()
             raise
         else:

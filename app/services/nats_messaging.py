@@ -114,7 +114,7 @@ class NatsService:
             headers: Optional message headers
             msg_id: Optional deduplication message ID
         """
-        if not self._client:
+        if self._client is None or not self._client.is_connected:
             raise RuntimeError("Not connected to NATS")
 
         msg_headers: dict[str, str] = headers.copy() if headers else {}
@@ -126,7 +126,17 @@ class NatsService:
         msg_headers["Nats-Msg-Id"] = str(dedup_id)
 
         if isinstance(data, dict):
-            data = orjson.dumps(data)
+            from decimal import Decimal
+            from pathlib import Path
+
+            def _nats_json_default(value: Any) -> str:
+                if isinstance(value, Decimal | Path):
+                    return str(value)
+                raise TypeError(
+                    f"Type is not JSON serializable: {type(value).__name__}"
+                )
+
+            data = orjson.dumps(data, default=_nats_json_default)
 
         await self._client.publish(subject, data, headers=msg_headers)
         logger.debug("Published to %s", subject)
@@ -144,7 +154,7 @@ class NatsService:
             handler: Async function to handle messages
             queue: Optional queue group for load balancing
         """
-        if not self._client:
+        if self._client is None or not self._client.is_connected:
             raise RuntimeError("Not connected to NATS")
 
         async def _wrapper(msg: Any) -> None:

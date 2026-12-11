@@ -5,9 +5,11 @@ from unittest.mock import MagicMock, call, patch
 
 from app.api.internal import INTERNAL_ROUTE_PREFIXES
 from app.core.csrf import CSRFMiddleware
+from app.core.metrics import PrometheusRequestMetricsMiddleware
 from app.core.middleware import setup
 from app.core.middleware.content_size import ContentSizeLimitMiddleware
 from app.core.middleware.request_id import RequestIDMiddleware
+from app.core.middleware.response_hardening import ResponseHardeningMiddleware
 from app.core.middleware.tenant import TenantContextMiddleware
 from app.core.ratelimit import EndpointRateLimit, RateLimitMiddleware
 from app.core.security_headers import SecurityHeadersMiddleware
@@ -37,23 +39,23 @@ def _rate_settings(**overrides: object) -> SimpleNamespace:
 
 def test_security_core_contract_passes_all_security_arguments():
     app = MagicMock()
+    hmac_value = "internal-hmac-value"
     settings = SimpleNamespace(
         internal_allowed_ips_list=["10.0.0.1"],
         internal_auth_header="X-Internal-Auth",
         internal_auth_token="internal-token",
-        internal_hmac_secret="internal-hmac-secret",  # pragma: allowlist secret
+        internal_hmac_secret=hmac_value,
     )
 
-    setup._configure_security_core(app, settings)
+    setup._configure_tenant_middleware(app, settings)
+    setup._configure_internal_access_middleware(app, settings)
 
     assert app.add_middleware.call_args_list == [
-        call(RequestIDMiddleware),
         call(
             TenantContextMiddleware,
             mvp_tenant_id=None,
-            internal_hmac_secret="internal-hmac-secret",  # pragma: allowlist secret
+            internal_hmac_secret=hmac_value,
         ),
-        call(SecurityHeadersMiddleware, settings=settings),
         call(
             setup.InternalAccessMiddleware,
             allowed_ips=["10.0.0.1"],
@@ -68,15 +70,16 @@ def test_security_core_contract_passes_all_security_arguments():
 def test_security_core_reports_missing_development_setting_and_fails_closed():
     """Missing compatibility settings are observable while remaining denied."""
     app = MagicMock()
+    hmac_value = "internal-hmac-value"
     settings = SimpleNamespace(
         internal_allowed_ips_list=[],
         internal_auth_header="X-Internal-Auth",
         internal_auth_token="internal-token",
-        internal_hmac_secret="internal-hmac-secret",  # pragma: allowlist secret
+        internal_hmac_secret=hmac_value,
     )
 
     with patch.object(setup.logger, "warning") as warning:
-        setup._configure_security_core(app, settings)
+        setup._configure_internal_access_middleware(app, settings)
 
     warning.assert_called_once_with("middleware_development_setting_missing")
     internal_access = app.add_middleware.call_args_list[-1]
@@ -85,15 +88,16 @@ def test_security_core_reports_missing_development_setting_and_fails_closed():
 
 def test_security_core_enables_ip_fallback_only_for_development_mode():
     app = MagicMock()
+    hmac_value = "internal-hmac-value"
     settings = SimpleNamespace(
         internal_allowed_ips_list=[],
         internal_auth_header="X-Internal-Auth",
         internal_auth_token="internal-token",
-        internal_hmac_secret="internal-hmac-secret",  # pragma: allowlist secret
+        internal_hmac_secret=hmac_value,
         is_development=True,
     )
 
-    setup._configure_security_core(app, settings)
+    setup._configure_internal_access_middleware(app, settings)
 
     internal_access = app.add_middleware.call_args_list[-1]
     assert internal_access.kwargs["allow_ip_fallback"] is True
@@ -206,8 +210,6 @@ def test_cors_contract_passes_all_origin_and_header_options():
 
 def test_configure_middleware_orchestrates_optional_layers_and_size_guard():
     app = MagicMock()
-    decorator = MagicMock(side_effect=lambda handler: handler)
-    app.middleware.return_value = decorator
     settings = SimpleNamespace(
         response_compression_enabled=True,
         trusted_proxies_list=["10.0.0.0/8"],
@@ -216,30 +218,32 @@ def test_configure_middleware_orchestrates_optional_layers_and_size_guard():
     )
 
     with (
-        patch.object(setup, "_configure_security_core") as security,
+        patch.object(setup, "_configure_tenant_middleware") as tenant,
         patch.object(setup, "_configure_csrf_middleware") as csrf,
+        patch.object(setup, "_configure_internal_access_middleware") as internal,
         patch.object(setup, "_configure_rate_limiting") as rate,
         patch.object(setup, "_configure_cors_middleware") as cors,
     ):
         setup.configure_middleware(app, settings)
 
-    security.assert_called_once_with(app, settings)
+    tenant.assert_called_once_with(app, settings)
     csrf.assert_called_once_with(app, settings)
+    internal.assert_called_once_with(app, settings)
     rate.assert_called_once_with(app, settings)
     cors.assert_called_once_with(app, settings)
-    decorator.assert_called_once_with(setup.http_response_hardening)
     assert app.add_middleware.call_args_list == [
         call(setup.BrotliMiddleware, minimum_size=512, gzip_fallback=True, quality=5),
-        call(setup.ProxyHeadersMiddleware, trusted_hosts=["10.0.0.0/8"]),
-        call(setup.TrustedHostMiddleware, allowed_hosts=["example.test"]),
         call(ContentSizeLimitMiddleware, max_bytes=12345),
+        call(setup.TrustedHostMiddleware, allowed_hosts=["example.test"]),
+        call(ResponseHardeningMiddleware),
+        call(SecurityHeadersMiddleware, settings=settings),
+        call(RequestIDMiddleware),
+        call(setup.ProxyHeadersMiddleware, trusted_hosts=["10.0.0.0/8"]),
     ]
 
 
 def test_configure_middleware_skips_optional_layers_when_disabled_or_empty():
     app = MagicMock()
-    decorator = MagicMock(side_effect=lambda handler: handler)
-    app.middleware.return_value = decorator
     settings = SimpleNamespace(
         response_compression_enabled=False,
         trusted_proxies_list=[],
@@ -248,8 +252,9 @@ def test_configure_middleware_skips_optional_layers_when_disabled_or_empty():
     )
 
     with (
-        patch.object(setup, "_configure_security_core"),
+        patch.object(setup, "_configure_tenant_middleware"),
         patch.object(setup, "_configure_csrf_middleware"),
+        patch.object(setup, "_configure_internal_access_middleware"),
         patch.object(setup, "_configure_rate_limiting"),
         patch.object(setup, "_configure_cors_middleware"),
     ):
@@ -259,4 +264,21 @@ def test_configure_middleware_skips_optional_layers_when_disabled_or_empty():
     assert setup.BrotliMiddleware not in registered
     assert setup.ProxyHeadersMiddleware not in registered
     assert setup.TrustedHostMiddleware not in registered
-    assert registered == [ContentSizeLimitMiddleware]
+    assert registered == [
+        ContentSizeLimitMiddleware,
+        ResponseHardeningMiddleware,
+        SecurityHeadersMiddleware,
+        RequestIDMiddleware,
+    ]
+
+
+def test_promote_prometheus_middleware_handles_missing_and_present_entries():
+    other = SimpleNamespace(cls=RequestIDMiddleware)
+    metrics_entry = SimpleNamespace(cls=PrometheusRequestMetricsMiddleware)
+    app_with_metrics = SimpleNamespace(user_middleware=[other, metrics_entry])
+    setup._promote_prometheus_middleware(app_with_metrics)
+    assert app_with_metrics.user_middleware == [metrics_entry, other]
+
+    app_without_metrics = SimpleNamespace(user_middleware=[other])
+    setup._promote_prometheus_middleware(app_without_metrics)
+    assert app_without_metrics.user_middleware == [other]

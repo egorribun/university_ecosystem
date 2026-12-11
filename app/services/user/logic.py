@@ -68,8 +68,13 @@ async def delete_owned_profile_media(
     return True
 
 
+_ALLOWED_USER_DIRECT_FIELDS: frozenset[str] = frozenset(
+    {"email", "role", "group_id", "is_active"}
+)
+
+
 def update_user_attributes(user: models.User, data: dict[str, Any]) -> None:
-    """Update user attributes including nested relations."""
+    """Update allowlisted user attributes including nested relations."""
     preferences_fields = {"dnd_enabled", "dnd_start", "dnd_end", "timezone"}
     profile_fields = {
         "full_name",
@@ -103,7 +108,8 @@ def update_user_attributes(user: models.User, data: dict[str, Any]) -> None:
             if not user.preferences:
                 user.preferences = models.UserPreferences(user_id=user.id)
             for k, v in value.items():
-                setattr(user.preferences, k, v)
+                if k in preferences_fields:
+                    setattr(user.preferences, k, v)
         elif field in preferences_fields:
             if not user.preferences:
                 user.preferences = models.UserPreferences(user_id=user.id)
@@ -123,7 +129,8 @@ def update_user_attributes(user: models.User, data: dict[str, Any]) -> None:
             if not user.profile:
                 user.profile = models.UserProfile(user_id=user.id)
             for k, v in value.items():
-                setattr(user.profile, k, v)
+                if k in profile_fields:
+                    setattr(user.profile, k, v)
         elif field in education_fields:
             if not user.education_path:
                 user.education_path = models.EducationPath(user_id=user.id)
@@ -137,7 +144,7 @@ def update_user_attributes(user: models.User, data: dict[str, Any]) -> None:
                 for key, nested_value in value.items():
                     if key in education_fields:
                         setattr(user.education_path, key, nested_value)
-        else:
+        elif field in _ALLOWED_USER_DIRECT_FIELDS:
             setattr(user, field, value)
 
 
@@ -168,20 +175,16 @@ async def anonymize_user_data(user: models.User) -> str:
         )
 
     user.email = anonymized_email
+    user.pending_email = None
+    user.email_verified_at = None
+    user.email_mfa_enabled_at = None
     user.hashed_password = ANONYMIZED_USER_CREDENTIAL
     user.is_active = False
     user.mfa_required = False
     user.mfa_default_method = None
     user.mfa_last_verified_at = None
-
-    # Clear nested relationships
-    if user.profile:
-        user.profile.status = "deleted"
-        user.profile.about = None
-        user.profile.telegram = None
-        user.profile.achievements = None
-        user.profile.position = None
-        user.profile.department = None
+    current_mfa_epoch: int = getattr(user, "mfa_epoch", 0) or 0
+    user.mfa_epoch = current_mfa_epoch + 1
 
     if user.education_path:
         user.education_path.institute = None

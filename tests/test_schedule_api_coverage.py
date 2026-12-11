@@ -246,7 +246,7 @@ async def test_schedule_patch_conflict_returns_localized_409(
         def command_bus(self) -> CommandBus:
             return cast(CommandBus, command_bus)
 
-    original_overrides = app.dependency_overrides.copy()
+    previous_user_override = app.dependency_overrides.get(get_current_user_from_dishka)
     original_container = getattr(app.state, "dishka_container", None)
     app.dependency_overrides[get_current_user_from_dishka] = lambda: mock_user
     app.state.dishka_container = make_async_container(TestProvider())
@@ -282,5 +282,9 @@ async def test_schedule_patch_conflict_returns_localized_409(
     finally:
         await app.state.dishka_container.close()
         app.state.dishka_container = original_container
-        app.dependency_overrides.clear()
-        app.dependency_overrides.update(original_overrides)
+        if previous_user_override is None:
+            app.dependency_overrides.pop(get_current_user_from_dishka, None)
+        else:
+            app.dependency_overrides[get_current_user_from_dishka] = (
+                previous_user_override
+            )

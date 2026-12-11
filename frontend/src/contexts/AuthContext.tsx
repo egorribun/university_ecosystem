@@ -60,7 +60,7 @@ const noopSetUser = () => {
 
 export const AuthContext = createContext<AuthContextActions>({
   login: async () => null,
-  logout: async () => {},
+  logout: async () => false,
   setUser: noopSetUser,
   refresh: async () => {},
   submitMfaChallenge: async () => false,

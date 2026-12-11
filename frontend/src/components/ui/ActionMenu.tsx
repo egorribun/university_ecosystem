@@ -22,6 +22,7 @@ import {
   useState,
   useRef,
   useEffect,
+  useCallback,
   useId,
   type ReactNode,
   type MouseEvent,
@@ -171,34 +172,32 @@ export const ActionMenu = ({
   const triggerRef = useRef<HTMLButtonElement>(null)
   const pendingFocusRef = useRef<PendingFocus>(null)
 
-  const handleClose = () => {
+  const handleClose = useCallback((restoreFocus = false) => {
     setIsOpen(false)
-    const trigger = triggerRef.current
-    focusElementIfPresent(trigger)
-  }
-
-  // Seed the ref with the real close handler so the outside-click listener
-  // never needs an uncovered no-op initializer before the first render.
-  const handleCloseRef = useRef<() => void>(handleClose)
+    if (restoreFocus) {
+      focusElementIfPresent(triggerRef.current)
+    }
+  }, [])
 
   const handleToggle = (event: MouseEvent) => {
     event.stopPropagation()
     setIsOpen((prev) => !prev)
   }
 
-  const handleItemClick = (item: ActionMenuItem) => (event: MouseEvent) => {
+  const handleItemClick = (item: ActionMenuItem) => (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
+    const clickedItem = event.currentTarget
     item.onClick()
-    handleClose()
+    const active = document.activeElement
+    const focusMovedElsewhere = active !== document.body && active !== clickedItem
+    handleClose(!focusMovedElsewhere)
   }
-
-  handleCloseRef.current = handleClose
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement | HTMLDivElement>) => {
     if (event.key === "Escape" && isOpen) {
       event.preventDefault()
       event.stopPropagation()
-      handleClose()
+      handleClose(true)
     } else if (event.key === "ArrowDown" && isOpen) {
       event.preventDefault()
       focusFirstEnabledMenuItem(menuRef.current, event.currentTarget)
@@ -240,7 +239,7 @@ export const ActionMenu = ({
       menuItems[menuItems.length - 1]!.focus()
     } else if (event.key === "Escape") {
       event.preventDefault()
-      handleClose()
+      handleClose(true)
     }
   }
 
@@ -250,13 +249,13 @@ export const ActionMenu = ({
 
     const handleClickOutside = (event: globalThis.MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        handleCloseRef.current()
+        handleClose()
       }
     }
 
     document.addEventListener("mousedown", handleClickOutside)
     return () => document.removeEventListener("mousedown", handleClickOutside)
-  }, [isOpen])
+  }, [handleClose, isOpen])
 
   useEffect(() => {
     if (!isOpen) return
@@ -346,7 +345,7 @@ export const ActionMenu = ({
           triggerClassName
         )}
       >
-        {trigger ?? <MoreVertIcon fontSize="small" />}
+        {trigger ?? <MoreVertIcon className="size-4" aria-hidden="true" />}
       </button>
 
       {/* One wrapper in both shapes keeps the menu at the same tree position,

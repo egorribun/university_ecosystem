@@ -1393,7 +1393,7 @@ describe("useMessengerController — branch top-up", () => {
       expect(result.current.messages[1]).toMatchObject({
         id: "plain-message",
         senderId: "peer",
-        senderName: "User",
+        senderName: "messenger:unknownUser",
         senderAvatar: "",
         text: "plain body",
         status: "sent",
@@ -1408,6 +1408,176 @@ describe("useMessengerController — branch top-up", () => {
       expect(result.current.messages[1]?.editedAtLabel).toBeUndefined()
       expect(result.current.messages[1]?.attachments).toBeUndefined()
       expect(result.current.messages[1]?.reactions).toBeUndefined()
+    })
+
+    it("names a peer from the chat's member list when the message carries no sender profile", async () => {
+      mocks.paramsRef.current = { chatId: "group-1" }
+      mocks.chatApi.getChats.mockResolvedValue({
+        items: [
+          {
+            id: "group-1",
+            chat_type: "group",
+            name: "Project Alpha",
+            participants: [
+              { id: "current-user-id" },
+              { id: "peer-a", full_name: "Анна Петрова", avatar_url: "/anna.png" },
+              { id: "peer-b", full_name: "Борис Смирнов", avatar_url: null },
+            ],
+            unread_count: 0,
+          },
+        ],
+        has_more: false,
+        next_cursor: null,
+      })
+      const peerMessage = (minute: number, senderId: string, sender?: Record<string, unknown>) => ({
+        id: `message-${minute}`,
+        chat_id: "group-1",
+        sender_id: senderId,
+        content: `body ${minute}`,
+        created_at: `2025-01-01T10:0${minute}:00.000Z`,
+        read_status: false,
+        ...(sender ? { sender } : {}),
+      })
+      mocks.chatApi.getMessages.mockResolvedValue({
+        items: [
+          // A live frame relayed before the profile loaded: no sender at all.
+          peerMessage(1, "peer-a"),
+          // The message's own profile wins over the member list.
+          peerMessage(2, "peer-b", { full_name: "Б. Смирнов", avatar_url: "/b.png" }),
+          // An empty name on the message falls through to the member list.
+          peerMessage(3, "peer-b", { full_name: "", avatar_url: "" }),
+          // A former member is in no list.
+          peerMessage(4, "gone"),
+        ],
+        has_more: false,
+        next_cursor: null,
+      })
+
+      const { result } = renderHook(() => useMessengerController(), { wrapper })
+      await waitFor(() => expect(result.current.messages).toHaveLength(4))
+      await waitFor(() => expect(result.current.activeChat?.id).toBe("group-1"))
+
+      expect(
+        result.current.messages.map(({ senderName, senderAvatar }) => ({
+          senderName,
+          senderAvatar,
+        }))
+      ).toEqual([
+        { senderName: "Анна Петрова", senderAvatar: "/anna.png" },
+        { senderName: "Б. Смирнов", senderAvatar: "/b.png" },
+        { senderName: "Борис Смирнов", senderAvatar: "" },
+        { senderName: "messenger:unknownUser", senderAvatar: "" },
+      ])
+    })
+  })
+
+  describe("unread divider", () => {
+    const history = (...entries: [id: string, senderId: string][]) => ({
+      items: entries.map(([id, senderId], index) => ({
+        id,
+        chat_id: "chat-1",
+        sender_id: senderId,
+        content: id,
+        created_at: `2026-08-25T12:${String(index).padStart(2, "0")}:00Z`,
+        read_status: false,
+        attachments: [],
+      })),
+      has_more: false,
+      next_cursor: null,
+    })
+
+    it("precedes the oldest of the unread peer messages the chat held when it opened", async () => {
+      seedChat("chat-1", { unread_count: 2 })
+      mocks.chatApi.getMessages.mockResolvedValue(
+        history(
+          ["read-peer", "peer"],
+          ["unread-1", "peer"],
+          ["own-reply", "current-user-id"],
+          ["unread-2", "peer"]
+        )
+      )
+
+      const { result } = renderHook(() => useMessengerController(), { wrapper })
+
+      await waitFor(() => expect(result.current.firstUnreadMessageId).toBe("unread-1"))
+    })
+
+    it("keeps its place after opening marks the chat read and messages keep arriving", async () => {
+      seedChat("chat-1", { unread_count: 1 })
+      mocks.chatApi.getMessages.mockResolvedValue(history(["old", "peer"], ["unread", "peer"]))
+      const { queryClient, HookWrapper } = createQueryHarness()
+      const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+      await waitFor(() => expect(result.current.firstUnreadMessageId).toBe("unread"))
+
+      // The read request refreshes the list to zero; a new peer message then
+      // raises the count again and extends the history.
+      seedChat("chat-1", { unread_count: 0 })
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: ["chats"] })
+      })
+      await act(async () => {
+        queryClient.setQueryData(
+          ["messages", "chat-1"],
+          history(["old", "peer"], ["unread", "peer"], ["arrived", "peer"])
+        )
+        queryClient.setQueryData<ChatsListResponse>(["chats"], (current) =>
+          current
+            ? {
+                ...current,
+                items: current.items.map((chat) => ({ ...chat, unread_count: 1 })),
+              }
+            : current
+        )
+      })
+
+      await waitFor(() => expect(result.current.messages.at(-1)?.id).toBe("arrived"))
+      expect(result.current.firstUnreadMessageId).toBe("unread")
+    })
+
+    it("waits for the list fetched on entry instead of a count cached before it", async () => {
+      seedChat("chat-1", { unread_count: 1 })
+      mocks.chatApi.getMessages.mockResolvedValue(
+        history(["older", "peer"], ["middle", "peer"], ["newest", "peer"])
+      )
+      const { queryClient, HookWrapper } = createQueryHarness()
+      // A list cached before the messenger opened, missing later arrivals.
+      queryClient.setQueryData<ChatsListResponse>(["chats"], {
+        items: [
+          {
+            id: "chat-1",
+            participants: [],
+            unread_count: 3,
+            created_at: "2026-08-25T00:00:00Z",
+            updated_at: "2026-08-25T00:00:00Z",
+          },
+        ],
+        has_more: false,
+        next_cursor: null,
+      })
+
+      const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+
+      await waitFor(() => expect(result.current.firstUnreadMessageId).toBe("newest"))
+    })
+
+    it("shows none when the opened chat had nothing unread", async () => {
+      seedChat("chat-1", { unread_count: 0 })
+      mocks.chatApi.getMessages.mockResolvedValue(history(["peer-1", "peer"]))
+
+      const { result } = renderHook(() => useMessengerController(), { wrapper })
+
+      await waitFor(() => expect(result.current.messages).toHaveLength(1))
+      await waitFor(() => expect(result.current.messagesLoading).toBe(false))
+      expect(result.current.firstUnreadMessageId).toBeNull()
+      // Resolved to no divider, so the history opens at its end for good.
+      await waitFor(() => expect(result.current.unreadDividerPending).toBe(false))
+    })
+
+    it("shows none while no chat is open", () => {
+      const { result } = renderHook(() => useMessengerController(), { wrapper })
+
+      expect(result.current.firstUnreadMessageId).toBeNull()
+      expect(result.current.unreadDividerPending).toBe(false)
     })
   })
 
@@ -2099,6 +2269,116 @@ describe("useMessengerController — branch top-up", () => {
       await waitFor(() => expect(result.current.selectedChatId).toBe("chat-2"))
       await waitFor(() => expect(result.current.messages.at(-1)?.id).toBe("chat2-peer-2"))
       expect(mocks.chatApi.markRead.mock.calls).toEqual([["chat-2"]])
+    })
+
+    describe("waits until the opened chat's unread count is captured", () => {
+      const gate = () => {
+        let open!: () => void
+        const opened = new Promise<void>((resolve) => {
+          open = resolve
+        })
+        return { opened, open }
+      }
+      // A server whose read endpoint zeroes the count it reports for the chat.
+      const serveChat = (unread: number) => {
+        let serverUnread = unread
+        mocks.chatApi.markRead.mockImplementation(async () => {
+          serverUnread = 0
+          return { success: true }
+        })
+        return () => ({
+          id: "chat-1",
+          participants: [{ id: "current-user-id" }, { id: "peer", full_name: "Peer" }],
+          unread_count: serverUnread,
+        })
+      }
+
+      beforeEach(() => {
+        mocks.paramsRef.current = { chatId: "chat-1" }
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          value: "visible",
+        })
+      })
+
+      it("marks a directly opened chat read only after the list reports its count", async () => {
+        const chat = serveChat(2)
+        const list = gate()
+        mocks.chatApi.getChats.mockImplementation(async () => {
+          await list.opened
+          return { items: [chat()], has_more: false, next_cursor: null }
+        })
+        mocks.chatApi.getMessages.mockResolvedValue({
+          items: [
+            message("read", "peer", 1),
+            message("unread-1", "peer", 2),
+            message("unread-2", "peer", 3),
+          ],
+          has_more: false,
+          next_cursor: null,
+        })
+
+        const { result } = renderHook(() => useMessengerController(), { wrapper })
+        await waitFor(() => expect(result.current.messages).toHaveLength(3))
+        await waitFor(() => expect(result.current.messagesLoading).toBe(false))
+        // Neither the first history page nor a refocus reads the chat early.
+        await act(async () => {
+          document.dispatchEvent(new Event("visibilitychange"))
+        })
+        expect(mocks.chatApi.markRead).not.toHaveBeenCalled()
+        expect(result.current.unreadDividerPending).toBe(true)
+        expect(result.current.firstUnreadMessageId).toBeNull()
+
+        await act(async () => {
+          list.open()
+        })
+
+        await waitFor(() => expect(mocks.chatApi.markRead).toHaveBeenCalledWith("chat-1"))
+        expect(result.current.firstUnreadMessageId).toBe("unread-1")
+        expect(result.current.unreadDividerPending).toBe(false)
+        // The read zeroes the refreshed count; the divider of this visit stays.
+        await waitFor(() => expect(result.current.activeChat?.unread_count).toBe(0))
+        expect(result.current.firstUnreadMessageId).toBe("unread-1")
+        expect(mocks.chatApi.markRead).toHaveBeenCalledTimes(1)
+      })
+
+      it("takes an unlisted chat's count from its own detail response first", async () => {
+        const chat = serveChat(1)
+        const detail = gate()
+        mocks.chatApi.getChat.mockImplementation(async () => {
+          await detail.opened
+          return chat()
+        })
+        mocks.chatApi.getMessages.mockResolvedValue({
+          items: [message("read", "peer", 1), message("unread", "peer", 2)],
+          has_more: false,
+          next_cursor: null,
+        })
+
+        const { result } = renderHook(() => useMessengerController(), { wrapper })
+        await waitFor(() => expect(result.current.messages).toHaveLength(2))
+        await waitFor(() => expect(result.current.chatsLoading).toBe(false))
+        await waitFor(() => expect(result.current.messagesLoading).toBe(false))
+        expect(mocks.chatApi.markRead).not.toHaveBeenCalled()
+
+        await act(async () => {
+          detail.open()
+        })
+
+        await waitFor(() => expect(mocks.chatApi.markRead).toHaveBeenCalledWith("chat-1"))
+        expect(result.current.firstUnreadMessageId).toBe("unread")
+      })
+
+      it("still marks the chat read when its detail cannot be loaded", async () => {
+        mocks.chatApi.getChat.mockRejectedValue(new Error("offline"))
+
+        const { result } = renderHook(() => useMessengerController(), { wrapper })
+
+        await waitFor(() => expect(mocks.chatApi.markRead).toHaveBeenCalledWith("chat-1"))
+        // Without a count there is no divider to open at: the history opens at its end.
+        expect(result.current.firstUnreadMessageId).toBeNull()
+        expect(result.current.unreadDividerPending).toBe(true)
+      })
     })
   })
 
@@ -3541,5 +3821,36 @@ describe("useMessengerController — uncovered arms of the messenger projection"
     })
 
     expect(result.current.moreChatsError).toBe(false)
+  })
+
+  it("falls back to id localeCompare when hydrated or older pages contain an invalid timestamp", async () => {
+    seedChat("chat-1")
+    mocks.chatApi.getMessages
+      .mockResolvedValueOnce({
+        items: [
+          message("msg-z", { created_at: "not-a-date" }),
+          message("msg-b", { created_at: "2026-10-30T10:00:00.000Z" }),
+        ],
+        has_more: true,
+        next_cursor: "cursor-older",
+      })
+      .mockResolvedValueOnce({
+        items: [message("msg-a", { created_at: "2026-10-30T09:00:00.000Z" })],
+        has_more: false,
+        next_cursor: null,
+      })
+
+    const { HookWrapper } = createQueryHarness()
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+
+    await waitFor(() => expect(result.current.messages).toHaveLength(2))
+    expect(result.current.messages.map((item) => item.id)).toEqual(["msg-b", "msg-z"])
+
+    await act(async () => {
+      await result.current.handleLoadOlderMessages()
+    })
+
+    await waitFor(() => expect(result.current.messages).toHaveLength(3))
+    expect(result.current.messages.map((item) => item.id)).toEqual(["msg-a", "msg-b", "msg-z"])
   })
 })

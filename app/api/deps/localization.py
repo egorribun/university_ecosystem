@@ -9,27 +9,16 @@ from app.core.localization import resolve_locale
 from app.models import User
 
 
-def get_locale(
+async def get_locale(
     request: Request,
     current_user: Annotated[
         User | None, Depends(get_current_user_optional_from_dishka)
     ],
 ) -> str:
     """
-    Resolve locale from request headers or user preference.
-    Falls back to Accept-Language when the caller is unauthenticated.
+    Resolve locale from request parameters, user preference, or Accept-Language.
     """
-    header_locale = resolve_locale(request=request)
-    user_locale = (
-        getattr(current_user, "preferred_locale", None)
-        if current_user is not None
-        else None
-    )  # MED-W19
-
-    if user_locale:
-        return str(user_locale)
-
-    return str(header_locale)
+    return resolve_locale(request=request, user=current_user)
 
 
 __all__ = ["get_locale", "resolve_locale"]

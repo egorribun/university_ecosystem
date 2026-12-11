@@ -275,38 +275,44 @@ async function main() {
   // Isolate service workers, IndexedDB, cookies, and storage per route so
   // route lifecycle defects cannot contaminate or hide another route's result.
   const summaries = []
-  for (const route of PUBLIC_ROUTES) {
-    console.log(`→ ${route}`)
-    // This smoke validates the route-specific SSR document and hydration, not
-    // the PWA lifecycle.  Blocking service workers keeps registration,
-    // controllerchange reloads, and CacheStorage shutdown out of the route
-    // close path (the browser context must be disposable after every capture).
-    const context = await browser.newContext({
-      viewport: { width: 1280, height: 800 },
-      serviceWorkers: "block",
-    })
-    const routePage = await context.newPage()
-    routePage.setDefaultTimeout(30_000)
-    routePage.setDefaultNavigationTimeout(30_000)
-    const result = await smokePublicRoute(routePage, route, THEME, OUT_DIR)
-    await routePage.close()
-    await context.close()
-    summaries.push(result)
-    const glyph = result.httpStatus === 200 ? "✓" : "✗"
-    console.log(
-      `  ${glyph} http=${result.httpStatus} final=${result.finalUrl ? new URL(result.finalUrl).pathname : "n/a"} console_err=${result.consoleErrorCount} hydr_err=${result.hydrationErrorCount} net_err=${result.networkErrorCount} net_resp=${result.networkResponseCount}`
-    )
-    if (result.themeVariantCheck) {
-      const check = result.themeVariantCheck
+  try {
+    for (const route of PUBLIC_ROUTES) {
+      console.log(`→ ${route}`)
+      // This smoke validates the route-specific SSR document and hydration, not
+      // the PWA lifecycle.  Blocking service workers keeps registration,
+      // controllerchange reloads, and CacheStorage shutdown out of the route
+      // close path (the browser context must be disposable after every capture).
+      const context = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        serviceWorkers: "block",
+      })
+      let result
+      const routePage = await context.newPage()
+      try {
+        routePage.setDefaultTimeout(30_000)
+        routePage.setDefaultNavigationTimeout(30_000)
+        result = await smokePublicRoute(routePage, route, THEME, OUT_DIR)
+      } finally {
+        await routePage.close().catch(() => {})
+        await context.close().catch(() => {})
+      }
+      summaries.push(result)
+      const glyph = result.httpStatus === 200 ? "✓" : "✗"
       console.log(
-        `  ✓ dark utility follows explicit ${check.explicitTheme} theme (system=${check.systemColorScheme}, alpha=${check.backgroundAlpha.toFixed(3)}, luminance=${check.backgroundLuminance.toFixed(3)})`
+        `  ${glyph} http=${result.httpStatus} final=${result.finalUrl ? new URL(result.finalUrl).pathname : "n/a"} console_err=${result.consoleErrorCount} hydr_err=${result.hydrationErrorCount} net_err=${result.networkErrorCount} net_resp=${result.networkResponseCount}`
       )
-    } else if (result.themeVariantError) {
-      console.error(`  ✗ dark utility theme assertion failed: ${result.themeVariantError}`)
+      if (result.themeVariantCheck) {
+        const check = result.themeVariantCheck
+        console.log(
+          `  ✓ dark utility follows explicit ${check.explicitTheme} theme (system=${check.systemColorScheme}, alpha=${check.backgroundAlpha.toFixed(3)}, luminance=${check.backgroundLuminance.toFixed(3)})`
+        )
+      } else if (result.themeVariantError) {
+        console.error(`  ✗ dark utility theme assertion failed: ${result.themeVariantError}`)
+      }
     }
+  } finally {
+    await browser.close().catch(() => {})
   }
-
-  await browser.close()
 
   printSummary(summaries, THEME)
 

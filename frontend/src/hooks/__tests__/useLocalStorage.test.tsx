@@ -275,4 +275,70 @@ describe("useLocalStorage", () => {
     // State remains unchanged on sync failure
     expect(result.current[0]).toBe("initial")
   })
+
+  it("re-reads storage when key changes with initializeWithValue=true", () => {
+    localStorage.setItem("key-a", JSON.stringify("alpha"))
+    localStorage.setItem("key-b", JSON.stringify("beta"))
+
+    const { result, rerender } = renderHook(
+      ({ storageKey }: { storageKey: string }) => useLocalStorage(storageKey, "fallback"),
+      { initialProps: { storageKey: "key-a" } }
+    )
+    expect(result.current[0]).toBe("alpha")
+
+    rerender({ storageKey: "key-b" })
+    expect(result.current[0]).toBe("beta")
+
+    rerender({ storageKey: "key-missing" })
+    expect(result.current[0]).toBe("fallback")
+  })
+
+  it("resets to plain or lazy initialValue when key changes with initializeWithValue=false", () => {
+    localStorage.setItem("deferred-b", JSON.stringify("stored-b"))
+
+    const plain = renderHook(
+      ({ storageKey }: { storageKey: string }) =>
+        useLocalStorage(storageKey, "plain-default", { initializeWithValue: false }),
+      { initialProps: { storageKey: "deferred-a" } }
+    )
+    act(() => plain.result.current[1]("mutated"))
+    expect(plain.result.current[0]).toBe("mutated")
+
+    plain.rerender({ storageKey: "deferred-b" })
+    expect(plain.result.current[0]).toBe("plain-default")
+
+    const lazyInit = vi.fn(() => "lazy-default")
+    const lazy = renderHook(
+      ({ storageKey }: { storageKey: string }) =>
+        useLocalStorage(storageKey, lazyInit, { initializeWithValue: false }),
+      { initialProps: { storageKey: "deferred-a" } }
+    )
+    act(() => lazy.result.current[1]("mutated-lazy"))
+    expect(lazy.result.current[0]).toBe("mutated-lazy")
+
+    lazy.rerender({ storageKey: "deferred-b" })
+    expect(lazy.result.current[0]).toBe("lazy-default")
+    expect(lazyInit).toHaveBeenCalledTimes(2)
+  })
+
+  it("resets to plain or lazy initialValue on StorageEvent with key=null (storage.clear)", () => {
+    const plain = renderHook(() => useLocalStorage("clear-plain-key", "plain-fallback"))
+    act(() => plain.result.current[1]("updated-plain"))
+    expect(plain.result.current[0]).toBe("updated-plain")
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: null }))
+    })
+    expect(plain.result.current[0]).toBe("plain-fallback")
+
+    const lazyFallback = vi.fn(() => "lazy-fallback")
+    const lazy = renderHook(() => useLocalStorage("clear-lazy-key", lazyFallback))
+    act(() => lazy.result.current[1]("updated-lazy"))
+    expect(lazy.result.current[0]).toBe("updated-lazy")
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: null }))
+    })
+    expect(lazy.result.current[0]).toBe("lazy-fallback")
+  })
 })

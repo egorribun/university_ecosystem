@@ -9,9 +9,13 @@ import { settingsSearchSchema } from "@/features/settings/searchSchema"
 const Settings = lazy(() => import("@/pages/Settings"))
 
 export const Route = createFileRoute("/_auth/settings")({
-  // Wave 133 SW5 — SSR enabled by inheriting parent _auth.tsx ssr:true
-  // (W128 SW2). The page is verified SSR-safe per W133 SW3 plan
-  // exploration: top-level component is a tab-routing shell; only
+  // Settings uses a lazy page component and reads browser-only APIs inside its
+  // sections (e.g. Notification.permission in NotificationsSection). Keep the
+  // route loader SSR-active ("data-only") while rendering the lazy page only on
+  // the client so hydration never suspends on React.lazy (#418).
+  ssr: "data-only",
+  // Wave 133 SW5 — SSR loader prefetches user + sessions.
+  // Top-level component is a tab-routing shell; only
   // useSearch + useState + useRef at render. Spotify-callback handler
   // (Settings.tsx) lives inside useEffect → SSR-safe.
   //

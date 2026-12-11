@@ -129,7 +129,10 @@ export function createDeferredOverlayStore(): DeferredOverlayStore {
         pendingSearchOpen = false
         return
       }
-      if ((event.metaKey || event.ctrlKey) && event.key === "k") {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        (event.code === "KeyK" || event.key.toLowerCase() === "k")
+      ) {
         event.preventDefault()
         pendingSearchOpen = true
         promoteOnInteraction()

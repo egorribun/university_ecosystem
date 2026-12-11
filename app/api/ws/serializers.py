@@ -14,6 +14,29 @@ from app.schemas.chat import ChatParticipant, PresenceStatus, ReplyPreview
 from app.services.private_attachments import private_attachment_url
 
 
+def _serialize_sender(sender: Any) -> dict[str, Any] | None:
+    """Project the public sender identity carried by a live message frame.
+
+    A ``User`` row keeps its display name and avatar on ``UserProfile``, which
+    the outbox handler loads explicitly; validating the row alone would emit
+    ``full_name: null`` and group recipients could not see who wrote the
+    message. Sender DTOs already carry both fields directly. An unloaded
+    ``noload`` profile reads as ``None`` without a query.
+    """
+    if not sender:
+        return None
+    participant = ChatParticipant.model_validate(sender)
+    profile = getattr(sender, "profile", None)
+    if profile is not None:
+        participant = ChatParticipant(
+            id=participant.id,
+            full_name=profile.full_name,
+            avatar_url=profile.avatar_url,
+            is_active=participant.is_active,
+        )
+    return participant.model_dump()
+
+
 def serialize_message(
     message: Message,
     presence: dict[uuid.UUID, PresenceStatus] | None = None,
@@ -21,9 +44,7 @@ def serialize_message(
     replied: Any = None,
 ) -> dict[str, Any]:
     """Serialize a Message ORM object for WebSocket transmission."""
-    sender_data = None
-    if getattr(message, "sender", None):
-        sender_data = ChatParticipant.model_validate(message.sender).model_dump()
+    sender_data = _serialize_sender(getattr(message, "sender", None))
 
     sender_presence = None
     if presence and message.sender_id in presence:

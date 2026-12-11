@@ -24,8 +24,10 @@ from urllib.parse import unquote
 
 from cryptography.fernet import InvalidToken
 from sqlalchemy import (
+    and_,
     delete,
     func,
+    or_,
     select,
     update,
 )
@@ -38,7 +40,6 @@ if TYPE_CHECKING:
 from app.models.dead_letter import DeadLetterJob, JobStatus
 
 logger = get_logger(__name__)
-_worker_dlq_tasks: set[asyncio.Task[Any]] = set()
 
 
 def compute_job_hash(job_type: str, payload: dict[str, Any]) -> str:
@@ -264,6 +265,11 @@ def _reject_plaintext_link(stored_payload: str) -> None:
         raise DeadLetterPlaintextLinkError()
 
 
+_MAX_CLEANUP_DAYS = 36_500
+_CLEANUP_BATCH_SIZE = 1000
+_REPLAY_LOCK_WAIT_SECONDS = 5.0
+
+
 class DeadLetterQueue:
     """Manager for the dead letter queue."""
 
@@ -272,6 +278,20 @@ class DeadLetterQueue:
 
     _replay_lock: ClassVar[asyncio.Lock] = asyncio.Lock()
     _is_replaying: ClassVar[bool] = False
+
+    @classmethod
+    def _get_replay_lock(cls) -> asyncio.Lock:
+        lock = cls._replay_lock
+        bound_loop = getattr(lock, "_loop", None)
+        running_loop = asyncio.get_running_loop()
+        if (
+            bound_loop is not None
+            and bound_loop is not running_loop
+            and not lock.locked()
+        ):
+            lock = asyncio.Lock()
+            cls._replay_lock = lock
+        return lock
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -454,21 +474,42 @@ class DeadLetterQueue:
 
         return stats
 
-    async def cleanup_completed_jobs(self, older_than_days: int = 7) -> int:
+    async def cleanup_completed_jobs(
+        self,
+        older_than_days: int = 7,
+        *,
+        batch_size: int = _CLEANUP_BATCH_SIZE,
+    ) -> int:
         """Remove completed jobs older than the specified number of days."""
-        cutoff = datetime.now(UTC) - timedelta(days=older_than_days)
-
-        result = await self.session.execute(
-            delete(DeadLetterJob).where(
-                DeadLetterJob.status == JobStatus.COMPLETED.value,
-                DeadLetterJob.updated_at < cutoff,
+        if older_than_days < 0 or older_than_days > _MAX_CLEANUP_DAYS:
+            raise ValueError(
+                f"older_than_days must be between 0 and {_MAX_CLEANUP_DAYS}"
             )
-        )
+        if batch_size < 1:
+            raise ValueError("batch_size must be at least 1")
+
+        cutoff = datetime.now(UTC) - timedelta(days=older_than_days)
+        total_deleted = 0
+
+        while True:
+            batch_ids = (
+                select(DeadLetterJob.id)
+                .where(
+                    DeadLetterJob.status == JobStatus.COMPLETED.value,
+                    DeadLetterJob.updated_at < cutoff,
+                )
+                .limit(batch_size)
+            )
+            result = await self.session.execute(
+                delete(DeadLetterJob).where(DeadLetterJob.id.in_(batch_ids))
+            )
+            batch_deleted = int(getattr(result, "rowcount", 0) or 0)
+            total_deleted += batch_deleted
+            if batch_deleted < batch_size:
+                break
 
         await self.session.flush()
-        deleted = getattr(result, "rowcount", 0) or 0
-
-        return deleted
+        return total_deleted
 
     async def quarantine_auth_payload(self, job_hash: str) -> bool:
         """Replace an unprotectable retained auth payload, as a compare-and-set.
@@ -518,12 +559,46 @@ class DeadLetterQueue:
             .order_by(DeadLetterJob.created_at, DeadLetterJob.id)
             .limit(limit)
         )
+        candidates = [
+            (row.job_hash, row.payload) for row in result.all() if due(row.payload)
+        ]
         quarantined = 0
-        for row in result.all():
-            if due(row.payload) and await self._compare_and_quarantine(
-                row.job_hash, due
-            ):
-                quarantined += 1
+        # PERF-009: Batch CAS UPDATEs in chunks of 50 to eliminate 2N sequential
+        # SELECT+UPDATE roundtrips; fall back to single-row CAS only on contention.
+        quarantine_values: dict[str, Any] = {
+            "payload": _QUARANTINED_AUTH_PAYLOAD,
+            "error_message": _QUARANTINED_AUTH_PAYLOAD,
+            "status": JobStatus.FAILED.value,
+            "next_retry_at": None,
+        }
+        chunk_size = 50
+        for offset in range(0, len(candidates), chunk_size):
+            chunk = candidates[offset : offset + chunk_size]
+            batch_pred = or_(
+                *(
+                    and_(
+                        DeadLetterJob.job_hash == job_hash,
+                        DeadLetterJob.payload == payload,
+                    )
+                    for job_hash, payload in chunk
+                )
+            )
+            update_result = await self.session.execute(
+                update(DeadLetterJob)
+                .where(
+                    DeadLetterJob.job_type == _AUTH_EMAIL_JOB_TYPE,
+                    batch_pred,
+                )
+                .values(**quarantine_values)
+            )
+            updated_rows = int(getattr(update_result, "rowcount", 0) or 0)
+            if updated_rows == len(chunk):
+                quarantined += updated_rows
+            else:
+                quarantined += max(0, updated_rows)
+                for job_hash, _payload in chunk:
+                    if await self._compare_and_quarantine(job_hash, due):
+                        quarantined += 1
         if quarantined:
             logger.info(
                 "Quarantined %d expired or unreadable auth payloads", quarantined
@@ -546,9 +621,11 @@ class DeadLetterQueue:
             if row is None or not should_quarantine(row.payload):
                 return False
 
-            values: dict[str, str] = {
+            values: dict[str, Any] = {
                 "payload": _QUARANTINED_AUTH_PAYLOAD,
                 "error_message": _QUARANTINED_AUTH_PAYLOAD,
+                "status": JobStatus.FAILED.value,
+                "next_retry_at": None,
             }
             predicates = [
                 DeadLetterJob.job_hash == job_hash,
@@ -610,13 +687,20 @@ class DeadLetterQueue:
         # Import lazily: the auth task module imports this worker's broker.
         from app.tasks.email import AuthEmailPayloadError
 
-        if DeadLetterQueue._replay_lock.locked() and not force:
+        lock = DeadLetterQueue._get_replay_lock()
+        if lock.locked() and not force:
             logger.info(
                 "DB DLQ auto-replay already in progress; skipping thundering herd"
             )
             return (0, 0)
 
-        async with DeadLetterQueue._replay_lock:
+        try:
+            await asyncio.wait_for(lock.acquire(), timeout=_REPLAY_LOCK_WAIT_SECONDS)
+        except TimeoutError:
+            logger.warning("DB DLQ auto-replay lock acquisition timed out; skipping")
+            return (0, 0)
+
+        try:
             DeadLetterQueue._is_replaying = True
             success_count = 0
             failed_count = 0
@@ -670,6 +754,21 @@ class DeadLetterQueue:
                                 success_count += 1
                                 if circuit_breaker:
                                     circuit_breaker.record_success(admission)
+                            except AuthEmailPayloadError:
+                                # BE-SVC-015: Quarantined/expired auth payloads are
+                                # permanently unreplayable; mark FAILED without tripping
+                                # the circuit breaker for healthy DLQ jobs.
+                                failed_count += 1
+                                job.status = JobStatus.FAILED.value
+                                job.next_retry_at = None
+                                job.payload = _QUARANTINED_AUTH_PAYLOAD
+                                job.error_message = _QUARANTINED_AUTH_PAYLOAD
+                                job.updated_at = datetime.now(UTC)
+                                await self.session.flush()
+                                logger.warning(
+                                    "DB DLQ auth job %d quarantined and marked permanently failed",
+                                    job.id,
+                                )
                             except Exception as exc:  # RZ-22-01-JUSTIFIED: DB DLQ worker job execution error must be handled during automated replay
                                 failed_count += 1
                                 if circuit_breaker:
@@ -736,3 +835,5 @@ class DeadLetterQueue:
                 DeadLetterQueue._is_replaying = False
 
             return (success_count, failed_count)
+        finally:
+            lock.release()

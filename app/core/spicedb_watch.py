@@ -34,6 +34,8 @@ logger = get_logger(__name__)
 # Reconnect back-off parameters
 _MIN_BACKOFF_S: float = 1.0
 _MAX_BACKOFF_S: float = 60.0
+# authzed.api.v1.RelationshipUpdate.OPERATION_DELETE protobuf enum value.
+_OPERATION_DELETE: int = 3
 
 
 async def _watch_once(token: str, host: str, port: int, use_ssl: bool) -> None:
@@ -78,6 +80,7 @@ async def _invalidate_for_update(
         rel = update.relationship  # type: ignore[attr-defined]
         resource_type: str = rel.resource.object_type
         resource_id: str = rel.resource.object_id
+        subject_type: str = rel.subject.object.object_type
         user_id: str = rel.subject.object.object_id
     except AttributeError:
         logger.debug(
@@ -86,14 +89,19 @@ async def _invalidate_for_update(
         )
         return
 
-    # 1. Local _permission_cache eviction
+    is_user_subject = subject_type == "user"
+    is_user_revocation = (
+        is_user_subject and getattr(update, "operation", None) == _OPERATION_DELETE
+    )
+
+    # 1. Local _permission_cache eviction (all relationship updates)
     keys_to_evict = [
         k
         for k in cache
         if len(k) >= 3
-        and k[0] == user_id
         and k[1] == resource_type
         and k[2] == resource_id
+        and (not is_user_subject or k[0] == user_id)
     ]
     for key in keys_to_evict:
         cache.pop(key, None)
@@ -105,33 +113,41 @@ async def _invalidate_for_update(
             resource_type=resource_type,
         )
 
-    # 2. Redis authorization cache invalidation
+    # 2. Redis authorization cache invalidation (all relationship updates)
     try:
         from app.deps.cache import get_cache
 
         redis_cache = get_cache()
-        await redis_cache.invalidate(f"auth:perms:{user_id}*", f"auth:perms:{user_id}")
+        if is_user_subject:
+            await redis_cache.invalidate(
+                f"auth:perms:{user_id}*", f"auth:perms:{user_id}"
+            )
+        else:
+            await redis_cache.invalidate(f"auth:perms:*:{resource_id}")
     except Exception as exc:  # RZ-22-01-JUSTIFIED: defensive cache invalidation
         logger.warning(
             "SpiceDB Watch: failed to invalidate Redis authorization cache",
             error_type=type(exc).__name__,
         )
 
-    # 3. NATS Disconnect Event Publish via WsHubClient
-    try:
-        from app.services.ws_hub_client import _get_client
+    # 3. NATS Disconnect Event Publish via WsHubClient (BE-CORE-005 / ARCH-002:
+    # disconnect active sessions ONLY on OPERATION_DELETE for user subjects;
+    # positive grants and non-user subjects must only evict caches).
+    if is_user_revocation:
+        try:
+            from app.services.ws_hub_client import _get_client
 
-        ws_client = _get_client()
-        await ws_client.publish_control_event(
-            user_id=user_id,
-            action="disconnect",
-            reason="access_revoked",
-        )
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: defensive NATS event publish
-        logger.warning(
-            "SpiceDB Watch: failed to publish NATS control disconnect event",
-            error_type=type(exc).__name__,
-        )
+            ws_client = _get_client()
+            await ws_client.publish_control_event(
+                user_id=user_id,
+                action="disconnect",
+                reason="access_revoked",
+            )
+        except Exception as exc:  # RZ-22-01-JUSTIFIED: defensive NATS event publish
+            logger.warning(
+                "SpiceDB Watch: failed to publish NATS control disconnect event",
+                error_type=type(exc).__name__,
+            )
 
     # 4. Metrics recording
     try:
@@ -141,7 +157,8 @@ async def _invalidate_for_update(
         )
 
         record_spicedb_watch_event(event_type="update")
-        record_ws_hub_session_revoked(reason="access_revoked")
+        if is_user_revocation:
+            record_ws_hub_session_revoked(reason="access_revoked")
     except Exception:  # RZ-22-01-JUSTIFIED: defensive metrics guard
         logger.debug("SpiceDB Watch: failed to record metrics", exc_info=True)
 

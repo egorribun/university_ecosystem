@@ -20,6 +20,11 @@ export interface IndicatorRect {
 //   - activeKey change
 //   - window resize
 //   - any item resizing (ResizeObserver per-item)
+const escapeSelectorIdent = (value: string): string =>
+  typeof CSS !== "undefined" && typeof CSS.escape === "function"
+    ? CSS.escape(value)
+    : value.replace(/([^\w-])/g, "\\$1")
+
 export function useSlidingIndicator(
   containerRef: RefObject<HTMLElement | null>,
   activeKey: string | null,
@@ -34,8 +39,12 @@ export function useSlidingIndicator(
       return
     }
 
+    const attrSelector = `[${escapeSelectorIdent(attributeName)}]`
+
     const update = () => {
-      const target = container.querySelector<HTMLElement>(`[${attributeName}="${activeKey}"]`)
+      const target = Array.from(container.querySelectorAll<HTMLElement>(attrSelector)).find(
+        (el) => el.getAttribute(attributeName) === activeKey
+      )
       if (!target) {
         setRect(null)
         return
@@ -57,7 +66,7 @@ export function useSlidingIndicator(
 
     // Observe each item for size changes (i18n switch, content reflow)
     const observer = new ResizeObserver(update)
-    const items = container.querySelectorAll<HTMLElement>(`[${attributeName}]`)
+    const items = container.querySelectorAll<HTMLElement>(attrSelector)
     items.forEach((item) => observer.observe(item))
     observer.observe(container)
 

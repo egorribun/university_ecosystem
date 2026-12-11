@@ -33,7 +33,12 @@ import {
 } from "@/stores/scheduleUIStore"
 import { useLessonNotesMap } from "@/hooks/useLessonNotes"
 import api from "@/api/client"
-import { buildTable } from "@/components/schedule/scheduleUtils"
+import {
+  buildTable,
+  parseMinutes,
+  resolveLessonTypeLabel,
+  type LessonTypeLabelResolver,
+} from "@/components/schedule/scheduleUtils"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { getCampusClockParts, getCampusToday } from "@/utils/campusTimezone"
 import { useAuth } from "@/contexts/AuthContext"
@@ -93,9 +98,11 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   const isSchedulePending = isLoading || Boolean(isIdentityUnconfirmed)
 
   // The mini-calendar navigates months on its own; its lesson dots follow the month it shows.
-  // It opens on the campus month, which differs from the browser's around midnight.
-  const [miniCalendarMonth, setMiniCalendarMonth] = useState(() =>
-    getCampusToday(nowTick, timeZone)
+  // Before user selection it derives from nowTick so SSR epoch placeholders transition cleanly.
+  const [selectedMiniCalendarMonth, setSelectedMiniCalendarMonth] = useState<Date | null>(null)
+  const miniCalendarMonth = useMemo(
+    () => selectedMiniCalendarMonth ?? getCampusToday(nowTick, timeZone),
+    [selectedMiniCalendarMonth, nowTick, timeZone]
   )
   const miniCalendarLessonDays = useMemo(
     () => lessonDaysForMonth(miniCalendarMonth),
@@ -151,13 +158,11 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
         if (lesson.weekday !== todayDay) {
           return true
         } else {
-          const endStr = lesson.end_time
-          if (!endStr) return true
-          const [hours, minutes] = endStr.split(":").map(Number)
-          if (hours === undefined || minutes === undefined || isNaN(hours) || isNaN(minutes)) {
+          const endMinutes = parseMinutes(lesson.end_time)
+          if (endMinutes === null) {
             return true
           }
-          return hours * 60 + minutes > minutesNow
+          return endMinutes > minutesNow
         }
       })
     }
@@ -203,6 +208,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
 
   /* ── Keyboard navigation ──────────────────────────────── */
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [focusedCell, setFocusedCell] = useState<{ row: number; col: number } | null>(null)
 
   const keyboardRows = useMemo(
     () => buildTable(displaySchedule, visibleWeekdayBackend),
@@ -211,6 +217,18 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   const todayVisibleColIdx = hasToday
     ? visibleWeekdayBackend.indexOf(weekdayBackend[todayIdx] ?? "")
     : -1
+
+  const keyboardTargetLesson = focusedCell
+    ? (keyboardRows[focusedCell.row]?.[focusedCell.col] ?? null)
+    : selectedLesson
+
+  const handleKbSelect = useCallback((row: number, col: number) => {
+    setFocusedCell({ row, col })
+  }, [])
+
+  const handleKbClear = useCallback(() => {
+    setFocusedCell(null)
+  }, [])
 
   const handleKbOpen = useCallback(
     (row: number, col: number) => {
@@ -221,10 +239,10 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   )
 
   const handleKbEdit = useCallback(() => {
-    if (selectedLesson && (user?.role === "admin" || user?.role === "teacher")) {
-      openDialog("edit", selectedLesson)
+    if (keyboardTargetLesson && (user?.role === "admin" || user?.role === "teacher")) {
+      openDialog("edit", keyboardTargetLesson)
     }
-  }, [selectedLesson, user?.role, openDialog])
+  }, [keyboardTargetLesson, user?.role, openDialog])
 
   const handleToggleShortcuts = useCallback(() => setShortcutsOpen((v) => !v), [])
 
@@ -234,10 +252,10 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   }, [])
 
   const handleKbDelete = useCallback(() => {
-    if (selectedLesson && (user?.role === "admin" || user?.role === "teacher")) {
-      requestDeleteLesson(selectedLesson.id)
+    if (keyboardTargetLesson && (user?.role === "admin" || user?.role === "teacher")) {
+      requestDeleteLesson(keyboardTargetLesson.id)
     }
-  }, [selectedLesson, user?.role, requestDeleteLesson])
+  }, [keyboardTargetLesson, user?.role, requestDeleteLesson])
 
   useScheduleKeyboardNav({
     colCount: visibleWeekdayBackend.length,
@@ -250,14 +268,16 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
       activeDialog === null &&
       !settingsOpen &&
       pendingDeleteId === null,
+    onSelect: handleKbSelect,
+    onClear: handleKbClear,
     onEdit: handleKbEdit,
     onDelete: handleKbDelete,
     onOpen: handleKbOpen,
     onToggleShortcuts: handleToggleShortcuts,
   })
 
-  const getLessonTypeLabel = useCallback(
-    (val?: string | null) => lessonTypeLabels.get(val ?? "") ?? val ?? "",
+  const getLessonTypeLabel = useCallback<LessonTypeLabelResolver>(
+    (value, display) => resolveLessonTypeLabel(lessonTypeLabels, value, display),
     [lessonTypeLabels]
   )
   const googleCalendarUrl = useMemo(
@@ -269,7 +289,10 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
             {
               lessonFallback: t("schedule:export.lessonFallback"),
               typePrefix: t("schedule:export.typePrefix", {
-                type: getLessonTypeLabel(googleCalendarSelection.lesson.lesson_type),
+                type: getLessonTypeLabel(
+                  googleCalendarSelection.lesson.lesson_type,
+                  googleCalendarSelection.lesson.lesson_type_display
+                ),
               }),
             }
           )
@@ -299,6 +322,12 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
       }
     }
   }, [pendingDeleteId, rawSchedule, applyScheduleUpdate, isOnline, showSnackbar, t, refresh])
+
+  // A failed request with nothing to show must not read as a week without
+  // classes: the error banner replaces the lesson views and the "no more
+  // lessons today" status. Offline, the views keep their own offline fallback.
+  const scheduleUnavailable =
+    Boolean(scheduleError) && !isLoading && isOnline && rawSchedule.length === 0
 
   /* ── "All lessons filtered" detection (FIX-65-05) ──── */
   const allFilteredOut = displaySchedule.length === 0 && schedule.length > 0
@@ -335,6 +364,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
         <ScheduleHeader
           {...scheduleData}
           nowTick={nowTick}
+          scheduleUnavailable={scheduleUnavailable}
           onOpenSettings={settingsReady ? () => setSettingsOpen(true) : undefined}
         />
 
@@ -368,7 +398,10 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                 )}
                 {/* Error banner (FIX-67-06) */}
                 {scheduleError && !isLoading && (
-                  <div className="mb-4 flex items-center gap-3 rounded-lg border border-border-subtle bg-error-bg px-4 py-3 text-sm text-error-text">
+                  <div
+                    role="alert"
+                    className="mb-4 flex items-center gap-3 rounded-lg border border-border-subtle bg-error-bg px-4 py-3 text-sm text-error-text"
+                  >
                     <span>{t("schedule:error.loadFailed")}</span>
                     <button
                       type="button"
@@ -384,31 +417,33 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                    PERF-70-02: removed filter:blur — GPU-expensive, imperceptible at 200ms. */}
                 {/* FEAT-71-02: animated view transition between desktop ↔ mobile */}
                 <AnimatePresence mode="wait" initial={false}>
-                  <m.div
-                    key={isMobile ? "mobile" : "desktop"}
-                    initial={prefersReduced ? false : { opacity: 0, scale: 0.98 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.98 }}
-                    transition={
-                      prefersReduced
-                        ? { duration: 0 }
-                        : { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }
-                    }
-                  >
-                    {isMobile ? (
-                      <ScheduleMobileView
-                        {...sharedViewProps}
-                        weekdayShort={weekdayShort}
-                        getDayLabel={getDayLabel}
-                        getLessonTypeLabel={getLessonTypeLabel}
-                      />
-                    ) : (
-                      <ScheduleDesktopTable
-                        {...sharedViewProps}
-                        getLessonTypeLabel={getLessonTypeLabel}
-                      />
-                    )}
-                  </m.div>
+                  {scheduleUnavailable ? null : (
+                    <m.div
+                      key={isMobile ? "mobile" : "desktop"}
+                      initial={prefersReduced ? false : { opacity: 0, scale: 0.98 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.98 }}
+                      transition={
+                        prefersReduced
+                          ? { duration: 0 }
+                          : { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }
+                      }
+                    >
+                      {isMobile ? (
+                        <ScheduleMobileView
+                          {...sharedViewProps}
+                          weekdayShort={weekdayShort}
+                          getDayLabel={getDayLabel}
+                          getLessonTypeLabel={getLessonTypeLabel}
+                        />
+                      ) : (
+                        <ScheduleDesktopTable
+                          {...sharedViewProps}
+                          getLessonTypeLabel={getLessonTypeLabel}
+                        />
+                      )}
+                    </m.div>
+                  )}
                 </AnimatePresence>
               </FadeSection>
             </SkeletonMorph>
@@ -424,7 +459,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                   lessonDays={miniCalendarLessonDays}
                   month={miniCalendarMonth}
                   nowTick={nowTick}
-                  onMonthChange={setMiniCalendarMonth}
+                  onMonthChange={setSelectedMiniCalendarMonth}
                   isLoading={isLoading}
                 />
               </FadeSection>
@@ -480,6 +515,8 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
 
         <Snackbar
           open={!!snackbarMessage}
+          message={snackbarMessage ?? ""}
+          severity={snackbarSeverity}
           autoHideDuration={4000}
           onClose={hideSnackbar}
           anchorOrigin={{ vertical: "bottom", horizontal: "center" }}

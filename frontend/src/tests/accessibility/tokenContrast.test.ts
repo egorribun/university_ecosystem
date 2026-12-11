@@ -26,6 +26,8 @@ const semantics = sheet("tokens/semantics.css")
 const components = sheet("tokens/components.css")
 const schedule = sheet("tokens/schedule.css")
 const map = sheet("tokens/map.css")
+const messenger = sheet("tokens/messenger.css")
+const activity = sheet("tokens/activity.css")
 
 /** Unconditional declarations of one selector (media/supports variants excluded). */
 function declarations(root: Root, selector: string) {
@@ -213,6 +215,74 @@ describe.each(THEMES)("on-accent badge text in %s mode", (theme) => {
   })
 })
 
+describe.each(THEMES)("map popup building badge in %s mode", (theme) => {
+  // BuildingMarker fills the badge with the building's badge shade; the letter
+  // takes the .map-popup-badge colour, which must not turn dark with the theme.
+  const tokens = themeTokens(theme, [[map, ".map-theme"]])
+  const letter = opaque(declarations(map, ".map-popup-badge").get("color") ?? "", tokens)
+
+  it.each(Object.entries(BUILDING_COLORS))(
+    "keeps the %s letter at least 4.5:1 on its badge shade",
+    (_id, colors) => {
+      expect(contrast(letter, opaque(colors.badgeVar, tokens))).toBeGreaterThanOrEqual(4.5)
+    }
+  )
+})
+
+describe.each(THEMES)("map popup structure id in %s mode", (theme) => {
+  // Muted by its colour on the popup card, never faded with opacity.
+  const tokens = themeTokens(theme, [[map, ".map-theme"]])
+  const card = declarations(map, ".map-popup-premium .maplibregl-popup-content")
+  const structure = declarations(map, ".map-popup-structure")
+
+  it("keeps the structure id at least 4.5:1 on the popup card", () => {
+    expect(structure.get("opacity") ?? "1").toBe("1")
+    const text = opaque(structure.get("color") ?? "", tokens)
+    const surface = opaque(card.get("background") ?? "", tokens)
+    expect(contrast(text, surface)).toBeGreaterThanOrEqual(4.5)
+  })
+})
+
+describe("map event count badge", () => {
+  const badge = declarations(map, ".map-event-badge")
+
+  it.each(THEMES)("keeps the count at least 4.5:1 on the event amber in %s mode", (theme) => {
+    const tokens = themeTokens(theme, [[map, ".map-theme"]])
+    const text = opaque(badge.get("color") ?? "", tokens)
+    const fill = opaque(badge.get("background") ?? "", tokens)
+    expect(contrast(text, fill)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it("sets the count in the shared badge type size", () => {
+    expect(badge.get("font-size")).toBe("var(--fs-badge)")
+  })
+})
+
+describe("map attribution link", () => {
+  // The OpenStreetMap link floats over the tiles, so it carries an opaque
+  // surface instead of fading into whatever the imagery shows.
+  const link = declarations(map, ".map-attribution")
+  const hovered = new Map([...link, ...declarations(map, ".map-attribution:hover")])
+
+  describe.each(THEMES)("in %s mode", (theme) => {
+    const tokens = themeTokens(theme, [[map, ".map-theme"]])
+    const surface = opaque(link.get("background") ?? "", tokens)
+
+    it.each([
+      ["resting", link],
+      ["hovered", hovered],
+    ] as const)("keeps the %s link at least 4.5:1 on its surface", (_state, style) => {
+      expect(style.get("opacity") ?? "1").toBe("1")
+      const text = opaque(style.get("color") ?? "", tokens)
+      expect(contrast(text, surface)).toBeGreaterThanOrEqual(4.5)
+    })
+  })
+
+  it("keeps a 24px minimum target height (WCAG 2.5.8)", () => {
+    expect(link.get("min-height")).toBe("24px")
+  })
+})
+
 const LESSON_CARD_FILLS = [
   "--sched-card-bg",
   "--lt-lecture-bg",
@@ -265,32 +335,36 @@ describe.each(THEMES)("control boundaries in %s mode", (theme) => {
   )
 })
 
-describe.each(THEMES)("map title badge in %s mode", (theme) => {
-  const tokens = themeTokens(theme, [[map, ".map-theme"]])
+describe.each(THEMES)("shared page-header badge and filter chips in %s mode", (theme) => {
+  const tokens = themeTokens(theme)
 
-  it.each(["--bg-page", "--bg-surface", "--map-badge-bg"])(
-    "keeps the badge copy at least 4.5:1 against %s",
-    (surface) => {
-      const text = opaque("var(--map-badge-text)", tokens)
-      expect(contrast(text, opaque(`var(${surface})`, tokens))).toBeGreaterThanOrEqual(4.5)
+  // PageHeader badges sit on --bg-surface; idle FilterChips fill with
+  // --bg-surface-mix and hover to --bg-surface-hover.
+  it.each(["--bg-surface", "--bg-surface-mix", "--bg-surface-hover"])(
+    "keeps badge and idle chip copy at least 4.5:1 on %s",
+    (fill) => {
+      const copy = opaque("var(--text-secondary)", tokens)
+      expect(contrast(copy, opaque(`var(${fill})`, tokens))).toBeGreaterThanOrEqual(4.5)
     }
   )
+
+  it("keeps the selected chip label at least 4.5:1 on the brand fill", () => {
+    const label = opaque("var(--text-on-primary)", tokens)
+    expect(contrast(label, opaque("var(--primary-solid)", tokens))).toBeGreaterThanOrEqual(4.5)
+  })
 })
 
-describe.each(THEMES)("selected map category chip in %s mode", (theme) => {
-  const tokens = themeTokens(theme, [[map, ".map-theme"]])
-  const selector = '.map-category-chip[data-active="true"]'
-
-  it("keeps the chip label at least 4.5:1 on its own fill", () => {
-    const chip = declarations(map, selector)
-    const label = opaque(chip.get("color") ?? "", tokens)
-    const fill = opaque(chip.get("background") ?? "", tokens)
-    expect(contrast(label, fill)).toBeGreaterThanOrEqual(4.5)
-  })
-
-  it("leaves both themes to the token pair instead of a raw override", () => {
-    expect(declarations(map, selector).get("color")).toBe("var(--map-badge-text)")
-    expect(declarations(map, `.dark ${selector}`).size).toBe(0)
+describe("map page palette", () => {
+  it("leaves the title badge and category chips to the shared styles", () => {
+    for (const selector of [".map-theme", ".dark .map-theme"]) {
+      const names = [...declarations(map, selector).keys()]
+      expect(names.filter((name) => /^--map-(?:badge|chip)-/.test(name))).toEqual([])
+    }
+    const chipSelectors: string[] = []
+    map.walkRules((rule) => {
+      if (rule.selector.includes("category-chip")) chipSelectors.push(rule.selector)
+    })
+    expect(chipSelectors).toEqual([])
   })
 })
 
@@ -596,12 +670,13 @@ describe.each(THEMES)("category badges in %s mode", (theme) => {
   describe.each(["blue", "purple", "amber", "emerald", "sky", "rose", "slate"])(
     "%s badge",
     (category) => {
+      // The category colour is drawn straight on the neutral surfaces; the
+      // selected filter chip uses the shared brand fill, not a category tint.
       it.each(["--bg-page", "--bg-surface", "--bg-surface-hover"])(
-        "keeps its label at least 4.5:1 on its tint over %s",
-        (backdrop) => {
+        "keeps its colour at least 4.5:1 on %s",
+        (surface) => {
           const copy = opaque(`var(--cat-${category}-text)`, tokens)
-          const fill = onBackdrop(`--cat-${category}-bg`, backdrop, tokens)
-          expect(contrast(copy, fill)).toBeGreaterThanOrEqual(4.5)
+          expect(contrast(copy, opaque(`var(${surface})`, tokens))).toBeGreaterThanOrEqual(4.5)
         }
       )
     }
@@ -670,5 +745,21 @@ describe("owner palette decisions (2026-12-03)", () => {
     ["--primary-hover", "#1d4ed8"],
   ])("light %s is %s", (token, value) => {
     expect(hex(token, "light")).toBe(value)
+  })
+})
+
+describe.each(THEMES)("messenger online text and activity chart labels in %s mode", (theme) => {
+  it("keeps --messenger-status-online-text at least 4.5:1 on --bg-surface", () => {
+    const tokens = themeTokens(theme, [[messenger, ".messenger-theme"]])
+    const text = opaque("var(--messenger-status-online-text)", tokens)
+    const surface = opaque("var(--bg-surface)", tokens)
+    expect(contrast(text, surface)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it("keeps --activity-chart-label at least 4.5:1 on --bg-surface", () => {
+    const tokens = themeTokens(theme, [[activity, ".activity-theme"]])
+    const text = opaque("var(--activity-chart-label)", tokens)
+    const surface = opaque("var(--bg-surface)", tokens)
+    expect(contrast(text, surface)).toBeGreaterThanOrEqual(4.5)
   })
 })

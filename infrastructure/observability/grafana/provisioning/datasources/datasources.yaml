@@ -32,8 +32,8 @@ datasources:
         enabled: true
       tracesToLogs:
         datasourceUid: loki
-        tags: ['service', 'instance']
-        mappedTags: [{ key: 'service.name', value: 'service' }]
+        tags: ['compose_service', 'service_name']
+        mappedTags: [{ key: 'service.name', value: 'compose_service' }]
         mapTagNamesEnabled: true
         spanStartTimeShift: '-1h'
         spanEndTimeShift: '1h'

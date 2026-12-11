@@ -16,6 +16,8 @@ from app.auth.schemas import (
     MfaMethodChallengeOut,
     PendingMfaResponse,
 )
+from app.auth.security import PasswordPolicyError
+from app.core.exceptions.domain import BusinessRuleViolation
 from app.core.localization import translate
 
 
@@ -278,6 +280,87 @@ async def test_register_returns_success_and_maps_service_errors():
                 db,
             )
     assert caught.value.status_code == status.HTTP_400_BAD_REQUEST
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("locale", ["ru", "en"])
+@pytest.mark.parametrize(
+    ("key", "code"),
+    [
+        ("errors.users.invalid_invite", "invalid_invite"),
+        ("errors.users.create_failed", None),
+    ],
+)
+async def test_register_reports_a_business_rule_reason_in_the_request_locale(
+    locale: str, key: str, code: str | None
+) -> None:
+    compliance = MagicMock()
+    compliance.register_user = AsyncMock(side_effect=BusinessRuleViolation(key))
+    db = AsyncMock()
+    payload = SimpleNamespace(email="teacher@example.com")
+
+    with (
+        patch.object(login_api, "resolve_locale", return_value=locale),
+        pytest.raises(HTTPException) as caught,
+    ):
+        await _original("register")(payload, MagicMock(), compliance, MagicMock(), db)
+
+    message = translate(key, locale=locale)
+    assert caught.value.status_code == status.HTTP_400_BAD_REQUEST
+    # Only the invalid invitation names its field through the RFC 7807 code.
+    expected = message if code is None else {"error": code, "message": message}
+    assert caught.value.detail == expected
+    assert isinstance(caught.value.__cause__, BusinessRuleViolation)
+    db.rollback.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_register_marks_a_rejected_password_for_the_password_field() -> None:
+    reason = translate("errors.auth.password_policy_compromised", locale="en")
+    compliance = MagicMock()
+    compliance.register_user = AsyncMock(side_effect=ValueError(reason))
+    db = AsyncMock()
+
+    with pytest.raises(HTTPException) as caught:
+        await _original("register")(
+            SimpleNamespace(email="student@example.com"),
+            MagicMock(),
+            compliance,
+            MagicMock(),
+            db,
+        )
+
+    assert caught.value.status_code == status.HTTP_400_BAD_REQUEST
+    assert caught.value.detail == {"error": "password_rejected", "message": reason}
+    assert isinstance(caught.value.__cause__, ValueError)
+    db.rollback.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_register_names_the_rule_a_policy_rejection_broke() -> None:
+    reason = translate("errors.auth.password_policy_strength", locale="en")
+    compliance = MagicMock()
+    compliance.register_user = AsyncMock(
+        side_effect=PasswordPolicyError(reason, code="password_too_weak")
+    )
+    db = AsyncMock()
+
+    with pytest.raises(HTTPException) as caught:
+        await _original("register")(
+            SimpleNamespace(email="student@example.com"),
+            MagicMock(),
+            compliance,
+            MagicMock(),
+            db,
+        )
+
+    assert caught.value.status_code == status.HTTP_400_BAD_REQUEST
+    assert caught.value.detail == {
+        "error": "password_rejected",
+        "message": reason,
+        "reason": "password_too_weak",
+    }
+    db.rollback.assert_awaited_once()
 
 
 @pytest.mark.asyncio

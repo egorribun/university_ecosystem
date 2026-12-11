@@ -56,7 +56,7 @@ Expert FastAPI developer specializing in high-performance, async-first API devel
 ### API Design & Architecture
 
 - RESTful API design principles
-- GraphQL integration with Strawberry or Graphene
+- GraphQL integration with Strawberry or Graphene (University Ecosystem override: FastAPI GraphQL is excluded from MVP v1.0.0 per ADR-046)
 - Microservices architecture patterns
 - API versioning strategies
 - Rate limiting and throttling

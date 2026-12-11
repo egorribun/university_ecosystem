@@ -209,5 +209,7 @@ func TestRateLimiter_TrustedProxyRedis_ScriptErrorUsesBoundedFallback(t *testing
 	recorder := proxyRedisRequest(t, router, "10.0.0.1:1234", []string{"198.51.100.20"}, "")
 	require.Equal(t, http.StatusTooManyRequests, recorder.Code, "a new key must fail closed at capacity")
 	require.Len(t, limiter.fallbackCounters, 1)
-	require.Equal(t, []string{"rate:ip:198.51.100.10", "rate:ip:198.51.100.10", "rate:ip:198.51.100.10", "rate:ip:198.51.100.10", "rate:ip:198.51.100.20"}, commands.keys)
+	// PERF-028: After 3 consecutive Redis failures the circuit breaker opens, so
+	// requests 4 and 5 fail fast to the bounded in-memory fallback without hitting Redis.
+	require.Equal(t, []string{"rate:ip:198.51.100.10", "rate:ip:198.51.100.10", "rate:ip:198.51.100.10"}, commands.keys)
 }

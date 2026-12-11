@@ -19,7 +19,7 @@ from app.core.exceptions.domain import DomainException
 from app.core.exceptions.handlers import (
     domain_exception_handler,
     http_exception_handler,
-    password_reset_request_validation_exception_handler,
+    safe_request_validation_exception_handler,
 )
 from app.core.lifespan import lifespan
 from app.core.logging import get_logger
@@ -50,7 +50,7 @@ get_profiler().configure()
 
 # Disable interactive API documentation in non-development environments to
 # reduce attack surface (schema enumeration, PoC generation by attackers).
-_is_dev = settings.environment in {"development", "testing", "local"}
+_is_dev = settings.is_development_environment
 app = FastAPI(
     title="University Ecosystem API",
     description=(
@@ -69,7 +69,7 @@ app.add_exception_handler(AppException, app_exception_handler)
 app.add_exception_handler(DomainException, domain_exception_handler)
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(
-    RequestValidationError, password_reset_request_validation_exception_handler
+    RequestValidationError, safe_request_validation_exception_handler
 )
 
 
@@ -94,7 +94,9 @@ async def _rate_limit_exceeded_handler(
 ) -> JSONResponse:
     """RZ-14-02: Global handler for RateLimitExceeded → HTTP 429."""
     if not isinstance(exc, RateLimitExceeded):
-        return await http_exception_handler(request, exc)  # Fallback
+        if isinstance(exc, HTTPException):
+            return await http_exception_handler(request, exc)  # Fallback
+        raise exc
 
     from app.core.localization import resolve_locale, translate
 

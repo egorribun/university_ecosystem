@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/university-ecosystem/gateway/middleware"
 )
 
 func TestTrimJWTIssuerWhitespaceMatchesPythonStripSet(t *testing.T) {
@@ -18,9 +19,9 @@ func TestTrimJWTIssuerWhitespaceMatchesPythonStripSet(t *testing.T) {
 	}
 	for _, whitespace := range pythonStripWhitespace {
 		input := string(whitespace) + "issuer" + string(whitespace)
-		require.Equal(t, "issuer", trimJWTIssuerWhitespace(input), "U+%04X", whitespace)
+		require.Equal(t, "issuer", middleware.TrimJWTIssuerWhitespace(input), "U+%04X", whitespace)
 	}
-	require.Equal(t, "\ufeffissuer\ufeff", trimJWTIssuerWhitespace("\ufeffissuer\ufeff"))
+	require.Equal(t, "\ufeffissuer\ufeff", middleware.TrimJWTIssuerWhitespace("\ufeffissuer\ufeff"))
 }
 
 func TestLoad_JWTIssuerMatchesPythonStripSemantics(t *testing.T) {

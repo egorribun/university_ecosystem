@@ -121,7 +121,7 @@ class WsHubClient:
                 else:
                     await self._broker.publish(subject, full_payload)
                 return
-            except (ConnectionError, TimeoutError, OSError) as exc:
+            except (NatsError, ConnectionError, TimeoutError, OSError) as exc:
                 # RZ-20-04: Narrowed — NATS publish retry catches infra errors.
                 last_exc = exc
                 if attempt < _MAX_PUBLISH_ATTEMPTS - 1:

@@ -51,7 +51,9 @@ export function useSessionManagement({
   tabActive,
   openStepUpFor,
 }: UseSessionManagementOptions): UseSessionManagementReturn {
-  const { t } = useTranslation(["settings"])
+  const { t, i18n } = useTranslation(["settings"])
+  // Session times read in the interface language, like the rest of the page.
+  const locale = i18n.language
   const { user, logout } = useAuth()
   const displayTimeZone = useCampusDisplayTimezone()
   const queryClient = useQueryClient()
@@ -242,12 +244,12 @@ export function useSessionManagement({
           minute: "2-digit",
           hour12: false,
         },
-        "en-US",
+        locale,
         displayTimeZone
       )
       return formatted || t("settings:sessions.lastSeen.never")
     },
-    [t, displayTimeZone]
+    [t, locale, displayTimeZone]
   )
 
   return {

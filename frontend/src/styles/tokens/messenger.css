@@ -3,7 +3,7 @@
      uses the shared semantic surfaces; only the presence colours live here. */
   .messenger-theme {
     --messenger-online-color: var(--color-emerald-500);
-    --messenger-status-online-text: var(--color-emerald-500);
+    --messenger-status-online-text: var(--color-emerald-700);
     --messenger-status-offline-text: var(--color-stone-600);
   }
 

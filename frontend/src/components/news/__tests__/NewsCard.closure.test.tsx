@@ -34,8 +34,8 @@ const mocks = vi.hoisted(() => {
     translationNamespaces: [] as unknown[],
     interactions: undefined as InteractionState | undefined,
     toggleLike: vi.fn(),
-    isBookmarked: vi.fn(() => false),
-    toggleBookmark: vi.fn(),
+    isBookmarked: vi.fn((_id: string) => false),
+    toggleBookmark: vi.fn((_id: string) => undefined),
     deleteNews: vi.fn(),
     fetchNewsItem: vi.fn(),
     onChange: vi.fn(),
@@ -71,6 +71,8 @@ vi.mock("@/hooks/useBookmarks", () => ({
     isBookmarked: mocks.isBookmarked,
     toggleBookmark: mocks.toggleBookmark,
   }),
+  useIsBookmarked: (id: string) => mocks.isBookmarked(id),
+  toggleNewsBookmark: (id: string) => mocks.toggleBookmark(id),
 }))
 
 vi.mock("@/utils/sanitize", () => ({

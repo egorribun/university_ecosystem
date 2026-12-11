@@ -71,38 +71,41 @@ class WebSocketRateLimiter:
 # Presence broadcasts use a separate global semaphore — they are not per-room
 # (audience spans multiple rooms) so per-room isolation does not apply.
 _MAX_CONCURRENT_SENDS_PER_ROOM: int = 5
+_MAX_ROOM_SEMAPHORES: int = 2048
 _room_semaphores: dict[str, asyncio.Semaphore] = {}
 _room_semaphores_lock: asyncio.Lock | None = None  # Lazy: created inside event loop
+_room_semaphores_lock_loop: asyncio.AbstractEventLoop | None = None
 
 # Presence fan-out: separate semaphore, not per-room.
-# LOW-W19: asyncio.Semaphore must be created inside a running event loop.
-# Module-level instantiation breaks when the module is imported outside of an
-# async context (e.g. CLI scripts, pytest collection) on Python 3.10+.
-# Use lazy init: the sentinel is None; _get_presence_semaphore() creates it on
-# first call from inside a running loop (i.e. a live request or test coroutine).
 _PRESENCE_SEMAPHORE: asyncio.Semaphore | None = None
+_PRESENCE_SEMAPHORE_LOOP: asyncio.AbstractEventLoop | None = None
 
 
 def _get_presence_semaphore() -> asyncio.Semaphore:
-    """Return (or lazily create) the presence fan-out semaphore."""
-    global _PRESENCE_SEMAPHORE
-    if _PRESENCE_SEMAPHORE is None:
+    """Return (or lazily create) the presence fan-out semaphore for the running loop."""
+    global _PRESENCE_SEMAPHORE, _PRESENCE_SEMAPHORE_LOOP
+    loop = asyncio.get_running_loop()
+    if _PRESENCE_SEMAPHORE is None or _PRESENCE_SEMAPHORE_LOOP is not loop:
         _PRESENCE_SEMAPHORE = asyncio.Semaphore(20)
+        _PRESENCE_SEMAPHORE_LOOP = loop
     return _PRESENCE_SEMAPHORE
 
 
 def _get_room_semaphores_lock() -> asyncio.Lock:
-    """Lazy-initialise the room semaphores dict lock (must run inside event loop)."""
-    global _room_semaphores_lock
-    if _room_semaphores_lock is None:
+    """Lazy-initialise the room semaphores dict lock bound to the running event loop."""
+    global _room_semaphores_lock, _room_semaphores_lock_loop
+    loop = asyncio.get_running_loop()
+    if _room_semaphores_lock is None or _room_semaphores_lock_loop is not loop:
         _room_semaphores_lock = asyncio.Lock()
+        _room_semaphores_lock_loop = loop
     return _room_semaphores_lock
 
 
 async def _get_room_semaphore(room_key: str) -> asyncio.Semaphore:
     """Return the per-room semaphore for *room_key*, creating it if needed.
 
-    Uses double-checked locking to avoid acquiring the dict lock on every call.
+    Uses double-checked locking to avoid acquiring the dict lock on every call
+    and bounds the registry size to prevent unbounded memory growth.
     """
     sem = _room_semaphores.get(room_key)
     if sem is not None:
@@ -111,6 +114,9 @@ async def _get_room_semaphore(room_key: str) -> asyncio.Semaphore:
         # Re-check inside the lock — another coroutine may have raced us.
         sem = _room_semaphores.get(room_key)
         if sem is None:
+            if len(_room_semaphores) >= _MAX_ROOM_SEMAPHORES:
+                evict_key = next(iter(_room_semaphores))
+                _room_semaphores.pop(evict_key, None)
             sem = asyncio.Semaphore(_MAX_CONCURRENT_SENDS_PER_ROOM)
             _room_semaphores[room_key] = sem
     return sem
@@ -143,15 +149,24 @@ class ConnectionManager:
         self.connection_sessions: dict[WebSocket, str] = {}
         self.rate_limiters: dict[WebSocket, WebSocketRateLimiter] = {}
         self._last_presence_sent_at: dict[uuid.UUID, datetime] = {}
-        # PERF-4 (audit 2026-03-05): Eagerly initialised asyncio.Lock — always safe
-        # because ConnectionManager is instantiated inside lifespan startup.
-        self._lock: asyncio.Lock = asyncio.Lock()
+        # Lazy per-event-loop asyncio.Lock avoids binding a lock at module import time.
+        self._lock: asyncio.Lock | None = None
+        self._lock_loop: asyncio.AbstractEventLoop | None = None
         # RZ-14-05 (audit Wave 14): Inject session factory via constructor to
         # avoid bypassing Dishka DI.  Falls back to global async_session when
         # no factory is injected (backward compatibility).
         self._session_factory = session_factory
 
     def _get_lock(self) -> asyncio.Lock:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            if self._lock is None:
+                self._lock = asyncio.Lock()
+            return self._lock
+        if self._lock is None or self._lock_loop is not loop:
+            self._lock = asyncio.Lock()
+            self._lock_loop = loop
         return self._lock
 
     # TD-14-03 (audit Wave 14): Extracted shared disconnect logic.  Both
@@ -226,6 +241,8 @@ class ConnectionManager:
             user_id = self._remove_connection_locked(websocket)
             if user_id is not None:
                 logger.info("ws_disconnected")
+            if not self.active_connections and _room_semaphores:
+                await cleanup_room_semaphores(set())
             return user_id
 
     def check_rate_limit(self, websocket: WebSocket) -> bool:

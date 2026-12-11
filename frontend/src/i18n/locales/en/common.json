@@ -22,6 +22,7 @@
   "search": {
     "resultCount": "Results found: {{count}}",
     "loading": "Searching…",
+    "searching": "Searching…",
     "activeResult": "Selected result: {{title}}",
     "title": "Search",
     "placeholder": "Search…",
@@ -41,13 +42,6 @@
   "theme": {
     "switchToLight": "Switch to light theme",
     "switchToDark": "Switch to dark theme"
-  },
-  "strength": {
-    "very_weak": "Very weak",
-    "weak": "Weak",
-    "medium": "Medium",
-    "strong": "Strong",
-    "very_strong": "Very strong"
   },
   "notifications": {
     "relevance": {
@@ -120,6 +114,10 @@
   },
   "select": {
     "placeholder": "Select..."
+  },
+  "placeholders": {
+    "email": "name@university.edu",
+    "inviteCode": "ABCD-1234"
   },
   "aria": {
     "like": "Like",

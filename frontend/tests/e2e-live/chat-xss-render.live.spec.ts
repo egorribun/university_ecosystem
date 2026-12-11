@@ -204,6 +204,9 @@ test("a chat message and a display name with HTML payloads render as literal tex
         `the ${actor} page renders both payloads as text only`
       ).toEqual({ noDialog: true, noInjectedElement: true })
     }
+
+    await test.step("R74 news article body XSS payload renders sanitized without running script", () =>
+      verifyNewsArticleBodyXssSanitized(adminPage, page, marker, viewerDialogs))
   } finally {
     try {
       await senderContext?.close()
@@ -234,3 +237,54 @@ test("a chat message and a display name with HTML payloads render as literal tex
     }
   }
 })
+
+// Keep helpers below the live declarations: their line numbers identify diagnostic evidence.
+async function verifyNewsArticleBodyXssSanitized(
+  adminPage: Page,
+  viewerPage: Page,
+  marker: string,
+  viewerDialogs: string[]
+): Promise<void> {
+  const newsHandler = `${marker}-news`
+  const newsScript = `alert('${marker}-news-script')`
+  const title = `Live XSS News ${marker}`
+  const content = `Safe lead ${marker} <img src=x onerror=alert('${newsHandler}')> <script>${newsScript}</script>`
+  let articleId: string | null = null
+
+  try {
+    const created = await fetchWithBrowserCsrf(adminPage, "/api/v1/news", "POST", {
+      title,
+      content,
+    })
+    if (typeof created.body?.id === "string" || typeof created.body?.id === "number") {
+      articleId = String(created.body.id)
+    }
+    expect([200, 201], "admin creates a synthetic news article with an HTML XSS payload").toContain(
+      created.status
+    )
+    if (!articleId) throw new Error("Synthetic news creation returned no article id")
+
+    await viewerPage.goto(`/news/${encodeURIComponent(articleId)}`)
+    await expect(viewerPage.getByRole("heading", { name: title })).toBeVisible()
+    await expect(viewerPage.getByRole("main")).toContainText(`Safe lead ${marker}`)
+
+    expect(
+      literalRenderVerdict({
+        dialogs: viewerDialogs,
+        injectedElements: await injectedElementCount(viewerPage, [newsHandler], [newsScript]),
+      }),
+      "the news detail page sanitizes HTML/script payloads without executing them"
+    ).toEqual({ noDialog: true, noInjectedElement: true })
+  } finally {
+    if (articleId) {
+      const deletion = await fetchWithBrowserCsrf(
+        adminPage,
+        `/api/v1/news/${encodeURIComponent(articleId)}`,
+        "DELETE"
+      )
+      expect([200, 204], "cleanup deletes only the generated XSS news article").toContain(
+        deletion.status
+      )
+    }
+  }
+}

@@ -5,6 +5,7 @@ import pytest
 from fastapi import HTTPException
 from httpx import Response
 
+from app.api import spotify as spotify_api
 from app.api.spotify import (
     _disconnect_user,
     _ensure_access_token,
@@ -91,8 +92,12 @@ async def test_spotify_callback_success(mock_db, mock_request, mock_user, monkey
 async def _run_spotify_callback_success(mock_db, mock_request, mock_user):
     with (
         patch("app.api.spotify._consume_oauth_state", new_callable=AsyncMock),
-        patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post,
-        patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get,
+        patch.object(
+            spotify_api._spotify_http_client, "post", new_callable=AsyncMock
+        ) as mock_post,
+        patch.object(
+            spotify_api._spotify_http_client, "get", new_callable=AsyncMock
+        ) as mock_get,
     ):
         mock_db.get.return_value = mock_user
 
@@ -130,7 +135,9 @@ async def test_now_playing_success(mock_db, mock_request, mock_user):
         patch(
             "app.api.spotify._ensure_access_token", new_callable=AsyncMock
         ) as mock_ensure,
-        patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get,
+        patch.object(
+            spotify_api._spotify_http_client, "get", new_callable=AsyncMock
+        ) as mock_get,
     ):
         mock_ensure.return_value = "valid_token"
 
@@ -167,7 +174,9 @@ async def test_list_playlists(mock_db, mock_request, mock_user):
         patch(
             "app.api.spotify._ensure_access_token", new_callable=AsyncMock
         ) as mock_ensure,
-        patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get,
+        patch.object(
+            spotify_api._spotify_http_client, "get", new_callable=AsyncMock
+        ) as mock_get,
     ):
         mock_ensure.return_value = "valid_token"
         mock_get.return_value = Response(200, json={"items": []})
@@ -187,7 +196,9 @@ async def test_ensure_access_token_expired_refresh_fail(mock_db, mock_user):
 
     mock_user.spotify.token_expires_at = datetime.now(UTC) - timedelta(hours=1)
 
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+    with patch.object(
+        spotify_api._spotify_http_client, "post", new_callable=AsyncMock
+    ) as mock_post:
         mock_post.return_value = Response(401, json={"error": "invalid_grant"})
 
         with pytest.raises(HTTPException) as exc:
@@ -201,7 +212,9 @@ async def test_now_playing_rate_limited(mock_db, mock_request, mock_user):
         patch(
             "app.api.spotify._ensure_access_token", new_callable=AsyncMock
         ) as mock_ensure,
-        patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get,
+        patch.object(
+            spotify_api._spotify_http_client, "get", new_callable=AsyncMock
+        ) as mock_get,
     ):
         mock_ensure.return_value = "token"
         mock_get.return_value = Response(429, headers={"Retry-After": "10"})

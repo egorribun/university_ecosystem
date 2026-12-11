@@ -123,17 +123,67 @@ async function getIdbQuotaBytes(): Promise<number> {
   return _resolvedQuota
 }
 
+/**
+ * Fast approximate UTF-16 JSON size estimator with early bailout once `limit`
+ * is exceeded. Avoids allocating a full multi-megabyte JSON string on the main
+ * thread solely to compare against the IndexedDB quota before `idb-keyval`
+ * performs structured cloning.
+ */
+function estimateSerializedSize(value: unknown, limit: number): number {
+  const seen = new WeakSet<object>()
+  let total = 0
+  const stack: unknown[] = [value]
+
+  while (stack.length > 0 && total <= limit) {
+    const current = stack.pop()
+    if (current === null || current === undefined) {
+      total += 4
+      continue
+    }
+    const type = typeof current
+    if (type === "string") {
+      total += (current as string).length + 2
+    } else if (type === "number") {
+      total += Number.isFinite(current) ? String(current).length : 4
+    } else if (type === "boolean") {
+      total += current ? 4 : 5
+    } else if (type === "object") {
+      const obj = current as object
+      if (seen.has(obj)) continue
+      seen.add(obj)
+      if (Array.isArray(obj)) {
+        total += 2 + Math.max(0, obj.length - 1)
+        for (let i = obj.length - 1; i >= 0; i--) {
+          stack.push(obj[i])
+        }
+      } else {
+        total += 2
+        const entries = Object.entries(obj as Record<string, unknown>)
+        let included = 0
+        for (let i = entries.length - 1; i >= 0; i--) {
+          const [k, v] = entries[i]!
+          if (v === undefined || typeof v === "function" || typeof v === "symbol") continue
+          total += k.length + 3 + (included > 0 ? 1 : 0)
+          included += 1
+          stack.push(v)
+        }
+      }
+    }
+  }
+  return total
+}
+
 export function createIDBPersister(idbValidKey: IDBValidKey) {
   return {
     persistClient: async (client: PersistedClient) => {
       try {
-        const serialized = JSON.stringify(client)
         const quota = await getIdbQuotaBytes()
-        if (serialized.length > quota) {
+        const estimatedSize = estimateSerializedSize(client, quota)
+        if (estimatedSize > quota) {
           // Length in JS is UTF-16 code units ≈ bytes for ASCII-heavy JSON.
           if (import.meta.env.DEV) {
             console.warn(
-              `[IDBPersister] Cache too large (${(serialized.length / 1024 / 1024).toFixed(1)} MB, quota ${(quota / 1024 / 1024).toFixed(0)} MB) — skipping IDB persist`
+              `[IDBPersister] Cache too large (${(estimatedSize / 1024 / 1024).toFixed(1)} MB, quota ${(quota / 1024 / 1024).toFixed(0)} MB) — skipping IDB persist`
             )
           }
           return
@@ -399,29 +449,34 @@ const ownerFromStorageKey = (key: string): string | undefined => {
   }
 }
 
-/** Migrate every legacy v2 account snapshot before any one is hydrated. */
+/** Migrate every legacy v2 account snapshot in parallel before any one is hydrated. */
 async function sanitizeStoredSnapshots(owns: () => boolean): Promise<void> {
   const migration = persistenceQueue.then(async () => {
-    for (const key of await keys()) {
-      if (!owns()) return
-      if (typeof key !== "string" || !key.startsWith("reactQuery:v2:")) continue
-      const owner = ownerFromStorageKey(key)
-      if (!owner) {
-        await del(key)
-        continue
-      }
-      const saved = await get<PersistedClient>(key)
-      if (!owns()) return
-      if (saved === undefined) continue
-      if (!hasPersistedClientShape(saved) || !belongsToOwner(saved, owner)) {
-        await del(key)
-        continue
-      }
-      const sanitized = sanitizePersistedClient(saved)
-      if (sanitized.clientState.queries.length !== saved.clientState.queries.length) {
-        await set(key, sanitized)
-      }
-    }
+    const allKeys = await keys()
+    if (!owns()) return
+    const v2Keys = allKeys.filter(
+      (key): key is string => typeof key === "string" && key.startsWith("reactQuery:v2:")
+    )
+    await Promise.all(
+      v2Keys.map(async (key) => {
+        if (!owns()) return
+        const owner = ownerFromStorageKey(key)
+        if (!owner) {
+          await del(key)
+          return
+        }
+        const saved = await get<PersistedClient>(key)
+        if (!owns() || saved === undefined) return
+        if (!hasPersistedClientShape(saved) || !belongsToOwner(saved, owner)) {
+          await del(key)
+          return
+        }
+        const sanitized = sanitizePersistedClient(saved)
+        if (sanitized.clientState.queries.length !== saved.clientState.queries.length) {
+          await set(key, sanitized)
+        }
+      })
+    )
   })
   persistenceQueue = migration.catch(() => undefined)
   await migration

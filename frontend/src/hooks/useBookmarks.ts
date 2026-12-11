@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react"
 import * as v from "valibot"
+import { useAuthStore } from "@/stores/useAuthStore"
 
-const STORAGE_KEY = "news:bookmarks"
+const STORAGE_KEY_PREFIX = "news:bookmarks"
 const CHANNEL_NAME = "ecosystem.news.bookmarks"
 const EMPTY_SERVER_SNAPSHOT = new Set<string>()
 
 const BookmarkIdSchema = v.pipe(v.string(), v.minLength(1))
+const ScopeSchema = v.pipe(v.string(), v.minLength(1))
 const ClockSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(0))
 const ActorSchema = v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{1,128}$/))
 
@@ -21,6 +23,7 @@ const StoredBookmarkStateSchema = v.object({
 const LegacyBookmarkListSchema = v.array(BookmarkIdSchema)
 const BookmarkOperationSchema = v.object({
   type: v.literal("bookmark-state"),
+  scope: v.optional(v.nullable(ScopeSchema)),
   id: BookmarkIdSchema,
   bookmarked: v.boolean(),
   clock: ClockSchema,
@@ -30,8 +33,18 @@ const BookmarkOperationSchema = v.object({
 type BookmarkRecord = v.InferOutput<typeof BookmarkRecordSchema>
 type BookmarkOperation = v.InferOutput<typeof BookmarkOperationSchema>
 
+function readActiveScope(): string | null {
+  const { user, loading } = useAuthStore.getState()
+  return user && !loading ? user.id : null
+}
+
+function storageKeyForScope(scope: string | null): string {
+  return scope ? `${STORAGE_KEY_PREFIX}:${scope}` : STORAGE_KEY_PREFIX
+}
+
 /* ── External store for cross-tab sync ── */
-let bookmarkRecords: Map<string, BookmarkRecord> = loadFromStorage()
+let activeScope: string | null = readActiveScope()
+let bookmarkRecords: Map<string, BookmarkRecord> = loadFromStorage(activeScope)
 let bookmarkSet = createBookmarkSet(bookmarkRecords)
 let lamportClock = highestClock(bookmarkRecords)
 let listeners: Array<() => void> = []
@@ -59,10 +72,10 @@ function decodeStoredRecords(value: unknown): Map<string, BookmarkRecord> {
   return new Map(Object.entries(stored.output.items))
 }
 
-function loadFromStorage(): Map<string, BookmarkRecord> {
+function loadFromStorage(scope: string | null = activeScope): Map<string, BookmarkRecord> {
   try {
     if (typeof localStorage === "undefined") return new Map()
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(storageKeyForScope(scope))
     return raw ? decodeStoredRecords(JSON.parse(raw) as unknown) : new Map()
   } catch {
     return new Map()
@@ -126,21 +139,68 @@ function replaceRecords(next: Map<string, BookmarkRecord>): boolean {
   return true
 }
 
-function persistMergedState(): boolean {
-  const changed = replaceRecords(mergeRecords(bookmarkRecords, loadFromStorage()))
-  lamportClock = Math.max(lamportClock, highestClock(bookmarkRecords))
+const MAX_BOOKMARK_TOMBSTONES = 500
+
+function pruneTombstones(records: Map<string, BookmarkRecord>): Map<string, BookmarkRecord> {
+  const tombstones: Array<[string, BookmarkRecord]> = []
+  for (const entry of records.entries()) {
+    if (!entry[1].bookmarked) tombstones.push(entry)
+  }
+  if (tombstones.length <= MAX_BOOKMARK_TOMBSTONES) return records
+  tombstones.sort((a, b) => a[1].clock - b[1].clock)
+  const excess = tombstones.length - MAX_BOOKMARK_TOMBSTONES
+  const pruned = new Map(records)
+  for (let i = 0; i < excess; i++) {
+    pruned.delete(tombstones[i]![0])
+  }
+  return pruned
+}
+
+function writeBookmarkRecords(): void {
+  const bounded = pruneTombstones(bookmarkRecords)
+  if (bounded !== bookmarkRecords) {
+    replaceRecords(bounded)
+  }
   try {
     if (typeof localStorage !== "undefined") {
       localStorage.setItem(
-        STORAGE_KEY,
+        storageKeyForScope(activeScope),
         JSON.stringify({ version: 2, items: Object.fromEntries(bookmarkRecords) })
       )
     }
   } catch {
     // RZ-31-03: Safari private browsing guard
   }
+}
+
+function persistMergedState(): boolean {
+  const changed = replaceRecords(
+    pruneTombstones(mergeRecords(bookmarkRecords, loadFromStorage(activeScope)))
+  )
+  lamportClock = Math.max(lamportClock, highestClock(bookmarkRecords))
+  writeBookmarkRecords()
   return changed
 }
+
+function resetForScope(nextScope: string | null) {
+  activeScope = nextScope
+  bookmarkRecords = loadFromStorage(nextScope)
+  bookmarkSet = createBookmarkSet(bookmarkRecords)
+  lamportClock = highestClock(bookmarkRecords)
+  emitChange()
+}
+
+function handleStorageEvent(event: StorageEvent) {
+  if (event.key !== null && event.key !== storageKeyForScope(activeScope)) return
+  resetForScope(activeScope)
+}
+
+useAuthStore.subscribe(() => {
+  const nextScope = readActiveScope()
+  if (nextScope !== activeScope) {
+    resetForScope(nextScope)
+  }
+})
 
 function emitChange() {
   for (const listener of listeners) listener()
@@ -155,9 +215,24 @@ function getServerSnapshot(): Set<string> {
 }
 
 function subscribe(listener: () => void): () => void {
+  if (listeners.length === 0) {
+    window.addEventListener("storage", handleStorageEvent)
+    ensureChannel()
+  }
   listeners.push(listener)
   return () => {
     listeners = listeners.filter((l) => l !== listener)
+    if (listeners.length === 0) {
+      window.removeEventListener("storage", handleStorageEvent)
+      if (channel) {
+        try {
+          channel.close()
+        } catch {
+          // Ignore close errors in restricted environments.
+        }
+        channel = null
+      }
+    }
   }
 }
 
@@ -165,6 +240,7 @@ function subscribe(listener: () => void): () => void {
 let channel: BroadcastChannel | null = null
 
 function applyOperation(operation: BookmarkOperation) {
+  if ((operation.scope ?? null) !== activeScope) return
   lamportClock = Math.max(lamportClock, operation.clock)
   const incoming = new Map<string, BookmarkRecord>([
     [
@@ -172,7 +248,9 @@ function applyOperation(operation: BookmarkOperation) {
       { bookmarked: operation.bookmarked, clock: operation.clock, actor: operation.actor },
     ],
   ])
-  const changed = replaceRecords(mergeRecords(bookmarkRecords, loadFromStorage(), incoming))
+  const changed = replaceRecords(
+    mergeRecords(bookmarkRecords, loadFromStorage(activeScope), incoming)
+  )
   const persistedChange = persistMergedState()
   if (changed || persistedChange) emitChange()
 }
@@ -197,16 +275,22 @@ function broadcastUpdate(operation: BookmarkOperation) {
 function toggleBookmarkState(id: string) {
   if (!v.safeParse(BookmarkIdSchema, id).success) return
 
-  // Merge the latest durable state before computing a new desired value. This
-  // also prevents a tab that missed a channel event from writing a stale list.
-  const mergedDurableState = persistMergedState()
+  // Merge the latest durable state once before computing the new desired value,
+  // avoiding redundant localStorage reads/writes per click.
+  const mergedDurableState = replaceRecords(
+    mergeRecords(bookmarkRecords, loadFromStorage(activeScope))
+  )
   const highestObservedClock = Math.max(lamportClock, highestClock(bookmarkRecords))
   if (highestObservedClock >= Number.MAX_SAFE_INTEGER) {
-    if (mergedDurableState) emitChange()
+    if (mergedDurableState) {
+      writeBookmarkRecords()
+      emitChange()
+    }
     return
   }
   const operation: BookmarkOperation = {
     type: "bookmark-state",
+    scope: activeScope,
     id,
     bookmarked: !bookmarkSet.has(id),
     clock: highestObservedClock + 1,
@@ -214,14 +298,38 @@ function toggleBookmarkState(id: string) {
   }
   lamportClock = operation.clock
   replaceRecords(
-    mergeRecords(
-      bookmarkRecords,
-      new Map([[id, { bookmarked: operation.bookmarked, clock: operation.clock, actor: actorId }]])
+    pruneTombstones(
+      mergeRecords(
+        bookmarkRecords,
+        new Map([
+          [id, { bookmarked: operation.bookmarked, clock: operation.clock, actor: actorId }],
+        ])
+      )
     )
   )
-  persistMergedState()
+  writeBookmarkRecords()
   broadcastUpdate(operation)
   emitChange()
+}
+
+export function toggleNewsBookmark(id: string): void {
+  toggleBookmarkState(id)
+}
+
+/**
+ * Granular selector hook so individual cards subscribe only to their own
+ * bookmark membership instead of re-rendering every card in a feed.
+ */
+export function useIsBookmarked(id: string): boolean {
+  useEffect(() => {
+    ensureChannel()
+  }, [])
+
+  return useSyncExternalStore(
+    subscribe,
+    () => bookmarkSet.has(id),
+    () => false
+  )
 }
 
 /**

@@ -127,10 +127,14 @@
     /* Lesson-type badge fills. They carry white --sched-on-accent text in
        both themes, so each shade keeps at least 4.5:1 against white:
        blue-600 5.17, emerald-700 5.48, amber-700 5.02, indigo-700 7.90,
-       stone-600 7.63. The lighter 400/500 shades measured 1.9–3.7:1. */
+       purple-700 6.98, sky-700 5.93, stone-600 7.63. The lighter 400/500
+       shades measured 1.9–3.7:1. Seminars take purple and consultations sky,
+       the hues furthest from the four older types that still pass. */
     --badge-lec: var(--color-blue-600);
     --badge-prac: var(--color-emerald-700);
+    --badge-sem: var(--color-purple-700);
     --badge-lab: var(--color-amber-700);
+    --badge-cons: var(--color-sky-700);
     --badge-proj: var(--color-indigo-700);
 
     /* Feature Specific */
@@ -148,7 +152,9 @@
       color-mix(in srgb, var(--color-emerald-700) 60%, var(--color-amber-700)) 70%,
       var(--color-graphite-700)
     );
+    --badge-sem: color-mix(in srgb, var(--color-purple-700) 70%, var(--color-graphite-700));
     --badge-lab: color-mix(in srgb, var(--color-amber-700) 70%, var(--color-graphite-700));
+    --badge-cons: color-mix(in srgb, var(--color-sky-700) 70%, var(--color-graphite-700));
     --badge-proj: color-mix(in srgb, var(--color-indigo-700) 70%, var(--color-graphite-700));
   }
 }

@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import FastAPI
 
 from app.core.config import settings
+from app.core.config.base import _DEVELOPMENT_ENVIRONMENTS
 from app.core.config.notifications import validate_api_smtp_configuration
 from app.core.database import Base, engine, init_database, wait_db
 from app.core.events import register_event_listeners
@@ -24,6 +25,21 @@ from app.workers.cdc_outbox import CdcOutboxWorker, require_supported_cdc_transp
 from app.workers.outbox import OutboxWorker
 
 _logger = get_logger(__name__)
+
+
+def _is_development_environment() -> bool:
+    return (
+        str(getattr(settings, "environment", "")).strip().lower()
+        in _DEVELOPMENT_ENVIRONMENTS
+    )
+
+
+def _is_testing_environment() -> bool:
+    return str(getattr(settings, "environment", "")).strip().lower() in {
+        "test",
+        "testing",
+    }
+
 
 _LISTENERS_REGISTERED: bool = False
 
@@ -72,15 +88,20 @@ runtime_flags = RuntimeFeatureOverrides()
 
 async def _startup_database_and_di(app: FastAPI) -> None:
     """Stage 1: Core infrastructure bootstrapping."""
+    from app.core import nats_broker
+
     # RZ-5 (audit 2026-03-05): Initialize database engines and proxies
     init_database()
+    app.state._lifespan_db_initialized = True
+    # BE-CORE-014: Bind FastAPI app so NATS task workers can resolve Dishka DI.
+    nats_broker.set_app(app)
 
     # RZ-5 (audit 2026-03-05): Fail fast in production when SPOTIFY_TOKEN_SECRET
     # is not independently configured. Using SECRET_KEY as fallback couples Spotify
     # token encryption to JWT signing — a routine SECRET_KEY rotation silently
     # invalidates all stored Spotify OAuth tokens with no error surfaced to users.
     if not settings.spotify_token_secret:
-        if settings.environment not in {"development", "local", "testing"}:
+        if not _is_development_environment():
             raise RuntimeError(
                 "SPOTIFY_TOKEN_SECRET must be set to an independent Fernet key. "
                 "Falling back to SECRET_KEY couples Spotify token encryption to JWT "
@@ -118,11 +139,11 @@ async def _verify_database_readiness() -> None:
         # retry config misleading.  Raised to 35 s to give wait_db enough room.
         await asyncio.wait_for(wait_db(max_attempts=10, base_delay=0.5), timeout=35.0)
     except Exception as exc:  # RZ-22-01-JUSTIFIED: startup db readiness check re-raises in prod, allows degraded mode in dev
-        if settings.environment not in {"development", "local", "testing"}:
+        if not _is_development_environment():
             raise
         _logger.warning("Database unavailable: %s. Continuing (degraded mode).", exc)
 
-    if settings.environment not in {"testing", "test"}:
+    if not _is_testing_environment():
         try:
             from alembic.config import Config as AlembicConfig
             from alembic.runtime.migration import MigrationContext
@@ -144,7 +165,7 @@ async def _verify_database_readiness() -> None:
                             f"DB schema mismatch — current={_current!r}, head={_head!r}."
                         )
         except Exception as exc:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — re-raises in non-dev envs, degrades in dev (reviewed TD-27-04)
-            if settings.environment not in {"development", "local", "testing"}:
+            if not _is_development_environment():
                 raise
             _logger.warning("Migration head check skipped/failed: %s", exc)
 
@@ -211,7 +232,7 @@ async def _handle_schema_and_extensions() -> None:
                     column.computed = computed
                     column.nullable = nullable
     except Exception as exc:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — re-raises in non-dev envs (reviewed TD-27-04)
-        if settings.environment not in {"development", "local", "testing"}:
+        if not _is_development_environment():
             raise
         _logger.warning("Auto-schema failed: %s", exc)
 
@@ -240,7 +261,7 @@ async def _validate_di_container(app: FastAPI) -> None:
         msg = "DI container smoke-test FAILED:\n" + "\n".join(
             f"  - {f}" for f in failures
         )
-        if settings.environment not in {"development", "local", "testing"}:
+        if not _is_development_environment():
             raise RuntimeError(msg)
         _logger.warning(msg)
     else:
@@ -308,13 +329,13 @@ async def _startup_background_workers(app: FastAPI) -> None:
     # loop" at async teardown of the 2nd run — the sole blocker for the mutmut CI
     # job. No test references it (grep-verified); it was the only background daemon
     # NOT already gated out of testing.
-    if settings.environment != "testing":
+    if not _is_testing_environment():
         app.state.background_tasks.add(
             asyncio.create_task(_periodic_scheduler_loop(), name="periodic_scheduler")
         )
 
     # Boot components from DI container
-    if settings.environment != "testing":
+    if not _is_testing_environment():
         # BE-08: CDC and polling are two implementations of the same outbox
         # delivery, so exactly one may run. CDC wins when enabled because it is
         # the explicit opt-in; the polling default would otherwise silently
@@ -370,7 +391,7 @@ async def _startup_background_workers(app: FastAPI) -> None:
             "Background workers (Outbox, NATS) disabled in testing environment"
         )
 
-    if settings.environment != "testing" and settings.app_process_role == "api":
+    if not _is_testing_environment() and settings.app_process_role == "api":
         _start_quarantine_retention_worker(app)
 
     if settings.partition_management_enabled:
@@ -382,7 +403,7 @@ async def _startup_background_workers(app: FastAPI) -> None:
                 # RZ-W19-05: Avoid starting the background scheduler in testing.
                 # Running it concurrently with tests executes DDL queries that interfere with
                 # the query budget checks of HTTP requests.
-                if settings.environment != "testing":
+                if not _is_testing_environment():
                     app.state.partition_stopper = (
                         await start_partition_management_scheduler(
                             settings.partition_management_interval_seconds
@@ -563,58 +584,68 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         smtp_port=settings.smtp_port,
     )
 
+    # BE-CORE-013: Reset readiness shutdown flag on startup/hot-reload so
+    # /health/ready recovers cleanly across in-process restarts.
+    from app.api.health import reset_shutdown_flag
+
+    reset_shutdown_flag()
+
     # RZ-33-14: Clear the stop event so the scheduler works after hot-reload.
     _SCHEDULER_STOP.clear()
     _reset_closed_dishka_container(app)
+    # Remember whether lifespan started under testing so a test that temporarily
+    # overrides settings.environment="production" does not dispose the shared
+    # test-session DB engine during ASGI teardown.
+    app.state._lifespan_started_in_testing = _is_testing_environment()
 
-    # 1. Bootstrapping
-    await _startup_database_and_di(app)
-    await _startup_websocket_and_flags(app)
+    try:
+        # 1. Bootstrapping
+        await _startup_database_and_di(app)
+        await _startup_websocket_and_flags(app)
 
-    # 2. Validation
-    await _validate_di_container(app)
-    await _verify_database_readiness()
-    await _handle_schema_and_extensions()
+        # 2. Validation
+        await _validate_di_container(app)
+        await _verify_database_readiness()
+        await _handle_schema_and_extensions()
 
-    # 3. Business Logic Registration
-    # TD-NEW-003 (audit 2026-03-19): Guard against duplicate listener registration.
-    # During hot-reload (uvicorn --reload) or test suites where lifespan is exercised
-    # multiple times in the same process, calling register_event_listeners() more than
-    # once accumulates duplicate handlers — events fire N times for N restarts.
-    # LOW-W19: Use `global` statement instead of globals()[...] assignment, which
-    # is an anti-pattern that bypasses the module's normal name-binding and makes
-    # the mutation invisible to static analysers and type checkers.
-    global _LISTENERS_REGISTERED
-    if not _LISTENERS_REGISTERED:
-        await register_event_listeners()
-        from app.services.event_handlers import configure_event_handlers
+        # 3. Business Logic Registration
+        # TD-NEW-003 (audit 2026-03-19): Guard against duplicate listener registration.
+        # During hot-reload (uvicorn --reload) or test suites where lifespan is exercised
+        # multiple times in the same process, calling register_event_listeners() more than
+        # once accumulates duplicate handlers — events fire N times for N restarts.
+        # LOW-W19: Use `global` statement instead of globals()[...] assignment, which
+        # is an anti-pattern that bypasses the module's normal name-binding and makes
+        # the mutation invisible to static analysers and type checkers.
+        global _LISTENERS_REGISTERED
+        if not _LISTENERS_REGISTERED:
+            await register_event_listeners()
+            from app.services.event_handlers import configure_event_handlers
 
-        configure_event_handlers()
-        _LISTENERS_REGISTERED = True
-    else:
-        _logger.debug(
-            "TD-NEW-003: Skipping event listener registration (already registered in this process)."
-        )
+            configure_event_handlers()
+            _LISTENERS_REGISTERED = True
+        else:
+            _logger.debug(
+                "TD-NEW-003: Skipping event listener registration (already registered in this process)."
+            )
 
-    # 4. Workers & Data Warming
-    await _startup_background_workers(app)
+        # 4. Workers & Data Warming
+        await _startup_background_workers(app)
 
-    from app.core.ratelimit import start_memory_cleanup_task
+        from app.core.ratelimit import start_memory_cleanup_task
 
-    start_memory_cleanup_task()
+        start_memory_cleanup_task()
 
-    if settings.environment != "testing":
+        if not _is_testing_environment():
+            try:
+                await warm_cache()
+            except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — warm cache failure is non-fatal (reviewed TD-27-04)
+                _logger.warning("Warm cache failed: %s", exc)
+
         try:
-            await warm_cache()
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — warm cache failure is non-fatal (reviewed TD-27-04)
-            _logger.warning("Warm cache failed: %s", exc)
+            await _prewarm_jwt_public_key_cache()
+        except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — JWT pre-warm failure is non-fatal (reviewed TD-27-04)
+            _logger.warning("JWT public key pre-warm failed: %s", exc)
 
-    try:
-        await _prewarm_jwt_public_key_cache()
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — JWT pre-warm failure is non-fatal (reviewed TD-27-04)
-        _logger.warning("JWT public key pre-warm failed: %s", exc)
-
-    try:
         yield
     finally:
         await _shutdown_subsystems(app)
@@ -625,8 +656,11 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
     from app.api.health import set_shutdown_flag
     from app.api.ws.presence import stop_presence_pubsub
     from app.auth.security import close_hibp_client
+    from app.core import nats_broker
+    from app.core.database import dispose_database
     from app.core.feature_flags import shutdown_feature_flags
     from app.core.ratelimit import stop_memory_cleanup_task
+    from app.core.ratelimit.strategies.base import close_shared_clients
     from app.core.spicedb import close_global_spicedb_channel
     from app.services.geolocation import shutdown_geolocation_service
 
@@ -647,15 +681,27 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
         await cdc_outbox_worker.stop()
 
     # Cancel background noise first
-    _bg_tasks = list(getattr(app.state, "background_tasks", set()))
+    background_tasks_set = getattr(app.state, "background_tasks", None)
+    _bg_tasks = list(background_tasks_set or ())
     for t in _bg_tasks:
         t.cancel()
     if _bg_tasks:
         await asyncio.gather(*_bg_tasks, return_exceptions=True)
+    if background_tasks_set is not None:
+        background_tasks_set.clear()
 
     # Register independent finalizers in reverse execution order. Callback
     # failures remain observable while later cleanup is still attempted.
     async with AsyncExitStack() as cleanup:
+        if (
+            getattr(app.state, "_lifespan_db_initialized", False)
+            and not getattr(app.state, "_lifespan_started_in_testing", False)
+            and not _is_testing_environment()
+        ):
+            cleanup.push_async_callback(dispose_database)
+            cleanup.push_async_callback(close_shared_clients)
+        cleanup.callback(nats_broker.set_app, None)
+        cleanup.push_async_callback(nats_broker.broker.close)
         cleanup.push_async_callback(close_hibp_client)
         cleanup.callback(shutdown_geolocation_service)
         cleanup.callback(shutdown_observability)
@@ -673,4 +719,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
 
         # Preserve restart detection even if a provider finalizer raises.
         app.state._state.update(_DISHKA_CONTAINER_CLOSED_STATE)
-        await app.state.dishka_container.close()
+        dishka_container = getattr(app.state, "dishka_container", None)
+        if dishka_container is not None:
+            await dishka_container.close()

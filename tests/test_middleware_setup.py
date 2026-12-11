@@ -16,8 +16,9 @@ from fastapi import FastAPI, status
 from app.core.middleware.setup import (
     _configure_cors_middleware,
     _configure_csrf_middleware,
+    _configure_internal_access_middleware,
     _configure_rate_limiting,
-    _configure_security_core,
+    _configure_tenant_middleware,
     configure_middleware,
 )
 
@@ -316,14 +317,14 @@ class TestConfigureCsrfMiddleware:
 # ---------------------------------------------------------------------------
 
 
-class TestConfigureSecurityCore:
-    """Tests for _configure_security_core helper."""
+class TestConfigureSecurityHelpers:
+    """Tests for _configure_tenant_middleware and _configure_internal_access_middleware."""
 
     def test_request_id_and_security_headers_added(self):
-        """RequestIDMiddleware and SecurityHeadersMiddleware are registered."""
+        """configure_middleware registers RequestIDMiddleware and SecurityHeadersMiddleware."""
         app = FastAPI()
         settings = _make_settings()
-        _configure_security_core(app, settings)
+        configure_middleware(app, settings)
 
         middleware_classes = [
             m.cls.__name__ if hasattr(m, "cls") else type(m).__name__
@@ -332,20 +333,22 @@ class TestConfigureSecurityCore:
         assert "RequestIDMiddleware" in middleware_classes
         assert "SecurityHeadersMiddleware" in middleware_classes
 
-    def test_internal_access_middleware_added(self):
-        """InternalAccessMiddleware is registered with correct parameters."""
+    def test_tenant_and_internal_access_middleware_added(self):
+        """TenantContextMiddleware and InternalAccessMiddleware are registered cleanly."""
         app = FastAPI()
         settings = _make_settings(
             internal_allowed_ips_list=["10.0.0.1"],
             internal_auth_header="X-Custom-Header",
             internal_auth_token="secret-token",
         )
-        _configure_security_core(app, settings)
+        _configure_tenant_middleware(app, settings)
+        _configure_internal_access_middleware(app, settings)
 
         middleware_classes = [
             m.cls.__name__ if hasattr(m, "cls") else type(m).__name__
             for m in app.user_middleware
         ]
+        assert "TenantContextMiddleware" in middleware_classes
         assert "InternalAccessMiddleware" in middleware_classes
 
 
@@ -415,3 +418,226 @@ class TestTrustedHostMiddleware:
             for m in app.user_middleware
         ]
         assert "TrustedHostMiddleware" not in middleware_classes
+
+
+# ---------------------------------------------------------------------------
+# BE-CORE-002 & PERF-012: Runtime LIFO middleware ordering & pure ASGI
+# ---------------------------------------------------------------------------
+
+
+class TestMiddlewareRuntimeOrdering:
+    """Verify Starlette LIFO registration produces correct runtime wrapping order."""
+
+    def test_lifo_execution_order_matches_security_and_hardening_contract(self):
+        """Outermost-to-innermost stack places RequestID -> Metrics -> SecurityHeaders
+        -> ResponseHardening -> CORS -> TrustedHost -> ContentSize -> RateLimit
+        -> InternalAccess -> CSRF -> Brotli -> TenantContext."""
+        from starlette.middleware.base import BaseHTTPMiddleware
+
+        from app.core import metrics as metrics_module
+
+        app = FastAPI()
+        app.add_middleware(metrics_module.PrometheusRequestMetricsMiddleware)
+        settings = _make_settings(
+            response_compression_enabled=True,
+            rate_limit_enabled=True,
+            trusted_proxies_list=["10.0.0.1"],
+            allowed_hosts_list=["testserver"],
+        )
+        configure_middleware(app, settings)
+
+        # In Starlette, app.user_middleware[0] is OUTERMOST (runs first on request).
+        order = [m.cls.__name__ for m in app.user_middleware]
+        assert not any(
+            isinstance(m.cls, type) and issubclass(m.cls, BaseHTTPMiddleware)
+            for m in app.user_middleware
+        )
+        assert order.index("ProxyHeadersMiddleware") < order.index(
+            "RequestIDMiddleware"
+        )
+        assert order.index("RequestIDMiddleware") < order.index(
+            "PrometheusRequestMetricsMiddleware"
+        )
+        assert order.index("PrometheusRequestMetricsMiddleware") < order.index(
+            "SecurityHeadersMiddleware"
+        )
+        assert order.index("SecurityHeadersMiddleware") < order.index(
+            "ResponseHardeningMiddleware"
+        )
+        assert order.index("ResponseHardeningMiddleware") < order.index(
+            "CORSMiddleware"
+        )
+        assert order.index("CORSMiddleware") < order.index("TrustedHostMiddleware")
+        assert order.index("TrustedHostMiddleware") < order.index(
+            "ContentSizeLimitMiddleware"
+        )
+        assert order.index("ContentSizeLimitMiddleware") < order.index(
+            "RateLimitMiddleware"
+        )
+        assert order.index("RateLimitMiddleware") < order.index(
+            "InternalAccessMiddleware"
+        )
+        assert order.index("InternalAccessMiddleware") < order.index("CSRFMiddleware")
+        assert order.index("CSRFMiddleware") < order.index("BrotliMiddleware")
+        assert order.index("BrotliMiddleware") < order.index("TenantContextMiddleware")
+
+    @pytest.mark.asyncio
+    async def test_cors_options_preflight_receives_vary_security_headers_and_request_id(
+        self,
+    ):
+        """ResponseHardeningMiddleware wraps CORSMiddleware so Vary: Origin is set."""
+        app = FastAPI()
+
+        @app.post("/api/v1/items")
+        async def _create_item():
+            return {"ok": True}
+
+        settings = _make_settings(
+            csrf_hmac_secret="x" * 32,
+            cors_allow_origins_list=["http://localhost:3000"],
+            cors_allow_methods_list=["GET", "POST", "OPTIONS"],
+            cors_allow_headers_list=["Content-Type", "X-CSRF-Token"],
+            security_hsts_enabled_effective=False,
+            security_csp_report_only_effective=True,
+            should_inject_csp_nonce=False,
+            coop_enabled=False,
+            coep_enabled=False,
+            corp_enabled=False,
+            security_x_frame_options="DENY",
+            security_permissions_policy="",
+            security_x_content_type_options="nosniff",
+            security_referrer_policy="no-referrer",
+        )
+        settings.build_csp_policy.return_value = "default-src 'self'"
+        configure_middleware(app, settings)
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as client:
+            resp = await client.options(
+                "/api/v1/items",
+                headers={
+                    "Origin": "http://localhost:3000",
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "Content-Type",
+                    "X-Request-ID": "preflight-req-1",
+                },
+            )
+
+        assert resp.status_code == 200
+        assert resp.headers.get("x-request-id") == "preflight-req-1"
+        assert resp.headers.get("x-content-type-options") == "nosniff"
+        vary = resp.headers.get("vary", "")
+        assert "Origin" in vary
+        assert "Access-Control-Request-Method" in vary
+        assert "Access-Control-Request-Headers" in vary
+
+    @pytest.mark.asyncio
+    async def test_csrf_rejection_has_request_id_security_headers_and_metrics(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Early CSRF 403 gets X-Request-ID, security headers, and Prometheus count."""
+        from unittest.mock import patch
+
+        from app.core import csrf as csrf_module
+        from app.core import metrics as metrics_module
+
+        app = FastAPI()
+        app.add_middleware(metrics_module.PrometheusRequestMetricsMiddleware)
+
+        @app.post("/api/v1/mutate")
+        async def _mutate():
+            return {"ok": True}
+
+        settings = _make_settings(
+            csrf_hmac_secret="x" * 32,
+            security_hsts_enabled_effective=False,
+            security_csp_report_only_effective=True,
+            should_inject_csp_nonce=False,
+            coop_enabled=False,
+            coep_enabled=False,
+            corp_enabled=False,
+            security_x_frame_options="DENY",
+            security_permissions_policy="",
+            security_x_content_type_options="nosniff",
+            security_referrer_policy="no-referrer",
+        )
+        settings.build_csp_policy.return_value = "default-src 'self'"
+        configure_middleware(app, settings)
+
+        counter = MagicMock()
+        duration = MagicMock()
+        monkeypatch.setattr(metrics_module, "_REQUEST_COUNT", counter)
+        monkeypatch.setattr(metrics_module, "_REQUEST_DURATION", duration)
+        monkeypatch.setattr(metrics_module, "_ROUTER_DURATION", None)
+        monkeypatch.setattr(metrics_module, "_ROUTER_ERRORS", None)
+
+        with patch.object(csrf_module._logger, "warning") as csrf_warn:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+            ) as client:
+                resp = await client.post(
+                    "/api/v1/mutate",
+                    headers={"X-Request-ID": "csrf-req-42"},
+                )
+
+        assert resp.status_code == 403
+        assert resp.headers.get("x-request-id") == "csrf-req-42"
+        assert resp.headers.get("x-content-type-options") == "nosniff"
+        csrf_warn.assert_called_once()
+        assert csrf_warn.call_args.kwargs["request_id"] == "csrf-req-42"
+        counter.labels.assert_called_once_with(
+            method="POST", path="unmatched", status="403"
+        )
+
+    @pytest.mark.asyncio
+    async def test_tenant_middleware_exit_does_not_wipe_outer_request_id_context(self):
+        """TenantContextMiddleware unbinds only tenant_id, keeping request_id intact."""
+        import uuid
+
+        from structlog.contextvars import clear_contextvars, get_contextvars
+
+        from app.core.middleware.request_id import RequestIDMiddleware
+        from app.core.middleware.tenant import TenantContextMiddleware
+
+        observed_after_tenant: dict[str, Any] = {}
+
+        async def _inner(scope, receive, send):
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"ok"})
+
+        tenant_mw = TenantContextMiddleware(
+            _inner,
+            internal_hmac_secret=None,
+            mvp_tenant_id=uuid.uuid4(),
+        )
+
+        class _OuterObserver:
+            def __init__(self, app):
+                self._app = app
+
+            async def __call__(self, scope, receive, send):
+                await self._app(scope, receive, send)
+                observed_after_tenant.update(get_contextvars())
+
+        app = RequestIDMiddleware(_OuterObserver(tenant_mw))
+        clear_contextvars()
+        scope = {
+            "type": "http",
+            "method": "GET",
+            "path": "/ping",
+            "query_string": b"",
+            "headers": [(b"x-request-id", b"outer-rid-99")],
+            "state": {},
+        }
+
+        async def _receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def _send(_msg):
+            pass
+
+        await app(scope, _receive, _send)
+        assert observed_after_tenant.get("request_id") == "outer-rid-99"
+        assert "tenant_id" not in observed_after_tenant
+        assert get_contextvars() == {}

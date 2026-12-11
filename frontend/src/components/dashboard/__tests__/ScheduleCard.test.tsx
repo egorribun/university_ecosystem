@@ -615,6 +615,23 @@ describe("ScheduleCard", () => {
     )
   })
 
+  it("keeps the full subject reachable when a long name is clamped to two lines", () => {
+    const time = new Date(2026, 6, 31, 8, 30)
+    const subject =
+      "Mathematical analysis and partial differential equations of mathematical physics"
+    scheduleState.current = {
+      data: [lessonFor(time, { id: "long", subject, start_time: "09:00", end_time: "10:30" })],
+      isLoading: false,
+      isFetching: false,
+    }
+
+    render(<ScheduleCard time={time} userRole="student" userGroupId="group-1" />)
+
+    const name = screen.getByText(subject)
+    expect(name).toHaveClass("line-clamp-2")
+    expect(name).toHaveAttribute("title", subject)
+  })
+
   it("keeps dashboard shell classes and refetch state stable", () => {
     const time = new Date(2026, 6, 31, 10, 30)
     scheduleState.current = {

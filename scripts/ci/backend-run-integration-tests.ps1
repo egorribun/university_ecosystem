@@ -1,3 +1,6 @@
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
 $integrationShardArgs = @()
 $integrationShardId = [int]$env:INTEGRATION_SHARD_ID
 $integrationNumShards = [int]$env:INTEGRATION_NUM_SHARDS

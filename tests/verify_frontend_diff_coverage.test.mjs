@@ -9,7 +9,10 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { prepareDiffCoverage } from "../scripts/quality/verify_frontend_diff_coverage.mjs";
 
-const repositoryRoot = process.cwd();
+const repositoryRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+);
 const require = createRequire(
   path.join(repositoryRoot, "frontend", "package.json"),
 );
@@ -160,11 +163,27 @@ function makeFixture({
   return { root, reportPath, coveragePath, normalizedPath };
 }
 
+function resolveDiffCoverExecutable() {
+  const candidates = [];
+  if (process.env.DIFF_COVER_BIN) {
+    candidates.push(process.env.DIFF_COVER_BIN);
+  }
+  const binaryName = process.platform === "win32" ? "diff-cover.exe" : "diff-cover";
+  const venvBinDir = process.platform === "win32" ? "Scripts" : "bin";
+  if (process.env.VIRTUAL_ENV) {
+    candidates.push(path.join(process.env.VIRTUAL_ENV, venvBinDir, binaryName));
+  }
+  candidates.push(path.join(repositoryRoot, ".venv", venvBinDir, binaryName));
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return binaryName;
+}
+
 function runRealDiffCover(fixture) {
-  const executable =
-    process.platform === "win32"
-      ? path.join(repositoryRoot, ".venv", "Scripts", "diff-cover.exe")
-      : path.join(repositoryRoot, ".venv", "bin", "diff-cover");
+  const executable = resolveDiffCoverExecutable();
   return execFileSync(
     executable,
     [fixture.normalizedPath, "--compare-branch=base", "--fail-under=100"],

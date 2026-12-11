@@ -118,7 +118,7 @@ async def test_update_column_skips_empty_mapping_and_executes_updates():
 @pytest.mark.asyncio
 async def test_main_returns_without_db_work_when_assets_are_normalized():
     with (
-        patch.object(normalize_static, "_rename_files", return_value=({}, {})),
+        patch.object(normalize_static, "_plan_renames", return_value=[]),
         patch.object(normalize_static, "async_session") as session_factory,
     ):
         await normalize_static.main()
@@ -139,12 +139,34 @@ async def test_main_updates_avatar_and_cover_urls_after_renaming(tmp_path: Path)
 
     avatars = {"/static/avatars/old.jpg": "/static/avatars/new.jpg"}
     covers = {"/static/covers/old.jpg": "/static/covers/new.jpg"}
+    plans = [
+        normalize_static._PlannedRename(
+            source=tmp_path / "avatars" / "old.jpg",
+            target=tmp_path / "avatars" / "new.jpg",
+            subdir="avatars",
+            old_url="/static/avatars/old.jpg",
+            new_url="/static/avatars/new.jpg",
+        ),
+        normalize_static._PlannedRename(
+            source=tmp_path / "covers" / "old.jpg",
+            target=tmp_path / "covers" / "new.jpg",
+            subdir="covers",
+            old_url="/static/covers/old.jpg",
+            new_url="/static/covers/new.jpg",
+        ),
+    ]
     with (
-        patch.object(normalize_static, "_rename_files", return_value=(avatars, covers)),
+        patch.object(normalize_static, "_plan_renames", return_value=plans),
+        patch.object(
+            normalize_static,
+            "_apply_planned_renames",
+            return_value=(avatars, covers, []),
+        ) as apply_renames,
         patch.object(normalize_static, "async_session", return_value=session_context),
         patch.object(normalize_static, "_update_column", new=AsyncMock()) as update,
     ):
         await normalize_static.main()
 
+    apply_renames.assert_called_once_with(plans)
     assert update.await_args_list[0].args[1:] == (avatars, "avatar_url")
     assert update.await_args_list[1].args[1:] == (covers, "cover_url")

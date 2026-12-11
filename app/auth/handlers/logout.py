@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import secrets
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
 
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Depends, Request, Response
@@ -22,10 +21,7 @@ from app.models import ActiveSession
 from app.services.audit_service import AuditService
 from app.services.auth.login_service import LoginService
 
-if TYPE_CHECKING:
-    pass
-
-router = APIRouter(tags=["auth"])
+router = APIRouter()
 
 
 @router.post(

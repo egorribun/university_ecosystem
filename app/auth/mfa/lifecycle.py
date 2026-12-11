@@ -9,6 +9,9 @@ from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 from sqlalchemy import delete, func, inspect, select, update  # MED-W19
+from sqlalchemy.exc import NoInspectionAvailable
+from sqlalchemy.orm import InstanceState
+from sqlalchemy.orm.base import NEVER_SET
 
 from app.auth.constants import MFA_METHOD_EMAIL_OTP, MFA_METHOD_TOTP
 from app.models import (
@@ -119,6 +122,7 @@ async def collect_mfa_session_revocations(
     The returned session revocations must be published before the caller commits.
     """
     await invalidate_password_reset_tokens(db, user_id=user_id)
+    await invalidate_email_change_tokens(db, user_id=user_id)
     stmt = (
         select(ActiveSession)
         .where(ActiveSession.user_id == user_id)
@@ -178,34 +182,64 @@ async def publish_mfa_session_revocations(
         )
 
 
+_EAGER_LOAD_STRATEGIES = frozenset({"selectin", "joined", "subquery", "immediate"})
+
+
+def _has_eager_load_option(insp: InstanceState[Any], rel_name: str) -> bool:
+    for opt in insp.load_options:
+        if any(
+            getattr(part, "key", None) == rel_name for part in getattr(opt, "path", ())
+        ) and any(
+            key == "lazy" and val in _EAGER_LOAD_STRATEGIES
+            for ctx in getattr(opt, "context", ())
+            for key, val in (getattr(ctx, "strategy", None) or ())
+        ):
+            return True
+    return False
+
+
+def _assert_totp_enrollments_loaded(user: object) -> None:
+    try:
+        insp: object = inspect(user)
+    except NoInspectionAvailable:  # RZ-22-01: non-ORM objects (DTOs, test doubles)
+        return
+    if not isinstance(insp, InstanceState):
+        return
+    user_id = getattr(user, "id", None)
+    loaded_value = insp.attrs["totp_enrollments"].loaded_value
+    if loaded_value is NEVER_SET:
+        raise RuntimeError(
+            f"user_has_confirmed_interactive_factor() called with "
+            f"totp_enrollments not loaded on User(id={user_id}). "
+            f"Load the relationship before calling this function."
+        )
+    if loaded_value:
+        return
+    # BE-CORE-003: SQLAlchemy 2.0 lazy="noload" materializes an empty list []
+    # during row hydration without leaving loaded_value as NEVER_SET. Fail
+    # closed unless the empty collection came from an explicit load or write.
+    loaded_rels = insp.info.get("_mfa_loaded_relationships", ())
+    if (
+        "totp_enrollments" in loaded_rels
+        or "totp_enrollments" in insp.committed_state
+        or _has_eager_load_option(insp, "totp_enrollments")
+    ):
+        return
+    raise RuntimeError(
+        f"user_has_confirmed_interactive_factor() called with "
+        f"unloaded noload totp_enrollments on User(id={user_id}). "
+        f"Load via selectinload(User.totp_enrollments) or "
+        f"ensure_mfa_relationships_loaded() before calling this function."
+    )
+
+
 def user_has_confirmed_interactive_factor(user: User) -> bool:
     """Return True if the user has at least one confirmed interactive factor.
 
     Security-critical sync helper.  Callers must ensure MFA relationship
     collections are loaded first (e.g. via ensure_mfa_relationships_loaded).
     """
-    # MED-W19: Raise an explicit error if the totp_enrollments relationship has
-    # not been loaded.  Previously the function silently returned False when the
-    # collection was an unloaded SQLAlchemy lazy attribute, masking MFA bypass
-    # bugs (a user with TOTP enabled would appear to have no factor).
-    try:
-        insp = inspect(user)
-        loaded_value = insp.attrs["totp_enrollments"].loaded_value
-        # NEVER_SET is the sentinel used by SQLAlchemy when the attribute has
-        # not been populated at all (neither eagerly loaded nor explicitly set).
-        from sqlalchemy.orm.base import NEVER_SET
-
-        if loaded_value is NEVER_SET:
-            raise RuntimeError(
-                f"user_has_confirmed_interactive_factor() called with "
-                f"totp_enrollments not loaded on User(id={user.id}). "
-                f"Load the relationship before calling this function."
-            )
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — re-raises RuntimeError, swallows ORM inspection errors (reviewed TD-27-04)
-        # Re-raise only our own RuntimeError; ignore inspection errors for
-        # non-ORM objects (e.g. DTOs used in tests).
-        if isinstance(exc, RuntimeError):
-            raise
+    _assert_totp_enrollments_loaded(user)
 
     # Check TOTP
     totp = getattr(user, "totp_enrollments", None)

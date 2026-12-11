@@ -53,6 +53,34 @@ it("returns text-only fallbacks when browser WASM initialization fails", async (
   await expect(sanitizeNewsText("<p>safe summary</p>")).resolves.toBe("safe summary")
 })
 
+it("escapes decoded HTML metacharacters on sanitizeNewsHtml fallbacks while keeping sanitizeNewsText plain", async () => {
+  vi.mocked(initializeWasmSanitizer).mockRejectedValueOnce(new Error("CSP blocked WASM"))
+  await expect(
+    sanitizeNewsHtml("&lt;img src=x onerror=alert(1)&gt;<textarea><b>x</b></textarea>")
+  ).resolves.toBe("&lt;img src=x onerror=alert(1)&gt;&lt;b&gt;x&lt;/b&gt;")
+
+  const createHTML = vi.fn(() => {
+    throw new Error("TT createHTML rejected")
+  })
+  win.trustedTypes = { createPolicy: vi.fn(() => ({ createHTML })) }
+  await expect(sanitizeNewsHtml('&lt;svg onload="alert(1)"&gt;&amp;\'"')).resolves.toBe(
+    "&amp;lt;svg onload=&quot;alert(1)&quot;&amp;gt;&amp;amp;&#39;&quot;"
+  )
+
+  win.trustedTypes = undefined
+  vi.mocked(sanitize_rich_text).mockImplementationOnce(() => {
+    throw new Error("wasm error")
+  })
+  await expect(
+    sanitizeNewsHtml("<textarea><img src=x onerror=alert(1)></textarea>&'\"")
+  ).resolves.toBe("&lt;img src=x onerror=alert(1)&gt;&amp;&#39;&quot;")
+
+  vi.mocked(strip_html).mockImplementationOnce(() => {
+    throw new Error("wasm error")
+  })
+  await expect(sanitizeNewsText("&lt;b&gt;plain&lt;/b&gt;")).resolves.toBe("<b>plain</b>")
+})
+
 // ---------------------------------------------------------------------------
 // (a) wasm-sanitizer unavailable / throwing -> regex fallback strips tags
 // ---------------------------------------------------------------------------

@@ -99,7 +99,7 @@ async def test_validate_credentials_invalid_user_no_lockout(validator, mocks):
         )
 
     assert exc.value.status_code == 401
-    mocks["bg_tasks"].add_task.assert_called_once()
+    mocks["bg_tasks"].add_task.assert_not_called()
 
 
 @pytest.mark.asyncio

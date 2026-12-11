@@ -89,15 +89,16 @@ def _assert_same_public_lockout(known, unknown, locale):
         ((0, 1, 2, 3, 4, 31, 32, 33, 301, 302), 3_600),
     ],
 )
-async def test_default_threshold_windows_expire_from_oldest_retained_attempt(
+async def test_default_threshold_windows_expire_from_newest_attempt(
     db_session, lockout_clock, offsets, duration
 ):
     email = f"unknown-{uuid4().hex}@example.com"
-    oldest = lockout_clock.current - timedelta(seconds=duration - 1)
+    newest = lockout_clock.current - timedelta(seconds=duration - 1)
+    oldest = newest - timedelta(seconds=offsets[-1])
     await _seed_attempts(db_session, email, None, oldest, offsets)
     service = LockoutService(db_session)
 
-    assert await service.get_active_lockout(email) == oldest + timedelta(
+    assert await service.get_active_lockout(email) == newest + timedelta(
         seconds=duration
     )
     lockout_clock.current += timedelta(seconds=1)
@@ -121,7 +122,7 @@ async def test_simulated_email_lockout_rejects_valid_password_and_expires(
     await _seed_attempts(db_session, user.email, user.id, oldest, offsets)
     await _seed_attempts(db_session, unknown_email, None, oldest, offsets)
 
-    expected_expiry = oldest + timedelta(hours=1)
+    expected_expiry = oldest + timedelta(seconds=offsets[-1]) + timedelta(hours=1)
     service = LockoutService(db_session)
     assert await service.get_active_lockout(user.email) == expected_expiry
     assert await service.get_active_lockout(unknown_email) == expected_expiry
@@ -131,7 +132,7 @@ async def test_simulated_email_lockout_rejects_valid_password_and_expires(
     known = await _login(async_client, endpoint, user.email, password, locale)
     unknown = await _login(async_client, endpoint, unknown_email, password, locale)
     _assert_same_public_lockout(known, unknown, locale)
-    assert int(known.headers["retry-after"]) == 3_000
+    assert int(known.headers["retry-after"]) == 3_302
     attempts = await db_session.execute(
         select(FailedLoginAttempt).where(FailedLoginAttempt.email == user.email)
     )
@@ -150,8 +151,10 @@ async def test_simulated_email_lockout_rejects_valid_password_and_expires(
 @pytest.mark.parametrize("endpoint", ["/auth/login", "/auth/login/json"])
 @pytest.mark.parametrize("locale", ["en", "ru"])
 async def test_new_lockout_has_same_public_response_for_known_and_unknown_email(
-    async_client, user_factory, db_session, lockout_clock, endpoint, locale
+    async_client, user_factory, db_session, lockout_clock, monkeypatch, endpoint, locale
 ):
+    from app.models import auth as auth_models
+
     password = make_test_password()
     incorrect = make_test_password(excluding=(password,))
     user = await user_factory(hashed_password=await get_password_hash(password))
@@ -160,7 +163,9 @@ async def test_new_lockout_has_same_public_response_for_known_and_unknown_email(
     await _seed_attempts(db_session, user.email, user.id, oldest, (0, 0, 0, 0))
     await _seed_attempts(db_session, unknown_email, None, oldest, (0, 0, 0, 0))
 
-    known = await _login(async_client, endpoint, user.email, incorrect, locale)
-    unknown = await _login(async_client, endpoint, unknown_email, incorrect, locale)
+    with monkeypatch.context() as attempt_clock:
+        attempt_clock.setattr(auth_models, "datetime", lockout_clock)
+        known = await _login(async_client, endpoint, user.email, incorrect, locale)
+        unknown = await _login(async_client, endpoint, unknown_email, incorrect, locale)
     _assert_same_public_lockout(known, unknown, locale)
-    assert int(known.headers["retry-after"]) == 29
+    assert int(known.headers["retry-after"]) == 30

@@ -288,6 +288,164 @@ def test_extract_user_id_returns_canonical_sub_for_access_token():
     assert extract_user_id_for_ratelimit(request) == str(subject)
 
 
+def test_extract_user_id_prefers_cookie_over_bearer():
+    user_a = uuid4()
+    user_b = uuid4()
+    token_a = _signed({"sub": str(user_a)})
+    token_b = _signed({"sub": str(user_b)})
+
+    assert extract_user_id_for_ratelimit(
+        _FakeRequest(
+            {
+                "Cookie": f"access_token_v2={token_a}",
+                "Authorization": f"Bearer {token_b}",
+            }
+        )
+    ) == str(user_a)
+    assert extract_user_id_for_ratelimit(
+        _FakeRequest(
+            {
+                "Cookie": f"access_token_v2={token_a}",
+                "Authorization": "Bearer not-a-jwt",
+            }
+        )
+    ) == str(user_a)
+
+
+@pytest.mark.parametrize(
+    "cookie_header",
+    [
+        pytest.param(None, id="absent-cookie"),
+        pytest.param("access_token_v2=", id="empty-cookie"),
+        pytest.param("access_token_v2=   ", id="blank-cookie"),
+    ],
+)
+def test_extract_user_id_falls_back_to_bearer_when_cookie_absent_or_blank(
+    cookie_header,
+):
+    user_b = uuid4()
+    token_b = _signed({"sub": str(user_b)})
+    headers = {"Authorization": f"Bearer {token_b}"}
+    if cookie_header is not None:
+        headers["Cookie"] = cookie_header
+    assert extract_user_id_for_ratelimit(_FakeRequest(headers)) == str(user_b)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sensitive", [False, True])
+async def test_cookie_takes_precedence_over_bearer_in_bucketing(sensitive):
+    """Cookie access_token_v2 wins over Authorization Bearer in rate-limit buckets."""
+    user_a = _mint_pure_jwt(uuid4())
+    user_b = _mint_pure_jwt(uuid4())
+    app = _app(PROTECTED_PATH, sensitive=sensitive)
+    async with _client(app, "198.51.100.9") as client:
+        # Two requests with user_a cookie + user_b bearer exhaust user_a's budget (limit=2).
+        first = await client.post(
+            PROTECTED_PATH,
+            headers={
+                "Cookie": f"access_token_v2={user_a}",
+                "Authorization": f"Bearer {user_b}",
+            },
+        )
+        second = await client.post(
+            PROTECTED_PATH,
+            headers={
+                "Cookie": f"access_token_v2={user_a}",
+                "Authorization": f"Bearer {user_b}",
+            },
+        )
+        # Third request as user_a (cookie only) is blocked -> proved user_a was bucketed.
+        third_a = await client.post(
+            PROTECTED_PATH,
+            headers={"Cookie": f"access_token_v2={user_a}"},
+        )
+        # user_b's bucket is untouched.
+        first_b = await client.post(
+            PROTECTED_PATH,
+            headers=_bearer(user_b),
+        )
+    assert [
+        first.status_code,
+        second.status_code,
+        third_a.status_code,
+        first_b.status_code,
+    ] == [
+        200,
+        200,
+        429,
+        200,
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sensitive", [False, True])
+async def test_cookie_with_invalid_bearer_buckets_under_cookie_user_not_ip(sensitive):
+    """Valid cookie + invalid Bearer must bucket under the cookie user, not IP."""
+    user_a = _mint_pure_jwt(uuid4())
+    app = _app(PROTECTED_PATH, sensitive=sensitive)
+    async with _client(app, "198.51.100.9") as client:
+        first = await client.post(
+            PROTECTED_PATH,
+            headers={
+                "Cookie": f"access_token_v2={user_a}",
+                "Authorization": "Bearer not-a-jwt",
+            },
+        )
+        second = await client.post(
+            PROTECTED_PATH,
+            headers={
+                "Cookie": f"access_token_v2={user_a}",
+                "Authorization": "Bearer not-a-jwt",
+            },
+        )
+        third_a = await client.post(
+            PROTECTED_PATH,
+            headers={"Cookie": f"access_token_v2={user_a}"},
+        )
+        # IP bucket from the same peer must remain untouched.
+        ip_first = await client.post(PROTECTED_PATH)
+        ip_second = await client.post(PROTECTED_PATH)
+    assert [
+        first.status_code,
+        second.status_code,
+        third_a.status_code,
+        ip_first.status_code,
+        ip_second.status_code,
+    ] == [200, 200, 429, 200, 200]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sensitive", [False, True])
+@pytest.mark.parametrize(
+    "cookie_header",
+    [
+        pytest.param(None, id="absent-cookie"),
+        pytest.param("access_token_v2=", id="empty-cookie"),
+        pytest.param("access_token_v2=   ", id="blank-cookie"),
+    ],
+)
+async def test_absent_or_empty_cookie_falls_back_to_bearer_in_bucketing(
+    sensitive, cookie_header
+):
+    """Absent or empty/blank cookie falls back to valid Bearer user bucket."""
+    user_b = _mint_pure_jwt(uuid4())
+    app = _app(PROTECTED_PATH, sensitive=sensitive)
+    headers = _bearer(user_b)
+    if cookie_header is not None:
+        headers["Cookie"] = cookie_header
+    async with _client(app, "198.51.100.9") as client:
+        first = await client.post(PROTECTED_PATH, headers=headers)
+        second = await client.post(PROTECTED_PATH, headers=headers)
+        third_b = await client.post(PROTECTED_PATH, headers=_bearer(user_b))
+        ip_request = await client.post(PROTECTED_PATH)
+    assert [
+        first.status_code,
+        second.status_code,
+        third_b.status_code,
+        ip_request.status_code,
+    ] == [200, 200, 429, 200]
+
+
 # ---------------------------------------------------------------------------
 # Forwarded client addresses
 # ---------------------------------------------------------------------------

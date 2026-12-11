@@ -1,6 +1,7 @@
 import { m, HTMLMotionProps, Variants } from "framer-motion"
 import { ReactNode } from "react"
 import { motion as motionTokens } from "@/theme/tokens"
+import useMediaQuery from "@/hooks/useMediaQuery"
 
 interface FadeInProps extends HTMLMotionProps<"div"> {
   children: ReactNode
@@ -26,6 +27,7 @@ export function FadeIn({
   // normal composed entrance for production and let explicit caller props
   // continue to override this audit default via the spread below.
   const isLhci = import.meta.env.VITE_LHCI === "true"
+  const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   const getInitial = () => {
     switch (direction) {
@@ -48,21 +50,23 @@ export function FadeIn({
       opacity: 1,
       y: 0,
       x: 0,
-      transition: {
-        duration,
-        delay,
-        ease: [0.22, 1, 0.36, 1], // ease-out-quart
-      },
+      transition: prefersReduced
+        ? { duration: 0 }
+        : {
+            duration,
+            delay,
+            ease: [0.22, 1, 0.36, 1], // ease-out-quart
+          },
     },
     exit: {
       opacity: 0,
-      transition: { duration: motionTokens.durationFast },
+      transition: { duration: prefersReduced ? 0 : motionTokens.durationFast },
     },
   }
 
   return (
     <m.div
-      initial={isLhci ? false : "hidden"}
+      initial={isLhci || prefersReduced ? false : "hidden"}
       animate="visible"
       exit="exit"
       variants={variants}

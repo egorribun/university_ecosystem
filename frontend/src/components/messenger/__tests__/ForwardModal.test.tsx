@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, within } from "@testing-library/react"
+import { renderToString } from "react-dom/server"
 import userEvent from "@testing-library/user-event"
 import { describe, it, expect, vi } from "vitest"
 import { ForwardModal } from "../ForwardModal"
@@ -146,6 +147,27 @@ describe("ForwardModal", () => {
     expect(images).toHaveLength(2)
     expect(images[0]?.getAttribute("src")).toBe("john.png")
     expect(images[1]?.getAttribute("src")).toBe("jane.png")
+  })
+
+  it("shows a group destination with the group glyph, not a person placeholder", () => {
+    render(
+      <ForwardModal
+        open={true}
+        onClose={() => {}}
+        contacts={[
+          mockContacts[0]!,
+          { ...mockContacts[1]!, id: "group-1", name: "Study group", avatar: "", isGroup: true },
+        ]}
+        onSelect={() => {}}
+      />
+    )
+
+    const groupRow = screen.getByText("Study group").closest("button")!
+    expect(within(groupRow).queryByTestId("smart-image")).toBeNull()
+    expect(groupRow.querySelector('[aria-hidden="true"].rounded-full svg')).toBeTruthy()
+    // A direct chat keeps the person's photo.
+    const personRow = screen.getByText("John Doe").closest("button")!
+    expect(within(personRow).getByTestId("smart-image")).toHaveAttribute("src", "john.png")
   })
 
   it("marks the current chat with (current)", () => {
@@ -336,5 +358,40 @@ describe("ForwardModal", () => {
     )
     expect(screen.queryByText("Hey there!")).not.toBeInTheDocument()
     mediaQueryState.reduced = false
+  })
+
+  it("ignores Escape when defaultPrevented is already true", () => {
+    const onClose = vi.fn()
+    render(
+      <ForwardModal open={true} onClose={onClose} contacts={mockContacts} onSelect={() => {}} />
+    )
+
+    const escEvent = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    escEvent.preventDefault()
+    document.dispatchEvent(escEvent)
+
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("returns null during SSR when document is undefined", () => {
+    vi.stubGlobal("document", undefined)
+    try {
+      expect(
+        renderToString(
+          <ForwardModal
+            open={true}
+            onClose={() => {}}
+            contacts={mockContacts}
+            onSelect={() => {}}
+          />
+        )
+      ).toBe("")
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

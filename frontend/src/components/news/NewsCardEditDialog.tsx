@@ -52,7 +52,11 @@ function Field({ label, htmlFor, children, error, required = false }: FieldProps
         {required ? <span className="ml-1 text-(--error-text)">*</span> : null}
       </label>
       {children}
-      {error ? <p className={errorClass}>{error}</p> : null}
+      {error ? (
+        <p role="alert" className={errorClass}>
+          {error}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -106,6 +110,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
         image: null,
       })
       setImagePreview(null)
+      setSubmissionError(null)
     }
   }, [open, initialData, reset])
 
@@ -181,7 +186,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
         content: data.content,
         title_en: data.title_en || null,
         content_en: data.content_en || null,
-        image_url: imgUrl,
+        image_url: imgUrl || null,
       }
 
       try {
@@ -373,7 +378,11 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
               />
             ) : null}
           </div>
-          {errors.image?.message ? <p className={errorClass}>{t(errors.image.message)}</p> : null}
+          {errors.image?.message ? (
+            <p role="alert" className={errorClass}>
+              {t(errors.image.message)}
+            </p>
+          ) : null}
         </form>
       )}
     </Dialog>

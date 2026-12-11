@@ -15,6 +15,7 @@ describe("useAnimatedFloat", () => {
   })
 
   afterEach(() => {
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
 
@@ -51,5 +52,13 @@ describe("useAnimatedFloat", () => {
     expect(easeOutExpo(0.5)).toBeGreaterThan(0)
     expect(easeOutExpo(1)).toBe(1)
     expect(easeOutExpo(2)).toBe(1)
+  })
+
+  it("jumps directly to target without NaN when durationSeconds is non-positive or non-finite", () => {
+    const { result: zeroResult } = renderHook(() => useAnimatedFloat(42, 0))
+    expect(zeroResult.current).toBe(42)
+
+    const { result: nanResult } = renderHook(() => useAnimatedFloat(15, Number.NaN))
+    expect(nanResult.current).toBe(15)
   })
 })

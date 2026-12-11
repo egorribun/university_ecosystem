@@ -199,7 +199,7 @@ export function WeatherParticles({ condition, isDark }: WeatherParticlesProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const particlesRef = useRef<Particle[]>(createEmptyParticleBuffer())
   const frameRef = useRef<number>(0)
-  const pausedRef = useRef(false)
+  const pausedRef = useRef(typeof document !== "undefined" ? document.hidden : false)
 
   // Storm flash state
   const flashRef = useRef<StormFlashState | null>(null)
@@ -250,6 +250,9 @@ export function WeatherParticles({ condition, isDark }: WeatherParticlesProps) {
         cancelAnimationFrame(frameRef.current)
         frameRef.current = 0
       } else {
+        // Cancel any previously scheduled frame to avoid duplicate 60fps loops
+        // across rapid visibilitychange transitions.
+        cancelAnimationFrame(frameRef.current)
         // The render loop caps delta at 50ms, so resuming cannot create a
         // large position jump even when no frame ran while the tab was hidden.
         frameRef.current = requestAnimationFrame(render)
@@ -298,6 +301,12 @@ export function WeatherParticles({ condition, isDark }: WeatherParticlesProps) {
       }
 
       /* -- update & draw particles -- */
+      if (isFog || isSnow) {
+        ctx.fillStyle = color
+      } else {
+        ctx.strokeStyle = color
+        ctx.lineWidth = 1
+      }
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i]!
 
@@ -324,22 +333,13 @@ export function WeatherParticles({ condition, isDark }: WeatherParticlesProps) {
         // Draw
         ctx.globalAlpha = p.opacity
 
-        if (isFog) {
-          // Large semi-transparent circles
-          ctx.fillStyle = color
-          ctx.beginPath()
-          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2)
-          ctx.fill()
-        } else if (isSnow) {
-          // Small circles
-          ctx.fillStyle = color
+        if (isFog || isSnow) {
+          // Semi-transparent circles (fog) or small snow flakes
           ctx.beginPath()
           ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2)
           ctx.fill()
         } else {
           // Rain / storm — short vertical lines
-          ctx.strokeStyle = color
-          ctx.lineWidth = 1
           ctx.beginPath()
           ctx.moveTo(p.x, p.y)
           ctx.lineTo(p.x + p.drift * 0.5, p.y + p.size)

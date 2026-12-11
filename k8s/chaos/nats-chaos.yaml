@@ -2,16 +2,21 @@ apiVersion: chaos-mesh.org/v1alpha1
 kind: NetworkChaos
 metadata:
   name: nats-network-partition
+  namespace: university-ecosystem
 spec:
   action: partition
   mode: all
   selector:
+    namespaces:
+      - university-ecosystem
     labelSelectors:
       app.kubernetes.io/name: nats
   direction: both
   target:
     mode: all
     selector:
+      namespaces:
+        - university-ecosystem
       labelSelectors:
-        app.kubernetes.io/name: backend
+        app.kubernetes.io/component: backend
   duration: "30s"

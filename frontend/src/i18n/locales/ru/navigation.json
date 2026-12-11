@@ -16,6 +16,7 @@
     "account": "Аккаунт",
     "settings": "Настройки",
     "logout": "Выйти",
+    "logoutFailed": "Не удалось выйти. Попробуйте ещё раз.",
     "search": "Поиск",
     "notifications": "Уведомления",
     "featureFlags": "Флаги",
@@ -38,7 +39,11 @@
     "mobileMenuDescription": "Навигация и действия с аккаунтом",
     "overflowMenu": "Дополнительная навигация",
     "close": "Закрыть",
-    "messenger": "Открыть мессенджер"
+    "messenger": "Открыть мессенджер",
+    "messengerUnread_one": "Открыть мессенджер: {{shown}} непрочитанное",
+    "messengerUnread_few": "Открыть мессенджер: {{shown}} непрочитанных",
+    "messengerUnread_many": "Открыть мессенджер: {{shown}} непрочитанных",
+    "messengerUnread_other": "Открыть мессенджер: {{shown}} непрочитанного"
   },
   "footer": {
     "navigationTitle": "Разделы",

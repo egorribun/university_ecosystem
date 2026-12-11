@@ -221,7 +221,9 @@ def strip_image_metadata(
             return output.getvalue()
     except ImagePixelLimitError:
         raise
-    except (Image.DecompressionBombError, EOFError, OSError, SyntaxError) as exc:
+    except Image.DecompressionBombError as exc:
+        raise ImagePixelLimitError.from_decompression_bomb(max_pixels) from exc
+    except (EOFError, OSError, SyntaxError) as exc:
         raise ValueError("Invalid image data") from exc
 
 

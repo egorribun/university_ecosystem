@@ -274,14 +274,12 @@ def extract_user_id_for_ratelimit(request: Request) -> str | None:
     Falls back to ``None`` when the token is absent, unparseable or of another
     kind -- the caller should then fall back to an IP-based key.
     """
-    token: str | None = None
-
-    auth_header = request.headers.get("authorization", "")
-    if auth_header.lower().startswith("bearer "):
-        token = auth_header[7:].strip() or None
+    token: str | None = (request.cookies.get("access_token_v2") or "").strip() or None
 
     if not token:
-        token = request.cookies.get("access_token_v2")
+        auth_header = request.headers.get("authorization", "")
+        if auth_header.lower().startswith("bearer "):
+            token = auth_header[7:].strip() or None
 
     if not token:
         return None

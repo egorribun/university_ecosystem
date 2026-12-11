@@ -738,4 +738,22 @@ describe("SearchDialog user behavior", () => {
     expect(summary.textContent).toBe(supplied)
     expect(summary.childElementCount).toBe(0)
   })
+
+  it("ignores Escape when defaultPrevented is already true", async () => {
+    await renderSearch()
+    openSearch()
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+    const escEvent = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    escEvent.preventDefault()
+    act(() => {
+      document.dispatchEvent(escEvent)
+    })
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
 })

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -16,6 +17,7 @@ from sqlalchemy import (
     or_,
     select,
     text,
+    true,
     update,
 )
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -346,6 +348,15 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         ):
             return await self._get_chats_for_user_impl(user_id, cursor, limit)
 
+    def _dialect_name(self) -> str | None:
+        get_bind = getattr(self.db, "get_bind", None)
+        bind = (
+            get_bind()
+            if callable(get_bind) and not inspect.iscoroutinefunction(get_bind)
+            else None
+        )
+        return cast("str | None", getattr(getattr(bind, "dialect", None), "name", None))
+
     async def _get_chats_for_user_impl(
         self,
         user_id: uuid.UUID,
@@ -376,34 +387,43 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             .cte("msg_stats")
         )
 
-        # CTE-2: latest message ID per chat via a portable window function.
-        # PostgreSQL's DISTINCT ON silently degrades on SQLite and is becoming a
-        # SQLAlchemy compile error for non-PostgreSQL dialects. ROW_NUMBER keeps
-        # this projection portable across production PostgreSQL and test SQLite.
-        # The ID tie-break remains deterministic for equal timestamps.
-        ranked_msg_cte = (
-            select(
-                Message.chat_id.label("chat_id"),
-                Message.id.label("last_message_id"),
-                func.row_number()
-                .over(
-                    partition_by=Message.chat_id,
-                    order_by=(Message.created_at.desc(), Message.id.desc()),
+        # PERF-014: On PostgreSQL use LEFT JOIN LATERAL ... LIMIT 1 backed by
+        # idx_messages_chat_pagination_covering instead of sorting every lifetime
+        # message via ROW_NUMBER(). Keep the portable window CTE on SQLite.
+        use_pg_lateral = self._dialect_name() == "postgresql"
+        last_msg_source: Any
+        if use_pg_lateral:
+            last_msg_source = (
+                select(Message.id.label("last_message_id"))
+                .where(Message.chat_id == Chat.id)
+                .order_by(Message.created_at.desc(), Message.id.desc())
+                .limit(1)
+                .lateral("last_msg")
+            )
+        else:
+            ranked_msg_cte = (
+                select(
+                    Message.chat_id.label("chat_id"),
+                    Message.id.label("last_message_id"),
+                    func.row_number()
+                    .over(
+                        partition_by=Message.chat_id,
+                        order_by=(Message.created_at.desc(), Message.id.desc()),
+                    )
+                    .label("message_rank"),
                 )
-                .label("message_rank"),
+                .select_from(Message)
+                .join(user_chat_ids_cte, user_chat_ids_cte.c.chat_id == Message.chat_id)
+                .cte(_RANKED_MSG_CTE_NAME)
             )
-            .select_from(Message)
-            .join(user_chat_ids_cte, user_chat_ids_cte.c.chat_id == Message.chat_id)
-            .cte(_RANKED_MSG_CTE_NAME)
-        )
-        last_msg_cte = (
-            select(
-                ranked_msg_cte.c.chat_id,
-                ranked_msg_cte.c.last_message_id,
+            last_msg_source = (
+                select(
+                    ranked_msg_cte.c.chat_id,
+                    ranked_msg_cte.c.last_message_id,
+                )
+                .where(ranked_msg_cte.c.message_rank == 1)
+                .cte("last_msg")
             )
-            .where(ranked_msg_cte.c.message_rank == 1)
-            .cte("last_msg")
-        )
 
         # CTE-3 (Wave 210 G2): per-recipient unread for GROUP chats only. A
         # message counts as unread when it is from another sender AND either the
@@ -456,13 +476,16 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                     ),
                     else_=func.coalesce(msg_stats_cte.c.unread_count, 0),
                 ).label("unread_count"),
-                last_msg_cte.c.last_message_id.label("last_message_id"),
+                last_msg_source.c.last_message_id.label("last_message_id"),
                 msg_stats_cte.c.last_message_at.label("last_message_at"),
             )
             .join(chat_participants, Chat.id == chat_participants.c.chat_id)
             .outerjoin(msg_stats_cte, Chat.id == msg_stats_cte.c.chat_id)
             .outerjoin(group_unread_cte, Chat.id == group_unread_cte.c.chat_id)
-            .outerjoin(last_msg_cte, Chat.id == last_msg_cte.c.chat_id)
+            .outerjoin(
+                last_msg_source,
+                true() if use_pg_lateral else Chat.id == last_msg_source.c.chat_id,
+            )
             .where(chat_participants.c.user_id == user_id)
             .options(selectinload(Chat.participants))
         )
@@ -946,24 +969,35 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                 count_query = count_query.where(Message.created_at > old_last_read_at)
             affected = (await self.db.execute(count_query)).scalar_one()
 
-            # (b) upsert the high-water-mark (check-then-INSERT|UPDATE, SQLite-safe).
-            if old_last_read_at is None:
-                await self.db.execute(
-                    insert(ChatReadReceipt).values(
-                        chat_id=chat_id, user_id=user_id, last_read_at=read_at
+            # (b) BE-SVC-016: atomic dialect-aware upsert with monotonic
+            # high-water-mark advancement so concurrent mark-read requests
+            # cannot race into IntegrityError or regress last_read_at.
+            monotonic_read_at = case(
+                (ChatReadReceipt.last_read_at < read_at, read_at),
+                else_=ChatReadReceipt.last_read_at,
+            )
+            receipt_stmt: Any
+            if self._dialect_name() == "sqlite":
+                from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+                receipt_stmt = (
+                    sqlite_insert(ChatReadReceipt)
+                    .values(chat_id=chat_id, user_id=user_id, last_read_at=read_at)
+                    .on_conflict_do_update(
+                        index_elements=["chat_id", "user_id"],
+                        set_={"last_read_at": monotonic_read_at},
                     )
                 )
             else:
-                await self.db.execute(
-                    update(ChatReadReceipt)
-                    .where(
-                        and_(
-                            ChatReadReceipt.chat_id == chat_id,
-                            ChatReadReceipt.user_id == user_id,
-                        )
+                receipt_stmt = (
+                    pg_insert(ChatReadReceipt)
+                    .values(chat_id=chat_id, user_id=user_id, last_read_at=read_at)
+                    .on_conflict_do_update(
+                        index_elements=["chat_id", "user_id"],
+                        set_={"last_read_at": monotonic_read_at},
                     )
-                    .values(last_read_at=read_at)
                 )
+            await self.db.execute(receipt_stmt)
             return read_at, int(affected)
 
         # DM path — byte-identical to Wave 203.
@@ -1002,7 +1036,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         no existence leak).
         ``edited_at`` is None when nothing matched.
         """
-        await self._set_rls_user(author_id)
+        await self._set_message_rls_user(author_id)
         stmt = (
             select(Message)
             .where(
@@ -1040,7 +1074,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         non-author a no-op (``affected == 0`` → caller raises 404). Returns
         ``(deleted_at, affected)``.
         """
-        await self._set_rls_user(author_id)
+        await self._set_message_rls_user(author_id)
         stmt = (
             select(Message)
             .where(
@@ -1097,11 +1131,32 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         created_at column defaults (generate_uuid7 / utc_now) are applied by the
         Core insert for the omitted columns.
         """
-        stmt = (
-            pg_insert(MessageReaction)
-            .values(message_id=message_id, user_id=user_id, emoji=emoji)
-            .on_conflict_do_nothing(index_elements=["user_id", "message_id", "emoji"])
+        stmt: Any
+        get_bind = getattr(self.db, "get_bind", None)
+        bind = (
+            get_bind()
+            if callable(get_bind) and not inspect.iscoroutinefunction(get_bind)
+            else None
         )
+        dialect_name = getattr(getattr(bind, "dialect", None), "name", None)
+        if dialect_name == "sqlite":
+            from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+            stmt = (
+                sqlite_insert(MessageReaction)
+                .values(message_id=message_id, user_id=user_id, emoji=emoji)
+                .on_conflict_do_nothing(
+                    index_elements=["user_id", "message_id", "emoji"]
+                )
+            )
+        else:
+            stmt = (
+                pg_insert(MessageReaction)
+                .values(message_id=message_id, user_id=user_id, emoji=emoji)
+                .on_conflict_do_nothing(
+                    index_elements=["user_id", "message_id", "emoji"]
+                )
+            )
         result = await self.db.execute(stmt)
         return int(getattr(result, "rowcount", 0) or 0) > 0
 
@@ -1153,7 +1208,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                     MessageReaction.emoji == emoji,
                 )
             )
-            .options(selectinload(User.profile))
+            .options(selectinload(cast(Any, User.profile)))
             .order_by(MessageReaction.created_at.asc())
         )
         result = await self.db.execute(stmt)

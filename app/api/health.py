@@ -421,7 +421,7 @@ async def healthz(
 
     _health_cache.update(
         {
-            "expires_at": now + 5.0,
+            "expires_at": time.monotonic() + 5.0,
             "payload": full_payload,
             "status_code": http_status,
         }
@@ -448,6 +448,9 @@ async def public_healthz(
     return await healthz(brief=True)
 
 
+_READY_DB_TIMEOUT_SECONDS: float = 5.0
+
+
 # /ready is exempt from rate limiting (RateLimitMiddleware._HEALTH_PATHS);
 # /health/ready is not.
 @router.get("/ready", summary="Legacy Readiness Check", responses=INVALID_HOST)
@@ -461,5 +464,16 @@ async def ready() -> dict[str, str]:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Shutting down",
         )
-    await wait_db(max_attempts=1)
+    try:
+        async with asyncio.timeout(_READY_DB_TIMEOUT_SECONDS):
+            await wait_db(max_attempts=1)
+    except (
+        RuntimeError,
+        TimeoutError,
+        OSError,
+    ):  # RZ-22-01: bounded DB readiness check
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database unavailable",
+        ) from None
     return {"status": "ready"}

@@ -27,7 +27,7 @@ $ErrorActionPreference = "Stop"
 
 $root = & git rev-parse --show-toplevel 2>$null
 if (-not $root) {
-  Write-Error "scripts/dc.ps1: ERROR - not in a git repository. Aborting."
+  [Console]::Error.WriteLine("scripts/dc.ps1: ERROR - not in a git repository. Aborting.")
   exit 1
 }
 
@@ -39,7 +39,7 @@ $root = $root -replace '/', '\'
 Set-Location $root
 $envFile = Join-Path $root ".env.docker"
 if (-not (Test-Path -LiteralPath $envFile)) {
-  Write-Error "scripts/dc.ps1: ERROR - .env.docker is missing. Run .\start-docker.ps1 once to generate it."
+  [Console]::Error.WriteLine("scripts/dc.ps1: ERROR - .env.docker is missing. Run .\start-docker.ps1 once to generate it.")
   exit 1
 }
 
@@ -58,7 +58,7 @@ for ($index = 0; $index -lt $args.Count; $index++) {
       $option -like "-f*" -or $option -eq "--file" -or $option -like "--file=*" -or
       $option -eq "--project-directory" -or $option -like "--project-directory=*" -or
       $option -eq "--env-file" -or $option -like "--env-file=*") {
-    Write-Error "scripts/dc.ps1: Compose topology overrides are not supported; use start-docker.ps1 -ExtraCompose."
+    [Console]::Error.WriteLine("scripts/dc.ps1: Compose topology overrides are not supported; use start-docker.ps1 -ExtraCompose.")
     exit 2
   }
   if ($option -in @("-p", "--project-name")) {
@@ -69,7 +69,7 @@ for ($index = 0; $index -lt $args.Count; $index++) {
     continue
   }
   if ($option.StartsWith("-")) {
-    Write-Error "scripts/dc.ps1: Unsupported global Compose option; refusing an unreviewed command shape."
+    [Console]::Error.WriteLine("scripts/dc.ps1: Unsupported global Compose option; refusing an unreviewed command shape.")
     exit 2
   }
   $composeCommand = $option
@@ -90,12 +90,12 @@ for ($index = 0; $index -lt $args.Count; $index++) {
       $option -eq "--project-directory" -or $option -like "--project-directory=*" -or
       $option -eq "--env-file" -or $option -like "--env-file=*" -or
       ($option -like "-f*" -and $composeCommand -notin @("logs", "exec"))) {
-    Write-Error "scripts/dc.ps1: Compose topology overrides are not supported; use start-docker.ps1 -ExtraCompose."
+    [Console]::Error.WriteLine("scripts/dc.ps1: Compose topology overrides are not supported; use start-docker.ps1 -ExtraCompose.")
     exit 2
   }
 }
 if ($composeCommand -eq "down" -and $deletesVolumes) {
-  Write-Error "scripts/dc.ps1: Refusing destructive Compose down --volumes; use a separately reviewed data cleanup procedure."
+  [Console]::Error.WriteLine("scripts/dc.ps1: Refusing destructive Compose down --volumes; use a separately reviewed data cleanup procedure.")
   exit 2
 }
 if ($composeCommand -notin $safeCommand) {
@@ -126,7 +126,7 @@ if ($composeCommand -notin $safeCommand) {
   # Docker's name filter matches substrings; compare every name exactly.
   $existing = @(docker volume ls --format "{{.Name}}" 2>$null)
   if ($LASTEXITCODE -ne 0) {
-    Write-Error "scripts/dc.ps1: Cannot inspect Docker volumes; refusing to start storage without checking for a legacy MinIO volume."
+    [Console]::Error.WriteLine("scripts/dc.ps1: Cannot inspect Docker volumes; refusing to start storage without checking for a legacy MinIO volume.")
     exit 2
   }
   $legacy = @($legacyVolumes | Where-Object { $existing -ccontains $_ })
@@ -146,7 +146,7 @@ if ($composeCommand -notin $safeCommand) {
         [string]::Join("`n", $actualAttestation) -ceq [string]::Join("`n", $expectedAttestation)
     }
     if (($existing -cnotcontains $storageVolume) -or -not $attestationMatches) {
-      Write-Error "scripts/dc.ps1: Legacy MinIO volume $($legacy -join ', ') requires existing target '$storageVolume' and exact verified attestation .secrets/s3-cutover-attestation.txt. Follow docs/runbooks/s3-seaweedfs-cutover.md first."
+      [Console]::Error.WriteLine("scripts/dc.ps1: Legacy MinIO volume $($legacy -join ', ') requires existing target '$storageVolume' and exact verified attestation .secrets/s3-cutover-attestation.txt. Follow docs/runbooks/s3-seaweedfs-cutover.md first.")
       exit 2
     }
   }

@@ -28,7 +28,7 @@ import app.models as models
 from app.api.deps import (
     get_current_user_from_dishka,
 )
-from app.api.deps.auth import get_permission_checker
+from app.api.deps.auth import ensure_admin, get_permission_checker
 from app.api.deps.etag import _set_language_headers, cached_endpoint
 from app.api.utils import save_upload
 from app.api.validation import (
@@ -48,6 +48,7 @@ from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
 from app.core.ratelimit import sensitive_route_limit
 from app.deps.cache import etag_matches, format_etag, get_cache
+from app.models.enums import UserRole
 from app.repositories.event_repository import EventRepository
 from app.schemas import schemas
 from app.schemas.dtos import EventFileDTO
@@ -207,9 +208,12 @@ async def create_event(
     request: Request,
     events: FromDishka[EventService],
     user: models.User = Depends(get_current_user_from_dishka),
+    checker: PermissionChecker = Depends(get_permission_checker),
 ) -> schemas.EventOut:
     locale = resolve_locale(request=request, user=user)
     require_teacher_or_admin(user, locale)
+    if user.role == UserRole.ADMIN:
+        await ensure_admin(checker, user, request)
     if data.image_url:
         # Images attach after creation, through the upload bound to the event id.
         raise_http_error(
@@ -519,15 +523,13 @@ async def upload_event_file(
     event = await db.get(models.Event, event_id)
     ensure_exists(event, "events", locale)
     assert event is not None  # noqa: S101
-    if not await checker.check_permission(
-        resource_type="event",
-        resource_id=str(event.id),
+    await _require_event_permission(
+        checker,
+        event_id=event.id,
         permission="edit",
-        user_id=str(user.id),
-        # A creator's committed grant must be visible to this mutation check.
-        fully_consistent=True,
-    ):
-        raise_forbidden(locale)
+        user_id=user.id,
+        locale=locale,
+    )
     await scan_for_malware(file, locale=locale, size_bytes=file.size)
     url = await save_attachment(file, "event_files", f"event_{event_id}", locale=locale)
     ef = models.EventFile(event_id=event_id, file_url=url)
@@ -544,6 +546,36 @@ async def upload_event_file(
         await delete_static_file(str(url))
         raise
     return ef
+
+
+async def _require_event_permission(
+    checker: PermissionChecker,
+    *,
+    event_id: uuid.UUID | int,
+    permission: str,
+    user_id: uuid.UUID | int,
+    locale: str,
+) -> None:
+    """Enforce a consistent SpiceDB event permission, failing closed with 503."""
+    try:
+        allowed = await checker.check_permission(
+            resource_type="event",
+            resource_id=str(event_id),
+            permission=permission,
+            user_id=str(user_id),
+            # A creator's committed grant must be visible to mutation checks.
+            fully_consistent=True,
+        )
+    except SpiceDBUnavailableError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "error": "authz_unavailable",
+                "message": "Authorization service temporarily unavailable",
+            },
+        ) from None
+    if not allowed:
+        raise_forbidden(locale)
 
 
 async def _require_event_file_view(
@@ -683,15 +715,13 @@ async def upload_event_image(
     assert event is not None  # noqa: S101
 
     # Check if user has edit rights for this specific event
-    if not await checker.check_permission(
-        resource_type="event",
-        resource_id=str(event.id),
+    await _require_event_permission(
+        checker,
+        event_id=event.id,
         permission="edit",
-        user_id=str(user.id),
-        # A creator's committed grant must be visible to this mutation check.
-        fully_consistent=True,
-    ):
-        raise_forbidden(locale)
+        user_id=user.id,
+        locale=locale,
+    )
 
     await scan_for_malware(file, locale=locale, size_bytes=file.size)
 
@@ -716,21 +746,20 @@ async def update_event(
     user: models.User = Depends(get_current_user_from_dishka),
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> schemas.EventOut:
+    _validate_id_type(event_id, request)
     locale = resolve_locale(request=request, user=user)
     q = await db.get(models.Event, event_id)
     ensure_exists(q, "events", locale)
     assert q is not None  # noqa: S101
 
     # ReBAC: Migrated from require_owner_or_admin
-    if not await checker.check_permission(
-        resource_type="event",
-        resource_id=str(event_id),
+    await _require_event_permission(
+        checker,
+        event_id=event_id,
         permission="edit",
-        user_id=str(user.id),
-        # A creator's committed grant must be visible to this mutation check.
-        fully_consistent=True,
-    ):
-        raise_forbidden(locale)
+        user_id=user.id,
+        locale=locale,
+    )
 
     if (
         data.image_url
@@ -751,7 +780,10 @@ async def update_event(
     try:
         event_dto = await events.update_event(ev_id, data)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        logger.debug("Event update validation failed: %s", exc)
+        raise_http_error(
+            status.HTTP_400_BAD_REQUEST, "validation.events.end_after_start", locale
+        )
 
     if old_image_url and event_dto.image_url != old_image_url:
         await delete_unreferenced_owned_event_image(
@@ -798,15 +830,13 @@ async def delete_event(
     q = await events.get_event_by_id(event_id)
     ensure_exists(q, "events", locale)
 
-    if not await checker.check_permission(
-        resource_type="event",
-        resource_id=str(event_id),
+    await _require_event_permission(
+        checker,
+        event_id=event_id,
         permission="delete",
-        user_id=str(user.id),
-        # A creator's committed grant must be visible to this destructive check.
-        fully_consistent=True,
-    ):
-        raise_forbidden(locale)
+        user_id=user.id,
+        locale=locale,
+    )
 
     await events.delete_event(event_id)
     await _increment_events_list_version()
@@ -861,15 +891,13 @@ async def delete_event_file(
     # proceeded — an authorization bypass.
     ensure_exists(event, "events", locale)
     assert event is not None  # noqa: S101  # narrowing for type checkers
-    if not await checker.check_permission(
-        resource_type="event",
-        resource_id=str(event.id),
+    await _require_event_permission(
+        checker,
+        event_id=event.id,
         permission="edit",
-        user_id=str(user.id),
-        # A creator's committed grant must be visible to this mutation check.
-        fully_consistent=True,
-    ):
-        raise_forbidden(locale)
+        user_id=user.id,
+        locale=locale,
+    )
     file_url = ef.file_url
     # RZ-003 Fix: Delete from storage BEFORE committing the DB transaction.
     # This prevents orphaned files in storage if the DB commit fails or is

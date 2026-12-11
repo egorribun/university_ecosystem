@@ -20,7 +20,8 @@ import {
 import { useAuth } from "@/contexts/AuthContext"
 import { buildAvatarUrl } from "@/utils/avatar"
 import { cn } from "@/utils/cn"
-import { TextField, SectionCard, Avatar, Alert, Snackbar } from "@/components/settings"
+import { SectionCard, Avatar, Alert, Snackbar } from "@/components/settings"
+import { Input } from "@/components/ui/Input"
 import { DataTable } from "@/components/ui/data-table/DataTable"
 import { DataTableColumnHeader } from "@/components/ui/data-table/DataTableColumnHeader"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
@@ -66,7 +67,10 @@ export function AdminUsersFeature() {
   // useCallback fetchUsers/fetchGroups + useState + useEffect chain. Cache
   // identity preserved via factory queryKey ["admin", "users", filters] +
   // ["admin", "groups"]. Mutation paths invalidate via invalidateAllAdminUsers.
-  const { data: users = [] } = useAdminUsersQuery(debouncedFilters)
+  const usersQuery = useAdminUsersQuery(debouncedFilters)
+  const users = usersQuery.data ?? []
+  // A failed first load is not an empty result: it gets its own message.
+  const usersUnavailable = usersQuery.isError && usersQuery.data === undefined
   const { data: groups = [] } = useAdminGroupsQuery()
   const { user: userContext } = useAuth()
   const actingUserId = userContext?.id
@@ -170,7 +174,7 @@ export function AdminUsersFeature() {
     []
   )
 
-  const handleRoleChange = (value: UserRole) => {
+  const handleRoleChange = (value: UserRole | "") => {
     setFilters((previousFilters) => ({ ...previousFilters, role: value }))
   }
 
@@ -226,6 +230,7 @@ export function AdminUsersFeature() {
               value={user.group_id ? String(user.group_id) : ""}
               onChange={(event) => void handleGroupChange(user.id, event.target.value)}
               className={SELECT_CLASS}
+              aria-label={t("users.table.groupFor", { name: user.full_name })}
             >
               <option value="">-</option>
               {groups.map((group) => (
@@ -271,13 +276,21 @@ export function AdminUsersFeature() {
             </h1>
 
             <SectionCard className="flex-row flex-wrap items-end gap-4">
-              <TextField
-                id="full-name-filter"
-                label={t("users.filters.fullName")}
-                value={filters.full_name}
-                onChange={handleFilterChange("full_name")}
-                className="min-w-(--min-w-sidebar) flex-1"
-              />
+              {/* Same label, height and surface as the two select filters. */}
+              <div className="flex flex-col gap-1.5 min-w-(--min-w-sidebar) flex-1">
+                <label htmlFor="full-name-filter" className={FIELD_LABEL_CLASS}>
+                  {t("users.filters.fullName")}
+                </label>
+                <Input
+                  id="full-name-filter"
+                  type="search"
+                  size="sm"
+                  fullWidth
+                  autoComplete="off"
+                  value={filters.full_name}
+                  onChange={handleFilterChange("full_name")}
+                />
+              </div>
               <div className="flex flex-col gap-1.5 min-w-(--min-w-field) flex-1">
                 <label htmlFor="group-filter" className={FIELD_LABEL_CLASS}>
                   {t("users.filters.group")}
@@ -303,7 +316,7 @@ export function AdminUsersFeature() {
                 <select
                   id="role-filter"
                   value={filters.role}
-                  onChange={(e) => handleRoleChange(e.target.value as UserRole)}
+                  onChange={(e) => handleRoleChange(e.target.value as UserRole | "")}
                   className={SELECT_CLASS}
                 >
                   <option value="">{t("users.filters.all")}</option>
@@ -315,57 +328,84 @@ export function AdminUsersFeature() {
             </SectionCard>
           </div>
 
-          {/* Desktop Table - Hidden on mobile, valid since we have cards for mobile */}
-          <div className="hidden md:block">
-            <DataTable columns={columns} data={users} />
-          </div>
+          {usersQuery.isPending ? (
+            <p role="status" className="py-8 text-center text-sm text-text-secondary">
+              {t("common:loading")}
+            </p>
+          ) : usersUnavailable ? (
+            <Alert severity="error">{t("users.loadError")}</Alert>
+          ) : (
+            <>
+              {/* Desktop Table - Hidden on mobile, valid since we have cards for mobile */}
+              <div className="hidden md:block">
+                <DataTable columns={columns} data={users} />
+              </div>
 
-          {/* Mobile Cards */}
-          <div className="grid grid-cols-1 gap-4 md:hidden">
-            {users.map((user) => (
-              <SectionCard key={user.id} className="relative flex-row items-center gap-4 px-4 py-4">
-                <Avatar
-                  src={buildAvatarUrl(user.avatar_url, user.id)}
-                  alt={user.full_name}
-                  className="h-12 w-12"
-                />
-                <div className="flex flex-1 flex-col min-w-0 pr-11">
-                  <h3 className="truncate text-sm font-medium text-text-primary">
-                    {user.full_name}
-                  </h3>
-                  <p className="truncate text-sm text-text-secondary">{user.email}</p>
-                  <div className="mt-2 flex items-center gap-2">
-                    <span className={ROLE_BADGE_CLASS}>{roleOptions[user.role]}</span>
-                    {user.role !== "teacher" && user.role !== "admin" && (
-                      <select
-                        value={user.group_id ? String(user.group_id) : ""}
-                        onChange={(event) => void handleGroupChange(user.id, event.target.value)}
-                        className={SELECT_CLASS}
-                      >
-                        <option value="">-</option>
-                        {groups.map((group) => (
-                          <option value={String(group.id)} key={group.id}>
-                            {group.name}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
-                </div>
-                {user.id !== userContext?.id && (
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(user.id)}
-                    className={cn(DELETE_BUTTON_CLASS, "absolute top-3 right-3")}
-                    aria-label={t("users.table.deleteUser")}
-                    title={t("users.table.deleteUser")}
+              {/* Mobile Cards */}
+              <div className="grid grid-cols-1 gap-4 md:hidden">
+                {users.length === 0 ? (
+                  <p className="py-8 text-center text-sm text-text-secondary">
+                    {t("common:noResults")}
+                  </p>
+                ) : null}
+                {users.map((user) => (
+                  <SectionCard
+                    key={user.id}
+                    className="relative flex-row items-center gap-4 px-4 py-4"
                   >
-                    <Trash2 className="h-5 w-5" aria-hidden="true" />
-                  </button>
-                )}
-              </SectionCard>
-            ))}
-          </div>
+                    <Avatar
+                      src={buildAvatarUrl(user.avatar_url, user.id)}
+                      alt={user.full_name}
+                      className="h-12 w-12"
+                    />
+                    <div className="flex flex-1 flex-col min-w-0 pr-11">
+                      {/* A truncated value stays readable on hover. */}
+                      <h3
+                        className="truncate text-sm font-medium text-text-primary"
+                        title={user.full_name}
+                      >
+                        {user.full_name}
+                      </h3>
+                      <p className="truncate text-sm text-text-secondary" title={user.email}>
+                        {user.email}
+                      </p>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <span className={ROLE_BADGE_CLASS}>{roleOptions[user.role]}</span>
+                        {user.role !== "teacher" && user.role !== "admin" && (
+                          <select
+                            value={user.group_id ? String(user.group_id) : ""}
+                            onChange={(event) =>
+                              void handleGroupChange(user.id, event.target.value)
+                            }
+                            className={cn(SELECT_CLASS, "max-w-full min-w-0")}
+                            aria-label={t("users.table.groupFor", { name: user.full_name })}
+                          >
+                            <option value="">-</option>
+                            {groups.map((group) => (
+                              <option value={String(group.id)} key={group.id}>
+                                {group.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    </div>
+                    {user.id !== userContext?.id && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(user.id)}
+                        className={cn(DELETE_BUTTON_CLASS, "absolute top-3 right-3")}
+                        aria-label={t("users.table.deleteUser")}
+                        title={t("users.table.deleteUser")}
+                      >
+                        <Trash2 className="h-5 w-5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </SectionCard>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       </div>
       <ConfirmDialog
@@ -381,6 +421,8 @@ export function AdminUsersFeature() {
       />
       <Snackbar
         open={mutationErrors.size > 0}
+        message={t("common:errors.generic")}
+        severity="error"
         onClose={clearMutationError}
         autoHideDuration={5000}
         anchorOrigin={{ vertical: "bottom", horizontal: "center" }}

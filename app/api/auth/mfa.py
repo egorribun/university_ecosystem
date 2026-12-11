@@ -25,10 +25,12 @@ from app.auth.schemas import (
     TotpEnrollmentStartIn,
     TotpEnrollmentStartOut,
 )
+from app.core.config import settings
 from app.core.fingerprint import extract_request_fingerprint
+from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
-from app.core.ratelimit import RateLimitExceeded
+from app.core.ratelimit import RateLimitExceeded, sensitive_route_limit
 from app.models import User
 from app.models.auth import MfaTotpEnrollment
 from app.schemas.schemas import (
@@ -77,7 +79,6 @@ async def _issue_email_challenge_for_session(
     user: User,
 ) -> auth_schemas.MfaMethodChallengeOut:
     from app.auth.mfa.email_otp import MfaOtpRejected, MfaSecurityUnavailable
-    from app.core.localization import resolve_locale
     from app.core.ratelimit import resolve_client_ip
 
     session = getattr(request.state, "active_session", None)
@@ -179,7 +180,9 @@ async def disable_email_mfa_endpoint(
     audit.log("auth.mfa.email.disabled", request, user_id=user.id, reason="revoked")
     return MfaFactorStatusOut(
         disabled=True,
-        mfa_default_method=user.mfa_default_method,
+        mfa_default_method=cast(
+            Literal["totp", "email_otp"] | None, user.mfa_default_method
+        ),
         mfa_required=bool(user.mfa_required),
     )
 
@@ -230,7 +233,10 @@ async def start_totp_enrollment_endpoint(
 @router.post(
     "/mfa/totp/confirm",
     response_model=MfaTotpEnrollmentOut,
-    dependencies=[Depends(require_fresh_mfa)],
+    dependencies=[
+        Depends(require_fresh_mfa),
+        Depends(sensitive_route_limit(limit_value=settings.rate_limit_auth_mfa)),
+    ],
 )
 @inject
 async def confirm_totp_enrollment(
@@ -364,7 +370,9 @@ async def delete_totp_enrollment(
     await mfa.refresh_user_mfa_preferences(db, user=user)
     payload = MfaFactorStatusOut(
         disabled=bool(disabled_count),
-        mfa_default_method=user.mfa_default_method,
+        mfa_default_method=cast(
+            Literal["totp", "email_otp"] | None, user.mfa_default_method
+        ),
         mfa_required=bool(user.mfa_required),
     )
     await _commit_and_publish_mfa_revocations(db, pending)
@@ -394,11 +402,23 @@ async def generate_recovery_codes_endpoint(
     user: User = Depends(get_current_user_from_dishka),
 ) -> RecoveryCodesGenerateOut:
     session: ActiveSession | None = getattr(request.state, "active_session", None)
-    codes = await mfa.generate_recovery_codes(
-        db,
-        user=user,
-        fresh_mfa_verified_at=session.mfa_verified_at if session else None,
-    )
+    try:
+        codes = await mfa.generate_recovery_codes(
+            db,
+            user=user,
+            fresh_mfa_verified_at=session.mfa_verified_at if session else None,
+        )
+    except PermissionError as exc:
+        raise HTTPException(
+            status.HTTP_428_PRECONDITION_REQUIRED,
+            detail={
+                "error": "mfa_step_up_required",
+                "message": translate(
+                    "errors.auth.mfa_step_up_required",
+                    locale=resolve_locale(request=request, user=user),
+                ),
+            },
+        ) from exc
     await db.commit()
 
     audit.log(
@@ -429,8 +449,6 @@ async def request_step_up(
     login_service: FromDishka[LoginService],
     user: User = Depends(get_current_user_from_dishka),
 ) -> auth_schemas.PendingMfaResponse:
-    from app.core.localization import resolve_locale
-
     locale = resolve_locale(request=request, user=user)
     session: ActiveSession | None = getattr(request.state, "active_session", None)
 
@@ -448,6 +466,8 @@ async def request_step_up(
             locale,
         )
 
+    from app.auth.mfa.email_otp import MfaOtpRejected, MfaSecurityUnavailable
+
     try:
         methods = await login_service._collect_mfa_challenges(
             user,
@@ -460,6 +480,16 @@ async def request_step_up(
     except RateLimitExceeded as exc:
         await db.rollback()
         raise _mfa_rate_limit_error(exc) from exc
+    except MfaSecurityUnavailable as exc:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "MFA service unavailable"
+        ) from exc
+    except MfaOtpRejected as exc:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "MFA request rejected"
+        ) from exc
     preferred = str(user.mfa_default_method or "")
     default_method = (
         preferred

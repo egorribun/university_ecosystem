@@ -1001,7 +1001,7 @@ services:
       # these automatically so no hardcoded endpoint in telemetry.go code.
       # OTEL_EXPORTER_OTLP_INSECURE=true is correct for local dev (tempo has
       # no TLS); production pods omit this so TLS is enforced by default.
-      OTEL_EXPORTER_OTLP_ENDPOINT: "http://tempo:4317"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "tempo:4317"
       OTEL_EXPORTER_OTLP_INSECURE: "true"
       OTEL_SERVICE_NAME: "ws-hub"
     depends_on:

@@ -1,3 +1,6 @@
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
 git diff --exit-code -- `
   frontend/openapi.json `
   frontend/src/api/generated/ `

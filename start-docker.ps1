@@ -1166,6 +1166,7 @@ $CoreBootstrapServices = [string[]]@(
 )
 $CoreInitServices = [string[]]@(
     "postgres-databases-init",
+    "postgres-roles-init",
     "minio-init",
     "migrations",
     "spicedb-migrate"
@@ -1193,8 +1194,11 @@ $CoreOptionalComposeServices = [string[]]@(
     "elasticsearch",
     "file-processor",
     "temporal-admin-tools",
+    "temporal-jwks-ca",
     "temporal",
     "temporal-namespace-init",
+    "partition-maintenance",
+    "docker-log-proxy",
     "grafana",
     "prometheus",
     "tempo",
@@ -3941,7 +3945,7 @@ if (-not $Core -and -not $script:LiveAcceptanceCore) {
 Write-Host ""
 Write-Ok "University Ecosystem is running!"
 if ($script:LiveAcceptanceCore) {
-    Write-Host "  Mode: LIVE ACCEPTANCE CORE (23 signed services; full-stack acceptance is not implied)" -ForegroundColor Yellow
+    Write-Host "  Mode: LIVE ACCEPTANCE CORE ($($script:LiveAcceptanceCoreClosure.Count) signed services; full-stack acceptance is not implied)" -ForegroundColor Yellow
 } elseif ($Core) {
     Write-Host "  Mode: CORE (search, Temporal, and observability containers are stopped; volumes are preserved)" -ForegroundColor Yellow
 }

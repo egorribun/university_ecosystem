@@ -50,6 +50,11 @@ vi.mock("@/pages/settings/hooks/useAvatarUpload", () => ({
 
 import { SettingsAccount } from "../SettingsAccount"
 
+// No toast and nothing announced: only the Snackbar's empty live region remains.
+function expectNoProfileFeedback() {
+  expect(screen.getByTestId("profile-save-feedback").textContent).toBe("")
+}
+
 const user = {
   id: "user-1",
   full_name: "Ada Lovelace",
@@ -289,7 +294,7 @@ describe("SettingsAccount", () => {
 
     expect(authState.setUser).not.toHaveBeenCalled()
     expect(onEditEnd).not.toHaveBeenCalled()
-    expect(screen.getByTestId("profile-save-feedback")).toBeEmptyDOMElement()
+    expectNoProfileFeedback()
     expect(screen.getByRole("textbox", { name: "profile:form.name" })).toHaveValue(
       transition === "switch" ? "Account B" : ""
     )
@@ -310,7 +315,7 @@ describe("SettingsAccount", () => {
       reject(new Error("Account A failed"))
       await pending.catch(() => undefined)
     })
-    expect(screen.getByTestId("profile-save-feedback")).toBeEmptyDOMElement()
+    expectNoProfileFeedback()
     expect(screen.getByRole("button", { name: "profile:form.save" })).toBeEnabled()
   })
 
@@ -329,7 +334,7 @@ describe("SettingsAccount", () => {
     fireEvent.click(screen.getByRole("button", { name: "profile:form.cancel" }))
     fireEvent.click(screen.getByRole("button", { name: "ada@example.com" }))
     expect(writeText).not.toHaveBeenCalled()
-    expect(screen.getByTestId("profile-save-feedback")).toBeEmptyDOMElement()
+    expectNoProfileFeedback()
     localStorage.removeItem("ecosystem.session.generation.v1")
   })
 
@@ -347,7 +352,7 @@ describe("SettingsAccount", () => {
     expect(copyEmail).toBeEnabled()
     fireEvent.click(copyEmail)
     expect(writeText).not.toHaveBeenCalled()
-    expect(screen.getByTestId("profile-save-feedback")).toBeEmptyDOMElement()
+    expectNoProfileFeedback()
     localStorage.removeItem("ecosystem.session.generation.v1")
   })
 
@@ -370,7 +375,7 @@ describe("SettingsAccount", () => {
     await act(async () => {
       rejectWrite!(new Error("clipboard denied"))
     })
-    expect(screen.getByTestId("profile-save-feedback")).toBeEmptyDOMElement()
+    expectNoProfileFeedback()
   })
 
   it("ignores a completed clipboard write after the session changes", async () => {
@@ -392,6 +397,6 @@ describe("SettingsAccount", () => {
     await act(async () => {
       resolveWrite!()
     })
-    expect(screen.getByTestId("profile-save-feedback")).toBeEmptyDOMElement()
+    expectNoProfileFeedback()
   })
 })

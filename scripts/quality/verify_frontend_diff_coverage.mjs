@@ -7,8 +7,13 @@ import fs from "node:fs";
 
 const MAX_REPORT_BYTES = 128 * 1024 * 1024;
 const GIT_COMMAND_TIMEOUT_MS = 30_000;
+const MODULE_REPO_ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+);
 const require = createRequire(
-  path.join(process.cwd(), "frontend", "package.json"),
+  path.join(MODULE_REPO_ROOT, "frontend", "package.json"),
 );
 const { createCoverageMap } = require("istanbul-lib-coverage");
 const picomatch = require("picomatch");

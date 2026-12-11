@@ -102,7 +102,9 @@ async def test_load_user_value_error(validator):
 
 
 def test_check_expiry_normalizes_naive_datetime(validator):
-    session = SimpleNamespace(expires_at=datetime.now() + timedelta(minutes=5))
+    session = SimpleNamespace(
+        expires_at=datetime.now(UTC).replace(tzinfo=None) + timedelta(minutes=5)
+    )
 
     assert validator._check_expiry(session) is True
 
@@ -128,10 +130,11 @@ async def test_validate_accepts_live_session_and_active_user(validator):
     """The complete GraphQL auth pipeline returns the validated user."""
     user_id = uuid.uuid4()
     active_session = MagicMock(
+        user_id=user_id,
         expires_at=datetime.now(UTC) + timedelta(minutes=5),
         fingerprint_hash=None,
     )
-    user = MagicMock(is_active=True)
+    user = MagicMock(id=user_id, is_active=True)
 
     validator._redis_jti_check = AsyncMock(return_value=True)
     validator._load_db_session = AsyncMock(return_value=active_session)
@@ -181,17 +184,19 @@ async def test_validate_rejects_inactive_user(validator):
 @pytest.mark.asyncio
 async def test_validate_rejects_fingerprint_failure(validator):
     """Fingerprint rejection must fail closed after user validation."""
+    user_id = uuid.uuid4()
     active_session = MagicMock(
+        user_id=user_id,
         expires_at=datetime.now(UTC) + timedelta(minutes=5),
         fingerprint_hash="hash",
     )
-    user = MagicMock(is_active=True)
+    user = MagicMock(id=user_id, is_active=True)
     validator._redis_jti_check = AsyncMock(return_value=True)
     validator._load_db_session = AsyncMock(return_value=active_session)
     validator._load_user = AsyncMock(return_value=user)
     validator._check_fingerprint = AsyncMock(return_value=False)
 
-    result = await validator.validate(str(uuid.uuid4()), "fingerprint-jti")
+    result = await validator.validate(str(user_id), "fingerprint-jti")
 
     assert result is None
     validator._check_fingerprint.assert_awaited_once_with(user, active_session)

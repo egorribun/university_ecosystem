@@ -8,7 +8,6 @@
     "ariaLabel": "Interactive isometric campus map with eight buildings of the State University of Management",
     "groundLabel": "Campus grounds and pathways",
     "loading": "Loading map...",
-    "interactiveHint": "Activate the interactive campus map",
     "loadError": "Failed to load the map. Please refresh the page."
   },
   "buildings": {
@@ -248,6 +247,7 @@
     "close": "Close sidebar",
     "emptyState": "Select a building or room to see details",
     "dragToResize": "Drag to resize panel",
+    "dragHandleRole": "drag handle",
     "roomFree": "Free",
     "roomBusy": "Busy until {{time}}"
   },
@@ -286,6 +286,7 @@
     "wind": "Wind",
     "humidity": "Humidity",
     "uvIndex": "UV",
+    "detailsTitle": "Weather details",
     "hourlyForecast": "Next 12 hours",
     "speedUnit": "m/s"
   },
@@ -362,6 +363,7 @@
   },
   "a11y": {
     "mapNavInstructions": "Use Tab to move between buildings. Press Enter to view floor plan. Press Escape to return.",
+    "building": "{{name}}. {{floors}} floors, {{rooms}} rooms.",
     "buildingSelected": "{{name}} selected. {{floors}} floors, {{rooms}} rooms.",
     "roomSelected": "Room {{room}} selected. {{type}}.",
     "scheduleHighlight": "Your next class is in {{room}}.",

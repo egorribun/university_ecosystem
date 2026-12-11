@@ -103,6 +103,7 @@ spec:
       containers:
         - name: spire-server
           image: ghcr.io/spiffe/spire-server:1.15.3@sha256:4082f30d3e0ddc4000a171392c4ea174345ee44d161ee917c70b97b2ecfba141
+          imagePullPolicy: Always
           args: ["-config", "/run/spire/config/server.conf"]
           securityContext:
             allowPrivilegeEscalation: false

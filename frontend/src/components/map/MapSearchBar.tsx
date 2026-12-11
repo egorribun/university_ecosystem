@@ -1,14 +1,7 @@
-import {
-  useState,
-  useMemo,
-  useCallback,
-  useRef,
-  useId,
-  useImperativeHandle,
-  type KeyboardEvent,
-} from "react"
+import { useState, useMemo, useCallback, useRef, useId, type KeyboardEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { Search, X } from "lucide-react"
+import { cn } from "@/utils/cn"
 import type { CampusBuilding, BuildingId } from "@/data/campusBuildings"
 
 type SearchResult =
@@ -207,7 +200,16 @@ export function MapSearchBar({
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLInputElement>) => {
-      if (!isOpen || results.length === 0) return
+      if (!isOpen) return
+      if (results.length === 0) {
+        // Escape also dismisses the "nothing found" note by clearing its query.
+        if (e.key === "Escape" && query) {
+          e.preventDefault()
+          setQuery("")
+          setActiveIdx(null)
+        }
+        return
+      }
 
       switch (e.key) {
         case "ArrowDown":
@@ -236,14 +238,11 @@ export function MapSearchBar({
           break
       }
     },
-    [isOpen, results, options, activeIdx, handleSelect]
+    [isOpen, query, results, options, activeIdx, handleSelect]
   )
 
-  // useImperativeHandle runs after the input is committed, so the local DOM
-  // ref is populated even though it is nullable during render.
-  useImperativeHandle(searchInputRef, () => inputRef.current!)
-
   const isExpanded = isOpen && options.length > 0
+  const showNoResults = isOpen && query.trim() !== "" && options.length === 0
   const activeOptionId =
     isExpanded && activeIdx !== null && activeIdx < options.length
       ? `${baseId}-opt-${activeIdx}`
@@ -251,7 +250,10 @@ export function MapSearchBar({
 
   return (
     <div className="relative">
-      <div className="flex items-center gap-2 rounded-xl border border-border-subtle bg-surface px-3 py-2 transition-shadow focus-within:ring-2 focus-within:ring-brand">
+      {/* One fixed 44px row whether or not the clear button shows (it sits in
+          the field's end padding), so typing never moves the map below; the
+          input fills the row so the whole field is its click target. */}
+      <div className="relative flex min-h-11 items-center gap-2 rounded-xl border border-border-subtle bg-surface px-3 transition-shadow focus-within:ring-2 focus-within:ring-brand">
         <Search className="h-4 w-4 text-[var(--text-tertiary)] shrink-0" />
         <input
           ref={setInputRef}
@@ -283,7 +285,10 @@ export function MapSearchBar({
             blurTimeoutRef.current = setTimeout(() => setIsOpen(false), 200)
           }}
           onKeyDown={handleKeyDown}
-          className="flex-1 bg-transparent text-sm font-medium text-text-primary placeholder:text-[var(--text-tertiary)] outline-none"
+          className={cn(
+            "min-w-0 flex-1 self-stretch bg-transparent text-sm font-medium text-text-primary placeholder:text-[var(--text-tertiary)] outline-none",
+            query && "pr-8"
+          )}
         />
         {query && (
           <button
@@ -298,13 +303,23 @@ export function MapSearchBar({
               setActiveIdx(null)
               focusSearchInput(inputRef.current)
             }}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-[var(--bg-surface-hover)]"
+            className="absolute right-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full hover:bg-[var(--bg-surface-hover)]"
             aria-label={t("search.clear")}
           >
             <X className="h-4 w-4" />
           </button>
         )}
       </div>
+
+      {/* A query that matches nothing says so instead of leaving no feedback. */}
+      {showNoResults && (
+        <p
+          role="status"
+          className="absolute top-full left-0 right-0 z-20 mt-1 rounded-xl border border-border-subtle bg-surface px-3 py-2 text-sm text-text-secondary shadow-xs"
+        >
+          {t("search.noResults")}
+        </p>
+      )}
 
       {/* Dropdown */}
       {isExpanded && (
@@ -329,9 +344,11 @@ export function MapSearchBar({
                 role="option"
                 aria-selected={activeIdx === globalIdx}
                 type="button"
+                tabIndex={-1}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleSelect(r)}
                 onPointerEnter={() => setActiveIdx(globalIdx)}
-                className="w-full flex items-center gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--map-accent-icon)] focus-visible:outline-none"
+                className="w-full min-h-11 flex items-center gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--map-accent-icon)] focus-visible:outline-none"
                 style={
                   activeIdx === globalIdx
                     ? { backgroundColor: "var(--bg-surface-hover)" }
@@ -360,9 +377,11 @@ export function MapSearchBar({
                 role="option"
                 aria-selected={activeIdx === globalIdx}
                 type="button"
+                tabIndex={-1}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleSelect(r)}
                 onPointerEnter={() => setActiveIdx(globalIdx)}
-                className="w-full flex items-center gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--map-accent-icon)] focus-visible:outline-none"
+                className="w-full min-h-11 flex items-center gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--map-accent-icon)] focus-visible:outline-none"
                 style={
                   activeIdx === globalIdx
                     ? { backgroundColor: "var(--bg-surface-hover)" }

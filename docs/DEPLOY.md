@@ -355,7 +355,7 @@ PY
 
 ## Docker image
 
-- `frontend.Dockerfile` использует отдельные stages для сборки Rust/WASM, установки build/runtime-зависимостей и TanStack Start SSR. Финальный образ использует закреплённую по digest ссылку `node:24.21.0-alpine`, запускается непривилегированным пользователем `node` и содержит только production-зависимости, WASM-пакеты, `dist/` и SSR launcher.
+- `frontend.Dockerfile` использует отдельные stages для сборки Rust/WASM, установки build/runtime-зависимостей и TanStack Start SSR. Финальный образ использует закреплённую по digest ссылку `node:24.21.0-alpine`, запускается непривилегированным пользователем `app` (UID `10001`) и содержит только production-зависимости, WASM-пакеты, `dist/` и SSR launcher.
 - `VITE_BACKEND_ORIGIN` остаётся build-time fallback для фронтенда. Node SSR сначала читает runtime-переменную `BACKEND_ORIGIN`, поэтому один immutable image можно безопасно использовать с разными Compose/Helm service names; chart и Compose уже задают внутренний адрес backend. Браузерные API-запросы остаются same-origin и идут через gateway.
 - Статику и SSR отдаёт `frontend/scripts/server-prod.mjs`: хешированные файлы в `assets/` получают `Cache-Control: public, max-age=31536000, immutable`, HTML — `no-cache`/`no-store`.
 - Контейнер слушает порт `3000` во внутренней сети `frontend_net`; Compose публикует Caddy на хостовых портах `80` и `443`. Локальный full-Compose Caddyfile обслуживает приложение на `:80` без HTTPS redirect; в production браузерный трафик должен идти через HTTPS. Caddy проксирует запросы на `frontend:3000`. Docker healthcheck проверяет `/healthz` внутри контейнера, а `start-docker.ps1` отдельно проверяет отрисованный `/login` через Caddy.
@@ -416,8 +416,8 @@ public или широкой private-сети. Задавайте адреса �
 балансировщик, настройте доверие Caddy только к его реальным адресам и
 проверьте очищенную forwarded-цепочку.
 
-В Helm задайте gateway.config.trustedProxies и wsHub.config.trustedProxies по
-реальным адресам/CIDR ingress. В backend.env.TRUSTED_PROXIES задайте Gateway и
+В Helm задайте `gateway.config.trustedProxies` и `wsHub.config.trustedProxies` по
+реальным адресам/CIDR ingress. В `backend.config.trustedProxies` задайте Gateway и
 только те upstream hops, которые остаются в очищенной цепочке. NetworkPolicy
 ограничивает доступ, но не настраивает доверие приложения к заголовкам.
 Не используйте предполагаемые адреса или CIDR всего кластера/private-сети.

@@ -1,6 +1,9 @@
 # Testcontainers pulls these images lazily.  A transient
 # Docker Hub token/registry timeout must not turn a healthy
 # integration suite into a false-negative CI failure.
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
 $images = @(
   "nats:2.15.0-alpine@sha256:ac8f88a6494bffc2c2a5289a0ca61cb28a9145c11ba5677cf24265d07f46d8d4",
   "postgres:15-alpine@sha256:fe0737ba566a2c5b2a28f34433c0a423261900ec17b9bf7ad115e1aae7e57f1b",

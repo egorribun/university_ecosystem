@@ -96,7 +96,8 @@ const openPasswordSection = async (page: Page) => {
   await expect(section).toBeVisible()
   if ((await section.getAttribute("aria-expanded")) !== "true") await section.click()
   await expect(section).toHaveAttribute("aria-expanded", "true")
-  return section.locator("xpath=..")
+  // The button sits in the section's heading; the heading's parent holds the form.
+  return section.locator("xpath=../..")
 }
 
 const deleteOnlyCreatedAccount = async (
@@ -199,7 +200,7 @@ test("password settings reject a wrong current password and persist a corrected 
 
     await page.goto("/register")
     await page.getByLabel("Имя", { exact: true }).fill(fullName)
-    await page.getByRole("textbox", { name: "E-mail" }).fill(email)
+    await page.getByRole("textbox", { name: "Email" }).fill(email)
     await page.getByLabel("Пароль", { exact: true }).fill(currentPassword)
     await page.getByLabel("Повторите пароль", { exact: true }).fill(currentPassword)
     const registerButton = page.getByRole("button", { name: "Зарегистрироваться" })

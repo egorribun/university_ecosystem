@@ -52,7 +52,7 @@ def _frame() -> dict[str, object]:
     for name, count, status in (
         ("login", 60, 422),
         ("register", 5, 422),
-        ("mfa", 5, 422),
+        ("mfa", 60, 422),
         ("forgot", 3, 422),
         ("ws_hub", 120, 401),
     ):
@@ -78,7 +78,7 @@ def _frame() -> dict[str, object]:
         "source_labels": ["public", "frontend_net"],
         "csrf_ready": [True, True],
         "setup_requests": 2,
-        "http_requests": 430,
+        "http_requests": 485,
         "elapsed_ms": 20,
         "cases": cases,
         "gateway": _gateway(),
@@ -140,7 +140,7 @@ def test_incomplete_or_legacy_direct_backend_receipt_is_rejected(defect: str) ->
 def test_v3_variable_allowed_count_matches_exact_request_count(allowed_count):
     frame = _frame()
     frame["cases"][4]["allowed"] = [401] * allowed_count
-    frame["http_requests"] = 430 + allowed_count - 120
+    frame["http_requests"] = 485 + allowed_count - 120
     frame["cases"][4]["elapsed_ms"] = min(4999, (allowed_count - 120) * 500)
     frame["elapsed_ms"] = frame["cases"][4]["elapsed_ms"] + 4
     observed = _decode(frame)
@@ -162,7 +162,7 @@ def test_legacy_output_schema_rejected_even_with_new_counts(schema):
         (119, 228),
         (131, 240),
         (120, 230),
-        (121, 430),
+        (121, 485),
         (130, 238),
         (130, 240),
         (120, True),
@@ -193,7 +193,7 @@ def test_forged_refill_allowance_without_elapsed_time_is_rejected(
     frame["cases"][4]["allowed"] = [401] * allowed_count
     frame["cases"][4]["elapsed_ms"] = elapsed_ms
     frame["elapsed_ms"] = elapsed_ms + 4
-    frame["http_requests"] = 430 + allowed_count - 120
+    frame["http_requests"] = 485 + allowed_count - 120
     assert _decode(frame) is None
 
 
@@ -203,7 +203,7 @@ def test_refill_bound_conservatively_accounts_for_truncated_milliseconds(elapsed
     frame["cases"][4]["allowed"] = [401] * 121
     frame["cases"][4]["elapsed_ms"] = elapsed_ms
     frame["elapsed_ms"] = elapsed_ms + 4
-    frame["http_requests"] = 431
+    frame["http_requests"] = 486
     assert _decode(frame) is not None
 
 

@@ -1970,7 +1970,7 @@ def test_live_playwright_verifies_exact_full_suite_skip_identities(
     private_title = "private skip title token=do-not-print"
     stdout = (
         _live_skip_reporter_rows(identities, title=private_title)
-        + "266 passed (3m)\n8 skipped\n"
+        + "268 passed (3m)\n8 skipped\n"
     ).encode("utf-8")
     completed = subprocess.CompletedProcess(
         live_stand._live_e2e_command(), 0, stdout=stdout, stderr=b""
@@ -1982,7 +1982,7 @@ def test_live_playwright_verifies_exact_full_suite_skip_identities(
     printed = capsys.readouterr()
     expected_output = [
         "+ " + " ".join(live_stand._live_e2e_command()),
-        "live E2E counts passed=266 skipped=8",
+        "live E2E counts passed=268 skipped=8",
         *(
             f"live E2E skipped project={project} source={source} line={line_number}"
             for project, source, line_number in identities
@@ -2006,7 +2006,7 @@ def test_live_playwright_canonical_full_rejects_flaky_or_interrupted_counts(
     newline = chr(10)
     stdout = (
         _live_skip_reporter_rows(identities, title="private title")
-        + f"266 passed{newline}8 skipped{newline}1 {extra_summary}{newline}"
+        + f"268 passed{newline}8 skipped{newline}1 {extra_summary}{newline}"
     ).encode("utf-8")
     completed = subprocess.CompletedProcess(
         live_stand._live_e2e_command(), 0, stdout=stdout, stderr=b""
@@ -2035,7 +2035,7 @@ def test_live_playwright_canonical_full_rejects_missing_or_duplicate_skip_rows(
     newline = chr(10)
     stdout = (
         _live_skip_reporter_rows(observed, title="private title")
-        + f"266 passed{newline}8 skipped{newline}"
+        + f"268 passed{newline}8 skipped{newline}"
     ).encode("utf-8")
     completed = subprocess.CompletedProcess(
         live_stand._live_e2e_command(), 0, stdout=stdout, stderr=b""
@@ -2061,7 +2061,7 @@ def test_live_playwright_rejects_same_count_with_unexpected_skip_identity(
     private_title = "private skip title token=do-not-print"
     stdout = (
         _live_skip_reporter_rows(substituted, title=private_title)
-        + "266 passed (3m)\n8 skipped\n"
+        + "268 passed (3m)\n8 skipped\n"
     ).encode("utf-8")
     completed = subprocess.CompletedProcess(
         live_stand._live_e2e_command(), 0, stdout=stdout, stderr=b""
@@ -2072,7 +2072,7 @@ def test_live_playwright_rejects_same_count_with_unexpected_skip_identity(
         live_stand._run_live_playwright(cwd=ROOT / "frontend", environment={})
 
     printed = capsys.readouterr()
-    assert "live E2E counts passed=266 skipped=8" in printed.out
+    assert "live E2E counts passed=268 skipped=8" in printed.out
     assert (
         "live E2E skip accounting=failed observed=8 rejected=0 overflow=false"
         in printed.out
@@ -2086,7 +2086,8 @@ def test_live_playwright_rejects_same_count_with_unexpected_skip_identity(
 @pytest.mark.parametrize(
     ("passed", "accepted"),
     [
-        pytest.param(266, True, id="current-274-instance-inventory"),
+        pytest.param(268, True, id="current-276-instance-inventory"),
+        pytest.param(266, False, id="obsolete-274-instance-inventory"),
         pytest.param(236, False, id="obsolete-244-instance-inventory"),
         pytest.param(224, False, id="obsolete-232-instance-inventory"),
         pytest.param(222, False, id="obsolete-230-instance-inventory"),
@@ -2096,15 +2097,18 @@ def test_live_playwright_rejects_same_count_with_unexpected_skip_identity(
         pytest.param(212, False, id="obsolete-220-instance-inventory"),
         pytest.param(210, False, id="obsolete-218-instance-inventory"),
         pytest.param(190, False, id="obsolete-198-instance-inventory"),
-        pytest.param(263, False, id="three-passes-missing"),
-        pytest.param(265, False, id="one-pass-missing"),
-        pytest.param(267, False, id="one-pass-extra"),
-        pytest.param(233, False, id="previous-three-passes-missing"),
-        pytest.param(235, False, id="previous-one-pass-missing"),
-        pytest.param(237, False, id="previous-one-pass-extra"),
-        pytest.param(221, False, id="older-three-passes-missing"),
-        pytest.param(223, False, id="older-one-pass-missing"),
-        pytest.param(225, False, id="older-one-pass-extra"),
+        pytest.param(265, False, id="three-passes-missing"),
+        pytest.param(267, False, id="one-pass-missing"),
+        pytest.param(269, False, id="one-pass-extra"),
+        pytest.param(263, False, id="previous-three-passes-missing"),
+        pytest.param(265, False, id="previous-one-pass-missing"),
+        pytest.param(267, False, id="previous-one-pass-extra"),
+        pytest.param(233, False, id="older-three-passes-missing"),
+        pytest.param(235, False, id="older-one-pass-missing"),
+        pytest.param(237, False, id="older-one-pass-extra"),
+        pytest.param(221, False, id="oldest-three-passes-missing"),
+        pytest.param(223, False, id="oldest-one-pass-missing"),
+        pytest.param(225, False, id="oldest-one-pass-extra"),
     ],
 )
 def test_live_playwright_full_count_matches_collected_inventory(
@@ -2146,11 +2150,12 @@ def test_live_playwright_full_count_matches_collected_inventory(
 @pytest.mark.parametrize(
     ("index", "accepted"),
     [
-        pytest.param(220, True, id="older-boundary"),
+        pytest.param(220, True, id="oldest-boundary"),
         pytest.param(224, True, id="late-approved-case"),
-        pytest.param(244, True, id="previous-boundary"),
-        pytest.param(274, True, id="current-boundary"),
-        pytest.param(275, False, id="above-current-boundary"),
+        pytest.param(244, True, id="older-boundary"),
+        pytest.param(274, True, id="previous-boundary"),
+        pytest.param(276, True, id="current-boundary"),
+        pytest.param(277, False, id="above-current-boundary"),
     ],
 )
 def test_live_playwright_skip_index_matches_collected_inventory(
@@ -3580,22 +3585,22 @@ def test_live_playwright_http_status_deduplicates_and_bounds_records() -> None:
         for status in range(100, 600)
     )
     assert live_stand._live_playwright_http_statuses(output) == [
-        ("desktop", "admin-users", status) for status in range(100, 204)
+        ("desktop", "admin-users", status) for status in range(100, 232)
     ]
 
 
 def test_live_playwright_http_status_discards_rows_after_the_closed_cap() -> None:
     output = "".join(
         f"UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status={status}\n"
-        for status in range(100, 205)
+        for status in range(100, 233)
     )
-    output += "UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=205 private-url\n"
+    output += "UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=233 private-url\n"
     records = live_stand._live_playwright_http_statuses(output)
-    assert len(records) == 104
+    assert len(records) == 132
     assert records[0] == ("desktop", "admin-users", 100)
-    assert records[-1] == ("desktop", "admin-users", 203)
-    assert ("desktop", "admin-users", 204) not in records
-    assert ("desktop", "admin-users", 205) not in records
+    assert records[-1] == ("desktop", "admin-users", 231)
+    assert ("desktop", "admin-users", 232) not in records
+    assert ("desktop", "admin-users", 233) not in records
 
 
 def test_live_playwright_http_status_retains_retry_after_eight_initial_records() -> (
@@ -16697,15 +16702,54 @@ def test_stage_a_operation_case_table_matches_literal_declarations():
             for target in node.targets
         )
     )
-    assert len(table) == 59
-    assert sum(map(len, table.values())) == 93
-    for source, declarations in table.items():
-        lines = (
-            (root / "frontend/tests/e2e-live" / source).read_text(encoding="utf-8")
-        ).splitlines()
-        assert len(set(declarations)) == len(declarations)
-        for line in declarations:
-            assert lines[line - 1].lstrip().startswith('test("')
+    live_dir = root / "frontend/tests/e2e-live"
+    expected: dict[str, tuple[int, ...]] = {}
+    for spec in sorted(live_dir.glob("*.live.spec.ts")):
+        lines = spec.read_text(encoding="utf-8").splitlines()
+        found: list[int] = []
+        for idx, raw_line in enumerate(lines, start=1):
+            stripped = raw_line.lstrip()
+            if stripped.startswith(('test("', 'storyVisibilityTest("')) or (
+                stripped in ("test(", "storyVisibilityTest(")
+                and idx < len(lines)
+                and lines[idx].lstrip().startswith('"')
+            ):
+                found.append(idx)
+        if found:
+            expected[spec.name] = tuple(found)
+    assert list(table) == sorted(table)
+    assert table == expected
+    assert len(table) == 68
+    assert sum(map(len, table.values())) == 112
+
+
+def test_stage_a_operation_parser_accepts_group_e_logout_and_story_visibility_cases():
+    parse = _stage_a_operation_parser()
+    assert callable(parse), "the Stage A parser must exist"
+    rows = [
+        _stage_a_operation_row(
+            source="auth-logout.live.spec.ts",
+            line=10,
+            operation="auth-login",
+            phase="setup",
+        ),
+        _stage_a_operation_row(
+            source="schedule-conflict.live.spec.ts",
+            line=208,
+            operation="auth-login",
+            phase="setup",
+        ),
+        _stage_a_operation_row(
+            source="story-viewer-memory.live.spec.ts",
+            line=465,
+            operation="auth-login",
+            phase="setup",
+        ),
+    ]
+    result = parse("".join(rows))
+    assert len(result["records"]) == 3
+    assert result["completeness"] == "unverified"
+    assert result["correlation"] == "unambiguous"
 
 
 def test_stage_a_operation_parser_caps_each_attempt_across_phases():
@@ -16774,7 +16818,7 @@ def test_live_playwright_accepts_approved_skip_rows_at_late_reporter_indexes(
         prefix.sub(f"  -  {index:>3} ", row, count=1)
         for index, row in zip(indexes, source_rows, strict=True)
     ]
-    stdout = ("\n".join(rows) + "\n266 passed (3m)\n8 skipped\n").encode("utf-8")
+    stdout = ("\n".join(rows) + "\n268 passed (3m)\n8 skipped\n").encode("utf-8")
     completed = subprocess.CompletedProcess(
         live_stand._live_e2e_command(), 0, stdout=stdout, stderr=b""
     )

@@ -168,12 +168,8 @@ function renderFeature() {
   )
 }
 
-/* The production map is intentionally deferred until explicit interaction.
-   Trigger the interaction here so orchestration tests exercise the real child
-   contract without loading MapLibre during initial route rendering. */
+/* The page loads its lazy MapLibre chunk on render; wait until it has mounted. */
 async function whenMapMounted() {
-  const placeholder = document.querySelector('[data-testid="map-activation-placeholder"]')
-  if (placeholder) fireEvent.pointerDown(placeholder)
   await waitFor(() => expect(mapProps.current).not.toBeNull())
 }
 
@@ -204,11 +200,12 @@ afterEach(() => {
 })
 
 describe("MapFeature — map event pagination", () => {
-  it("loads another marker page and disables requests while it is pending", () => {
+  it("loads another marker page and disables requests while it is pending", async () => {
     const loadMoreEvents = vi.fn()
     mapEventsPagination.hasMoreEvents = true
     mapEventsPagination.loadMoreEvents = loadMoreEvents
     const view = renderFeature()
+    await whenMapMounted()
 
     const loadMoreButton = screen.getByRole("button", {
       name: "common:buttons.loadMore",
@@ -226,12 +223,13 @@ describe("MapFeature — map event pagination", () => {
     const loadingButton = screen.getByRole("button", {
       name: "common:buttons.loadMore",
     })
-    expect(loadingButton).toBeDisabled()
+    expect(loadingButton).toHaveAttribute("aria-disabled", "true")
     expect(loadingButton).toHaveAttribute("aria-busy", "true")
   })
 
-  it("hides the map pagination control when no cursor page remains", () => {
+  it("hides the map pagination control when no cursor page remains", async () => {
     renderFeature()
+    await whenMapMounted()
     expect(
       screen.queryByRole("button", { name: "common:buttons.loadMore" })
     ).not.toBeInTheDocument()

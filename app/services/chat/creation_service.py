@@ -130,7 +130,9 @@ class ChatCreationService:
             # Always release the lock — suppress errors since the chat operation
             # may have completed successfully even if release fails.
             if acquired:
-                with contextlib.suppress(Exception):
+                with contextlib.suppress(
+                    Exception
+                ):  # RZ-22-01-JUSTIFIED: best-effort cleanup — lock release after chat creation
                     await lock.release()
 
         participant_ids: list[uuid.UUID] = [p.id for p in new_chat.participants]

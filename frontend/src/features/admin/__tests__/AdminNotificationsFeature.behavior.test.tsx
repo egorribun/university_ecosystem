@@ -229,6 +229,8 @@ describe("Admin notification topic changes", () => {
     const { user } = renderFeature()
     const input = screen.getByRole("textbox", { name: "User ID" })
     const load = screen.getByRole("button", { name: "Load topics" })
+    // The field fills its column, as the button does when they stack.
+    expect(input).toHaveClass("w-full")
     await user.click(input)
     await user.paste(`  ${topics.user_id}  `)
     await user.click(load)
@@ -245,9 +247,11 @@ describe("Admin notification topic changes", () => {
     expect(load).toBeEnabled()
     expect(screen.getByRole("checkbox", { name: "Published news" })).toBeChecked()
     expect(screen.getByRole("checkbox", { name: "Published events" })).not.toBeChecked()
-    expect(screen.getByRole("alert")).toHaveTextContent(
+    // A loaded confirmation is a polite status, never an alert.
+    expect(screen.getByRole("status")).toHaveTextContent(
       `Topics loaded for ${topics.email} (ID ${topics.user_id}).`
     )
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
   it("saves only selected allowed topics for the loaded user and adopts the server response", async () => {
@@ -282,7 +286,8 @@ describe("Admin notification topic changes", () => {
         topics: ["news.published", "schedule.changed"],
       })
     )
-    expect(screen.getByRole("alert")).toHaveTextContent("Topics updated successfully.")
+    expect(screen.getByRole("status")).toHaveTextContent("Topics updated successfully.")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(screen.getByText(/Managing topics for updated@example.com/)).toBeInTheDocument()
     expect(screen.getByRole("checkbox", { name: "Published news" })).toBeChecked()
     expect(screen.getByRole("checkbox", { name: "Published events" })).not.toBeChecked()
@@ -330,7 +335,7 @@ describe("Admin notification topic changes", () => {
     await act(async () => recovered.resolve({ ...topics, topics: [] }))
     expect(screen.getByRole("checkbox", { name: "Published news" })).not.toBeChecked()
     expect(screen.getByRole("checkbox", { name: "Published events" })).not.toBeChecked()
-    expect(screen.getByRole("alert")).toHaveTextContent("Topics loaded for")
+    expect(screen.getByRole("status")).toHaveTextContent("Topics loaded for")
   })
 
   it("preserves unsaved choices after a save failure and clears feedback before retrying", async () => {
@@ -345,6 +350,7 @@ describe("Admin notification topic changes", () => {
     const save = screen.getByRole("button", { name: "Save topics" })
     await user.click(save)
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
     await act(async () => failed.reject(new Error("Topic update failed")))
 
     expect(screen.getByRole("alert")).toHaveTextContent("Topic update failed")
@@ -355,7 +361,7 @@ describe("Admin notification topic changes", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(updateAdminUserTopics).toHaveBeenNthCalledWith(2, topics.user_id, [])
     await act(async () => recovered.resolve({ ...topics, topics: [] }))
-    expect(screen.getByRole("alert")).toHaveTextContent("Topics updated successfully.")
+    expect(screen.getByRole("status")).toHaveTextContent("Topics updated successfully.")
     expect(save).toBeEnabled()
   })
 })
@@ -536,6 +542,10 @@ describe("Admin dead-letter queue actions", () => {
     const second = screen.getByRole("checkbox", { name: `Select job ${queue.items[1]!.id}` })
     const retry = screen.getByRole("button", { name: "Retry selected" })
     const purge = screen.getByRole("button", { name: "Delete selected" })
+    // Each icon sits in the button's inline icon slot, on the label's line.
+    for (const button of [retry, purge]) {
+      expect(button.querySelector("svg")?.parentElement).toHaveClass("inline-flex")
+    }
     expect(retry).toBeDisabled()
     expect(purge).toBeDisabled()
     expect(all).not.toBeChecked()
@@ -852,10 +862,12 @@ describe("Admin dead-letter queue inspection", () => {
       expect(
         screen.getByText(language === "en" ? "Page 1 of 501" : "Страница 1 из 501")
       ).toBeInTheDocument()
+      // The offset cap is a polite notice, never an alert.
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
       if (expectedNotice) {
-        expect(screen.getByRole("alert")).toHaveTextContent(expectedNotice)
+        expect(screen.getByRole("status")).toHaveTextContent(expectedNotice)
       } else {
-        expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+        expect(screen.queryByRole("status")).not.toBeInTheDocument()
       }
     }
   )

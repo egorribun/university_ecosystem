@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import signal
 from collections.abc import AsyncIterator
 from uuid import UUID, uuid4
 
@@ -35,7 +36,11 @@ _USER_ID = uuid4()
 _RUN = os.getenv("RUN_INTEGRATION_TESTS") == "1"
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.timeout(300, method="signal", func_only=False),
+    pytest.mark.timeout(
+        300,
+        method="signal" if hasattr(signal, "SIGALRM") else "thread",
+        func_only=False,
+    ),
     pytest.mark.skipif(not _RUN, reason="requires RUN_INTEGRATION_TESTS=1"),
 ]
 

@@ -407,8 +407,18 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
           const handler = () => {
             if (cancelled) return
             const state = status.state
-            if (state === "prompt") setNotificationPermission("default")
-            else setNotificationPermission(state as NotificationPermission)
+            if (state === "prompt") {
+              // Do not downgrade an explicit Notification.permission === "denied"
+              // when Permissions API reports "prompt" (e.g. cleared browser grants
+              // with a stubbed or lagging Notification global).
+              setNotificationPermission(
+                typeof Notification !== "undefined" && Notification.permission === "denied"
+                  ? "denied"
+                  : "default"
+              )
+            } else {
+              setNotificationPermission(state as NotificationPermission)
+            }
           }
           handler()
           if (typeof status.addEventListener === "function") {

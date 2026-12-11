@@ -610,6 +610,51 @@ describe("AddLessonDialog", () => {
     expect(screen.getByRole("combobox", { name: "schedule:form.lessonType" })).toBeInTheDocument()
     expect(screen.getByRole("combobox", { name: "schedule:form.week" })).toBeInTheDocument()
   })
+
+  it("rejects inverted/equal time ranges and resets draft on cancel or day switch (FE-UI-008)", async () => {
+    const user = userEvent.setup()
+    expect(isAddLessonFormValid({ subject: "Math", startTime: "10:30", endTime: "09:00" })).toBe(
+      false
+    )
+    expect(isAddLessonFormValid({ subject: "Math", startTime: "09:00", endTime: "09:00" })).toBe(
+      false
+    )
+
+    renderDialogWithSessionControls()
+    fillRequiredFields()
+    fireEvent.change(screen.getByLabelText("schedule:form.startTime"), {
+      target: { value: "12:00" },
+    })
+    fireEvent.change(screen.getByLabelText("schedule:form.endTime"), {
+      target: { value: "11:00" },
+    })
+    expect(screen.getByRole("button", { name: "schedule:buttons.add" })).toBeDisabled()
+    expect(screen.getByRole("alert")).toHaveTextContent("schedule:form.invalidTimeRange")
+
+    // Cancel and reopen -> stale draft fields must be cleared.
+    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    await user.click(screen.getByRole("button", { name: "open-new-add-session" }))
+    expect(screen.getByLabelText("schedule:form.subject")).toHaveValue("")
+    expect(screen.getByLabelText("schedule:form.startTime")).toHaveValue("")
+    expect(screen.getByLabelText("schedule:form.endTime")).toHaveValue("")
+  })
+
+  it("resets the add draft when addDay changes (FE-UI-008)", () => {
+    const props = makeBaseProps()
+    const { rerender } = renderDialog(props, "monday")
+    fillRequiredFields()
+    expect(screen.getByLabelText("schedule:form.subject")).toHaveValue("Линейная алгебра")
+
+    rerender(
+      <SchedulePageProvider>
+        <OpenAddHarness addDay="tuesday">
+          <AddLessonDialog {...props} />
+        </OpenAddHarness>
+      </SchedulePageProvider>
+    )
+    expect(screen.getByLabelText("schedule:form.subject")).toHaveValue("")
+    expect(screen.getByLabelText("schedule:form.startTime")).toHaveValue("")
+  })
 })
 
 describe("recurring lesson datetime contract", () => {

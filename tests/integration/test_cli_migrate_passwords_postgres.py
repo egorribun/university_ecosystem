@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import signal
 from collections.abc import Iterator
 from contextlib import closing
 from uuid import UUID, uuid4
@@ -35,7 +36,11 @@ default_database_guard = owned.default_database_guard
 _RUN = os.environ.get("RUN_INTEGRATION_TESTS") == "1"
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.timeout(300, method="signal", func_only=False),
+    pytest.mark.timeout(
+        300,
+        method="signal" if hasattr(signal, "SIGALRM") else "thread",
+        func_only=False,
+    ),
     pytest.mark.skipif(
         not _RUN,
         reason="Set RUN_INTEGRATION_TESTS=1 to run PostgreSQL preflight tests",

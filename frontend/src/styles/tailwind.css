@@ -189,6 +189,8 @@
   /* Animations — Wave 51 */
   --animate-nav-bar-enter: nav-bar-enter 0.4s var(--ease-premium) both;
   --animate-nav-dot-enter: nav-dot-enter 0.3s var(--ease-premium) both;
+  /* The story viewer sets the duration, start offset and play state inline. */
+  --animate-story-progress: story-progress linear both;
 
   /* Gradients */
   --bg-linear-brand: var(--gradient-brand);
@@ -509,9 +511,21 @@
   }
 }
 
+/* Story viewer segment fill: transform only, so it runs on the compositor. */
+@keyframes story-progress {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-nav-bar-enter,
-  .animate-nav-dot-enter {
+  .animate-nav-dot-enter,
+  .animate-story-progress {
     animation: none !important;
   }
 }
@@ -871,6 +885,17 @@
 }
 
 @layer base {
+  /* Tailwind 4 preflight leaves a bare `border` in currentColor, which drew
+     bright text-coloured lines in the dark theme. Borders default to the
+     subtle divider; a border utility with a colour still overrides it. */
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--border-subtle, currentColor);
+  }
+
   body {
     @apply min-h-dvh text-(--text-primary) antialiased;
     font-family: var(--font-ui);
@@ -948,20 +973,47 @@
   }
 }
 
-/* Wave 60: Scroll-to-top FAB — theme-reactive via CSS vars, no JS theme detection */
+/* Scroll-to-top control (BackToTop). Its shell is a zero-height sticky line
+   between <main> and the footer: the button stays at the viewport's bottom
+   edge and, at the end of the page, rests above the footer instead of
+   covering it. */
 .back-to-top-wrap {
-  transition: bottom 0.2s var(--ease-premium, ease);
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-sidebar);
+  height: 0;
 }
 
-/* Below `md` the fixed bottom nav (md:hidden) owns the bottom edge: the
-   margin lifts the FAB above it, so it never covers a tab. */
+/* Below `md` the fixed bottom nav (md:hidden) owns the bottom edge: the shell
+   sticks above it, so the button never covers a tab. */
 @media (width < 48rem) {
   .back-to-top-wrap {
-    margin-bottom: calc(var(--bottom-nav-h) + var(--safe-area-bottom));
+    bottom: calc(var(--bottom-nav-h) + var(--safe-area-bottom));
   }
 }
 
-/* While a modal is open it owns the screen; the FAB also sits below the
+/* Shown and hidden with a short fade and a small rise. Hidden, the button is
+   also invisible (and its shell inert), so it cannot be focused or clicked. */
+.back-to-top {
+  transition-property: opacity, transform, visibility, color, background-color, border-color;
+  transition-duration: var(--motion-duration-fast);
+  transition-timing-function: var(--ease-premium);
+}
+
+.back-to-top-wrap[data-state="hidden"] .back-to-top {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(0.5rem);
+}
+
+/* With reduced motion it only fades. */
+@media (prefers-reduced-motion: reduce) {
+  .back-to-top-wrap[data-state="hidden"] .back-to-top {
+    transform: none;
+  }
+}
+
+/* While a modal is open it owns the screen; the control also sits below the
    modal layers (z-sidebar), so it can never cover a dialog's controls. */
 body:has([aria-modal="true"]) .back-to-top-wrap {
   visibility: hidden;
@@ -975,12 +1027,6 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
     round(down, 100% + var(--fluid-gap), var(--size-story-md) + var(--fluid-gap)) - var(--fluid-gap)
   );
   max-width: 100%;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .back-to-top-wrap {
-    transition: none;
-  }
 }
 
 /* Wave 45: Dashboard — overflow clip prevents horizontal scroll from hero decor. */
@@ -1180,15 +1226,35 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
 }
 
 @utility badge-brand {
-  @apply inline-flex items-center gap-2 rounded-full border border-brand/[calc(var(--opacity-dim)*100%)] px-4 py-2 text-xs font-semibold uppercase tracking-widest text-brand transition hover:bg-brand/[calc(var(--opacity-subtle)*100%)];
+  @apply inline-flex items-center gap-2 rounded-full border border-brand/[calc(var(--opacity-dim)*100%)] px-4 py-2 text-xs font-semibold text-brand transition-colors hover:bg-brand/[calc(var(--opacity-subtle)*100%)];
 }
 
 @utility transition-premium {
-  transition: all var(--transition-premium);
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: var(--motion-duration-base);
+  transition-timing-function: var(--ease-premium);
 }
 
 @utility transition-fast {
-  transition: all var(--transition-fast);
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: var(--motion-duration-fast);
+  transition-timing-function: var(--ease-premium);
+}
+
+@utility scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 @layer components {
@@ -1197,10 +1263,6 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
   .bg-radial-gradient-primary,
   .dark .bg-radial-gradient-primary-dark {
     background-image: none;
-  }
-
-  .before-rounded-inherit::before {
-    border-radius: inherit;
   }
 
   /* Flat control surfaces shared by the news and events filters: a solid
@@ -1234,17 +1296,11 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 40%, transparent);
   }
 
-  @media (min-width: 1024px) {
-    .grid-profile {
-      grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
-    }
-  }
-
   /* Data attributes */
   .data-revoked[data-revoked="true"] {
     border-style: dashed;
     border-color: var(--border-subtle);
-    background-color: rgb(var(--bg-surface) / var(--opacity-dim));
+    background-color: color-mix(in srgb, var(--bg-surface-hover) 50%, var(--bg-surface));
     box-shadow: none;
   }
 }

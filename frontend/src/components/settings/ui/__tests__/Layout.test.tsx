@@ -79,7 +79,9 @@ describe("settings layout primitives", () => {
     expect(screen.getByTestId("fallback-title")).toHaveClass("text-base")
     expect(screen.getByTestId("caption")).toHaveClass("text-xs")
     expect(screen.getByTestId("fallback-subtitle")).toHaveClass("text-sm")
+    expect(screen.getByTestId("active-session")).toHaveClass("data-revoked")
     expect(screen.getByTestId("active-session")).toHaveAttribute("data-revoked", "false")
+    expect(screen.getByTestId("revoked-session")).toHaveClass("data-revoked")
     expect(screen.getByTestId("revoked-session")).toHaveAttribute("data-revoked", "true")
     expect(screen.getByTestId("revoked-session")).toHaveStyle({ transform: "translateY(0)" })
     const separators = screen.getAllByRole("separator")
@@ -100,24 +102,39 @@ describe("settings layout primitives", () => {
       </>
     )
 
-    const collapsedButton = screen.getByRole("button", { name: /Collapsed Details/ })
+    const panelOf = (button: HTMLElement) =>
+      document.getElementById(button.getAttribute("aria-controls") ?? "")
+    const collapsedButton = screen.getByRole("button", { name: "Collapsed" })
+    expect(collapsedButton).toHaveAccessibleDescription("Details")
+    // The name is the visible text (axe label-content-name-mismatch): the
+    // button holds the title alone and names itself from its content.
+    expect(collapsedButton).toHaveTextContent(/^Collapsed$/u)
+    expect(collapsedButton).not.toHaveAttribute("aria-label")
+    expect(collapsedButton).not.toHaveAttribute("aria-labelledby")
+    // The heading holds the button; the subtitle follows the heading, and the
+    // panel follows the header.
+    const heading = screen.getByRole("heading", { level: 3, name: "Collapsed" })
+    expect(collapsedButton.parentElement).toBe(heading)
+    const subtitle = screen.getByText("Details")
+    expect(subtitle.tagName).toBe("P")
+    expect(heading.nextElementSibling).toBe(subtitle)
+    expect(heading.parentElement?.nextElementSibling).toBe(panelOf(collapsedButton))
+    expect(collapsedButton.querySelector("div, p, h3")).toBeNull()
+    // The button's overlay spans the positioned header, subtitle included.
+    expect(heading.parentElement).toHaveClass("relative")
+    expect(collapsedButton).toHaveClass("after:absolute", "after:inset-0")
     expect(collapsedButton).toHaveAttribute("aria-expanded", "false")
-    expect(collapsedButton).toHaveAttribute("aria-controls", collapsedButton.nextElementSibling?.id)
-    expect(collapsedButton.nextElementSibling).toHaveAttribute("hidden")
-    expect(collapsedButton.nextElementSibling).toHaveStyle({ maxHeight: "0px" })
+    expect(panelOf(collapsedButton)).toHaveAttribute("hidden")
     await user.click(collapsedButton)
     expect(collapsedButton).toHaveAttribute("aria-expanded", "true")
-    expect(collapsedButton.nextElementSibling).not.toHaveAttribute("hidden")
-    expect(collapsedButton.nextElementSibling).toHaveStyle({ maxHeight: "2000px" })
+    expect(panelOf(collapsedButton)).not.toHaveAttribute("hidden")
     await user.click(collapsedButton)
     expect(collapsedButton).toHaveAttribute("aria-expanded", "false")
-    expect(collapsedButton.nextElementSibling).toHaveAttribute("hidden")
-    expect(collapsedButton.nextElementSibling).toHaveStyle({ maxHeight: "0px" })
+    expect(panelOf(collapsedButton)).toHaveAttribute("hidden")
 
     const expandedButton = screen.getByRole("button", { name: "Expanded" })
     expect(expandedButton).toHaveAttribute("aria-expanded", "true")
-    expect(expandedButton.nextElementSibling).not.toHaveAttribute("hidden")
-    expect(expandedButton.nextElementSibling).toHaveStyle({ maxHeight: "2000px" })
+    expect(panelOf(expandedButton)).not.toHaveAttribute("hidden")
   })
 
   it("does not create an empty subtitle element", () => {
@@ -128,7 +145,21 @@ describe("settings layout primitives", () => {
     )
 
     const button = screen.getByRole("button", { name: "No subtitle" })
-    expect(button.querySelector("p")).toBeNull()
+    expect(button.closest("h3")?.parentElement?.querySelector("p")).toBeNull()
+    expect(button).not.toHaveAttribute("aria-describedby")
+  })
+
+  it("blocks expansion when disableExpansion is set on a collapsed accordion", async () => {
+    const user = userEvent.setup()
+    render(
+      <AccordionSection title="Locked section" disableExpansion>
+        <span>Hidden body</span>
+      </AccordionSection>
+    )
+    const button = screen.getByRole("button", { name: "Locked section" })
+    expect(button).toHaveAttribute("aria-disabled", "true")
+    await user.click(button)
+    expect(button).toHaveAttribute("aria-expanded", "false")
   })
 
   it("supports tab clicks, roving focus, and all ARIA keyboard directions", async () => {
@@ -202,7 +233,7 @@ describe("settings layout primitives", () => {
     expect(onChange).toHaveBeenCalledWith(null, 1)
     onChange.mockClear()
 
-    render(<Tab label="Standalone" selected={false} layoutId="custom-layout" onClick={onChange} />)
+    render(<Tab label="Standalone" selected={false} onClick={onChange} />)
     const standalone = screen.getByRole("tab", { name: "Standalone" })
     expect(standalone).toHaveAttribute("aria-selected", "false")
     expect(standalone).toHaveAttribute("tabindex", "-1")

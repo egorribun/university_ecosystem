@@ -41,9 +41,11 @@ interface ContentCardContextValue {
   isHovered: boolean
 }
 
-const ContentCardContext = createContext<ContentCardContextValue>({
+const DEFAULT_CONTENT_CARD_CONTEXT: ContentCardContextValue = {
   isHovered: false,
-})
+}
+
+const ContentCardContext = createContext<ContentCardContextValue>(DEFAULT_CONTENT_CARD_CONTEXT)
 
 export const useContentCardContext = () => useContext(ContentCardContext)
 
@@ -59,7 +61,7 @@ const ContentCardRoot = memo(
     // If needed, wrap Card in a div with ref
     return (
       <Card padding="none" className={cn("overflow-hidden", className)} {...props}>
-        <ContentCardContext.Provider value={{ isHovered: false }}>
+        <ContentCardContext.Provider value={DEFAULT_CONTENT_CARD_CONTEXT}>
           {children}
         </ContentCardContext.Provider>
       </Card>

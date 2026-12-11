@@ -29,7 +29,9 @@ describe("NavbarPill", () => {
     expect(outer.className).not.toContain("backdrop-filter")
     // Compact → a flat solid surface with no decorative overlay.
     expect(container.querySelector('[aria-hidden="true"]')).toBeNull()
-    expect(outer).toHaveClass("bg-surface", "border-border-subtle", "shadow-none")
+    expect(outer).toHaveClass("bg-surface", "border-border-subtle")
+    // No shadow utility: Tailwind's `shadow-none` leaves transparent shadow layers.
+    expect(outer.className).not.toMatch(/(?:^|\s)shadow-/u)
   })
 
   it("disables animation under reduced motion (compact)", () => {

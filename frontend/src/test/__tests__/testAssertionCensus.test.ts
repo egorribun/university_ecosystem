@@ -1,6 +1,6 @@
 // AUD-428 (TypeScript part): unit tests for the census classification and the whole-repo
 // census assertion. The logic lives in src/test/testAssertionCensus.ts.
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import ts from "typescript"
@@ -342,26 +342,33 @@ describe("census helper resolution across modules", () => {
 
   it("preserves returned-check provenance across a named import alias", () => {
     const root = mkdtempSync(join(tmpdir(), "census-returned-"))
-    const helperPath = join(root, "helper.ts")
-    const callerPath = join(root, "caller.test.ts")
-    writeFileSync(helperPath, "export function makeCheck() { return () => expect(value).toBe(1) }")
-    const source = parseTypeScript(
-      callerPath,
-      [
-        "import { makeCheck as buildCheck } from './helper'",
-        "it('factory only', () => { buildCheck() })",
-        "it('returned check invoked', () => { buildCheck()() })",
-      ].join("\n")
-    )
-    const helpers = createAssertionCensus(root).fileHelpers(source, callerPath)
-    const callbacks = callsOf(source)
-      .map(testCallback)
-      .filter((node) => node !== undefined)
-    expect(helpers.has("buildCheck")).toBe(false)
-    expect(callbacks.map((callback) => containsAssertion(callback, helpers))).toStrictEqual([
-      false,
-      true,
-    ])
+    try {
+      const helperPath = join(root, "helper.ts")
+      const callerPath = join(root, "caller.test.ts")
+      writeFileSync(
+        helperPath,
+        "export function makeCheck() { return () => expect(value).toBe(1) }"
+      )
+      const source = parseTypeScript(
+        callerPath,
+        [
+          "import { makeCheck as buildCheck } from './helper'",
+          "it('factory only', () => { buildCheck() })",
+          "it('returned check invoked', () => { buildCheck()() })",
+        ].join("\n")
+      )
+      const helpers = createAssertionCensus(root).fileHelpers(source, callerPath)
+      const callbacks = callsOf(source)
+        .map(testCallback)
+        .filter((node) => node !== undefined)
+      expect(helpers.has("buildCheck")).toBe(false)
+      expect(callbacks.map((callback) => containsAssertion(callback, helpers))).toStrictEqual([
+        false,
+        true,
+      ])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it("distinguishes constructing a check from executing it at runtime", () => {
@@ -429,60 +436,76 @@ describe("census helper resolution across modules", () => {
 describe("census on temporary repositories", () => {
   it("collects test sources recursively and skips dependency and build output folders", () => {
     const root = mkdtempSync(join(tmpdir(), "census-walk-"))
-    for (const folder of ["nested", "node_modules", "dist", "coverage"]) {
-      mkdirSync(join(root, folder), { recursive: true })
+    try {
+      for (const folder of ["nested", "node_modules", "dist", "coverage"]) {
+        mkdirSync(join(root, folder), { recursive: true })
+      }
+      writeFileSync(join(root, "nested", "deep.spec.ts"), "")
+      writeFileSync(join(root, "nested", "module.mjs"), "")
+      writeFileSync(join(root, "nested", "plain.ts"), "")
+      writeFileSync(join(root, "node_modules", "skip.test.ts"), "")
+      writeFileSync(join(root, "dist", "skip.test.ts"), "")
+      writeFileSync(join(root, "coverage", "skip.test.ts"), "")
+      const names = testFiles(root).map((path) => path.slice(root.length + 1).replaceAll("\\", "/"))
+      expect(names.sort()).toStrictEqual(["nested/deep.spec.ts"])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
     }
-    writeFileSync(join(root, "nested", "deep.spec.ts"), "")
-    writeFileSync(join(root, "nested", "module.mjs"), "")
-    writeFileSync(join(root, "nested", "plain.ts"), "")
-    writeFileSync(join(root, "node_modules", "skip.test.ts"), "")
-    writeFileSync(join(root, "dist", "skip.test.ts"), "")
-    writeFileSync(join(root, "coverage", "skip.test.ts"), "")
-    const names = testFiles(root).map((path) => path.slice(root.length + 1).replaceAll("\\", "/"))
-    expect(names.sort()).toStrictEqual(["nested/deep.spec.ts"])
   })
 
   it("reports the file and line of a test block with no result check", () => {
     const root = mkdtempSync(join(tmpdir(), "census-"))
-    mkdirSync(join(root, "src"))
-    const path = join(root, "src", "unchecked.test.ts")
-    writeFileSync(path, "it('does nothing', () => {\n  const value = 1\n  void value\n})\n")
-    const census = createAssertionCensus(root)
-    expect(census.unassertedTests(path)).toStrictEqual(["src/unchecked.test.ts:1"])
-    expect(census.run(["src"])).toStrictEqual({
-      files: 1,
-      blocks: 1,
-      flagged: ["src/unchecked.test.ts:1"],
-      unsupported: [],
-    })
+    try {
+      mkdirSync(join(root, "src"))
+      const path = join(root, "src", "unchecked.test.ts")
+      writeFileSync(path, "it('does nothing', () => {\n  const value = 1\n  void value\n})\n")
+      const census = createAssertionCensus(root)
+      expect(census.unassertedTests(path)).toStrictEqual(["src/unchecked.test.ts:1"])
+      expect(census.run(["src"])).toStrictEqual({
+        files: 1,
+        blocks: 1,
+        flagged: ["src/unchecked.test.ts:1"],
+        unsupported: [],
+      })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it("treats a missing census root as an empty source tree", () => {
     const root = mkdtempSync(join(tmpdir(), "census-empty-"))
-    expect(createAssertionCensus(root).run([])).toStrictEqual({
-      files: 0,
-      blocks: 0,
-      flagged: [],
-      unsupported: [],
-    })
+    try {
+      expect(createAssertionCensus(root).run([])).toStrictEqual({
+        files: 0,
+        blocks: 0,
+        flagged: [],
+        unsupported: [],
+      })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it("fails closed on parser errors and unknown test-call modifiers", () => {
     const root = mkdtempSync(join(tmpdir(), "census-unsupported-"))
-    mkdirSync(join(root, "src"))
-    writeFileSync(join(root, "src", "unknown.test.ts"), "it.retry('unmodeled', () => {})\n")
-    writeFileSync(join(root, "src", "broken.test.ts"), "it('broken', () => {\n")
+    try {
+      mkdirSync(join(root, "src"))
+      writeFileSync(join(root, "src", "unknown.test.ts"), "it.retry('unmodeled', () => {})\n")
+      writeFileSync(join(root, "src", "broken.test.ts"), "it('broken', () => {\n")
 
-    const result = createAssertionCensus(root).run(["src"])
-    expect(result.blocks).toBe(0)
-    expect(result.flagged).toStrictEqual([])
-    expect(result.unsupported).toHaveLength(2)
-    expect(result.unsupported).toContain("src/unknown.test.ts:1: unsupported test-call form")
-    expect(
-      result.unsupported.some(
-        (entry) => entry.includes("src/broken.test.ts:") && entry.endsWith("parse diagnostic")
-      )
-    ).toBe(true)
+      const result = createAssertionCensus(root).run(["src"])
+      expect(result.blocks).toBe(0)
+      expect(result.flagged).toStrictEqual([])
+      expect(result.unsupported).toHaveLength(2)
+      expect(result.unsupported).toContain("src/unknown.test.ts:1: unsupported test-call form")
+      expect(
+        result.unsupported.some(
+          (entry) => entry.includes("src/broken.test.ts:") && entry.endsWith("parse diagnostic")
+        )
+      ).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 

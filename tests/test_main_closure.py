@@ -62,6 +62,15 @@ async def test_rate_limit_exceeded_handler_delegates_unexpected_exception():
 
 
 @pytest.mark.asyncio
+async def test_rate_limit_exceeded_handler_reraises_non_http_exception():
+    failure = RuntimeError("unexpected failure")
+    with pytest.raises(RuntimeError) as exc_info:
+        await _rate_limit_exceeded_handler(_request(), failure)
+
+    assert exc_info.value is failure
+
+
+@pytest.mark.asyncio
 async def test_root_returns_ok():
     response = await get_root()
 

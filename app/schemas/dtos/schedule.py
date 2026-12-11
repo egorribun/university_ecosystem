@@ -1,19 +1,16 @@
 import uuid
-from datetime import UTC, datetime, time
+from datetime import datetime, time
 
-from pydantic import ConfigDict, Field
-
-from app.schemas.base import SecureBaseModel
-
-
-class DTOModel(SecureBaseModel):
-    model_config = ConfigDict(from_attributes=True, frozen=True)
+from app.schemas.dtos.base import DTOModel
 
 
 class GroupDTO(DTOModel):
     id: uuid.UUID
     name: str
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    course: int | None = None
+    faculty: str | None = None
+    # The groups table has no creation timestamp; never fabricate read-time values.
+    created_at: datetime | None = None
 
 
 class ScheduleDTO(DTOModel):

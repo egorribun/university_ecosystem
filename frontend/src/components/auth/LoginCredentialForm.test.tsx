@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
-import { fireEvent, screen } from "@testing-library/react"
+import { fireEvent, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useForm } from "react-hook-form"
-import { useEffect, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 
 import { LoginCredentialForm } from "./LoginCredentialForm"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
@@ -87,7 +87,7 @@ async function mountWithStub(buildOverrides: () => Partial<FormStub>): Promise<v
 describe("LoginCredentialForm — default render", () => {
   it("renders email + password inputs and the submit button", async () => {
     await mountWithStub(() => ({}))
-    const email = screen.getByLabelText(/email/i)
+    const email = screen.getByLabelText(/^email$/i, { selector: "input" })
     expect(email).toBeInTheDocument()
     expect(email).not.toHaveClass("Stryker was here!")
     expect(screen.getByLabelText(/password/i, { selector: "input" })).toBeInTheDocument()
@@ -232,7 +232,7 @@ describe("LoginCredentialForm — email suggestion", () => {
     })
 
     const user = userEvent.setup()
-    const email = screen.getByLabelText(/^e-mail$/i, { selector: "input" })
+    const email = screen.getByLabelText(/^email$/i, { selector: "input" })
     await user.click(email)
     await user.tab()
     expect(registerNames).toContain("email")
@@ -315,7 +315,8 @@ describe("LoginCredentialForm — show password", () => {
 describe("LoginCredentialForm — submitting state", () => {
   it("disables submit, email, and password while submitting", async () => {
     await mountWithStub(() => ({ submitting: true }))
-    expect(screen.getByLabelText(/email/i)).toBeDisabled()
+    expect(screen.getByLabelText(/^email$/i, { selector: "input" })).toBeDisabled()
+    expect(screen.getByRole("checkbox", { name: /^remember email$/i })).toBeDisabled()
     expect(screen.getByLabelText(/password/i, { selector: "input" })).toBeDisabled()
     const submit = screen.getByRole("button", { name: /^sign in$/i })
     expect(submit).toBeDisabled()
@@ -331,6 +332,36 @@ describe("LoginCredentialForm — errors", () => {
     const error = screen.getByText("Invalid credentials")
     expect(error).toBeInTheDocument()
     expect(error).toHaveAttribute("role", "alert")
+  })
+
+  it("returns focus to the password once a failed sign-in unlocks the form", async () => {
+    function FailingHarness(): ReactNode {
+      const [failed, setFailed] = useState(false)
+      const stub = useFormStub(
+        failed ? { submitError: "Invalid credentials" } : { submitting: true }
+      )
+      return (
+        <>
+          <button type="button" onClick={() => setFailed(true)}>
+            finish
+          </button>
+          <LoginCredentialForm form={stub} />
+        </>
+      )
+    }
+    await renderWithRouter({
+      ui: FailingHarness,
+      extraRoutes: [
+        { path: "/forgot-password", Component: () => <div>forgot</div> },
+        { path: "/register", Component: () => <div>register</div> },
+      ],
+    })
+    const password = screen.getByLabelText(/password/i, { selector: "input" })
+    expect(password).toBeDisabled()
+
+    fireEvent.click(screen.getByRole("button", { name: "finish" }))
+
+    await waitFor(() => expect(password).toHaveFocus())
   })
 
   it("renders react-hook-form field errors and the email fallback message", async () => {
@@ -354,7 +385,7 @@ describe("LoginCredentialForm — errors", () => {
     expect(await screen.findByText("Invalid email format")).toBeInTheDocument()
     expect(screen.getByText("Password validation failed")).toBeInTheDocument()
 
-    const email = screen.getByLabelText(/^e-mail$/i, { selector: "input" })
+    const email = screen.getByLabelText(/^email$/i, { selector: "input" })
     const password = screen.getByLabelText(/password/i, { selector: "input" })
     const emailError = screen.getByText("Invalid email format")
     const passwordError = screen.getByText("Password validation failed")

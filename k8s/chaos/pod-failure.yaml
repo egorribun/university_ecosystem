@@ -2,10 +2,13 @@ apiVersion: chaos-mesh.org/v1alpha1
 kind: PodChaos
 metadata:
   name: backend-pod-failure
+  namespace: university-ecosystem
 spec:
   action: pod-failure
   mode: one
   selector:
+    namespaces:
+      - university-ecosystem
     labelSelectors:
-      app.kubernetes.io/name: backend
+      app.kubernetes.io/component: backend
   duration: "30s"

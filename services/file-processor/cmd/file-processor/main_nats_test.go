@@ -321,19 +321,18 @@ func TestStartNatsSubscriberBindsExistingBoundedConsumer(t *testing.T) {
 	t.Cleanup(func() { connectLegacyNats = oldConnect })
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	require.NoError(t, startNatsSubscriber(ctx, &config.Config{Environment: "testing"}, nil, discardLogger()))
+	stopNats, err := startNatsSubscriber(ctx, &config.Config{Environment: "testing"}, nil, discardLogger())
+	require.NoError(t, err)
 	require.Equal(t, fileProcessSubject, js.subject)
 	require.Equal(t, fileProcessConsumer, js.queue)
 	require.NotNil(t, js.handler)
 	cancel()
-	require.Eventually(t, func() bool {
-		select {
-		case <-conn.closed:
-			return true
-		default:
-			return false
-		}
-	}, time.Second, 10*time.Millisecond)
+	stopNats()
+	select {
+	case <-conn.closed:
+	default:
+		t.Fatal("expected stopNats to close NATS connection synchronously")
+	}
 }
 
 func TestReconcileFileProcessConsumerErrorsFailClosed(t *testing.T) {
@@ -393,7 +392,8 @@ func TestStartNatsSubscriber_MessageBranches(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	temporal := &natsTemporalClientStub{calls: make(chan struct{}, 2)}
-	require.NoError(t, startNatsSubscriber(ctx, &config.Config{Environment: "production"}, temporal, discardLogger()))
+	stopNats, err := startNatsSubscriber(ctx, &config.Config{Environment: "production"}, temporal, discardLogger())
+	require.NoError(t, err)
 	require.NotNil(t, js.handler)
 
 	// Invalid payloads are rejected before Temporal is called.
@@ -410,14 +410,12 @@ func TestStartNatsSubscriber_MessageBranches(t *testing.T) {
 	assert.Len(t, temporal.calls, 2)
 
 	cancel()
-	require.Eventually(t, func() bool {
-		select {
-		case <-conn.closed:
-			return true
-		default:
-			return false
-		}
-	}, time.Second, 10*time.Millisecond)
+	stopNats()
+	select {
+	case <-conn.closed:
+	default:
+		t.Fatal("expected stopNats to close NATS connection synchronously")
+	}
 }
 
 func TestStartNatsSubscriber_ConnectionAndJetStreamErrors(t *testing.T) {
@@ -429,7 +427,8 @@ func TestStartNatsSubscriber_ConnectionAndJetStreamErrors(t *testing.T) {
 		t.Cleanup(func() { connectLegacyNats = oldConnect })
 
 		assert.NotPanics(t, func() {
-			require.Error(t, startNatsSubscriber(context.Background(), &config.Config{Environment: "production"}, nil, discardLogger()))
+			_, err := startNatsSubscriber(context.Background(), &config.Config{Environment: "production"}, nil, discardLogger())
+			require.Error(t, err)
 		})
 	})
 
@@ -445,7 +444,8 @@ func TestStartNatsSubscriber_ConnectionAndJetStreamErrors(t *testing.T) {
 		t.Cleanup(func() { connectLegacyNats = oldConnect })
 
 		ctx, cancel := context.WithCancel(context.Background())
-		require.Error(t, startNatsSubscriber(ctx, &config.Config{Environment: "testing"}, nil, discardLogger()))
+		_, err := startNatsSubscriber(ctx, &config.Config{Environment: "testing"}, nil, discardLogger())
+		require.Error(t, err)
 		cancel()
 		require.Eventually(t, func() bool {
 			select {
@@ -467,7 +467,8 @@ func TestStartNatsSubscriber_ConnectionAndJetStreamErrors(t *testing.T) {
 		t.Cleanup(func() { connectLegacyNats = oldConnect })
 
 		ctx, cancel := context.WithCancel(context.Background())
-		require.Error(t, startNatsSubscriber(ctx, &config.Config{Environment: "testing"}, nil, discardLogger()))
+		_, err := startNatsSubscriber(ctx, &config.Config{Environment: "testing"}, nil, discardLogger())
+		require.Error(t, err)
 		require.NotNil(t, js.handler)
 		cancel()
 		require.Eventually(t, func() bool {

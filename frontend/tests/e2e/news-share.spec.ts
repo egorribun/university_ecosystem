@@ -38,7 +38,9 @@ test.describe("News detail sharing (desktop)", () => {
     // When share API is undefined, a dialog opens. We need to click "Copy link".
     await page.getByRole("button", { name: /Скопировать ссылку|Copy link/i }).click()
 
-    await expect(page.getByText(/Ссылка скопирована|Link copied/i).first()).toBeVisible()
+    await expect(
+      page.getByRole("status").filter({ hasText: /Ссылка скопирована|Link copied/i })
+    ).toBeVisible()
     const copiedLink = await page.evaluate(
       () => (window as typeof window & { __copiedLink?: string }).__copiedLink
     )
@@ -81,7 +83,9 @@ test.describe("News detail sharing (mobile)", () => {
     await expect(shareButton).toBeVisible()
     await shareButton.click()
 
-    await expect(page.getByText(/Окно отправки открыто|Share sheet opened/i)).toBeVisible()
+    await expect(
+      page.getByRole("status").filter({ hasText: /Окно отправки открыто|Share sheet opened/i })
+    ).toBeVisible()
     const sharedPayload = await page.evaluate(() =>
       (window as typeof window & { __sharedPayloads?: ShareData[] }).__sharedPayloads?.at(0)
     )

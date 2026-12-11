@@ -40,10 +40,12 @@ export function useNewsKeyboardNav(items: NewsItem[]) {
       if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
 
       // Skip if focused in input, textarea, dialog, or contenteditable
-      const tag = (e.target as HTMLElement).tagName
+      const target = e.target instanceof Element ? e.target : null
+      if (!target) return
+      const tag = target.tagName
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return
-      if ((e.target as HTMLElement).closest("[role='dialog']")) return
-      if ((e.target as HTMLElement).isContentEditable) return
+      if (target.closest("[role='dialog']")) return
+      if (target instanceof HTMLElement && target.isContentEditable) return
 
       switch (e.key) {
         case "j":
@@ -68,7 +70,7 @@ export function useNewsKeyboardNav(items: NewsItem[]) {
         }
         case "Enter": {
           // Focused controls own Enter, even when the event starts at a child.
-          if ((e.target as HTMLElement).closest("button, a, [role='button'], [role='link']")) {
+          if (target.closest("button, a, [role='button'], [role='link']")) {
             return
           }
           if (activeIndex >= 0 && activeIndex < items.length) {

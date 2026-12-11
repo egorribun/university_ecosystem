@@ -15,9 +15,6 @@ const meta: Meta<typeof ProgressBar> = {
     animated: {
       control: "boolean",
     },
-    liveRegion: {
-      control: "boolean",
-    },
   },
 }
 

@@ -67,15 +67,16 @@ export function ScheduleSettingsPanel({
   })
 
   return (
-    <AnimatePresence>
-      {open && (
-        <BodyPortal key="schedule-settings">
+    <BodyPortal>
+      <AnimatePresence>
+        {open && (
           <m.div
+            key="schedule-settings"
             className="fixed inset-0 z-modal flex items-center justify-center p-4 print:hidden"
-            initial={{ opacity: 0 }}
+            initial={prefersReduced ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            transition={prefersReduced ? { duration: 0 } : { duration: 0.2 }}
           >
             {/* Scrim */}
             <div
@@ -90,6 +91,7 @@ export function ScheduleSettingsPanel({
               role="dialog"
               aria-modal="true"
               aria-labelledby="settings-panel-title"
+              aria-describedby="settings-panel-description"
               className="relative flex w-full max-w-[28rem] md:max-w-[32rem] max-h-[min(85vh,52rem)] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-xs"
               initial={prefersReduced ? false : { scale: 0.95, y: 8, opacity: 0 }}
               animate={{ scale: 1, y: 0, opacity: 1 }}
@@ -98,6 +100,9 @@ export function ScheduleSettingsPanel({
                 prefersReduced ? { duration: 0 } : { type: "spring", stiffness: 400, damping: 30 }
               }
             >
+              <p id="settings-panel-description" className="sr-only">
+                {t("schedule:settings.title")}
+              </p>
               {/* ── Header ──────────────────────────────────── */}
               <div className="relative z-surface px-6 pt-5 pb-4">
                 <div className="flex items-center justify-between">
@@ -184,6 +189,9 @@ export function ScheduleSettingsPanel({
                       {t("schedule:parity.all")}
                     </p>
                   )}
+                  {/* The selected parity takes the primary fill of the current-week
+                      button above and of FilterChip; the switch crossfades
+                      through transition-colors. */}
                   <div className="flex gap-2">
                     {(["odd", "even"] as const).map((p) => (
                       <button
@@ -192,24 +200,13 @@ export function ScheduleSettingsPanel({
                         onClick={() => setCurrentParity(p)}
                         aria-pressed={currentParity === p}
                         className={cn(
-                          "relative min-h-11 flex-1 overflow-hidden rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors duration-fast",
+                          "min-h-11 flex-1 rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors duration-fast",
                           currentParity === p
-                            ? "border-transparent text-inverse-text"
+                            ? "border-transparent bg-brand-solid text-on-brand"
                             : "border-border-subtle bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary"
                         )}
                       >
-                        {currentParity === p && (
-                          <m.span
-                            layoutId="settings-parity-pill"
-                            className="absolute inset-0 rounded-lg bg-brand"
-                            transition={
-                              prefersReduced
-                                ? { duration: 0 }
-                                : { type: "spring", stiffness: 400, damping: 30 }
-                            }
-                          />
-                        )}
-                        <span className="relative z-surface">{t(`schedule:parity.${p}`)}</span>
+                        {t(`schedule:parity.${p}`)}
                       </button>
                     ))}
                   </div>
@@ -248,7 +245,7 @@ export function ScheduleSettingsPanel({
                           className={cn(
                             "flex min-h-11 w-full items-center gap-3 rounded-lg border border-border-subtle px-4 py-3 text-left text-sm font-medium transition-colors duration-fast",
                             isHidden
-                              ? "bg-transparent text-text-secondary opacity-50"
+                              ? "bg-transparent text-text-tertiary"
                               : "bg-surface text-text-primary hover:bg-surface-hover"
                           )}
                           aria-pressed={!isHidden}
@@ -256,7 +253,7 @@ export function ScheduleSettingsPanel({
                           {isHidden ? (
                             <HiddenIcon
                               size={16}
-                              className="text-text-muted-subtle"
+                              className="text-text-tertiary"
                               aria-hidden="true"
                             />
                           ) : (
@@ -286,7 +283,7 @@ export function ScheduleSettingsPanel({
                         type="checkbox"
                         checked={compactMode}
                         onChange={toggleCompactMode}
-                        className="sched-toggle-input h-5 w-10 appearance-none rounded-full bg-surface-hover transition-colors checked:bg-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 cursor-pointer"
+                        className="sched-toggle-input h-5 w-10 appearance-none rounded-full bg-surface-hover transition-colors checked:bg-brand-solid focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 cursor-pointer"
                       />
                     </label>
                     {/* Show past lessons */}
@@ -298,7 +295,7 @@ export function ScheduleSettingsPanel({
                         type="checkbox"
                         checked={showPastLessons}
                         onChange={togglePastLessons}
-                        className="sched-toggle-input h-5 w-10 appearance-none rounded-full bg-surface-hover transition-colors checked:bg-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 cursor-pointer"
+                        className="sched-toggle-input h-5 w-10 appearance-none rounded-full bg-surface-hover transition-colors checked:bg-brand-solid focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 cursor-pointer"
                       />
                     </label>
                   </div>
@@ -306,8 +303,8 @@ export function ScheduleSettingsPanel({
               </div>
             </m.div>
           </m.div>
-        </BodyPortal>
-      )}
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
+    </BodyPortal>
   )
 }

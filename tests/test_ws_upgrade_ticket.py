@@ -73,7 +73,7 @@ class TestIssueWsUpgradeTicket:
 
         with (
             patch(
-                "app.api.ws.ticket.get_cache_client",
+                "app.api.ws.ticket.get_revocation_redis_client",
                 new=AsyncMock(return_value=mock_redis),
             ),
             patch("app.api.ws.ticket.resolve_locale", return_value="en"),
@@ -104,7 +104,7 @@ class TestIssueWsUpgradeTicket:
 
         with (
             patch(
-                "app.api.ws.ticket.get_cache_client",
+                "app.api.ws.ticket.get_revocation_redis_client",
                 new=AsyncMock(return_value=mock_redis),
             ),
             patch("app.api.ws.ticket.resolve_locale", return_value="en"),
@@ -142,7 +142,7 @@ class TestIssueWsUpgradeTicket:
         for _ in range(5):
             with (
                 patch(
-                    "app.api.ws.ticket.get_cache_client",
+                    "app.api.ws.ticket.get_revocation_redis_client",
                     new=AsyncMock(return_value=mock_redis),
                 ),
                 patch("app.api.ws.ticket.resolve_locale", return_value="en"),
@@ -187,7 +187,7 @@ class TestGetUserFromTicket:
 
         with (
             patch(
-                "app.deps.cache.get_cache_client",
+                "app.api.ws.auth.get_revocation_redis_client",
                 new=AsyncMock(return_value=mock_redis),
             ),
             patch("app.api.ws.ticket.TICKET_KEY_PREFIX", TICKET_KEY_PREFIX),
@@ -224,7 +224,8 @@ class TestGetUserFromTicket:
         mock_redis.getdel = AsyncMock(return_value=None)
 
         with patch(
-            "app.deps.cache.get_cache_client", new=AsyncMock(return_value=mock_redis)
+            "app.api.ws.auth.get_revocation_redis_client",
+            new=AsyncMock(return_value=mock_redis),
         ):
             result = await get_user_from_ticket(secrets.token_hex(32))
 
@@ -248,7 +249,8 @@ class TestGetUserFromTicket:
 
         # First call — we expect it to attempt user resolution; short-circuit on invalid UUID
         with patch(
-            "app.deps.cache.get_cache_client", new=AsyncMock(return_value=mock_redis)
+            "app.api.ws.auth.get_revocation_redis_client",
+            new=AsyncMock(return_value=mock_redis),
         ):
             await get_user_from_ticket(ticket)  # consume
             result = await get_user_from_ticket(ticket)  # replay attempt
@@ -264,7 +266,8 @@ class TestGetUserFromTicket:
         mock_redis.getdel = AsyncMock(return_value="nodivider")
 
         with patch(
-            "app.deps.cache.get_cache_client", new=AsyncMock(return_value=mock_redis)
+            "app.api.ws.auth.get_revocation_redis_client",
+            new=AsyncMock(return_value=mock_redis),
         ):
             result = await get_user_from_ticket(secrets.token_hex(32))
 
@@ -281,7 +284,8 @@ class TestGetUserFromTicket:
         )
 
         with patch(
-            "app.deps.cache.get_cache_client", new=AsyncMock(return_value=mock_redis)
+            "app.api.ws.auth.get_revocation_redis_client",
+            new=AsyncMock(return_value=mock_redis),
         ):
             result = await get_user_from_ticket(secrets.token_hex(32))
 
@@ -304,7 +308,8 @@ class TestGetUserFromTicket:
         mock_redis.exists = AsyncMock(return_value=1)
 
         with patch(
-            "app.deps.cache.get_cache_client", new=AsyncMock(return_value=mock_redis)
+            "app.api.ws.auth.get_revocation_redis_client",
+            new=AsyncMock(return_value=mock_redis),
         ):
             result = await get_user_from_ticket(ticket)
 
@@ -471,24 +476,20 @@ async def test_empty_jti_ticket_is_rejected_even_with_matching_stored_session(
 
     ticket = "c" * 64
     payload = f"{test_user.id}::{int(expires_at.timestamp())}"
-    cache = AsyncMock()
-    cache.getdel = AsyncMock(return_value=payload)
     revocation_cache = AsyncMock()
+    revocation_cache.getdel = AsyncMock(return_value=payload)
     revocation_cache.exists = AsyncMock(return_value=0)
 
-    with (
-        patch("app.deps.cache.get_cache_client", new=AsyncMock(return_value=cache)),
-        patch.object(
-            auth,
-            "get_revocation_redis_client",
-            new=AsyncMock(return_value=revocation_cache),
-        ),
+    with patch.object(
+        auth,
+        "get_revocation_redis_client",
+        new=AsyncMock(return_value=revocation_cache),
     ):
         result = await auth.get_user_from_ticket(ticket)
 
     if result != (None, None):
         raise AssertionError("empty_jti_ticket_rejection_contract")
-    cache.getdel.assert_awaited_once_with(f"{TICKET_KEY_PREFIX}{ticket}")
+    revocation_cache.getdel.assert_awaited_once_with(f"{TICKET_KEY_PREFIX}{ticket}")
 
 
 @pytest.mark.asyncio
@@ -511,23 +512,19 @@ async def test_signed_int64_max_expiry_boundary_is_enforced(
     maximum = 2**63 - 1
     ticket = "d" * 64
     overflow_ticket = "e" * 64
-    cache = AsyncMock()
-    cache.getdel = AsyncMock(
+    revocation_cache = AsyncMock()
+    revocation_cache.getdel = AsyncMock(
         side_effect=[
             f"{test_user.id}:{jti}:{maximum}",
             f"{test_user.id}:{jti}:{maximum + 1}",
         ]
     )
-    revocation_cache = AsyncMock()
     revocation_cache.exists = AsyncMock(return_value=0)
 
-    with (
-        patch("app.deps.cache.get_cache_client", new=AsyncMock(return_value=cache)),
-        patch.object(
-            auth,
-            "get_revocation_redis_client",
-            new=AsyncMock(return_value=revocation_cache),
-        ),
+    with patch.object(
+        auth,
+        "get_revocation_redis_client",
+        new=AsyncMock(return_value=revocation_cache),
     ):
         maximum_result = await auth.get_user_from_ticket(ticket)
         overflow_result = await auth.get_user_from_ticket(overflow_ticket)

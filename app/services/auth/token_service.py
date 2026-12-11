@@ -20,7 +20,7 @@ class AuthTokenService:
     def extract_and_decode_token(
         request: Request, token: str | None, locale: str
     ) -> dict[str, Any]:
-        raw_token = token or request.cookies.get("access_token_v2")
+        raw_token = request.cookies.get("access_token_v2") or token
         if not raw_token:
             fail_auth(locale)
 

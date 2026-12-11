@@ -218,3 +218,58 @@ async def test_service_modify_unknown_grade_raises(db_session):
     with pytest.raises(GradeNotFoundError):
         await service.modify_grade(grade_id=uuid.uuid4(), new_score=4.0)
     assert await service.get_grade(uuid.uuid4()) is None
+
+
+@pytest.mark.asyncio
+async def test_admin_assign_grade_enforces_spicedb_fail_closed(
+    async_client, user_factory, mock_spicedb_permissions, monkeypatch
+):
+    from app.auth.rbac import SpiceDBUnavailableError
+
+    student = await user_factory(is_active=True)
+    await _login_as(async_client, user_factory, "admin")
+
+    monkeypatch.setattr(
+        mock_spicedb_permissions, "check_admin", AsyncMock(return_value=False)
+    )
+    denied = await async_client.post("/grades", json=_payload(student.id))
+    assert denied.status_code == 403
+
+    monkeypatch.setattr(
+        mock_spicedb_permissions,
+        "check_admin",
+        AsyncMock(side_effect=SpiceDBUnavailableError("down")),
+    )
+    unavailable = await async_client.post("/grades", json=_payload(student.id))
+    assert unavailable.status_code == 503
+
+    monkeypatch.setattr(
+        mock_spicedb_permissions, "check_admin", AsyncMock(return_value=True)
+    )
+    allowed = await async_client.post("/grades", json=_payload(student.id))
+    assert allowed.status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_demoted_admin_cannot_modify_own_grade(
+    async_client, db_session, user_factory, mock_spicedb_permissions, monkeypatch
+):
+    from app.auth.rbac import SpiceDBUnavailableError
+
+    student = await user_factory(is_active=True)
+    admin = await _login_as(async_client, user_factory, "admin")
+    grade = await _seed_grade(db_session, student.id, admin.id)
+
+    monkeypatch.setattr(
+        mock_spicedb_permissions, "check_admin", AsyncMock(return_value=False)
+    )
+    denied = await async_client.patch(f"/grades/{grade.id}", json={"score": 5})
+    assert denied.status_code == 403
+
+    monkeypatch.setattr(
+        mock_spicedb_permissions,
+        "check_admin",
+        AsyncMock(side_effect=SpiceDBUnavailableError("down")),
+    )
+    unavailable = await async_client.patch(f"/grades/{grade.id}", json={"score": 5})
+    assert unavailable.status_code == 503

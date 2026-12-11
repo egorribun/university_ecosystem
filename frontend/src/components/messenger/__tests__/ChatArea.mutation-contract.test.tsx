@@ -226,7 +226,7 @@ describe("ChatArea motion and delegation contract", () => {
     const header = container.querySelector(".z-deep")!
     expect(attr(header, "data-motion-initial")).toBe("false")
     expect(attr(header, "data-motion-exit")).toBe(JSON.stringify({ opacity: 0 }))
-    expect(attr(header, "data-motion-transition")).toBe("undefined")
+    expect(attr(header, "data-motion-transition")).toBe(JSON.stringify({ duration: 0 }))
   })
 
   it("keeps normal/search header motion and close/reset behaviour deterministic", () => {
@@ -388,6 +388,19 @@ describe("ChatArea motion and delegation contract", () => {
     expect(attr(offline, "data-motion-initial")).toBe(JSON.stringify({ opacity: 0, y: 5 }))
     expect(attr(offline, "data-motion-animate")).toBe(JSON.stringify({ opacity: 1, y: 0 }))
     expect(attr(offline, "data-motion-exit")).toBe(JSON.stringify({ opacity: 0, y: -5 }))
+
+    state.reduced = true
+    rerender(<ChatArea {...base} presenceMap={{ peer: { active: true, last_seen_at: null } }} />)
+    const onlineReduced = screen.getByText("messenger:online")
+    expect(attr(onlineReduced, "data-motion-initial")).toBe("false")
+    expect(attr(onlineReduced, "data-motion-exit")).toBe(JSON.stringify({ opacity: 0 }))
+    expect(attr(onlineReduced, "data-motion-transition")).toBe(JSON.stringify({ duration: 0 }))
+
+    rerender(<ChatArea {...base} presenceMap={{}} />)
+    const offlineReduced = screen.getByText("messenger:offline")
+    expect(attr(offlineReduced, "data-motion-initial")).toBe("false")
+    expect(attr(offlineReduced, "data-motion-exit")).toBe(JSON.stringify({ opacity: 0 }))
+    expect(attr(offlineReduced, "data-motion-transition")).toBe(JSON.stringify({ duration: 0 }))
   })
 
   it("keeps normal header, mobile back and menu motion values exact", () => {
@@ -453,13 +466,18 @@ describe("ChatArea motion and delegation contract", () => {
 
   it("preserves direct-message avatar and name fallbacks for all participant shapes", () => {
     const { container, rerender } = render(<ChatArea {...base} />)
-    const fallbackAvatar = screen.getByRole("img", { name: "Alice" })
+    // The header avatar is decorative: the peer's name is the visible text beside it.
+    const headerAvatar = () => screen.getByRole("heading", { level: 2 }).closest("button")!
+    const fallbackAvatar = headerAvatar().querySelector("img")!
+    expect(fallbackAvatar).toHaveAttribute("alt", "")
     expect(fallbackAvatar).toHaveAttribute("src", AVATAR_PLACEHOLDER_URL)
     expect(fallbackAvatar).toHaveClass("size-11", "rounded-full")
+    expect(headerAvatar()).toHaveTextContent("Alice")
 
     const customPeer = user("peer", "Peer", "/peer.png")
     rerender(<ChatArea {...base} activeChat={chat()} getOtherParticipant={() => customPeer} />)
-    expect(screen.getByRole("img", { name: "Peer" })).toHaveAttribute("src", "/peer.png")
+    expect(headerAvatar().querySelector("img")).toHaveAttribute("src", "/peer.png")
+    expect(headerAvatar()).toHaveTextContent("Peer")
 
     rerender(
       <ChatArea

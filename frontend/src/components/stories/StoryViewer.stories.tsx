@@ -40,12 +40,16 @@ export const Default: Story = {
   args: {
     stories: mockStories,
     activeStoryIndex: 0,
-    progress: 30,
+    progress: 28,
+    run: { key: "default:0", offsetMs: 1950, durationMs: 6500, paused: false },
     onClose: () => {},
     onNext: () => {},
     onPrev: () => {},
     onPause: () => {},
     onResume: () => {},
+    pausedByUser: false,
+    onTogglePause: () => {},
+    onCoveredChange: () => {},
   },
 }
 

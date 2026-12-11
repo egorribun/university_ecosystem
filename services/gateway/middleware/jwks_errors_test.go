@@ -19,6 +19,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -125,12 +126,64 @@ func TestJWKToRSAPublicKey_BadBase64(t *testing.T) {
 		assert.Contains(t, err.Error(), "decode e")
 	})
 	t.Run("valid", func(t *testing.T) {
+		mod2048 := make([]byte, 256)
+		mod2048[0] = 0x80
+		mod2048[255] = 0x01
 		pub, err := jwkToRSAPublicKey(
-			base64.RawURLEncoding.EncodeToString([]byte{0x01, 0x00, 0x01}),
+			base64.RawURLEncoding.EncodeToString(mod2048),
 			base64.RawURLEncoding.EncodeToString([]byte{0x01, 0x00, 0x01}),
 		)
 		require.NoError(t, err)
 		assert.Equal(t, 65537, pub.E)
+		assert.Equal(t, 2048, pub.N.BitLen())
+	})
+	t.Run("small modulus under 2048 bits", func(t *testing.T) {
+		mod1024 := make([]byte, 128)
+		mod1024[0] = 0x80
+		mod1024[127] = 0x01
+		_, err := jwkToRSAPublicKey(
+			base64.RawURLEncoding.EncodeToString(mod1024),
+			base64.RawURLEncoding.EncodeToString([]byte{0x01, 0x00, 0x01}),
+		)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid modulus size")
+	})
+	t.Run("empty n", func(t *testing.T) {
+		_, err := jwkToRSAPublicKey("", base64.RawURLEncoding.EncodeToString([]byte{1, 0, 1}))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "empty modulus")
+	})
+	t.Run("zero n", func(t *testing.T) {
+		_, err := jwkToRSAPublicKey(base64.RawURLEncoding.EncodeToString([]byte{0, 0}), base64.RawURLEncoding.EncodeToString([]byte{1, 0, 1}))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid modulus size")
+	})
+	t.Run("oversized n", func(t *testing.T) {
+		oversized := make([]byte, 513) // 4104 bits > 4096
+		oversized[0] = 1
+		_, err := jwkToRSAPublicKey(base64.RawURLEncoding.EncodeToString(oversized), base64.RawURLEncoding.EncodeToString([]byte{1, 0, 1}))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid modulus size")
+	})
+	t.Run("empty e", func(t *testing.T) {
+		_, err := jwkToRSAPublicKey(base64.RawURLEncoding.EncodeToString([]byte{1, 0, 1}), "")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid exponent length")
+	})
+	t.Run("oversized e", func(t *testing.T) {
+		_, err := jwkToRSAPublicKey(base64.RawURLEncoding.EncodeToString([]byte{1, 0, 1}), base64.RawURLEncoding.EncodeToString([]byte{1, 0, 0, 0, 1}))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid exponent length")
+	})
+	t.Run("small or even e", func(t *testing.T) {
+		mod2048 := make([]byte, 256)
+		mod2048[0] = 0x80
+		mod2048[255] = 0x01
+		for _, exp := range [][]byte{{1}, {2}, {3}, {4}, {17}} {
+			_, err := jwkToRSAPublicKey(base64.RawURLEncoding.EncodeToString(mod2048), base64.RawURLEncoding.EncodeToString(exp))
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "invalid exponent e")
+		}
 	})
 }
 
@@ -172,5 +225,52 @@ func TestParseRSAPublicKeyFromPEM_Errors(t *testing.T) {
 		pub, err := parseRSAPublicKeyFromPEM(pemBytes)
 		require.NoError(t, err)
 		assert.Equal(t, key.N, pub.N)
+	})
+
+	t.Run("weak 1024-bit RSA PEM rejected", func(t *testing.T) {
+		weakKey, err := rsa.GenerateKey(rand.Reader, 1024)
+		require.NoError(t, err)
+		der, err := x509.MarshalPKIXPublicKey(&weakKey.PublicKey)
+		require.NoError(t, err)
+		pemBytes := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
+		_, err = parseRSAPublicKeyFromPEM(pemBytes)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid modulus size")
+
+		assert.Panics(t, func() {
+			NewJWTMiddlewareWithConfig("secret", string(pemBytes), nil, DefaultL1CacheConfig())
+		})
+	})
+}
+
+func TestJWKSKeySelectionRejectsWeakAndNonCanonicalKID(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	encode := func(v []byte) string { return base64.RawURLEncoding.EncodeToString(v) }
+
+	t.Run("parseJWKSKeys rejects non-canonical kid", func(t *testing.T) {
+		for _, badKID := range []string{" padded ", "ctrl\x00id", "line\nid"} {
+			raw, marshalErr := json.Marshal(map[string]string{
+				"kty": "RSA",
+				"kid": badKID,
+				"n":   encode(key.N.Bytes()),
+				"e":   encode([]byte{1, 0, 1}),
+			})
+			require.NoError(t, marshalErr)
+			_, parseErr := parseJWKSKeys([]json.RawMessage{raw})
+			require.Error(t, parseErr)
+			assert.Contains(t, parseErr.Error(), "invalid RSA key id")
+		}
+	})
+
+	t.Run("jwksKeyForToken rejects non-string and non-canonical kid even with single key", func(t *testing.T) {
+		keys := rsaKeySet{"only": &key.PublicKey}
+		for _, badHeader := range []any{123, nil, "", "  ", " only ", "bad\x00kid"} {
+			tok := jwt.NewWithClaims(jwt.SigningMethodRS256, &Claims{})
+			tok.Header["kid"] = badHeader
+			_, keyErr := jwksKeyForToken(tok, keys)
+			require.Error(t, keyErr)
+			assert.Contains(t, keyErr.Error(), "invalid kid")
+		}
 	})
 }

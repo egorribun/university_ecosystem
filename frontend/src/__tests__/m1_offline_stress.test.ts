@@ -12,7 +12,8 @@ import {
   type PendingMutationRecord,
 } from "@/sw/offline"
 import { getDatabase, type AppDatabase } from "@/db"
-import { createIDBPersister, createQueryClient } from "@/app/queryClient"
+import { createQueryClient } from "@/app/queryClient"
+import type { PersistedClient } from "@tanstack/react-query-persist-client"
 import { withExpectedConsole } from "@/tests/strictConsole"
 
 // Expected terminal queue outcomes are asserted as data below; keep logger
@@ -252,20 +253,31 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
         .fn()
         .mockRejectedValue(new DOMException("Quota exceeded", "QuotaExceededError"))
 
+      vi.resetModules()
       vi.doMock("idb-keyval", () => ({
         get: vi.fn(),
         set: mockSet,
         del: mockDel,
+        keys: vi.fn().mockResolvedValue([]),
       }))
 
-      const persister = createIDBPersister("test-key")
-      await expect(
-        persister.persistClient({
+      try {
+        const { createIDBPersister: createIsolatedIDBPersister } = await import("@/app/queryClient")
+        const persister = createIsolatedIDBPersister("test-key")
+        const client: PersistedClient = {
           timestamp: Date.now(),
           buster: "v1",
           clientState: { queries: [], mutations: [] },
-        } as any)
-      ).resolves.not.toThrow()
+        }
+        await withExpectedConsole("warn", "[IDBPersister] IndexedDB quota exceeded", async () => {
+          await expect(persister.persistClient(client)).resolves.not.toThrow()
+        })
+        expect(mockSet).toHaveBeenCalledOnce()
+        expect(mockDel).toHaveBeenCalledWith("test-key")
+      } finally {
+        vi.doUnmock("idb-keyval")
+        vi.resetModules()
+      }
     })
   })
 

@@ -127,8 +127,13 @@ const EventCardComponent: FC<EventCardProps> = (props) => {
 const areEventCardPropsEqual = (prev: EventCardProps, next: EventCardProps) =>
   prev.id === next.id &&
   prev.title === next.title &&
+  prev.title_en === next.title_en &&
   prev.description === next.description &&
+  prev.description_en === next.description_en &&
+  prev.about === next.about &&
+  prev.about_en === next.about_en &&
   prev.location === next.location &&
+  prev.location_en === next.location_en &&
   prev.image_url === next.image_url &&
   prev.starts_at === next.starts_at &&
   prev.ends_at === next.ends_at &&
@@ -139,7 +144,8 @@ const areEventCardPropsEqual = (prev: EventCardProps, next: EventCardProps) =>
   prev.participant_count === next.participant_count &&
   prev.speaker === next.speaker &&
   prev.event_type === next.event_type &&
-  prev.event_type_en === next.event_type_en
+  prev.event_type_en === next.event_type_en &&
+  prev.priority === next.priority
 
 // PERF-27-02-KEPT: custom areEqual comparator
 export default memo(EventCardComponent, areEventCardPropsEqual)

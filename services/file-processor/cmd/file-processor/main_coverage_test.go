@@ -143,6 +143,13 @@ func TestInitTracer_ProductionInsecureForbidden(t *testing.T) {
 	assert.Contains(t, err.Error(), "forbidden in production")
 }
 
+func TestInitTracer_StagingInsecureForbidden(t *testing.T) {
+	_, err := initTracer(context.Background(),
+		&config.Config{OTLPInsecure: true, Environment: " Staging "}, discardLogger())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "forbidden in production and staging")
+}
+
 func TestInitTracer_DevInsecureSucceeds(t *testing.T) {
 	// The OTLP gRPC exporter dials lazily, so New() returns without a collector.
 	tp, err := initTracer(context.Background(),
@@ -351,7 +358,8 @@ func TestStartNatsSubscriber_FailGracefully(t *testing.T) {
 			Environment: "testing",
 		}
 		assert.NotPanics(t, func() {
-			err := startNatsSubscriber(context.Background(), cfg, nil, discardLogger())
+			stopNats, err := startNatsSubscriber(context.Background(), cfg, nil, discardLogger())
+			assert.Nil(t, stopNats)
 			assert.Error(t, err)
 		})
 	})
@@ -362,7 +370,8 @@ func TestStartNatsSubscriber_FailGracefully(t *testing.T) {
 			Environment: "testing",
 		}
 		assert.NotPanics(t, func() {
-			err := startNatsSubscriber(context.Background(), cfg, nil, discardLogger())
+			stopNats, err := startNatsSubscriber(context.Background(), cfg, nil, discardLogger())
+			assert.Nil(t, stopNats)
 			assert.Error(t, err)
 		})
 	})
@@ -1098,7 +1107,9 @@ func configureRunMainStubs(t *testing.T) {
 		}
 		return c, &mockWorker{}, nil
 	}
-	startNatsSubscriberFunc = func(context.Context, *config.Config, client.Client, *slog.Logger, ...any) error { return nil }
+	startNatsSubscriberFunc = func(context.Context, *config.Config, client.Client, *slog.Logger, ...any) (func(), error) {
+		return func() {}, nil
+	}
 }
 
 func TestRunMain_PropagatesSpiffeInitFailure(t *testing.T) {

@@ -10,6 +10,7 @@ import {
 import { memo, useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "@tanstack/react-router"
+import type { CardPreviewTrigger } from "@/hooks/useCardHoverPreview"
 
 interface NewsCardContentProps {
   id: string
@@ -23,6 +24,8 @@ interface NewsCardContentProps {
   onToggleLike: () => void
   onToggleBookmark?: () => void
   hoveringDisabled: boolean
+  /** Hover-preview trigger: the title link covers the card and opens the preview. */
+  previewTrigger?: CardPreviewTrigger
 }
 
 const NewsCardContent = ({
@@ -37,6 +40,7 @@ const NewsCardContent = ({
   onToggleLike,
   onToggleBookmark,
   hoveringDisabled,
+  previewTrigger,
 }: NewsCardContentProps) => {
   const { t } = useTranslation(["common"])
   const [celebrating, setCelebrating] = useState(false)
@@ -71,13 +75,16 @@ const NewsCardContent = ({
 
   return (
     <div className="flex flex-1 flex-col gap-3 p-5">
-      {/* Title — Wave 116 SW3: h2 keeps heading-order sequential under page h1 */}
-      <h2 className="font-semibold leading-snug text-text-primary text-base line-clamp-2">
+      {/* Title — Wave 116 SW3: h2 keeps heading-order sequential under page h1.
+          The clamped heading would clip the link's focus ring, so the card
+          draws it (NewsCardView: has-[a:focus-visible]). */}
+      <h2 className="font-semibold leading-snug text-text-primary text-base line-clamp-2 wrap-break-word">
         <Link
+          {...previewTrigger}
           to="/news/$id"
           params={{ id }}
           className={cn(
-            "before:absolute before:inset-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/[calc(var(--opacity-medium)*100%)] focus-visible:ring-offset-2",
+            "before:absolute before:inset-0 focus:outline-none",
             hoveringDisabled && "pointer-events-none"
           )}
         >
@@ -85,8 +92,15 @@ const NewsCardContent = ({
         </Link>
       </h2>
 
-      {/* Preview */}
-      <p className="text-sm leading-relaxed text-(--text-secondary) line-clamp-2">{preview}</p>
+      {/* Preview. Its two clamped lines are reserved: the text arrives after
+          the async sanitizer, and a card that grew then would push every
+          later row down while the feed is being read. */}
+      <p
+        data-card-clip="excerpt"
+        className="min-h-[2lh] text-sm leading-relaxed text-(--text-secondary) line-clamp-2 wrap-break-word"
+      >
+        {preview}
+      </p>
 
       {/* Footer — likes, comments, CTA */}
       <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-3 border-t border-border-subtle">

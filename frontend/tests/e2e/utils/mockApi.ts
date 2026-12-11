@@ -207,7 +207,7 @@ const mockEvents = Array.from({ length: MOCK_EVENTS_COUNT }, (_, index) => {
     files: [],
     participant_count: index * 5,
     is_registered: false,
-    my_qr_code: null,
+    my_qr_token: null,
   }
 })
 
@@ -314,6 +314,39 @@ const createMfaChallenge = ({
     methods,
   }
 }
+
+/**
+ * Users returned by `GET /users`: the signed-in profile plus a teacher and a
+ * classmate. Admins receive the full `UserOut` shape; everyone else receives
+ * `UserPublicOut`, which never carries an email address.
+ */
+const listDirectoryUsers = (profile: User, { asAdmin }: { asAdmin: boolean }) =>
+  [
+    {
+      id: profile.id,
+      email: profile.email,
+      full_name: profile.full_name,
+      role: profile.role,
+      group_id: profile.group_id,
+      avatar_url: profile.avatar_url,
+    },
+    {
+      id: "uuid-2",
+      email: "teacher@example.com",
+      full_name: "Мария Петрова",
+      role: "teacher",
+      group_id: null,
+      avatar_url: null,
+    },
+    {
+      id: "uuid-3",
+      email: "classmate@example.com",
+      full_name: "Пётр Сидоров",
+      role: "student",
+      group_id: profile.group_id,
+      avatar_url: null,
+    },
+  ].map(({ email, ...user }) => ({ ...user, ...(asAdmin ? { email } : {}), is_active: true }))
 
 const decodeCursor = (value: string | null): number => {
   if (!value) return 0
@@ -482,8 +515,31 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
   // fails DNS resolution for the service host and starts a reconnect loop.
   // Playwright's WebSocket routing applies to every document, including the
   // initial about:blank page, so it also covers direct socket smoke tests.
+  // The routed socket opens without a server, so the messenger renders its
+  // connected state. Answering the client's application heartbeat keeps it
+  // connected past the 30 s ping + 10 s acknowledgement window as well.
   if (options.mockWebSocket ?? true) {
-    await page.routeWebSocket("**/ws/**", () => {})
+    await page.routeWebSocket("**/ws/**", (socket) => {
+      socket.onMessage((message) => {
+        if (typeof message !== "string") return
+        let frame: unknown
+        try {
+          frame = JSON.parse(message)
+        } catch {
+          return
+        }
+        if (
+          typeof frame === "object" &&
+          frame !== null &&
+          "type" in frame &&
+          frame.type === "heartbeat_ping" &&
+          "nonce" in frame &&
+          typeof frame.nonce === "string"
+        ) {
+          socket.send(JSON.stringify({ type: "heartbeat_pong", nonce: frame.nonce }))
+        }
+      })
+    })
   }
 
   page.on("console", (msg) => {
@@ -627,7 +683,11 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
     // Router uses fetch for client route data such as `/dashboard`, and
     // turning that navigation into `api/dashboard` returns `{}` from the
     // generic mock instead of allowing the real SSR/SPA response through.
-    const isBackendRequest = normPath.startsWith("api/") || normPath.startsWith("auth/")
+    // The chat upgrade ticket is the one backend call outside both prefixes
+    // (`POST /ws/ticket`). Passing it through let the preview answer 406, so
+    // the messenger never connected and kept retrying behind its banner.
+    const isBackendRequest =
+      normPath.startsWith("api/") || normPath.startsWith("auth/") || normPath === "ws/ticket"
 
     if (method === "OPTIONS" && isBackendRequest) {
       await route.fulfill({ status: 204 })
@@ -674,6 +734,68 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({ items: [], has_more: false, next_cursor: null }),
+      })
+      return
+    }
+
+    // Report-only CSP violations from the preview server's policy.
+    if (normPath === "api/csp-report" && method === "POST") {
+      await route.fulfill({ status: 204 })
+      return
+    }
+
+    // Sensitive settings actions first request a step-up challenge.
+    if (normPath === "api/auth/mfa/step-up" && method === "POST") {
+      const challenge = state.mfa.stepUpChallenge
+      await route.fulfill(
+        challenge
+          ? { status: 202, contentType: "application/json", body: JSON.stringify(challenge) }
+          : {
+              status: 401,
+              contentType: "application/json",
+              body: JSON.stringify({ detail: "Step-up is unavailable" }),
+            }
+      )
+      return
+    }
+
+    // The admin users table and the messenger member search list users.
+    if (normPath === "api/users" && method === "GET") {
+      const nameFilter = (
+        url.searchParams.get("full_name") ??
+        url.searchParams.get("search") ??
+        ""
+      ).toLocaleLowerCase("ru")
+      const roleFilter = url.searchParams.get("role")
+      const groupFilter = url.searchParams.get("group_id")
+      const limit = Number(url.searchParams.get("limit") ?? "50")
+      const offset = Number(url.searchParams.get("offset") ?? "0")
+      if (
+        !Number.isSafeInteger(limit) ||
+        limit < 1 ||
+        limit > 100 ||
+        !Number.isSafeInteger(offset) ||
+        offset < 0
+      ) {
+        await route.fulfill({
+          status: 422,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "Validation error" }),
+        })
+        return
+      }
+      const users = listDirectoryUsers(state.profile, {
+        asAdmin: state.profile.role === "admin",
+      }).filter(
+        (user) =>
+          (user.full_name ?? "").toLocaleLowerCase("ru").includes(nameFilter) &&
+          (!roleFilter || user.role === roleFilter) &&
+          (!groupFilter || user.group_id === groupFilter)
+      )
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(users.slice(offset, offset + limit)),
       })
       return
     }
@@ -881,6 +1003,45 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
           })
           return
         }
+        await route.fulfill({
+          status: 404,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "Event not found" }),
+        })
+        return
+      }
+
+      // The "My events" tab reads one cursor page of registrations at a time.
+      if (normPath === "api/events/my/page" && method === "GET") {
+        const limit = Number.parseInt(url.searchParams.get("limit") ?? "12", 10)
+        const cursor = url.searchParams.get("cursor")
+        const locale = (request.headers()["accept-language"] || "").startsWith("en") ? "en" : "ru"
+        const registered = mockEvents.slice(0, 3)
+        const startIndex = decodeCursor(cursor)
+        const slice = registered.slice(startIndex, startIndex + limit)
+        const nextCursor =
+          startIndex + slice.length < registered.length
+            ? encodeCursor(startIndex + slice.length)
+            : null
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            items: slice.map((e) => ({
+              ...e,
+              title: locale === "en" ? e.title_en : e.title,
+              description: locale === "en" ? e.description_en : e.description,
+              is_registered: true,
+              my_qr_token: null,
+            })),
+            total: null,
+            limit,
+            cursor,
+            next_cursor: nextCursor,
+            has_more: nextCursor !== null,
+          }),
+        })
+        return
       }
 
       if (normPath.includes("api/events/my")) {
@@ -972,18 +1133,27 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
     }
 
     if (normPath.includes("auth/mfa/totp/confirm")) {
+      if (!state.totp.pending) {
+        await route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "No pending TOTP enrollment" }),
+        })
+        return
+      }
       const confirmed: MfaTotpEnrollment = {
-        ...state.totp.pending!.enrollment,
+        ...state.totp.pending.enrollment,
         is_active: true,
         confirmed_at: new Date().toISOString(),
       }
       state.totp.enrollments = [confirmed]
       state.profile.totp_enrollments = [confirmed]
+      state.totp.pending = null
       await route.fulfill({ status: 200, body: JSON.stringify(confirmed) })
       return
     }
 
-    if (normPath.includes("auth/mfa/verify") || normPath.includes("auth/mfa/totp/confirm")) {
+    if (normPath.includes("auth/mfa/verify")) {
       const data = request.postDataJSON() ?? {}
       const code = data.code || data.otp_code
       if (code === "000000" || code === "INVALID-RECOVERY") {
@@ -1015,9 +1185,9 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
     if (normPath.includes("auth/session/signing-key")) {
       await route.fulfill({
         status: 200,
+        contentType: "application/json",
         body: JSON.stringify({
-          key: "mock-key-123",
-          expires_at: new Date(Date.now() + ONE_HOUR_MS).toISOString(),
+          signing_key: "mock-key-123",
         }),
       })
       return
@@ -1028,9 +1198,10 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
       return
     }
 
-    // The chat hook requests its upgrade ticket outside the /api/v1 prefix.
-    // Keep the E2E session fully mocked so the preview's /ws proxy cannot
-    // answer with a 403 and trigger reconnect/auth-error side effects.
+    // The chat hook requests its upgrade ticket outside the /api/v1 prefix
+    // (classified as a backend request above). Keep the E2E session fully
+    // mocked so the preview cannot answer it and trigger reconnect/auth-error
+    // side effects; the routed `**/ws/**` socket then opens with this ticket.
     if (normPath === "ws/ticket") {
       await route.fulfill({
         status: 201,
@@ -1042,25 +1213,28 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
 
     // --- Stories ---
     if (normPath.includes("api/stories")) {
+      const publishedAt = new Date().toISOString()
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
       await route.fulfill({
         status: 200,
-        body: JSON.stringify({
-          items: [
-            {
-              id: "uuid-1",
-              user_id: "uuid-1",
-              type: "image",
-              url: "/fallbacks/placeholder.png",
-              thumbnail_url: "/fallbacks/placeholder.png",
-              duration: 5,
-              created_at: new Date().toISOString(),
-              expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-              is_viewed: false,
-              user: state.profile,
-            },
-          ],
-          total: 1,
-        }),
+        contentType: "application/json",
+        body: JSON.stringify([
+          {
+            id: "uuid-1",
+            title: "Кампус-новость",
+            title_en: "Campus highlight",
+            short_text: "Актуальное событие кампуса",
+            short_text_en: "Current campus highlight",
+            cover_url: "/fallbacks/placeholder.png",
+            cover_url_optimized: "/fallbacks/placeholder.png",
+            cta_url: "/events",
+            published_at: publishedAt,
+            expires_at: expiresAt,
+            is_active: true,
+            created_at: publishedAt,
+            created_by: state.profile.id,
+          },
+        ]),
       })
       return
     }
@@ -1200,10 +1374,7 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
       return
     }
 
-    if (
-      normPath.startsWith("api/notifications") ||
-      normPath.startsWith("api/notifications/check-schedule")
-    ) {
+    if (normPath.startsWith("api/notifications")) {
       await route.fulfill({
         status: 200,
         contentType: "application/json",

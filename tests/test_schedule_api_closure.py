@@ -1,109 +1,34 @@
 from __future__ import annotations
 
+import inspect
 import sys
 import uuid
 from collections import UserDict
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import MappingProxyType, ModuleType, SimpleNamespace
-from typing import ClassVar
+from typing import Any, ClassVar
 from unittest.mock import AsyncMock
 
-import dishka.integrations.fastapi as _dishka_fastapi
 import pytest
 from fastapi import HTTPException, status
 from starlette.responses import Response
-
-_MISSING = object()
-_STUBBED_MODULE_NAMES = (
-    "app.api.deps",
-    "app.cqrs.bus",
-    "app.cqrs.commands.schedule",
-    "app.cqrs.queries",
-)
-_ORIGINAL_MODULES = {
-    name: sys.modules.get(name, _MISSING) for name in _STUBBED_MODULE_NAMES
-}
-_ORIGINAL_INJECT = _dishka_fastapi.inject
-
-
-def _install_import_stubs() -> None:
-    _dishka_fastapi.inject = lambda function: function
-
-    deps = ModuleType("app.api.deps")
-    deps.get_current_user = lambda: None
-    deps.get_current_user_optional = lambda: None
-    # The schedule routes use Dishka's canonical request-session adapters.
-    # Keep import-isolation stubs aligned with the production module so this
-    # closure suite remains collection-order independent.
-    deps.get_current_user_from_dishka = lambda: None
-    deps.get_current_user_optional_from_dishka = lambda: None
-    sys.modules.setdefault("app.api.deps", deps)
-
-    bus = ModuleType("app.cqrs.bus")
-    bus.CommandBus = object
-    bus.QueryBus = object
-    sys.modules.setdefault("app.cqrs.bus", bus)
-
-    commands = ModuleType("app.cqrs.commands.schedule")
-
-    @dataclass
-    class CreateScheduleCommand:
-        data: object
-        locale: str
-        actor_id: object
-
-    @dataclass
-    class UpdateScheduleCommand:
-        schedule_id: object
-        data: object
-        actor_id: object
-        actor_role: object
-
-    @dataclass
-    class DeleteScheduleCommand:
-        schedule_id: object
-
-    commands.CreateScheduleCommand = CreateScheduleCommand
-    commands.UpdateScheduleCommand = UpdateScheduleCommand
-    commands.DeleteScheduleCommand = DeleteScheduleCommand
-    sys.modules.setdefault("app.cqrs.commands.schedule", commands)
-
-    queries = ModuleType("app.cqrs.queries")
-
-    @dataclass
-    class GetScheduleQuery:
-        group_id: object
-        locale: str
-        if_none_match: str | None
-
-    queries.GetScheduleQuery = GetScheduleQuery
-    sys.modules.setdefault("app.cqrs.queries", queries)
-
-
-_install_import_stubs()
 
 from app.api import schedule, validation
 from app.core.exceptions.domain import BusinessRuleViolation
 from app.models.enums import UserRole
 from app.schemas import schemas
 
-# ``app.api.schedule`` may have been imported by another test during
-# collection.  Dishka keeps the original callable on the generated wrapper;
-# use that callable directly so endpoint tests do not depend on a process-wide
-# ``inject`` monkeypatch or on collection order.
-for _name in ("add_schedule", "get_schedule", "update_schedule", "delete_schedule"):
-    _endpoint = getattr(schedule, _name)
-    _original_endpoint = getattr(_endpoint, "__dishka_orig_func__", None)
-    if _original_endpoint is not None:
-        setattr(schedule, _name, _original_endpoint)
 
-_dishka_fastapi.inject = _ORIGINAL_INJECT
-for _name, _original in _ORIGINAL_MODULES.items():
-    if _original is _MISSING:
-        sys.modules.pop(_name, None)
-    else:
-        sys.modules[_name] = _original
+def _endpoint(name: str) -> Any:
+    """Return the unwrapped handler locally without mutating ``app.api.schedule``."""
+    endpoint = getattr(schedule, name)
+    original = getattr(endpoint, "__dishka_orig_func__", endpoint)
+    return inspect.unwrap(original)
+
+
+def test_schedule_endpoints_keep_dishka_inject_wrappers() -> None:
+    for name in ("add_schedule", "get_schedule", "update_schedule", "delete_schedule"):
+        assert hasattr(getattr(schedule, name), "__dishka_orig_func__")
 
 
 class _Request:
@@ -167,7 +92,7 @@ async def test_add_schedule_success_and_domain_conflict(monkeypatch):
         end_time="2026-07-23T11:00:00Z",
     )
     bus = SimpleNamespace(execute=AsyncMock(return_value=_schedule_out()))
-    result = await schedule.add_schedule(data, _Request(), bus, _user())
+    result = await _endpoint("add_schedule")(data, _Request(), bus, _user())
     assert result.subject == "Math"
 
     conflict_bus = SimpleNamespace(
@@ -179,7 +104,7 @@ async def test_add_schedule_success_and_domain_conflict(monkeypatch):
         lambda *args, **kwargs: (_ for _ in ()).throw(HTTPException(status_code=409)),
     )
     with pytest.raises(HTTPException) as exc_info:
-        await schedule.add_schedule(data, _Request(), conflict_bus, _user())
+        await _endpoint("add_schedule")(data, _Request(), conflict_bus, _user())
     assert exc_info.value.status_code == 409
 
 
@@ -211,7 +136,7 @@ async def test_add_schedule_resolves_admin_authority_before_writing(monkeypatch,
         end_time="2026-07-23T11:00:00Z",
     )
 
-    result = await schedule.add_schedule(data, request, bus, user)
+    result = await _endpoint("add_schedule")(data, request, bus, user)
     assert result.subject == "Math"
 
 
@@ -232,7 +157,7 @@ async def test_get_schedule_full_and_not_modified_responses(monkeypatch):
             )
         )
     )
-    result = await schedule.get_schedule(
+    result = await _endpoint("get_schedule")(
         group_id, _Request(), response, bus, None, None
     )
     assert result and result[0].subject == "Math"
@@ -250,7 +175,7 @@ async def test_get_schedule_full_and_not_modified_responses(monkeypatch):
         )
     )
     assert (
-        await schedule.get_schedule(
+        await _endpoint("get_schedule")(
             group_id,
             _Request(),
             no_etag_response,
@@ -267,7 +192,7 @@ async def test_get_schedule_full_and_not_modified_responses(monkeypatch):
             return_value=SimpleNamespace(not_modified=True, etag='"cached"', payload=[])
         )
     )
-    cached = await schedule.get_schedule(
+    cached = await _endpoint("get_schedule")(
         group_id, _Request(), Response(), cached_bus, None, '"cached"'
     )
     assert isinstance(cached, Response)
@@ -292,21 +217,21 @@ async def test_update_schedule_success_permission_and_missing(monkeypatch):
     data = schemas.ScheduleUpdate(subject="Updated")
     updated = _schedule_out()
     bus = SimpleNamespace(execute=AsyncMock(return_value=updated))
-    result = await schedule.update_schedule(
+    result = await _endpoint("update_schedule")(
         uuid.uuid4(), data, _Request(), bus, _user()
     )
     assert result.subject == "Math"
 
     permission_bus = SimpleNamespace(execute=AsyncMock(side_effect=PermissionError()))
     with pytest.raises(HTTPException) as exc_info:
-        await schedule.update_schedule(
+        await _endpoint("update_schedule")(
             uuid.uuid4(), data, _Request(), permission_bus, _user()
         )
     assert exc_info.value.status_code == 403
 
     missing_bus = SimpleNamespace(execute=AsyncMock(side_effect=ValueError()))
     with pytest.raises(HTTPException) as exc_info:
-        await schedule.update_schedule(
+        await _endpoint("update_schedule")(
             uuid.uuid4(), data, _Request(), missing_bus, _user()
         )
     assert exc_info.value.status_code == 404
@@ -394,11 +319,11 @@ async def test_delete_schedule_success_and_not_found(monkeypatch):
         lambda *args, **kwargs: (_ for _ in ()).throw(HTTPException(status_code=404)),
     )
     bus = SimpleNamespace(execute=AsyncMock(return_value=True))
-    assert await schedule.delete_schedule(uuid.uuid4(), _Request(), bus, _user()) == {
-        "ok": True
-    }
+    assert await _endpoint("delete_schedule")(
+        uuid.uuid4(), _Request(), bus, _user()
+    ) == {"ok": True}
 
     missing = SimpleNamespace(execute=AsyncMock(return_value=False))
     with pytest.raises(HTTPException) as exc_info:
-        await schedule.delete_schedule(uuid.uuid4(), _Request(), missing, _user())
+        await _endpoint("delete_schedule")(uuid.uuid4(), _Request(), missing, _user())
     assert exc_info.value.status_code == 404

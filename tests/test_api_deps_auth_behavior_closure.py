@@ -490,7 +490,9 @@ def test_fresh_mfa_all_lifecycle_branches():
     ):
         module._enforce_fresh_mfa(request)
 
-    request.state.active_session.mfa_verified_at = datetime.now().replace(tzinfo=None)
+    request.state.active_session.mfa_verified_at = datetime.now(UTC).replace(
+        tzinfo=None
+    )
     with (
         patch.object(module, "resolve_locale", return_value="en"),
         patch.object(module, "settings", SimpleNamespace(mfa_step_up_ttl_seconds=60)),

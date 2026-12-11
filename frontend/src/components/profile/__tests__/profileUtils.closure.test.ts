@@ -210,6 +210,21 @@ describe("profileUtils closure paths", () => {
     expect(lines).toContain("TITLE:Researcher")
   })
 
+  it("neutralizes vCard newline and delimiter injection in name, email, and title fields", () => {
+    const vCard = buildVCardString({
+      full_name: "Ada\r\nTEL:911;Evil,Name\\Test",
+      email: "ada@example.test\r\nTEL:555",
+      position: "Lead\nNOTE:Injected;Role,One\\Two",
+    })
+
+    const lines = vCard.split("\r\n")
+    expect(lines).toContain("FN:Ada\\nTEL:911\\;Evil\\,Name\\\\Test")
+    expect(lines).toContain("EMAIL:ada@example.testTEL:555")
+    expect(lines).toContain("TITLE:Lead\\nNOTE:Injected\\;Role\\,One\\\\Two")
+    expect(lines.some((line) => line.startsWith("TEL:"))).toBe(false)
+    expect(lines.some((line) => line.startsWith("NOTE:"))).toBe(false)
+  })
+
   it("formats duration values at their lower bound", () => {
     expect(formatDuration(null)).toBe("0:00")
     expect(formatDuration(-1)).toBe("0:00")

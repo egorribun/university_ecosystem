@@ -121,12 +121,22 @@ describe("LessonDetailsDialog closure", () => {
     expect(screen.getAllByText("—")).toHaveLength(2)
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument()
     expect(getLessonTypeColor).toHaveBeenCalledWith(null)
-    expect(getLessonTypeLabel).toHaveBeenCalledWith(null)
+    expect(getLessonTypeLabel).toHaveBeenCalledWith(null, undefined)
     expect(translationMocks.useTranslation).toHaveBeenCalledWith(["schedule", "common"])
     expect(screen.getByText("09:00–10:30")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }))
     expect(context.closeDialog).toHaveBeenCalledOnce()
+  })
+
+  it("passes the server's lesson-type name to the label resolver", () => {
+    const context = createContext({
+      ...baseLesson,
+      lesson_type: "colloquium",
+      lesson_type_display: "Коллоквиум",
+    })
+    const { getLessonTypeLabel } = renderDialog(context, "student")
+    expect(getLessonTypeLabel).toHaveBeenCalledWith("colloquium", "Коллоквиум")
   })
 
   it("opens the edit dialog for an administrator and a teacher", () => {

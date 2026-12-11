@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import postcss, { type AtRule } from "postcss"
 import { renderToString } from "react-dom/server"
@@ -15,6 +15,47 @@ const setScrollY = (value: number) => {
   Object.defineProperty(window, "pageYOffset", { value, configurable: true })
 }
 
+const scrollWindowTo = (value: number) => {
+  setScrollY(value)
+  fireEvent.scroll(window)
+}
+
+// The shell stays mounted and is only marked hidden (`inert`, which jsdom's
+// role queries do not model), so the hidden state is asserted on the shell.
+const getButton = () => screen.getByRole("button", { name: getLabel(), hidden: true })
+
+const getShell = () => {
+  const shell = getButton().parentElement
+  if (!shell) throw new Error("BackToTop rendered its button without a shell")
+  return shell
+}
+
+const expectHidden = () => {
+  expect(getShell()).toHaveAttribute("data-state", "hidden")
+  expect(getShell()).toHaveAttribute("inert")
+}
+
+const expectVisible = () => {
+  expect(getShell()).toHaveAttribute("data-state", "visible")
+  expect(getShell()).not.toHaveAttribute("inert")
+}
+
+const mockReducedMotion = (reduce: boolean) => {
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (query: string) =>
+      ({
+        matches: reduce && query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }) as unknown as MediaQueryList
+  )
+}
+
 describe("BackToTop", () => {
   beforeEach(() => {
     setScrollY(0)
@@ -22,152 +63,90 @@ describe("BackToTop", () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
-  it("does not render button when not scrolled", () => {
-    render(<BackToTop />)
-    const button = screen.queryByRole("button", { name: getLabel() })
-    expect(button).not.toBeInTheDocument()
-  })
-
-  it("renders button after scrolling past threshold", async () => {
+  it("keeps a hidden, inert shell mounted before the page is scrolled", () => {
     render(<BackToTop />)
 
-    setScrollY(500)
-    fireEvent.scroll(window)
-
-    await waitFor(() => {
-      const button = screen.getByRole("button", { name: getLabel() })
-      expect(button).toBeInTheDocument()
-    })
+    expectHidden()
   })
 
-  it("hides button when scrolled back to top", async () => {
+  it("reads the scroll position on mount", () => {
+    setScrollY(800)
     render(<BackToTop />)
 
-    setScrollY(500)
-    fireEvent.scroll(window)
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: getLabel() })).toBeInTheDocument()
-    })
-
-    setScrollY(0)
-    fireEvent.scroll(window)
-
-    await waitFor(() => {
-      expect(screen.queryByRole("button", { name: getLabel() })).not.toBeInTheDocument()
-    })
+    expectVisible()
+    expect(screen.getByRole("button", { name: getLabel() })).toBe(getButton())
   })
 
-  it("scrolls smoothly to top when clicked", async () => {
+  it("uses a strict scroll threshold and does not show at exactly 420px", () => {
+    render(<BackToTop />)
+
+    scrollWindowTo(420)
+    expectHidden()
+
+    scrollWindowTo(421)
+    expectVisible()
+  })
+
+  it("hides again, keeping the same button, when scrolled back to the top", () => {
+    render(<BackToTop />)
+    const button = getButton()
+
+    scrollWindowTo(500)
+    expectVisible()
+
+    scrollWindowTo(0)
+    expectHidden()
+    expect(getButton()).toBe(button)
+  })
+
+  it("scrolls smoothly to the top when clicked", async () => {
     const user = userEvent.setup()
     const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {})
     render(<BackToTop />)
+    scrollWindowTo(500)
 
-    setScrollY(500)
-    fireEvent.scroll(window)
+    await user.click(screen.getByRole("button", { name: getLabel() }))
 
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: getLabel() })).toBeInTheDocument()
-    })
-
-    const button = screen.getByRole("button", { name: getLabel() })
-    await user.click(button)
-
-    expect(scrollTo).toHaveBeenCalledTimes(1)
-    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" })
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 0, behavior: "smooth" })
   })
 
-  it("moves above an intersecting footer and disconnects the observer", async () => {
-    const observe = vi.fn()
-    const disconnect = vi.fn()
-    let callback: IntersectionObserverCallback | undefined
-    class MockIntersectionObserver {
-      constructor(next: IntersectionObserverCallback) {
-        callback = next
-      }
-
-      observe = observe
-      disconnect = disconnect
-    }
-    vi.stubGlobal("IntersectionObserver", MockIntersectionObserver)
-    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 })
-    const footer = document.createElement("footer")
-    footer.setAttribute("role", "contentinfo")
-    document.body.appendChild(footer)
-
-    const { unmount } = render(<BackToTop />)
-    expect(observe).toHaveBeenCalledWith(footer)
-
-    setScrollY(500)
-    fireEvent.scroll(window)
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: getLabel() })).toBeInTheDocument()
-    )
-
-    act(() => {
-      callback?.(
-        [{ isIntersecting: true, boundingClientRect: { top: 700 } } as IntersectionObserverEntry],
-        {} as IntersectionObserver
-      )
-    })
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: getLabel() }).parentElement?.parentElement
-      ).toHaveStyle("bottom: 140px")
-    )
-
-    act(() => {
-      callback?.(
-        [{ isIntersecting: false } as IntersectionObserverEntry],
-        {} as IntersectionObserver
-      )
-    })
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: getLabel() }).parentElement?.parentElement
-      ).toHaveStyle("bottom: 24px")
-    )
-
-    unmount()
-    expect(disconnect).toHaveBeenCalledOnce()
-    footer.remove()
-  })
-
-  it("falls back to the legacy scrollTo signature when smooth scrolling throws", async () => {
-    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementationOnce(() => {
-      throw new Error("unsupported options")
-    })
+  it("jumps to the top without a smooth scroll under reduced motion", async () => {
+    mockReducedMotion(true)
+    const user = userEvent.setup()
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {})
     render(<BackToTop />)
-    setScrollY(500)
-    fireEvent.scroll(window)
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: getLabel() })).toBeInTheDocument()
-    )
+    scrollWindowTo(500)
+
+    await user.click(screen.getByRole("button", { name: getLabel() }))
+
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 0, behavior: "instant" })
+  })
+
+  it("falls back to the legacy scrollTo signature when the options form throws", () => {
+    const scrollTo = vi
+      .spyOn(window, "scrollTo")
+      .mockImplementationOnce(() => {
+        throw new Error("unsupported options")
+      })
+      .mockImplementation(() => {})
+    render(<BackToTop />)
+    scrollWindowTo(500)
 
     fireEvent.click(screen.getByRole("button", { name: getLabel() }))
+
+    expect(scrollTo).toHaveBeenCalledTimes(2)
     expect(scrollTo).toHaveBeenNthCalledWith(2, 0, 0)
   })
 
-  it("keeps the SSR initial state hidden until the client reads scroll position", () => {
-    expect(renderToString(<BackToTop />)).not.toContain(getLabel())
-  })
+  it("server-renders the hidden, inert shell until the client reads the scroll position", () => {
+    const markup = renderToString(<BackToTop />)
 
-  it("uses a strict scroll threshold and does not show at exactly 420px", async () => {
-    render(<BackToTop />)
-
-    setScrollY(420)
-    fireEvent.scroll(window)
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: getLabel() })).not.toBeInTheDocument()
-    )
-
-    setScrollY(421)
-    fireEvent.scroll(window)
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: getLabel() })).toBeInTheDocument()
-    )
+    expect(markup).toContain('class="back-to-top-wrap"')
+    expect(markup).toContain('data-state="hidden"')
+    expect(markup).toMatch(/<div [^>]*\binert=""/)
   })
 
   it("registers and removes a passive scroll listener exactly once", () => {
@@ -175,105 +154,75 @@ describe("BackToTop", () => {
     const removeEventListener = vi.spyOn(window, "removeEventListener")
     const { unmount } = render(<BackToTop />)
 
-    const scrollRegistration = addEventListener.mock.calls.find(
+    const scrollRegistrations = addEventListener.mock.calls.filter(
       ([type]) => String(type) === "scroll"
     )
-    expect(scrollRegistration).toEqual(["scroll", expect.any(Function), { passive: true }])
+    expect(scrollRegistrations).toEqual([["scroll", expect.any(Function), { passive: true }]])
 
     unmount()
-    expect(removeEventListener).toHaveBeenCalledWith("scroll", scrollRegistration?.[1])
+    expect(removeEventListener.mock.calls.filter(([type]) => String(type) === "scroll")).toEqual([
+      ["scroll", scrollRegistrations[0]?.[1]],
+    ])
   })
 
-  it("does not construct an IntersectionObserver when there is no footer", () => {
+  it("leaves footer clearance to the layout instead of observing the footer", () => {
     const construct = vi.fn()
-    class MockIntersectionObserver {
-      constructor() {
-        construct()
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor() {
+          construct()
+        }
+
+        observe = vi.fn()
+        disconnect = vi.fn()
       }
-
-      observe = vi.fn()
-      disconnect = vi.fn()
-    }
-    vi.stubGlobal("IntersectionObserver", MockIntersectionObserver)
-
-    render(<BackToTop />)
-
-    expect(construct).not.toHaveBeenCalled()
-  })
-
-  it("configures a dense footer threshold and shifts by the visible footer pixels", async () => {
-    const observe = vi.fn()
-    const disconnect = vi.fn()
-    let callback: IntersectionObserverCallback | undefined
-    let options: IntersectionObserverInit | undefined
-    class MockIntersectionObserver {
-      constructor(next: IntersectionObserverCallback, nextOptions?: IntersectionObserverInit) {
-        callback = next
-        options = nextOptions
-      }
-
-      observe = observe
-      disconnect = disconnect
-    }
-    vi.stubGlobal("IntersectionObserver", MockIntersectionObserver)
-    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 })
+    )
     const footer = document.createElement("footer")
     footer.setAttribute("role", "contentinfo")
     document.body.appendChild(footer)
 
     render(<BackToTop />)
+    scrollWindowTo(500)
 
-    expect(options?.threshold).toEqual(Array.from({ length: 21 }, (_, i) => i / 20))
-    expect(observe).toHaveBeenCalledWith(footer)
-    act(() => {
-      callback?.(
-        [{ isIntersecting: true, boundingClientRect: { top: 700 } } as IntersectionObserverEntry],
-        {} as IntersectionObserver
-      )
-    })
-    setScrollY(500)
-    fireEvent.scroll(window)
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: getLabel() }).parentElement?.parentElement
-      ).toHaveStyle("bottom: 140px")
-    )
-
+    expect(construct).not.toHaveBeenCalled()
     footer.remove()
   })
 
-  it("keeps the FAB shell and pointer interaction contract stable", async () => {
+  it("renders a flat 48px round control inside a zero-height shell", () => {
     render(<BackToTop />)
-    setScrollY(500)
-    fireEvent.scroll(window)
 
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: getLabel() })).toBeInTheDocument()
-    )
-    const wrap = screen.getByRole("button", { name: getLabel() }).parentElement?.parentElement
-    // Below the navbar, the bottom nav and every modal layer (it used to sit
-    // at z-tooltip, over open dialogs).
-    expect(wrap).toHaveClass("fixed", "right-6", "z-(--z-sidebar)", "back-to-top-wrap")
-    expect(wrap).not.toHaveClass("z-tooltip")
-    expect(wrap).toHaveStyle({ pointerEvents: "auto" })
-    // The FAB itself is a flat 48px round surface with a 1px subtle border.
-    expect(screen.getByRole("button", { name: getLabel() })).toHaveClass(
+    expect(getShell().className).toBe("back-to-top-wrap")
+    expect(getShell()).not.toHaveAttribute("style")
+    const button = getButton()
+    expect(button).toHaveAttribute("type", "button")
+    expect(button).toHaveClass(
+      "back-to-top",
+      "absolute",
+      "bottom-6",
+      "right-6",
       "size-12",
       "rounded-full",
       "border",
       "border-border-subtle",
       "bg-surface-raised",
-      "shadow-xs"
+      "text-text-secondary",
+      "shadow-xs",
+      "hover:bg-surface-hover",
+      "hover:text-text-primary",
+      "focus-ring-premium"
     )
+    expect(button).not.toHaveClass("fixed")
+    expect(button.querySelector("svg")).toHaveAttribute("aria-hidden", "true")
   })
 
-  it("clears the phone bottom nav and hides while a modal is open", () => {
+  it("sticks above the phone bottom nav, fades in place and hides while a modal is open", () => {
     const authored = readFileSync(resolve(process.cwd(), "src/styles/tailwind.css"), "utf8")
     const sheet = postcss.parse(authored)
     const rules: Array<{ selector: string; media: string | null; decls: Record<string, string> }> =
       []
     sheet.walkRules((rule) => {
-      if (!rule.selector.includes(".back-to-top-wrap")) return
+      if (!rule.selector.includes(".back-to-top")) return
       const decls: Record<string, string> = {}
       rule.walkDecls((declaration) => {
         decls[declaration.prop] = declaration.value
@@ -282,15 +231,42 @@ describe("BackToTop", () => {
       rules.push({ selector: rule.selector, media, decls })
     })
 
-    expect(rules).toContainEqual({
-      selector: ".back-to-top-wrap",
-      media: "(width < 48rem)",
-      decls: { "margin-bottom": "calc(var(--bottom-nav-h) + var(--safe-area-bottom))" },
-    })
-    expect(rules).toContainEqual({
-      selector: 'body:has([aria-modal="true"]) .back-to-top-wrap',
-      media: null,
-      decls: { visibility: "hidden" },
-    })
+    expect(rules).toEqual([
+      {
+        selector: ".back-to-top-wrap",
+        media: null,
+        decls: { position: "sticky", bottom: "0", "z-index": "var(--z-sidebar)", height: "0" },
+      },
+      {
+        selector: ".back-to-top-wrap",
+        media: "(width < 48rem)",
+        decls: { bottom: "calc(var(--bottom-nav-h) + var(--safe-area-bottom))" },
+      },
+      {
+        selector: ".back-to-top",
+        media: null,
+        decls: {
+          "transition-property":
+            "opacity, transform, visibility, color, background-color, border-color",
+          "transition-duration": "var(--motion-duration-fast)",
+          "transition-timing-function": "var(--ease-premium)",
+        },
+      },
+      {
+        selector: '.back-to-top-wrap[data-state="hidden"] .back-to-top',
+        media: null,
+        decls: { visibility: "hidden", opacity: "0", transform: "translateY(0.5rem)" },
+      },
+      {
+        selector: '.back-to-top-wrap[data-state="hidden"] .back-to-top',
+        media: "(prefers-reduced-motion: reduce)",
+        decls: { transform: "none" },
+      },
+      {
+        selector: 'body:has([aria-modal="true"]) .back-to-top-wrap',
+        media: null,
+        decls: { visibility: "hidden" },
+      },
+    ])
   })
 })

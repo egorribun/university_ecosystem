@@ -18,6 +18,10 @@ type OtpEntryProps = {
   loading?: boolean
   error?: string | null
   helperText?: string | null
+  /** Level of the method title: 2 when no section heading sits above it. */
+  titleLevel?: 2 | 3
+  initialFocus?: boolean
+  onErrorClear?: () => void
   onSubmit: (code: string) => Promise<void> | void
 }
 
@@ -75,8 +79,8 @@ export const shouldAutoSubmitOtp = (
   error: string | null | undefined
 ): boolean => code.length === OTP_LENGTH && !loading && !localError && !error
 
-export const shouldAutoFocusOtp = (digits: readonly string[]): boolean =>
-  digits.every((digit) => digit === "")
+export const shouldAutoFocusOtp = (digits: readonly string[], initialFocus = true): boolean =>
+  initialFocus && digits.every((digit) => digit === "")
 
 type OtpInputRefs = { current: (HTMLInputElement | null)[] }
 
@@ -87,11 +91,15 @@ export const focusOtpInput = (inputRefs: OtpInputRefs, index: number): void => {
   if (input) input.focus()
 }
 
+/** Six-digit OTP verification input group with paste distribution and optional initial focus. */
 export const OtpEntry = ({
   method = "totp",
   loading,
   error,
   helperText,
+  titleLevel = 3,
+  initialFocus = true,
+  onErrorClear,
   onSubmit,
 }: OtpEntryProps) => {
   const { t } = useTranslation("auth")
@@ -101,6 +109,7 @@ export const OtpEntry = ({
   const helperId = useId()
   const errorId = useId()
   const code = digits.join("")
+  const Title = titleLevel === 2 ? "h2" : "h3"
 
   const focusInput = useCallback((index: number) => {
     // Keyboard/paste handlers can run while a controlled list is being
@@ -121,6 +130,9 @@ export const OtpEntry = ({
 
   const handleChange = (index: number, value: string) => {
     const sanitized = sanitizeOtpDigits(value)
+    if (sanitized.length > 0) {
+      onErrorClear?.()
+    }
 
     if (sanitized.length === 0) {
       setDigits((prev) => {
@@ -159,6 +171,16 @@ export const OtpEntry = ({
     const nextIndex = getOtpKeyboardFocusIndex(index, event.key, digits[index]!)
     if (nextIndex !== null) {
       event.preventDefault()
+      // Backspace in an empty digit deletes the previous one, so each press
+      // removes one digit as in a single text field.
+      if (event.key === "Backspace") {
+        setDigits((prev) => {
+          if (prev[nextIndex] === "") return prev
+          const next = [...prev]
+          next[nextIndex] = ""
+          return next
+        })
+      }
       focusInput(nextIndex)
     }
   }
@@ -169,6 +191,7 @@ export const OtpEntry = ({
     const sanitized = sanitizeOtpDigits(pastedData).slice(0, OTP_LENGTH)
 
     if (sanitized.length > 0) {
+      onErrorClear?.()
       setDigits(Array.from({ length: OTP_LENGTH }, (_, offset) => sanitized.charAt(offset)))
       const lastIndex = Math.min(sanitized.length - 1, OTP_LENGTH - 1)
       focusInput(lastIndex)
@@ -192,19 +215,19 @@ export const OtpEntry = ({
   }, [code, loading, onSubmit, localError, error])
 
   useEffect(() => {
-    // Auto-focus the first input on initial render
-    if (shouldAutoFocusOtp(digits)) {
+    // Auto-focus the first input on initial render when active
+    if (shouldAutoFocusOtp(digits, initialFocus)) {
       focusInput(0)
     }
     // We only want this on mount for the "fresh" state
-  }, [digits, focusInput])
+  }, [initialFocus, digits, focusInput])
 
   return (
     <div className="w-full">
       <div className="flex flex-col gap-6 items-stretch">
-        <h3 className="text-center text-lg font-semibold text-text-primary">
+        <Title className="text-center text-lg font-semibold text-text-primary">
           {t(`mfa.otp.methods.${method}`)}
-        </h3>
+        </Title>
 
         <p className="text-center text-sm leading-relaxed text-text-secondary">
           {t(`mfa.otp.descriptions.${method}`)}
@@ -226,7 +249,9 @@ export const OtpEntry = ({
               maxLength={1}
               value={digit}
               // eslint-disable-next-line jsx-a11y/no-autofocus
-              autoFocus={index === 0}
+              autoFocus={initialFocus && index === 0}
+              // The first digit takes a code the browser or keyboard offers.
+              autoComplete={index === 0 ? "one-time-code" : "off"}
               disabled={Boolean(loading)}
               aria-label={t("mfa.otp.digitLabel", {
                 method: t(`mfa.otp.methods.${method}`),
@@ -234,7 +259,10 @@ export const OtpEntry = ({
               })}
               onChange={(e) => handleChange(index, e.target.value)}
               onKeyDown={(e) => handleKeyDown(index, e)}
-              onPaste={index === 0 ? handlePaste : undefined}
+              // A selected digit is replaced by the next one typed.
+              onFocus={(e) => e.currentTarget.select()}
+              // A code pasted into any digit fills the whole row.
+              onPaste={handlePaste}
               className={cn(
                 OTP_DIGIT_CLASS_NAME,
                 authInputClassName,
@@ -253,7 +281,7 @@ export const OtpEntry = ({
         {derivedError ? (
           <div className="flex items-center justify-center gap-2">
             <ShieldAlert className="h-4 w-4 text-error-text" aria-hidden="true" />
-            <p id={errorId} className="text-xs font-medium text-error-text">
+            <p id={errorId} role="alert" className="text-xs font-medium text-error-text">
               {derivedError}
             </p>
           </div>
@@ -264,8 +292,15 @@ export const OtpEntry = ({
         ) : null}
 
         {loading && (
-          <div className="flex justify-center items-center py-4">
-            <div className="h-8 w-8 rounded-full border-4 border-(--brand-main)/[calc(var(--opacity-subtle)*100%)] border-t-(--brand-main) animate-spin" />
+          <div
+            role="status"
+            aria-label={t("mfa.otp.submitting")}
+            className="flex justify-center items-center py-4"
+          >
+            <div
+              aria-hidden="true"
+              className="h-8 w-8 rounded-full border-4 border-(--brand-main)/[calc(var(--opacity-subtle)*100%)] border-t-(--brand-main) animate-spin motion-reduce:animate-none"
+            />
           </div>
         )}
 

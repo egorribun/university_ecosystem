@@ -40,6 +40,9 @@ async def _login(client: AsyncClient, email: str) -> dict[str, str]:
     assert resp.status_code == 200, resp.text
     token = resp.cookies.get("access_token_v2") or client.cookies.get("access_token_v2")
     assert token
+    client.cookies.delete("access_token_v2")
+    csrf_refresh = await client.get("/auth/csrf-cookie")
+    assert csrf_refresh.status_code == 200
     return {"Authorization": f"Bearer {token}", "X-Query-Budget": "15"}
 
 
@@ -382,4 +385,7 @@ async def test_get_topics_reports_when_the_preference_was_updated(
     headers = await _login(async_client, caller.email)
     resp = await async_client.get("/push/topics", headers=headers)
 
-    assert resp.json()["updated_at"] is not None
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["topics"] == [NEWS]
+    assert body["updated_at"] is not None

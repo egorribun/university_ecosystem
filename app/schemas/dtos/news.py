@@ -1,13 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import ConfigDict
-
-from app.schemas.base import SecureBaseModel
-
-
-class DTOModel(SecureBaseModel):
-    model_config = ConfigDict(from_attributes=True, frozen=True)
+from app.schemas.dtos.base import DTOModel
 
 
 class NewsDTO(DTOModel):
@@ -19,6 +13,8 @@ class NewsDTO(DTOModel):
     content_en: str | None
     image_url: str | None
     created_at: datetime
+    likes_count: int = 0
+    is_liked: bool = False
 
 
 class NewsLikeDTO(DTOModel):

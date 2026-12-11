@@ -33,7 +33,7 @@ def test_db_performance_installs_pinned_python_before_dependency_sync() -> None:
     assert "if" not in setup[0]
     assert "continue-on-error" not in setup[0]
     sync = next(step for step in steps if step.get("name") == "Install dependencies")
-    assert sync["run"] == "uv sync --group dev"
+    assert sync["run"] == "uv sync --frozen --group dev"
     assert steps.index(setup[0]) < steps.index(sync)
 
 

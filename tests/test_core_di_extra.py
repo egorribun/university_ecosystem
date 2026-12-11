@@ -201,7 +201,7 @@ async def test_infrastructure_provider():
         fraud_gen = provider.fraud_detection_service()
         async for svc in fraud_gen:
             assert svc is not None
-        mock_client.close.assert_called_once()
+        mock_client.aclose.assert_called_once()
 
     # NATS broker generator - testing environment
     with patch("app.core.config.settings") as mock_settings:

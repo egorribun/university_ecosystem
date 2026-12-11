@@ -128,11 +128,38 @@ describe("addVersionParam", () => {
     expect(addVersionParam("media/a.png", 1)).toBe("/media/a.png?_v=1")
   })
 
+  it("keeps non-http scheme URLs intact without stripping dummy base", async () => {
+    const { addVersionParam } = await import("@/utils/media")
+    expect(addVersionParam("blob:https://example.com/preview", 3)).toBe(
+      "blob:https://example.com/preview?_v=3"
+    )
+  })
+
   it("treats null and empty versions as no-op values", async () => {
     const { addVersionParam } = await import("@/utils/media")
     const url = "/media/image.png"
     expect(addVersionParam(url, null)).toBe(url)
     expect(addVersionParam(url, "")).toBe(url)
+  })
+
+  it("preserves query parameters and hash fragments on relative URLs", async () => {
+    const { addVersionParam } = await import("@/utils/media")
+    expect(addVersionParam("/media/photo.png?fit=crop#hero", 7)).toBe(
+      "/media/photo.png?fit=crop&_v=7#hero"
+    )
+  })
+
+  it("does not strip host-prefix spoofed URLs matching the dummy base prefix", async () => {
+    const { addVersionParam } = await import("@/utils/media")
+    expect(addVersionParam("http://internal.placeholder.evil.com/a.png?x=1#frag", 1)).toBe(
+      "http://internal.placeholder.evil.com/a.png?x=1&_v=1#frag"
+    )
+    expect(addVersionParam("  http://internal.placeholder.evil.com/a.png?x=1#frag", 1)).toBe(
+      "http://internal.placeholder.evil.com/a.png?x=1&_v=1#frag"
+    )
+    expect(addVersionParam("  http://internal.placeholder:8080/a.png", 1)).toBe(
+      "http://internal.placeholder:8080/a.png?_v=1"
+    )
   })
 })
 
@@ -154,20 +181,37 @@ describe("resolveMediaUrl security and proxy helpers", () => {
     expect(supportsImageProxyWidth(source)).toBe(expected)
   })
 
-  it.each(["javascript:alert(1)", "vbscript:msgbox(1)", "data:text/html,<p>x</p>"])(
-    "rejects dangerous protocol %s",
-    async (value) => {
-      const { resolveMediaUrl } = await import("@/utils/media")
-      expect(resolveMediaUrl(`  ${value}`)).toBe("")
-    }
-  )
+  it.each([
+    "javascript:alert(1)",
+    "java\tscript:alert(1)",
+    "java script:alert(1)",
+    "java\x7fscript:alert(1)",
+    "vbscript:msgbox(1)",
+    "data:text/html,<p>x</p>",
+    "data:image/svg+xml,<svg onload=alert(1)>",
+    "data:image/svg+xml;base64,PHN2Zz4=",
+    "data:image/png;base64,",
+    "data:image/png;base64,   ",
+    "data:image/png;base64,not_base64!<script>",
+    "ftp://evil.com/x",
+    "file:///etc/passwd",
+    "//evil.com/x",
+    "/\\evil.com/x",
+    "http://[invalid",
+    "https://user@evil.com/x",
+    ["https://user", "acct@evil.com/x"].join(":"),
+    "\u0001",
+  ])("rejects dangerous or invalid URL %s", async (value) => {
+    const { resolveMediaUrl } = await import("@/utils/media")
+    expect(resolveMediaUrl(`  ${value}`)).toBe("")
+  })
 
-  it("keeps blob previews and protocol-relative URLs unchanged", async () => {
+  it("keeps blob previews and valid data:image base64 URLs unchanged", async () => {
     const { resolveMediaUrl } = await import("@/utils/media")
     expect(resolveMediaUrl("blob:https://example.com/preview")).toBe(
       "blob:https://example.com/preview"
     )
-    expect(resolveMediaUrl("//cdn.example.com/image.png")).toBe("//cdn.example.com/image.png")
+    expect(resolveMediaUrl("data:image/png;base64,AAAA")).toBe("data:image/png;base64,AAAA")
   })
 
   it("creates an image proxy URL with width and normalized origin", async () => {
@@ -205,6 +249,23 @@ describe("resolveMediaUrl security and proxy helpers", () => {
     expect(resolveProxyImageUrl("", 320, "https://api.example.com")).toBe("")
     expect(resolveProxyImageUrl("   ", 320, "https://api.example.com")).toBe("")
   })
+
+  it("preserves query parameters and hash fragments on relative proxy URLs", async () => {
+    const { resolveProxyImageUrl } = await import("@/utils/media")
+    expect(resolveProxyImageUrl("/media/photo.png?fit=crop#hero", 320, "")).toBe(
+      "/api/v1/img/media/photo.png?fit=crop&w=320#hero"
+    )
+  })
+
+  it("does not strip origins that only share the dummy base string prefix", async () => {
+    const { resolveProxyImageUrl } = await import("@/utils/media")
+    expect(
+      resolveProxyImageUrl("/media/photo.png", 320, "http://internal.placeholder.evil.com")
+    ).toBe("http://internal.placeholder.evil.com/api/v1/img/media/photo.png?w=320")
+    expect(resolveProxyImageUrl("/media/photo.png", 320, "http://internal.placeholder:8080")).toBe(
+      "http://internal.placeholder:8080/api/v1/img/media/photo.png?w=320"
+    )
+  })
 })
 
 describe("sanitizeUrl", () => {
@@ -220,12 +281,21 @@ describe("sanitizeUrl", () => {
 
   it.each([
     "",
+    "   ",
     "javascript:alert(1)",
+    "java\tscript:alert(1)",
     "vbscript:msgbox(1)",
     "data:text/html,<script>alert(1)</script>",
+    "data:image/svg+xml,<svg onload=alert(1)>",
+    "data:image/svg+xml;base64,PHN2Zz4=",
+    "data:image/png;base64,",
+    "data:image/png;base64,not_base64!<script>",
     "ftp://example.com/file",
     "file:///etc/passwd",
     "http://[invalid",
+    "https://user@evil.com/a.png",
+    ["https://user", "acct@evil.com/a.png"].join(":"),
+    null as unknown as string,
   ])("returns null for unsafe or malformed URL %s", async (value) => {
     const { sanitizeUrl } = await import("@/utils/media")
     expect(sanitizeUrl(value)).toBeNull()
@@ -237,6 +307,61 @@ describe("sanitizeUrl", () => {
     Reflect.deleteProperty(globalThis, "window")
     try {
       expect(sanitizeUrl("/media/photo.png")).toBe("/media/photo.png")
+      expect(sanitizeUrl("mailto:user@example.com")).toBe("mailto:user@example.com")
+      expect(sanitizeUrl("https://evil.com/http://internal.placeholder")).toBe(
+        "https://evil.com/http://internal.placeholder"
+      )
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, "window", descriptor)
+    }
+  })
+
+  it("does not strip host-prefix spoofed URLs when executed without window", async () => {
+    const { sanitizeUrl } = await import("@/utils/media")
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window")
+    Reflect.deleteProperty(globalThis, "window")
+    try {
+      expect(sanitizeUrl("/media/photo.png?fit=crop#hero")).toBe("/media/photo.png?fit=crop#hero")
+      expect(sanitizeUrl("http://internal.placeholder.evil.com/path?x=1#top")).toBe(
+        "http://internal.placeholder.evil.com/path?x=1#top"
+      )
+      expect(sanitizeUrl("/\\internal.placeholder.evil.com/path?x=1#top")).toBe(
+        "http://internal.placeholder.evil.com/path?x=1#top"
+      )
+      expect(sanitizeUrl("/\\internal.placeholder:8080/path")).toBe(
+        "http://internal.placeholder:8080/path"
+      )
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, "window", descriptor)
+    }
+  })
+
+  it("percent-encodes HTML metacharacters while preserving ampersands in query strings", async () => {
+    const { sanitizeUrl } = await import("@/utils/media")
+
+    const absolute = sanitizeUrl("https://example.com/p?a=1&b='\"<>#f'\"<>")
+    expect(absolute).toBe("https://example.com/p?a=1&b=%27%22%3C%3E#f%27%22%3C%3E")
+    expect(absolute).not.toMatch(/[<>"']/)
+    expect(absolute).toContain("?a=1&b=")
+
+    const blobUrl = sanitizeUrl("blob:https://example.com/preview?a=1&b='\"<>#h'\"<>")
+    expect(blobUrl).toBe("blob:https://example.com/preview?a=1&b=%27%22%3C%3E#h%27%22%3C%3E")
+    expect(blobUrl).not.toMatch(/[<>"']/)
+
+    const mailtoUrl = sanitizeUrl('mailto:user@example.com?subject=<tag>&body=\'"x"')
+    expect(mailtoUrl).toBe("mailto:user@example.com?subject=%3Ctag%3E&body=%27%22x%22")
+    expect(mailtoUrl).not.toMatch(/[<>"']/)
+  })
+
+  it("percent-encodes HTML metacharacters on relative URLs without window while keeping query ampersands", async () => {
+    const { sanitizeUrl } = await import("@/utils/media")
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window")
+    Reflect.deleteProperty(globalThis, "window")
+    try {
+      const relative = sanitizeUrl("/media/photo.png?fit=crop&q='1'&t=\"2\"#<x>'y'")
+      expect(relative).toBe("/media/photo.png?fit=crop&q=%271%27&t=%222%22#%3Cx%3E%27y%27")
+      expect(relative).not.toMatch(/[<>"']/)
+      expect(relative).toContain("?fit=crop&q=")
     } finally {
       if (descriptor) Object.defineProperty(globalThis, "window", descriptor)
     }

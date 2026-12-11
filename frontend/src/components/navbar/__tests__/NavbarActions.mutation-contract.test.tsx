@@ -180,6 +180,8 @@ describe("NavbarActions mutation contracts", () => {
       />
     )
     expect(screen.queryByRole("button", { name: ACCOUNT_MENU })).not.toBeInTheDocument()
+    expect(screen.queryByTestId("messenger-button")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("notifications-bell")).not.toBeInTheDocument()
     expect(screen.queryByTestId("smart-image")).not.toBeInTheDocument()
     expect(container.querySelector(".animate-pulse")).toHaveClass(
       "size-11",
@@ -194,6 +196,9 @@ describe("NavbarActions mutation contracts", () => {
       />
     )
     expect(screen.queryByRole("button", { name: ACCOUNT_MENU })).not.toBeInTheDocument()
+    expect(screen.queryByTestId("messenger-button")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("notifications-bell")).not.toBeInTheDocument()
+    expect(container.querySelector(".animate-pulse")).not.toBeInTheDocument()
 
     rerender(
       <NavbarActions
@@ -202,6 +207,9 @@ describe("NavbarActions mutation contracts", () => {
       />
     )
     expect(screen.queryByRole("button", { name: ACCOUNT_MENU })).not.toBeInTheDocument()
+    expect(screen.queryByTestId("messenger-button")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("notifications-bell")).not.toBeInTheDocument()
+    expect(container.querySelector(".animate-pulse")).not.toBeInTheDocument()
   })
 
   it("publishes the mobile avatar image contract and routes the account item", async () => {

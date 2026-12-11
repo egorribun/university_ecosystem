@@ -127,7 +127,9 @@ func TestProcessFile_SuccessThreadsOptionsAndPrefix(t *testing.T) {
 
 	assert.Equal(t, gql.ID("wf-run-1"), jobRes.JobID())
 	assert.Equal(t, "STARTED", jobRes.Status())
+	assert.Nil(t, jobRes.ResultURL())
 	assert.True(t, strings.HasPrefix(capturedOptions.ID, "file-process-"))
+	assert.False(t, strings.HasPrefix(capturedOptions.ID, "file-process-file-process-"))
 	assert.Equal(t, "FILE_PROCESSING_TASK_QUEUE", capturedOptions.TaskQueue)
 	assert.Equal(t, 640, capturedJob.Options["width"])
 	assert.Equal(t, 480, capturedJob.Options["height"])
@@ -192,6 +194,20 @@ func TestProcessFile_ExecuteWorkflowErrorPropagates(t *testing.T) {
 		Input: ProcessFileInput{Type: "image_resize", SourceKey: "src/ok.png", DestKey: "dst/ok.png"},
 	})
 	require.Error(t, err)
+}
+
+func TestProcessFile_NilTemporalClientReturnsError(t *testing.T) {
+	var nilResolver *Resolver
+	_, err := nilResolver.ProcessFile(context.Background(), struct{ Input ProcessFileInput }{
+		Input: ProcessFileInput{Type: "image_resize", SourceKey: "src/ok.png", DestKey: "dst/ok.png"},
+	})
+	require.ErrorContains(t, err, "resolver is nil")
+
+	r := &Resolver{TemporalClient: nil}
+	_, err = r.ProcessFile(context.Background(), struct{ Input ProcessFileInput }{
+		Input: ProcessFileInput{Type: "image_resize", SourceKey: "src/ok.png", DestKey: "dst/ok.png"},
+	})
+	require.ErrorContains(t, err, "temporal client unavailable")
 }
 
 func TestFile_URLIsThePortablePublicImagePath(t *testing.T) {

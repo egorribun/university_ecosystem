@@ -54,6 +54,24 @@ describe("canonical notification contract", () => {
       resolveOptionalSameOriginUrl("https://evil.example/collect", "https://campus.example")
     ).toBeNull()
     expect(resolveOptionalSameOriginUrl("javascript:alert(1)", "https://campus.example")).toBeNull()
+    expect(
+      resolveOptionalSameOriginUrl(
+        ["https://user", "acct@campus.example/evil"].join(":"),
+        "https://campus.example"
+      )
+    ).toBeNull()
+    expect(
+      resolveOptionalSameOriginUrl("https://campus.example/%2fevil.com", "https://campus.example")
+    ).toBeNull()
+    expect(
+      resolveOptionalSameOriginUrl("https://campus.example/%5cevil.com", "https://campus.example")
+    ).toBeNull()
+    expect(
+      resolveOptionalSameOriginUrl("https://campus.example/%252fevil.com", "https://campus.example")
+    ).toBeNull()
+    expect(resolveOptionalSameOriginUrl("/%09/evil.com", "https://campus.example")).toBeNull()
+    expect(resolveOptionalSameOriginUrl("/\t/evil.com", "https://campus.example")).toBeNull()
+    expect(resolveOptionalSameOriginUrl("//evil.example/x", "https://campus.example")).toBeNull()
   })
 
   it("returns only safe app-relative paths for notification center links", () => {

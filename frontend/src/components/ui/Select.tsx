@@ -100,6 +100,10 @@ const Select = ({
     optionElement?.scrollIntoView({ block: "nearest" })
   }, [activeIndex, isOpen, computeOptionId])
 
+  React.useEffect(() => {
+    return () => clearTimeout(typeAheadTimer.current)
+  }, [])
+
   const openListbox = React.useCallback(() => {
     setIsOpen(true)
     // Focus the selected or first option when opening

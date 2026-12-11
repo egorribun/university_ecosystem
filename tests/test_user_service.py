@@ -386,9 +386,12 @@ async def test_create_user_teacher_requires_invite(
     service, mock_db, mock_admin_user, mock_request
 ):
     """Test create_user for teacher requires invite code."""
+    sample_cred = "Valid_cred_123!"
     data = MagicMock()
+    data.email = "teacher@example.com"
     data.role = "teacher"
     data.invite_code = None
+    data.password = sample_cred
 
     with pytest.raises(BusinessRuleViolation):
         await service.create_user(data, mock_request, mock_admin_user)
@@ -399,9 +402,12 @@ async def test_create_user_invalid_invite(
     service, mock_db, mock_admin_user, mock_request
 ):
     """Test create_user with invalid invite code."""
+    sample_cred = "Valid_cred_123!"
     data = MagicMock()
+    data.email = "admin@example.com"
     data.role = "admin"
     data.invite_code = "INVALID"
+    data.password = sample_cred
 
     service.repo.get_invite_code.return_value = None
     service.repo.check_email_exists.return_value = False
@@ -414,14 +420,16 @@ async def test_create_user_invalid_invite(
 async def test_create_user_success(service, mock_db, mock_admin_user, mock_request):
     """Test successful user creation by admin."""
     data = MagicMock()
+    data.email = "student@example.com"
     data.role = "student"
     data.invite_code = None
     data.password = "Valid_password_123"
+    data.model_dump.return_value = {"email": "student@example.com"}
     service.repo.check_email_exists.return_value = False
 
     mock_new_user = MagicMock()
     mock_new_user.id = 100
-    service.repo.create.return_value = mock_new_user
+    service.repo.create_with_invite.return_value = mock_new_user
 
     service.repo.db.execute.return_value.scalars.return_value.first.return_value = (
         None  # Changed from mock_db.execute

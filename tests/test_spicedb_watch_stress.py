@@ -9,9 +9,13 @@ from app.core.spicedb_watch import _invalidate_for_update, _watch_once
 
 
 def make_mock_update(user_id: str, resource_type: str, resource_id: str):
+    from authzed.api.v1 import RelationshipUpdate
+
     mock = AsyncMock()
+    mock.operation = RelationshipUpdate.OPERATION_DELETE
     mock.relationship.resource.object_type = resource_type
     mock.relationship.resource.object_id = resource_id
+    mock.relationship.subject.object.object_type = "user"
     mock.relationship.subject.object.object_id = user_id
     return mock
 

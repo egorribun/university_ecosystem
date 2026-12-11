@@ -233,6 +233,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     }
   },
   shellComponent: RootShell,
+  staleTime: 60 * 60 * 1000,
   loader: async () => ({ campusTimezone: await fetchCampusTimezone() }),
   component: RootComponent,
 })

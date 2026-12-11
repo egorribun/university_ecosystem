@@ -42,7 +42,7 @@
     }
   },
   "lessonTypes": {
-    "order": ["lecture", "practice", "lab", "project"],
+    "order": ["lecture", "practice", "seminar", "lab", "consultation", "project"],
     "items": {
       "lecture": {
         "backend": ["lecture", "Лекция", "Lecture"],
@@ -50,14 +50,24 @@
         "color": "var(--badge-lec)"
       },
       "practice": {
-        "backend": ["practice", "ПЗ", "Практика", "Practical class", "Practice", "Seminar"],
+        "backend": ["practice", "ПЗ", "Практика", "Practical class", "Practice"],
         "label": "Practice",
         "color": "var(--badge-prac)"
+      },
+      "seminar": {
+        "backend": ["seminar", "Семинар", "Семинарское занятие", "Seminar"],
+        "label": "Seminar",
+        "color": "var(--badge-sem)"
       },
       "lab": {
         "backend": ["lab", "ЛЗ", "Лабораторная", "Lab work", "Lab"],
         "label": "Lab",
         "color": "var(--badge-lab)"
+      },
+      "consultation": {
+        "backend": ["consultation", "Консультация", "Consultation"],
+        "label": "Consultation",
+        "color": "var(--badge-cons)"
       },
       "project": {
         "backend": ["project", "Проектная деятельность", "Project work", "Project"],
@@ -103,6 +113,7 @@
   },
   "table": {
     "rowNumber": "№",
+    "heading": "Weekly schedule",
     "noLessons": "No lessons scheduled",
     "emptyCell": "No lesson",
     "emptyDay": "No lessons"
@@ -160,6 +171,7 @@
     "day": "Day",
     "startTime": "Start time",
     "endTime": "End time",
+    "invalidTimeRange": "End time must be after start time",
     "week": "Week"
   },
   "dialog": {
@@ -169,7 +181,9 @@
     "teacherLabel": "Teacher",
     "roomLabel": "Room",
     "editTitle": "Edit lesson",
-    "addTitle": "Add lesson"
+    "editDescription": "Update the lesson details and schedule.",
+    "addTitle": "Add lesson",
+    "addDescription": "Fill in the details to add a new lesson to the schedule."
   },
   "buttons": {
     "edit": "Edit",

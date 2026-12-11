@@ -1,6 +1,10 @@
 # The bootstrap script supplies applicationReleaseName, the canonical
 # fullnameOverride, the binding label, and immutable image digests.  This file
 # intentionally contains no Secret material and remains safe to commit.
+global:
+  imagePullSecrets:
+    - ghcr-pull
+
 redis:
   image:
     registry: docker.io

@@ -134,7 +134,11 @@ func TestActualGeneratedClientWithMutualTLS(t *testing.T) {
 			t.Errorf("server stopped: %v", err)
 		}
 	}()
-	input := request{Address: listener.Addr().String(), ServerName: "fixture.test", CAFile: certPath, CertificateFile: certPath, KeyFile: keyPath, Token: "fixture-token"}
+	addr := listener.Addr()
+	if addr == nil {
+		t.Fatal("listener returned nil address")
+	}
+	input := request{Address: addr.String(), ServerName: "fixture.test", CAFile: certPath, CertificateFile: certPath, KeyFile: keyPath, Token: "fixture-token"}
 	observed := probe(context.Background(), input)
 	if observed.Result != "grpc-status" || observed.Code != "InvalidArgument" {
 		t.Fatalf("unexpected result: %+v", observed)

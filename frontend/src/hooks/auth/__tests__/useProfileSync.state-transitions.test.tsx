@@ -14,7 +14,6 @@ import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { testUser } from "@/tests/mocks/handlers"
 import { server } from "@/tests/mocks/server"
-import { getStrictConsoleDiagnostics, withExpectedConsole } from "@/tests/strictConsole"
 
 const generationKey = "ecosystem.session.generation.v1"
 const snapshot = (storage: Storage): Array<[string, string]> => {
@@ -141,126 +140,97 @@ afterEach(async () => {
   if (failures.length) throw new AggregateError(failures, "Profile state test cleanup failed")
 })
 
-const withCacheClearDiagnostic = <T,>(action: () => T | Promise<T>) =>
-  withExpectedConsole(
-    "warn",
-    (args) =>
-      args[0] === "profile_cache.cleared" &&
-      (args[1] as { reason?: string } | undefined)?.reason === "parse_error",
-    action
+// No profile envelope is ever stored here (the signing key resolves to null),
+// so the strict console guard also proves that no cache-cleared diagnostic is
+// reported for an empty cache.
+const renderProfile = async (authenticated = true, holdKey = false) => {
+  const queryClient = createQueryClient()
+  let profileRequestCount = 0
+  server.use(
+    http.get("*/users/me", () => {
+      profileRequestCount += 1
+      if (authenticated && profileRequestCount === 1) return HttpResponse.json(testUser)
+      return new HttpResponse(null, { status: 401 })
+    })
   )
-
-const withoutDiagnostic = async <T,>(action: () => T | Promise<T>) => action()
-
-const waitForNewCacheClearDiagnostic = (
-  baselineDiagnostics: ReturnType<typeof getStrictConsoleDiagnostics>
-) =>
-  waitFor(
+  const { operations, track } = createOperationTracker()
+  const releases: Array<() => void> = []
+  // Signing-key backoff can leave an online profile without a cache key.
+  // Keep that supported state here so profile persistence adds no crypto work.
+  const keyResult = deferred<null>()
+  let acquiringKey = false
+  if (!holdKey) keyResult.resolve(null)
+  releases.push(() => keyResult.resolve(null))
+  const ensureKey = () => {
+    acquiringKey = true
+    return track(keyResult.promise)
+  }
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  )
+  const view = renderHook(
     () => {
-      const matchingDiagnostics = getStrictConsoleDiagnostics()
-        .slice(baselineDiagnostics.length)
-        .filter(
-          (diagnostic) =>
-            diagnostic.method === "warn" &&
-            diagnostic.args[0] === "profile_cache.cleared" &&
-            (diagnostic.args[1] as { reason?: string } | undefined)?.reason === "parse_error"
-        )
-      expect(matchingDiagnostics).toHaveLength(1)
+      const crypto = useSessionCrypto()
+      const updateSessionSigningKey = crypto.updateSessionSigningKey
+      const updateKey = useCallback(
+        (key: string | null) => {
+          void track(updateSessionSigningKey(key))
+        },
+        [updateSessionSigningKey]
+      )
+      const profile = useProfileSync(
+        updateKey,
+        crypto.sessionSigningKeyRef,
+        crypto.sessionSigningKeyPromiseRef,
+        ensureKey,
+        undefined,
+        crypto.isCurrentSigningSession
+      )
+      const auth = useAuthApi(
+        profile.user,
+        profile.setUser,
+        profile.updatePendingMfa,
+        profile.handleUnauthorized,
+        updateKey,
+        profile.authOperation,
+        profile.setAuthOperation,
+        resetEtagCache,
+        profile.pendingMfa
+      )
+      return { ...profile, refresh: auth.refresh }
     },
-    { timeout: 2_000 }
+    { wrapper }
   )
-
-const renderProfile = async (authenticated = true, holdKey = false) =>
-  (holdKey ? withoutDiagnostic : withCacheClearDiagnostic)(async () => {
-    const diagnosticsBeforeMount = getStrictConsoleDiagnostics()
-    const queryClient = createQueryClient()
-    let profileRequestCount = 0
-    server.use(
-      http.get("*/users/me", () => {
-        profileRequestCount += 1
-        if (authenticated && profileRequestCount === 1) return HttpResponse.json(testUser)
-        return new HttpResponse(null, { status: 401 })
-      })
-    )
-    const { operations, track } = createOperationTracker()
-    const releases: Array<() => void> = []
-    // Signing-key backoff can leave an online profile without a cache key.
-    // Keep that supported state here so profile persistence adds no crypto work.
-    const keyResult = deferred<null>()
-    let acquiringKey = false
-    if (!holdKey) keyResult.resolve(null)
-    releases.push(() => keyResult.resolve(null))
-    const ensureKey = () => {
-      acquiringKey = true
-      return track(keyResult.promise)
-    }
-    const wrapper = ({ children }: PropsWithChildren) => (
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-    )
-    const view = renderHook(
-      () => {
-        const crypto = useSessionCrypto()
-        const updateSessionSigningKey = crypto.updateSessionSigningKey
-        const updateKey = useCallback(
-          (key: string | null) => {
-            void track(updateSessionSigningKey(key))
-          },
-          [updateSessionSigningKey]
-        )
-        const profile = useProfileSync(
-          updateKey,
-          crypto.sessionSigningKeyRef,
-          crypto.sessionSigningKeyPromiseRef,
-          ensureKey,
-          undefined,
-          crypto.isCurrentSigningSession
-        )
-        const auth = useAuthApi(
-          profile.user,
-          profile.setUser,
-          profile.updatePendingMfa,
-          profile.handleUnauthorized,
-          updateKey,
-          profile.authOperation,
-          profile.setAuthOperation,
-          resetEtagCache,
-          profile.pendingMfa
-        )
-        return { ...profile, refresh: auth.refresh }
-      },
-      { wrapper }
-    )
-    let disposal: Promise<void> | undefined
-    const dispose = (cancel = () => queryClient.cancelQueries()) => {
-      disposal ??= disposeOwnedWork({
-        unmount: view.unmount,
-        releases,
-        operations,
-        cancel,
-        clear: () => queryClient.clear(),
-      })
-      return disposal
-    }
-    disposers.push(() => dispose())
-    onTestFinished(() => dispose())
-    if (holdKey) {
-      await waitFor(() => expect(acquiringKey).toBe(true), { timeout: 2_000 })
-      expect(view.result.current.user).toBeNull()
-    } else {
-      await waitFor(() => expect(view.result.current.loading).toBe(false), { timeout: 2_000 })
-      if (!authenticated) await waitForNewCacheClearDiagnostic(diagnosticsBeforeMount)
-      expect(view.result.current.user).toEqual(authenticated ? testUser : null)
-    }
-    return {
-      ...view,
-      queryClient,
-      getProfileRequestCount: () => profileRequestCount,
-      track,
+  let disposal: Promise<void> | undefined
+  const dispose = (cancel = () => queryClient.cancelQueries()) => {
+    disposal ??= disposeOwnedWork({
+      unmount: view.unmount,
       releases,
-      dispose,
-      releaseKey: () => keyResult.resolve(null),
-    }
-  })
+      operations,
+      cancel,
+      clear: () => queryClient.clear(),
+    })
+    return disposal
+  }
+  disposers.push(() => dispose())
+  onTestFinished(() => dispose())
+  if (holdKey) {
+    await waitFor(() => expect(acquiringKey).toBe(true), { timeout: 2_000 })
+    expect(view.result.current.user).toBeNull()
+  } else {
+    await waitFor(() => expect(view.result.current.loading).toBe(false), { timeout: 2_000 })
+    expect(view.result.current.user).toEqual(authenticated ? testUser : null)
+  }
+  return {
+    ...view,
+    queryClient,
+    getProfileRequestCount: () => profileRequestCount,
+    track,
+    releases,
+    dispose,
+    releaseKey: () => keyResult.resolve(null),
+  }
+}
 
 const changeBrowserGeneration = () => {
   localStorage.setItem(
@@ -280,9 +250,9 @@ const runCachedMutation = (queryClient: ReturnType<typeof createQueryClient>) =>
 describe("profile state transitions", () => {
   it("keeps a cleared profile after an older bootstrap key attempt completes without a key", async () => {
     const view = await renderProfile(true, true)
-    await withCacheClearDiagnostic(() => act(() => view.result.current.setUser(testUser)))
+    await act(() => view.result.current.setUser(testUser))
     expect(view.result.current.user?.id).toBe(testUser.id)
-    await withCacheClearDiagnostic(() => act(() => view.track(view.result.current.refresh())))
+    await act(() => view.track(view.result.current.refresh()))
     expect(view.result.current.user).toBeNull()
 
     await act(async () => {
@@ -299,9 +269,7 @@ describe("profile state transitions", () => {
     const events = [{ id: "saved-event", title: "Saved event" }]
     view.queryClient.setQueryData(["events", "saved"], events)
 
-    await withCacheClearDiagnostic(() =>
-      act(() => view.result.current.setUser({ ...testUser, full_name: "Refreshed profile" }))
-    )
+    await act(() => view.result.current.setUser({ ...testUser, full_name: "Refreshed profile" }))
 
     expect(view.result.current.user?.full_name).toBe("Refreshed profile")
     expect(view.queryClient.getQueryData(currentUserQueryKey)).toEqual(view.result.current.user)
@@ -313,7 +281,7 @@ describe("profile state transitions", () => {
     expect(view.getProfileRequestCount()).toBe(1)
     const updatedProfile = { ...testUser, full_name: "Updated profile" }
 
-    await withCacheClearDiagnostic(() => act(() => view.result.current.setUser(updatedProfile)))
+    await act(() => view.result.current.setUser(updatedProfile))
     await waitFor(() =>
       expect(view.queryClient.getQueryData(currentUserQueryKey)).toEqual(updatedProfile)
     )
@@ -330,7 +298,7 @@ describe("profile state transitions", () => {
     const view = await renderProfile(false)
     view.queryClient.setQueryData(["events", "saved"], [{ id: "saved-event" }])
 
-    await withCacheClearDiagnostic(() => act(() => view.track(view.result.current.refresh())))
+    await act(() => view.track(view.result.current.refresh()))
 
     expect(view.result.current.user).toBeNull()
     expect(view.queryClient.getQueryData(["events", "saved"])).toBeUndefined()
@@ -351,7 +319,7 @@ describe("profile state transitions", () => {
     const pending = view.track(mutation.execute(undefined))
     await waitFor(() => expect(started).toBe(true), { timeout: 2_000 })
 
-    await withCacheClearDiagnostic(() => act(() => view.track(view.result.current.refresh())))
+    await act(() => view.track(view.result.current.refresh()))
     await act(async () => {
       request.resolve("updated")
       await pending
@@ -365,9 +333,7 @@ describe("profile state transitions", () => {
     const view = await renderProfile()
     changeBrowserGeneration()
 
-    await withCacheClearDiagnostic(() =>
-      act(() => view.result.current.setUser({ ...testUser, full_name: "Confirmed profile" }))
-    )
+    await act(() => view.result.current.setUser({ ...testUser, full_name: "Confirmed profile" }))
     await act(async () => {
       await view.track(runCachedMutation(view.queryClient))
     })
@@ -380,7 +346,7 @@ describe("profile state transitions", () => {
     const view = await renderProfile()
     changeBrowserGeneration()
 
-    await withCacheClearDiagnostic(() => act(() => view.result.current.setUser(null)))
+    await act(() => view.result.current.setUser(null))
     const outcome = await view.track(
       runCachedMutation(view.queryClient).catch((error: unknown) => {
         if (!isCancelledError(error)) throw error

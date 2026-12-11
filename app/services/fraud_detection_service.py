@@ -25,6 +25,8 @@ from collections.abc import Awaitable
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
+from redis.exceptions import RedisError
+
 from app.core.logging import get_logger
 
 if TYPE_CHECKING:
@@ -94,11 +96,10 @@ class FraudDetectionService:
                 pipe.expire(zset_key, _HIGH_SEVERITY_COUNTER_TTL)
                 await cast("Awaitable[Any]", pipe.execute())
 
-        except (ConnectionError, TimeoutError, OSError):
+        except (RedisError, ConnectionError, TimeoutError, OSError):  # RZ-22-01
             # RZ-20-04 (audit 2026-03-24): Narrowed from bare Exception to
-            # connection-failure family.  Security events must never crash the
-            # request pipeline, but logic bugs (TypeError from malformed
-            # event_data) should propagate and be caught by Sentry.
+            # connection-failure family (including RedisError). Security events
+            # must never crash the request pipeline, while logic bugs propagate.
             logger.exception("FraudDetectionService: failed to record event to Redis")
 
     async def get_recent_events(
@@ -134,14 +135,19 @@ class FraudDetectionService:
                     _STREAM_KEY, max="+", min=min_id, count=fetch_count
                 ),
             )
-        except (ConnectionError, TimeoutError, OSError):
+        except (RedisError, ConnectionError, TimeoutError, OSError):  # RZ-22-01
             # RZ-20-04: Narrowed — Redis stream read failure.
             logger.exception("FraudDetectionService: failed to read events from Redis")
             return []
 
         results: list[dict[str, str]] = []
         for _entry_id, fields in raw:
-            decoded = {k.decode(): v.decode() for k, v in fields.items()}
+            decoded = {
+                (k.decode() if isinstance(k, bytes) else str(k)): (
+                    v.decode() if isinstance(v, bytes) else str(v)
+                )
+                for k, v in fields.items()
+            }
             if user_id is not None:
                 if decoded.get("user_id") != str(user_id):
                     continue
@@ -175,7 +181,7 @@ class FraudDetectionService:
                 "Awaitable[Any]", self._redis.zcount(zset_key, since_ms, now_ms)
             )
             return int(count)
-        except (ConnectionError, TimeoutError, OSError):
+        except (RedisError, ConnectionError, TimeoutError, OSError):  # RZ-22-01
             # RZ-20-04: Narrowed — Redis sorted set query failure.
             logger.exception("FraudDetectionService: failed to read high_count (zset)")
             # Graceful degradation: fall back to stream scan so we don't

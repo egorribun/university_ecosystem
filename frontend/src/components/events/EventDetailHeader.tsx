@@ -89,7 +89,10 @@ export function EventDetailHeader({
         {/* Date range */}
         {startsAt && timeZone && (
           <time
-            dateTime={new Date(startsAt).toISOString()}
+            dateTime={(() => {
+              const parsed = new Date(startsAt)
+              return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString()
+            })()}
             className="matte-chip flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium"
           >
             <Calendar size={13} className="text-brand" />
@@ -100,19 +103,21 @@ export function EventDetailHeader({
           </time>
         )}
 
-        {/* Location */}
+        {/* Location — the detail page is where the full room and building
+            are read, so the chip wraps like the speaker chip instead of
+            cutting the text off. */}
         {location && (
           <span className="matte-chip flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium">
-            <MapPin size={13} className="text-brand" />
-            <span className="max-w-[12rem] truncate">{location}</span>
+            <MapPin size={13} className="shrink-0 text-brand" />
+            <span className="min-w-0 break-words">{location}</span>
           </span>
         )}
 
         {/* Speaker */}
         {speaker && (
           <span className="matte-chip flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium">
-            <Mic2 size={13} className="text-brand" />
-            <span>{speaker}</span>
+            <Mic2 size={13} className="shrink-0 text-brand" />
+            <span className="min-w-0 break-words">{speaker}</span>
           </span>
         )}
       </div>

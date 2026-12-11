@@ -223,8 +223,10 @@ class TestGetImageDimensionsVips:
         """Exceptions from new_from_buffer propagate uncaught (no try/except in that fn)."""
         import app.utils.images_vips as iv
 
-        self.mock_pyvips.Image.new_from_buffer.side_effect = Exception("corrupt image")
-        with pytest.raises(Exception, match="corrupt image"):
+        self.mock_pyvips.Image.new_from_buffer.side_effect = RuntimeError(
+            "corrupt image"
+        )
+        with pytest.raises(RuntimeError, match="corrupt image"):
             iv.get_image_dimensions_vips(b"bad-data")
 
 
@@ -266,9 +268,7 @@ class TestImportErrorFallback:
             importlib.reload(fresh_iv)
             # VIPS_AVAILABLE must be False because pyvips=None causes ImportError
             assert fresh_iv.VIPS_AVAILABLE is False
-        except ImportError:
-            # Acceptable: the import itself failed, which means pyvips was unavailable
-            pass
+            assert fresh_iv.pyvips is None
         finally:
             # Restore original state
             if saved_pyvips is not None:

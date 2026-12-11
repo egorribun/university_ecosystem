@@ -29,19 +29,71 @@
  * @param fallback - default pathname if redirect is invalid (default "/dashboard")
  * @returns safe same-origin pathname or fallback
  */
-export function resolveRedirectPath(redirect: unknown, fallback = "/dashboard"): string {
-  // An empty string fails URL parsing below and falls back as well.
-  if (typeof redirect !== "string") return fallback
+function hasUnsafeRedirectChars(value: string): boolean {
+  return Array.from(value).some((character) => {
+    const code = character.charCodeAt(0)
+    return code < 32 || code === 127 || character === "\\"
+  })
+}
 
-  // Relative path-only (e.g., "/events"); protocol-relative `//evil.com` excluded
-  if (redirect.startsWith("/") && !redirect.startsWith("//") && !redirect.startsWith("/\\")) {
-    return redirect
+const ENCODED_CONTROL_CHAR_PATTERN = /%(?:0[0-9a-f]|1[0-9a-f]|7f)/iu
+const ENCODED_LEADING_SLASH_OR_BACKSLASH_PATTERN = /^\/%(?:2f|5c|25(?:2f|5c))/iu
+const AUTH_ROUTE_SEGMENTS = new Set(["login", "register", "forgot-password", "reset-password"])
+
+function isSafeRedirectPathname(pathname: string): boolean {
+  if (
+    !pathname.startsWith("/") ||
+    pathname.startsWith("//") ||
+    ENCODED_LEADING_SLASH_OR_BACKSLASH_PATTERN.test(pathname) ||
+    ENCODED_CONTROL_CHAR_PATTERN.test(pathname)
+  ) {
+    return false
+  }
+  try {
+    const normalized = new URL(pathname, "https://redirect.invalid").pathname
+    const decoded = decodeURIComponent(normalized)
+    if (hasUnsafeRedirectChars(decoded)) return false
+    const firstSegment = decoded.split("/")[1]!.toLowerCase()
+    return !AUTH_ROUTE_SEGMENTS.has(firstSegment)
+  } catch {
+    return false
+  }
+}
+
+export function resolveRedirectPath(redirect: unknown, fallback = "/dashboard"): string {
+  // Reject non-string, empty, leading/trailing whitespace, raw control chars,
+  // backslashes, and encoded control chars uniformly.
+  if (
+    typeof redirect !== "string" ||
+    !redirect ||
+    redirect !== redirect.trim() ||
+    hasUnsafeRedirectChars(redirect) ||
+    ENCODED_CONTROL_CHAR_PATTERN.test(redirect)
+  ) {
+    return fallback
   }
 
-  // Absolute URL — verify same-origin to prevent open-redirect attack
+  // Relative path-only (e.g., "/events"); protocol-relative `//evil.com` and
+  // encoded / double-encoded leading slash/backslash bypasses excluded.
+  if (redirect.startsWith("/")) {
+    const pathname = redirect.split(/[?#]/, 1)[0]!
+    return isSafeRedirectPathname(pathname) ? redirect : fallback
+  }
+
+  // Absolute URL — verify http(s), no credentials, clean pathname, and same-origin
   try {
     const url = new URL(redirect)
-    if (typeof window !== "undefined" && url.origin !== window.location.origin) {
+    if (
+      (url.protocol !== "http:" && url.protocol !== "https:") ||
+      url.username ||
+      url.password ||
+      !isSafeRedirectPathname(url.pathname)
+    ) {
+      return fallback
+    }
+    const expectedOrigin =
+      typeof window !== "undefined" ? window.location.origin : globalThis.__ssrOriginGetter__?.()
+    if (!expectedOrigin || url.origin !== expectedOrigin) {
       return fallback
     }
     return `${url.pathname}${url.search}${url.hash}`

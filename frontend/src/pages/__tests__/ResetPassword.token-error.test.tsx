@@ -88,7 +88,8 @@ describe("ResetPassword token error lifecycle", () => {
 
   it("keeps a server error through field renders and a same-token history entry", async () => {
     const token = "api-" + randomUUID()
-    const errorMessage = "The reset service rejected this request."
+    // The server's localized reason is the form's error.
+    const errorMessage = "The reset link is invalid or has expired"
     const payloads: unknown[] = []
     server.use(
       http.post("*/password/reset", async ({ request }) => {
@@ -127,7 +128,7 @@ describe("ResetPassword token error lifecycle", () => {
     expect(payloads).toHaveLength(1)
   })
 
-  it("uses a translated fallback for Pydantic validation error objects", async () => {
+  it("puts a Pydantic validation error object on its password field", async () => {
     const token = "pydantic-" + randomUUID()
     const detail = [
       {
@@ -153,7 +154,8 @@ describe("ResetPassword token error lifecycle", () => {
     await user.click(screen.getByRole("button", { name: tAuthMessage("reset.saveButton") }))
 
     const alert = await screen.findByRole("alert")
-    expect(alert.textContent).toBe(tAuthMessage("reset.errorGeneric"))
+    expect(alert).toHaveAttribute("id", "reset-password-error")
+    expect(alert.textContent).toBe(tAuthMessage("validation.passwordMinLength"))
   })
 
   it("keeps the submit-time expired-token error and never posts after the captured token deadline", async () => {

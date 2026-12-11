@@ -1,12 +1,11 @@
 import { useState, useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
-import { Search as SearchIcon } from "lucide-react"
+import { ImagePlus } from "lucide-react"
 
 import SmartImage from "@/components/media/SmartImage"
 import { Button } from "@/components/ui/Button"
 import { TextField } from "@/components/ui/TextField"
 import { Dialog, DialogActions, DialogContent, DialogTitle } from "@/components/settings"
-import { uploadEventImage } from "@/api/events"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { eventDateErrorTranslationKey, resolveCampusEventDateRange } from "@/utils/eventDateTime"
 
@@ -22,9 +21,23 @@ type EventDraft = {
   starts_at: string
   ends_at: string
   speaker: string
-  image_url: string
   about: string
   about_en: string
+}
+
+export type EventCreateSubmitOptions = {
+  imageFile: File | null
+  createdEventId: string | null
+}
+
+export class EventImageAttachError extends Error {
+  readonly eventId: string
+
+  constructor(eventId: string, cause?: unknown) {
+    super("Event image upload failed", { cause })
+    this.name = "EventImageAttachError"
+    this.eventId = eventId
+  }
 }
 
 const EMPTY_DRAFT_VALUE = ""
@@ -48,8 +61,6 @@ export type EventSubmitState = {
   startsAt: string
   endsAt: string
   normalizedLocation: string
-  imageUploading: boolean
-  imageUploadFailed: boolean
   dateError: boolean
 }
 
@@ -59,8 +70,6 @@ export function canSubmitEventDraft(state: EventSubmitState): boolean {
     Boolean(state.startsAt) &&
     Boolean(state.endsAt) &&
     Boolean(state.normalizedLocation) &&
-    !state.imageUploading &&
-    !state.imageUploadFailed &&
     !state.dateError
   )
 }
@@ -97,7 +106,6 @@ const INITIAL_DRAFT: EventDraft = {
   starts_at: EMPTY_DRAFT_VALUE,
   ends_at: EMPTY_DRAFT_VALUE,
   speaker: EMPTY_DRAFT_VALUE,
-  image_url: EMPTY_DRAFT_VALUE,
   about: EMPTY_DRAFT_VALUE,
   about_en: EMPTY_DRAFT_VALUE,
 }
@@ -105,7 +113,7 @@ const INITIAL_DRAFT: EventDraft = {
 type EventCreateDialogProps = {
   open: boolean
   onClose: () => void
-  onCreated: (data: EventDraft) => void | Promise<void>
+  onCreated: (data: EventDraft, options?: EventCreateSubmitOptions) => void | Promise<void>
   language: "ru" | "en"
 }
 
@@ -114,22 +122,21 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
   const campusTimezone = useCampusTimezone()
 
   const [draft, setDraft] = useState<EventDraft>(INITIAL_DRAFT)
-  const [imageUploading, setImageUploading] = useState(false)
+  const [selectedImage, setSelectedImage] = useState<File | null>(null)
+  const [preview, setPreview] = useState<string | null>(null)
+  const [createdEventId, setCreatedEventId] = useState<string | null>(null)
   const [imageUploadFailed, setImageUploadFailed] = useState(false)
   const [isCreating, setIsCreating] = useState(false)
   const [creationFailed, setCreationFailed] = useState(false)
-  const [preview, setPreview] = useState<string | null>(null)
   const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false)
   const [dialogTrapVersion, setDialogTrapVersion] = useState(0)
-  const uploadGenerationRef = useRef(0)
-  const imageUploadingRef = useRef(false)
-  const hasUploadedImageRef = useRef(false)
+  const submitGenerationRef = useRef(0)
   const createButtonRef = useRef<HTMLButtonElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    if (creationFailed) createButtonRef.current?.focus()
-  }, [creationFailed])
+    if (creationFailed || imageUploadFailed) createButtonRef.current?.focus()
+  }, [creationFailed, imageUploadFailed])
 
   const getLocalizedValue = (
     field: "title" | "description" | "event_type" | "location" | "about"
@@ -146,69 +153,45 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
     setDraft((previous) => ({ ...previous, [key]: value }))
   }
 
-  const handleImageUpload = async (file: File) => {
-    const uploadGeneration = ++uploadGenerationRef.current
-    imageUploadingRef.current = true
-    setImageUploading(true)
-    try {
-      const localUrl = URL.createObjectURL(file)
-      setPreview(localUrl)
-      const imageUrl = await uploadEventImage(file)
-      if (uploadGeneration !== uploadGenerationRef.current) return
-      const normalizedImageUrl = imageUrl.trim()
-      if (!normalizedImageUrl) throw new Error("Image upload returned an empty URL")
-
-      setDraft((previous) => ({ ...previous, image_url: normalizedImageUrl }))
-      hasUploadedImageRef.current = true
-      setImageUploadFailed(false)
-      // The server URL is canonical after upload; releasing the temporary Blob
-      // also keeps the rendered preview aligned with the value that is submitted.
-      setPreview(null)
-    } catch {
-      if (uploadGeneration === uploadGenerationRef.current) {
-        setPreview(null)
-        if (!hasUploadedImageRef.current) setImageUploadFailed(true)
-      }
-    } finally {
-      if (uploadGeneration === uploadGenerationRef.current) {
-        imageUploadingRef.current = false
-        setImageUploading(false)
-      }
-    }
+  const handleImageSelect = (file: File) => {
+    setSelectedImage(file)
+    setImageUploadFailed(false)
   }
 
-  // Cleanup preview Blob URL on unmount or preview update
-  useEffect(() => {
-    return () => {
-      if (preview) URL.revokeObjectURL(preview)
-    }
-  }, [preview])
+  const handleClearImage = () => {
+    setSelectedImage(null)
+    setImageUploadFailed(false)
+  }
 
-  // Cancel an in-flight upload when the dialog visibility changes or the owner
-  // unmounts. This also covers parents that close the dialog without invoking
-  // the local close button, preventing stale results from updating hidden UI.
+  // Create and revoke local preview Blob URL strictly in effect lifecycle
+  useEffect(() => {
+    if (!selectedImage) {
+      setPreview(null)
+      return
+    }
+    const localUrl = URL.createObjectURL(selectedImage)
+    setPreview(localUrl)
+    return () => URL.revokeObjectURL(localUrl)
+  }, [selectedImage])
+
+  // Cancel stale submit settlements when the parent hides or unmounts the dialog.
   useEffect(
     () =>
-      createUploadGenerationCleanup(uploadGenerationRef, () => {
-        if (imageUploadingRef.current && !hasUploadedImageRef.current) {
-          setImageUploadFailed(true)
-        }
-        imageUploadingRef.current = false
-        setImageUploading(false)
-        setPreview(null)
+      createUploadGenerationCleanup(submitGenerationRef, () => {
+        setIsCreating(false)
       }),
     [open]
   )
 
   const handleClose = () => {
-    invalidateUploadGeneration(uploadGenerationRef)
-    imageUploadingRef.current = false
-    hasUploadedImageRef.current = false
+    invalidateUploadGeneration(submitGenerationRef)
     setDraft(INITIAL_DRAFT)
-    setImageUploading(false)
+    setSelectedImage(null)
     setPreview(null)
+    setCreatedEventId(null)
     setImageUploadFailed(false)
     setCreationFailed(false)
+    setIsCreating(false)
     onClose()
   }
 
@@ -219,7 +202,12 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
       setDialogTrapVersion((current) => current + 1)
       return
     }
-    if (Object.values(draft).some(Boolean) || preview || imageUploading || imageUploadFailed) {
+    if (
+      Object.values(draft).some(Boolean) ||
+      selectedImage ||
+      createdEventId ||
+      imageUploadFailed
+    ) {
       setDiscardConfirmationOpen(true)
       return
     }
@@ -236,14 +224,37 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
   const handleSubmit = async () => {
     const dateRange = resolveCampusEventDateRange(draft.starts_at, draft.ends_at, campusTimezone)
     if (!dateRange.valid || !dateRange.startsAt || !dateRange.endsAt) return
+    const submitGeneration = ++submitGenerationRef.current
     setIsCreating(true)
     setCreationFailed(false)
+    setImageUploadFailed(false)
+    const payload: EventDraft = {
+      ...draft,
+      title: normalizeLocalizedValue(draft.title, draft.title_en),
+      description: normalizeLocalizedValue(draft.description, draft.description_en),
+      event_type: normalizeLocalizedValue(draft.event_type, draft.event_type_en),
+      location: normalizeLocalizedValue(draft.location, draft.location_en),
+      about: normalizeLocalizedValue(draft.about, draft.about_en),
+      starts_at: dateRange.startsAt,
+      ends_at: dateRange.endsAt,
+    }
     try {
-      await onCreated({ ...draft, starts_at: dateRange.startsAt, ends_at: dateRange.endsAt })
+      if (selectedImage || createdEventId) {
+        await onCreated(payload, { imageFile: selectedImage, createdEventId })
+      } else {
+        await onCreated(payload)
+      }
+      if (submitGeneration !== submitGenerationRef.current) return
       setIsCreating(false)
       handleClose()
-    } catch {
-      setCreationFailed(true)
+    } catch (error) {
+      if (submitGeneration !== submitGenerationRef.current) return
+      if (error instanceof EventImageAttachError) {
+        setCreatedEventId(error.eventId)
+        setImageUploadFailed(true)
+      } else {
+        setCreationFailed(true)
+      }
       setIsCreating(false)
     }
   }
@@ -260,14 +271,13 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
     dateRange.endError && dateRange.endError !== "required"
       ? t(eventDateErrorTranslationKey(dateRange.endError, "end"))
       : undefined
+  const fieldsDisabled = isCreating || Boolean(createdEventId)
 
   const canSubmit = canSubmitEventDraft({
     normalizedTitle,
     startsAt: draft.starts_at,
     endsAt: draft.ends_at,
     normalizedLocation,
-    imageUploading,
-    imageUploadFailed: imageUploadFailed && !draft.image_url,
     dateError,
   })
 
@@ -328,7 +338,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
                   label={language === "en" ? t("events:form.title_en") : t("events:form.title")}
                   value={getLocalizedValue("title")}
                   onChange={(event) => updateLocalizedValue("title", event.target.value)}
-                  disabled={isCreating}
+                  disabled={fieldsDisabled}
                   fullWidth
                 />
                 <TextField
@@ -339,7 +349,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
                   }
                   value={getLocalizedValue("description")}
                   onChange={(event) => updateLocalizedValue("description", event.target.value)}
-                  disabled={isCreating}
+                  disabled={fieldsDisabled}
                   multiline
                   rows={3}
                   fullWidth
@@ -348,7 +358,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
                   label={language === "en" ? t("events:form.type_en") : t("events:form.type")}
                   value={getLocalizedValue("event_type")}
                   onChange={(event) => updateLocalizedValue("event_type", event.target.value)}
-                  disabled={isCreating}
+                  disabled={fieldsDisabled}
                   fullWidth
                 />
                 <TextField
@@ -357,7 +367,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
                   }
                   value={getLocalizedValue("location")}
                   onChange={(event) => updateLocalizedValue("location", event.target.value)}
-                  disabled={isCreating}
+                  disabled={fieldsDisabled}
                   fullWidth
                 />
               </div>
@@ -368,40 +378,49 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
                   label={t("events:form.speaker")}
                   value={draft.speaker}
                   onChange={(event) => setDraft({ ...draft, speaker: event.target.value })}
-                  disabled={isCreating}
+                  disabled={fieldsDisabled}
                   fullWidth
                 />
                 <div className="space-y-3">
-                  <label className="mb-0.5 block px-1 text-xs font-medium text-(--text-secondary)">
+                  {/* Styled like the TextField labels around it; the button names itself. */}
+                  <span className="mb-0.5 block px-1 text-sm font-medium text-text-primary">
                     {t("events:form.image")}
-                  </label>
-                  <Button
-                    type="button"
-                    onClick={() => imageInputRef.current?.click()}
-                    variant="outline"
-                    disabled={imageUploading || isCreating}
-                    className="w-full justify-start gap-2"
-                  >
-                    {imageUploading ? (
-                      t("common:statuses.uploading")
-                    ) : (
-                      <>
-                        <SearchIcon className="h-4 w-4" />
-                        {draft.image_url
-                          ? t("events:form.imageSelected")
-                          : t("events:form.uploadImage")}
-                      </>
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      onClick={() => imageInputRef.current?.click()}
+                      variant="outline"
+                      disabled={isCreating}
+                      leadingIcon={<ImagePlus size={16} aria-hidden />}
+                      className="flex-1 justify-start gap-2"
+                    >
+                      {selectedImage
+                        ? t("events:form.imageSelected")
+                        : t("events:form.uploadImage")}
+                    </Button>
+                    {selectedImage && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={handleClearImage}
+                        disabled={isCreating}
+                      >
+                        {t("common:buttons.clear")}
+                      </Button>
                     )}
-                  </Button>
+                  </div>
                   <input
                     type="file"
                     ref={imageInputRef}
                     hidden
                     accept="image/*"
-                    disabled={imageUploading || isCreating}
+                    value=""
+                    disabled={isCreating}
                     onChange={(event) => {
                       const file = firstSelectedFile(event.currentTarget.files)
-                      if (file) void handleImageUpload(file)
+                      if (file) handleImageSelect(file)
                     }}
                   />
                   {imageUploadFailed && (
@@ -409,23 +428,24 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
                       {t("events:detail.upload.errors.failed")}
                     </p>
                   )}
-                  {(preview || draft.image_url) && (
+                  {preview && (
                     <div className="mt-3 overflow-hidden rounded-lg border border-border-subtle">
                       <SmartImage
-                        srcRaw={preview || draft.image_url}
+                        srcRaw={preview}
                         alt={t("events:alt.preview")}
                         className="aspect-video w-full object-cover"
                       />
                     </div>
                   )}
                 </div>
-                <div className="grid grid-cols-2 gap-4">
+                {/* Stacked: a side-by-side pair clips the date-time value in this column. */}
+                <div className="grid grid-cols-1 gap-4">
                   <TextField
                     label={t("events:form.start")}
                     type="datetime-local"
                     value={draft.starts_at}
                     onChange={(event) => setDraft({ ...draft, starts_at: event.target.value })}
-                    disabled={isCreating}
+                    disabled={fieldsDisabled}
                     error={Boolean(startDateErrorText)}
                     helperText={startDateErrorText}
                     fullWidth
@@ -435,7 +455,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
                     type="datetime-local"
                     value={draft.ends_at}
                     onChange={(event) => setDraft({ ...draft, ends_at: event.target.value })}
-                    disabled={isCreating}
+                    disabled={fieldsDisabled}
                     error={Boolean(endDateErrorText)}
                     helperText={endDateErrorText}
                     fullWidth

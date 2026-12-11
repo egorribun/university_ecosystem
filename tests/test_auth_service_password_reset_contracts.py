@@ -21,14 +21,14 @@ import pytest
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import app.api.validation as validation_module
 import app.auth.security as security_module
 import app.services.auth_service as auth_module
 from app.core.exceptions.handlers import (
     http_exception_handler,
-    password_reset_request_validation_exception_handler,
+    safe_request_validation_exception_handler,
 )
 from app.core.localization import translate
 from app.schemas.identity import ForgotPasswordIn, ResetPasswordIn
@@ -45,6 +45,7 @@ _EXPIRED_KEY = "errors.password.invalid_or_expired_link"
 
 class _CountIn(BaseModel):
     count: int
+    name: str = Field(min_length=3)
 
 
 class _AsyncDatabase:
@@ -163,7 +164,7 @@ def test_reset_request_validation_does_not_echo_token_input() -> None:
     token_marker = f"synthetic-reset-body-{uuid.uuid4().hex}"
     test_app = FastAPI()
     test_app.add_exception_handler(
-        RequestValidationError, password_reset_request_validation_exception_handler
+        RequestValidationError, safe_request_validation_exception_handler
     )
 
     @test_app.post("/api/v1/password/reset")
@@ -192,7 +193,7 @@ def test_forgot_password_validation_does_not_echo_email_input() -> None:
     email_marker = f"synthetic-forgot-email-{uuid.uuid4().hex}"
     test_app = FastAPI()
     test_app.add_exception_handler(
-        RequestValidationError, password_reset_request_validation_exception_handler
+        RequestValidationError, safe_request_validation_exception_handler
     )
 
     @test_app.post("/api/v1/password/forgot")
@@ -217,10 +218,11 @@ def test_forgot_password_validation_does_not_echo_email_input() -> None:
     assert is_safe
 
 
-def test_other_validation_errors_keep_fastapi_input_details() -> None:
+def test_other_validation_errors_omit_the_submitted_input() -> None:
+    marker = f"synthetic-profile-input-{uuid.uuid4().hex}"
     test_app = FastAPI()
     test_app.add_exception_handler(
-        RequestValidationError, password_reset_request_validation_exception_handler
+        RequestValidationError, safe_request_validation_exception_handler
     )
 
     @test_app.post("/api/v1/profile")
@@ -228,12 +230,44 @@ def test_other_validation_errors_keep_fastapi_input_details() -> None:
         return {"accepted": True}
 
     response = TestClient(test_app).post(
-        "/api/v1/profile", json={"count": "not-an-integer"}
+        "/api/v1/profile", json={"count": marker, "name": "ab", "note": marker}
     )
-    errors = response.json().get("detail", [])
+    errors = {tuple(error["loc"]): error for error in response.json()["detail"]}
 
     assert response.status_code == 422
-    assert errors and errors[0].get("input") == "not-an-integer"
+    assert marker not in response.text
+    # Each issue keeps what a client maps to its field: type, loc, msg, ctx.
+    assert set(errors[("body", "count")]) == {"type", "loc", "msg"}
+    assert errors[("body", "count")]["type"] == "int_parsing"
+    assert errors[("body", "name")]["ctx"] == {"min_length": 3}
+    assert set(errors[("body", "name")]) == {"type", "loc", "msg", "ctx"}
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize(
+    ("path", "fields", "missing"),
+    [
+        ("/auth/login/json", {}, "email"),
+        ("/auth/register", {"full_name": "Validation Test"}, "email"),
+    ],
+    ids=["login", "register"],
+)
+async def test_app_validation_errors_do_not_echo_a_submitted_credential(
+    async_client: Any, path: str, fields: dict[str, str], missing: str
+) -> None:
+    """A missing field's ``input`` is the whole body, credential included."""
+    marker = f"synthetic-credential-{uuid.uuid4().hex}"
+    body = {**fields, "password": marker}
+
+    response = await async_client.post(path, json=body)
+    errors = response.json()["detail"]
+
+    assert response.status_code == 422
+    assert marker not in response.text
+    assert {"loc": ["body", missing], "msg": "Field required", "type": "missing"} in (
+        errors
+    )
+    assert all("input" not in error for error in errors)
 
 
 def test_production_app_registers_password_reset_validation_handler() -> None:
@@ -241,7 +275,7 @@ def test_production_app_registers_password_reset_validation_handler() -> None:
 
     assert (
         app.exception_handlers[RequestValidationError]
-        is password_reset_request_validation_exception_handler
+        is safe_request_validation_exception_handler
     )
 
 
@@ -381,7 +415,12 @@ async def test_reset_hibp_value_error_is_reported_with_locale_and_reason(
             {"locale": _LOCALE, "reason": "pwned-password"},
         )
     ]
-    assert exc.value.detail == translate("errors.common.bad_request", locale=_LOCALE)
+    # The localized template carries the reason, with no unfilled slot left.
+    assert exc.value.detail == translate(
+        "errors.common.bad_request", locale=_LOCALE, reason="pwned-password"
+    )
+    assert exc.value.detail.endswith(": pwned-password")
+    assert "{" not in exc.value.detail
     service.user_repo.update.assert_not_awaited()
     service.uow.rollback.assert_called_once_with()
 

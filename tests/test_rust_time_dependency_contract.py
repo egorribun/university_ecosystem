@@ -59,3 +59,66 @@ def test_unmaintained_advisories_fail_for_every_crate() -> None:
     # the explicit value keeps transitive unmaintained crates blocking.
     advisory = _read_toml(NATIVE / "deny.toml")["advisories"]
     assert advisory["unmaintained"] == "all"
+
+
+_SERDE_JSON_1_0_157_CHECKSUM = bytes.fromhex(
+    "de bc 07 d7 85 4b 58 df c9 e9 b7 5c 1e d8 33 db"
+    " c8 fa 7e 5a 14 58 fc 0c 7e 33 d2 17 56 7e b9 cc"
+).hex()
+
+
+def _serde_json_records(path: Path) -> list[dict]:
+    return [
+        package
+        for package in _read_toml(path)["package"]
+        if package["name"] == "serde_json"
+    ]
+
+
+def test_serde_json_locked_to_1_0_157_and_deny_exceptions_retired() -> None:
+    # Owner decision 2026-12-08: extend serde_json 1.0.157 to native/rust_ext
+    # (addressing RUSTSEC-2026-0649, RUSTSEC-2026-0650, and RUSTSEC-2026-0659)
+    # and retire all temporary cargo-deny ignore entries.
+    advisory = _read_toml(NATIVE / "deny.toml")["advisories"]
+    assert advisory["ignore"] == []
+
+    lockfiles = (
+        NATIVE / "Cargo.lock",
+        ROOT / "frontend" / "rust-crypto" / "Cargo.lock",
+        ROOT / "frontend" / "wasm-sanitizer" / "Cargo.lock",
+    )
+    for lockfile in lockfiles:
+        records = _serde_json_records(lockfile)
+        assert len(records) == 1, lockfile
+        record = records[0]
+        assert set(record) == {
+            "name",
+            "version",
+            "source",
+            "checksum",
+            "dependencies",
+        }, lockfile
+        assert record["version"] == "1.0.157", lockfile
+        assert record["checksum"] == _SERDE_JSON_1_0_157_CHECKSUM, lockfile
+        assert record["source"] == (
+            "registry+https://github.com/rust-lang/crates.io-index"
+        ), lockfile
+        assert record["dependencies"] == [
+            "itoa",
+            "memchr",
+            "serde",
+            "serde_core",
+            "zmij",
+        ], lockfile
+
+    assert _serde_json_records(NATIVE / "fuzz" / "Cargo.lock") == []
+    manifest = _read_toml(NATIVE / "Cargo.toml")
+    assert "serde_json" not in manifest["dependencies"]
+    assert "serde_json" not in manifest["dev-dependencies"]
+    assert "criterion" in manifest["dev-dependencies"]
+    native_dependents = sorted(
+        package["name"]
+        for package in _read_toml(NATIVE / "Cargo.lock")["package"]
+        if "serde_json" in package.get("dependencies", [])
+    )
+    assert native_dependents == ["criterion", "tinytemplate"]

@@ -16,7 +16,13 @@ ROOT = Path(__file__).resolve().parents[1]
 CI = ROOT / ".github/workflows/ci.yml"
 RESULT_EXPRESSION = re.compile(r"\$\{\{\s*needs\.([a-z0-9-]+)\.result\s*\}\}")
 EVENT_JOBS = {"codecov-upload", "live-realtime-visual"}
-PRODUCERS = ("backend-tests", "frontend-tests", "go-tests", "rust-tests")
+PRODUCERS = (
+    "backend-tests",
+    "db-migration-gate",
+    "frontend-tests",
+    "go-tests",
+    "rust-tests",
+)
 
 
 @pytest.fixture(scope="module")

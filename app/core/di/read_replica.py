@@ -46,8 +46,10 @@ class ReadReplicaProvider(Provider):
         replica is configured, so this mirrors ``get_read_db`` exactly.
         """
         from app.core.database import read_session_factory
+        from app.core.tenant import require_mvp_tenant
 
         async with read_session_factory() as session:
+            await require_mvp_tenant(session)
             yield session
 
     @provide(scope=Scope.APP)

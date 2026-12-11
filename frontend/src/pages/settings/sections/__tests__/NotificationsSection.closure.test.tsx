@@ -64,7 +64,8 @@ const openNotificationAccordion = () => {
   // The shared test setup initializes the real i18n instance to English, so
   // target the translated accessible accordion name rather than its key.
   const button = screen.getByRole("button", {
-    name: /^Push notifications Receive timely updates about your university activity\.$/,
+    name: "Push notifications",
+    description: "Receive timely updates about your university activity.",
   })
   if (button.getAttribute("aria-expanded") !== "true") {
     fireEvent.click(button)
@@ -141,6 +142,22 @@ describe("NotificationsSection — push and quiet-hours branches", () => {
     expect(screen.getByText(/Current status/)).toBeInTheDocument()
   })
 
+  it("tells a user with blocked notifications where to allow them", async () => {
+    pushState.value = {
+      ...pushState.value,
+      pushInitializing: false,
+      pushSupported: true,
+      notificationPermission: "denied",
+      permissionText: "blocked",
+    }
+    await renderSection()
+    // Only the browser can lift the block, so the section says where to do it.
+    expect(
+      screen.getByText(/Notifications are blocked in the browser\. Open the site settings/u)
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("switch", { name: "Turn on notifications" })).toBeNull()
+  })
+
   it("toggles notifications, handles busy guards, and updates DND controls", async () => {
     const { props, rerender, openNotificationAccordion } = await renderSection()
     expect(screen.getAllByRole("switch")).toHaveLength(7)
@@ -166,6 +183,12 @@ describe("NotificationsSection — push and quiet-hours branches", () => {
 
     const timeInputs = screen.getAllByDisplayValue(/:/)
     expect(timeInputs).toHaveLength(2)
+    // The time pickers keep their compact width now that fields fill their row
+    // by default.
+    for (const input of timeInputs) {
+      expect(input).toHaveClass("w-auto")
+      expect(input).not.toHaveClass("w-full")
+    }
     fireEvent.change(timeInputs[0]!, { target: { value: "21:30" } })
     fireEvent.blur(timeInputs[0]!)
     fireEvent.change(timeInputs[1]!, { target: { value: "06:30" } })

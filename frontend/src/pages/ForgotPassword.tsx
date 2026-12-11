@@ -1,4 +1,4 @@
-import { useState, useEffect, useContext, type FormEvent } from "react"
+import { useState, useEffect, useContext, useRef, type FormEvent } from "react"
 import axios from "@/api/client"
 import { useAuthStore } from "@/stores/useAuthStore"
 import {
@@ -52,6 +52,9 @@ export default function ForgotPassword() {
   const [cooldown, setCooldown] = useState(0)
   const [isSuccess, setIsSuccess] = useState(false)
   const [requestFailed, setRequestFailed] = useState(false)
+  // The control that had focus leaves with its view, so focus moves to the
+  // screen title, which stays, instead of falling back to the page.
+  const headingRef = useRef<HTMLHeadingElement>(null)
 
   const {
     register,
@@ -105,6 +108,7 @@ export default function ForgotPassword() {
       await telemetryContext.run(() => axios.post(FORGOT_URL, { email: data.email }))
       setCooldown(RESEND_COOLDOWN_SEC)
       setIsSuccess(true)
+      headingRef.current?.focus()
     } catch {
       // Keep the response generic so an operational failure does not reveal
       // whether an account exists, while allowing the user to retry.
@@ -123,6 +127,7 @@ export default function ForgotPassword() {
 
   const resetRequest = () => {
     setIsSuccess(false)
+    headingRef.current?.focus()
     reset()
     // Reachable only once the cooldown has run out, so it is already 0.
     setEmailSuggestion(null)
@@ -139,6 +144,8 @@ export default function ForgotPassword() {
           id="forgot-heading"
           title={t("auth:forgot.title")}
           subtitle={isSuccess ? t("auth:forgot.successSent") : t("auth:forgot.subtitle")}
+          headingRef={headingRef}
+          headingTabIndex={-1}
         />
 
         <AnimatePresence mode="wait">
@@ -201,6 +208,7 @@ export default function ForgotPassword() {
               <form
                 onSubmit={handleTelemetrySubmit}
                 autoComplete="on"
+                noValidate
                 className="flex flex-col gap-6"
               >
                 <div className="flex flex-col gap-2">
@@ -209,10 +217,8 @@ export default function ForgotPassword() {
                   </label>
                   <Input
                     id="forgot-email-input"
-                    {...register("email")}
-                    value={email}
+                    {...register("email", { onBlur: onBlurEmail })}
                     type="email"
-                    onBlur={onBlurEmail}
                     autoComplete="email"
                     error={!!errors.email}
                     aria-describedby={errors.email?.message ? "forgot-email-error" : undefined}

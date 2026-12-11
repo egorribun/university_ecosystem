@@ -144,10 +144,12 @@ export const StoryList = memo(function StoryList({
   const handlePointerUp = useCallback((e: React.PointerEvent<HTMLUListElement>) => {
     isPressedRef.current = false
     setIsDragging(false)
-    const el = listRef.current!
+    const el = e.currentTarget
     // Re-enable snap after drag — snaps to nearest story
     el.style.scrollSnapType = ""
-    if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId)
+    if (typeof el.hasPointerCapture === "function" && el.hasPointerCapture(e.pointerId)) {
+      el.releasePointerCapture(e.pointerId)
+    }
   }, [])
 
   const handleStoryClick = useCallback(

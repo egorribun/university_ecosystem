@@ -62,11 +62,7 @@ async def _exercise_socket(
             raise OSError("revocation store unavailable")
         return int(key in revoked)
 
-    cache = SimpleNamespace(getdel=getdel)
-    revocation_store = SimpleNamespace(exists=exists)
-    monkeypatch.setattr(
-        "app.deps.cache.get_cache_client", AsyncMock(return_value=cache)
-    )
+    revocation_store = SimpleNamespace(exists=exists, getdel=getdel)
     monkeypatch.setattr(
         auth, "get_revocation_redis_client", AsyncMock(return_value=revocation_store)
     )

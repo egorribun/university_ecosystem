@@ -424,7 +424,6 @@ test("mobile drawer traps keyboard focus, closes with Escape, and releases scrol
     await expect(lastNavigationLink).toBeFocused()
     await page.keyboard.press("Tab")
     await expect(closeButton).toBeFocused()
-
     await page.keyboard.press("Escape")
     await expect(drawer).toBeHidden()
     await expect(menuTrigger).toHaveAttribute("aria-expanded", "false")
@@ -432,6 +431,8 @@ test("mobile drawer traps keyboard focus, closes with Escape, and releases scrol
     await expect
       .poll(() => page.evaluate(() => document.body.style.overflow))
       .toBe(previousBodyOverflow)
+    await test.step(`R56 drawer transform motion settles at ${width}px`, () =>
+      assertLiveDrawerTransformMotion(page, width))
   }
 })
 
@@ -733,4 +734,103 @@ async function assertDrawerCloseReady(closeButton: Locator, viewportWidth: numbe
   // The drawer's translate spring can transiently produce a fractional DOMRect.
   await closeButton.click({ trial: true })
   await expect(closeButton).toBeFocused()
+}
+
+type LiveDrawerSample = { x: number; width: number }
+type LiveDrawerProbe = {
+  stop: () => { samples: LiveDrawerSample[]; overflow: boolean; invalid: boolean }
+}
+type LiveDrawerProbeWindow = Window & { __r56LiveDrawerProbe?: LiveDrawerProbe }
+
+async function assertLiveDrawerTransformMotion(page: Page, viewportWidth: number): Promise<void> {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" })
+  const trigger = page.locator('button[aria-controls="mobile-drawer"]')
+  const drawer = page.locator('#mobile-drawer[role="dialog"]')
+  await expect(trigger).toHaveAttribute("aria-expanded", "false")
+
+  await page.evaluate(() => {
+    const probeWindow = window as LiveDrawerProbeWindow
+    if (probeWindow.__r56LiveDrawerProbe) throw new Error("drawer transform probe already exists")
+    const samples: LiveDrawerSample[] = []
+    let overflow = false
+    let invalid = false
+    let frame = 0
+    const sample = () => {
+      const element = document.querySelector<HTMLElement>('#mobile-drawer[role="dialog"]')
+      if (element) {
+        try {
+          const value = getComputedStyle(element).transform
+          const x = value === "none" ? 0 : new DOMMatrixReadOnly(value).m41
+          const width = element.getBoundingClientRect().width
+          if (!Number.isFinite(x) || !Number.isFinite(width) || width <= 0) invalid = true
+          else if (samples.length < 600) samples.push({ x, width })
+          else overflow = true
+        } catch {
+          invalid = true
+        }
+      }
+      frame = requestAnimationFrame(sample)
+    }
+    frame = requestAnimationFrame(sample)
+    probeWindow.__r56LiveDrawerProbe = {
+      stop: () => {
+        cancelAnimationFrame(frame)
+        delete probeWindow.__r56LiveDrawerProbe
+        return { samples, overflow, invalid }
+      },
+    }
+  })
+
+  let result: { samples: LiveDrawerSample[]; overflow: boolean; invalid: boolean }
+  try {
+    await trigger.click()
+    await expect(drawer).toBeVisible()
+    await expect
+      .poll(() =>
+        drawer.evaluate((element) => {
+          const value = getComputedStyle(element).transform
+          return Math.abs(value === "none" ? 0 : new DOMMatrixReadOnly(value).m41)
+        })
+      )
+      .toBeLessThanOrEqual(0.5)
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          )
+        )
+    )
+  } finally {
+    result = await page.evaluate(() => {
+      const probe = (window as LiveDrawerProbeWindow).__r56LiveDrawerProbe
+      if (!probe) throw new Error("drawer transform probe is missing")
+      return probe.stop()
+    })
+  }
+
+  expect(result.overflow, `${viewportWidth}px drawer transform capture must not truncate`).toBe(
+    false
+  )
+  expect(result.invalid, `${viewportWidth}px drawer transform samples must be valid`).toBe(false)
+  expect(
+    result.samples.length,
+    `${viewportWidth}px drawer is sampled across browser frames`
+  ).toBeGreaterThan(1)
+  const intermediate = result.samples.filter(
+    ({ x, width: drawerWidth }) => x > 1 && x < drawerWidth - 1
+  )
+  expect(
+    intermediate.length,
+    `${viewportWidth}px drawer animation produces intermediate translateX frames`
+  ).toBeGreaterThan(0)
+  expect(
+    Math.abs(result.samples.at(-1)?.x ?? Number.POSITIVE_INFINITY),
+    `${viewportWidth}px drawer settles at translateX(0)`
+  ).toBeLessThanOrEqual(0.5)
+
+  await page.keyboard.press("Escape")
+  await expect(drawer).toBeHidden()
+  await expect(trigger).toHaveAttribute("aria-expanded", "false")
+  await expect(trigger).toBeFocused()
 }

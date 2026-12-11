@@ -103,12 +103,17 @@ describe("NewsFormDialog", () => {
     expect(screen.getByLabelText(/^News text(?! \()/i)).toBeInTheDocument()
   })
 
-  it("submits the form successfully and calls onSuccess and onClose", async () => {
+  it("submits the form successfully without image_url when imageless and calls onSuccess and onClose", async () => {
     const user = userEvent.setup()
+    const createPayloads: Array<Record<string, unknown>> = []
 
     server.use(
       http.post("*/news", async ({ request }) => {
-        const body = (await request.json()) as { title: string; content: string }
+        const body = (await request.json()) as Record<string, unknown> & {
+          title: string
+          content: string
+        }
+        createPayloads.push(body)
         return HttpResponse.json({
           id: "123e4567-e89b-12d3-a456-426614174000",
           title: body.title,
@@ -137,6 +142,8 @@ describe("NewsFormDialog", () => {
     await waitFor(() => {
       expect(defaultProps.onSuccess).toHaveBeenCalledTimes(1)
     })
+    expect(createPayloads).toHaveLength(1)
+    expect(createPayloads[0]).not.toHaveProperty("image_url")
     expect(invalidateQueries).toHaveBeenCalledTimes(1)
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["news", "list"] })
     expect(telemetryMocks.run).toHaveBeenCalledTimes(3)
@@ -336,6 +343,11 @@ describe("NewsFormDialog validation locale regression", () => {
     const title = document.querySelector<HTMLInputElement>("#news-title")!
     const content = document.querySelector<HTMLTextAreaElement>("#news-content")!
     await waitFor(() => expect(title.parentElement?.querySelector("p")).toBeInTheDocument())
+    expect(title).toHaveAttribute("aria-invalid", "true")
+    expect(title).toHaveAttribute("aria-describedby", "news-title-error")
+    expect(content).toHaveAttribute("aria-invalid", "true")
+    expect(content).toHaveAttribute("aria-describedby", "news-content-error")
+    expect(title.parentElement?.querySelector("p")).toHaveAttribute("role", "alert")
     expect(title.parentElement?.querySelector("p")?.textContent).toBe("Введите заголовок новости")
     expect(content.parentElement?.querySelector("p")?.textContent).toBe("Введите текст новости")
   })

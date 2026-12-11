@@ -244,4 +244,22 @@ describe("EventDetailHero closure", () => {
     focusCloseButton(button)
     expect(focusSpy).toHaveBeenCalledTimes(1)
   })
+
+  it("ignores Escape when defaultPrevented is already true", () => {
+    render(<EventDetailHero {...props} />)
+    fireEvent.click(screen.getByRole("button", { name: "events:detail.actions.zoom" }))
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+    const escEvent = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    escEvent.preventDefault()
+    act(() => {
+      document.dispatchEvent(escEvent)
+    })
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
 })

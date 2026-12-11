@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react"
+import { useState, useRef, useEffect, useSyncExternalStore } from "react"
 import { createPortal } from "react-dom"
 import { useTranslation } from "react-i18next"
 import { AnimatePresence, m, Variants } from "framer-motion"
@@ -15,6 +15,13 @@ import {
 import { useNotifications, type NotificationMutationFailure } from "@/hooks/useNotifications"
 import { cn } from "@/utils/cn"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import { useScheduleClock } from "@/hooks/useScheduleClock"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
+import { getNotificationTime } from "./notificationTime"
+
+const subscribeToNothing = () => () => {}
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
 
 /** @internal Positioning starts only for an open panel with a live trigger. */
 export function canUpdateNotificationPosition(
@@ -51,8 +58,35 @@ export const navigateAfterNotificationRead = async (
   navigate(link)
 }
 
+/** Relative arrival time; the full date and time stay available as a tooltip. */
+function NotificationTimestamp({
+  createdAt,
+  now,
+  locale,
+  timeZone,
+  justNow,
+}: {
+  createdAt: string
+  now: Date
+  locale: string
+  timeZone: string | null
+  justNow: string
+}) {
+  const time = getNotificationTime(createdAt, now, locale, timeZone, justNow)
+  if (time === null) return null
+  return (
+    <time
+      dateTime={time.iso}
+      title={time.absolute}
+      className="block text-micro font-medium tabular-nums text-(--text-secondary)"
+    >
+      {time.relative}
+    </time>
+  )
+}
+
 export default function NotificationsBell() {
-  const { t } = useTranslation(["system"])
+  const { t, i18n } = useTranslation(["system"])
   const {
     data,
     unreadCount,
@@ -81,11 +115,13 @@ export default function NotificationsBell() {
   // closed state empty avoids carrying an object that can never be observed
   // by users or assistive technology before the positioning effect runs.
   const [coords, setCoords] = useState<{ top: number; right: number | null }>()
-  // Read the breakpoint before the first open so the panel never renders with
-  // the desktop offset on a phone. A server render has no innerWidth, so the
-  // comparison is false there; the panel is closed and not rendered anyway.
-  const [isMobile, setIsMobile] = useState(() => globalThis.innerWidth < 640)
+  const isClient = useSyncExternalStore(subscribeToNothing, getClientSnapshot, getServerSnapshot)
+  const [isMobile, setIsMobile] = useState(false)
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
+  // Relative times ("5 minutes ago") advance only while the panel is open.
+  const now = useScheduleClock(isOpen)
+  const displayTimeZone = useCampusDisplayTimezone()
+  const dateLocale = i18n.language.toLowerCase().startsWith("ru") ? "ru-RU" : "en-US"
 
   // Update position when opening
   useEffect(() => {
@@ -103,6 +139,13 @@ export default function NotificationsBell() {
     updatePosition()
     window.addEventListener("resize", updatePosition)
     return () => window.removeEventListener("resize", updatePosition)
+  }, [isOpen])
+
+  // Opening moves focus into the panel: it is portalled to the end of the
+  // document, so without this a keyboard user tabbing on from the bell lands
+  // in the header and never reaches the notifications.
+  useEffect(() => {
+    if (isOpen) dropdownRef.current?.focus({ preventScroll: true })
   }, [isOpen])
 
   useEffect(() => {
@@ -136,8 +179,8 @@ export default function NotificationsBell() {
   const listVariants: Variants = {
     hidden: {
       opacity: 0,
-      y: -10,
-      scale: 0.95,
+      y: prefersReducedMotion ? 0 : -10,
+      scale: prefersReducedMotion ? 1 : 0.95,
     },
     visible: {
       opacity: 1,
@@ -146,25 +189,26 @@ export default function NotificationsBell() {
       transition: {
         duration: prefersReducedMotion ? 0 : 0.2,
         ease: "easeOut",
-        staggerChildren: 0.05,
+        staggerChildren: prefersReducedMotion ? 0 : 0.05,
       },
     },
     exit: {
       opacity: 0,
-      y: -10,
-      scale: 0.95,
+      y: prefersReducedMotion ? 0 : -10,
+      scale: prefersReducedMotion ? 1 : 0.95,
       transition: { duration: prefersReducedMotion ? 0 : 0.15, ease: "easeIn" },
     },
   }
 
   const itemVariants: Variants = {
-    hidden: { opacity: 0, x: -10 },
+    hidden: { opacity: 0, x: prefersReducedMotion ? 0 : -10 },
     visible: { opacity: 1, x: 0 },
   }
 
   return (
     <>
       <button
+        type="button"
         ref={buttonRef}
         id="global-notifications-btn"
         onClick={() => setIsOpen(!isOpen)}
@@ -175,7 +219,11 @@ export default function NotificationsBell() {
             : "text-text-primary hover:text-(--primary-main)"
         )}
         data-unread={unreadCount ? "" : undefined}
-        aria-label={t("system:notificationsBell.open")}
+        aria-label={
+          unreadCount
+            ? t("system:notificationsBell.openUnread", { count: unreadCount })
+            : t("system:notificationsBell.open")
+        }
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         aria-controls={isOpen ? "notifications-center" : undefined}
@@ -183,16 +231,17 @@ export default function NotificationsBell() {
         <Bell
           className={cn("nav-action-icon bell-wiggle", isOpen && "rotate-[-10deg]")}
           strokeWidth={2}
+          aria-hidden="true"
         />
         {unreadCount ? (
           <span className="absolute -top-0.5 -right-0.5 flex items-center justify-center">
-            <span className="animate-ping absolute inline-flex h-2.5 w-2.5 rounded-full bg-error-text opacity-strong" />
+            <span className="animate-ping motion-reduce:animate-none absolute inline-flex h-2.5 w-2.5 rounded-full bg-error-text opacity-strong" />
             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-(--error-text) border-2 border-(--bg-surface) dark:border-(--bg-page)" />
           </span>
         ) : null}
       </button>
 
-      {typeof document !== "undefined"
+      {isClient
         ? createPortal(
             <AnimatePresence>
               {isOpen && (
@@ -201,12 +250,49 @@ export default function NotificationsBell() {
                   role="dialog"
                   aria-modal="false"
                   aria-labelledby="notifications-center-title"
+                  tabIndex={-1}
+                  // The panel reads as if it followed the bell: tabbing past
+                  // either end closes it and puts focus back on the bell.
+                  onKeyDown={(event) => {
+                    if (event.key !== "Tab") return
+                    const panel = event.currentTarget
+                    const tabbable = Array.from(
+                      panel.querySelectorAll<HTMLElement>("a[href], button, [tabindex]")
+                    ).filter(
+                      (element) =>
+                        element !== panel &&
+                        element.tabIndex >= 0 &&
+                        !(element instanceof HTMLButtonElement && element.disabled)
+                    )
+                    const active = document.activeElement
+                    const leaving = event.shiftKey
+                      ? active === panel || active === tabbable[0]
+                      : tabbable.length === 0 || active === tabbable[tabbable.length - 1]
+                    if (!leaving) return
+                    event.preventDefault()
+                    setIsOpen(false)
+                    focusNotificationTrigger(buttonRef.current)
+                  }}
+                  // Focus moved elsewhere (a click, assistive technology):
+                  // close, so the panel never stays open over that control.
+                  onBlur={(event) => {
+                    const next = event.relatedTarget
+                    if (
+                      next instanceof Node &&
+                      !event.currentTarget.contains(next) &&
+                      !buttonRef.current?.contains(next)
+                    )
+                      setIsOpen(false)
+                  }}
                   initial="hidden"
                   animate="visible"
                   exit="exit"
                   variants={listVariants}
                   className={cn(
                     "fixed z-popover origin-top-right",
+                    // A column, so the list (not the panel) gives way when the
+                    // viewport is too short; programmatic focus draws no ring.
+                    "flex flex-col outline-none",
                     // Mobile styles: the -50% translation is a motion style to avoid conflicts
                     "max-sm:left-1/2",
                     // Desktop styles
@@ -223,11 +309,14 @@ export default function NotificationsBell() {
                     top: coords?.top ?? 0,
                     right: coords?.right ?? undefined,
                     width: isMobile ? "calc(100vw - 2rem)" : undefined,
+                    // A short or landscape phone cannot fit the list's own
+                    // max height below the header; the list scrolls instead.
+                    maxHeight: coords ? `calc(100dvh - ${coords.top}px - 1rem)` : undefined,
                   }}
                   ref={dropdownRef}
                 >
                   {/* Header */}
-                  <div className="flex items-center justify-between border-b border-(--border-popover) px-4 py-3">
+                  <div className="flex shrink-0 items-center justify-between border-b border-(--border-popover) px-4 py-3">
                     <div className="flex items-center gap-2">
                       <h3
                         id="notifications-center-title"
@@ -237,7 +326,7 @@ export default function NotificationsBell() {
                       </h3>
                       {unreadCount > 0 && (
                         <span className="rounded-full bg-brand-subtle px-2 py-0.5 text-xs font-medium text-brand">
-                          {unreadCount} {t("system:notificationsBell.new")}
+                          {t("system:notificationsBell.newCount", { count: unreadCount })}
                         </span>
                       )}
                     </div>
@@ -293,7 +382,7 @@ export default function NotificationsBell() {
                       <div
                         key={failure.failureKey}
                         role="alert"
-                        className="flex items-center justify-between gap-3 border-b border-(--border-popover) bg-error-bg px-4 py-3"
+                        className="flex shrink-0 items-center justify-between gap-3 border-b border-(--border-popover) bg-error-bg px-4 py-3"
                       >
                         <p className="text-sm text-error-text">
                           {t("system:errorBoundary.title")}: {actionDetail}
@@ -317,16 +406,17 @@ export default function NotificationsBell() {
                   })}
 
                   {/* Content */}
-                  <div className="max-h-(--h-hero-lg) sm:max-h-(--h-hero-md) overflow-y-auto custom-scrollbar">
+                  <div className="min-h-0 max-h-(--h-hero-lg) sm:max-h-(--h-hero-md) overflow-y-auto custom-scrollbar">
                     {isError && !isRefetching ? (
                       <div className="p-8 text-center flex flex-col items-center gap-3">
                         <div className="mb-1 flex h-10 w-10 items-center justify-center rounded-full bg-error-bg text-error-text">
-                          <Info className="h-5 w-5" />
+                          <Info className="h-5 w-5" aria-hidden="true" />
                         </div>
                         <p className="text-sm text-error-text">
                           {t("system:notificationsBell.error")}
                         </p>
                         <button
+                          type="button"
                           onClick={() => refetch()}
                           className="min-h-11 rounded-lg border border-(--border-popover) bg-(--bg-popover) px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-(--bg-popover-hover)"
                         >
@@ -334,13 +424,16 @@ export default function NotificationsBell() {
                         </button>
                       </div>
                     ) : isLoading && !hasNotifications ? (
-                      <div className="p-12 flex justify-center">
-                        <Loader2 className="w-8 h-8 text-brand animate-spin" />
+                      <div aria-busy="true" className="p-12 flex justify-center">
+                        <Loader2
+                          className="w-8 h-8 text-brand animate-spin motion-reduce:animate-none"
+                          aria-hidden="true"
+                        />
                       </div>
                     ) : data.length === 0 ? (
                       <div className="p-12 text-center text-(--text-secondary) flex flex-col items-center gap-3">
                         <div className="mb-1 flex h-12 w-12 items-center justify-center rounded-full bg-(--bg-popover-hover)">
-                          <Bell className="h-6 w-6" />
+                          <Bell className="h-6 w-6" aria-hidden="true" />
                         </div>
                         <p className="text-sm font-medium">{t("system:notificationsBell.empty")}</p>
                       </div>
@@ -400,11 +493,11 @@ export default function NotificationsBell() {
                                 )}
                               >
                                 {n.type === "chat.message" ? (
-                                  <MessageCircle className="w-4 h-4" />
+                                  <MessageCircle className="w-4 h-4" aria-hidden="true" />
                                 ) : n.type === "schedule.reminder" ? (
-                                  <Calendar className="w-4 h-4" />
+                                  <Calendar className="w-4 h-4" aria-hidden="true" />
                                 ) : (
-                                  <Bell className="w-4 h-4" />
+                                  <Bell className="w-4 h-4" aria-hidden="true" />
                                 )}
                               </div>
 
@@ -420,13 +513,20 @@ export default function NotificationsBell() {
                                 <p className="text-xs text-(--text-secondary) leading-relaxed text-pretty">
                                   {n.body}
                                 </p>
-                                {/* Timestamp if available could go here */}
+                                <NotificationTimestamp
+                                  createdAt={n.created_at}
+                                  now={now}
+                                  locale={dateLocale}
+                                  timeZone={displayTimeZone}
+                                  justNow={t("system:notificationsBell.justNow")}
+                                />
                               </div>
                             </a>
 
                             {/* Mark read button (always visible without hover) */}
                             {!n.read && (
                               <button
+                                type="button"
                                 disabled={isLoading}
                                 onClick={(e) => {
                                   e.preventDefault()
@@ -435,8 +535,11 @@ export default function NotificationsBell() {
                                 }}
                                 className="absolute top-2 right-2 min-h-11 min-w-11 opacity-0 [@media(hover:none)]:opacity-100 group-hover:opacity-100 focus:opacity-100 transition-opacity p-1.5 rounded-lg text-(--text-secondary) hover:text-text-primary hover:bg-(--bg-popover-hover) bg-(--bg-popover)"
                                 title={t("system:notificationsBell.markRead")}
+                                aria-label={t("system:notificationsBell.markReadItem", {
+                                  title: n.title,
+                                })}
                               >
-                                <CheckCheck className="w-3.5 h-3.5" />
+                                <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
                               </button>
                             )}
                           </m.div>
@@ -445,23 +548,27 @@ export default function NotificationsBell() {
                         {hasMore && (
                           <div className="border-t border-(--border-popover) p-3">
                             {isFetchMoreError && (
-                              <p className="text-xs text-error-text text-center mb-2">
+                              <p role="alert" className="text-xs text-error-text text-center mb-2">
                                 {t("system:notificationsBell.loadMoreError")}
                               </p>
                             )}
                             <button
+                              type="button"
                               onClick={() => fetchMore(nextCursor)}
                               disabled={!nextCursor || isFetchingMore}
                               className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg py-2 text-xs font-medium text-(--text-secondary) transition-colors hover:bg-(--bg-popover-hover) hover:text-text-primary disabled:opacity-medium"
                             >
                               {isFetchingMore ? (
                                 <>
-                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                  <Loader2
+                                    className="w-3 h-3 animate-spin motion-reduce:animate-none"
+                                    aria-hidden="true"
+                                  />
                                   {t("system:notificationsBell.loadingMore")}
                                 </>
                               ) : (
                                 <>
-                                  <ChevronDown className="w-3 h-3" />
+                                  <ChevronDown className="w-3 h-3" aria-hidden="true" />
                                   {t("system:notificationsBell.loadMore")}
                                 </>
                               )}

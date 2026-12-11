@@ -15,6 +15,7 @@ type Mutation {
 type File {
   id: ID!
   url: String!
+  # Stubbed placeholder metadata in MVP (always 0 / "unknown").
   size: Int
   type: String
 }

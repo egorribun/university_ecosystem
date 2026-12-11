@@ -52,7 +52,8 @@ class _ProxyHarness:
     async def exists(self, path: str) -> bool:
         return True
 
-    async def read_file(self, path: str) -> bytes:
+    async def read_file(self, path: str, *, max_bytes: int | None = None) -> bytes:
+        del max_bytes
         self.reads.append(path)
         self.loop.call_soon_threadsafe(self.reads_seen.put_nowait, path)
         if path in self.read_blocks:

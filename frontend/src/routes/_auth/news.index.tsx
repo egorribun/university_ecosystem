@@ -22,6 +22,11 @@ export const Route = createFileRoute("/_auth/news/")({
   // 261-272 pattern — same cursor pagination shape so SSR + client
   // paths share queryKey identity.
   loader: async ({ context }) => {
+    // News lists are not transferred by the router's dashboard-only hydration
+    // allowlist. Keep SSR pending instead of fetching data that the browser
+    // cannot hydrate on first render (matches events.index.tsx).
+    if (import.meta.env.SSR) return
+
     // Promise.allSettled — best-effort prefetch (W128 SW3-followup
     // NO_FCP guard). If backend is unreachable the route still renders
     // skeletons; client useInfiniteQuery refetches on mount.

@@ -190,6 +190,25 @@ describe("Checkbox survivor contract", () => {
     expect(onChange).toBeTypeOf("function")
     expect(() => onChange?.({ target: input as HTMLInputElement })).not.toThrow()
   })
+
+  it("skips spring animation under reduced-motion preference", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+    }))
+    render(<Checkbox aria-label="Reduced checkbox" checked />)
+    expect(latestMotionProps("div")).toMatchObject({
+      initial: false,
+      exit: { opacity: 0, transition: { duration: 0 } },
+      transition: { duration: 0 },
+    })
+  })
 })
 
 describe("GlobalHapticsListener lifecycle contract", () => {
@@ -441,10 +460,9 @@ describe("EmptyState and ProgressBar survivor contracts", () => {
     expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow")
     expect(screen.getByRole("progressbar").firstElementChild).toHaveStyle({ width: "0%" })
 
-    rerender(<ProgressBar value={null} liveRegion animated={false} />)
+    rerender(<ProgressBar value={null} animated={false} />)
     const inactiveProgress = screen.getByRole("progressbar")
     const inactiveBar = inactiveProgress.firstElementChild as HTMLElement
-    expect(inactiveProgress).toHaveAttribute("aria-live", "polite")
     expect(inactiveProgress).not.toHaveAttribute("aria-valuenow")
     expect(inactiveBar).toHaveStyle({ width: "0%" })
     expect(inactiveBar).not.toHaveClass("transition-all", "duration-base", "ease-out")
@@ -734,6 +752,38 @@ describe("motion survivor contract", () => {
     render(<FadeIn>Lighthouse entrance</FadeIn>)
     expect(latestMotionProps("div").initial).toBe(false)
   })
+
+  it("passes zero-duration transitions and skips initial motion under reduced-motion preference", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+    }))
+    render(<ScaleIn>Reduced scale</ScaleIn>)
+    expect(latestMotionProps("div")).toMatchObject({
+      initial: false,
+      variants: {
+        visible: { transition: { duration: 0 } },
+        exit: { transition: { duration: 0 } },
+      },
+    })
+
+    cleanup()
+    motionState.calls.length = 0
+    render(<FadeIn>Reduced fade</FadeIn>)
+    expect(latestMotionProps("div")).toMatchObject({
+      initial: false,
+      variants: {
+        visible: { transition: { duration: 0 } },
+        exit: { transition: { duration: 0 } },
+      },
+    })
+  })
 })
 
 describe("global error handler survivor contract", () => {
@@ -971,6 +1021,36 @@ describe("ConfirmDialog survivor contract", () => {
     await user.click(screen.getByRole("button", { name: "Delete" }))
     expect(props.onCancel).toHaveBeenCalledOnce()
     expect(props.onConfirm).toHaveBeenCalledOnce()
+  })
+
+  it("uses zero-duration motion and skips entrance animations when reduced motion is preferred", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+    }))
+    render(<ConfirmDialog {...makeProps()} />)
+    const dialog = motionState.calls.find(
+      (entry) => entry.element === "div" && entry.props.role === "alertdialog"
+    )
+    const overlay = motionState.calls.find(
+      (entry) => entry.element === "div" && entry.props.role === "presentation"
+    )
+    expect(overlay?.props).toMatchObject({
+      initial: false,
+      exit: undefined,
+      transition: { duration: 0 },
+    })
+    expect(dialog?.props).toMatchObject({
+      initial: false,
+      exit: undefined,
+      transition: { duration: 0 },
+    })
   })
 })
 

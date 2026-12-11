@@ -272,6 +272,27 @@ class TestCreateRedisPool:
         client = _create_redis_pool("redis://localhost:6379")
         assert client is not None
 
+    @pytest.mark.asyncio
+    async def test_close_shared_clients_closes_async_clients_and_clears_cache(
+        self, monkeypatch
+    ):
+        """BE-CORE-013: close_shared_clients closes clients with aclose and ignores others."""
+        from app.core.ratelimit.strategies import base as base_mod
+
+        closeable = MagicMock()
+        closeable.aclose = AsyncMock()
+        plain_obj = object()
+        monkeypatch.setattr(
+            base_mod,
+            "_shared_clients",
+            {"redis://a": closeable, "redis://b": plain_obj},
+        )
+
+        await base_mod.close_shared_clients()
+
+        closeable.aclose.assert_awaited_once_with()
+        assert base_mod._shared_clients == {}
+
 
 # ===========================================================================
 # memory.py tests
@@ -410,12 +431,10 @@ class TestRedisSlidingWindowStrategy:
         logic in Python, using only the sorted-set primitives that fakeredis
         supports natively (ZADD, ZCARD, ZREMRANGEBYSCORE, PEXPIRE, ZRANGE).
         """
-        import random
-
         redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
         _FAKE_SHA = "fakeredis-lua-stub-000000000000000001"
 
-        async def _run_rate_limit_script(key, limit, now_ms, window_ms):
+        async def _run_rate_limit_script(key, limit, now_ms, window_ms, nonce):
             """Python equivalent of _RATE_LIMIT_SCRIPT in redis.py."""
             if isinstance(key, bytes):
                 key = key.decode()
@@ -432,7 +451,7 @@ class TestRedisSlidingWindowStrategy:
                     retry_after_ms = max(0, int(oldest_ts + window_ms - now_ms))
                 return [0, 0, retry_after_ms]
 
-            member = f"{now_ms}:{random.randint(0, 999999)}"  # noqa: S311
+            member = f"{now_ms}:{nonce}"
             await redis.zadd(key, {member: float(now_ms)})
             await redis.pexpire(key, window_ms)
             remaining = limit - current - 1
@@ -442,22 +461,24 @@ class TestRedisSlidingWindowStrategy:
             return _FAKE_SHA
 
         async def _evalsha(sha, numkeys, *args, **kwargs):
-            key, limit, now_ms, window_ms = (
+            key, limit, now_ms, window_ms, nonce = (
                 args[0],
                 int(args[1]),
                 int(args[2]),
                 int(args[3]),
+                str(args[4]),
             )
-            return await _run_rate_limit_script(key, limit, now_ms, window_ms)
+            return await _run_rate_limit_script(key, limit, now_ms, window_ms, nonce)
 
         async def _eval(script, numkeys, *args, **kwargs):
-            key, limit, now_ms, window_ms = (
+            key, limit, now_ms, window_ms, nonce = (
                 args[0],
                 int(args[1]),
                 int(args[2]),
                 int(args[3]),
+                str(args[4]),
             )
-            return await _run_rate_limit_script(key, limit, now_ms, window_ms)
+            return await _run_rate_limit_script(key, limit, now_ms, window_ms, nonce)
 
         redis.script_load = _script_load
         redis.evalsha = _evalsha
@@ -500,6 +521,33 @@ class TestRedisSlidingWindowStrategy:
             assert info.allowed is False
             assert info.remaining == 0
             assert info.retry_after > 0
+        finally:
+            set_rate_limit_client_factory(None)
+
+    @pytest.mark.asyncio
+    async def test_same_ms_burst_produces_distinct_members_and_enforces_limit(
+        self, fake_redis, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Same-millisecond requests must produce distinct ZSET members."""
+        import app.core.ratelimit.strategies.redis as redis_mod
+
+        monkeypatch.setattr(redis_mod.time, "time", lambda: 1700000000.500)
+        set_rate_limit_client_factory(lambda url: fake_redis)
+        try:
+            strategy = RedisSlidingWindowStrategy(redis_url="redis://fake")
+            results = await asyncio.gather(
+                *[
+                    strategy.check("same-ms", limit=3, window_seconds=60)
+                    for _ in range(5)
+                ]
+            )
+            allowed_count = sum(1 for r in results if r.allowed)
+            denied_count = sum(1 for r in results if not r.allowed)
+            assert allowed_count == 3
+            assert denied_count == 2
+            members = await fake_redis.zrange("rate-limit:same-ms", 0, -1)
+            assert len(members) == 3
+            assert len(set(members)) == 3
         finally:
             set_rate_limit_client_factory(None)
 

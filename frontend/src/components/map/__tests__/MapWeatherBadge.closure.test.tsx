@@ -37,6 +37,20 @@ describe("MapWeatherBadge defensive branches", () => {
     weatherState.loading = false
   })
 
+  it("keeps the pill's row while loading and drops it when no forecast arrives", () => {
+    weatherState.loading = true
+    const { container, rerender } = render(<MapWeatherBadge />)
+    const placeholder = screen.getByTestId("map-weather-placeholder")
+    // Same row as the loaded pill: 44px tall with the 16px gap below it.
+    expect(placeholder).toHaveClass("mb-4")
+    expect(placeholder.querySelector(".skeleton")).toHaveClass("h-11", "rounded-full")
+    expect(screen.queryByRole("button")).not.toBeInTheDocument()
+
+    weatherState.loading = false
+    rerender(<MapWeatherBadge />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
   it("uses the clear-night fallback icon and renders negative temperatures", () => {
     weatherState.value = { condition: "unlisted", isDay: false, temperature: -5 }
     render(<MapWeatherBadge />)

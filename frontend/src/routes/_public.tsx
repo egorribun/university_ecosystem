@@ -64,7 +64,7 @@ export function PublicLayout() {
     if (user && !redirectedRef.current) {
       redirectedRef.current = true
       const target = resolveRedirectPath((search as { redirect?: unknown } | null)?.redirect)
-      navigate({ to: target, replace: true })
+      navigate({ href: target, replace: true })
     }
   }, [user, navigate, search])
   return (
@@ -140,14 +140,17 @@ export const Route = createFileRoute("/_public")({
   // Wave 179 SW8 — beforeLoad extracted to pure `evaluatePublicGuard`
   // (closes W174 §Honesty #4-routeGuards). Behavior preserved exactly.
   beforeLoad: ({ context, location }) => {
-    if (!import.meta.env.SSR) return evaluatePublicGuard(useAuthStore.getState())
-
-    const auth = {
-      user: context.auth.isAuth ? context.auth.user : null,
-      loading: context.auth.loading,
-    }
+    const auth = import.meta.env.SSR
+      ? {
+          user: context.auth.isAuth ? context.auth.user : null,
+          loading: context.auth.loading,
+        }
+      : useAuthStore.getState()
     if (!auth.loading && auth.user) {
-      const target = resolveSsrPublicRedirect((location.search as { redirect?: unknown }).redirect)
+      const rawRedirect = (location.search as { redirect?: unknown }).redirect
+      const target = import.meta.env.SSR
+        ? resolveSsrPublicRedirect(rawRedirect)
+        : resolveRedirectPath(rawRedirect)
       if (target) throw redirect({ href: target })
     }
     evaluatePublicGuard(auth)

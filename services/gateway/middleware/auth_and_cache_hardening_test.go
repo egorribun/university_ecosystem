@@ -1,0 +1,229 @@
+package middleware
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/gin-gonic/gin"
+	"github.com/go-redis/redis_rate/v10"
+	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestRateLimiter_CircuitBreakerFailsFastDuringRedisOutage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	// Accept TCP connections but never respond so each Redis attempt pays the full
+	// 50ms timeout unless the circuit breaker skips Redis after tripping.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, acceptErr := ln.Accept()
+			if acceptErr != nil {
+				return
+			}
+			t.Cleanup(func() { _ = conn.Close() })
+		}
+	}()
+
+	redisClient := redis.NewClient(&redis.Options{
+		Addr:        ln.Addr().String(),
+		MaxRetries:  0,
+		DialTimeout: 50 * time.Millisecond,
+		ReadTimeout: 50 * time.Millisecond,
+	})
+	rl := &RateLimiter{
+		client:           redisClient,
+		limiter:          redis_rate.NewLimiter(redisClient),
+		rps:              10,
+		burst:            10,
+		fallbackCounters: make(map[string]*fallbackEntry),
+		fallbackLimit:    20,
+		fallbackWindow:   60,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() {
+		cancel()
+		assert.NoError(t, rl.Close())
+	})
+
+	router := gin.New()
+	router.GET("/probe", rl.Middleware(ctx), func(c *gin.Context) {
+		c.Status(http.StatusOK)
+	})
+
+	// First 3 requests trip the Redis circuit breaker.
+	for range 3 {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/probe", nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+	}
+
+	// Subsequent requests during cooldown must fail fast to in-memory fallback
+	// rather than paying 50ms per request (10 * 50ms = 500ms without breaker).
+	start := time.Now()
+	for range 10 {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/probe", nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+	}
+	elapsed := time.Since(start)
+	require.Less(t, elapsed, 150*time.Millisecond, "circuit breaker must skip Redis timeouts during outage cooldown (took %v)", elapsed)
+}
+
+func TestRateLimiter_HealthExemptionRequiresGetOrHeadExactPaths(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	for _, tc := range []struct {
+		method string
+		path   string
+		exempt bool
+	}{
+		{http.MethodGet, "/health", true},
+		{http.MethodHead, "/health", true},
+		{http.MethodGet, "/health/ready", true},
+		{http.MethodHead, "/health/ready", true},
+		{http.MethodGet, "/health/live", true},
+		{http.MethodHead, "/health/live", true},
+		{http.MethodPost, "/health", false},
+		{http.MethodPost, "/health/ready", false},
+		{http.MethodGet, "/health/custom", false},
+		{http.MethodGet, "/readiness", false},
+		{http.MethodGet, "/metrics", false},
+	} {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			rl := NewFallbackRateLimiter()
+			t.Cleanup(func() {
+				cancel()
+				assert.NoError(t, rl.Close())
+			})
+			router := gin.New()
+			router.Use(rl.Middleware(ctx))
+			router.NoRoute(func(c *gin.Context) { c.Status(http.StatusOK) })
+
+			var last int
+			for range 4 {
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil))
+				last = rec.Code
+			}
+			if tc.exempt {
+				assert.Equal(t, http.StatusOK, last)
+			} else {
+				assert.Equal(t, http.StatusTooManyRequests, last)
+			}
+		})
+	}
+}
+
+func TestXFetch_FreshEntryHasZeroFalseMissesAndNoCryptoRandSyscall(t *testing.T) {
+	var cryptoCalls atomic.Int64
+	oldRead := cryptoRandReadFunc
+	cryptoRandReadFunc = func(b []byte) (int, error) {
+		cryptoCalls.Add(1)
+		return oldRead(b)
+	}
+	t.Cleanup(func() { cryptoRandReadFunc = oldRead })
+
+	m := NewJWTMiddlewareWithConfig("secret", "", nil, L1CacheConfig{MaxSize: 100, TTL: 30 * time.Second})
+	m.l1cache.Add("revoked:jti:fresh", cacheEntry{exists: true, storedAt: time.Now()})
+
+	for range 200 {
+		exists, found := m.checkL1Cache("revoked:jti:fresh")
+		require.True(t, found, "fresh 30s L1 entry must not suffer probabilistic false miss")
+		require.True(t, exists)
+	}
+	require.Zero(t, cryptoCalls.Load(), "XFetch L1 hit path must not call crypto/rand.Read per hit")
+}
+
+func TestNewXFetchSeed_FallsBackOnCryptoReadError(t *testing.T) {
+	oldRead := cryptoRandReadFunc
+	t.Cleanup(func() { cryptoRandReadFunc = oldRead })
+	cryptoRandReadFunc = func([]byte) (int, error) {
+		return 0, errors.New("entropy unavailable")
+	}
+	assert.Equal(t, uint64(0x243f6a8885a308d3), newXFetchSeed())
+}
+
+func TestRateLimiter_CircuitBreakerRecoversAfterCooldown(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	mr := miniredis.RunT(t)
+	rl, err := NewRateLimiter(context.Background(), "redis://"+mr.Addr(), 10, 10)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, rl.Close()) })
+
+	rl.redisCBThreshold = 2
+	rl.redisCBCooldown = 25 * time.Millisecond
+
+	// Simulate an open circuit that expires shortly, then verify a healthy Redis
+	// call succeeds and resets the failure count and deadline.
+	rl.recordRedisFailure(time.Now())
+	rl.recordRedisFailure(time.Now())
+	require.True(t, rl.isRedisCircuitOpen(time.Now()))
+
+	time.Sleep(35 * time.Millisecond)
+	require.False(t, rl.isRedisCircuitOpen(time.Now()))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	router := gin.New()
+	router.GET("/recover", rl.Middleware(ctx), func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/recover", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "10", rec.Header().Get("RateLimit-Limit"))
+	require.Zero(t, rl.redisFailureCount.Load())
+	require.Zero(t, rl.redisOpenUntil.Load())
+}
+
+func TestJWTMiddleware_WaitAndBackoffResetAfterHealthySession(t *testing.T) {
+	oldHealthy := revocationHealthySessionDuration
+	revocationHealthySessionDuration = 5 * time.Millisecond
+	t.Cleanup(func() { revocationHealthySessionDuration = oldHealthy })
+
+	redisClient := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
+	t.Cleanup(func() { _ = redisClient.Close() })
+
+	m := NewJWTMiddlewareWithConfig("secret", "", redisClient, DefaultL1CacheConfig())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var calls atomic.Int32
+	m.listenOnceFunc = func(c context.Context) {
+		n := calls.Add(1)
+		if n == 1 {
+			// Simulate a healthy session exceeding revocationHealthySessionDuration.
+			time.Sleep(10 * time.Millisecond)
+			return
+		}
+		cancel()
+		<-c.Done()
+	}
+
+	m.ListenForRevocations(ctx)
+
+	done := make(chan struct{})
+	go func() {
+		m.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("JWTMiddleware.Wait() did not return after cancellation")
+	}
+	require.GreaterOrEqual(t, calls.Load(), int32(2))
+}

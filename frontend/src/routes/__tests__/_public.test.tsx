@@ -299,9 +299,9 @@ describe("public route beforeLoad auth source", () => {
     await expect(runPublicBeforeLoad(staleAuth)).resolves.toBe("allow")
 
     useAuthStore.setState({ user: testUser, loading: false })
-    await expect(runPublicBeforeLoad(requestAuth(), { redirect: "/events" })).resolves.toBe(
-      "/dashboard"
-    )
+    await expect(
+      runPublicBeforeLoad(requestAuth(), { redirect: "/events?tab=archive#top" })
+    ).resolves.toBe("/events?tab=archive#top")
 
     useAuthStore.setState({ user: null, loading: false })
     await expect(runPublicBeforeLoad(staleAuth)).resolves.toBe("allow")
@@ -335,10 +335,16 @@ async function renderPublicChild(initialPath: string) {
     path: "/dashboard",
     component: () => <div>Welcome!</div>,
   })
+  const settingsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/settings",
+    component: () => <div>Settings page</div>,
+  })
 
   const routeTree = rootRoute.addChildren([
     publicLayout.addChildren([forgotChild, registerChild, resetChild]),
     dashboardRoute,
+    settingsRoute,
   ])
 
   const client = new QueryClient({
@@ -354,13 +360,16 @@ async function renderPublicChild(initialPath: string) {
   })
   await router.load()
 
-  return render(
-    <QueryClientProvider client={client}>
-      <LazyMotion features={domAnimation}>
-        <RouterProvider router={router as never} />
-      </LazyMotion>
-    </QueryClientProvider>
-  )
+  return {
+    router,
+    ...render(
+      <QueryClientProvider client={client}>
+        <LazyMotion features={domAnimation}>
+          <RouterProvider router={router as never} />
+        </LazyMotion>
+      </QueryClientProvider>
+    ),
+  }
 }
 
 describe("PublicLayout reactive redirect (W178 SW1, W177 §Honesty #2)", () => {
@@ -405,5 +414,20 @@ describe("PublicLayout reactive redirect (W178 SW1, W177 §Honesty #2)", () => {
     // user=null + loading=true → no redirect.
     expect(screen.getByText("Forgot child")).toBeInTheDocument()
     expect(screen.queryByText("Welcome!")).not.toBeInTheDocument()
+  })
+
+  it("preserves query params and hash when PublicLayout redirects (FE-CORE-001)", async () => {
+    const { router } = await renderPublicChild(
+      "/forgot-password?redirect=%2Fsettings%3Ftab%3Dsecurity%23mfa"
+    )
+
+    act(() => {
+      useAuthStore.setState({ user: testUser, loading: false })
+    })
+
+    await waitFor(() => expect(screen.getByText("Settings page")).toBeInTheDocument())
+    expect(router.state.location.pathname).toBe("/settings")
+    expect(router.state.location.search).toEqual({ tab: "security" })
+    expect(router.state.location.hash).toBe("mfa")
   })
 })

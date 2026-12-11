@@ -874,4 +874,63 @@ describe("useEventCardLogic registration seed", () => {
     )
     expect(result.current.registration.isRegistered).toBe(false)
   })
+
+  it("ignores late handleDelete completion after unmount", async () => {
+    const onChange = vi.fn()
+    let resolveDelete!: () => void
+    mockApiDelete.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        resolveDelete = resolve
+      })
+    )
+    const { result, unmount } = renderHook(() =>
+      useEventCardLogic({ id: "event-unmount-delete", onChange })
+    )
+
+    let pending!: Promise<void>
+    act(() => {
+      pending = result.current.handleDelete()
+    })
+    unmount()
+    await act(async () => {
+      resolveDelete()
+      await pending
+    })
+
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("ignores late handleDelete failure after unmount", async () => {
+    let rejectDelete!: (error: Error) => void
+    mockApiDelete.mockReturnValueOnce(
+      new Promise<void>((_, reject) => {
+        rejectDelete = reject
+      })
+    )
+    const { result, unmount } = renderHook(() =>
+      useEventCardLogic({ id: "event-unmount-delete-err" })
+    )
+
+    let pending!: Promise<void>
+    act(() => {
+      pending = result.current.handleDelete()
+    })
+    unmount()
+    await act(async () => {
+      rejectDelete(new Error("boom"))
+      await pending
+    })
+
+    expect(result.current.snackbar).toBe("")
+    expect(result.current.loading).toBe(true)
+  })
+
+  it("ignores handleDelete when already unmounted", async () => {
+    const { result, unmount } = renderHook(() => useEventCardLogic({ id: "event-pre-unmount" }))
+    unmount()
+    await act(async () => {
+      await result.current.handleDelete()
+    })
+    expect(mockApiDelete).not.toHaveBeenCalled()
+  })
 })

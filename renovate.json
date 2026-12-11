@@ -8,10 +8,12 @@
     ":automergeMinor",
     ":dependencyDashboard"
   ],
+  "baseBranchPatterns": ["egorribun"],
   "labels": ["dependencies"],
   "prConcurrentLimit": 5,
   "prHourlyLimit": 2,
   "platformAutomerge": true,
+  "automergeStrategy": "merge",
   "schedule": ["after 3am and before 7am on Monday"],
   "commitMessagePrefix": "chore(deps):",
   "osvVulnerabilityAlerts": true,
@@ -127,7 +129,7 @@
       "schedule": ["every weekend"],
       "automerge": true,
       "automergeType": "pr",
-      "automergeStrategy": "squash",
+      "automergeStrategy": "merge",
       "minimumReleaseAge": "7 days",
       "labels": ["go", "dependencies"]
     },
@@ -149,7 +151,7 @@
       "schedule": ["every weekend"],
       "automerge": true,
       "automergeType": "pr",
-      "automergeStrategy": "squash",
+      "automergeStrategy": "merge",
       "minimumReleaseAge": "7 days",
       "labels": ["rust", "dependencies"]
     },

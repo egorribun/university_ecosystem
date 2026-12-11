@@ -7,14 +7,24 @@ data:
   # Shared with the SSR frontend so both services trust the same issuer.
   JWT_ISSUER: "university-ecosystem"
   ENVIRONMENT: "production"
+  # Owner decision 2026-12-03: production runs on Moscow time.
+  CAMPUS_TIMEZONE: "Europe/Moscow"
   LOG_LEVEL: "info"
   # Public frontend origin: base of emailed links and the API CORS allow-list.
   APP_BASE_URL: "https://university.example.com"
   FRONTEND_ORIGIN: "https://university.example.com"
   FRONTEND_ORIGINS: "https://university.example.com"
+  # AUD-164: replace with the cluster's exact gateway/ingress CIDR before apply.
+  TRUSTED_PROXIES: "10.244.0.0/16"
   ENABLE_METRICS_ENDPOINT: "true"
   RATE_LIMIT_ENABLED: "true"
   RATE_LIMIT_STORAGE_BACKEND: "redis"
+  # Production startup guards (app/core/config/__init__.py): enforce object
+  # storage TLS and ClamAV upload scanning.
+  MINIO_SECURE: "true"
+  EVENT_FILE_SCANNER_ENABLED: "true"
+  EVENT_FILE_SCANNER_HOST: "clamav"
+  EVENT_FILE_SCANNER_PORT: "3310"
   # In-cluster OpenFeature provider endpoint (Service in k8s/flagd/deployment.yaml).
   FLAGD_HOST: "flagd"
   FLAGD_PORT: "8013"

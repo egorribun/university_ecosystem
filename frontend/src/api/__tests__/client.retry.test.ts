@@ -306,6 +306,36 @@ describe("API client 429 retry loop", () => {
     expect(adapter).toHaveBeenCalledTimes(1)
   })
 
+  it.each(["/auth/register", "/password/reset"])(
+    "hands a 429 from the public %s form back at once with its Retry-After",
+    async (url) => {
+      const { default: api } = await import("@/api/client")
+      const { isRateLimited } = await import("@/api/interceptors/rateLimit")
+      const adapter = vi.fn(async (config): Promise<AxiosResponse> => {
+        throw make429(config, { "retry-after": "60" })
+      })
+      api.defaults.adapter = adapter
+      document.cookie = "csrf_token=public-auth-form; path=/"
+
+      try {
+        const settled = api
+          .post(url, {}, { skipRateLimitQueue: true } as never)
+          .catch((error: unknown) => error)
+        await vi.advanceTimersByTimeAsync(0)
+
+        // Settled without advancing the 60 s window: no retry is pending.
+        await expect(settled).resolves.toMatchObject({
+          response: { status: 429, headers: expect.any(AxiosHeaders) },
+        })
+        expect(adapter).toHaveBeenCalledTimes(1)
+        // The form's 429 does not hold other requests behind its window.
+        expect(isRateLimited()).toBe(false)
+      } finally {
+        document.cookie = "csrf_token=; Max-Age=0; path=/"
+      }
+    }
+  )
+
   it("waits for an already active rate-limit window before sending a request", async () => {
     const { default: api } = await import("@/api/client")
     const { scheduleRateLimitWindow } = await import("@/api/interceptors/rateLimit")

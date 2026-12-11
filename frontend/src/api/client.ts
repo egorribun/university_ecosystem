@@ -50,6 +50,9 @@ const RATE_LIMIT_SKIP_ALLOWLIST = new Set([
   "/users/me",
   "/auth/refresh",
   "/auth/token",
+  // Public auth forms report a 429 and its Retry-After wait at once.
+  "/auth/register",
+  "/password/reset",
 ])
 
 const devBase = ""
@@ -384,7 +387,7 @@ export const ensureCsrfCookie = (): Promise<void> => {
   // build time, so this branch tree-shakes from prod (verifiable via
   // `grep -l "MODE === \"test\"" dist/client/assets/*.js` returning empty).
   if (import.meta.env.MODE === "test") return Promise.resolve()
-  if (document.cookie.includes("csrf_token=")) return Promise.resolve()
+  if (hasReadableCsrfCookie()) return Promise.resolve()
   if (_csrfBootstrapPromise) return _csrfBootstrapPromise
   _csrfBootstrapPromise = fetch("/api/v1/auth/csrf-cookie", {
     method: "GET",
@@ -700,7 +703,13 @@ const isSessionBootstrapRequest = (config: InternalAxiosRequestConfig): boolean 
   return SESSION_BOOTSTRAP_PATHS.has(resolved.path)
 }
 
-const FAILED_ROTATION_AUTH_RECOVERY_PATHS = new Set(["/auth/login", "/auth/mfa/verify"])
+// The latch holds until the server confirms a new sign-in, so the sign-in's
+// own challenge-bound steps, a new email code included, must still go out.
+const FAILED_ROTATION_AUTH_RECOVERY_PATHS = new Set([
+  "/auth/login",
+  "/auth/mfa/verify",
+  "/auth/mfa/email/resend",
+])
 
 const isFailedRotationAuthRecoveryRequest = (config: InternalAxiosRequestConfig): boolean => {
   if (!hasFailedBrowserSessionRotation() || config.method?.toLowerCase() !== "post") {

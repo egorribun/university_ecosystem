@@ -113,6 +113,54 @@ describe("EventDetailEditDialog", () => {
     expect(screen.getByLabelText("events:form.end")).toHaveValue("2026-06-15T12:00")
   })
 
+  it("opens with the latest event instead of a draft captured before a refetch", async () => {
+    language.current = "ru"
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const renderWith = (props: typeof baseProps) => (
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog {...props} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(
+      renderWith({ ...baseProps, open: false, event: { ...baseEvent, about: "Old about" } })
+    )
+    // The About section was edited inline and the detail query refetched.
+    const refreshed = { ...baseEvent, about: "New about", speaker: "Dr. Petrova" }
+    rerender(renderWith({ ...baseProps, open: false, event: refreshed }))
+    rerender(renderWith({ ...baseProps, open: true, event: refreshed }))
+
+    expect(screen.getByLabelText("events:form.speaker")).toHaveValue("Dr. Petrova")
+    await userEvent.setup().click(screen.getByRole("button", { name: "common:buttons.save" }))
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalled())
+    expect(mocks.patch).toHaveBeenCalledWith(
+      "/events/evt-1",
+      expect.objectContaining({ about: "New about", speaker: "Dr. Petrova" })
+    )
+  })
+
+  it("discards an unsaved draft when closed while mounted and resets to the current event on reopen", async () => {
+    const user = userEvent.setup()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const renderWith = (props: typeof baseProps) => (
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog {...props} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(renderWith({ ...baseProps, open: true, event: baseEvent }))
+
+    const titleInput = screen.getByLabelText("events:form.title_en")
+    await user.clear(titleInput)
+    await user.type(titleInput, "Unsaved draft title")
+    expect(titleInput).toHaveValue("Unsaved draft title")
+
+    rerender(renderWith({ ...baseProps, open: false, event: baseEvent }))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+
+    const currentEvent = { ...baseEvent, title_en: "Current event title" }
+    rerender(renderWith({ ...baseProps, open: true, event: currentEvent }))
+    expect(screen.getByLabelText("events:form.title_en")).toHaveValue("Current event title")
+  })
+
   it("does not render the dialog when closed", () => {
     renderDialog({ ...baseProps, open: false })
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
@@ -579,5 +627,37 @@ describe("EventDetailEditDialog", () => {
     expect(onSuccess).not.toHaveBeenCalled()
     expect(onError).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("clears the selected image and preview after saving so reopening does not re-upload it (FE-UI-013)", async () => {
+    const user = userEvent.setup()
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:uploaded-once")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.uploadEventImage.mockResolvedValue("https://cdn.example/new-cover.jpg")
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const renderWith = (open: boolean) => (
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog {...baseProps} open={open} />
+      </QueryClientProvider>
+    )
+
+    try {
+      const { rerender } = render(renderWith(true))
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      await user.upload(input, new File(["img"], "cover.png", { type: "image/png" }))
+      await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+      await waitFor(() => expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1))
+
+      // Reopen dialog and save again without choosing a new file -> upload must NOT re-run.
+      rerender(renderWith(false))
+      rerender(renderWith(true))
+      await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+      await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(2))
+      expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1)
+      expect(revokeObjectUrl).toHaveBeenCalledWith("blob:uploaded-once")
+    } finally {
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
   })
 })

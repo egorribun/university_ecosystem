@@ -200,4 +200,18 @@ describe("NowPlayingCard", () => {
     // duration <= 0 → pct is 0, component still renders.
     expect(screen.getByText("Bohemian Rhapsody")).toBeInTheDocument()
   })
+
+  it("rejects unsafe javascript track and album image URLs", () => {
+    render(
+      <NowPlayingCard
+        data={makeData({
+          track_url: "javascript:alert(1)",
+          album_image_url: "javascript:alert(2)",
+        })}
+      />
+    )
+    expect(screen.getByRole("link")).toHaveAttribute("href", "https://open.spotify.com")
+    expect(screen.queryByRole("img")).not.toBeInTheDocument()
+    expect(screen.getByText("♪")).toBeInTheDocument()
+  })
 })

@@ -172,7 +172,7 @@ async def test_redis_session_backend_update_last_seen_fails() -> None:
     jti = "jti-123"
 
     mock_client = AsyncMock()
-    mock_client.hset.side_effect = RedisError("redis connection failed")
+    mock_client.eval.side_effect = RedisError("redis connection failed")
 
     with patch(
         "app.services.auth.redis_session._get_shared_client", return_value=mock_client
@@ -180,10 +180,11 @@ async def test_redis_session_backend_update_last_seen_fails() -> None:
         # Should catch exception silently
         await backend.update_last_seen(jti)
 
-    mock_client.hset.assert_awaited_once()
-    args = mock_client.hset.await_args.args
-    assert args[:2] == (f"session:v2:{jti}", "last_seen_at")
-    assert datetime.fromisoformat(args[2]).tzinfo == UTC
+    mock_client.eval.assert_awaited_once()
+    args = mock_client.eval.await_args.args
+    assert args[1] == 1
+    assert args[2] == f"session:v2:{jti}"
+    assert datetime.fromisoformat(args[3]).tzinfo == UTC
     mock_client.expire.assert_not_awaited()
 
 

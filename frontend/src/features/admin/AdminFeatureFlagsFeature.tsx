@@ -17,12 +17,16 @@ import { AdminTableScroll } from "./components/AdminTableScroll"
  * succeeded when flagd's ConfigMap was never changed.
  */
 export function AdminFeatureFlagsFeature() {
-  const { data: flags = [], isPending: loading } = useAdminFeatureFlagsQuery()
+  const { data: flags = [], isPending: loading, isError = false } = useAdminFeatureFlagsQuery()
   const { t } = useTranslation("admin")
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
+      <div
+        role="status"
+        aria-label={t("common:loading")}
+        className="flex min-h-screen items-center justify-center"
+      >
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
       </div>
     )
@@ -46,14 +50,22 @@ export function AdminFeatureFlagsFeature() {
           <p>{t("featureFlags.management.notice")}</p>
         </div>
 
-        {flags.length === 0 ? (
+        {isError ? (
+          <div
+            role="alert"
+            className="mb-4 rounded-xl border border-border-subtle bg-surface p-6 text-center text-sm text-(--error-text)"
+          >
+            {t("common:statuses.error")}
+          </div>
+        ) : null}
+        {!isError && flags.length === 0 ? (
           <EmptyState
             className="mx-auto"
             icon={<Flag className="h-7 w-7" aria-hidden="true" />}
             title={t("featureFlags.empty.title")}
             description={t("featureFlags.empty.description")}
           />
-        ) : (
+        ) : flags.length > 0 ? (
           <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface">
             <AdminTableScroll label={t("featureFlags.table.aria")}>
               <table
@@ -123,7 +135,7 @@ export function AdminFeatureFlagsFeature() {
               </table>
             </AdminTableScroll>
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   )

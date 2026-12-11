@@ -8,7 +8,6 @@ vi.mock("web-vitals", () => ({
   onTTFB: vi.fn(),
 }))
 
-import { onCLS, onFCP, onINP, onLCP, onTTFB } from "web-vitals"
 import { initWebVitals, resetWebVitalsForTesting } from "../app/webVitals"
 
 type MutableEnv = ImportMetaEnv & {
@@ -27,35 +26,13 @@ function createEnv(overrides: Partial<MutableEnv> = {}): MutableEnv {
   } as MutableEnv
 }
 
-describe("initWebVitals", () => {
+// General initWebVitals coverage lives in src/app/__tests__/webVitals.test.ts.
+// Retain only the unique `typeof document === "undefined"` SSR branch test here
+// so webVitals.ts keeps 100% branch coverage without duplicating the suite.
+describe("initWebVitals SSR document guard", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetWebVitalsForTesting()
-  })
-
-  it("registers listeners when enabled in production", () => {
-    const result = initWebVitals(createEnv())
-
-    expect(result).toBe(true)
-    expect(onCLS).toHaveBeenCalledTimes(1)
-    expect(onFCP).toHaveBeenCalledTimes(1)
-    expect(onINP).toHaveBeenCalledTimes(1)
-    expect(onLCP).toHaveBeenCalledTimes(1)
-    expect(onTTFB).toHaveBeenCalledTimes(1)
-  })
-
-  it("skips initialization when the feature flag is disabled", () => {
-    const result = initWebVitals(createEnv({ VITE_ENABLE_WEB_VITALS: "false" }))
-
-    expect(result).toBe(false)
-    expect(onCLS).not.toHaveBeenCalled()
-  })
-
-  it("does not run in development mode", () => {
-    const result = initWebVitals(createEnv({ DEV: true, PROD: false, MODE: "development" }))
-
-    expect(result).toBe(false)
-    expect(onCLS).not.toHaveBeenCalled()
   })
 
   it("skips gracefully when the DOM is unavailable", () => {
@@ -64,7 +41,6 @@ describe("initWebVitals", () => {
     try {
       const result = initWebVitals(createEnv())
       expect(result).toBe(false)
-      expect(onCLS).not.toHaveBeenCalled()
     } finally {
       vi.unstubAllGlobals()
     }

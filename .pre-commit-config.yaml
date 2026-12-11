@@ -53,7 +53,7 @@ repos:
     rev: v2.4.0
     hooks:
       - id: mypy
-        name: mypy type-check (auth + services)
+        name: mypy type-check (app)
         args: ["--config-file", "pyproject.toml"]
         # Keep the local hook aligned with CI's strict ``files = ["app"]``
         # contract.  Narrow package filters leave models, schemas, utils and
@@ -67,7 +67,6 @@ repos:
           # mirror the declared runtime driver in this isolated mypy env.
           - "psycopg[binary]>=3.3.3,<4"
           - "types-redis"
-          - "types-passlib"
           - "types-aiofiles"
           - "types-requests"
           - "types-pyyaml"
@@ -81,7 +80,6 @@ repos:
           - "starlette"
           - "nh3"
           - "orjson"
-          - "bcrypt"
           - "pyjwt"
           - "argon2-cffi"
           - "aiofiles"
@@ -113,7 +111,8 @@ repos:
         name: Enforce strong secrets in env files
         entry: python scripts/enforce_secret_strength.py
         language: system
-        files: "(\\.env(\\.example)?|docker-compose\\.yml)$"
+        files: "(\\.env(?:\\.[^/]+)?|docker-compose(?:\\.[^/]+)?\\.ya?ml)$"
+        exclude: "^docker-compose\\.test\\.yml$"
 
       # MOD-28-01: Local gate for Python 2 except syntax (mirrors CI gate MOD-27-01).
       # Cross-platform Python implementation — no bash/WSL dependency (Windows safe).
@@ -158,4 +157,4 @@ repos:
       - id: trivyfs-docker
         name: trivy-fs-scan
         stages: [manual]
-        args: ["--exit-code", "1", "--severity", "CRITICAL,HIGH", "--timeout", "15m", "--skip-dirs", ".venv,.venv313,.git,.claude,.gemini,.secrets,node_modules,frontend/node_modules,frontend/dist,services/gateway/gateway,services/file-processor/cover,.tmp,.pre-commit-cache", "."]
+        args: ["--exit-code", "1", "--severity", "CRITICAL,HIGH", "--ignore-unfixed=false", "--ignorefile", ".trivyignore.yaml", "--timeout", "15m", "--skip-dirs", ".venv,.venv313,.git,.claude,.gemini,.secrets,node_modules,frontend/node_modules,frontend/dist,services/gateway/gateway,services/file-processor/cover,.tmp,.pre-commit-cache", "."]

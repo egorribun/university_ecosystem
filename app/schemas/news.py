@@ -8,6 +8,7 @@ from datetime import datetime
 from pydantic import (
     ConfigDict,
     Field,
+    field_validator,
 )
 
 from app.schemas.common import BaseModel, OrmModel
@@ -48,24 +49,74 @@ class NewsInteractionsOut(BaseModel):
     )
 
 
-class NewsCreate(BaseModel):
+class _NewsInput(BaseModel):
+    @field_validator("title", "title_en", mode="after", check_fields=False)
+    @classmethod
+    def _validate_title_bounds(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if len(value) > 512:
+            raise ValueError("News title must not exceed 512 characters")
+        return value
+
+    @field_validator("content", "content_en", mode="after", check_fields=False)
+    @classmethod
+    def _validate_content_bounds(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if len(value) > 50_000:
+            raise ValueError("News content must not exceed 50000 characters")
+        return value
+
+    @field_validator("image_url", mode="after", check_fields=False)
+    @classmethod
+    def _validate_image_url_bounds(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if len(value) > 2048:
+            raise ValueError("Image URL must not exceed 2048 characters")
+        return value
+
+
+class NewsCreate(_NewsInput):
     title: SanitizedStr
     content: SafeRichText
     title_en: SanitizedInput = None
     content_en: SafeRichText | None = None
     image_url: str | None = None
 
+    @field_validator("title", "content", mode="after")
+    @classmethod
+    def _require_non_empty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Field must not be empty")
+        return value
 
-class NewsUpdate(BaseModel):
+
+class NewsUpdate(_NewsInput):
     title: SanitizedStr | None = None
     content: SafeRichText | None = None
     title_en: SanitizedInput = None
     content_en: SafeRichText | None = None
     image_url: str | None = None
 
+    @field_validator("title", "content", mode="after")
+    @classmethod
+    def _reject_blank_when_provided(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("Field must not be empty")
+        return value
 
-class NewsOut(OrmModel, NewsCreate):
+
+class NewsOut(OrmModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
     id: uuid.UUID
+    title: str
+    content: str
+    title_en: str | None = None
+    content_en: str | None = None
+    image_url: str | None = None
     created_at: datetime
     likes_count: int = 0
     comments_count: int = 0

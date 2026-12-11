@@ -801,6 +801,7 @@ def test_ci_success_only_allows_skips_for_explicit_event_guards() -> None:
         "PRE_COMMIT_SECURITY_RESULT": "${{ needs.pre-commit-security-and-types.result }}",
         "FRONTEND_TESTS_RESULT": "${{ needs.frontend-tests.result }}",
         "BACKEND_TESTS_RESULT": "${{ needs.backend-tests.result }}",
+        "DB_MIGRATION_GATE_RESULT": "${{ needs.db-migration-gate.result }}",
         "GO_TESTS_RESULT": "${{ needs.go-tests.result }}",
         "RUST_TESTS_RESULT": "${{ needs.rust-tests.result }}",
         "BACKEND_TYPE_CHECK_RESULT": "${{ needs.backend-type-check.result }}",
@@ -2385,3 +2386,27 @@ def test_trivy_reassert_executes_and_rejects_each_non_success_outcome(
         result.stdout,
         result.stderr,
     )
+
+
+def test_every_workflow_uv_sync_enforces_frozen_lockfile() -> None:
+    """CI-006: no workflow may run unfrozen uv sync without --frozen."""
+
+    unfrozen: list[str] = []
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        workflow = _workflow(path)
+        for job_id, job in workflow.get("jobs", {}).items():
+            if not isinstance(job, dict):
+                continue
+            for step in job.get("steps", []):
+                if not isinstance(step, dict) or not isinstance(step.get("run"), str):
+                    continue
+                for line in step["run"].splitlines():
+                    stripped = line.strip()
+                    if stripped.startswith("#"):
+                        continue
+                    if (
+                        re.search(r"\buv\s+sync\b", stripped)
+                        and "--frozen" not in stripped
+                    ):
+                        unfrozen.append(f"{path.name}:{job_id}:{stripped}")
+    assert unfrozen == []

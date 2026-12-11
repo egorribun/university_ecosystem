@@ -269,3 +269,61 @@ async def test_metrics_basic_auth_remains_an_independent_protected_surface(
         assert (
             await client.get("/metrics", headers={"authorization": f"Basic {good}"})
         ).status_code == 403
+
+
+def test_mvp_rejects_mismatched_64_char_hmac_signature() -> None:
+    tenant = uuid4()
+    app = FastAPI()
+    app.add_middleware(
+        TenantContextMiddleware,
+        internal_hmac_secret=uuid4().hex,
+        mvp_tenant_id=tenant,
+    )
+    called: list[bool] = []
+
+    @app.get("/probe")
+    async def probe() -> dict[str, bool]:
+        called.append(True)
+        return {"ok": True}
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/probe",
+            headers={
+                "x-user-id": str(uuid4()),
+                "x-session-id": str(uuid4()),
+                "x-tenant-id": str(tenant),
+                "x-internal-signature": "0" * 64,
+            },
+        )
+    assert response.status_code == 401
+    assert not called
+
+
+def test_mvp_bearer_token_validates_payload_and_checks_tenant_claim(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tenant = uuid4()
+    other_tenant = uuid4()
+    app = FastAPI()
+    app.add_middleware(TenantContextMiddleware, mvp_tenant_id=tenant)
+
+    @app.get("/probe")
+    async def probe(request: Request) -> dict[str, str]:
+        return {"tenant": request.state.tenant_id}
+
+    monkeypatch.setattr(
+        "app.services.auth.token_service.decode_token",
+        lambda token: {
+            "sub": str(uuid4()),
+            "jti": str(uuid4()),
+            "tenant_id": str(tenant if token == "matching" else other_tenant),
+        },
+    )
+
+    with TestClient(app) as client:
+        ok = client.get("/probe", headers={"authorization": "Bearer matching"})
+        denied = client.get("/probe", headers={"authorization": "Bearer foreign"})
+    assert ok.status_code == 200
+    assert ok.json() == {"tenant": str(tenant)}
+    assert denied.status_code == 401

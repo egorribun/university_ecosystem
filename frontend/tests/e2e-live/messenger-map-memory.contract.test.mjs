@@ -442,8 +442,14 @@ test("the map fixture is the pinned style and URL of the map long-task acceptanc
     /page\.route\(`https:\/\/\$\{MAP_LIVE_RESOURCE_HOST\}\/data\/v3\/\*\*`/u
   )
   assert.equal([...mapResources.matchAll(/page\.route\(/gu)].length, 2)
-  assert.match(mapFeature, /data-testid="map-activation-placeholder"/u)
-  assert.match(mapFeature, /const \[mapReady, setMapReady\] = useState\(false\)/u)
+  // Every visit loads the map with the page; its placeholder is only a loading state.
+  assert.match(mapFeature, /data-testid="map-loading-placeholder"/u)
+  assert.doesNotMatch(mapFeature, /map-activation-placeholder|setMapReady/u)
+  assert.match(mapResources, /export function waitForMapResources\(page: Page\)/u)
+  assert.match(
+    mapResources,
+    /await mapResources\s+const canvas = page\.locator\("\.maplibregl-canvas"\)/u
+  )
 })
 
 test("messenger and map cycles use real SPA navigation and the shared heap helper", () => {
@@ -469,7 +475,7 @@ test("messenger and map cycles use real SPA navigation and the shared heap helpe
   assert.match(spec, /await trigger\.click\(\)[\s\S]*?await page\.goBack\(\)/u)
   assert.match(
     spec,
-    /await page\.goBack\(\)[\s\S]*?await activateLiveMap\(page, pendingMapRequests\)[\s\S]*?await page\.goForward\(\)/u
+    /const mapResources = waitForMapResources\(page\)\s+await page\.goBack\(\)[\s\S]*?await waitForLiveMap\(page, pendingMapRequests, mapResources\)[\s\S]*?await page\.goForward\(\)/u
   )
   assert.match(spec, /await expect\(canvas\)\.toHaveCount\(0\)/u)
   assert.match(

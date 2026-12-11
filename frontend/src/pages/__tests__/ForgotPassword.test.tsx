@@ -82,6 +82,7 @@ describe("ForgotPassword page", () => {
     expect(error).toHaveAttribute("role", "alert")
     expect(emailInput).toHaveAttribute("aria-describedby", error.id)
     expect(emailInput.closest("form")).toHaveAttribute("autocomplete", "on")
+    expect(emailInput.closest("form")).toHaveAttribute("novalidate")
     expect(screen.getByRole("button", { name: tAuth("forgot.sendLink") })).toBeDisabled()
   })
 
@@ -428,6 +429,26 @@ describe("ForgotPassword behaviour details", () => {
     expect(hint).not.toHaveClass("opacity-strong")
     expect(screen.getByRole("link", { name: tAuth("actions.backToLogin") })).toBeInTheDocument()
     expect(screen.queryByText(tAuth("forgot.subtitle"))).not.toBeInTheDocument()
+  })
+
+  it("moves focus to the screen title when the result replaces the form and back", async () => {
+    vi.useFakeTimers()
+    await renderForgot()
+    await changeEmail("user@example.com", { blur: true })
+    await clickSend()
+
+    const heading = screen.getByRole("heading", { level: 1, name: tAuth("forgot.title") })
+    expect(heading).toHaveFocus()
+    heading.blur()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    await act(async () => {
+      fireEvent.click(retryButton())
+    })
+
+    expect(heading).toHaveFocus()
   })
 
   it("counts the resend cooldown down one second at a time", async () => {

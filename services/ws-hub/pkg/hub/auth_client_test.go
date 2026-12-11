@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -25,7 +26,10 @@ func TestIsValidUUID(t *testing.T) {
 		{"garbage", "not-a-uuid", false},
 		{"sql injection attempt", "550e8400-e29b-41d4-a716-446655440000; DROP TABLE users", false},
 		{"too long", "550e8400-e29b-41d4-a716-446655440000-extra", false},
-		{"invalid format", "550e8400e29b41d4a716446655440000", true}, // pragma: allowlist secret
+		{"non-canonical 32-hex rejected", strings.Repeat("a", 32), false},
+		{"uppercase rejected", "550E8400-E29B-41D4-A716-446655440000", false},
+		{"braced rejected", "{550e8400-e29b-41d4-a716-446655440000}", false},
+		{"urn rejected", "urn:uuid:550e8400-e29b-41d4-a716-446655440000", false},
 	}
 
 	for _, tt := range tests {

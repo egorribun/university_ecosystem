@@ -1,6 +1,9 @@
 # Keep all caller-controlled values in the step environment.
 # Interpolating them into PowerShell source would turn a
 # reusable-workflow input into executable runner code.
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
 $parallelWorkers = [int]$env:PARALLEL_WORKERS
 $parallelArgs = @()
 if ($parallelWorkers -ne -1) {

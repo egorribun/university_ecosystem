@@ -69,7 +69,9 @@ export function PageErrorFallback({
         <p className="text-text-secondary">{t("system:pageError.description")}</p>
         {import.meta.env.DEV && error && (
           <details className="mt-4 text-left">
-            <summary className="cursor-pointer text-sm text-text-secondary">Error details</summary>
+            <summary className="cursor-pointer text-sm text-text-secondary">
+              {t("common:errorBoundary.details")}
+            </summary>
             <div className="mt-2 overflow-auto rounded-lg border border-border-subtle bg-surface-hover p-3 text-left text-xs font-mono">
               {(() => {
                 const apiError = extractApiError(error)

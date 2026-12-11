@@ -20,7 +20,6 @@ import i18n from "../../i18n/config"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 
 const tAuth = (key: string, options: Record<string, unknown> = {}) => i18n.t(`auth:${key}`, options)
-const tCommon = (key: string) => i18n.t(`common:${key}`)
 const matchText = (text: string) => (content: string) => content.startsWith(text)
 
 type ResetTestRouter = ReturnType<typeof createRouter>
@@ -119,6 +118,12 @@ const renderWithToken = () =>
   })
 
 describe("ResetPassword page", () => {
+  it("renders the reset password form with noValidate so valibot owns validation", async () => {
+    await renderWithToken()
+    const passwordInput = await screen.findByLabelText(matchText(tAuth("fields.password")))
+    expect(passwordInput.closest("form")).toHaveAttribute("novalidate")
+  })
+
   afterEach(() => {
     cleanup()
   })
@@ -181,12 +186,22 @@ describe("ResetPassword page", () => {
     }
   })
 
-  it("propagates API errors to the user", async () => {
-    server.use(
-      http.post("*/password/reset", () =>
-        HttpResponse.json({ detail: tAuth("reset.invalidLink") }, { status: 400 })
-      )
-    )
+  it.each([
+    ["an invalid or expired link", "The reset link is invalid or has expired"],
+    [
+      "a breached password",
+      "This password has appeared in data breaches. Choose a different password.",
+    ],
+    [
+      "a breach check outage",
+      "Unable to check the password against the breach database. Try again later.",
+    ],
+    [
+      "a password policy failure",
+      "Некорректный запрос: Пароль слишком простой. Используйте более сложный пароль.",
+    ],
+  ])("shows the server's localized reason for %s", async (_label, detail) => {
+    server.use(http.post("*/password/reset", () => HttpResponse.json({ detail }, { status: 400 })))
 
     const user = userEvent.setup()
     await renderWithToken()
@@ -198,11 +213,92 @@ describe("ResetPassword page", () => {
     )
     await user.click(screen.getByRole("button", { name: tAuth("reset.saveButton") }))
 
-    expect(await screen.findByText(tAuth("reset.invalidLink"))).toBeInTheDocument()
+    expect(await screen.findByText(detail)).toBeInTheDocument()
+    expect(screen.queryByText(tAuth("reset.errorGeneric"))).not.toBeInTheDocument()
   })
 
-  it("uses the generic message for a non-object transport failure", async () => {
-    const post = vi.spyOn(api, "post").mockRejectedValueOnce("offline")
+  it.each([
+    [
+      "a password over the length limit",
+      [{ type: "string_too_long", loc: ["body", "password"], msg: "too long" }],
+      "reset-password-error",
+      "Password must be at most 200 characters",
+    ],
+    [
+      "a rejected token",
+      [{ type: "string_type", loc: ["body", "token"], msg: "not a string" }],
+      null,
+      "The reset link is invalid.",
+    ],
+    [
+      "an input the form does not have",
+      [{ type: "extra_forbidden", loc: ["body", "email"], msg: "extra" }],
+      null,
+      "Check the entered data.",
+    ],
+  ])("shows a 422 for %s in the form's own words", async (_label, detail, errorId, message) => {
+    server.use(http.post("*/password/reset", () => HttpResponse.json({ detail }, { status: 422 })))
+
+    const user = userEvent.setup()
+    await renderWithToken()
+
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), "Password123!")
+    await user.type(
+      screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))),
+      "Password123!"
+    )
+    await user.click(screen.getByRole("button", { name: tAuth("reset.saveButton") }))
+
+    const feedback = await screen.findByText(message)
+    expect(feedback).toHaveAttribute("role", "alert")
+    if (errorId) expect(feedback).toHaveAttribute("id", errorId)
+    else expect(feedback).not.toHaveAttribute("id")
+    expect(screen.queryByText(tAuth("reset.errorGeneric"))).not.toBeInTheDocument()
+  })
+
+  it("reports a throttled reset at once with its Retry-After wait", async () => {
+    let requests = 0
+    server.use(
+      http.post("*/password/reset", () => {
+        requests += 1
+        return HttpResponse.json(
+          { detail: "Rate limit exceeded" },
+          { status: 429, headers: { "Retry-After": "90" } }
+        )
+      })
+    )
+
+    const user = userEvent.setup()
+    await renderWithToken()
+
+    await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), "Password123!")
+    await user.type(
+      screen.getByLabelText(matchText(tAuth("fields.confirmPassword"))),
+      "Password123!"
+    )
+    await user.click(screen.getByRole("button", { name: tAuth("reset.saveButton") }))
+
+    expect(
+      await screen.findByText("Too many attempts. Try again in 2 minutes.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Rate limit exceeded")).not.toBeInTheDocument()
+    // The client does not retry the 429 behind the Retry-After window.
+    expect(requests).toBe(1)
+  })
+
+  it.each([
+    [
+      "a network error",
+      () => server.use(http.post("*/password/reset", () => HttpResponse.error())),
+    ],
+    [
+      "a non-HTTP failure",
+      () => {
+        vi.spyOn(api, "post").mockRejectedValueOnce("offline")
+      },
+    ],
+  ])("asks to try again later after %s instead of blaming the link", async (_label, arrange) => {
+    arrange()
     const user = userEvent.setup()
     await renderWithToken()
     await user.type(screen.getByLabelText(matchText(tAuth("fields.password"))), "Password123!")
@@ -213,8 +309,8 @@ describe("ResetPassword page", () => {
 
     await user.click(screen.getByRole("button", { name: tAuth("reset.saveButton") }))
 
-    expect(await screen.findByText(tAuth("reset.errorGeneric"))).toBeInTheDocument()
-    post.mockRestore()
+    expect(await screen.findByText(tAuth("messages.serviceUnavailable"))).toBeInTheDocument()
+    expect(screen.queryByText(tAuth("reset.errorGeneric"))).not.toBeInTheDocument()
   })
 
   it("submits the new password and shows success state", async () => {
@@ -486,17 +582,21 @@ describe("ResetPassword page", () => {
 
     await user.type(password, "short")
     await user.tab()
-    expect(await screen.findByText("Password must be at least 8 characters")).toBeInTheDocument()
+    expect(await screen.findByText("Password must be at least 12 characters")).toBeInTheDocument()
 
     passwordAnalysis.score = 0
     await user.clear(password)
     await user.type(password, "Password123!")
-    await waitFor(() => expect(screen.getByText(tCommon("strength.very_weak"))).toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByText(tAuth("register.passwordStrengthLevel.veryWeak"))).toBeInTheDocument()
+    )
 
     passwordAnalysis.score = 2
     await user.clear(password)
     await user.type(password, "Password456!")
-    await waitFor(() => expect(screen.getByText(tCommon("strength.medium"))).toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByText(tAuth("register.passwordStrengthLevel.medium"))).toBeInTheDocument()
+    )
 
     await user.type(confirmPassword, "Different123!")
     await user.tab()
@@ -504,8 +604,8 @@ describe("ResetPassword page", () => {
     fetchMock.mockRestore()
   })
 
-  it("uses the generic error when reset API detail is absent", async () => {
-    server.use(http.post("*/password/reset", () => HttpResponse.json({}, { status: 500 })))
+  it("uses the generic error when a rejection has no detail", async () => {
+    server.use(http.post("*/password/reset", () => HttpResponse.json({}, { status: 400 })))
     const user = userEvent.setup()
     await renderWithToken()
 
@@ -552,6 +652,9 @@ describe("ResetPassword behaviour details", () => {
   const passwordInput = () => screen.getByLabelText(matchText(tAuth("fields.password")))
   const confirmInput = () => screen.getByLabelText(matchText(tAuth("fields.confirmPassword")))
   const feedbackIcon = (container: HTMLElement) => container.querySelector(".lucide-shield-check")
+  /** The shared strength meter's bar; the row's text is what assistive technology reads. */
+  const strengthBar = () =>
+    document.querySelector<HTMLElement>('[data-password-strength] > [role="progressbar"]')
   const mockBreachRange = (body = "", status = 200) =>
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(body, { status }))
   const mockReducedMotion = () =>
@@ -668,7 +771,7 @@ describe("ResetPassword behaviour details", () => {
     expect(screen.getByRole("link", { name: tAuth("reset.linkHelp") })).toBeInTheDocument()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(screen.queryByText(tAuth("messages.capsLock"))).not.toBeInTheDocument()
-    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument()
+    expect(strengthBar()).toBeNull()
     expect(feedbackIcon(container)).toBeNull()
     expect(passwordInput()).toHaveAttribute("type", "password")
     expect(confirmInput()).toHaveAttribute("type", "password")
@@ -684,9 +787,12 @@ describe("ResetPassword behaviour details", () => {
     await user.type(passwordInput(), "short")
     await user.tab()
     await waitFor(() => expect(passwordInput()).toHaveAttribute("aria-invalid", "true"))
-    const passwordError = screen.getByText("Password must be at least 8 characters")
+    const passwordError = screen.getByText("Password must be at least 12 characters")
     expect(passwordError).toHaveAttribute("role", "alert")
-    expect(passwordInput()).toHaveAttribute("aria-describedby", passwordError.id)
+    expect(passwordInput()).toHaveAttribute(
+      "aria-describedby",
+      `reset-password-hint ${passwordError.id}`
+    )
 
     await user.clear(passwordInput())
     await user.type(passwordInput(), "Password123!")
@@ -696,6 +802,69 @@ describe("ResetPassword behaviour details", () => {
     const confirmError = screen.getByText("Passwords do not match")
     expect(confirmError).toHaveAttribute("role", "alert")
     expect(confirmInput()).toHaveAttribute("aria-describedby", confirmError.id)
+  })
+
+  it("states the policy and checks each of its rules under the new password", async () => {
+    mockBreachRange()
+    const user = userEvent.setup()
+    await renderWithToken()
+    const states = () =>
+      [...document.querySelectorAll("[data-requirement]")].map((item) => [
+        item.getAttribute("data-requirement"),
+        item.getAttribute("data-met"),
+      ])
+    const rules = ["length", "uppercase", "lowercase", "digit", "special", "match"]
+
+    expect(document.getElementById("reset-password-hint")?.textContent).toBe(
+      "At least 12 characters with upper- and lowercase letters, a digit and a special character. Common or leaked passwords are rejected."
+    )
+    expect(passwordInput()).toHaveAttribute("aria-describedby", "reset-password-hint")
+    expect(states()).toEqual(rules.map((rule) => [rule, "false"]))
+
+    await user.type(passwordInput(), "password1")
+    expect(states()).toEqual([
+      ["length", "false"],
+      ["uppercase", "false"],
+      ["lowercase", "true"],
+      ["digit", "true"],
+      ["special", "false"],
+      ["match", "false"],
+    ])
+
+    await user.clear(passwordInput())
+    await user.type(passwordInput(), "Password123!")
+    await user.type(confirmInput(), "Password123!")
+    expect(states()).toEqual(rules.map((rule) => [rule, "true"]))
+  })
+
+  it("shows the localized rule a server rejection of the new password names", async () => {
+    server.use(
+      http.post("*/password/reset", () =>
+        HttpResponse.json(
+          {
+            detail: "Bad request: Password is too weak",
+            code: "password_rejected",
+            reason: "password_too_weak",
+          },
+          { status: 400 }
+        )
+      )
+    )
+    mockBreachRange()
+    const user = userEvent.setup()
+    await renderWithToken()
+
+    await fillMatchingPasswords(user)
+
+    const passwordError = await screen.findByText(
+      "Too easy to guess. Avoid common words and patterns"
+    )
+    expect(passwordError).toHaveAttribute("id", "reset-password-error")
+    expect(passwordInput()).toHaveAttribute(
+      "aria-describedby",
+      "reset-password-hint reset-password-error"
+    )
+    expect(screen.queryByText(/Bad request/)).not.toBeInTheDocument()
   })
 
   it("shows the success copy with a way back to sign in", async () => {
@@ -734,7 +903,7 @@ describe("ResetPassword behaviour details", () => {
 
     await fillMatchingPasswords(user)
 
-    expect(await screen.findByText(tAuth("reset.errorGeneric"))).toBeInTheDocument()
+    expect(await screen.findByText(tAuth("messages.serviceUnavailable"))).toBeInTheDocument()
     expect(router.state.location.hash).toBe(`token=${encodeURIComponent(token)}`)
     const submitButton = screen.getByRole("button", { name: tAuth("reset.saveButton") })
     expect(submitButton).toBeEnabled()
@@ -821,24 +990,27 @@ describe("ResetPassword behaviour details", () => {
   })
 
   it.each([
-    [0, "strength.very_weak", 10],
-    [1, "strength.weak", 30],
-    [2, "strength.medium", 55],
-    [3, "strength.strong", 75],
-    [4, "strength.very_strong", 100],
-  ] as const)("renders score %i as %s at %i percent", async (score, labelKey, percent) => {
+    [0, "veryWeak", 10],
+    [1, "weak", 30],
+    [2, "medium", 55],
+    [3, "good", 75],
+    [4, "excellent", 100],
+  ] as const)("renders score %i as %s at %i percent", async (score, level, percent) => {
     passwordAnalysis.score = score
     mockBreachRange()
     await renderWithToken()
 
     fireEvent.change(passwordInput(), { target: { value: "Password123!" } })
 
-    const progress = await screen.findByRole("progressbar")
-    expect(progress).toHaveAttribute("aria-valuenow", String(percent))
+    // The shared meter (registration's): reserved at once, filled by the score.
+    await waitFor(() => expect(strengthBar()).toHaveAttribute("aria-valuenow", String(percent)))
+    const progress = strengthBar()!
+    expect(progress).toHaveAttribute("aria-hidden", "true")
+    const label = tAuth(`register.passwordStrengthLevel.${level}`)
     expect(progress.firstElementChild).toHaveClass(
       score < 2 ? "bg-error-text" : score === 2 ? "bg-warning-text" : "bg-success-text"
     )
-    expect(screen.getByText(tCommon(labelKey))).toBeInTheDocument()
+    expect(screen.getByText(label)).toBeInTheDocument()
     expect(screen.getByText(tAuth("register.passwordStrength"))).toBeInTheDocument()
   })
 
@@ -870,7 +1042,7 @@ describe("ResetPassword behaviour details", () => {
 
     fireEvent.change(passwordInput(), { target: { value: "Password123!" } })
 
-    expect(await screen.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "75")
+    await waitFor(() => expect(strengthBar()).toHaveAttribute("aria-valuenow", "75"))
     expect(feedbackIcon(container)).toBeNull()
   })
 
@@ -880,13 +1052,14 @@ describe("ResetPassword behaviour details", () => {
 
     fireEvent.change(passwordInput(), { target: { value: "Password123!" } })
     expect(await screen.findByText(tAuth("reset.pwnedWarning"))).toBeInTheDocument()
-    expect(screen.getByRole("progressbar")).toBeInTheDocument()
+    expect(strengthBar()).toHaveAttribute("aria-valuenow")
     expect(feedbackIcon(container)).not.toBeNull()
 
     fireEvent.change(passwordInput(), { target: { value: "" } })
 
     await waitFor(() => {
-      expect(screen.queryByRole("progressbar")).not.toBeInTheDocument()
+      // An empty password gives the meter's row up.
+      expect(strengthBar()).toBeNull()
       expect(screen.queryByText(tAuth("reset.pwnedWarning"))).not.toBeInTheDocument()
       expect(feedbackIcon(container)).toBeNull()
     })
@@ -903,7 +1076,9 @@ describe("ResetPassword behaviour details", () => {
     fireEvent.change(passwordInput(), { target: { value: "Password456!" } })
 
     await waitFor(() => {
-      expect(screen.queryByRole("progressbar")).not.toBeInTheDocument()
+      // The row keeps its place for the typed password but shows no level.
+      expect(strengthBar()).not.toHaveAttribute("aria-valuenow")
+      expect(strengthBar()?.parentElement).toHaveClass("invisible")
       expect(feedbackIcon(container)).toBeNull()
     })
   })
@@ -940,7 +1115,9 @@ describe("ResetPassword behaviour details", () => {
           feedback: { warning: "", suggestions: [] },
         })
       })
-      expect(await screen.findByText(tCommon("strength.very_strong"))).toBeInTheDocument()
+      expect(
+        await screen.findByText(tAuth("register.passwordStrengthLevel.excellent"))
+      ).toBeInTheDocument()
 
       await act(async () => {
         if (outcome === "resolve") {
@@ -953,8 +1130,10 @@ describe("ResetPassword behaviour details", () => {
         }
       })
 
-      expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100")
-      expect(screen.getByText(tCommon("strength.very_strong"))).toBeInTheDocument()
+      expect(strengthBar()).toHaveAttribute("aria-valuenow", "100")
+      expect(
+        screen.getByText(tAuth("register.passwordStrengthLevel.excellent"))
+      ).toBeInTheDocument()
     }
   )
 
@@ -991,7 +1170,7 @@ describe("ResetPassword behaviour details", () => {
   it.each([
     ["null", null],
     ["a response without data", { response: {} }],
-  ])("uses the generic error when the reset request rejects with %s", async (_label, error) => {
+  ])("asks to try again later when the reset request rejects with %s", async (_label, error) => {
     vi.spyOn(api, "post").mockRejectedValueOnce(error)
     mockBreachRange()
     const user = userEvent.setup()
@@ -999,7 +1178,7 @@ describe("ResetPassword behaviour details", () => {
 
     await fillMatchingPasswords(user)
 
-    expect(await screen.findByText(tAuth("reset.errorGeneric"))).toBeInTheDocument()
+    expect(await screen.findByText(tAuth("messages.serviceUnavailable"))).toBeInTheDocument()
   })
 
   it("does not send a reset request without a token", async () => {
@@ -1102,7 +1281,7 @@ describe("ResetPassword behaviour details", () => {
     expect(router.state.location.state).not.toHaveProperty("resetPasswordToken")
     await fillMatchingPasswords(user)
 
-    expect(await screen.findByText(tAuth("reset.errorGeneric"))).toBeInTheDocument()
+    expect(await screen.findByText(tAuth("messages.serviceUnavailable"))).toBeInTheDocument()
     expect(screen.getByRole("button", { name: tAuth("reset.saveButton") })).toBeEnabled()
     await user.click(screen.getByRole("button", { name: tAuth("reset.saveButton") }))
 
@@ -1195,7 +1374,7 @@ describe("ResetPassword behaviour details", () => {
 
     await fillMatchingPasswords(user)
 
-    expect(await screen.findByText(tAuth("reset.errorGeneric"))).toBeInTheDocument()
+    expect(await screen.findByText(tAuth("messages.serviceUnavailable"))).toBeInTheDocument()
     expect(router.state.location.search).not.toHaveProperty("token")
     const submitButton = screen.getByRole("button", { name: tAuth("reset.saveButton") })
     expect(submitButton).toBeEnabled()
@@ -1691,7 +1870,7 @@ describe("ResetPassword behaviour details", () => {
       expect(payloads).toEqual([])
 
       await fillMatchingPasswords(user)
-      expect(await screen.findByText(tAuth("reset.errorGeneric"))).toBeInTheDocument()
+      expect(await screen.findByText(tAuth("messages.serviceUnavailable"))).toBeInTheDocument()
       expect(router.state.location.hash).toBe("tab=security")
 
       await user.click(screen.getByRole("button", { name: tAuth("reset.saveButton") }))
@@ -1797,7 +1976,7 @@ describe("ResetPassword behaviour details", () => {
       expect(JSON.stringify(router.state.location.state)).not.toContain(transit)
 
       await fillMatchingPasswords(user)
-      expect(await screen.findByText(tAuth("reset.errorGeneric"))).toBeInTheDocument()
+      expect(await screen.findByText(tAuth("messages.serviceUnavailable"))).toBeInTheDocument()
       expect(router.state.location.hash).toBe(canonicalHash)
 
       const restoredPath = router.state.location.href
@@ -2035,8 +2214,15 @@ describe("reset password validation locale regression", () => {
       await user.type(password, "short")
       await user.tab()
       await waitFor(() => expect(password).toHaveAttribute("aria-invalid", "true"))
-      const error = document.getElementById(password.getAttribute("aria-describedby")!)
-      expect(error?.textContent).toBe("Пароль должен содержать не менее 8 символов")
+      expect(password.getAttribute("aria-describedby")).toBe(
+        "reset-password-hint reset-password-error"
+      )
+      expect(document.getElementById("reset-password-hint")?.textContent).toBe(
+        "Не менее 12 символов: заглавные и строчные буквы, цифра и спецсимвол. Простые и утёкшие пароли не принимаются."
+      )
+      expect(document.getElementById("reset-password-error")?.textContent).toBe(
+        "Пароль должен содержать не менее 12 символов"
+      )
     } finally {
       cleanup()
       await i18n.changeLanguage("en")

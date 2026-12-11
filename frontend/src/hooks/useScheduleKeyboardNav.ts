@@ -16,6 +16,8 @@ interface UseScheduleKeyboardNavOptions {
   onEdit?: () => void
   /** Callback to delete lesson */
   onDelete?: () => void
+  /** Callback when selection is cleared via Escape */
+  onClear?: () => void
   /** Callback to toggle shortcuts overlay */
   onToggleShortcuts?: () => void
   /** Whether keyboard nav is enabled */
@@ -35,6 +37,7 @@ export function useScheduleKeyboardNav({
   onOpen,
   onEdit,
   onDelete,
+  onClear,
   onToggleShortcuts,
   enabled = true,
 }: UseScheduleKeyboardNavOptions) {
@@ -79,11 +82,15 @@ export function useScheduleKeyboardNav({
       ) {
         return
       }
-      // Do not consume keys from form controls.
+      // Do not consume keys from form controls, contentEditable regions, or ARIA widgets.
       if (
         target.tagName === "INPUT" ||
         target.tagName === "TEXTAREA" ||
-        target.tagName === "SELECT"
+        target.tagName === "SELECT" ||
+        (target instanceof Element &&
+          target.closest(
+            "[contenteditable=''], [contenteditable='true'], [role='combobox'], [role='listbox'], [role='menu'], [role='menubar'], [role='tablist'], [role='radiogroup']"
+          ))
       ) {
         return
       }
@@ -141,6 +148,7 @@ export function useScheduleKeyboardNav({
         case "Escape":
           e.preventDefault()
           setActiveCell(null)
+          onClear?.()
           break
       }
     },
@@ -154,6 +162,7 @@ export function useScheduleKeyboardNav({
       onOpen,
       onEdit,
       onDelete,
+      onClear,
       onToggleShortcuts,
     ]
   )

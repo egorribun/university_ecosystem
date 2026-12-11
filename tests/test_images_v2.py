@@ -1,4 +1,3 @@
-import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch, sentinel
 
@@ -48,29 +47,16 @@ def test_optimize_image_svg_passthrough():
 
 def test_images_vips_import_error():
     """Test importing app.utils.images when images_vips is not available."""
-    # Force reload to test import error exception block
-    if "app.utils.images" in sys.modules:
-        del sys.modules["app.utils.images"]
-    if "app.utils.images_vips" in sys.modules:
-        del sys.modules["app.utils.images_vips"]
+    import importlib.util
 
+    spec = importlib.util.find_spec("app.utils.images")
+    assert spec is not None and spec.loader is not None
+    isolated = importlib.util.module_from_spec(spec)
     with patch.dict("sys.modules", {"app.utils.images_vips": None}):
-        import app.utils.images as test_img_mod
+        spec.loader.exec_module(isolated)
 
-        assert test_img_mod.VIPS_AVAILABLE is False
-        assert test_img_mod.optimize_image_vips is None
-
-    # Restore default state by reloading again without mock
-    if "app.utils.images" in sys.modules:
-        del sys.modules["app.utils.images"]
-    if "app.utils.images_vips" in sys.modules:
-        del sys.modules["app.utils.images_vips"]
-
-    import app.utils.images as restored_img_mod
-
-    # Update global reference for other tests in this file
-    global img_mod
-    img_mod = restored_img_mod
+    assert isolated.VIPS_AVAILABLE is False
+    assert isolated.optimize_image_vips is None
 
 
 def test_resolve_resample_filter_fallbacks():

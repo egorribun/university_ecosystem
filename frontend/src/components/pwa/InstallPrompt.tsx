@@ -16,6 +16,7 @@ import { Button } from "@/components/settings/SettingsUI"
 import { Card } from "@/components/ui/Card"
 import { useAuthUser } from "@/stores/useAuthStore"
 import { useAnnouncer } from "@/components/ui/LiveRegionProvider"
+import useMediaQuery from "@/hooks/useMediaQuery"
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms?: string[]
@@ -112,6 +113,7 @@ export default function InstallPrompt() {
   const { t } = useTranslation(["system", "navigation", "notifications", "common"])
   const { announce } = useAnnouncer()
   const user = useAuthUser()
+  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const userId = user?.id
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [installVisible, setInstallVisible] = useState(false)
@@ -316,7 +318,8 @@ export default function InstallPrompt() {
     Boolean(userId) &&
     pushSupported &&
     notificationPermission === "default" &&
-    !/^\/(?:login|register)(?:\/|$)/.test(window.location.pathname) &&
+    (typeof window === "undefined" ||
+      !/^\/(?:login|register)(?:\/|$)/.test(window.location.pathname)) &&
     import.meta.env.VITE_LHCI !== "true"
   const shouldRenderPrompt = showInstallPanel || showPushPanel
 
@@ -369,9 +372,10 @@ export default function InstallPrompt() {
           <m.div
             key="install-prompt-root"
             variants={ANIMATION_VARIANTS}
-            initial="initial"
+            initial={prefersReducedMotion ? false : "initial"}
             animate="animate"
             exit="exit"
+            transition={prefersReducedMotion ? { duration: 0 } : undefined}
             className="fixed bottom-[calc(env(safe-area-inset-bottom)+5rem)] right-4 left-4 sm:bottom-6 sm:left-auto sm:right-6 z-toast w-auto max-w-[24rem] pointer-events-none"
             style={
               visualViewportPanel
@@ -409,18 +413,19 @@ export default function InstallPrompt() {
                     <div className="flex items-start justify-between gap-4">
                       <div className="flex items-center gap-3">
                         <div className="rounded-lg bg-brand-subtle p-2.5 text-brand">
-                          <Download className="h-5 w-5" />
+                          <Download className="h-5 w-5" aria-hidden="true" />
                         </div>
                         <h2 className="text-base font-semibold tracking-tight text-text-primary">
                           {t("system:installPrompt.installTitle", { appName })}
                         </h2>
                       </div>
                       <button
+                        type="button"
                         onClick={handleInstallDismiss}
                         aria-label={t("system:installPrompt.closeOffer")}
                         className={PROMPT_CLOSE_CLASS}
                       >
-                        <X className="h-5 w-5" />
+                        <X className="h-5 w-5" aria-hidden="true" />
                       </button>
                     </div>
                     <p className="text-sm leading-relaxed text-text-secondary">
@@ -452,18 +457,19 @@ export default function InstallPrompt() {
                     <div className="flex items-start justify-between gap-4">
                       <div className="flex items-center gap-3">
                         <div className="rounded-lg bg-brand-subtle p-2.5 text-brand">
-                          <Bell className="h-5 w-5" />
+                          <Bell className="h-5 w-5" aria-hidden="true" />
                         </div>
                         <h2 className="text-base font-semibold tracking-tight text-text-primary">
                           {t("system:installPrompt.notificationsTitle")}
                         </h2>
                       </div>
                       <button
+                        type="button"
                         onClick={handlePushDismiss}
                         aria-label={t("system:installPrompt.notificationsClose")}
                         className={PROMPT_CLOSE_CLASS}
                       >
-                        <X className="h-5 w-5" />
+                        <X className="h-5 w-5" aria-hidden="true" />
                       </button>
                     </div>
 
@@ -501,9 +507,10 @@ export default function InstallPrompt() {
       <AnimatePresence>
         {feedback && (
           <m.div
-            initial={FEEDBACK_VARIANTS.initial}
+            initial={prefersReducedMotion ? false : FEEDBACK_VARIANTS.initial}
             animate={FEEDBACK_VARIANTS.animate}
             exit={FEEDBACK_VARIANTS.exit}
+            transition={prefersReducedMotion ? { duration: 0 } : undefined}
             className="fixed inset-x-0 top-24 z-toast mx-auto w-full max-w-[24rem] px-6"
           >
             <div
@@ -517,17 +524,18 @@ export default function InstallPrompt() {
               )}
             >
               {feedback.severity === "error" ? (
-                <AlertTriangle className="h-5 w-5 shrink-0" />
+                <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
               ) : (
-                <CheckCircle2 className="h-5 w-5 shrink-0" />
+                <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
               )}
               <p className="flex-1 text-sm font-medium">{feedback.text}</p>
               <button
+                type="button"
                 onClick={handleFeedbackClose}
                 aria-label={t("common:buttons.close")}
                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg opacity-strong transition-opacity hover:opacity-100"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           </m.div>
@@ -537,13 +545,17 @@ export default function InstallPrompt() {
       <AnimatePresence>
         {updateToastOpen && (
           <m.div
-            initial={UPDATE_TOAST_VARIANTS.initial}
+            initial={prefersReducedMotion ? false : UPDATE_TOAST_VARIANTS.initial}
             animate={UPDATE_TOAST_VARIANTS.animate}
             exit={UPDATE_TOAST_VARIANTS.exit}
+            transition={prefersReducedMotion ? { duration: 0 } : undefined}
             className="fixed inset-x-0 bottom-24 z-toast mx-auto w-full max-w-[28rem] px-6"
           >
             <div className="flex items-center gap-3 rounded-lg border border-border-subtle bg-surface-raised py-2 pl-4 pr-2 text-text-primary shadow-md">
-              <RefreshCw className="h-5 w-5 shrink-0 text-brand animate-spin-slow" />
+              <RefreshCw
+                className="h-5 w-5 shrink-0 text-brand animate-spin motion-reduce:animate-none"
+                aria-hidden="true"
+              />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium">{t("system:installPrompt.updateAvailable")}</p>
               </div>
@@ -551,11 +563,12 @@ export default function InstallPrompt() {
                 {t("system:installPrompt.reload")}
               </Button>
               <button
+                type="button"
                 onClick={handleCloseUpdateToast}
                 aria-label={t("common:buttons.close")}
                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           </m.div>

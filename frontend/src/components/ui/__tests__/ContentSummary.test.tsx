@@ -1,10 +1,13 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, screen } from "@testing-library/react"
 
 import { ContentSummary } from "@/components/ui/ContentSummary"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 
 describe("ContentSummary", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
   it("renders children only when there is no summary and not loading", async () => {
     await renderWithRouter({
       ui: () => (
@@ -51,5 +54,28 @@ describe("ContentSummary", () => {
     // loading branch → read-more button is gated out; children stay collapsed.
     expect(screen.queryByRole("button")).not.toBeInTheDocument()
     expect(screen.queryByText("Full content body")).not.toBeInTheDocument()
+  })
+
+  it("expands with zero-duration motion when reduced motion is preferred", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+    }))
+    await renderWithRouter({
+      ui: () => (
+        <ContentSummary summary="Summary under reduced motion">
+          <p>Expanded body</p>
+        </ContentSummary>
+      ),
+      authProvider: false,
+    })
+    fireEvent.click(screen.getByRole("button"))
+    expect(screen.getByText("Expanded body")).toBeInTheDocument()
   })
 })

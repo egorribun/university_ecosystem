@@ -1,0 +1,191 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
+import * as v from "valibot"
+import { describe, expect, it } from "vitest"
+
+import {
+  loginSchema,
+  newPasswordSchema,
+  registerSchema,
+  resetPasswordSchema,
+} from "@/features/auth/schemas"
+import enAuth from "@/i18n/locales/en/auth.json"
+import ruAuth from "@/i18n/locales/ru/auth.json"
+import { dynamicTranslationRegistry } from "@/i18n/registry"
+
+// The forms render a schema message with `t(<expression>)`. The i18n scanner
+// cannot read valibot messages, so it checks such a key only when the
+// registry lists it for that expression. These cases tie every message a
+// schema can produce to the expression that renders its field, so a schema
+// message missing from the registry or a catalogue fails here.
+type FormCase = {
+  name: string
+  schema: v.GenericSchema
+  source: string
+  /** [field, expression passed to `t()` for that field's error] */
+  expressions: ReadonlyArray<readonly [string, string]>
+  invalidInputs: unknown[]
+}
+
+const TOO_SHORT = "short"
+const LONG_ENOUGH = "Long-enough-1"
+const OTHER_LONG_ENOUGH = "Long-enough-2"
+// Long enough, but without an uppercase letter.
+const ONE_CLASS_SHORT = "long-enough-1"
+// One character over the backend's 200-character password bound.
+const TOO_LONG = `Aa1!${"x".repeat(197)}`
+
+const formCases: FormCase[] = [
+  {
+    name: "login",
+    schema: loginSchema,
+    source: "src/components/auth/LoginCredentialForm.tsx",
+    expressions: [
+      ["email", 'errors.email.message || "auth:messages.invalidFormat"'],
+      ["password", 'errors.password.message || "auth:messages.passwordRequired"'],
+    ],
+    invalidInputs: [
+      { email: "", password: "" },
+      { email: "not-an-email", password: LONG_ENOUGH },
+    ],
+  },
+  {
+    name: "register",
+    schema: registerSchema,
+    source: "src/pages/Register.tsx",
+    expressions: [
+      ["full_name", 'errors.full_name.message || "auth:validation.nameMinLength"'],
+      ["email", "resolveRegistrationEmailErrorKey(errors.email.message)"],
+      ["invite_code", 'errors.invite_code.message || "auth:validation.inviteCodeRequired"'],
+      ["password", 'errors.password.message || "auth:validation.passwordMinLength"'],
+      [
+        "confirmPassword",
+        'errors.confirmPassword.message || "auth:validation.confirmPasswordRequired"',
+      ],
+    ],
+    invalidInputs: [
+      {
+        full_name: "A",
+        email: "not-an-email",
+        role: "student",
+        password: TOO_SHORT,
+        confirmPassword: "",
+      },
+      {
+        full_name: "Test User",
+        email: "user@example.com",
+        role: "teacher",
+        invite_code: "",
+        password: LONG_ENOUGH,
+        confirmPassword: OTHER_LONG_ENOUGH,
+      },
+      {
+        full_name: "N".repeat(257),
+        email: "user@example.test",
+        role: "student",
+        password: TOO_LONG,
+        confirmPassword: TOO_LONG,
+      },
+      {
+        full_name: "Test User",
+        email: "user@example.com",
+        role: "student",
+        password: ONE_CLASS_SHORT,
+        confirmPassword: ONE_CLASS_SHORT,
+      },
+    ],
+  },
+  {
+    name: "forgot password",
+    schema: resetPasswordSchema,
+    source: "src/pages/ForgotPassword.tsx",
+    expressions: [["email", "errors.email.message"]],
+    invalidInputs: [{ email: "not-an-email" }],
+  },
+  {
+    name: "reset password",
+    schema: newPasswordSchema,
+    source: "src/pages/ResetPassword.tsx",
+    expressions: [
+      ["password", "errors.password.message"],
+      ["confirmPassword", "errors.confirmPassword.message"],
+    ],
+    invalidInputs: [
+      { password: TOO_SHORT, confirmPassword: "" },
+      { password: LONG_ENOUGH, confirmPassword: OTHER_LONG_ENOUGH },
+      { password: TOO_LONG, confirmPassword: TOO_LONG },
+      { password: ONE_CLASS_SHORT, confirmPassword: ONE_CLASS_SHORT },
+    ],
+  },
+]
+
+const catalogues = { en: enAuth, ru: ruAuth } as const
+
+const resolveAuthKey = (catalogue: unknown, key: string): unknown => {
+  const [namespace, path] = key.split(":")
+  if (namespace !== "auth" || !path) return undefined
+  return path
+    .split(".")
+    .reduce<unknown>(
+      (node, segment) =>
+        node !== null && typeof node === "object"
+          ? (node as Record<string, unknown>)[segment]
+          : undefined,
+      catalogue
+    )
+}
+
+/** Every custom message declared anywhere in a schema, its pipes and entries. */
+const declaredMessages = (node: unknown, found = new Set<string>()): Set<string> => {
+  if (node === null || typeof node !== "object") return found
+  const item = node as {
+    message?: unknown
+    pipe?: unknown[]
+    entries?: Record<string, unknown>
+    wrapped?: unknown
+  }
+  if (typeof item.message === "string") found.add(item.message)
+  for (const child of item.pipe ?? []) declaredMessages(child, found)
+  for (const child of Object.values(item.entries ?? {})) declaredMessages(child, found)
+  declaredMessages(item.wrapped, found)
+  return found
+}
+
+const producedIssues = (formCase: FormCase) =>
+  formCase.invalidInputs.flatMap((input) =>
+    (v.safeParse(formCase.schema, input).issues ?? []).map((issue) => ({
+      field: v.getDotPath(issue) ?? "",
+      message: issue.message,
+    }))
+  )
+
+describe("auth schema messages", () => {
+  it.each(formCases)("render through registered, translated keys in the $name form", (formCase) => {
+    const source = readFileSync(resolve(process.cwd(), formCase.source), "utf8")
+    const expressions = new Map(formCase.expressions)
+    for (const expression of expressions.values()) {
+      expect(source).toContain(`t(${expression})`)
+    }
+
+    const issues = producedIssues(formCase)
+    expect(new Set(issues.map((issue) => issue.message))).toEqual(declaredMessages(formCase.schema))
+
+    for (const { field, message } of issues) {
+      const expression = expressions.get(field)
+      expect(expression, `${formCase.name}: no render expression for ${field}`).toBeDefined()
+      const registered: readonly string[] =
+        dynamicTranslationRegistry[expression as keyof typeof dynamicTranslationRegistry] ?? []
+      expect(registered, `${expression} must register ${message}`).toContain(message)
+      for (const [locale, catalogue] of Object.entries(catalogues)) {
+        expect(typeof resolveAuthKey(catalogue, message), `${message} in ${locale}`).toBe("string")
+      }
+    }
+  })
+
+  it("shows the empty login email as a required-field message", () => {
+    const result = v.safeParse(loginSchema, { email: "", password: LONG_ENOUGH })
+    expect(result.issues?.[0]?.message).toBe("auth:messages.emailRequired")
+    expect(resolveAuthKey(ruAuth, "auth:messages.emailRequired")).toBe("Введите email")
+    expect(resolveAuthKey(enAuth, "auth:messages.emailRequired")).toBe("Enter an email")
+  })
+})

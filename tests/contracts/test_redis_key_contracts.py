@@ -46,7 +46,9 @@ async def ws_ticket_boundary(monkeypatch: pytest.MonkeyPatch):
     )
     request.state.active_session = session
 
-    monkeypatch.setattr(ticket, "get_cache_client", AsyncMock(return_value=cache))
+    monkeypatch.setattr(
+        ticket, "get_revocation_redis_client", AsyncMock(return_value=revocations)
+    )
     monkeypatch.setattr(
         "app.deps.cache.get_cache_client", AsyncMock(return_value=cache)
     )
@@ -95,11 +97,12 @@ async def test_issued_ticket_is_consumed_once_with_session_expiry(ws_ticket_boun
 
     assert re.fullmatch(r"[0-9a-f]{64}", issued.ticket)
     key = f"ott:ws:{issued.ticket}"
-    assert await boundary.cache.get(key) == (
+    assert await boundary.revocations.get(key) == (
         f"{boundary.user.id}:{boundary.session.jti}:"
         f"{int(boundary.session.expires_at.timestamp())}"
     )
-    assert 0 < await boundary.cache.ttl(key) <= issued.expires_in
+    assert await boundary.cache.get(key) is None
+    assert 0 < await boundary.revocations.ttl(key) <= issued.expires_in
 
     assert await auth.get_user_from_ticket(issued.ticket) == (
         boundary.user,
@@ -107,7 +110,7 @@ async def test_issued_ticket_is_consumed_once_with_session_expiry(ws_ticket_boun
     )
     boundary.user_repo.get.assert_awaited_once_with(boundary.user.id)
     boundary.session_repo.get_by_jti.assert_awaited_once_with(boundary.session.jti)
-    assert await boundary.cache.get(key) is None
+    assert await boundary.revocations.get(key) is None
     assert await auth.get_user_from_ticket(issued.ticket) == (None, None)
 
 

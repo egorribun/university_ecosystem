@@ -1,4 +1,7 @@
 # Root-level owned PostgreSQL proofs run in the full unit shard.
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
 $images = @(
   "pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d"
 )

@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth.revocation import get_revocation_redis_client
+from app.core.config import settings
 from app.core.database import async_session
 from app.core.logging import get_logger
 from app.models import ActiveSession, User
@@ -57,6 +58,12 @@ async def get_user_from_token(token: str) -> tuple[User | UserDTO | None, str | 
         if not user_id:
             return None, None
 
+        if settings.mvp_tenant_id is not None and payload.get("tenant_id") != str(
+            settings.mvp_tenant_id
+        ):
+            logger.debug("WebSocket JWT rejected by tenant_id claim mismatch")
+            return None, None
+
         # Durable revocation is mandatory. The DB row may remain active after a
         # tombstone-first mutation rolls back, so it cannot replace this check.
         if session_jti:
@@ -77,6 +84,11 @@ async def get_user_from_token(token: str) -> tuple[User | UserDTO | None, str | 
 
             user = await user_repo.get(uuid.UUID(user_id))
             if not user or not user.is_active:
+                return None, None
+            if (
+                settings.mvp_tenant_id is not None
+                and getattr(user, "tenant_id", None) != settings.mvp_tenant_id
+            ):
                 return None, None
 
             if not session_jti:
@@ -127,9 +139,9 @@ async def get_user_from_ticket(ticket: str) -> tuple[User | None, str | None]:
             logger.warning("WS ticket rejected: invalid format (len=%d)", len(ticket))
             return None, None
 
-        from app.deps.cache import get_cache_client
-
-        redis = await get_cache_client()
+        # SEC-001: consume one-time WS upgrade tickets from the isolated,
+        # durable revocation Redis (REVOCATION_REDIS_URL), matching ws-hub.
+        redis = await get_revocation_redis_client()
         # GETDEL: atomic read + delete — prevents replay of the same ticket
         raw: str | bytes | None = await redis.getdel(f"{TICKET_KEY_PREFIX}{ticket}")
         if not raw:
@@ -203,6 +215,11 @@ async def _resolve_user_from_ids(
 
             user = await user_repo.get(uuid.UUID(user_id_str))
             if not user or not user.is_active:
+                return None, None
+            if (
+                settings.mvp_tenant_id is not None
+                and getattr(user, "tenant_id", None) != settings.mvp_tenant_id
+            ):
                 return None, None
 
             active_session = await session_repo.get_by_jti(jti)

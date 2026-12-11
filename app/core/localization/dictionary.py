@@ -435,6 +435,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Сессия не найдена",
         "en": "Session not found",
     },
+    "errors.auth.session_revoked": {
+        "ru": "Связанная сессия была отозвана",
+        "en": "Associated session has been revoked",
+    },
     "errors.auth.user_not_found": {
         "ru": "Пользователь не найден",
         "en": "User not found",
@@ -619,13 +623,18 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Слишком много широковещательных уведомлений",
         "en": "Too many broadcast notifications",
     },
+    # Callers pass the rejection text as ``reason``.
     "errors.common.bad_request": {
-        "ru": "Некорректный запрос: {status_details}",
-        "en": "Bad request: {status_details}",
+        "ru": "Некорректный запрос: {reason}",
+        "en": "Bad request: {reason}",
     },
     "errors.schedule.not_found": {
         "ru": "Запись расписания не найдена",
         "en": "Schedule entry not found",
+    },
+    "errors.schedule.invalid_time_range": {
+        "ru": "Время окончания должно быть позже времени начала",
+        "en": "End time must be after start time",
     },
     "errors.schedule.conflict": {
         "ru": "Запись расписания конфликтует с существующим событием",
@@ -710,6 +719,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "errors.users.create_failed": {
         "ru": "Ошибка создания пользователя",
         "en": "Failed to create user",
+    },
+    "errors.users.update_failed": {
+        "ru": "Не удалось обновить данные пользователя",
+        "en": "Failed to update user",
     },
     "errors.users.invite_required": {
         "ru": "Необходим уникальный код для регистрации преподавателя/админа",
@@ -909,9 +922,17 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Заголовок, текст и статус истории не могут быть пустыми",
         "en": "A story's title, text and status cannot be empty",
     },
+    "errors.stories.not_found": {
+        "ru": "История не найдена",
+        "en": "Story not found",
+    },
     "errors.events.attendance_registration_failed": {
         "ru": "Не удалось зарегистрироваться на мероприятие",
         "en": "Failed to register for the event",
+    },
+    "errors.dlq.not_found": {
+        "ru": "Запись в очереди ошибочных заданий не найдена",
+        "en": "Dead letter queue record not found",
     },
     "errors.dlq.invalid_status": {
         "ru": "Некорректный статус. Допустимые значения: {statuses}",

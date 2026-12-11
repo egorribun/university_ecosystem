@@ -19,12 +19,18 @@ describe("sanitizeHttpUrl", () => {
     expect(sanitizeHttpUrl(url)).toBeNull()
   })
 
-  it.each(["javascript:alert(1)", "ftp://files.test/a", "mailto:a@b.test", "http://", ""])(
-    "rejects %j",
-    (url) => {
-      expect(sanitizeHttpUrl(url)).toBeNull()
-    }
-  )
+  it.each([
+    "javascript:alert(1)",
+    "ftp://files.test/a",
+    "mailto:a@b.test",
+    "http://",
+    "",
+    "   ",
+    null,
+    undefined,
+  ])("rejects %j", (url) => {
+    expect(sanitizeHttpUrl(url)).toBeNull()
+  })
 })
 
 describe("sanitizeEmailAddress", () => {

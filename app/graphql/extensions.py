@@ -14,6 +14,7 @@ import hashlib
 import json
 import threading
 import time
+import weakref
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -103,9 +104,11 @@ if tokens == nil then
     tokens = capacity
     last_updated = now
 else
-    local delta = math.max(0, now - last_updated)
-    tokens = math.min(capacity, tokens + delta * refill_rate)
-    last_updated = now
+    if now > last_updated then
+        local delta = now - last_updated
+        tokens = math.min(capacity, tokens + delta * refill_rate)
+        last_updated = now
+    end
 end
 
 if tokens >= cost then
@@ -120,32 +123,61 @@ else
 end
 """
 
+_MAX_MEMORY_ENTRIES: int = 10_000
+_loop_locks_guard = threading.Lock()
+
 # In-memory fallback for per-user cost quota when Redis is unavailable.
 _user_cost_memory: dict[str, tuple[int, int]] = {}
-_user_cost_lock = asyncio.Lock()
+_user_cost_locks: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, weakref.ReferenceType[asyncio.Lock]
+] = weakref.WeakKeyDictionary()
 
 # R3: In-memory fallback for token bucket
 _memory_token_buckets: dict[str, tuple[float, float]] = {}
-_memory_token_bucket_lock = asyncio.Lock()
+_memory_token_bucket_locks: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, weakref.ReferenceType[asyncio.Lock]
+] = weakref.WeakKeyDictionary()
+
+
+def _get_loop_lock(
+    locks: weakref.WeakKeyDictionary[
+        asyncio.AbstractEventLoop, weakref.ReferenceType[asyncio.Lock]
+    ],
+) -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    with _loop_locks_guard:
+        lock_ref = locks.get(loop)
+        lock = lock_ref() if lock_ref is not None else None
+        if lock is None:
+            lock = asyncio.Lock()
+            locks[loop] = weakref.ref(lock)
+        return lock
 
 
 async def _consume_token_bucket_memory(
     key: str, cost: int, capacity: int, refill_rate: float, now: float
 ) -> tuple[bool, int]:
     """Process-local token bucket consumption fallback."""
-    async with _memory_token_bucket_lock:
-        tokens, last_updated = _memory_token_buckets.get(key, (float(capacity), now))
-        delta = max(0.0, now - last_updated)
-        tokens = min(float(capacity), tokens + delta * refill_rate)
-        last_updated = now
+    async with _get_loop_lock(_memory_token_bucket_locks):
+        entry = _memory_token_buckets.pop(key, None)
+        if entry is None:
+            if len(_memory_token_buckets) >= _MAX_MEMORY_ENTRIES:
+                oldest_key = next(iter(_memory_token_buckets))
+                _memory_token_buckets.pop(oldest_key, None)
+            tokens, last_updated = float(capacity), now
+        else:
+            tokens, last_updated = entry
+            if now > last_updated:
+                delta = now - last_updated
+                tokens = min(float(capacity), tokens + delta * refill_rate)
+                last_updated = now
 
         if tokens >= cost:
             tokens -= cost
             _memory_token_buckets[key] = (tokens, last_updated)
             return True, int(tokens)
-        else:
-            _memory_token_buckets[key] = (tokens, last_updated)
-            return False, int(tokens)
+        _memory_token_buckets[key] = (tokens, last_updated)
+        return False, int(tokens)
 
 
 async def _consume_token_bucket(
@@ -226,13 +258,18 @@ async def _increment_user_cost(user_id: str, cost: int, window_minute: int) -> i
             extra={"cost": cost},
         )
 
-    async with _user_cost_lock:
+    async with _get_loop_lock(_user_cost_locks):
         stored_cost, stored_minute = _user_cost_memory.get(user_id, (0, window_minute))
         if stored_minute != window_minute:
-            # New window — evict stale entries from previous windows
-            _user_cost_memory.clear()
+            # New window — evict only stale entries from previous windows
+            for stale_uid in [
+                uid
+                for uid, (_, minute) in _user_cost_memory.items()
+                if minute != window_minute
+            ]:
+                del _user_cost_memory[stale_uid]
             stored_cost = 0
-        elif len(_user_cost_memory) > 10_000:
+        if len(_user_cost_memory) > _MAX_MEMORY_ENTRIES:
             _user_cost_memory.clear()
             stored_cost = 0
         new_total = stored_cost + cost

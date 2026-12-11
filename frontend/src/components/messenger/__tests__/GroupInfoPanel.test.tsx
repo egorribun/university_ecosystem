@@ -99,6 +99,27 @@ describe("GroupInfoPanel (W211 G4)", () => {
     expect(screen.getByText("messenger:groupOwner")).toBeTruthy()
   })
 
+  it("renders cleanly under prefers-reduced-motion: reduce", () => {
+    const spy = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+    }))
+    try {
+      render(<GroupInfoPanel {...baseProps} chat={groupChat(OWNER)} currentUserId={OWNER} />, {
+        wrapper,
+      })
+      expect(screen.getByRole("dialog")).toBeTruthy()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it("owner sees a kick affordance for OTHER members (not themselves, not the owner)", () => {
     render(<GroupInfoPanel {...baseProps} chat={groupChat(OWNER)} currentUserId={OWNER} />, {
       wrapper,
@@ -490,5 +511,22 @@ describe("GroupInfoPanel (W211 G4)", () => {
       wrapper,
     })
     expect(fireEvent.keyDown(document, { key: "Escape" })).toBe(false)
+  })
+
+  it("ignores Object.prototype keys when checking member online presence", () => {
+    const protoChat = {
+      ...groupChat(OWNER),
+      participants: [{ id: "toString", full_name: "Proto Member", avatar_url: null }],
+    }
+    const { container } = render(
+      <GroupInfoPanel
+        {...baseProps}
+        chat={protoChat as never}
+        currentUserId={OWNER}
+        presenceMap={{}}
+      />,
+      { wrapper }
+    )
+    expect(container.querySelector(".bg-msg-online")).toBeNull()
   })
 })

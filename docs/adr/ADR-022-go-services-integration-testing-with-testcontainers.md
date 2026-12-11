@@ -27,14 +27,29 @@ a failure identifies its owning service without masking the others.
 
 ## Implemented Coverage
 
-The repository currently contains 18 `TestIntegration_*` tests:
+As of 2026-08-17 (original ADR date), the repository contained 18 `TestIntegration_*` tests:
 
 - **ws-hub (9):** core NATS delivery and malformed-message handling,
   oversized-message rejection, client-capacity enforcement and WebSocket
   pre-checks, cache invalidation, JetStream consumer setup, offline replay,
   and the JetStream fallback path.
-- **file-processor (2):** MinIO image-processing lifecycle and NATS-triggered
-  workflow execution.
+- **file-processor (2):** historical MinIO image-processing lifecycle and
+  NATS-triggered workflow execution.
+- **gateway (7):** Redis rate-limit fallback, L1-cache refresh and warmup,
+  session revocation, WebSocket ticket routing, gRPC default timeout, and OTEL
+  propagation.
+
+### Current Addendum (2026-12-08)
+
+The suite now contains **25 `TestIntegration_*` tests**:
+
+- **ws-hub (11):** adds AUD-478 admission-barrier replay integration tests
+  (`aud478_admission_barrier_integration_test.go`) and owned-stream cleanup
+  checks alongside the core NATS and JetStream tests.
+- **file-processor (7):** runs against S3-compatible **SeaweedFS** per
+  [ADR-042](ADR-042-seaweedfs-default-object-storage.md) (instead of
+  MinIO) for image processing, plus bounded JetStream consumer, poison-message
+  termination, transient backoff, and legacy durable migration tests.
 - **gateway (7):** Redis rate-limit fallback, L1-cache refresh and warmup,
   session revocation, WebSocket ticket routing, gRPC default timeout, and OTEL
   propagation.

@@ -48,6 +48,8 @@ const (
 	jwtMaxTokenAge                = 24 * time.Hour
 	revocationHealthCheckInterval = 500 * time.Millisecond
 	revocationHealthCheckTimeout  = 100 * time.Millisecond
+	minXFetchDelta                = 5 * time.Millisecond
+	defaultXFetchDelta            = 5 * time.Millisecond
 )
 
 // AccessTokenCookieName is the canonical cookie name shared between the
@@ -102,10 +104,12 @@ func DefaultL1CacheConfig() L1CacheConfig {
 	}
 }
 
-// cacheEntry represents a local cache entry with creation time for XFetch jitter.
+// cacheEntry represents a local cache entry with creation time and measured
+// recompute cost for XFetch probabilistic early refresh.
 type cacheEntry struct {
 	exists   bool
-	storedAt time.Time // PERF-31-02: timestamp for probabilistic early refresh
+	storedAt time.Time     // PERF-31-02: timestamp for probabilistic early refresh
+	delta    time.Duration // PERF-002: measured Redis compute duration for XFetch
 }
 
 // rsaKeySet is an immutable map of public keys published by the backend JWKS
@@ -150,15 +154,26 @@ type JWTMiddleware struct {
 	// listenOnceFunc is an internal seam for deterministic goroutine-failure
 	// testing. Production instances leave it nil and call listenOnce directly.
 	listenOnceFunc func(context.Context)
+	revocationWG   sync.WaitGroup
+	jwksWG         sync.WaitGroup
+}
+
+// Wait blocks until the background revocation listener and JWKS refresher
+// goroutines owned by this middleware have exited.
+func (m *JWTMiddleware) Wait() {
+	m.revocationWG.Wait()
+	m.jwksWG.Wait()
 }
 
 var (
 	httpDoFunc = func(client *http.Client, request *http.Request) (*http.Response, error) {
 		return client.Do(request)
 	}
-	cryptoRandReadFunc = cryptorand.Read
-	xfetchRandFunc     = secureRandomFloat64
-	parseJWTClaimsFunc = func(
+	cryptoRandReadFunc               = cryptorand.Read
+	xfetchRandFunc                   = xfetchRandomFloat64
+	xfetchState                      atomic.Uint64
+	revocationHealthySessionDuration = 1 * time.Second
+	parseJWTClaimsFunc               = func(
 		parser *jwt.Parser,
 		tokenString string,
 		claims jwt.Claims,
@@ -200,6 +215,30 @@ var (
 	})
 	metricsRegistered sync.Once
 )
+
+func init() {
+	xfetchState.Store(newXFetchSeed())
+}
+
+func newXFetchSeed() uint64 {
+	var seedBytes [8]byte
+	if _, err := cryptoRandReadFunc(seedBytes[:]); err != nil {
+		return 0x243f6a8885a308d3
+	}
+	return binary.BigEndian.Uint64(seedBytes[:])
+}
+
+// xfetchRandomFloat64 supplies lock-free, syscall-free uniform [0, 1) jitter
+// for XFetch probabilistic cache refresh without importing math/rand.
+func xfetchRandomFloat64() float64 {
+	z := xfetchState.Add(0x9e3779b97f4a7c15)
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+	z = z ^ (z >> 31)
+	const mantissaBits = 53
+	const mantissaScale = float64(uint64(1) << mantissaBits)
+	return float64(z>>(64-mantissaBits)) / mantissaScale
+}
 
 // secureRandomFloat64 supplies jitter without the weak PRNG flagged by SAST.
 // Jitter is not a security token; the deterministic midpoint fallback only
@@ -311,7 +350,8 @@ func isJWTIssuerStripWhitespace(r rune) bool {
 		r == '\u205f' || r == '\u3000'
 }
 
-func trimJWTIssuerWhitespace(issuer string) string {
+// TrimJWTIssuerWhitespace trims the fixed whitespace set used by Python str.strip.
+func TrimJWTIssuerWhitespace(issuer string) string {
 	return strings.TrimFunc(issuer, isJWTIssuerStripWhitespace)
 }
 
@@ -322,7 +362,7 @@ func NewJWTMiddlewareWithConfigAndIssuer(secret, rsaPublicKeyPEM string, redisCl
 	if audience == "" {
 		panic("gateway: JWT audience must not be blank")
 	}
-	issuer = trimJWTIssuerWhitespace(issuer)
+	issuer = TrimJWTIssuerWhitespace(issuer)
 	if issuer == "" {
 		panic("gateway: JWT issuer must not be blank")
 	}
@@ -356,6 +396,9 @@ func NewJWTMiddlewareWithConfigAndIssuer(secret, rsaPublicKeyPEM string, redisCl
 	// Parse the optional RS256 public key at startup so we fail fast on bad config.
 	if rsaPublicKeyPEM != "" {
 		pubKey, err := jwt.ParseRSAPublicKeyFromPEM([]byte(rsaPublicKeyPEM))
+		if err == nil {
+			err = validateRSAPublicKey(pubKey)
+		}
 		if err != nil {
 			// Panic at startup rather than silently ignoring a misconfigured key.
 			// A misconfigured key means RS256 tokens will always fail; fail-fast is
@@ -401,10 +444,17 @@ func (m *JWTMiddleware) JWKSTLSConfig() *tls.Config {
 	return m.jwksTLSConfig
 }
 
-// newJWKSHTTPClient returns the client for JWKS refreshes. Only the configured
-// SPIFFE client TLS config changes the transport; public endpoints keep defaults.
+// newJWKSHTTPClient returns the client for JWKS refreshes. Redirects are always
+// disabled so trust-root fetches cannot follow cross-origin or downgrade redirects.
 func (m *JWTMiddleware) newJWKSHTTPClient() *http.Client {
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		// Never redirect a trust-root fetch to another origin or downgrade
+		// it to plaintext, even if the JWKS endpoint returns a redirect.
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	// Clone returns nil when no SPIFFE client TLS config was installed, which
 	// keeps public endpoints on the default transport.
 	if clientTLS := m.jwksTLSConfig.Clone(); clientTLS != nil {
@@ -415,11 +465,6 @@ func (m *JWTMiddleware) newJWKSHTTPClient() *http.Client {
 			TLSClientConfig:     clientTLS,
 			TLSHandshakeTimeout: 5 * time.Second,
 			DisableKeepAlives:   true,
-		}
-		// Never redirect an internal trust-root fetch to another origin or
-		// downgrade it to plaintext, even if the backend returns a redirect.
-		client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
-			return http.ErrUseLastResponse
 		}
 	}
 	return client
@@ -454,8 +499,10 @@ func (m *JWTMiddleware) StartJWKSRefresher(ctx context.Context, endpoint string,
 	}
 
 	jwksRefreshWG.Add(1)
+	m.jwksWG.Add(1)
 	go func() {
 		defer jwksRefreshWG.Done()
+		defer m.jwksWG.Done()
 		var nextInterval time.Duration
 		var retryCount int
 
@@ -582,11 +629,36 @@ func parseJWKSBody(body []byte) (rsaKeySet, error) {
 	return parseJWKSKeys(jwks.Keys)
 }
 
+const maxJWKSKeyIDLen = 256
+
+func validJWKSKeyID(kid string) bool {
+	return kid != "" &&
+		len(kid) <= maxJWKSKeyIDLen &&
+		strings.TrimSpace(kid) == kid &&
+		utf8.ValidString(kid) &&
+		strings.IndexFunc(kid, func(r rune) bool { return r < 0x20 || r == 0x7f }) < 0
+}
+
+func validateRSAPublicKey(pub *rsa.PublicKey) error {
+	if pub == nil || pub.N == nil || pub.N.Sign() <= 0 {
+		return errors.New("jwks: invalid modulus size")
+	}
+	if pub.N.BitLen() < 2048 || pub.N.BitLen() > 4096 {
+		return errors.New("jwks: invalid modulus size")
+	}
+	if pub.E < 65537 || pub.E%2 == 0 {
+		return errors.New("jwks: invalid exponent e")
+	}
+	return nil
+}
+
 func parseJWKSKeys(rawKeys []json.RawMessage) (rsaKeySet, error) {
 	keys := make(rsaKeySet, len(rawKeys))
 	for _, keyJSON := range rawKeys {
 		var kty struct {
 			Kty string `json:"kty"`
+			Use string `json:"use"`
+			Alg string `json:"alg"`
 			N   string `json:"n"`
 			E   string `json:"e"`
 			Kid string `json:"kid"`
@@ -594,7 +666,13 @@ func parseJWKSKeys(rawKeys []json.RawMessage) (rsaKeySet, error) {
 		if err := json.Unmarshal(keyJSON, &kty); err != nil {
 			continue
 		}
+		if (kty.Use != "" && kty.Use != "sig") || (kty.Alg != "" && kty.Alg != "RS256") {
+			continue
+		}
 		if kty.Kty == "RSA" && kty.N != "" && kty.E != "" {
+			if kty.Kid != "" && !validJWKSKeyID(kty.Kid) {
+				return nil, fmt.Errorf("jwks: invalid RSA key id")
+			}
 			key, keyErr := jwkToRSAPublicKey(kty.N, kty.E)
 			if keyErr != nil {
 				return nil, keyErr
@@ -617,9 +695,15 @@ func jwkToRSAPublicKey(nB64, eB64 string) (*rsa.PublicKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("jwks: decode n: %w", err)
 	}
+	if len(nBytes) == 0 {
+		return nil, errors.New("jwks: empty modulus n")
+	}
 	eBytes, err := base64.RawURLEncoding.DecodeString(eB64)
 	if err != nil {
 		return nil, fmt.Errorf("jwks: decode e: %w", err)
+	}
+	if len(eBytes) == 0 || len(eBytes) > 4 {
+		return nil, errors.New("jwks: invalid exponent length")
 	}
 
 	// Convert e bytes to int (big-endian).
@@ -627,12 +711,12 @@ func jwkToRSAPublicKey(nB64, eB64 string) (*rsa.PublicKey, error) {
 	for _, b := range eBytes {
 		eInt = eInt<<8 + int(b)
 	}
-
 	n := new(big.Int).SetBytes(nBytes)
-	return &rsa.PublicKey{
-		N: n,
-		E: eInt,
-	}, nil
+	pub := &rsa.PublicKey{N: n, E: eInt}
+	if err := validateRSAPublicKey(pub); err != nil {
+		return nil, err
+	}
+	return pub, nil
 }
 
 func parseRSAPublicKeyFromPEM(data []byte) (*rsa.PublicKey, error) {
@@ -647,6 +731,9 @@ func parseRSAPublicKeyFromPEM(data []byte) (*rsa.PublicKey, error) {
 	rsaPub, ok := pub.(*rsa.PublicKey)
 	if !ok {
 		return nil, fmt.Errorf("jwks: key is not RSA")
+	}
+	if err := validateRSAPublicKey(rsaPub); err != nil {
+		return nil, err
 	}
 	return rsaPub, nil
 }
@@ -676,7 +763,7 @@ func (m *JWTMiddleware) WarmL1Cache(ctx context.Context) {
 			return
 		}
 		for _, key := range keys {
-			m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now()})
+			m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now(), delta: defaultXFetchDelta})
 			count++
 			if count >= maxWarmupKeys {
 				break
@@ -701,7 +788,9 @@ func (m *JWTMiddleware) ListenForRevocations(ctx context.Context) {
 		return
 	}
 
+	m.revocationWG.Add(1)
 	go func() {
+		defer m.revocationWG.Done()
 		defer func() {
 			if r := recover(); r != nil {
 				slog.ErrorContext(ctx, "panic in Redis revocation listener recovered",
@@ -720,6 +809,7 @@ func (m *JWTMiddleware) ListenForRevocations(ctx context.Context) {
 				return
 			}
 
+			sessionStarted := time.Now()
 			if m.listenOnceFunc != nil {
 				m.listenOnceFunc(ctx)
 			} else {
@@ -727,6 +817,9 @@ func (m *JWTMiddleware) ListenForRevocations(ctx context.Context) {
 			}
 			if ctx.Err() != nil {
 				return
+			}
+			if time.Since(sessionStarted) >= revocationHealthySessionDuration {
+				attempt = 0
 			}
 
 			// Channel closed — Redis disconnected.
@@ -785,7 +878,7 @@ func (m *JWTMiddleware) listenOnce(ctx context.Context) {
 			// positive revocation decision immediately; never cache a negative
 			// "not revoked" result that could outlive Redis connectivity.
 			key := fmt.Sprintf("revoked:jti:%s", msg.Payload)
-			m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now()})
+			m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now(), delta: defaultXFetchDelta})
 		case <-healthTicker.C:
 			healthCtx, cancel := context.WithTimeout(ctx, revocationHealthCheckTimeout)
 			err := m.redis.Ping(healthCtx).Err()
@@ -798,19 +891,22 @@ func (m *JWTMiddleware) listenOnce(ctx context.Context) {
 }
 
 // shouldRefreshProbabilistic implements the XFetch algorithm to prevent cache
-// stampede.  Some fraction of requests will trigger a background refresh before
-// the entry's TTL expires, spreading revalidation load across time.
-// Ported from Python: app/deps/cache.py:56-92 (PERF-31-02).
-func shouldRefreshProbabilistic(storedAt time.Time, ttl time.Duration, beta float64) bool {
+// stampede. Some fraction of requests will trigger a refresh before the
+// entry's TTL expires, scaled by the measured recompute duration delta.
+// Ported from Python: app/deps/cache.py:56-92 (PERF-31-02, PERF-002).
+func shouldRefreshProbabilistic(storedAt time.Time, ttl, delta time.Duration, beta float64) bool {
 	remaining := ttl - time.Since(storedAt)
 	if remaining <= 0 {
 		return true
 	}
-	randFactor := xfetchRandFunc() // #nosec G404 — non-cryptographic use
+	if delta < minXFetchDelta {
+		delta = minXFetchDelta
+	}
+	randFactor := xfetchRandFunc()
 	if randFactor == 0 {
 		randFactor = 1e-10
 	}
-	threshold := -beta * ttl.Seconds() * math.Log(randFactor)
+	threshold := -beta * delta.Seconds() * math.Log(randFactor)
 	return remaining.Seconds() < threshold
 }
 
@@ -828,7 +924,7 @@ func (m *JWTMiddleware) checkL1Cache(key string) (exists bool, found bool) {
 			l1Misses.Inc()
 			return false, false
 		}
-		if shouldRefreshProbabilistic(entry.storedAt, m.l1TTL, 1.0) {
+		if shouldRefreshProbabilistic(entry.storedAt, m.l1TTL, entry.delta, 1.0) {
 			l1ProbRefreshes.Inc()
 			// Trigger a Redis re-check by returning "not found" in cache,
 			// but the caller will still get the correct result from Redis.
@@ -852,6 +948,7 @@ func (m *JWTMiddleware) checkSessionInRedis(ctx context.Context, key string) (bo
 	reqCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 	defer cancel()
 
+	start := time.Now()
 	exists, err := m.redis.Exists(reqCtx, key).Result()
 	if err != nil {
 		redisErrors.Inc()
@@ -859,11 +956,15 @@ func (m *JWTMiddleware) checkSessionInRedis(ctx context.Context, key string) (bo
 		// The Prometheus redisErrors counter will trigger an alert for sustained failures.
 		return false, err
 	}
+	delta := time.Since(start)
+	if delta < minXFetchDelta {
+		delta = minXFetchDelta
+	}
 
 	// Cache only positive revocation tombstones. Negative caching is unsafe:
 	// it can authenticate revoked tokens while Redis/PubSub is partitioned.
 	if exists > 0 {
-		m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now()})
+		m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now(), delta: delta})
 	} else {
 		m.l1cache.Remove(key)
 	}
@@ -1028,24 +1129,32 @@ func (m *JWTMiddleware) jwksKeysAt(now time.Time) (rsaKeySet, error) {
 }
 
 func jwksKeyForToken(token *jwt.Token, keys rsaKeySet) (interface{}, error) {
-	kid, _ := token.Header["kid"].(string)
-	if key, ok := keys[kid]; ok {
-		return key, nil
-	}
-	if len(keys) == 1 {
-		if key, ok := keys[""]; ok && key != nil {
-			return key, nil
+	rawKid, hasKid := token.Header["kid"]
+	var kid string
+	if hasKid {
+		var ok bool
+		kid, ok = rawKid.(string)
+		if !ok || !validJWKSKeyID(kid) {
+			return nil, fmt.Errorf("RS256 token has invalid kid")
 		}
 	}
-	if kid == "" && len(keys) == 1 {
+	if kid != "" {
+		if key, ok := keys[kid]; ok {
+			return key, nil
+		}
+		if len(keys) == 1 {
+			if key, ok := keys[""]; ok && key != nil {
+				return key, nil
+			}
+		}
+		return nil, fmt.Errorf("RS256 token references unknown JWKS key id %q", kid)
+	}
+	if len(keys) == 1 {
 		for _, key := range keys {
 			return key, nil
 		}
 	}
-	if kid == "" {
-		return nil, fmt.Errorf("RS256 token is missing kid while multiple JWKS keys are configured")
-	}
-	return nil, fmt.Errorf("RS256 token references unknown JWKS key id %q", kid)
+	return nil, fmt.Errorf("RS256 token is missing kid while multiple JWKS keys are configured")
 }
 
 func (m *JWTMiddleware) hmacVerificationKey() (interface{}, error) {

@@ -67,29 +67,38 @@ export function MapControls({ mapRef, initialPitch = 45 }: MapControlsProps) {
   /** Responsive icon sizing — matches CSS breakpoints in map.css (FIX-111-02) */
   const isMobile = useMediaQuery("(max-width: 640px)")
   const isSmall = useMediaQuery("(max-width: 380px), (max-height: 500px)")
+  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const iconSize = isSmall ? 12 : isMobile ? 14 : 16
   const targetStyle = { minWidth: MAP_INTERACTIVE_TARGET_PX, minHeight: MAP_INTERACTIVE_TARGET_PX }
 
   const zoomIn = useCallback(() => {
     const map = resolveMap(mapRef)
-    map.zoomIn()
-  }, [mapRef])
+    if (prefersReducedMotion) {
+      map.zoomIn({ duration: 0 })
+    } else {
+      map.zoomIn()
+    }
+  }, [mapRef, prefersReducedMotion])
   const zoomOut = useCallback(() => {
     const map = resolveMap(mapRef)
-    map.zoomOut()
-  }, [mapRef])
+    if (prefersReducedMotion) {
+      map.zoomOut({ duration: 0 })
+    } else {
+      map.zoomOut()
+    }
+  }, [mapRef, prefersReducedMotion])
 
   const resetNorth = useCallback(() => {
     const map = resolveMap(mapRef)
-    map.easeTo({ bearing: 0, duration: 400 })
-  }, [mapRef])
+    map.easeTo({ bearing: 0, duration: prefersReducedMotion ? 0 : 400 })
+  }, [mapRef, prefersReducedMotion])
 
   const togglePitch = useCallback(() => {
     const newPitch = is3D ? 0 : 45
     const map = resolveMap(mapRef)
-    map.easeTo({ pitch: newPitch, duration: 400 })
+    map.easeTo({ pitch: newPitch, duration: prefersReducedMotion ? 0 : 400 })
     setIs3D(!is3D)
-  }, [mapRef, is3D])
+  }, [mapRef, is3D, prefersReducedMotion])
 
   const recenter = useCallback(() => {
     const map = resolveMap(mapRef)
@@ -98,10 +107,10 @@ export function MapControls({ mapRef, initialPitch = 45 }: MapControlsProps) {
       zoom: CAMPUS_DETAIL_ZOOM,
       pitch: 45,
       bearing: 0,
-      duration: 800,
+      duration: prefersReducedMotion ? 0 : 800,
     })
     setIs3D(true)
-  }, [mapRef])
+  }, [mapRef, prefersReducedMotion])
 
   /* FIX-111-07: Sync state when user exits fullscreen via Esc (bypasses button click) */
   useEffect(
@@ -169,6 +178,7 @@ export function MapControls({ mapRef, initialPitch = 45 }: MapControlsProps) {
         onClick={togglePitch}
         className="map-control-btn"
         aria-label={t("controls.pitchToggle")}
+        aria-pressed={is3D}
         style={targetStyle}
       >
         {is3D ? <MapIcon size={iconSize} /> : <Box size={iconSize} />}
@@ -193,6 +203,8 @@ export function MapControls({ mapRef, initialPitch = 45 }: MapControlsProps) {
         onClick={toggleFullscreen}
         className="map-control-btn"
         aria-label={t("controls.fullscreen")}
+        // The icon swap alone is visual; the pressed state tells assistive tech.
+        aria-pressed={isFullscreen}
         style={targetStyle}
       >
         {isFullscreen ? <Minimize2 size={iconSize} /> : <Maximize2 size={iconSize} />}

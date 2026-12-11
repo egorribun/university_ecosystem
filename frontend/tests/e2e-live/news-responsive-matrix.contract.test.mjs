@@ -8,6 +8,8 @@ const fixtureUrl = new URL("./fixtures.ts", import.meta.url)
 const configUrl = new URL("../../playwright.live.config.ts", import.meta.url)
 const planUrl = new URL("../../../docs/superpowers/plans/MVP_MASTER_PLAN.md", import.meta.url)
 const newsHeaderUrl = new URL("../../src/features/news/components/NewsHeader.tsx", import.meta.url)
+const pageHeaderUrl = new URL("../../src/components/ui/PageHeader.tsx", import.meta.url)
+const filterChipUrl = new URL("../../src/components/ui/FilterChip.tsx", import.meta.url)
 const englishNewsUrl = new URL("../../src/i18n/locales/en/news.json", import.meta.url)
 const russianNewsUrl = new URL("../../src/i18n/locales/ru/news.json", import.meta.url)
 
@@ -19,12 +21,13 @@ test("real News content is checked in RU and EN across the approved width matrix
     assert.fail("the RU/EN News responsive acceptance scenario must exist")
   }
 
-  const [fixtures, config, plan, newsHeader, englishNewsSource, russianNewsSource] =
+  const [fixtures, config, plan, newsHeader, pageHeader, englishNewsSource, russianNewsSource] =
     await Promise.all([
       readFile(fixtureUrl, "utf8"),
       readFile(configUrl, "utf8"),
       readFile(planUrl, "utf8"),
       readFile(newsHeaderUrl, "utf8"),
+      readFile(pageHeaderUrl, "utf8"),
       readFile(englishNewsUrl, "utf8"),
       readFile(russianNewsUrl, "utf8"),
     ])
@@ -44,7 +47,12 @@ test("real News content is checked in RU and EN across the approved width matrix
   )
   assert.equal(JSON.parse(englishNewsSource).pageTitle, "University news")
   assert.equal(JSON.parse(russianNewsSource).pageTitle, "Новости университета")
-  assert.match(newsHeader, /<h1[\s\S]*?t\("news:pageTitle"\)[\s\S]*?newsCount/u)
+  // The shared PageHeader renders the title as the <h1> and the count pill beside it.
+  assert.match(
+    newsHeader,
+    /<PageHeader[\s\S]*?title=\{t\("news:pageTitle"\)\}[\s\S]*?badge=\{newsCount\}/u
+  )
+  assert.match(pageHeader, /<h1[\s\S]*?\{title\}[\s\S]*?<\/h1>[\s\S]*?\{badge\}/u)
   assert.match(
     spec,
     /expect\.poll\(\(\) => new URL\(page\.url\(\)\)\.pathname\)\.toBe\(["']\/news["']\)/u
@@ -80,9 +88,10 @@ test("the bounded News overflow diagnostic names only tag and class geometry", a
 })
 
 test("the R62 720x450 News recheck measures 44 px targets in RU and EN", async () => {
-  const [spec, newsHeader, englishNewsSource, russianNewsSource] = await Promise.all([
+  const [spec, newsHeader, filterChip, englishNewsSource, russianNewsSource] = await Promise.all([
     readFile(specUrl, "utf8"),
     readFile(newsHeaderUrl, "utf8"),
+    readFile(filterChipUrl, "utf8"),
     readFile(englishNewsUrl, "utf8"),
     readFile(russianNewsUrl, "utf8"),
   ])
@@ -100,7 +109,9 @@ test("the R62 720x450 News recheck measures 44 px targets in RU and EN", async (
   assert.ok(reflow.includes('getByRole("toolbar", { name: /Фильтр новостей|Filter news/u })'))
   assert.ok(reflow.includes('getByRole("textbox", { name: /Поиск новостей|Search news/u })'))
   assert.match(newsHeader, /className="min-h-11 w-full rounded-xl/u)
-  assert.match(newsHeader, /min-h-\[44px\] min-w-\[44px\]/u)
+  // Category pills and the sort toggle are the shared FilterChip.
+  assert.match(newsHeader, /<FilterChip\b/u)
+  assert.match(filterChip, /min-h-\[44px\] min-w-\[44px\]/u)
   assert.match(reflow, /for \(const language of \["ru", "en"\] as const\)/u)
   assert.match(reflow, /await selectLanguageThroughSettings\(page, language\)/u)
   assert.match(reflow, /toHaveAttribute\("data-color-scheme", "light"\)/u)

@@ -17,7 +17,9 @@ const mocks = vi.hoisted(() => ({
   reducedMotion: false,
   user: null as UserDouble | null,
   navigate: vi.fn(),
-  logout: vi.fn(() => Promise.resolve()),
+  logout: vi.fn((): Promise<boolean> => Promise.resolve(false)),
+  logWarning: vi.fn(),
+  logError: vi.fn(),
   scrollToTop: vi.fn(),
   markScrollFromBottom: vi.fn(),
   isSamePath: vi.fn(),
@@ -44,6 +46,7 @@ vi.mock("react-i18next", () => ({
     }
   },
 }))
+vi.mock("@/app/logger", () => ({ logWarning: mocks.logWarning, logError: mocks.logError }))
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
     user: mocks.user,
@@ -90,6 +93,8 @@ vi.mock("@/config/navigation", () => ({ getNavigationConfig: mocks.getNavigation
 vi.mock("@/utils/cache", () => ({ parseCacheVersion: mocks.parseCacheVersion }))
 
 import { useNavbarLogic } from "@/components/navbar/useNavbarLogic"
+import { useLogoutNoticeStore } from "@/stores/logoutNoticeStore"
+import { useAuthStore } from "@/stores/useAuthStore"
 
 describe("useNavbarLogic", () => {
   beforeEach(() => {
@@ -99,7 +104,11 @@ describe("useNavbarLogic", () => {
     mocks.reducedMotion = false
     mocks.user = null
     mocks.navigate.mockReset()
-    mocks.logout.mockClear()
+    mocks.logout.mockReset().mockResolvedValue(false)
+    mocks.logWarning.mockReset()
+    mocks.logError.mockReset()
+    useAuthStore.setState({ user: null })
+    useLogoutNoticeStore.setState({ pending: false, failed: false })
     mocks.scrollToTop.mockReset()
     mocks.markScrollFromBottom.mockReset()
     mocks.isSamePath.mockReset().mockReturnValue(false)
@@ -308,8 +317,244 @@ describe("useNavbarLogic", () => {
 
     expect(mocks.namespaces.at(-1)).toEqual(["navigation"])
     expect(result.current).not.toHaveProperty("profileTitle")
-    act(() => result.current.onLogout())
+    await act(async () => {
+      result.current.onLogout()
+      await Promise.resolve()
+    })
     expect(mocks.logout).toHaveBeenCalledExactlyOnceWith()
+    // A logout that another sign-in superseded leaves this page alone and says so.
+    expect(mocks.navigate).not.toHaveBeenCalled()
+    expect(useLogoutNoticeStore.getState()).toMatchObject({ pending: false, failed: true })
+    expect(mocks.logWarning).toHaveBeenCalledExactlyOnceWith(
+      "Sign-out from the account menu left the account signed in"
+    )
+  })
+
+  it("starts one sign-out for repeated clicks and holds the menu until it settles", async () => {
+    let settle!: (signedOut: boolean) => void
+    mocks.logout.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        settle = resolve
+      })
+    )
+    const { result } = renderHook(() => useNavbarLogic())
+    await waitFor(() => expect(result.current.isMobile).toBe(true))
+
+    act(() => {
+      result.current.onLogout()
+      result.current.onLogout()
+    })
+    act(() => result.current.onLogout())
+
+    expect(mocks.logout).toHaveBeenCalledOnce()
+    expect(useLogoutNoticeStore.getState().pending).toBe(true)
+
+    await act(async () => {
+      settle(true)
+      await Promise.resolve()
+    })
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/login", replace: true })
+    )
+    expect(useLogoutNoticeStore.getState()).toMatchObject({ pending: false, failed: false })
+  })
+
+  it("gives up waiting for a sign-out that does not settle and reports it", async () => {
+    mocks.logout.mockReturnValue(new Promise<boolean>(() => undefined))
+    const { result } = renderHook(() => useNavbarLogic())
+    await waitFor(() => expect(result.current.isMobile).toBe(true))
+    vi.useFakeTimers()
+    try {
+      act(() => result.current.onLogout())
+      await act(() => vi.advanceTimersByTimeAsync(14_999))
+      expect(useLogoutNoticeStore.getState()).toMatchObject({ pending: true, failed: false })
+
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(useLogoutNoticeStore.getState()).toMatchObject({ pending: false, failed: true })
+      expect(mocks.logWarning).toHaveBeenCalledExactlyOnceWith(
+        "Sign-out from the account menu timed out"
+      )
+      expect(mocks.navigate).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+
+      // The menu is usable again; the auth flow joins a repeat to the running sign-out.
+      act(() => result.current.onLogout())
+      expect(mocks.logout).toHaveBeenCalledTimes(2)
+      expect(useLogoutNoticeStore.getState().pending).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("reports a sign-out that rejects", async () => {
+    const failure = new Error("sign-out failed")
+    mocks.logout.mockRejectedValueOnce(failure)
+    const { result } = renderHook(() => useNavbarLogic())
+    await waitFor(() => expect(result.current.isMobile).toBe(true))
+
+    act(() => result.current.onLogout())
+
+    await waitFor(() =>
+      expect(mocks.logError).toHaveBeenCalledExactlyOnceWith(
+        "Sign-out from the account menu failed",
+        failure
+      )
+    )
+    expect(useLogoutNoticeStore.getState()).toMatchObject({ pending: false, failed: true })
+    expect(mocks.navigate).not.toHaveBeenCalled()
+  })
+
+  it("leaves for the login page after a bounded wait when the account stays in the store", async () => {
+    useAuthStore.setState({ user: { id: "signed-in" } as never })
+    mocks.logout.mockResolvedValueOnce(true)
+    const { result } = renderHook(() => useNavbarLogic())
+    await waitFor(() => expect(result.current.isMobile).toBe(true))
+    vi.useFakeTimers()
+    try {
+      await act(async () => {
+        result.current.onLogout()
+        await Promise.resolve()
+      })
+      await act(() => vi.advanceTimersByTimeAsync(1_999))
+      expect(mocks.navigate).not.toHaveBeenCalled()
+
+      await act(() => vi.advanceTimersByTimeAsync(1))
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(mocks.logWarning).toHaveBeenCalledExactlyOnceWith(
+      "The signed-out account is still in the auth store; leaving for the login page"
+    )
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/login", replace: true })
+    // The settled wait no longer follows the store.
+    act(() => useAuthStore.setState({ user: null }))
+    expect(mocks.navigate).toHaveBeenCalledOnce()
+  })
+
+  it("stops waiting for the auth store when the navbar unmounts", async () => {
+    useAuthStore.setState({ user: { id: "signed-in" } as never })
+    mocks.logout.mockResolvedValueOnce(true)
+    const { result, unmount } = renderHook(() => useNavbarLogic())
+    await waitFor(() => expect(result.current.isMobile).toBe(true))
+    vi.useFakeTimers()
+    try {
+      await act(async () => {
+        result.current.onLogout()
+        await Promise.resolve()
+      })
+      unmount()
+      act(() => useAuthStore.setState({ user: null }))
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(mocks.navigate).not.toHaveBeenCalled()
+    expect(mocks.logWarning).not.toHaveBeenCalled()
+  })
+
+  it("does nothing more when the navbar unmounts before the sign-out settles", async () => {
+    let settle!: (signedOut: boolean) => void
+    mocks.logout.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        settle = resolve
+      })
+    )
+    const { result, unmount } = renderHook(() => useNavbarLogic())
+    await waitFor(() => expect(result.current.isMobile).toBe(true))
+
+    act(() => result.current.onLogout())
+    unmount()
+    await act(async () => {
+      settle(false)
+      await Promise.resolve()
+    })
+
+    expect(mocks.navigate).not.toHaveBeenCalled()
+    expect(useLogoutNoticeStore.getState()).toMatchObject({ pending: false, failed: false })
+  })
+
+  it("starts but neither follows nor reports a sign-out requested after the navbar unmounted", async () => {
+    let settle!: (signedOut: boolean) => void
+    mocks.logout.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        settle = resolve
+      })
+    )
+    const { result, unmount } = renderHook(() => useNavbarLogic())
+    await waitFor(() => expect(result.current.isMobile).toBe(true))
+    const { onLogout } = result.current
+    unmount()
+    vi.useFakeTimers()
+    try {
+      onLogout()
+      expect(mocks.logout).toHaveBeenCalledExactlyOnceWith()
+
+      // The gone navbar neither holds the menu nor arms the sign-out timeout.
+      await vi.advanceTimersByTimeAsync(0)
+      expect(useLogoutNoticeStore.getState()).toMatchObject({ pending: false, failed: false })
+      expect(vi.getTimerCount()).toBe(0)
+
+      settle(true)
+      await vi.advanceTimersByTimeAsync(15_000)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(mocks.navigate).not.toHaveBeenCalled()
+    expect(mocks.logWarning).not.toHaveBeenCalled()
+    expect(mocks.logError).not.toHaveBeenCalled()
+    expect(useLogoutNoticeStore.getState()).toMatchObject({ pending: false, failed: false })
+  })
+
+  it("reports a sign-out from the account menu that could not finish", async () => {
+    const failure = new Error("navigation failed")
+    mocks.logout.mockResolvedValueOnce(true)
+    mocks.navigate.mockRejectedValueOnce(failure)
+    const { result } = renderHook(() => useNavbarLogic())
+    await waitFor(() => expect(result.current.isMobile).toBe(true))
+
+    act(() => result.current.onLogout())
+
+    await waitFor(() =>
+      expect(mocks.logError).toHaveBeenCalledExactlyOnceWith(
+        "Sign-out from the account menu failed",
+        failure
+      )
+    )
+    expect(useLogoutNoticeStore.getState()).toMatchObject({ pending: false, failed: true })
+  })
+
+  it("leaves for the login page once the signed-out account leaves the auth store", async () => {
+    useAuthStore.setState({ user: { id: "signed-in" } as never, loading: true })
+    mocks.logout.mockResolvedValueOnce(true)
+    const { result } = renderHook(() => useNavbarLogic())
+    await waitFor(() => expect(result.current.isMobile).toBe(true))
+
+    await act(async () => {
+      result.current.onLogout()
+      await Promise.resolve()
+    })
+    // The public /login guard reads the store and would send a stored account back.
+    act(() => useAuthStore.setState({ loading: false }))
+    expect(mocks.navigate).not.toHaveBeenCalled()
+
+    act(() => useAuthStore.setState({ user: null }))
+
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/login", replace: true })
+    )
+  })
+
+  it("leaves for the login page at once when the store already holds no account", async () => {
+    mocks.logout.mockResolvedValueOnce(true)
+    const { result } = renderHook(() => useNavbarLogic())
+    await waitFor(() => expect(result.current.isMobile).toBe(true))
+
+    act(() => result.current.onLogout())
+
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/login", replace: true })
+    )
   })
 
   it("compares navigation targets against the current route after it changes", async () => {

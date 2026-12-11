@@ -6,7 +6,7 @@ This document defines the architectural invariants, framework constraints, acces
 
 ## 1. Tech Stack & Environment Standards
 
-- **Core Frameworks**: React 19.2+, TypeScript 5.7+ (strict mode), TanStack Router 1.168+, TanStack Query 5.90+, Zustand 5.0+.
+- **Core Frameworks**: React 19.2+, TypeScript 6.0+ (strict mode), TanStack Router 1.168+, TanStack Query 5.90+, Zustand 5.0+.
 - **Bundler & Build**: Vite 8 with Rolldown / `@rolldown/plugin-babel` and `babel-plugin-react-compiler`.
 - **Validation Library**: **Valibot 1.3+ ONLY** (`valibot`). Zod is forbidden in application and runtime code; the sole dev-tool compatibility exception is defined in section 2.3 and ADR-048.
 - **Type Checking**: `cd frontend && npx tsc --noEmit` must pass with zero errors.
@@ -204,7 +204,7 @@ Use the standardized `useDebounced` hook from `@/hooks/useDebounced` with strate
   preference. Read it through the project's jsdom-safe `useMediaQuery` hook
   (framer-motion's own `useReducedMotion` is not used):
   ```typescript
-  import { useMediaQuery } from "@/hooks/useMediaQuery"
+  import useMediaQuery from "@/hooks/useMediaQuery"
 
   const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")
   const transition = prefersReduced
@@ -222,6 +222,7 @@ Use the standardized `useDebounced` hook from `@/hooks/useDebounced` with strate
 - **Cross-Tab Synchronization**:
   - Idempotency deduplication: `BroadcastChannel("ecosystem.idempotency.dedup")` (TD-31-04).
   - News bookmarks sync: `BroadcastChannel("ecosystem.news.bookmarks")`.
+  - Profile/auth session sync: `BroadcastChannel("ecosystem.profile.sync")` (`frontend/src/hooks/auth/useProfileSync.ts`).
 - **Blob URLs**: Never construct `URL.createObjectURL()` during render; store active URLs in `useRef<Set<string>>` and revoke them upon component unmount.
 
 ---
@@ -234,7 +235,7 @@ Use the standardized `useDebounced` hook from `@/hooks/useDebounced` with strate
 | Reading router context `.auth` in client guards  | Context is server-only; causes stale auth state                       | Read `useAuthStore.getState()` in `beforeLoad`    |
 | `useMutation` result object in hook dependencies | Breaks referential stability, causes infinite re-renders              | Depend only on `mut.mutate`                       |
 | Reading `ref.current` during render              | Violates React Compiler contract                                      | Extract primitives or store in `useState`         |
-| Monolithic import of `jspdf` / `MapLibre`        | Blows past 500 KB bundle budget                                       | Use dynamic `import()` or `React.lazy()`          |
+| Monolithic import of `jspdf` / `MapLibre`        | Blows past 500 KiB (500 KB binary) bundle budget                      | Use dynamic `import()` or `React.lazy()`          |
 | Interactive controls < 44x44px                   | Violates the project's 44px minimum target size                       | Set minimum dimension `min-w-[44px] min-h-[44px]` |
 | Unguarded Framer Motion animations               | Induces motion sickness for vestibular disorder users                 | Gate animation props on `prefers-reduced-motion`  |
 | Blob URLs created during render                  | Memory leaks and unpredictable garbage collection                     | Allocate in effects/handlers; revoke on unmount   |

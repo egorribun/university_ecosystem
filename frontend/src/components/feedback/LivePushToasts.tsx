@@ -46,8 +46,10 @@ const VALID_SEVERITIES: readonly SnackbarSeverity[] = [
 ] as const
 
 const MAX_BUFFER_SIZE = 20
+const MAX_TOAST_QUEUE = 20
 const LEGACY_BUFFER_STORAGE_KEY = "livePushToastBuffer"
 const MAX_SEEN_TOAST_IDS = 256
+const TOAST_NAMESPACES = ["notifications", "common"] as const
 
 /** @internal Browser snapshot used by the visibility subscription. */
 export function getDocumentVisibility(): DocumentVisibilityState {
@@ -367,7 +369,7 @@ export function createToastEnqueueCallback(
 }
 
 export default function LivePushToasts() {
-  const { t } = useTranslation(Array.of("notifications", "common"))
+  const { t } = useTranslation(TOAST_NAMESPACES)
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const identitySnapshot = useSyncExternalStore(
     subscribeToPushIdentity,
@@ -388,7 +390,12 @@ export default function LivePushToasts() {
   const [enqueue] = useState<(toast: ActiveToast, ownerId: string, ownerRevision: number) => void>(
     () => (toast: ActiveToast, ownerId: string, ownerRevision: number) => {
       createToastEnqueueCallback(seenToastIdsRef, (entry) => {
-        setQueue((prev) => [...prev, entry])
+        setQueue((prev) => {
+          const next = [...prev, entry]
+          return next.length > MAX_TOAST_QUEUE
+            ? [next[0]!, ...next.slice(-(MAX_TOAST_QUEUE - 1))]
+            : next
+        })
       })(toast, ownerId, ownerRevision)
     }
   )
@@ -552,7 +559,9 @@ export default function LivePushToasts() {
   return (
     <div
       key={identitySnapshot.revision}
-      className="fixed top-4 right-4 z-toast flex flex-col gap-2 pointer-events-none"
+      // On a phone the stack spans the viewport between 1 rem margins, so a
+      // long toast wraps inside it instead of running off the left edge.
+      className="fixed top-4 right-4 left-4 z-toast flex flex-col items-end gap-2 pointer-events-none sm:left-auto"
     >
       <AnimatePresence>
         {shouldRenderToast(
@@ -570,11 +579,13 @@ export default function LivePushToasts() {
             animate={{ opacity: 1, y: 0 }}
             exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -10 }}
             transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2, ease: "easeOut" }}
-            role="status"
-            aria-live="polite"
+            // An error interrupts; anything else waits for a pause.
+            role={severity === "error" ? "alert" : "status"}
+            aria-live={severity === "error" ? "assertive" : "polite"}
             aria-atomic="true"
             className={cn(
               "pointer-events-auto relative overflow-hidden flex items-start gap-3 p-4 rounded-xl",
+              "max-w-[24rem]",
               "border border-border-subtle bg-surface text-text-primary shadow-md",
               "border-l-[3px]",
               severityAccent
@@ -585,8 +596,12 @@ export default function LivePushToasts() {
             </div>
 
             <div className="flex-1 min-w-0 pr-2 relative z-base">
-              <h4 className="mb-0.5 truncate text-sm font-semibold text-text-primary">{title}</h4>
-              <p className="text-sm leading-relaxed text-pretty text-text-secondary">{body}</p>
+              <h4 className="mb-0.5 text-sm font-semibold wrap-anywhere text-text-primary">
+                {title}
+              </h4>
+              <p className="text-sm leading-relaxed text-pretty wrap-anywhere text-text-secondary">
+                {body}
+              </p>
 
               {currentToast?.url && (
                 <button
@@ -614,9 +629,12 @@ export default function LivePushToasts() {
             {!prefersReducedMotion && (
               <div className="absolute bottom-0 left-0 right-0 h-0.5 overflow-hidden bg-border-subtle">
                 <m.div
-                  className={cn("absolute bottom-0 left-0 h-0.5 bg-current", severityIconColor)}
-                  initial={{ width: "100%" }}
-                  animate={{ width: "0%" }}
+                  className={cn(
+                    "absolute bottom-0 left-0 h-0.5 w-full origin-left bg-current",
+                    severityIconColor
+                  )}
+                  initial={{ scaleX: 1 }}
+                  animate={{ scaleX: 0 }}
                   transition={getToastProgressTransition()}
                 />
               </div>

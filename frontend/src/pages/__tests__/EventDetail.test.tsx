@@ -230,6 +230,7 @@ vi.mock("@/components/events/EventDetailEditDialog", () => ({
 vi.mock("@/components/events/EventDetailHeader", () => ({
   EventDetailHeader: ({
     title,
+    isEnded,
     onShare,
     onRegister,
     onUnregister,
@@ -237,13 +238,14 @@ vi.mock("@/components/events/EventDetailHeader", () => ({
     onDeleteOpen,
   }: {
     title: string
+    isEnded: boolean
     onShare: () => void
     onRegister: () => void
     onUnregister: () => void
     onEditOpen: () => void
     onDeleteOpen: () => void
   }) => (
-    <header>
+    <header data-ended={String(isEnded)}>
       <h1>{title}</h1>
       <button type="button" onClick={onShare}>
         share
@@ -286,6 +288,7 @@ describe("EventDetail", () => {
   })
 
   afterEach(() => {
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
     window.history.replaceState(null, "", "/")
   })
@@ -299,6 +302,27 @@ describe("EventDetail", () => {
 
     expect(mocks.detailQueryArgs).toEqual(["event-1", expected])
     expect(screen.getByTestId("event-body-language")).toHaveTextContent(expected)
+  })
+
+  it.each([
+    ["an active event that has not ended", { is_active: true, ends_at: 60 * 60_000 }, "false"],
+    ["an active event whose end has passed", { is_active: true, ends_at: -60_000 }, "true"],
+    ["an inactive event", { is_active: false, ends_at: 60 * 60_000 }, "true"],
+    ["an active event without an end", { is_active: true, ends_at: null }, "false"],
+  ] as const)("closes registration like the backend for %s", (_case, state, expected) => {
+    mocks.detail = {
+      data: {
+        ...event,
+        is_active: state.is_active,
+        ends_at: state.ends_at === null ? null : new Date(Date.now() + state.ends_at).toISOString(),
+      },
+      isLoading: false,
+      error: null,
+    }
+
+    const { container } = render(<EventDetail />)
+
+    expect(container.querySelector("header")).toHaveAttribute("data-ended", expected)
   })
 
   it("renders the skeleton while the event query is loading", () => {
@@ -582,6 +606,7 @@ describe("EventDetail", () => {
   })
 
   it("updates the Firefox reading-progress fallback on scroll", () => {
+    vi.stubGlobal("CSS", { supports: () => false })
     let frameCallback: FrameRequestCallback | undefined
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       frameCallback = callback
@@ -613,6 +638,7 @@ describe("EventDetail", () => {
   })
 
   it("ignores unavailable navigation and a detached progress element", () => {
+    vi.stubGlobal("CSS", { supports: () => false })
     let frameCallback: FrameRequestCallback | undefined
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       frameCallback = callback
@@ -633,5 +659,24 @@ describe("EventDetail", () => {
     unmount()
     expect(cancelAnimationFrame).toHaveBeenCalledWith(1)
     expect(() => frameCallback?.(0)).not.toThrow()
+  })
+
+  it("resets local dialog/snackbar state and remounts body when navigating to another event id (FE-UI-013)", () => {
+    mocks.id = "event-1"
+    const { rerender } = render(<EventDetail />)
+
+    fireEvent.click(screen.getByRole("button", { name: "body success" }))
+    expect(screen.getByRole("status")).toHaveTextContent("body success")
+
+    // Navigate to event-2 -> snackbar and local dialog state must reset cleanly.
+    mocks.id = "event-2"
+    mocks.detail = {
+      data: { ...event, id: "event-2", title: "Second event" },
+      isLoading: false,
+      error: null,
+    }
+    rerender(<EventDetail />)
+
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
 })

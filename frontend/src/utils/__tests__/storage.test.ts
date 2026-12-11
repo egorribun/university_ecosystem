@@ -255,6 +255,14 @@ describe("storage utilities", () => {
         const item = new StorageItem<string>("missing-key")
         expect(item.exists()).toBe(false)
       })
+
+      it("returns false instead of throwing when localStorage.getItem throws", () => {
+        vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+          throw new DOMException("SecurityError")
+        })
+        const item = new StorageItem<string>("restricted-key")
+        expect(item.exists()).toBe(false)
+      })
     })
   })
 

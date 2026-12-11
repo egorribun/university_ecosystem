@@ -112,6 +112,7 @@ describe("LessonCard", () => {
     )
 
     const card = screen.getByRole("button", { name: /Linear Algebra/ })
+    expect(card).not.toHaveAttribute("aria-label")
     expect(card).toHaveAttribute("aria-current", "time")
     expect(card).toHaveAttribute("title", "schedule:lesson.conflict")
     expect(screen.getByText("schedule:lesson.conflict")).toBeInTheDocument()
@@ -128,7 +129,7 @@ describe("LessonCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "schedule:aria.deleteLesson" }))
     expect(onDelete).toHaveBeenCalledOnce()
     expect(baseProps.getLessonTypeColor).toHaveBeenCalledWith("lecture-seminar")
-    expect(baseProps.getLessonTypeLabel).toHaveBeenCalledWith("lecture-seminar")
+    expect(baseProps.getLessonTypeLabel).toHaveBeenCalledWith("lecture-seminar", undefined)
 
     expect(card).toHaveClass(
       "sched-conflict",
@@ -177,6 +178,21 @@ describe("LessonCard", () => {
       expect(typeBadge).toHaveClass("sched-type-badge", "shrink-0")
     }
   )
+
+  it("passes the server's lesson-type name to the label resolver", () => {
+    const getLessonTypeLabel = vi.fn(
+      (value?: string | null, display?: string | null) => display ?? value ?? ""
+    )
+    render(
+      <LessonCard
+        {...baseProps}
+        getLessonTypeLabel={getLessonTypeLabel}
+        lesson={makeLesson({ lesson_type: "colloquium", lesson_type_display: "Коллоквиум" })}
+      />
+    )
+    expect(getLessonTypeLabel).toHaveBeenCalledWith("colloquium", "Коллоквиум")
+    expect(screen.getByText("Коллоквиум")).toHaveClass("sched-type-badge")
+  })
 
   it("renders compact cards and uses the generic room/accent fallback", () => {
     const { container } = render(
@@ -274,9 +290,16 @@ describe("LessonCard", () => {
   })
 
   it("matches composite lesson types to their accent", () => {
-    const { container } = render(<LessonCard {...baseProps} lesson={makeLesson()} />)
+    const { container } = render(<LessonCard {...baseProps} lesson={makeLesson()} isConflict />)
 
-    expect(container.firstElementChild).toHaveClass("sched-accent-lecture")
+    expect(container.firstElementChild).toHaveClass("sched-conflict")
+    expect(container.firstElementChild?.getAttribute("aria-label")).toContain(
+      "schedule:lesson.conflict"
+    )
+    const { container: normalContainer } = render(
+      <LessonCard {...baseProps} lesson={makeLesson()} />
+    )
+    expect(normalContainer.firstElementChild).toHaveClass("sched-accent-lecture")
   })
 
   it.each([
@@ -365,6 +388,49 @@ describe("LessonCard", () => {
     ])
   })
 
+  it("ends the type-badge entrance untransformed and skips it under reduced motion", () => {
+    render(<LessonCard {...baseProps} lesson={makeLesson()} />)
+    expect(screen.getByText("lecture-seminar")).toHaveClass("sched-type-badge")
+
+    // Only a backwards fill: the badge is hidden through its stagger delay, but
+    // the finished scale animation must not stay applied (a forwards fill drew
+    // the label slightly blurred in Chromium).
+    const animation = scheduleDeclarations(".sched-type-badge").get("animation")
+    expect(animation).toMatch(/^sched-badge-enter\s.*\sbackwards$/u)
+    expect(animation).not.toMatch(/\b(?:both|forwards)\b/u)
+
+    const keyframes: Record<string, Map<string, string>> = {}
+    scheduleCss.walkAtRules("keyframes", (rule) => {
+      if (rule.params !== "sched-badge-enter") return
+      rule.walkRules((step) => {
+        const declarations = new Map<string, string>()
+        step.walkDecls((declaration) => {
+          declarations.set(declaration.prop, declaration.value)
+        })
+        keyframes[step.selector] = declarations
+      })
+    })
+    expect(Object.keys(keyframes)).toEqual(["0%", "60%", "100%"])
+    expect(Object.fromEntries(keyframes["100%"]!)).toEqual({ opacity: "1", transform: "scale(1)" })
+    expect(Object.values(keyframes).some((step) => step.has("filter"))).toBe(false)
+
+    const reducedMotion = new Map<string, string>()
+    scheduleCss.walkAtRules("media", (media) => {
+      if (media.params !== "(prefers-reduced-motion: reduce)") return
+      media.walkRules((rule) => {
+        if (!rule.selectors.includes(".sched-type-badge")) return
+        rule.walkDecls((declaration) => {
+          reducedMotion.set(declaration.prop, declaration.value)
+        })
+      })
+    })
+    expect(Object.fromEntries(reducedMotion)).toEqual({
+      animation: "none",
+      opacity: "1",
+      transform: "none",
+    })
+  })
+
   it("keeps the inherited language for Latin subjects and omits an empty tooltip", () => {
     const { container, rerender } = render(<LessonCard {...baseProps} lesson={makeLesson()} />)
     const title = container.querySelector("h3")!
@@ -374,5 +440,33 @@ describe("LessonCard", () => {
     rerender(<LessonCard {...baseProps} lesson={makeLesson({ subject: null })} />)
     expect(title).not.toHaveAttribute("title")
     expect(title).not.toHaveAttribute("lang")
+  })
+
+  it("renders a WCAG-compliant delete button that does not hijack keyboard activation", () => {
+    const onOpen = vi.fn()
+    const onDelete = vi.fn()
+    render(
+      <LessonCard
+        {...baseProps}
+        lesson={makeLesson()}
+        onOpen={onOpen}
+        onDelete={onDelete}
+        canEdit
+      />
+    )
+
+    const deleteBtn = screen.getByRole("button", { name: "schedule:aria.deleteLesson" })
+    expect(deleteBtn).toHaveAttribute("type", "button")
+    expect(deleteBtn).toHaveClass(
+      "min-h-[44px]",
+      "min-w-[44px]",
+      "[@media(hover:none)]:opacity-100"
+    )
+    expect(deleteBtn).not.toHaveClass("transition-all")
+
+    // Keyboard activation on the nested delete button must not bubble into card onOpen
+    fireEvent.keyDown(deleteBtn, { key: "Enter" })
+    fireEvent.keyDown(deleteBtn, { key: " " })
+    expect(onOpen).not.toHaveBeenCalled()
   })
 })

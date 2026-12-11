@@ -516,7 +516,8 @@ func TestR23AckUsesExactAcceptedRoomBytes(t *testing.T) {
 		room      string
 		expectAck bool
 	}{
-		{"AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA", true},
+		{"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", true},
+		{"AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA", false},
 		{"not-a-uuid", false},
 		{"zzzzzzzz-zzzz-4zzz-8zzz-zzzzzzzzzzzz", false},
 	} {

@@ -76,3 +76,104 @@ def test_hibernation_disabled_renders_no_frontend_or_gateway_scaled_objects() ->
         name.endswith(("-frontend-hibernation", "-gateway-hibernation"))
         for name in names
     )
+
+
+@pytest.mark.parametrize(
+    ("suffix", "workload_key"),
+    [
+        ("-outbox-worker", "outboxWorker"),
+        ("-file-processor", "fileProcessor"),
+        ("-backend", "backend"),
+    ],
+)
+def test_event_driven_hibernated_workloads_can_scale_to_zero_and_restore_daytime_floor(
+    suffix: str, workload_key: str
+) -> None:
+    """INFRA-013: hibernated event-driven ScaledObjects use minReplicaCount=0 + daytime cron."""
+    _helm()
+    values = _values(CHART / "values.yaml")["hibernation"]
+    schedule = values["schedules"]["offPeak"]
+    workload_values = values["workloads"][workload_key]
+
+    hibernated_resources = _render_staging(*HIBERNATION_OVERRIDES)
+    scaled = _scaled_object(hibernated_resources, suffix)
+    spec = scaled["spec"]
+    assert spec["minReplicaCount"] == 0
+
+    cron_triggers = [t["metadata"] for t in spec["triggers"] if t["type"] == "cron"]
+    assert {
+        "timezone": schedule["timezone"],
+        "start": schedule["start"],
+        "end": schedule["end"],
+        "desiredReplicas": str(schedule["desiredReplicas"]),
+    } in cron_triggers
+    assert {
+        "timezone": schedule["timezone"],
+        "start": schedule["end"],
+        "end": schedule["start"],
+        "desiredReplicas": str(workload_values["minReplicasDay"]),
+    } in cron_triggers
+
+    active_resources = _render_staging("--set", "keda.enabled=true")
+    active_scaled = _scaled_object(active_resources, suffix)
+    expected_min = _values(CHART / "values.yaml")["keda"][workload_key]["minReplicas"]
+    assert active_scaled["spec"]["minReplicaCount"] == expected_min
+
+
+def test_nats_jetstream_triggers_use_global_account_host_port_and_no_invalid_auth() -> (
+    None
+):
+    """INFRA-014: KEDA nats-jetstream triggers use account=$G, bare host:port, and no natsToken."""
+    import yaml
+
+    _helm()
+    resources = _render_staging("--set", "keda.enabled=true")
+    for suffix in ("-file-processor", "-backend"):
+        scaled = _scaled_object(resources, suffix)
+        nats_triggers = [
+            t for t in scaled["spec"]["triggers"] if t["type"] == "nats-jetstream"
+        ]
+        assert len(nats_triggers) == 1
+        trigger = nats_triggers[0]
+        metadata = trigger["metadata"]
+        assert metadata["account"] == "$G"
+        assert not metadata["natsServerMonitoringEndpoint"].startswith(
+            ("http://", "https://")
+        )
+        assert metadata["natsServerMonitoringEndpoint"].endswith(":8222")
+        assert metadata["useHttps"] == "false"
+        assert "authenticationRef" not in trigger
+
+    trigger_auths = [
+        item for item in resources if item.get("kind") == "TriggerAuthentication"
+    ]
+    assert all(
+        ref.get("parameter") != "natsToken"
+        for auth in trigger_auths
+        for ref in auth.get("spec", {}).get("secretTargetRef", [])
+    )
+
+    standalone_docs = [
+        doc
+        for doc in yaml.safe_load_all(
+            (ROOT / "k8s" / "outbox-worker" / "scaledobject.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        if doc
+    ]
+    assert not any(
+        doc.get("kind") == "TriggerAuthentication" for doc in standalone_docs
+    )
+    standalone = next(
+        doc for doc in standalone_docs if doc.get("kind") == "ScaledObject"
+    )
+    trigger = standalone["spec"]["triggers"][0]
+    assert trigger["type"] == "nats-jetstream"
+    assert trigger["metadata"]["account"] == "$G"
+    assert (
+        trigger["metadata"]["natsServerMonitoringEndpoint"]
+        == "nats.university-ecosystem.svc.cluster.local:8222"
+    )
+    assert trigger["metadata"]["useHttps"] == "false"
+    assert "authenticationRef" not in trigger

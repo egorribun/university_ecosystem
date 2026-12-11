@@ -32,6 +32,7 @@ async def user_factory(
             "about",
             "telegram",
             "profile_status",
+            "profile_department",
             "status",
             "achievements",
             "position",

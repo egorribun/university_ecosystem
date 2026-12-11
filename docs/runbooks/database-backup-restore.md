@@ -86,7 +86,9 @@ uv run python -m scripts.live_stand quiesce --in-place --state-dir $stateDirecto
 
 This command verifies the signed owner, Docker daemon, current Compose service
 selection and container identities before and after stopping all selected
-services except PostgreSQL and MinIO. Both stores must remain running and
+services except PostgreSQL and object storage (the Compose `minio` service,
+running SeaweedFS per [ADR-042](../adr/ADR-042-seaweedfs-default-object-storage.md)).
+Both stores must remain running and
 healthy. It preserves the owner marker and data volumes. Missing, duplicated or
 changed containers, unhealthy stores, a failed stop or a service still running
 cause a nonzero result; the command does not restart services after failure.

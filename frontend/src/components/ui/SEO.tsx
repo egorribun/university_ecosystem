@@ -3,13 +3,13 @@ import {
   useCallback,
   useContext,
   useId,
-  useLayoutEffect,
   useMemo,
   useState,
   type FC,
   type ReactNode,
 } from "react"
 import { useTranslation } from "react-i18next"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import {
   registerSeoReadinessInstance,
   unregisterSeoReadinessInstance,
@@ -59,7 +59,7 @@ export const SEO: FC<SEOProps> = ({ title, description, image, type = "website" 
   const { t } = useTranslation(["navigation"])
   const { register, unregister } = useContext(SeoReadinessContext)
   const instanceId = useId()
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     register(instanceId)
     return () => unregister(instanceId)
   }, [instanceId, register, unregister])

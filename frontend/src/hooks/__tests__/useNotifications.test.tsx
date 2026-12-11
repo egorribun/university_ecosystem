@@ -3,7 +3,7 @@ type _MockedModuleType2 = typeof import("@/api/notifications")
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { renderToString } from "react-dom/server"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { persistOptions } from "@/app/queryClient"
 import { useAuthStore } from "@/stores/useAuthStore"
@@ -112,6 +112,10 @@ beforeEach(() => {
   vi.mocked(markNotificationRead).mockResolvedValue(undefined as never)
   vi.mocked(markAllNotificationsRead).mockResolvedValue(undefined as never)
   vi.mocked(clearNotifications).mockResolvedValue(undefined as never)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe("useNotifications — list query", () => {

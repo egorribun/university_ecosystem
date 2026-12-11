@@ -32,12 +32,18 @@ import { ScheduleCard } from "../ScheduleCard"
 // row carries a "Now"/"Next" status badge before its lesson-type badge.
 const NOW = new Date(2026, 11, 1, 20, 0)
 
-const lesson = (id: string, lessonType: string, start: string): DashboardLesson => ({
+const lesson = (
+  id: string,
+  lessonType: string,
+  start: string,
+  display?: string
+): DashboardLesson => ({
   id,
   subject: `Subject ${id}`,
   teacher: "Teacher",
   room: "Б-201",
   lesson_type: lessonType,
+  ...(display === undefined ? {} : { lesson_type_display: display }),
   weekday: "tuesday",
   start_time: start,
   end_time: `${start.slice(0, 2)}:50`,
@@ -50,7 +56,10 @@ const renderLessonTypes = async (language: "ru" | "en") => {
     lesson("1", "lecture", "09:00"),
     lesson("2", "practice", "10:00"),
     lesson("3", "Лабораторная", "11:00"),
-    lesson("4", "consultation", "12:00"),
+    lesson("4", "consultation", "12:00", "Консультация"),
+    lesson("5", "Семинар", "13:00", "Семинар"),
+    lesson("6", "colloquium", "14:00", "Коллоквиум"),
+    lesson("7", "colloquium", "15:00", " "),
   ]
   render(<ScheduleCard time={NOW} userRole="student" userGroupId="group-1" />)
   return within(screen.getByRole("list"))
@@ -69,15 +78,27 @@ describe("ScheduleCard lesson types", () => {
       "Лекция",
       "Практика",
       "Лабораторная",
-      // Unknown values stay visible rather than disappearing.
-      "consultation",
+      "Консультация",
+      "Семинар",
+      // A type the schedule does not list reads as the server names it, and
+      // without that name its stored value stays visible.
+      "Коллоквиум",
+      "colloquium",
     ])
     expect(screen.queryByText("lecture")).not.toBeInTheDocument()
     expect(screen.queryByText("practice")).not.toBeInTheDocument()
   })
 
   it("uses the same practice wording as the schedule in English", async () => {
-    expect(await renderLessonTypes("en")).toEqual(["Lecture", "Practice", "Lab", "consultation"])
+    expect(await renderLessonTypes("en")).toEqual([
+      "Lecture",
+      "Practice",
+      "Lab",
+      "Consultation",
+      "Seminar",
+      "Коллоквиум",
+      "colloquium",
+    ])
   })
 
   it("sets the lesson-type chips at the small badge size, like the events card's location chip", async () => {

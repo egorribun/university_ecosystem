@@ -115,7 +115,8 @@ describe("Route Loaders & validateSearch validation", () => {
 
       expect(newsDetailQueryOptions).toHaveBeenCalledWith("news-uuid", "en")
       expect(mockQueryClient.ensureQueryData).toHaveBeenCalledWith(
-        expect.objectContaining({ queryKey: ["news", "news-uuid", "en"] })
+        // A warmup that retried would hold the pending screen on a 404/5xx.
+        expect.objectContaining({ queryKey: ["news", "news-uuid", "en"], retry: false })
       )
     })
   })
@@ -148,6 +149,7 @@ describe("Route Loaders & validateSearch validation", () => {
         expect(mockQueryClient.ensureQueryData).toHaveBeenCalledWith(
           expect.objectContaining({
             queryKey: ["event", "test-event-uuid", ssrLanguage],
+            retry: false,
           })
         )
       }
@@ -183,15 +185,17 @@ describe("Route Loaders & validateSearch validation", () => {
       const context = { queryClient: mockQueryClient }
       await (loader as any)({ context })
 
-      // Should prefetch current user, groups and page schedule lessons
+      // Should prefetch current user, groups and page schedule lessons. None
+      // of the prefetches retries: a 5xx must reach the page at once instead
+      // of holding the router pending screen through the retry back-off.
       expect(mockQueryClient.ensureQueryData).toHaveBeenCalledWith(
-        expect.objectContaining({ queryKey: ["user", "me"] })
+        expect.objectContaining({ queryKey: ["user", "me"], retry: false })
       )
       expect(mockQueryClient.ensureQueryData).toHaveBeenCalledWith(
-        expect.objectContaining({ queryKey: ["schedule", "groups"] })
+        expect.objectContaining({ queryKey: ["schedule", "groups"], retry: false })
       )
       expect(mockQueryClient.ensureQueryData).toHaveBeenCalledWith(
-        expect.objectContaining({ queryKey: ["schedule", "lessons", "group-999"] })
+        expect.objectContaining({ queryKey: ["schedule", "lessons", "group-999"], retry: false })
       )
     })
 
@@ -399,17 +403,38 @@ describe("Route Loaders & validateSearch validation", () => {
     })
 
     it("prefetches news list in loader", async () => {
-      const loader = NewsIndexRoute.options.loader
-      expect(loader).toBeTypeOf("function")
+      vi.stubEnv("SSR", false)
+      try {
+        const loader = NewsIndexRoute.options.loader
+        expect(loader).toBeTypeOf("function")
 
-      const context = { queryClient: mockQueryClient }
-      await (loader as any)({ context })
+        const context = { queryClient: mockQueryClient }
+        await (loader as any)({ context })
 
-      const { prefetchNewsListQuery } = await import("@/api/hooks/news")
-      expect(prefetchNewsListQuery).toHaveBeenCalledWith(
-        mockQueryClient,
-        expect.objectContaining({ limit: 10 })
-      )
+        const { prefetchNewsListQuery } = await import("@/api/hooks/news")
+        expect(prefetchNewsListQuery).toHaveBeenCalledWith(
+          mockQueryClient,
+          expect.objectContaining({ limit: 10 })
+        )
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
+
+    it("skips SSR prefetching so non-hydrated news lists stay pending", async () => {
+      vi.stubEnv("SSR", true)
+      try {
+        const loader = NewsIndexRoute.options.loader
+        expect(loader).toBeTypeOf("function")
+
+        const context = { queryClient: mockQueryClient }
+        await (loader as any)({ context })
+
+        const { prefetchNewsListQuery } = await import("@/api/hooks/news")
+        expect(prefetchNewsListQuery).not.toHaveBeenCalled()
+      } finally {
+        vi.unstubAllEnvs()
+      }
     })
   })
 

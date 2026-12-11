@@ -1,4 +1,4 @@
-import { useRef, useMemo, useCallback, useState } from "react"
+import { useRef, useMemo, useCallback, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { m } from "framer-motion"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -6,7 +6,10 @@ import { Badge } from "@/components/ui/Badge"
 import { DayColumn } from "@/components/schedule/DayColumn"
 import { useScheduleData } from "@/hooks/useScheduleData"
 import { useSchedulePage } from "@/contexts/SchedulePageContext"
-import { buildLessonsByDay } from "@/components/schedule/scheduleUtils"
+import {
+  buildLessonsByDay,
+  type LessonTypeLabelResolver,
+} from "@/components/schedule/scheduleUtils"
 import {
   useHiddenWeekdays,
   useScheduleDisplayPreferences,
@@ -19,8 +22,8 @@ import { cn } from "@/utils/cn"
 /**
  * ScheduleMobileView — Swipeable day carousel for mobile viewports.
  *
- * Renders horizontally-scrollable day chips (tab bar) with a Framer Motion
- * layoutId pill indicator. Supports left/right swipe gestures (via useSwipe)
+ * Renders horizontally-scrollable day chips (tab bar); the selected chip is
+ * the solid brand badge. Supports left/right swipe gestures (via useSwipe)
  * for week navigation with directional slide animation, arrow-key tab
  * switching for a11y, and delegates each day's content to DayColumn.
  * Only one day visible at a time.
@@ -44,7 +47,7 @@ type ScheduleMobileViewProps = Pick<
   isOnline: boolean
   onDeleteLesson: (id: string) => void
   getLessonTypeColor: (type?: string | null) => string
-  getLessonTypeLabel: (val?: string | null) => string
+  getLessonTypeLabel: LessonTypeLabelResolver
   /** Lesson note indicators (FIX-67-02). CQ-71-06: non-optional */
   notesMap: Map<string, boolean>
   /** All today's lessons are past (FIX-68-23) */
@@ -79,6 +82,7 @@ export function ScheduleMobileView({
   const { nextWeek, previousWeek } = useScheduleUIActions()
   const weekOffset = useWeekOffset()
   const dayCardRefs = useRef<(HTMLDivElement | null)[]>([])
+  const pendingDayScrollRef = useRef<number | null>(null)
   const hiddenWeekdays = useHiddenWeekdays()
   const visibleDayIndices = useMemo(
     () =>
@@ -126,17 +130,32 @@ export function ScheduleMobileView({
     [schedule, weekdayBackend]
   )
 
-  /* ── Scroll to day section ───────────────────────────── */
+  /* ── Scroll to day section (immediately if already mounted, or after DayColumn mounts) ── */
   const scrollToDay = useCallback(
     (idx: number) => {
+      if (idx === activeDayIdx) {
+        dayCardRefs.current[idx]?.scrollIntoView({
+          behavior: prefersReduced ? "instant" : "smooth",
+          block: "start",
+        })
+        return
+      }
+      pendingDayScrollRef.current = idx
       setActiveDayIdx(idx)
-      dayCardRefs.current[idx]?.scrollIntoView({
-        behavior: prefersReduced ? "instant" : "smooth",
-        block: "start",
-      })
     },
-    [prefersReduced]
+    [activeDayIdx, prefersReduced]
   )
+
+  useEffect(() => {
+    const behavior: ScrollBehavior = prefersReduced ? "instant" : "smooth"
+    const activeDay = activeDayIdx >= 0 ? weekdayBackend[activeDayIdx] : undefined
+    const activeTab = activeDay ? document.getElementById(`day-tab-${activeDay}`) : null
+    activeTab?.scrollIntoView({ behavior, block: "nearest", inline: "nearest" })
+    if (pendingDayScrollRef.current === activeDayIdx) {
+      pendingDayScrollRef.current = null
+      dayCardRefs.current[activeDayIdx]?.scrollIntoView({ behavior, block: "start" })
+    }
+  }, [activeDayIdx, prefersReduced, weekdayBackend])
 
   // Arrow key navigation between day tabs
   const handleTabKeyDown = useCallback(
@@ -161,6 +180,7 @@ export function ScheduleMobileView({
   const slideX = 16
 
   return (
+    // The swipe handlers carry the pan-y touch-action the week swipe needs.
     <div className="mt-2 flex w-full flex-col gap-4" {...swipeHandlers}>
       {/* ── Day navigation chips ── */}
       {/* FEAT-71-06: scroll fade masks on edges */}
@@ -192,8 +212,10 @@ export function ScheduleMobileView({
                   tone={isActive ? "primary" : "default"}
                   // Day tabs are controls that borrow the pill shape, so the
                   // label keeps the body size rather than the small chip size.
+                  // The solid variant paints the selected tab itself, and the
+                  // switch crossfades through transition-colors.
                   className={cn(
-                    "relative shrink-0 text-base font-medium transition-colors duration-fast",
+                    "shrink-0 text-base font-medium transition-colors duration-fast",
                     isActive
                       ? "text-inverse-text"
                       : "border-border-subtle bg-surface text-text-primary hover:bg-surface-hover",
@@ -201,18 +223,7 @@ export function ScheduleMobileView({
                   )}
                   onClick={() => scrollToDay(i)}
                 >
-                  {isActive && (
-                    <m.span
-                      layoutId="schedule-mobile-day"
-                      className="absolute inset-0 rounded-full bg-brand"
-                      transition={
-                        prefersReduced
-                          ? { duration: 0 }
-                          : { type: "spring", stiffness: 400, damping: 30 }
-                      }
-                    />
-                  )}
-                  <span className="relative z-surface flex items-center gap-0.5">
+                  <span className="flex items-center gap-0.5">
                     {weekdayShort[i] ?? getDayLabel(day)}
                     {count > 0 && (
                       <sup className={cn("text-[0.625rem] font-medium", !isActive && "opacity-70")}>

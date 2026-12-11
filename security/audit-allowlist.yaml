@@ -3,15 +3,21 @@
 npm:
   overrides:
     - package: glob
-      pinned_version: "14.0.6"
+      pinned_version: "14.0.7"
       owner: frontend@university.example
       expires: 2026-12-31
       reason: |
         Build tooling spans workbox-build (^11.0.1) and Storybook docgen
-        (^13.0.1). Pinning the shared override to glob 14.0.6 removes
+        (^13.0.1). Pinning the shared override to glob 14.0.7 removes
         GHSA-3g3m-2fjr-6pw4 while retaining one dependency graph on Node.js 24.
         The patched minimatch graph is separately pinned to mature releases.
   advisories: []
 
 pip:
+  advisories: []
+
+# RustSec vulnerability gate (cargo-audit). An entry approves only its exact
+# advisory id, crate, crate version and repository-relative lockfile; see
+# scripts/check_dependency_audit_report.py.
+cargo:
   advisories: []

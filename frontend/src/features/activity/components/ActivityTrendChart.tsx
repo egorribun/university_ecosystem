@@ -4,8 +4,10 @@ import { m } from "framer-motion"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { useTranslation } from "react-i18next"
 import { motion as motionTokens } from "@/theme/tokens"
+import { useChartWidth } from "./useChartWidth"
 
 type TrendPoint = { date: string; value: number }
+type TextAnchor = "start" | "middle" | "end"
 
 type ActivityTrendChartProps = {
   data: TrendPoint[]
@@ -13,10 +15,21 @@ type ActivityTrendChartProps = {
   height?: number
   ariaLabel: string
   formatDate?: (date: string) => string
+  /**
+   * Fixed value axis, e.g. `[0, 100]` for a percentage series.  Without it
+   * the axis is fitted to the data with 10% head-room.
+   */
+  valueDomain?: readonly [number, number]
 }
 
 const PADDING = { top: 12, right: 12, bottom: 28, left: 36 }
 const GRID_LINES = 4
+// Width the chart is laid out for before it is measured (SSR, first render);
+// `height` is the chart height at this width.
+const BASE_WIDTH = 400
+const LABEL_FONT_SIZE = 11
+// Below this width the middle date label would run into the edge labels.
+const MIDDLE_LABEL_MIN_WIDTH = 360
 
 export function ActivityTrendChart({
   data,
@@ -24,11 +37,15 @@ export function ActivityTrendChart({
   height = 180,
   ariaLabel,
   formatDate,
+  valueDomain,
 }: ActivityTrendChartProps) {
   const { t } = useTranslation(["activity"])
   const reduce = useMediaQuery("(prefers-reduced-motion: reduce)")
 
-  const chartWidth = 400 // SVG viewBox width; responsive via CSS width:100%
+  // The viewBox follows the rendered width (and keeps the aspect ratio), so
+  // one user unit is one CSS pixel and the labels keep their size.
+  const [svgRef, chartWidth] = useChartWidth(BASE_WIDTH)
+  const chartHeight = Math.round((height * chartWidth) / BASE_WIDTH)
 
   const { points, yLabels, xLabels, areaPath } = useMemo(() => {
     if (data.length < 2) return { points: "", yLabels: [], xLabels: [], areaPath: "" }
@@ -37,15 +54,18 @@ export function ActivityTrendChart({
     const rawMin = Math.min(...values)
     const rawMax = Math.max(...values)
     const padding10 = (rawMax - rawMin) * 0.1 || 5
-    const yMin = Math.max(0, Math.floor(rawMin - padding10))
-    const yMax = Math.ceil(rawMax + padding10)
+    const [yMin, yMax] = valueDomain ?? [
+      Math.max(0, Math.floor(rawMin - padding10)),
+      Math.ceil(rawMax + padding10),
+    ]
 
-    const plotW = chartWidth - PADDING.left - PADDING.right
-    const plotH = height - PADDING.top - PADDING.bottom
+    const plotW = Math.max(1, chartWidth - PADDING.left - PADDING.right)
+    const plotH = Math.max(1, chartHeight - PADDING.top - PADDING.bottom)
+    const ySpan = yMax - yMin || 1
 
     const pts = data.map((d, i) => {
       const x = PADDING.left + (i / (data.length - 1)) * plotW
-      const y = PADDING.top + plotH - ((d.value - yMin) / (yMax - yMin)) * plotH
+      const y = PADDING.top + plotH - ((d.value - yMin) / ySpan) * plotH
       return { x, y }
     })
 
@@ -64,22 +84,24 @@ export function ActivityTrendChart({
       return { label: Math.round(val).toString(), y }
     })
 
-    // X-axis labels: first, middle, last.  For a two-point series the middle
-    // index is the last point; de-duplicate the source indices so we do not
-    // render the same marker twice.  Visible labels are presentation data and
-    // must never be used as React identity (repeated dates are valid input).
-    const indices = [...new Set([0, Math.floor(data.length / 2), data.length - 1])]
+    // X-axis labels: first, middle (when there is room), last.  For a
+    // two-point series the middle index is the last point; de-duplicate the
+    // source indices so we do not render the same marker twice.  Visible
+    // labels are presentation data and must never be used as React identity
+    // (repeated dates are valid input).  The edge labels grow inwards so they
+    // stay inside the viewBox.
+    const lastIndex = data.length - 1
+    const middle = chartWidth >= MIDDLE_LABEL_MIN_WIDTH ? [Math.floor(data.length / 2)] : []
+    const indices = [...new Set([0, ...middle, lastIndex])]
     const xLabels = indices.map((idx) => {
       const datum = data[idx]!
       const pt = pts[idx]!
-      return {
-        label: formatDate?.(datum.date) ?? datum.date.slice(5),
-        x: pt.x,
-      }
+      const anchor: TextAnchor = idx === 0 ? "start" : idx === lastIndex ? "end" : "middle"
+      return { label: formatDate?.(datum.date) ?? datum.date.slice(5), x: pt.x, anchor }
     })
 
     return { points: pointsStr, yLabels, xLabels, areaPath }
-  }, [data, height, formatDate])
+  }, [data, chartWidth, chartHeight, formatDate, valueDomain])
 
   if (data.length < 2) {
     return (
@@ -99,7 +121,8 @@ export function ActivityTrendChart({
         {t("activity:charts.attendanceTrend")}
       </h3>
       <svg
-        viewBox={`0 0 ${chartWidth} ${height}`}
+        ref={svgRef}
+        viewBox={`0 0 ${chartWidth} ${chartHeight}`}
         className="block w-full"
         role="img"
         aria-label={ariaLabel}
@@ -142,7 +165,7 @@ export function ActivityTrendChart({
             y={yl.y + 4}
             textAnchor="end"
             fill="var(--activity-chart-label)"
-            fontSize={10}
+            fontSize={LABEL_FONT_SIZE}
           >
             {yl.label}
           </text>
@@ -153,10 +176,10 @@ export function ActivityTrendChart({
           <text
             key={`x-label-${index}`}
             x={xl.x}
-            y={height - 4}
-            textAnchor="middle"
+            y={chartHeight - 6}
+            textAnchor={xl.anchor}
             fill="var(--activity-chart-label)"
-            fontSize={10}
+            fontSize={LABEL_FONT_SIZE}
           >
             {xl.label}
           </text>

@@ -39,6 +39,9 @@ async def _login(client: AsyncClient, email: str) -> dict[str, str]:
     assert resp.status_code == 200, f"Login failed: {resp.status_code} {resp.text}"
     token = resp.cookies.get("access_token_v2") or client.cookies.get("access_token_v2")
     assert token, "access_token_v2 cookie not found after login"
+    client.cookies.delete("access_token_v2")
+    csrf_refresh = await client.get("/auth/csrf-cookie")
+    assert csrf_refresh.status_code == 200
     return {"Authorization": f"Bearer {token}", "X-Query-Budget": "15"}
 
 
@@ -942,7 +945,7 @@ class TestHelperFunctions:
         sub.created_at = None
         sub.last_seen_at = datetime.now(UTC)
         result = _serialize_subscription(sub)
-        assert result.created_at is not None  # falls back to last_seen_at
+        assert result.created_at == sub.last_seen_at
 
     def test_aggregate_results_all_sent(self):
         from app.routers.notifications import _aggregate_results

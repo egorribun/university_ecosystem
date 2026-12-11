@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next"
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 
 import api, { fetchAnonymousGroupSchedule } from "@/api/client"
+import { etagCache } from "@/api/interceptors/etagCache"
 import { useAnonymousReadMode } from "@/api/hooks/news"
 import type { User } from "@/types/User"
 
@@ -11,6 +12,8 @@ export type DashboardLesson = {
   teacher: string
   room: string
   lesson_type: string
+  /** The server's localized name for lesson_type. */
+  lesson_type_display?: string | null
   weekday: string
   start_time: string
   end_time: string
@@ -87,12 +90,14 @@ export const createScheduleQueryOptions = (
       try {
         const response = await api.get<DashboardLesson[]>(`/schedule/${groupId}`, {
           signal,
-          validateStatus: (status: number) => status >= 200 && status < 400,
+          validateStatus: (status: number) => status === 304 || (status >= 200 && status < 300),
           etagCacheKey: etagKey,
         } as Parameters<typeof api.get>[1])
 
         if (response.status === 304) {
-          return previous ?? []
+          if (previous) return previous
+          etagCache.delete(etagKey)
+          throw new Error("Received 304 Not Modified without cached dashboard schedule")
         }
 
         return ensureLessons(response.data)

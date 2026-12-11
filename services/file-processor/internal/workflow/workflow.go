@@ -9,6 +9,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -36,9 +37,8 @@ type ProcessJob struct {
 	// workflow. The proof is verified at the transport boundary and must not be
 	// persisted in durable Temporal history; the exact object-bound keys are
 	// carried as the already-authorized job fields instead.
-	Capability  string                 `json:"capability"`
-	Options     map[string]interface{} `json:"options"`
-	CallbackURL string                 `json:"callback_url,omitempty"`
+	Capability string                 `json:"capability"`
+	Options    map[string]interface{} `json:"options"`
 }
 
 // ProcessResult represents the result of a processing job.
@@ -127,6 +127,9 @@ type FileActivities struct {
 // activity invocations.  Creating a new client per-call would create an
 // unbounded number of TCP connections under parallel Temporal workflows.
 func NewFileActivities(cfg *config.Config, minioClient *minio.Client) (*FileActivities, error) {
+	if cfg == nil {
+		return nil, fmt.Errorf("cfg must not be nil")
+	}
 	if minioClient == nil {
 		return nil, fmt.Errorf("minioClient must not be nil")
 	}
@@ -145,6 +148,9 @@ func NewFileActivities(cfg *config.Config, minioClient *minio.Client) (*FileActi
 // MaxConnsPerHost=50 + MaxIdleConnsPerHost=20 enforce reuse without starving
 // concurrent activities.
 func BuildMinIOClient(cfg *config.Config) (*minio.Client, error) {
+	if cfg == nil {
+		return nil, fmt.Errorf("cfg must not be nil")
+	}
 	transport := &http.Transport{
 		MaxIdleConns:        100,
 		MaxIdleConnsPerHost: 20,
@@ -174,6 +180,10 @@ const (
 	// before DecodeConfig returns the dimensions needed to enforce the pixel limits.
 	maxImageConfigBytes = 1 << 20
 )
+
+// maxImageDecodeBytes bounds total bytes read by image.Decode after DecodeConfig
+// succeeds, preventing crafted/truncated payloads from reading unbounded data.
+var maxImageDecodeBytes int64 = 64 << 20
 
 // imageMIMETypes is an explicit allowlist for Content-Type headers written to MinIO.
 // RZ-05 (audit 2026-03-15 Wave 7): using "image/"+format without a whitelist
@@ -213,6 +223,7 @@ func sanitizeMinIOKey(key string) (string, error) {
 
 // ResizeImageActivity performs the image resizing.
 func (a *FileActivities) ResizeImageActivity(ctx context.Context, job ProcessJob) (*ProcessResult, error) {
+	start := time.Now()
 	result := &ProcessResult{
 		JobID: job.ID,
 	}
@@ -270,6 +281,7 @@ func (a *FileActivities) ResizeImageActivity(ctx context.Context, job ProcessJob
 
 	result.Success = true
 	result.DestKey = destKey
+	result.Duration = time.Since(start).Milliseconds()
 	return result, nil
 }
 
@@ -304,22 +316,31 @@ func (a *FileActivities) downloadAndDecodeImage(ctx context.Context, key string)
 		doneCh <- decodeResult{img, format, err}
 	}()
 
+	var res decodeResult
 	select {
 	case <-ctx.Done():
-		// Close immediately to unblock a decoder waiting on the response body;
-		// the cancellation error below remains the authoritative result.
+		// Close immediately to unblock a decoder waiting on the response body,
+		// then wait for the decode goroutine to finish before returning or
+		// running the deferred Close so it never leaks or races on obj.
 		_ = obj.Close() //nolint:errcheck
-		return nil, "", temporal.NewApplicationError("context cancelled during image decode", "ContextCancelled")
-	case res := <-doneCh:
-		if res.err != nil {
-			var applicationErr *temporal.ApplicationError
-			if errors.As(res.err, &applicationErr) {
-				return nil, "", res.err
-			}
-			return nil, "", fmt.Errorf("failed to decode image: %w", res.err)
-		}
-		return res.img, res.format, nil
+		<-doneCh
+	case res = <-doneCh:
 	}
+	// A cancelled fetch also finishes the decoder: the object read fails, and
+	// image.DecodeConfig reports that read failure as "image: unknown format".
+	// Both select cases can then be ready together and Go picks one at random,
+	// so classify by the context rather than by the case that happened to win.
+	if ctx.Err() != nil {
+		return nil, "", temporal.NewApplicationError("context cancelled during image decode", "ContextCancelled")
+	}
+	if res.err != nil {
+		var applicationErr *temporal.ApplicationError
+		if errors.As(res.err, &applicationErr) {
+			return nil, "", res.err
+		}
+		return nil, "", fmt.Errorf("failed to decode image: %w", res.err)
+	}
+	return res.img, res.format, nil
 }
 
 // decodeBoundedImage checks source dimensions before image.Decode can allocate
@@ -345,7 +366,21 @@ func decodeBoundedImage(source io.Reader) (image.Image, string, error) {
 		return nil, "", err
 	}
 
-	return image.Decode(io.MultiReader(bytes.NewReader(prefix.Bytes()), source))
+	decodeLimit := &io.LimitedReader{
+		R: io.MultiReader(bytes.NewReader(prefix.Bytes()), source),
+		N: maxImageDecodeBytes + 1,
+	}
+	img, format, err := image.Decode(decodeLimit)
+	if decodeLimit.N == 0 {
+		return nil, "", temporal.NewApplicationError(
+			"image payload exceeds size limit",
+			"FileTooLargeError",
+		)
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	return img, format, nil
 }
 
 func validateImageConfig(config image.Config) error {
@@ -415,6 +450,12 @@ func getValidatedDimension(options map[string]interface{}, key string, defaultVa
 		case int:
 			val = v
 		case float64:
+			if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+				return 0, fmt.Errorf("%s must be positive", key)
+			}
+			if v > float64(maxImageDimension) {
+				return 0, fmt.Errorf("%s exceeds maximum allowed dimension (%d)", key, maxImageDimension)
+			}
 			val = int(v)
 		case int32:
 			val = int(v)

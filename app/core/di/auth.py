@@ -50,11 +50,7 @@ class AuthProvider(Provider):
         geolocation_service: GeolocationService,
         audit: AuditService,
     ) -> LoginSessionManager:
-        from app.services.auth.login_session_manager import (
-            LoginSessionManager as _LSM,
-        )
-
-        return _LSM(
+        return LoginSessionManager(
             session_service=session_service,
             redis_session_service=redis_session,
             geolocation_service=geolocation_service,
@@ -71,11 +67,7 @@ class AuthProvider(Provider):
         audit: AuditService,
         session_manager: LoginSessionManager,
     ) -> CredentialValidator:
-        from app.services.auth.credential_validator import (
-            CredentialValidator as _CV,
-        )
-
-        return _CV(
+        return CredentialValidator(
             uow=uow,
             user_repo=user_repo,
             profile_service=profile_service,
@@ -90,9 +82,7 @@ class AuthProvider(Provider):
         uow: UnitOfWork,
         auth_repo: AuthRepository,
     ) -> MfaCoordinator:
-        from app.services.auth.mfa_coordinator import MfaCoordinator as _MC
-
-        return _MC(
+        return MfaCoordinator(
             uow=uow,
             auth_repo=auth_repo,
         )

@@ -259,7 +259,7 @@ describe("SearchDialog mutation contracts", () => {
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" })
 
     fireEvent.keyDown(input, { key: "Enter" })
-    expect(navigateMock).toHaveBeenCalledWith({ to: "/news/result" })
+    expect(navigateMock).toHaveBeenCalledWith({ href: "/news/result" })
   })
 
   it("exposes the stable dialog, field, clear affordance, result, and footer semantics", async () => {

@@ -32,8 +32,13 @@ vi.mock("@/components/feedback/OfflineFallback", () => ({
 }))
 
 vi.mock("@/components/ui/Button", () => ({
-  Button: ({ children, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) => (
+  Button: ({
+    children,
+    leadingIcon,
+    ...props
+  }: ButtonHTMLAttributes<HTMLButtonElement> & { leadingIcon?: ReactNode }) => (
     <button type="button" {...props}>
+      {leadingIcon}
       {children}
     </button>
   ),
@@ -187,7 +192,10 @@ describe("EventsList closure", () => {
         eventsList={[]}
       />
     )
-    fireEvent.click(screen.getByRole("button", { name: "events:actions.openCreate" }))
+    const addButton = screen.getByRole("button", { name: "events:actions.openCreate" })
+    // Same Plus icon as the header's add button; the label carries no "+".
+    expect(addButton.querySelector("svg")).not.toBeNull()
+    fireEvent.click(addButton)
     expect(onAddClick).toHaveBeenCalledOnce()
   })
 

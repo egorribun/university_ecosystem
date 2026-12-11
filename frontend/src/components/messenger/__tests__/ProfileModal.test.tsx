@@ -269,7 +269,7 @@ describe("ProfileModal", () => {
     const avatarLink = screen.getByRole("link", { name: /messenger:viewAvatar/ })
     expect(avatarLink).toHaveAttribute("href", "/avatar.png")
     expect(avatarLink).toHaveAttribute("target", "_blank")
-    expect(avatarLink).toHaveAttribute("rel", "noreferrer")
+    expect(avatarLink).toHaveAttribute("rel", "noopener noreferrer")
     expect(document.querySelector('[data-status="online"]')).toBeInTheDocument()
     expect(document.querySelector(".messenger-online-indicator")).toBeInTheDocument()
 
@@ -319,6 +319,48 @@ describe("ProfileModal", () => {
     expect(offline).toHaveTextContent("common:inactive")
     expect((offline.querySelector('[aria-hidden="true"]') as HTMLElement).style.background).toBe(
       "var(--messenger-status-offline-text)"
+    )
+  })
+
+  it.each([
+    "javascript:alert(1)",
+    "java\tscript:alert(1)",
+    "\u0001javascript:alert(1)",
+    "java\u007fscript:alert(1)",
+    "vbscript:msgbox(1)",
+    "data:image/svg+xml;base64,PHN2Zz4=",
+    "data\t:text/html,<script>alert(1)</script>",
+    "file:///etc/passwd",
+    "//evil.example/avatar.png",
+    ["https://user", "pass@example.com/avatar.png"].join(":"),
+  ])("blocks unsafe avatar_url links (%s)", (unsafeUrl) => {
+    render(
+      <ProfileModal
+        user={{ ...testUser, avatar_url: unsafeUrl }}
+        loading={false}
+        error={null}
+        onClose={vi.fn()}
+      />
+    )
+    expect(screen.queryByRole("link", { name: /messenger:viewAvatar/ })).toBeNull()
+  })
+
+  it.each([
+    ["https://cdn.example.com/avatar.png", "https://cdn.example.com/avatar.png"],
+    ["http://cdn.example.com/avatar.png", "http://cdn.example.com/avatar.png"],
+    ["data:image/png;base64,iVBORw0KGgo=", "data:image/png;base64,iVBORw0KGgo="],
+  ])("preserves safe avatar_url links (%s)", (avatarUrl, expectedHref) => {
+    render(
+      <ProfileModal
+        user={{ ...testUser, avatar_url: avatarUrl }}
+        loading={false}
+        error={null}
+        onClose={vi.fn()}
+      />
+    )
+    expect(screen.getByRole("link", { name: /messenger:viewAvatar/ })).toHaveAttribute(
+      "href",
+      expectedHref
     )
   })
 })

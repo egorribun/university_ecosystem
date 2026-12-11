@@ -9,7 +9,12 @@ import {
 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
-import { type Lesson, getTimeStr, getEndTimeStr } from "./scheduleUtils"
+import {
+  type Lesson,
+  type LessonTypeLabelResolver,
+  getTimeStr,
+  getEndTimeStr,
+} from "./scheduleUtils"
 import { parseBuildingRoom } from "@/utils/buildingIcons"
 
 /* ── Lesson-type → CSS accent class mapping (FIX-70-02: Map for O(1) direct lookup) ── */
@@ -50,7 +55,7 @@ export interface LessonCardProps {
   onOpen?: () => void
   hasBreakBefore?: boolean
   getLessonTypeColor: (value?: string | null) => string
-  getLessonTypeLabel: (value?: string | null) => string
+  getLessonTypeLabel: LessonTypeLabelResolver
   canEdit?: boolean
   /** Whether this lesson has a note attached (for indicator icon) */
   hasNote?: boolean
@@ -83,6 +88,7 @@ export const LessonCard = memo(function LessonCard({
       onKeyDown={
         onOpen
           ? (e) => {
+              if (e.target !== e.currentTarget) return
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault()
                 onOpen()
@@ -93,14 +99,18 @@ export const LessonCard = memo(function LessonCard({
       role={onOpen ? "button" : undefined}
       tabIndex={onOpen ? 0 : undefined}
       aria-current={isCurrent ? "time" : undefined}
-      aria-label={[
-        lesson.subject,
-        `${getTimeStr(lesson)}–${getEndTimeStr(lesson)}`,
-        lesson.room,
-        isConflict ? t("schedule:lesson.conflict") : null,
-      ]
-        .filter(Boolean)
-        .join(", ")}
+      aria-label={
+        onOpen
+          ? undefined
+          : [
+              lesson.subject,
+              `${getTimeStr(lesson)}–${getEndTimeStr(lesson)}`,
+              lesson.room,
+              isConflict ? t("schedule:lesson.conflict") : null,
+            ]
+              .filter(Boolean)
+              .join(", ")
+      }
       className={cn(
         "sched-card-item sched-lesson-card group relative flex min-w-0 flex-col rounded-lg border border-border-subtle bg-surface transition-colors duration-fast hover:border-border-strong print:break-inside-avoid",
         onOpen && "cursor-pointer",
@@ -134,7 +144,7 @@ export const LessonCard = memo(function LessonCard({
           className="sched-type-badge shrink-0"
           style={{ background: getLessonTypeColor(lesson.lesson_type) }}
         >
-          {getLessonTypeLabel(lesson.lesson_type)}
+          {getLessonTypeLabel(lesson.lesson_type, lesson.lesson_type_display)}
         </span>
         <span className="sched-time-badge shrink-0">
           <AccessTimeIcon size={10} aria-hidden="true" className="opacity-50" />
@@ -216,18 +226,21 @@ export const LessonCard = memo(function LessonCard({
         </div>
       )}
 
-      {/* ── Delete button (hover reveal) ────────────────── */}
+      {/* ── Delete button (hover reveal, always visible on touch devices) ── */}
       {canEdit && (
         <button
+          type="button"
           id={`delete-lesson-${lesson.id}`}
           aria-label={t("schedule:aria.deleteLesson")}
           onClick={(e) => {
             e.stopPropagation()
             onDelete()
           }}
-          className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded border border-border-subtle bg-surface text-text-secondary opacity-0 transition-all duration-fast hover:bg-error-text hover:text-inverse-text group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-brand"
+          className="group/delete absolute -right-1.5 -top-1.5 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-text-secondary opacity-0 transition-opacity duration-fast [@media(hover:none)]:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
-          <DeleteIcon size={11} aria-hidden="true" />
+          <span className="flex h-6 w-6 items-center justify-center rounded border border-border-subtle bg-surface transition-colors duration-fast group-hover/delete:border-error-text group-hover/delete:bg-error-text group-hover/delete:text-inverse-text">
+            <DeleteIcon size={12} aria-hidden="true" />
+          </span>
         </button>
       )}
     </div>

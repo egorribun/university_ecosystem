@@ -26,19 +26,44 @@ interface AddLessonDialogProps {
  * Example accepted by ScheduleCreate: monday -> 1970-01-05T09:00:00.
  * No UTC conversion: weekday/time, not a dated occurrence, define the lesson.
  */
+const SCHEDULE_WEEKDAYS: readonly ScheduleCreate["weekday"][] = [
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+]
+
+function resolveScheduleWeekday(weekday: string): ScheduleCreate["weekday"] {
+  const index = SCHEDULE_WEEKDAYS.indexOf(weekday as ScheduleCreate["weekday"])
+  if (index < 0) {
+    throw new Error("Invalid recurring lesson time")
+  }
+  return SCHEDULE_WEEKDAYS[index]!
+}
+
 export function recurringLessonDateTime(weekday: string, time: string): string {
-  const weekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-  const index = weekdays.indexOf(weekday)
-  if (index < 0 || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+  const resolved = resolveScheduleWeekday(weekday)
+  const index = SCHEDULE_WEEKDAYS.indexOf(resolved)
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
     throw new Error("Invalid recurring lesson time")
   }
   return `1970-01-${String(5 + index).padStart(2, "0")}T${time}:00`
 }
 
+const TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/
+
 export function isAddLessonFormValid(
   fields: Pick<AddLessonFields, "subject" | "startTime" | "endTime">
 ): boolean {
-  return fields.subject.trim() !== "" && fields.startTime !== "" && fields.endTime !== ""
+  return (
+    fields.subject.trim() !== "" &&
+    TIME_PATTERN.test(fields.startTime) &&
+    TIME_PATTERN.test(fields.endTime) &&
+    fields.startTime < fields.endTime
+  )
 }
 
 export function resolveBackendLessonType(
@@ -89,6 +114,18 @@ export function resetAddLessonTextFields(fields: AddLessonFields): AddLessonFiel
   return { ...fields, subject: "", teacher: "", room: "" }
 }
 
+function createEmptyAddFields(lessonType: string): AddLessonFields {
+  return {
+    subject: "",
+    teacher: "",
+    room: "",
+    lessonType,
+    startTime: "",
+    endTime: "",
+    parity: "both",
+  }
+}
+
 export function AddLessonDialog({
   selectedGroupId,
   defaultLessonType,
@@ -98,6 +135,7 @@ export function AddLessonDialog({
 }: AddLessonDialogProps) {
   const { t } = useTranslation(["schedule", "common"])
   const dialogTitleId = useId()
+  const dialogDescriptionId = useId()
   const {
     activeDialog,
     dialogSessionId,
@@ -109,20 +147,30 @@ export function AddLessonDialog({
 
   const isOpen = activeDialog === "add"
 
-  const [addFields, setAddFields] = useState<AddLessonFields>({
-    subject: "",
-    teacher: "",
-    room: "",
-    lessonType: defaultLessonType,
-    startTime: "",
-    endTime: "",
-    parity: "both",
-  })
+  const [addFields, setAddFields] = useState<AddLessonFields>(() =>
+    createEmptyAddFields(defaultLessonType)
+  )
+  const [prevAddDay, setPrevAddDay] = useState<string | null>(addDay)
+  if (addDay !== prevAddDay) {
+    setPrevAddDay(addDay)
+    if (prevAddDay !== null && addDay !== null) {
+      setAddFields(createEmptyAddFields(defaultLessonType))
+    }
+  }
 
   const [addingSessionId, setAddingSessionId] = useState<number | null>(null)
   const isAdding = addingSessionId === dialogSessionId
 
   const isFormValid = isAddLessonFormValid(addFields)
+  const isTimeRangeInvalid =
+    TIME_PATTERN.test(addFields.startTime) &&
+    TIME_PATTERN.test(addFields.endTime) &&
+    addFields.startTime >= addFields.endTime
+
+  const handleClose = () => {
+    setAddFields(createEmptyAddFields(defaultLessonType))
+    closeDialog()
+  }
 
   // Sync default lesson type
   useEffect(() => {
@@ -139,6 +187,7 @@ export function AddLessonDialog({
 
     // Resolve backend lesson type
     const backendType = resolveBackendLessonType(addFields.lessonType, lessonTypeConfigs)
+    const weekday = resolveScheduleWeekday(addDay)
 
     // Typed by the backend create schema, so no field outside it can be posted.
     const payload: ScheduleCreate = {
@@ -146,9 +195,9 @@ export function AddLessonDialog({
       teacher: addFields.teacher,
       room: addFields.room,
       lesson_type: backendType,
-      start_time: recurringLessonDateTime(addDay, addFields.startTime),
-      end_time: recurringLessonDateTime(addDay, addFields.endTime),
-      weekday: addDay,
+      start_time: recurringLessonDateTime(weekday, addFields.startTime),
+      end_time: recurringLessonDateTime(weekday, addFields.endTime),
+      weekday,
       parity: addFields.parity,
       group_id: selectedGroupId,
     }
@@ -210,12 +259,16 @@ export function AddLessonDialog({
   return (
     <Dialog
       open={isOpen}
-      onClose={closeDialog}
+      onClose={handleClose}
       maxWidth="sm"
       fullWidth
       ariaLabelledBy={dialogTitleId}
+      ariaDescribedBy={dialogDescriptionId}
     >
       <DialogTitle id={dialogTitleId}>{t("schedule:dialog.addTitle")}</DialogTitle>
+      <p id={dialogDescriptionId} className="sr-only">
+        {t("schedule:dialog.addDescription")}
+      </p>
       <form onSubmit={handleSubmit}>
         <DialogContent className="space-y-5 pt-4">
           <div className="space-y-5" role="presentation">
@@ -310,6 +363,11 @@ export function AddLessonDialog({
                 />
               </div>
             </div>
+            {isTimeRangeInvalid && (
+              <p role="alert" className="text-sm text-error-text">
+                {t("schedule:form.invalidTimeRange")}
+              </p>
+            )}
             <div>
               <label
                 id="add-lesson-parity-label"
@@ -334,7 +392,7 @@ export function AddLessonDialog({
           </div>
         </DialogContent>
         <DialogActions>
-          <Button id="add-lesson-cancel" variant="ghost" type="button" onClick={closeDialog}>
+          <Button id="add-lesson-cancel" variant="ghost" type="button" onClick={handleClose}>
             {t("common:buttons.cancel")}
           </Button>
           <Button

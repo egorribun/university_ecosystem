@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -11,7 +12,7 @@ from starlette.requests import Request
 
 from app.api.images import proxy_image
 from app.core.config import settings
-from app.services.storage import S3Storage
+from app.services.storage import S3Storage, StaticFSStorage
 from app.utils.images import ImagePixelLimitError
 
 
@@ -336,3 +337,20 @@ async def test_proxy_image_maps_pixel_budget_to_payload_too_large():
             await proxy_image(_request(), "oversized.png", w=None, accept=None)
 
     assert exc_info.value.status_code == 413
+
+
+@pytest.mark.asyncio
+async def test_static_fs_image_proxy_rejects_bare_base_url_prefix(
+    tmp_path: Path,
+) -> None:
+    storage = StaticFSStorage(base_dir=tmp_path, base_url="/static")
+    with (
+        patch.object(settings, "image_proxy_enabled", True),
+        patch("app.api.images._get_storage_backend", return_value=storage),
+        patch("app.api.images.get_transformed_image", new=AsyncMock()) as transform,
+    ):
+        with pytest.raises(HTTPException) as exc_info:
+            await proxy_image(_request(), "static", w=None, accept=None)
+
+    assert exc_info.value.status_code == 404
+    transform.assert_not_awaited()

@@ -62,6 +62,7 @@ def test_deployment_only_substitutes_source_bound_image_and_annotation(
     rendered, declaration
 ):
     original = ws.find(rendered[0], "Deployment", "probe-a-ws-hub")
+    hpa = ws.find(rendered[0], "HorizontalPodAutoscaler", "probe-a-ws-hub")
     template = declaration["spec"]["template"]
     actual = template["spec"]["containers"][0]
     assert actual["image"] == IMAGE
@@ -69,6 +70,8 @@ def test_deployment_only_substitutes_source_bound_image_and_annotation(
     assert (
         template["metadata"]["annotations"]["university-ecosystem.io/source-sha"] == SHA
     )
+    if "replicas" not in original["spec"]:
+        assert declaration["spec"].pop("replicas") == hpa["spec"]["minReplicas"]
     actual["image"] = original["spec"]["template"]["spec"]["containers"][0]["image"]
     actual["imagePullPolicy"] = original["spec"]["template"]["spec"]["containers"][0][
         "imagePullPolicy"
@@ -79,6 +82,23 @@ def test_deployment_only_substitutes_source_bound_image_and_annotation(
         ]
     )
     assert declaration == original
+
+
+@pytest.mark.parametrize("bad_min", [None, True, 1, "2"])
+def test_deployment_rejects_invalid_hpa_min_replicas(rendered, bad_min):
+    resources = copy.deepcopy(rendered[0])
+    hpa = ws.find(resources, "HorizontalPodAutoscaler", "probe-a-ws-hub")
+    hpa["spec"]["minReplicas"] = bad_min
+    with pytest.raises(ValueError, match="minReplicas"):
+        ws.ws_deployment(resources, IMAGE, SHA)
+
+
+def test_deployment_preserves_explicit_spec_replicas(rendered):
+    resources = copy.deepcopy(rendered[0])
+    deployment = ws.find(resources, "Deployment", "probe-a-ws-hub")
+    deployment["spec"]["replicas"] = 3
+    declaration = ws.ws_deployment(resources, IMAGE, SHA)
+    assert declaration["spec"]["replicas"] == 3
 
 
 @pytest.mark.parametrize(

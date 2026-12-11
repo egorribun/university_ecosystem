@@ -1,3 +1,4 @@
+import "@/api/client"
 import {
   createStoryApiV1StoriesPost,
   deleteStoryApiV1StoriesStoryIdDelete,
@@ -18,6 +19,7 @@ export class StoryCoverUploadError extends Error {
   }
 }
 
+/** Fetch active campus stories, propagating non-2xx/304 responses as errors. */
 export function fetchStories(signal?: AbortSignal) {
   const options = {
     ...(signal ? { signal } : {}),
@@ -48,6 +50,7 @@ export const deleteStory = (id: string) =>
 export async function uploadStoryCover(file: File) {
   const { data } = await uploadStoryCoverApiV1StoriesUploadCoverPost({
     body: { file },
+    throwOnError: true,
   })
   if (!data) throw new StoryCoverUploadError()
   return data

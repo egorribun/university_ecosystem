@@ -25,6 +25,8 @@ export type Lesson = {
   teacher?: string | null
   room?: string | null
   lesson_type?: string | null
+  /** The server's localized name for lesson_type (GET /schedule). */
+  lesson_type_display?: string | null
   group_id?: string | null
 }
 
@@ -213,6 +215,24 @@ export function buildTable(
 // ============================================================================
 
 export const defaultLessonTypeColor = "var(--lesson-type-default)"
+
+/** Names a lesson type from its stored value and the server's display name. */
+export type LessonTypeLabelResolver = (value?: string | null, display?: string | null) => string
+
+/**
+ * A lesson type's label: the configured label for a known type or alias, else
+ * the server's localized display name, else the stored value. A type the
+ * locale does not list then reads as the server names it, not as a raw code.
+ */
+export function resolveLessonTypeLabel(
+  labels: ReadonlyMap<string, string>,
+  value?: string | null,
+  display?: string | null
+): string {
+  const configured = value ? labels.get(value) : undefined
+  if (configured) return configured
+  return display?.trim() || value || ""
+}
 
 export const minimalLessonTypeFallback: LessonTypeConfig = {
   id: "lesson",

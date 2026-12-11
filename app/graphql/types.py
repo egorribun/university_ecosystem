@@ -61,24 +61,6 @@ class ScheduleEntryType:
     type: str | None = None  # lecture, seminar, lab
 
 
-@strawberry.type(description="Chat message")
-class MessageType:
-    id: strawberry.ID
-    content: str
-    sender: UserType
-    created_at: datetime
-    read_status: bool = False
-
-
-@strawberry.type(description="Chat conversation")
-class ChatType:
-    id: strawberry.ID
-    participants: list[UserType]
-    last_message: MessageType | None = None
-    unread_count: int = 0
-    updated_at: datetime
-
-
 @strawberry.type(description="Paginated list metadata")
 class PageInfo:
     has_next_page: bool

@@ -24,10 +24,6 @@ const stories: StoryItem[] = ["One", "Two", "Three"].map((title) => ({
   is_active: true,
 }))
 
-let now = 5_000
-let nextFrameId = 0
-const frames = new Map<number, FrameRequestCallback>()
-
 function renderStories() {
   const onStoryOpen = vi.fn()
   const view = render(
@@ -47,6 +43,10 @@ function click(name: string) {
   expect(errors).toEqual([])
 }
 
+function advance(ms: number) {
+  act(() => vi.advanceTimersByTime(ms))
+}
+
 function expectSelected(title: string | null) {
   for (const story of stories) {
     const circle = screen.getByRole("button", { name: `Story: ${story.title}` })
@@ -57,10 +57,9 @@ function expectSelected(title: string | null) {
 
 describe("DashboardStories real-child selection and resource boundaries", () => {
   beforeEach(() => {
-    now = 5_000
-    nextFrameId = 0
-    frames.clear()
-    vi.spyOn(performance, "now").mockImplementation(() => now)
+    // jsdom keeps its own focus bookkeeping on setImmediate and setInterval;
+    // faking only the clock the stories use lets the timer count measure them.
+    vi.useFakeTimers({ now: 5_000, toFake: ["setTimeout", "clearTimeout", "performance"] })
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
     vi.spyOn(window, "matchMedia").mockImplementation(
       (query) =>
@@ -75,20 +74,11 @@ describe("DashboardStories real-child selection and resource boundaries", () => 
           dispatchEvent: vi.fn(),
         }) as MediaQueryList
     )
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      const id = nextFrameId
-      nextFrameId = (nextFrameId + 1) >>> 0
-      frames.set(id, callback)
-      return id
-    })
-    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
-      // Match the browser's unsigned-long conversion: null cancels handle zero.
-      frames.delete(Number(id) >>> 0)
-    })
   })
 
   afterEach(() => {
     cleanup()
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -113,31 +103,24 @@ describe("DashboardStories real-child selection and resource boundaries", () => 
     expect(onStoryOpen.mock.calls).toEqual([[stories[0]], [stories[1]], [stories[0]], [stories[2]]])
   })
 
-  it("preserves another owner's zero frame after the last story completes", () => {
-    // Model unsigned handle wrap: playback acquires the last handle first,
-    // then another owner acquires zero, preserving registration order.
-    nextFrameId = 0xffff_ffff
+  it("leaves another owner's timer in place after the last story completes", () => {
     const { onStoryOpen, unmount } = renderStories()
     click("Story: Three")
     expect(screen.getByRole("dialog", { name: "Three" })).toBeInTheDocument()
-    expect(frames.size).toBe(1)
     const outsideCallback = vi.fn()
-    const outsideFrame = window.requestAnimationFrame(outsideCallback)
-    expect(outsideFrame).toBe(0)
-    now = 11_500
-    // Browser frame processing snapshots callbacks in registration order and
-    // skips entries canceled before their turn; do not run foreign work first.
-    const pendingFrame = [...frames.entries()]
-    for (const [id, callback] of pendingFrame) {
-      if (!frames.has(id)) continue
-      frames.delete(id)
-      act(() => callback(now))
-    }
+    setTimeout(outsideCallback, 10_000)
+
+    advance(6_500)
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(onStoryOpen).toHaveBeenCalledExactlyOnceWith(stories[2])
-    expect(outsideCallback).toHaveBeenCalledExactlyOnceWith(now)
-    expect(frames.size).toBe(0)
+    // Once the focus trap's zero-delay focus return has run, only the outside timer is left.
+    advance(0)
+    expect(vi.getTimerCount()).toBe(1)
+    expect(outsideCallback).not.toHaveBeenCalled()
+
+    advance(3_500)
+    expect(outsideCallback).toHaveBeenCalledOnce()
     unmount()
-    expect(frames.size).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

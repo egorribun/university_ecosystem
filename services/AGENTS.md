@@ -13,6 +13,7 @@ This document defines the architectural invariants, concurrency models, error ha
 - **Zero-Warning Policy**: All packages must build with zero lint warnings and pass race detection (`go test -race ./...`).
 - **Telemetry**: All Go services must register the OpenTelemetry composite propagator combining `TraceContext` and `Baggage` (MOD-31-02).
 - **Coverage Baseline**: 100% statement coverage required per `quality/quality-contract.json`.
+- **Shared Packages**: `services/pkg/spicedb` is a post-MVP placeholder (memory-only helper not imported by MVP Go services; live SpiceDB authorization executes in Python `app/auth/rbac.py` and `ws-hub` checks room participation via `/api/v1/chat/check-participant`).
 
 ### 1.1. Linux-equivalent tooling from a Windows host
 

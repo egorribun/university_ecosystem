@@ -5,7 +5,7 @@ test.use({ trace: "off", screenshot: "off", video: "off" })
 
 async function openThemeOptions(page: Page) {
   const accordion = page
-    .locator("button:has(h3)")
+    .locator("h3 > button")
     .filter({ hasText: /Тема|Theme/i })
     .first()
   await expect(accordion).toBeVisible()
@@ -349,8 +349,15 @@ test("Settings Snackbar content receives a real pointer click on Profile", async
     await email.click({ trial: true })
 
     const feedback = page.getByTestId("profile-save-feedback")
-    const alert = feedback.getByRole("alert")
-    await expect(alert).toHaveCount(0)
+    const toasts = feedback.getByRole("status").or(feedback.getByRole("alert"))
+    // The unmocked clipboard decides the outcome: a copied address is a polite
+    // status, and a write the browser refuses is an error alert. Either way the
+    // one toast must carry the role its severity requires.
+    const alert = feedback
+      .getByRole("status")
+      .filter({ hasText: /^(?:Скопировано|Copied)/u })
+      .or(feedback.getByRole("alert").filter({ hasText: /^(?:Ошибка|Error)/u }))
+    await expect(toasts).toHaveCount(0)
 
     // The real handler awaits the browser clipboard. Let that asynchronous
     // operation and its feedback render before isolating pointer dismissal.
@@ -361,12 +368,13 @@ test("Settings Snackbar content receives a real pointer click on Profile", async
     } catch (error) {
       try {
         const { sampleSnackbarClipboardFailure } = await import("./snackbar-clipboard-diagnostic")
-        await sampleSnackbarClipboardFailure(page, email, alert, test.info().project.name)
+        await sampleSnackbarClipboardFailure(page, email, toasts, test.info().project.name)
       } catch {
         // Diagnostic failure must never replace the original assertion.
       }
       throw error
     }
+    await expect(toasts).toHaveCount(1)
     await expect(alert).toBeVisible()
 
     // Freeze only the dismissal phase: removal must follow the pointer click,
@@ -408,6 +416,7 @@ test("Settings Snackbar content receives a real pointer click on Profile", async
 
     await close.click({ timeout: 3000 })
     await expect(alert).toHaveCount(0)
+    await expect(toasts).toHaveCount(0)
     expect(await page.evaluate(() => Date.now())).toBe(pausedNow)
     expect(await page.evaluate(() => performance.now())).toBe(pausedTicks)
   } finally {

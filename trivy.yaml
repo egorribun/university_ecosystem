@@ -14,8 +14,10 @@ pkg:
     - library
 
 vulnerability:
-  # Ignore unfixed vulnerabilities
+  # AUD-480: Keep ignore-unfixed: true for container image scans (Debian Bookworm /
+  # Alpine OS packages); trivy_fs CI and local trivyfs-docker override with
+  # TRIVY_IGNORE_UNFIXED=false / --ignore-unfixed=false.
   ignore-unfixed: true
 
-  # Ignore file path
-  ignorefile: ".trivyignore"
+  # Canonical ADR-047 Trivy disposition ledger (.trivyignore is intentionally empty).
+  ignorefile: ".trivyignore.yaml"

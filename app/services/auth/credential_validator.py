@@ -195,14 +195,6 @@ class CredentialValidator:
             )
 
         metrics.record_login_failure(reason="invalid_credentials")
-        client_ip, user_agent = self.session_manager.extract_client_info(request)
-        bg_tasks.add_task(
-            self.session_manager.record_login_history_bg,
-            None,
-            client_ip,
-            user_agent,
-            "failure",
-        )
 
         from app.api.validation import raise_unauthorized
 

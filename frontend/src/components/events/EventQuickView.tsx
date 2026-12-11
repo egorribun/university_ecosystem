@@ -1,118 +1,116 @@
 /**
- * EventQuickView — hover popover showing expanded preview of an event card.
- * Pointer-events-none so it doesn't block clicks.
- * Pattern source: components/news/NewsQuickView.tsx
+ * EventQuickView — what the event card hover preview adds to the card.
+ *
+ * The card shows a short start and end date, one truncated line each for the
+ * speaker and the location, a two-line description, the participant count and
+ * the registration state. The preview carries the full date and time range
+ * (weekday and year included, campus zone, or the browser zone while the
+ * campus zone is unavailable) and, only where the card truncates or hides
+ * them, the full speaker, location (room and building) and description. The
+ * list API has no organizer or capacity fields.
  */
 
-import { m, AnimatePresence } from "framer-motion"
-import useMediaQuery from "@/hooks/useMediaQuery"
-import { Calendar, MapPin, Users } from "lucide-react"
-import { formatCampusDate } from "@/utils/campusTimezone"
-import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
+import type { CardClipField } from "@/hooks/useCardHoverPreview"
 import { useTranslation } from "react-i18next"
-import { EventCategoryBadge } from "./EventCategoryBadge"
-import type { EventCategory } from "@/features/events/categories"
 
 interface EventQuickViewProps {
-  visible: boolean
-  title: string
-  description: string
   startsAt: string
   endsAt?: string
+  speaker?: string
   location?: string
-  participantCount: number
-  category: EventCategory
-  position?: "top" | "bottom"
+  description?: string
+  /** Card texts that are truncated or hidden on the card. */
+  clipped: readonly CardClipField[]
 }
 
-export function EventQuickView({
-  visible,
-  title,
-  description,
-  startsAt,
-  endsAt: _endsAt,
-  location,
-  participantCount,
-  category,
-  position = "top",
-}: EventQuickViewProps) {
+const SCHEDULE_OPTIONS: Intl.DateTimeFormatOptions = {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+}
+
+const toTime = (value: string | undefined) => (value ? new Date(value).getTime() : Number.NaN)
+
+/** The whole event span in the campus zone, e.g. "Tuesday, August 4, 2026, 10:00 – 12:00". */
+export function formatEventSchedule(
+  startsAt: string,
+  endsAt: string | undefined,
+  locale: string,
+  timeZone: string | null
+): string {
+  const start = toTime(startsAt)
+  if (!timeZone || Number.isNaN(start)) return ""
+  const formatter = new Intl.DateTimeFormat(locale, { ...SCHEDULE_OPTIONS, timeZone })
+  const end = toTime(endsAt)
+  return Number.isNaN(end) || end < start
+    ? formatter.format(start)
+    : formatter.formatRange(start, end)
+}
+
+/** The full card texts the preview repeats: only those the card truncates or hides. */
+function clippedTexts({ speaker, location, description, clipped }: EventQuickViewProps) {
+  const fullText = (field: CardClipField, value: string | undefined) =>
+    clipped.includes(field) ? value : undefined
+  return {
+    speaker: fullText("speaker", speaker),
+    location: fullText("location", location),
+    description: fullText("description", description),
+  }
+}
+
+/**
+ * Whether the preview has anything to show in this zone: the schedule, or a
+ * text the card truncates. The card does not open an empty preview.
+ */
+export function hasEventQuickViewContent(
+  props: EventQuickViewProps,
+  timeZone: string | null
+): boolean {
+  return (
+    formatEventSchedule(props.startsAt, props.endsAt, "en-US", timeZone) !== "" ||
+    Object.values(clippedTexts(props)).some(Boolean)
+  )
+}
+
+export function EventQuickView(props: EventQuickViewProps) {
   const { t, i18n } = useTranslation(["events"])
-  const timeZone = useCampusTimezone()
-  const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")
+  const timeZone = useCampusDisplayTimezone()
+  const schedule = formatEventSchedule(
+    props.startsAt,
+    props.endsAt,
+    i18n.language === "ru" ? "ru-RU" : "en-US",
+    timeZone
+  )
+  const full = clippedTexts(props)
+  const rows = [
+    { key: "date", label: t("events:detail.fields.date"), value: schedule },
+    { key: "speaker", label: t("events:detail.fields.speaker"), value: full.speaker },
+    { key: "location", label: t("events:detail.fields.location"), value: full.location },
+  ].filter((row) => Boolean(row.value))
+  const fullDescription = full.description
 
   return (
-    <AnimatePresence>
-      {visible && (
-        <m.div
-          aria-hidden="true"
-          initial={
-            prefersReduced ? false : { opacity: 0, y: position === "top" ? 8 : -8, scale: 0.96 }
-          }
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={
-            prefersReduced
-              ? { opacity: 0 }
-              : { opacity: 0, y: position === "top" ? 4 : -4, scale: 0.98 }
-          }
-          transition={
-            prefersReduced ? { duration: 0 } : { duration: 0.18, ease: [0.16, 1, 0.3, 1] }
-          }
-          className={`absolute left-0 right-0 z-floating pointer-events-none ${
-            position === "top" ? "bottom-full mb-2" : "top-full mt-2"
-          }`}
-        >
-          <div className="rounded-xl border border-border-subtle bg-surface p-4 shadow-xs max-w-[24rem] mx-auto">
-            {/* Category + date */}
-            <div className="flex items-center gap-2 mb-2 flex-wrap">
-              <EventCategoryBadge category={category} size="sm" />
-              {startsAt && timeZone && (
-                <span className="flex items-center gap-1 text-[11px] text-(--text-secondary)">
-                  <Calendar size={11} />
-                  {formatCampusDate(
-                    startsAt,
-                    {
-                      day: "numeric",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      hour12: false,
-                    },
-                    i18n.language === "ru" ? "ru-RU" : "en-US",
-                    timeZone
-                  )}
-                </span>
-              )}
+    <div className="flex flex-col gap-3">
+      {rows.length > 0 && (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs">
+          {rows.map((row) => (
+            <div key={row.key} className="contents">
+              <dt className="text-(--text-secondary)">{row.label}</dt>
+              <dd className="break-words">{row.value}</dd>
             </div>
-
-            {/* Title */}
-            <h4 className="text-sm font-semibold text-text-primary line-clamp-2 mb-1.5">{title}</h4>
-
-            {/* Description preview */}
-            {description && (
-              <p className="text-xs leading-relaxed text-(--text-secondary) line-clamp-3 mb-3">
-                {description}
-              </p>
-            )}
-
-            {/* Stats footer */}
-            <div className="flex items-center gap-3 text-[11px] text-(--text-secondary)">
-              {location && (
-                <span className="flex items-center gap-1">
-                  <MapPin size={11} />
-                  <span className="truncate max-w-[8rem]">{location}</span>
-                </span>
-              )}
-              <span className="flex items-center gap-1">
-                <Users size={11} />
-                {participantCount}
-              </span>
-              <span className="ml-auto text-brand font-medium">
-                {t("events:quickView.viewDetails")}
-              </span>
-            </div>
-          </div>
-        </m.div>
+          ))}
+        </dl>
       )}
-    </AnimatePresence>
+      {fullDescription && (
+        <p className="line-clamp-6 text-sm leading-relaxed text-(--text-secondary)">
+          {fullDescription}
+        </p>
+      )}
+    </div>
   )
 }

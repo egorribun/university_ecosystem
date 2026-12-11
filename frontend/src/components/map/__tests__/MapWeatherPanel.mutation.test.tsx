@@ -146,6 +146,7 @@ describe("MapWeatherPanel mutation contracts", () => {
 
     expect(state.useTranslation).toHaveBeenCalledWith("map")
     expect(state.useMediaQuery).toHaveBeenCalledWith("(prefers-reduced-motion: reduce)")
+    expect(state.t).toHaveBeenCalledWith("weather.detailsTitle")
     expect(state.t).toHaveBeenCalledWith("weather.hourlyForecast")
     expect(state.t).toHaveBeenCalledWith("common:buttons.close")
     expect(state.t).toHaveBeenCalledWith("weather.feelsLike")
@@ -156,11 +157,18 @@ describe("MapWeatherPanel mutation contracts", () => {
 
     const dialog = screen.getByRole("dialog", { name: "weather.hourlyForecast" })
     expect(dialog).toHaveClass("map-weather-panel")
-    expect(screen.getByRole("button", { name: "common:buttons.close" })).toHaveClass(
-      "absolute",
+    expect(dialog).not.toHaveAttribute("aria-modal")
+    expect(dialog).toHaveAttribute("aria-describedby")
+    expect(screen.getByText("weather.detailsTitle")).toBeInTheDocument()
+    const closeButton = screen.getByRole("button", { name: "common:buttons.close" })
+    expect(closeButton).not.toHaveClass("absolute")
+    expect(closeButton).toHaveClass(
       "min-h-[44px]",
       "min-w-[44px]",
-      "rounded-lg"
+      "rounded-lg",
+      "focus-visible:outline-none",
+      "focus-visible:ring-2",
+      "focus-visible:ring-brand"
     )
     const feelsLike = screen.getByText("weather.feelsLike").parentElement
     expect(feelsLike).toHaveTextContent("0°")
@@ -182,6 +190,24 @@ describe("MapWeatherPanel mutation contracts", () => {
       "+6°",
       "+7°",
     ])
+  })
+
+  it("derives hourly clear day/night icons from each hour instead of global isDay", () => {
+    renderPanel({
+      data: {
+        ...WEATHER,
+        isDay: false,
+        hourlyForecast: [
+          { hour: 5, temperature: 1, condition: "clear" },
+          { hour: 12, temperature: 14, condition: "clear" },
+          { hour: 21, temperature: 8, condition: "clear" },
+        ],
+      },
+    })
+
+    // Hours 5 and 21 are night (Moon), hour 12 is day (Sun) + UV stat icon (Sun)
+    expect(screen.getAllByTestId("weather-icon-moon")).toHaveLength(2)
+    expect(screen.getAllByTestId("weather-icon-sun")).toHaveLength(2)
   })
 
   it("passes the complete motion object only when reduced motion is disabled", () => {

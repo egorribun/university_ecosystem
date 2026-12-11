@@ -178,6 +178,7 @@ async def test_admin_update_user_normalizes_email(profile_service, monkeypatch):
     )
     invalidate_links = AsyncMock()
     collect_revocations = AsyncMock(return_value=[])
+    refresh_mfa = AsyncMock()
     monkeypatch.setattr(
         "app.services.user.profile_service.mfa.invalidate_email_change_tokens",
         invalidate_links,
@@ -185,6 +186,10 @@ async def test_admin_update_user_normalizes_email(profile_service, monkeypatch):
     monkeypatch.setattr(
         "app.services.user.profile_service.mfa.collect_mfa_session_revocations",
         collect_revocations,
+    )
+    monkeypatch.setattr(
+        "app.services.user.profile_service.mfa.refresh_user_mfa_preferences",
+        refresh_mfa,
     )
 
     result = await profile_service.admin_update_user(

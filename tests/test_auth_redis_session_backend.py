@@ -176,6 +176,30 @@ async def test_get_session_backend_returns_redis_backend_when_available(monkeypa
 
 
 @pytest.mark.asyncio
+async def test_get_session_backend_unwraps_tiered_cache_l2_in_production(monkeypatch):
+    """BE-CORE-007: TieredCache(l1=MemoryCache, l2=RedisCache) must unwrap l2."""
+    from app.deps.cache import MemoryCache, TieredCache
+
+    fake_client = FakeRedis(decode_responses=True)
+    fake_revocation = FakeRedis(decode_responses=True)
+    l2 = rs.RedisCache(url="redis://localhost:6379/0", default_ttl=60)
+    l2._get_client = AsyncMock(return_value=fake_client)
+    tiered = TieredCache(l1=MemoryCache(default_ttl=60), l2=l2)
+
+    monkeypatch.setattr(rs, "get_cache", lambda: tiered)
+    monkeypatch.setattr(
+        rs, "get_revocation_redis_client", AsyncMock(return_value=fake_revocation)
+    )
+    monkeypatch.setattr(rs.settings, "session_storage_backend", "redis")
+    monkeypatch.setattr(rs.settings, "environment", "production")
+
+    backend = await rs.get_session_backend()
+    assert isinstance(backend, rs.RedisSessionBackend)
+    assert backend._redis is fake_client
+    assert backend._revocation_redis is fake_revocation
+
+
+@pytest.mark.asyncio
 async def test_get_session_backend_non_redis_backend_returns_null(monkeypatch):
     monkeypatch.setattr(rs.settings, "session_storage_backend", "memory")
 

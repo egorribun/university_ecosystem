@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import io
 import re
+import signal
 import tarfile
 import time
 from collections.abc import Iterator
@@ -42,7 +43,12 @@ from tests.fixtures.owned_baseline_postgres import (
     prepare_database as prepare_database,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(300, method="signal")]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.timeout(
+        300, method="signal" if hasattr(signal, "SIGALRM") else "thread"
+    ),
+]
 _SQL = (
     Path(__file__).resolve().parents[1]
     / "infrastructure/postgres-roles/bootstrap-app-roles.sql"

@@ -15,6 +15,7 @@ from fastapi import (
 )
 from fastapi.security import OAuth2PasswordRequestForm
 
+from app.api.auth.password_rejection import password_rejected_detail
 from app.api.deps import (
     get_current_user_from_dishka,
     get_current_user_optional,
@@ -36,7 +37,7 @@ from app.auth.schemas import (
     PendingMfaResponse,
 )
 from app.core.config import settings
-from app.core.exceptions.domain import EntityAlreadyExists
+from app.core.exceptions.domain import BusinessRuleViolation, EntityAlreadyExists
 from app.core.fingerprint import extract_request_fingerprint
 from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
@@ -519,11 +520,25 @@ async def register(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=translate("errors.users.create_failed", locale=locale),
         ) from exc
+    except BusinessRuleViolation as exc:
+        await db.rollback()
+        message = translate(exc.message, locale=locale)
+        # The RFC 7807 ``code`` member lets the form point at the invite field.
+        detail: str | dict[str, str] = (
+            {"error": "invalid_invite", "message": message}
+            if exc.message == "errors.users.invalid_invite"
+            else message
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=detail
+        ) from exc
     except ValueError as exc:
+        # Password policy and breach check rejections: ``code`` names the
+        # field and ``reason`` the rule the client localizes.
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(exc),
+            detail=password_rejected_detail(str(exc), exc),
         ) from exc
     except Exception as exc:  # RZ-22-01-JUSTIFIED: convert-to-domain — converts registration errors to HTTP 400 (reviewed TD-27-04)
         await db.rollback()

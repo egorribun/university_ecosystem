@@ -4,7 +4,7 @@ import { Skeleton } from "@/components/ui/Skeleton"
 // so min-h-screen overflowed and inflated page scrollHeight (empty space below schedule).
 export function ScheduleSkeleton() {
   return (
-    <div className="skeleton-morph-container w-full py-8 sm:py-10">
+    <div aria-busy="true" className="skeleton-morph-container w-full py-8 sm:py-10">
       <div className="px-2 md:px-4">
         {/* Header Skeleton */}
         <div className="mb-6 flex flex-wrap items-center gap-4 sm:gap-5">

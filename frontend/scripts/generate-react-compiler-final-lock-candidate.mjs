@@ -82,6 +82,13 @@ const SOURCE_VERSION_PROFILES = Object.freeze({
     devtools: "0.0.1717327",
     bidi: "1.0.2",
   }),
+  "^10.16.0": Object.freeze({
+    eslint: "10.16.0",
+    browsers: "3.2.7",
+    puppeteer: "25.17.0",
+    devtools: "0.0.1717327",
+    bidi: "1.0.2",
+  }),
 })
 
 function sourceVersionProfile(range) {
@@ -711,7 +718,7 @@ export function summarizeStrictNpmFailure(result) {
   ])
   if (codes.has(error.code)) report.errorCode = error.code
   const versions = new Map([
-    ["eslint", ["10.13.0", "10.15.0"]],
+    ["eslint", ["10.13.0", "10.15.0", "10.16.0"]],
     ["eslint-plugin-react-compiler", ["19.1.0-rc.2"]],
     ["eslint-plugin-react-hooks", ["7.1.1"]],
     ["zod", ["1.0.0", "3.25.76", "4.6.7"]],
@@ -816,7 +823,7 @@ export function summarizeStrictListFailure(result) {
     report.errorCode = parsed.error.code
   }
   const versions = new Map([
-    ["eslint", ["10.13.0", "10.15.0"]],
+    ["eslint", ["10.13.0", "10.15.0", "10.16.0"]],
     ["eslint-plugin-react-compiler", ["19.1.0-rc.2"]],
     ["eslint-plugin-react-hooks", ["7.1.1"]],
     ["zod", ["1.0.0", "3.25.76", "4.6.7"]],
@@ -1334,7 +1341,7 @@ export function assertFinalInstalledGraph(frontend, mode, controls) {
   assert.equal(formatter.version, "4.0.2")
   assert.equal(formatter.peerDependencies.zod, FORMATTER_PEER)
   assert.equal(createRequire(formatterPath).resolve("zod/package.json"), rootPath)
-  assert(["10.13.0", "10.15.0"].includes(controls.eslintVersion))
+  assert(["10.13.0", "10.15.0", "10.16.0"].includes(controls.eslintVersion))
   for (const [name, version] of [
     ["eslint", controls.eslintVersion],
     ["eslint-plugin-react-hooks", "7.1.1"],

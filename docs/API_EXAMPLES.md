@@ -71,11 +71,39 @@ POST /api/v1/auth/register
 Content-Type: application/json
 
 # pragma: allowlist nextline secret -- documentation-only placeholder; never use as a credential
-{"email":"new@example.test","password":"replace-me","full_name":"Jane Smith"}
+{"email":"new@example.com","password":"replace-me","full_name":"Jane Smith"}
 ```
 
 Registration does not establish an authenticated session; call the login
-endpoint separately.
+endpoint separately. An address that already has an account gets the same
+success response, so registration does not reveal which accounts exist.
+
+A new password must have at least 12 characters, including an uppercase
+letter, a lowercase letter, a digit and a special character. The server also
+rejects common passwords (zxcvbn score) and, when the breach check is enabled,
+passwords found in known breaches. The web client checks the length and the
+character classes before it submits; only the server runs the strength and
+breach checks.
+
+Registration, `POST /api/v1/password/reset` and
+`POST /api/v1/users/me/password` report rejections as follows:
+
+- `422`: request validation. Each `detail` item names the rejected input in
+  `loc`, for example `["body", "email"]`, and keeps `type`, `msg` and, where
+  present, `ctx`; `POST /api/v1/password/reset` and `/password/forgot` keep only
+  `loc`, `msg` and `type`. No 422 echoes the submitted `input`. Email addresses on
+  special-use domains (`.test`, `.local`, `.localhost`, `.invalid`, `.onion`,
+  `.arpa`) are rejected here.
+- `400`: a problem document whose `detail` is the localized reason. An invalid,
+  inactive or used invite code adds `"code": "invalid_invite"`. A new password
+  that the password policy or breach check rejects adds
+  `"code": "password_rejected"` and a `reason` naming the rule:
+  `password_too_short`, `password_too_long`, `password_missing_classes`,
+  `password_too_weak`, `password_breached` or `password_check_unavailable`.
+  Clients localize `reason` and fall back to `detail` for a reason they do not
+  know. A rejected reset or change password has a `detail` such as
+  `Bad request: <reason>`.
+- `429`: rate limited; see [Errors](#errors).
 
 ## Events and attendance
 

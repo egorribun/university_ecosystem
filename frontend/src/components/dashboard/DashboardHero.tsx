@@ -16,8 +16,8 @@ interface DashboardHeroProps {
   mm: string
   dateStr: string
   isClockReady?: boolean
-  isNarrow: boolean
-  prefersReducedMotion: boolean
+  isNarrow?: boolean
+  prefersReducedMotion?: boolean
   /** Wave 54: Stories slot — rendered inside hero flex-row at ≥1220px */
   storiesSlot?: React.ReactNode
 }
@@ -46,17 +46,22 @@ export function DashboardHero({
   const weekNumber = useMemo(() => isoWeekNumber(time, timeZone), [time, timeZone])
   const parity = isClockReady ? nowParity(time, timeZone) : null
 
+  // CLS reservations. Below `md` the clock, week, weather and date row can wrap
+  // onto more lines once the clock is ready, so the section reserves the loaded
+  // phone height; from `md` that row stays on one line. The greeting reserves
+  // two lines only below `md`, where it wraps; from `md` it fits on one line.
   return (
-    <section className="relative flex w-full flex-col px-4 pb-3 pt-5 text-text-primary sm:px-6 md:px-10 lg:px-14 min-h-[260px]">
+    <section className="relative flex w-full flex-col px-4 pb-3 pt-5 text-text-primary sm:px-6 md:px-10 lg:px-14 min-h-[244px] md:min-h-0">
       <div className="relative z-deep">
+        {/* The same padding rhythm as the dashboard cards below. */}
         <header
-          className={`relative rounded-xl border border-border-subtle bg-surface px-8 py-8 md:px-10 md:py-9 greeting-${isClockReady ? greetingKey : "night"}`}
+          className={`relative rounded-xl border border-border-subtle bg-surface p-6 md:p-7 greeting-${isClockReady ? greetingKey : "night"}`}
         >
           {/* Wave 54: flex-row at ≥1220px — greeting left, stories right */}
           <div className="relative flex flex-col gap-4 min-[1220px]:flex-row min-[1220px]:items-center min-[1220px]:gap-6">
             <div className="shrink-0 space-y-4">
               <h1
-                className="font-semibold leading-[1.15] tracking-tight min-h-[2lh]"
+                className="font-semibold leading-[1.15] tracking-tight min-h-[2lh] md:min-h-[1lh]"
                 style={{ fontSize: "clamp(1.75rem, 3vw, 2.75rem)" }}
                 aria-busy={!isClockReady}
                 aria-label={!isClockReady ? t("common:aria.loadingGreeting") : undefined}
@@ -65,7 +70,8 @@ export function DashboardHero({
                   <>
                     {specialKey && (
                       <span className="mr-2 inline-flex text-warning-text">
-                        <Sparkles className="h-8 w-8" aria-hidden="true" />
+                        {/* Sized in em so it never makes the line taller. */}
+                        <Sparkles className="size-[0.8em]" aria-hidden="true" />
                       </span>
                     )}
                     {greetingHead}
@@ -81,10 +87,12 @@ export function DashboardHero({
                     </span>
                   </>
                 ) : (
+                  // Exactly one line box tall, so the heading keeps its height
+                  // when the greeting replaces the placeholder.
                   <span
                     aria-hidden="true"
-                    className="skeleton inline-block rounded-(--radius-md) bg-surface-hover animate-pulse align-middle"
-                    style={{ width: "14rem", height: "2.5rem" }}
+                    className="skeleton inline-block h-[1lh] rounded-(--radius-md) bg-surface-hover animate-pulse align-top"
+                    style={{ width: "14rem" }}
                   />
                 )}
               </h1>
