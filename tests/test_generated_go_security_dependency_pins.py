@@ -9,14 +9,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class GeneratedGoSecurityDependencyPinsTests(unittest.TestCase):
     def _assert_network_security_floor(self, go_mod: str) -> None:
-        # GO-2026-6860 / CVE-2026-78661 is fixed in x/net v0.62.0.
+        # GO-2026-6860 / CVE-2026-78661 is fixed in x/net v0.62.0, and
+        # GO-2026-7051 / GO-2026-7052 (CVE-2026-97044 / CVE-2026-97047) in v0.64.0.
         # Workspace MVS must not hide an outdated standalone generated module.
         match = re.search(
             r"^\s*golang\.org/x/net v(\d+)\.(\d+)\.(\d+) // indirect$", go_mod, re.M
         )
         self.assertIsNotNone(match)
         assert match is not None
-        self.assertGreaterEqual(tuple(map(int, match.groups())), (0, 62, 0))
+        self.assertGreaterEqual(tuple(map(int, match.groups())), (0, 64, 0))
         # This standalone generated module has no replacements. Reject the
         # directive itself so quoted or escaped module paths cannot bypass it.
         self.assertNotRegex(go_mod, r"(?m)^\s*replace\b")

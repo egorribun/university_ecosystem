@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.27.1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
 
 # Build stage
-FROM golang:1.26.11-alpine3.24@sha256:ae52b5bc6ed045a9ed26ab03dc19327a802a9cc9aa8b27ed57f5c6b60579b0bb AS builder
+FROM golang:1.26.12-alpine3.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef AS builder
 
 WORKDIR /app
 
@@ -37,7 +37,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 # Build the health probe from checksum-verified source with the same patched Go
 # toolchain as the service. Upstream release binaries can lag behind Go and
 # transitive security patches even when the release itself is current.
-FROM golang:1.26.11-alpine3.24@sha256:ae52b5bc6ed045a9ed26ab03dc19327a802a9cc9aa8b27ed57f5c6b60579b0bb AS health-probe
+FROM golang:1.26.12-alpine3.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef AS health-probe
 ARG GRPC_HEALTH_PROBE_VERSION=v0.4.57
 ENV GOTOOLCHAIN=local
 WORKDIR /probe
@@ -56,8 +56,8 @@ RUN probe_module="github.com/grpc-ecosystem/grpc-health-probe@${GRPC_HEALTH_PROB
         github.com/go-jose/go-jose/v4@v4.1.7 \
         github.com/spiffe/go-spiffe/v2@v2.9.0 \
         google.golang.org/grpc@v1.84.0 \
-        golang.org/x/net@v0.62.0 \
-        golang.org/x/text@v0.43.0 && \
+        golang.org/x/net@v0.64.0 \
+        golang.org/x/text@v0.44.0 && \
       go mod tidy; do \
       n=$((n + 1)); \
       if [ "$n" -ge 5 ]; then echo "grpc-health-probe dependency update failed after $n attempts" >&2; exit 1; fi; \

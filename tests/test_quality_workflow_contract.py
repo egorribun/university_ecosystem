@@ -1052,7 +1052,7 @@ def test_pact_privileged_install_preserves_configured_go_toolchain() -> None:
         step for step in steps if step.get("name") == "Install Pact FFI library"
     )
 
-    assert setup_go["with"]["go-version"] == "1.26.11"
+    assert setup_go["with"]["go-version"] == "1.26.12"
     assert setup_go["with"]["cache"] is True
     command = str(install["run"])
     assert "sudo env" in command
@@ -2055,11 +2055,11 @@ def test_active_go_toolchain_pins_use_current_security_patch() -> None:
 
     The bounded fuzz workflows intentionally use Go 1.27.4 because it carries
     the upstream fix for the fuzz deadline race; all other Go surfaces remain
-    on the repository-wide 1.26.11 security patch.
+    on the repository-wide 1.26.12 security patch.
     """
 
-    expected_version = "1.26.11"
-    manifest_expected_version = "1.26.11"
+    expected_version = "1.26.12"
+    manifest_expected_version = "1.26.12"
     manifests = (
         "go.mod",
         "go.work",
@@ -2106,17 +2106,18 @@ def test_active_go_toolchain_pins_use_current_security_patch() -> None:
         assert '"1.26.5"' not in workflow_text, workflow_name
         assert '"1.26.9"' not in workflow_text, workflow_name
         assert '"1.26.10"' not in workflow_text, workflow_name
+        assert '"1.26.11"' not in workflow_text, workflow_name
         assert '"1.27.3"' not in workflow_text, workflow_name
         assert '"1.27.2"' not in workflow_text, workflow_name
         if workflow_name == "go-fuzz.yml":
-            assert '"1.26.11"' not in workflow_text, workflow_name
+            assert '"1.26.12"' not in workflow_text, workflow_name
             assert '"1.27.4"' in workflow_text, workflow_name
         else:
             assert f'"{expected_version}"' in workflow_text, workflow_name
 
     assert BENCHMARK_GO_IMAGE == (
-        "docker.io/library/golang:1.26.11-bookworm@"
-        "sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0"
+        "docker.io/library/golang:1.26.12-bookworm@"
+        "sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff"
     )
 
 

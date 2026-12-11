@@ -20,7 +20,7 @@ _UPSTREAM_REQUIREMENTS = {
 # Future higher replacements remain compatible with these floors.
 _SELECTED_VERSION_FLOORS = {
     "github.com/go-jose/go-jose/v4": "v4.1.7",
-    "golang.org/x/net": "v0.60.0",
+    "golang.org/x/net": "v0.64.0",
     "golang.org/x/text": "v0.42.0",
     "google.golang.org/grpc": "v1.83.2",
 }
@@ -85,11 +85,13 @@ def test_caddy_does_not_override_upstream_crypto_or_otel_versions(
 def test_caddy_crypto_uses_official_openpgp_module_split() -> None:
     go_mod = (_CADDY_BUILD / "go.mod").read_text(encoding="utf-8")
     match = re.search(
-        r"^\s*golang\.org/x/crypto (v0\.58\.1-0\.20261009181718-[0-9a-f]{12}) // indirect$",
+        r"^\s*golang\.org/x/crypto (v0\.60\.0) // indirect$",
         go_mod,
         re.M,
     )
-    assert match is not None, "pin the reviewed official GO-2026-5932 pseudo-version"
+    # v0.60.0 is the release x/net v0.64.0 requires; like the reviewed
+    # GO-2026-5932 pseudo-version before it, it no longer ships openpgp.
+    assert match is not None, "pin the reviewed official GO-2026-5932 fixed release"
     assert not re.search(r"^\s*golang\.org/x/crypto/openpgp\s", go_mod, re.M)
     sums = (_CADDY_BUILD / "go.sum").read_text(encoding="utf-8")
     for suffix in ("", "/go.mod"):
