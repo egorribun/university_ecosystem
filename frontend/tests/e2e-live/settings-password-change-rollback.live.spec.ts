@@ -96,8 +96,8 @@ const openPasswordSection = async (page: Page) => {
   await expect(section).toBeVisible()
   if ((await section.getAttribute("aria-expanded")) !== "true") await section.click()
   await expect(section).toHaveAttribute("aria-expanded", "true")
-  // The button sits in the section's heading; the heading's parent holds the form.
-  return section.locator("xpath=../..")
+  // The form lives in the region the disclosure button controls (aria-controls).
+  return section.locator("xpath=id(@aria-controls)")
 }
 
 const deleteOnlyCreatedAccount = async (

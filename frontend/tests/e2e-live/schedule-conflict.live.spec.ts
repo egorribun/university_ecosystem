@@ -157,13 +157,13 @@ async function openLessonEditor(
   await expect(grid.or(tablist)).toBeVisible()
 
   if (await grid.isVisible()) {
-    // Desktop: the keyboard grid opens the lesson in the active cell.
+    // Desktop: the focused group combobox keeps its keys, so the grid is entered at a cell.
     const card = page.locator(`[id="lesson-card-${lesson.id}"]`)
     const cell = grid.getByRole("gridcell").filter({ has: card })
     await expect(cell).toBeVisible()
     const position = (await cell.getAttribute("id"))?.match(/^sched-cell-(\d+)-(\d+)$/u)
     if (!position) throw new Error("The lesson card is not inside a schedule grid cell")
-    await page.keyboard.press("ArrowLeft")
+    await grid.locator(`[id="sched-cell-0-0"]`).press("ArrowLeft")
     for (let row = 0; row < Number(position[1]); row += 1) await page.keyboard.press("ArrowDown")
     for (let col = 0; col < Number(position[2]); col += 1) await page.keyboard.press("ArrowRight")
     await expect(cell).toBeFocused()
