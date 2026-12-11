@@ -14,28 +14,6 @@ from datetime import timedelta
 from functools import wraps
 from typing import TYPE_CHECKING, Any, Literal, ParamSpec, TypeVar, cast
 
-from app.core.logging import get_logger
-
-try:
-    import orjson
-except ImportError:
-    import json
-    from typing import Any
-
-    class OrJsonCompat:
-        OPT_SORT_KEYS = 0
-        OPT_UTC_Z = 0
-        JSONDecodeError = json.JSONDecodeError
-
-        @staticmethod
-        def loads(s: str | bytes) -> Any:
-            return json.loads(s)
-
-        @staticmethod
-        def dumps(v: Any, default: Any = None, option: int | None = None) -> bytes:
-            return json.dumps(v, default=default, sort_keys=True).encode("utf-8")
-
-    orjson = OrJsonCompat()  # type: ignore[assignment]
 from fastapi.encoders import jsonable_encoder
 from nats.errors import (
     ConnectionClosedError,
@@ -59,7 +37,9 @@ from nats.js.errors import (
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from app.core import json_codec
 from app.core.config import settings
+from app.core.logging import get_logger
 from app.core.metrics import record_cache_hit, record_cache_miss, record_redis_command
 
 if TYPE_CHECKING:
@@ -357,7 +337,7 @@ class RedisCache(BaseCache):
                 success = True
                 record_cache_miss("redis")
                 return None
-            parsed = orjson.loads(raw)
+            parsed = json_codec.loads(raw)
             etag = str(parsed.get("etag", ""))
             payload = parsed.get("payload")
             stored_at = float(parsed.get("stored_at") or 0.0)
@@ -376,7 +356,7 @@ class RedisCache(BaseCache):
                 stored_at=stored_at,
                 ttl_seconds=ttl_seconds,
             )
-        except orjson.JSONDecodeError:
+        except json_codec.JSONDecodeError:
             logger.debug(
                 "Invalid cache payload, dropping",
                 cache_key_fingerprint=_cache_key_fingerprint(key),
@@ -400,14 +380,14 @@ class RedisCache(BaseCache):
         etag = hashlib.sha256(serialized).hexdigest()
         effective_ttl = self._resolve_ttl(ttl)
         stored_at = time_module.time()
-        envelope = orjson.dumps(
+        envelope = json_codec.dumps_str(
             {
                 "etag": etag,
                 "payload": normalized_payload,
                 "stored_at": stored_at,
                 "ttl_seconds": float(effective_ttl),
             }
-        ).decode("utf-8")
+        )
         start = time_module.perf_counter()
         success = False
         try:
@@ -571,7 +551,7 @@ class RedisClusterCache(BaseCache):
                 success = True
                 record_cache_miss("redis")
                 return None
-            parsed = orjson.loads(raw)
+            parsed = json_codec.loads(raw)
             success = True
             record_cache_hit("redis")
             return CacheEntry(
@@ -580,7 +560,7 @@ class RedisClusterCache(BaseCache):
                 stored_at=float(parsed.get("stored_at") or time_module.time()),
                 ttl_seconds=float(parsed.get("ttl_seconds") or 0.0),
             )
-        except orjson.JSONDecodeError:
+        except json_codec.JSONDecodeError:
             logger.debug(
                 "Invalid cache payload in cluster",
                 cache_key_fingerprint=_cache_key_fingerprint(key),
@@ -603,14 +583,14 @@ class RedisClusterCache(BaseCache):
         etag = hashlib.sha256(serialized).hexdigest()
         effective_ttl = self._resolve_ttl(ttl)
         stored_at = time_module.time()
-        envelope = orjson.dumps(
+        envelope = json_codec.dumps_str(
             {
                 "etag": etag,
                 "payload": normalized,
                 "stored_at": stored_at,
                 "ttl_seconds": float(effective_ttl),
             }
-        ).decode("utf-8")
+        )
         start = time_module.perf_counter()
         success = False
         try:
@@ -770,7 +750,7 @@ class NatsKVCache(BaseCache):
             entry = await kv.get(_encode_kv_key(key))
             if entry is None:
                 return None
-            parsed = orjson.loads(entry.value)
+            parsed = json_codec.loads(entry.value)
             stored_at = float(parsed.get("stored_at") or time_module.time())
             ttl_seconds = float(parsed.get("ttl_seconds") or 0.0)
             if ttl_seconds > 0 and stored_at + ttl_seconds <= time_module.time():
@@ -796,7 +776,7 @@ class NatsKVCache(BaseCache):
         etag = hashlib.sha256(serialized).hexdigest()
         effective_ttl = self._resolve_ttl(ttl)
         stored_at = time_module.time()
-        envelope = orjson.dumps(
+        envelope = json_codec.dumps(
             {
                 "etag": etag,
                 "payload": normalized,
@@ -1103,15 +1083,12 @@ _cache_backend_lock = threading.Lock()  # RZ-33-29: DCL per RZ-30-01
 
 
 def _normalize_payload(payload: Any) -> tuple[Any, bytes]:
-    """Normalize payload for caching using orjson for speed."""
-    # Use jsonable_encoder to handle Pydantic models, SQLAlchemy models
+    """Normalize payload for caching into its canonical sorted-key JSON form."""
+    # jsonable_encoder handles Pydantic and SQLAlchemy models and renders
+    # datetimes as ISO strings before the codec sees them.
     jsonable = jsonable_encoder(payload)
-    # orjson is 10-15x faster than stdlib json
-    serialized = orjson.dumps(
-        jsonable,
-        option=orjson.OPT_SORT_KEYS | orjson.OPT_UTC_Z,
-    )
-    normalized = orjson.loads(serialized) if serialized else jsonable
+    serialized = json_codec.dumps(jsonable, sort_keys=True)
+    normalized = json_codec.loads(serialized) if serialized else jsonable
     return normalized, serialized
 
 

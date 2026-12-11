@@ -16,12 +16,12 @@ from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import Any
 
-import orjson
 from prometheus_client import Counter
 from redis.exceptions import AuthenticationError, AuthorizationError
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
+from app.core import json_codec
 from app.core.logging import get_logger
 
 # TD-30-05: Prometheus counters for L1 cache observability.
@@ -217,12 +217,12 @@ class MultiLayerCache:
             try:
                 raw = await self._redis.get(key)
                 if raw is not None:
-                    # PERF-W19-01: deserialize orjson bytes from L2 before returning
-                    value = orjson.loads(raw)
+                    # PERF-W19-01: deserialize JSON bytes from L2 before returning
+                    value = json_codec.loads(raw)
                     # Populate L1 from L2
                     self.l1.set(key, value)
                     return value
-            except orjson.JSONDecodeError:  # RZ-22-01: corrupted L2 payload
+            except json_codec.JSONDecodeError:  # RZ-22-01: corrupted L2 payload
                 logger.debug("Invalid L2 cache JSON payload, treating as miss")
                 return None
             except (AuthenticationError, AuthorizationError):
@@ -259,13 +259,15 @@ class MultiLayerCache:
         # Set in L2 if available
         if self._redis is not None:
             try:
-                # PERF-W19-01: serialize with orjson so Redis stores valid bytes,
+                # PERF-W19-01: serialize as JSON so Redis stores valid bytes,
                 # not the str() representation of a Python object.
                 l2_ttl_seconds = int(self.l2_ttl)
                 if l2_ttl_seconds > 0:
-                    await self._redis.set(key, orjson.dumps(value), ex=l2_ttl_seconds)
+                    await self._redis.set(
+                        key, json_codec.dumps(value), ex=l2_ttl_seconds
+                    )
                 else:
-                    await self._redis.set(key, orjson.dumps(value))
+                    await self._redis.set(key, json_codec.dumps(value))
             except (AuthenticationError, AuthorizationError):
                 # Credential rejection is not an optional-cache network outage.
                 raise

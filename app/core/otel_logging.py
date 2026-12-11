@@ -9,18 +9,18 @@ from typing import Any, cast
 from opentelemetry._logs import LogRecord
 from opentelemetry.sdk._logs import LoggingHandler
 
+from app.core import json_codec
 from app.core.logging import (
     REQUEST_FAILURE_DIAGNOSTIC_FIELDS,
     _ExceptionSnapshot,
     _format_safe_exc_info,
-    _orjson_serializer,
+    _json_serializer,
     _outbox_deferred_diagnostic_event,
     _redact_nested,
     _redact_pii,
     _render_safe_exception,
     _safe_exception_attributes,
 )
-from app.core.orjson_utils import orjson
 
 _STRUCTLOG_TRANSPORT_FIELDS = frozenset(
     {"_logger", "_name", "_record", "_from_structlog"}
@@ -32,8 +32,8 @@ def _redacted_value(value: Any) -> Any:
     # Reuse the central fail-closed traversal, including its cycle and opaque
     # object handling. The JSON round-trip converts allowed UUID/datetime
     # metadata into OTel-compatible scalars without arbitrary repr/str hooks.
-    return orjson.loads(
-        _orjson_serializer({"value": _redact_nested(value, seen=set())})
+    return json_codec.loads(
+        _json_serializer({"value": _redact_nested(value, seen=set())})
     )["value"]
 
 

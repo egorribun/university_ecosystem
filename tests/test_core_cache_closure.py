@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import AsyncMock, patch
 
-import orjson
 import pytest
 from redis.exceptions import (
     AuthenticationError,
@@ -16,6 +15,7 @@ from redis.exceptions import (
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
+from app.core import json_codec
 from app.core.cache import LRUCache, MultiLayerCache, cached
 
 
@@ -138,7 +138,7 @@ async def test_cached_decorator_covers_multilayer_set_and_hit():
     assert calls == 1
 
     redis = AsyncMock()
-    redis.get.return_value = orjson.dumps({"value": "from-l2"})
+    redis.get.return_value = json_codec.dumps({"value": "from-l2"})
     l2_cache = MultiLayerCache(redis_client=redis)
     assert await l2_cache.get("l2") == {"value": "from-l2"}
 

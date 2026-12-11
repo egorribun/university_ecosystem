@@ -47722,6 +47722,8 @@ def _mvp_w1c_row_digest(row: dict[str, Any]) -> bytes:
 
 
 def _mvp_w1c_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer standard-library JSON layer restores its exact predecessor first.
+    actual = _stdlib_json_source_if_current(path, actual)
     if path not in _MVP_W1C_PROJECTED_SOURCES:
         return actual
     previous, current = _MVP_W1C_PINS[path]
@@ -47764,6 +47766,7 @@ def _mvp_w1c_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _mvp_w1c_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _stdlib_json_source_if_current(path, actual)
     if path not in _MVP_W1C_PROJECTED_SOURCES:
         return actual
     if path == _MVP_W1C_WASM and isinstance(actual, _ProjectedDigest):
@@ -47774,7 +47777,8 @@ def _mvp_w1c_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _mvp_w1c_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = copy.deepcopy(policy)
+    # The newer standard-library JSON layer restores its exact predecessor row first.
+    restored = _stdlib_json_policy_predecessor(policy)
     records = restored["records"]
     rebound = [
         record
@@ -47805,10 +47809,8 @@ def _mvp_w1c_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 
 def _mvp_w1c_live_policy() -> dict[str, Any]:
-    root = Path(__file__).resolve().parents[1]
-    return json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    # The newer standard-library JSON layer restores its own record 474 first.
+    return _stdlib_json_policy_predecessor(_stdlib_json_live_policy())
 
 
 def _mvp_w1c_restored_policy() -> dict[str, Any]:
@@ -47825,10 +47827,10 @@ def _mvp_w1c_restored(path: str) -> bytes:
 
 
 def test_mvp_w1c_rebind_restores_exact_source_predecessors() -> None:
-    root = Path(__file__).resolve().parents[1]
     for path in sorted(_MVP_W1C_PROJECTED_SOURCES):
         previous, current = _MVP_W1C_PINS[path]
-        live = (root / path).read_bytes()
+        # The newer standard-library JSON layer yields this layer's current ledger.
+        live = _stdlib_json_restored(path)
         assert hashlib.sha256(live).digest() == current
         restored = _mvp_w1c_source_predecessor(path, live)
         assert _projected_sha256(restored) == previous
@@ -47933,7 +47935,7 @@ def test_mvp_w1c_full_chain_rejects_identity_drift(record: int) -> None:
 
 @pytest.mark.parametrize("path", sorted(_MVP_W1C_PROJECTED_SOURCES))
 def test_mvp_w1c_rejects_unrecognized_source(path: str) -> None:
-    actual = (Path(__file__).resolve().parents[1] / path).read_bytes() + b"\n"
+    actual = _stdlib_json_restored(path) + b"\n"
     with pytest.raises(AssertionError, match="conditional disposition source"):
         _mvp_w1c_source_predecessor(path, actual)
 
@@ -47976,3 +47978,645 @@ def test_mvp_w1c_rebind_adds_no_identity() -> None:
             if row["identity"]["hashed_secret_bytes"] in identities
         ]
         assert holders == [record]
+
+
+# Standard-library JSON codec, 2026-12-11: the owner removed the third-party
+# JSON serializer dependency (ADR-047, 2026-12-11 section), so app/core/logging.py
+# and app/core/otel_logging.py now import app/core/json_codec.py. Both files are
+# exact AUD-380 source pins, and app/core/otel_logging.py is also a whole-file
+# companion of the regex-DOS Semgrep row for app/core/logging.py. Its companion
+# digest in quality/semgrep-dispositions.json and the public-integrity identity of
+# policy record 474 are rebound one-to-one (owner approved the rebind on
+# 2026-12-11). As in the MVP Wave 1c rebinds, only the identity bytes change:
+# path, type, category, owner, review date, evidence and expiry are kept, and the
+# ledger row keeps its finding, reason, line and span digests, approval date and
+# expiry. This newest layer heads the chain: the MVP Wave 1c layer applies it
+# first to the ledger, both sources and the policy, so it restores the exact
+# predecessor bytes and rows before any older layer runs. No identity is added:
+# the inventory stays 524/242/27/15.
+_STDLIB_JSON_LEDGER = "quality/semgrep-dispositions.json"
+_STDLIB_JSON_LOGGING = "app/core/logging.py"
+_STDLIB_JSON_OTEL = "app/core/otel_logging.py"
+_STDLIB_JSON_RECORD = 474
+# path -> (exact predecessor SHA-256, exact current SHA-256)
+_STDLIB_JSON_PINS = {
+    _STDLIB_JSON_LEDGER: (
+        _MVP_W1C_PINS[_MVP_W1C_LEDGER][1],
+        bytes.fromhex(
+            "2a fb fc 1e be a3 6a 55 9f bc 7d 75 27 3c 4e 6c"
+            " a3 07 48 ef 1b d5 11 38 d5 49 d5 51 8f f1 0f da"
+        ),
+    ),
+    _STDLIB_JSON_LOGGING: (
+        bytes.fromhex(
+            "4f 80 22 87 7e c6 43 23 4d 8b 3f a9 65 15 15 16"
+            " 77 1e e9 34 a4 75 93 2b b1 f6 b4 aa b4 e8 c3 f7"
+        ),
+        bytes.fromhex(
+            "27 25 71 7f a7 d5 4b 01 d2 28 36 08 ec cd a7 4c"
+            " 08 4b f0 d2 07 99 8a a6 bf 23 bd 03 ba 1b cd 61"
+        ),
+    ),
+    _STDLIB_JSON_OTEL: (
+        bytes.fromhex(
+            "f6 94 57 c7 be 88 bf af 73 ee 9c cb ba 41 0f 36"
+            " d6 35 5a d6 ca fe 46 49 67 d8 a4 ac 65 a2 f5 ba"
+        ),
+        bytes.fromhex(
+            "c3 d4 0c ad 61 ac 3d 68 1b 55 56 56 86 17 82 a2"
+            " ae 24 a2 af 29 61 6e 34 37 55 d7 8e de b8 16 c4"
+        ),
+    ),
+}
+# canonical SHA-256 of policy record 474 (before, after)
+_STDLIB_JSON_ROW = (
+    bytes.fromhex(
+        "8e 0d 44 1e 68 14 f4 d3 7a 4b 19 aa 16 63 46 e7"
+        " 6b dd 69 76 fc 72 e0 2b 10 16 9a 2c 1c 8e be 24"
+    ),
+    bytes.fromhex(
+        "5b 87 22 05 98 1d a8 70 bc 8b 83 1d 58 8b cc 3b"
+        " 88 88 24 72 0d b1 43 16 ff b5 5d 3e 8c f2 39 06"
+    ),
+)
+# Exact byte-level reversals (current fragment, predecessor fragment), applied in
+# order. Encoded as space-separated hex pairs so detect-secrets sees zero literals.
+_STDLIB_JSON_TEXT_REVERSALS: dict[str, tuple[tuple[bytes, bytes], ...]] = {
+    _STDLIB_JSON_LOGGING: (
+        (
+            bytes.fromhex(
+                "0a 54 68 69 73 20 6d 6f 64 75 6c 65 20 63 6f 6e"
+                " 66 69 67 75 72 65 73 20 73 74 72 75 63 74 6c 6f"
+                " 67 20 66 6f 72 20 73 74 72 75 63 74 75 72 65 64"
+                " 20 4a 53 4f 4e 20 6c 6f 67 67 69 6e 67 20 77 69"
+                " 74 68 20 61 20 63 6f 6d 70 61 63 74 0a 73 74 61"
+                " 6e 64 61 72 64 2d 6c 69 62 72 61 72 79 20 4a 53"
+                " 4f 4e 20 72 65 6e 64 65 72 65 72 2e 20 49 74 20"
+                " 69 6e 74 65 67 72 61 74 65 73 20 77 69 74 68 20"
+                " 50 79 74 68 6f 6e 27 73 20 73 74 61 6e 64 61 72"
+                " 64 20 6c 6f 67 67 69 6e 67 0a 6d 6f 64 75 6c 65"
+                " 20 61 6e 64 20 70 72 6f 76 69 64 65 73 20 63 6f"
+                " 6e 73 69 73 74 65 6e 74 20 6c 6f 67 20 66 6f 72"
+                " 6d 61 74 74 69 6e 67 20 61 63 72 6f 73 73 20 74"
+                " 68 65 20 61 70 70 6c 69 63 61 74 69 6f 6e 2e 0a"
+                " 0a 4b 65 79 20 66 65 61 74 75 72 65 73 3a 0a 2d"
+                " 20 43 6f 6d 70 61 63 74 20 4a 53 4f 4e 20 6f 75"
+                " 74 70 75 74 20 76 69 61 20 61 70 70 2e 63 6f 72"
+                " 65 2e 6a 73 6f 6e 5f 63 6f 64 65 63 0a 2d 20 49"
+                " 53 4f 20 38 36 30 31 20 74 69 6d 65 73 74 61 6d"
+                " 70 73 20 69 6e 20 55 54 43 0a"
+            ),
+            bytes.fromhex(
+                "0a 54 68 69 73 20 6d 6f 64 75 6c 65 20 63 6f 6e"
+                " 66 69 67 75 72 65 73 20 73 74 72 75 63 74 6c 6f"
+                " 67 20 66 6f 72 20 68 69 67 68 2d 70 65 72 66 6f"
+                " 72 6d 61 6e 63 65 20 73 74 72 75 63 74 75 72 65"
+                " 64 20 4a 53 4f 4e 20 6c 6f 67 67 69 6e 67 0a 77"
+                " 69 74 68 20 6f 72 6a 73 6f 6e 20 72 65 6e 64 65"
+                " 72 65 72 2e 20 49 74 20 69 6e 74 65 67 72 61 74"
+                " 65 73 20 77 69 74 68 20 50 79 74 68 6f 6e 27 73"
+                " 20 73 74 61 6e 64 61 72 64 20 6c 6f 67 67 69 6e"
+                " 67 20 6d 6f 64 75 6c 65 0a 61 6e 64 20 70 72 6f"
+                " 76 69 64 65 73 20 63 6f 6e 73 69 73 74 65 6e 74"
+                " 20 6c 6f 67 20 66 6f 72 6d 61 74 74 69 6e 67 20"
+                " 61 63 72 6f 73 73 20 74 68 65 20 61 70 70 6c 69"
+                " 63 61 74 69 6f 6e 2e 0a 0a 4b 65 79 20 66 65 61"
+                " 74 75 72 65 73 3a 0a 2d 20 4a 53 4f 4e 20 6f 75"
+                " 74 70 75 74 20 77 69 74 68 20 6f 72 6a 73 6f 6e"
+                " 20 28 66 61 73 74 65 73 74 20 73 65 72 69 61 6c"
+                " 69 7a 65 72 29 0a 2d 20 49 53 4f 20 38 36 30 31"
+                " 20 74 69 6d 65 73 74 61 6d 70 73 20 69 6e 20 55"
+                " 54 43 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "0a 66 72 6f 6d 20 61 70 70 2e 63 6f 72 65 20 69"
+                " 6d 70 6f 72 74 20 6a 73 6f 6e 5f 63 6f 64 65 63"
+                " 0a 0a"
+            ),
+            bytes.fromhex(
+                "0a 66 72 6f 6d 20 61 70 70 2e 63 6f 72 65 2e 6f"
+                " 72 6a 73 6f 6e 5f 75 74 69 6c 73 20 69 6d 70 6f"
+                " 72 74 20 6f 72 6a 73 6f 6e 0a 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 69 66 20 6c 65 6e 28 61"
+                " 72 67 73 29 20 3d 3d 20 31 20 61 6e 64 20 74 79"
+                " 70 65 28 61 72 67 73 5b 30 5d 29 20 69 73 20 73"
+                " 74 72 0a 20 20 20 20 20 20 20 20 65 6c 73 65 20"
+                " 5f 6a 73 6f 6e 5f 73 65 72 69 61 6c 69 7a 65 72"
+                " 28 7b 22 61 72 67 73 22 3a 20 61 72 67 73 7d 29"
+                " 0a 20 20 20 20 29 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 69 66 20 6c 65 6e 28 61"
+                " 72 67 73 29 20 3d 3d 20 31 20 61 6e 64 20 74 79"
+                " 70 65 28 61 72 67 73 5b 30 5d 29 20 69 73 20 73"
+                " 74 72 0a 20 20 20 20 20 20 20 20 65 6c 73 65 20"
+                " 5f 6f 72 6a 73 6f 6e 5f 73 65 72 69 61 6c 69 7a"
+                " 65 72 28 7b 22 61 72 67 73 22 3a 20 61 72 67 73"
+                " 7d 29 0a 20 20 20 20 29 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 66 6f 72 20 6e 6f 74 65 20 69 6e 20"
+                " 6e 6f 74 65 73 3a 0a 20 20 20 20 20 20 20 20 6c"
+                " 69 6e 65 73 2e 61 70 70 65 6e 64 28 6e 6f 74 65"
+                " 20 69 66 20 74 79 70 65 28 6e 6f 74 65 29 20 69"
+                " 73 20 73 74 72 20 65 6c 73 65 20 5f 6a 73 6f 6e"
+                " 5f 73 65 72 69 61 6c 69 7a 65 72 28 7b 22 6e 6f"
+                " 74 65 22 3a 20 6e 6f 74 65 7d 29 29 0a 20 20 20"
+                " 20 66 6f 72 20 6e 75 6d 62 65 72 2c 20 63 68 69"
+                " 6c 64 20 69 6e 20 65 6e 75 6d 65 72 61 74 65 28"
+                " 64 65 74 61 69 6c 73 2e 67 65 74 28 22 65 78 63"
+                " 65 70 74 69 6f 6e 73 22 2c 20 28 29 29 2c 20 73"
+                " 74 61 72 74 3d 31 29 3a 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 66 6f 72 20 6e 6f 74 65 20 69 6e 20"
+                " 6e 6f 74 65 73 3a 0a 20 20 20 20 20 20 20 20 6c"
+                " 69 6e 65 73 2e 61 70 70 65 6e 64 28 6e 6f 74 65"
+                " 20 69 66 20 74 79 70 65 28 6e 6f 74 65 29 20 69"
+                " 73 20 73 74 72 20 65 6c 73 65 20 5f 6f 72 6a 73"
+                " 6f 6e 5f 73 65 72 69 61 6c 69 7a 65 72 28 7b 22"
+                " 6e 6f 74 65 22 3a 20 6e 6f 74 65 7d 29 29 0a 20"
+                " 20 20 20 66 6f 72 20 6e 75 6d 62 65 72 2c 20 63"
+                " 68 69 6c 64 20 69 6e 20 65 6e 75 6d 65 72 61 74"
+                " 65 28 64 65 74 61 69 6c 73 2e 67 65 74 28 22 65"
+                " 78 63 65 70 74 69 6f 6e 73 22 2c 20 28 29 29 2c"
+                " 20 73 74 61 72 74 3d 31 29 3a 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 69 66 20 6a 73 6f 6e 5f 6f 75 74 70"
+                " 75 74 3a 0a 20 20 20 20 20 20 20 20 23 20 50 72"
+                " 6f 64 75 63 74 69 6f 6e 3a 20 63 6f 6d 70 61 63"
+                " 74 20 4a 53 4f 4e 20 6f 75 74 70 75 74 20 76 69"
+                " 61 20 74 68 65 20 73 68 61 72 65 64 20 63 6f 64"
+                " 65 63 0a 20 20 20 20 20 20 20 20 72 65 6e 64 65"
+                " 72 65 72 20 3d 20 73 74 72 75 63 74 6c 6f 67 2e"
+                " 70 72 6f 63 65 73 73 6f 72 73 2e 4a 53 4f 4e 52"
+                " 65 6e 64 65 72 65 72 28 73 65 72 69 61 6c 69 7a"
+                " 65 72 3d 5f 6a 73 6f 6e 5f 73 65 72 69 61 6c 69"
+                " 7a 65 72 29 0a 20 20 20 20 20 20 20 20 70 72 6f"
+                " 63 65 73 73 6f 72 73 20 3d 20 5b 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 69 66 20 6a 73 6f 6e 5f 6f 75 74 70"
+                " 75 74 3a 0a 20 20 20 20 20 20 20 20 23 20 50 72"
+                " 6f 64 75 63 74 69 6f 6e 3a 20 4a 53 4f 4e 20 6f"
+                " 75 74 70 75 74 20 77 69 74 68 20 6f 72 6a 73 6f"
+                " 6e 20 28 66 61 73 74 65 73 74 20 73 65 72 69 61"
+                " 6c 69 7a 65 72 29 0a 20 20 20 20 20 20 20 20 72"
+                " 65 6e 64 65 72 65 72 20 3d 20 73 74 72 75 63 74"
+                " 6c 6f 67 2e 70 72 6f 63 65 73 73 6f 72 73 2e 4a"
+                " 53 4f 4e 52 65 6e 64 65 72 65 72 28 73 65 72 69"
+                " 61 6c 69 7a 65 72 3d 5f 6f 72 6a 73 6f 6e 5f 73"
+                " 65 72 69 61 6c 69 7a 65 72 29 0a 20 20 20 20 20"
+                " 20 20 20 70 72 6f 63 65 73 73 6f 72 73 20 3d 20"
+                " 5b 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 29 3a 0a 20 20 20 20 20"
+                " 20 20 20 20 20 20 20 72 65 74 75 72 6e 20 5f 6a"
+                " 73 6f 6e 5f 73 65 72 69 61 6c 69 7a 65 72 28 0a"
+                " 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20"
+                " 7b 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 29 3a 0a 20 20 20 20 20"
+                " 20 20 20 20 20 20 20 72 65 74 75 72 6e 20 5f 6f"
+                " 72 6a 73 6f 6e 5f 73 65 72 69 61 6c 69 7a 65 72"
+                " 28 0a 20 20 20 20 20 20 20 20 20 20 20 20 20 20"
+                " 20 20 7b 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 69 66 20 64 65 66 65 72"
+                " 72 65 64 20 69 73 20 6e 6f 74 20 4e 6f 6e 65 3a"
+                " 0a 20 20 20 20 20 20 20 20 20 20 20 20 72 65 74"
+                " 75 72 6e 20 5f 6a 73 6f 6e 5f 73 65 72 69 61 6c"
+                " 69 7a 65 72 28 64 65 66 65 72 72 65 64 29 0a 20"
+                " 20 20 20 20 20 20 20 68 61 6e 64 73 68 61 6b 65"
+                " 20 3d 20 5f 68 61 6e 64 73 68 61 6b 65 5f 64 69"
+                " 61 67 6e 6f 73 74 69 63 5f 65 76 65 6e 74 28 65"
+                " 76 65 6e 74 5f 64 69 63 74 29 0a 20 20 20 20 20"
+                " 20 20 20 69 66 20 68 61 6e 64 73 68 61 6b 65 20"
+                " 69 73 20 6e 6f 74 20 4e 6f 6e 65 3a 0a 20 20 20"
+                " 20 20 20 20 20 20 20 20 20 72 65 74 75 72 6e 20"
+                " 5f 6a 73 6f 6e 5f 73 65 72 69 61 6c 69 7a 65 72"
+                " 28 68 61 6e 64 73 68 61 6b 65 29 0a 20 20 20 20"
+                " 20 20 20 20 65 78 63 65 70 74 69 6f 6e 20 3d 20"
+                " 65 76 65 6e 74 5f 64 69 63 74 2e 67 65 74 28 22"
+                " 65 78 63 65 70 74 69 6f 6e 22 29 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 20 20 20 20 69 66 20 64 65 66 65 72"
+                " 72 65 64 20 69 73 20 6e 6f 74 20 4e 6f 6e 65 3a"
+                " 0a 20 20 20 20 20 20 20 20 20 20 20 20 72 65 74"
+                " 75 72 6e 20 5f 6f 72 6a 73 6f 6e 5f 73 65 72 69"
+                " 61 6c 69 7a 65 72 28 64 65 66 65 72 72 65 64 29"
+                " 0a 20 20 20 20 20 20 20 20 68 61 6e 64 73 68 61"
+                " 6b 65 20 3d 20 5f 68 61 6e 64 73 68 61 6b 65 5f"
+                " 64 69 61 67 6e 6f 73 74 69 63 5f 65 76 65 6e 74"
+                " 28 65 76 65 6e 74 5f 64 69 63 74 29 0a 20 20 20"
+                " 20 20 20 20 20 69 66 20 68 61 6e 64 73 68 61 6b"
+                " 65 20 69 73 20 6e 6f 74 20 4e 6f 6e 65 3a 0a 20"
+                " 20 20 20 20 20 20 20 20 20 20 20 72 65 74 75 72"
+                " 6e 20 5f 6f 72 6a 73 6f 6e 5f 73 65 72 69 61 6c"
+                " 69 7a 65 72 28 68 61 6e 64 73 68 61 6b 65 29 0a"
+                " 20 20 20 20 20 20 20 20 65 78 63 65 70 74 69 6f"
+                " 6e 20 3d 20 65 76 65 6e 74 5f 64 69 63 74 2e 67"
+                " 65 74 28 22 65 78 63 65 70 74 69 6f 6e 22 29 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "64 65 66 20 5f 6c 6f 67 5f 6a 73 6f 6e 5f 64 65"
+                " 66 61 75 6c 74 28 76 61 6c 75 65 3a 20 41 6e 79"
+                " 29 20 2d 3e 20 73 74 72 3a 0a 20 20 20 20 22 22"
+                " 22 52 65 70 6c 61 63 65 20 76 61 6c 75 65 73 20"
+                " 74 68 65 20 63 6f 64 65 63 20 63 61 6e 6e 6f 74"
+                " 20 65 6e 63 6f 64 65 20 6e 61 74 69 76 65 6c 79"
+                " 2c 20 77 69 74 68 6f 75 74 20 63 61 6c 6c 69 6e"
+                " 67 20 68 6f 6f 6b 73 2e 22 22 22 0a 20 20 20 20"
+                " 72 65 74 75 72 6e 20 5f 50 49 49 5f 52 45 50 4c"
+                " 41 43 45 4d 45 4e 54 0a"
+            ),
+            bytes.fromhex(
+                "64 65 66 20 5f 6c 6f 67 5f 6a 73 6f 6e 5f 64 65"
+                " 66 61 75 6c 74 28 76 61 6c 75 65 3a 20 41 6e 79"
+                " 29 20 2d 3e 20 73 74 72 3a 0a 20 20 20 20 22 22"
+                " 22 4b 65 65 70 20 6b 6e 6f 77 6e 20 73 63 61 6c"
+                " 61 72 20 6d 65 74 61 64 61 74 61 20 75 73 61 62"
+                " 6c 65 20 69 6e 20 74 68 65 20 73 74 64 6c 69 62"
+                " 20 4a 53 4f 4e 20 66 61 6c 6c 62 61 63 6b 2e 22"
+                " 22 22 0a 20 20 20 20 69 66 20 74 79 70 65 28 76"
+                " 61 6c 75 65 29 20 69 6e 20 28 55 55 49 44 2c 20"
+                " 64 61 74 65 74 69 6d 65 29 3a 0a 20 20 20 20 20"
+                " 20 20 20 72 65 74 75 72 6e 20 73 74 72 28 76 61"
+                " 6c 75 65 29 0a 20 20 20 20 72 65 74 75 72 6e 20"
+                " 5f 50 49 49 5f 52 45 50 4c 41 43 45 4d 45 4e 54"
+                " 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "0a 64 65 66 20 5f 6a 73 6f 6e 5f 73 65 72 69 61"
+                " 6c 69 7a 65 72 28 6f 62 6a 3a 20 64 69 63 74 5b"
+                " 73 74 72 2c 20 41 6e 79 5d 2c 20 2a 2a 6b 77 61"
+                " 72 67 73 3a 20 41 6e 79 29 20 2d 3e 20 73 74 72"
+                " 3a 0a 20 20 20 20 22 22 22 53 65 72 69 61 6c 69"
+                " 7a 65 20 72 65 64 61 63 74 65 64 20 65 76 65 6e"
+                " 74 73 20 77 69 74 68 6f 75 74 20 69 6e 76 6f 6b"
+                " 69 6e 67 20 75 6e 6b 6e 6f 77 6e 20 72 65 70 72"
+                " 65 73 65 6e 74 61 74 69 6f 6e 73 2e 22 22 22 0a"
+                " 20 20 20 20 72 65 74 75 72 6e 20 6a 73 6f 6e 5f"
+                " 63 6f 64 65 63 2e 64 75 6d 70 73 5f 73 74 72 28"
+                " 6f 62 6a 2c 20 64 65 66 61 75 6c 74 3d 5f 6c 6f"
+                " 67 5f 6a 73 6f 6e 5f 64 65 66 61 75 6c 74 29 0a"
+                " 0a"
+            ),
+            bytes.fromhex(
+                "0a 64 65 66 20 5f 6f 72 6a 73 6f 6e 5f 73 65 72"
+                " 69 61 6c 69 7a 65 72 28 6f 62 6a 3a 20 64 69 63"
+                " 74 5b 73 74 72 2c 20 41 6e 79 5d 2c 20 2a 2a 6b"
+                " 77 61 72 67 73 3a 20 41 6e 79 29 20 2d 3e 20 73"
+                " 74 72 3a 0a 20 20 20 20 22 22 22 53 65 72 69 61"
+                " 6c 69 7a 65 20 72 65 64 61 63 74 65 64 20 65 76"
+                " 65 6e 74 73 20 77 69 74 68 6f 75 74 20 69 6e 76"
+                " 6f 6b 69 6e 67 20 75 6e 6b 6e 6f 77 6e 20 72 65"
+                " 70 72 65 73 65 6e 74 61 74 69 6f 6e 73 2e 22 22"
+                " 22 0a 20 20 20 20 72 65 74 75 72 6e 20 6f 72 6a"
+                " 73 6f 6e 2e 64 75 6d 70 73 28 6f 62 6a 2c 20 64"
+                " 65 66 61 75 6c 74 3d 5f 6c 6f 67 5f 6a 73 6f 6e"
+                " 5f 64 65 66 61 75 6c 74 29 2e 64 65 63 6f 64 65"
+                " 28 22 75 74 66 2d 38 22 29 0a 0a"
+            ),
+        ),
+    ),
+    _STDLIB_JSON_OTEL: (
+        (
+            bytes.fromhex(
+                "66 72 6f 6d 20 6f 70 65 6e 74 65 6c 65 6d 65 74"
+                " 72 79 2e 73 64 6b 2e 5f 6c 6f 67 73 20 69 6d 70"
+                " 6f 72 74 20 4c 6f 67 67 69 6e 67 48 61 6e 64 6c"
+                " 65 72 0a 0a 66 72 6f 6d 20 61 70 70 2e 63 6f 72"
+                " 65 20 69 6d 70 6f 72 74 20 6a 73 6f 6e 5f 63 6f"
+                " 64 65 63 0a 66 72 6f 6d 20 61 70 70 2e 63 6f 72"
+                " 65 2e 6c 6f 67 67 69 6e 67 20 69 6d 70 6f 72 74"
+                " 20 28 0a 20 20 20 20 52 45 51 55 45 53 54 5f 46"
+                " 41 49 4c 55 52 45 5f 44 49 41 47 4e 4f 53 54 49"
+                " 43 5f 46 49 45 4c 44 53 2c 0a 20 20 20 20 5f 45"
+                " 78 63 65 70 74 69 6f 6e 53 6e 61 70 73 68 6f 74"
+                " 2c 0a 20 20 20 20 5f 66 6f 72 6d 61 74 5f 73 61"
+                " 66 65 5f 65 78 63 5f 69 6e 66 6f 2c 0a 20 20 20"
+                " 20 5f 6a 73 6f 6e 5f 73 65 72 69 61 6c 69 7a 65"
+                " 72 2c 0a 20 20 20 20 5f 6f 75 74 62 6f 78 5f 64"
+                " 65 66 65 72 72 65 64 5f 64 69 61 67 6e 6f 73 74"
+                " 69 63 5f 65 76 65 6e 74 2c 0a 20 20 20 20 5f 72"
+                " 65 64 61 63 74 5f 6e 65 73 74 65 64 2c 0a"
+            ),
+            bytes.fromhex(
+                "66 72 6f 6d 20 6f 70 65 6e 74 65 6c 65 6d 65 74"
+                " 72 79 2e 73 64 6b 2e 5f 6c 6f 67 73 20 69 6d 70"
+                " 6f 72 74 20 4c 6f 67 67 69 6e 67 48 61 6e 64 6c"
+                " 65 72 0a 0a 66 72 6f 6d 20 61 70 70 2e 63 6f 72"
+                " 65 2e 6c 6f 67 67 69 6e 67 20 69 6d 70 6f 72 74"
+                " 20 28 0a 20 20 20 20 52 45 51 55 45 53 54 5f 46"
+                " 41 49 4c 55 52 45 5f 44 49 41 47 4e 4f 53 54 49"
+                " 43 5f 46 49 45 4c 44 53 2c 0a 20 20 20 20 5f 45"
+                " 78 63 65 70 74 69 6f 6e 53 6e 61 70 73 68 6f 74"
+                " 2c 0a 20 20 20 20 5f 66 6f 72 6d 61 74 5f 73 61"
+                " 66 65 5f 65 78 63 5f 69 6e 66 6f 2c 0a 20 20 20"
+                " 20 5f 6f 72 6a 73 6f 6e 5f 73 65 72 69 61 6c 69"
+                " 7a 65 72 2c 0a 20 20 20 20 5f 6f 75 74 62 6f 78"
+                " 5f 64 65 66 65 72 72 65 64 5f 64 69 61 67 6e 6f"
+                " 73 74 69 63 5f 65 76 65 6e 74 2c 0a 20 20 20 20"
+                " 5f 72 65 64 61 63 74 5f 6e 65 73 74 65 64 2c 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 5f 73 61 66 65 5f 65 78 63 65 70 74"
+                " 69 6f 6e 5f 61 74 74 72 69 62 75 74 65 73 2c 0a"
+                " 29 0a 0a 5f 53 54 52 55 43 54 4c 4f 47 5f 54 52"
+                " 41 4e 53 50 4f 52 54 5f 46 49 45 4c 44 53 20 3d"
+                " 20 66 72 6f 7a 65 6e 73 65 74 28 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 5f 73 61 66 65 5f 65 78 63 65 70 74"
+                " 69 6f 6e 5f 61 74 74 72 69 62 75 74 65 73 2c 0a"
+                " 29 0a 66 72 6f 6d 20 61 70 70 2e 63 6f 72 65 2e"
+                " 6f 72 6a 73 6f 6e 5f 75 74 69 6c 73 20 69 6d 70"
+                " 6f 72 74 20 6f 72 6a 73 6f 6e 0a 0a 5f 53 54 52"
+                " 55 43 54 4c 4f 47 5f 54 52 41 4e 53 50 4f 52 54"
+                " 5f 46 49 45 4c 44 53 20 3d 20 66 72 6f 7a 65 6e"
+                " 73 65 74 28 0a"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "20 20 20 20 23 20 6f 62 6a 65 63 74 20 68 61 6e"
+                " 64 6c 69 6e 67 2e 20 54 68 65 20 4a 53 4f 4e 20"
+                " 72 6f 75 6e 64 2d 74 72 69 70 20 63 6f 6e 76 65"
+                " 72 74 73 20 61 6c 6c 6f 77 65 64 20 55 55 49 44"
+                " 2f 64 61 74 65 74 69 6d 65 0a 20 20 20 20 23 20"
+                " 6d 65 74 61 64 61 74 61 20 69 6e 74 6f 20 4f 54"
+                " 65 6c 2d 63 6f 6d 70 61 74 69 62 6c 65 20 73 63"
+                " 61 6c 61 72 73 20 77 69 74 68 6f 75 74 20 61 72"
+                " 62 69 74 72 61 72 79 20 72 65 70 72 2f 73 74 72"
+                " 20 68 6f 6f 6b 73 2e 0a 20 20 20 20 72 65 74 75"
+                " 72 6e 20 6a 73 6f 6e 5f 63 6f 64 65 63 2e 6c 6f"
+                " 61 64 73 28 0a 20 20 20 20 20 20 20 20 5f 6a 73"
+                " 6f 6e 5f 73 65 72 69 61 6c 69 7a 65 72 28 7b 22"
+                " 76 61 6c 75 65 22 3a 20 5f 72 65 64 61 63 74 5f"
+                " 6e 65 73 74 65 64 28 76 61 6c 75 65 2c 20 73 65"
+                " 65 6e 3d 73 65 74 28 29 29 7d 29 0a 20 20 20 20"
+                " 29 5b 22 76 61 6c 75 65 22 5d 0a 0a"
+            ),
+            bytes.fromhex(
+                "20 20 20 20 23 20 6f 62 6a 65 63 74 20 68 61 6e"
+                " 64 6c 69 6e 67 2e 20 54 68 65 20 4a 53 4f 4e 20"
+                " 72 6f 75 6e 64 2d 74 72 69 70 20 63 6f 6e 76 65"
+                " 72 74 73 20 61 6c 6c 6f 77 65 64 20 55 55 49 44"
+                " 2f 64 61 74 65 74 69 6d 65 0a 20 20 20 20 23 20"
+                " 6d 65 74 61 64 61 74 61 20 69 6e 74 6f 20 4f 54"
+                " 65 6c 2d 63 6f 6d 70 61 74 69 62 6c 65 20 73 63"
+                " 61 6c 61 72 73 20 77 69 74 68 6f 75 74 20 61 72"
+                " 62 69 74 72 61 72 79 20 72 65 70 72 2f 73 74 72"
+                " 20 68 6f 6f 6b 73 2e 0a 20 20 20 20 72 65 74 75"
+                " 72 6e 20 6f 72 6a 73 6f 6e 2e 6c 6f 61 64 73 28"
+                " 0a 20 20 20 20 20 20 20 20 5f 6f 72 6a 73 6f 6e"
+                " 5f 73 65 72 69 61 6c 69 7a 65 72 28 7b 22 76 61"
+                " 6c 75 65 22 3a 20 5f 72 65 64 61 63 74 5f 6e 65"
+                " 73 74 65 64 28 76 61 6c 75 65 2c 20 73 65 65 6e"
+                " 3d 73 65 74 28 29 29 7d 29 0a 20 20 20 20 29 5b"
+                " 22 76 61 6c 75 65 22 5d 0a 0a"
+            ),
+        ),
+    ),
+}
+
+
+def _stdlib_json_source_predecessor(path: str, actual: bytes) -> bytes:
+    if path not in _STDLIB_JSON_PINS:
+        return actual
+    previous, current = _STDLIB_JSON_PINS[path]
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _STDLIB_JSON_LEDGER:
+        companion_previous, companion_current = _STDLIB_JSON_PINS[_STDLIB_JSON_OTEL]
+        reversals: tuple[tuple[bytes, bytes], ...] = (
+            (
+                companion_current.hex().encode("ascii"),
+                companion_previous.hex().encode("ascii"),
+            ),
+        )
+    else:
+        reversals = _STDLIB_JSON_TEXT_REVERSALS[path]
+    historical = actual
+    for current_fragment, previous_fragment in reversals:
+        assert historical.count(current_fragment) == 1, message
+        historical = historical.replace(current_fragment, previous_fragment, 1)
+    assert hashlib.sha256(historical).digest() == previous, message
+    return historical
+
+
+def _stdlib_json_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _STDLIB_JSON_PINS.get(path)
+    if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
+        return _stdlib_json_source_predecessor(path, actual)
+    return actual
+
+
+def _stdlib_json_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    restored = copy.deepcopy(policy)
+    records = restored["records"]
+    previous, current = _STDLIB_JSON_PINS[_STDLIB_JSON_OTEL]
+    if len(records) <= _STDLIB_JSON_RECORD or records[_STDLIB_JSON_RECORD]["identity"][
+        "hashed_secret_bytes"
+    ] != _nov15_identity(current.hex()):
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "stdlib_json disposition count changed"
+    row = records[_STDLIB_JSON_RECORD]
+    before, after = _STDLIB_JSON_ROW
+    assert _mvp_w1c_row_digest(row) == after, (
+        "stdlib_json disposition approval metadata changed"
+    )
+    # Only the identity bytes were rebound; every other field is kept.
+    row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+    assert _mvp_w1c_row_digest(row) == before, (
+        "stdlib_json predecessor approval metadata changed"
+    )
+    return restored
+
+
+def _stdlib_json_live_policy() -> dict[str, Any]:
+    root = Path(__file__).resolve().parents[1]
+    return json.loads(
+        (root / "quality/security-false-positive-dispositions.json").read_bytes()
+    )
+
+
+def _stdlib_json_restored(path: str) -> bytes:
+    """Return a live file mapped back to its generation before 2026-12-11."""
+
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    return _stdlib_json_source_predecessor(path, actual)
+
+
+def test_stdlib_json_rebind_restores_exact_source_predecessors() -> None:
+    root = Path(__file__).resolve().parents[1]
+    for path, (previous, current) in _STDLIB_JSON_PINS.items():
+        live = (root / path).read_bytes()
+        assert hashlib.sha256(live).digest() == current
+        restored = _stdlib_json_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert restored == _stdlib_json_restored(path)
+        assert _stdlib_json_source_predecessor(path, restored) == restored
+        assert _stdlib_json_source_if_current(path, live) == restored
+        assert _stdlib_json_source_if_current(path, restored) == restored
+    # The predecessors are exactly the generations the older layers pin.
+    for path in (_STDLIB_JSON_LOGGING, _STDLIB_JSON_OTEL):
+        assert _STDLIB_JSON_PINS[path][0] == _AUD380_CURRENT_DELTA_SOURCE_SHA256[path]
+    assert _stdlib_json_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _stdlib_json_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_stdlib_json_companion_binds_the_rebound_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    ledger = json.loads((root / _STDLIB_JSON_LEDGER).read_bytes())
+    current = _STDLIB_JSON_PINS[_STDLIB_JSON_OTEL][1]
+    assert hashlib.sha256((root / _STDLIB_JSON_OTEL).read_bytes()).digest() == current
+    companions = [
+        (row["path"], companion["sha256"])
+        for row in ledger["dispositions"]
+        for companion in row.get("companions", [])
+        if companion["path"] == _STDLIB_JSON_OTEL
+    ]
+    assert companions == [(_STDLIB_JSON_LOGGING, current.hex())]
+    record = _stdlib_json_live_policy()["records"][_STDLIB_JSON_RECORD]
+    assert record["identity"]["path"] == _STDLIB_JSON_LEDGER
+    assert record["identity"]["hashed_secret_bytes"] == _nov15_identity(current.hex())
+    assert f"companion SHA-256 for {_STDLIB_JSON_OTEL};" in record["evidence"]
+
+
+def test_stdlib_json_rebind_changes_only_one_existing_identity() -> None:
+    policy = _stdlib_json_live_policy()
+    unchanged = copy.deepcopy(policy)
+    restored = _stdlib_json_policy_predecessor(policy)
+    assert policy == unchanged
+    assert len(restored["records"]) == len(policy["records"]) == 524
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == [_STDLIB_JSON_RECORD]
+    live_row = policy["records"][_STDLIB_JSON_RECORD]
+    before = restored["records"][_STDLIB_JSON_RECORD]
+    assert {key for key in live_row if live_row[key] != before[key]} == {"identity"}
+    assert {
+        key
+        for key in live_row["identity"]
+        if live_row["identity"][key] != before["identity"][key]
+    } == {"hashed_secret_bytes"}
+    assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(
+        _STDLIB_JSON_PINS[_STDLIB_JSON_OTEL][0].hex()
+    )
+    assert _mvp_w1c_row_digest(before) == _STDLIB_JSON_ROW[0]
+    assert _mvp_w1c_row_digest(live_row) == _STDLIB_JSON_ROW[1]
+    assert _stdlib_json_policy_predecessor(restored) == restored
+    assert _mvp_w1c_live_policy() == restored
+    _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "path",
+        "type",
+        "category",
+        "evidence",
+        "owner",
+        "expires_on",
+        "reviewed_on",
+        "approval",
+    ],
+)
+def test_stdlib_json_policy_rejects_approval_drift(field: str) -> None:
+    policy = _stdlib_json_live_policy()
+    row = policy["records"][_STDLIB_JSON_RECORD]
+    if field in {"path", "type"}:
+        row["identity"][field] += " changed"
+    elif field == "approval":
+        row["approval_status"] = "pending"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _stdlib_json_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_stdlib_json_policy_rejects_inventory_drift(change: str) -> None:
+    policy = _stdlib_json_live_policy()
+    if change == "missing":
+        policy["records"].pop()
+    else:
+        policy["records"].append(copy.deepcopy(policy["records"][-1]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _stdlib_json_policy_predecessor(policy)
+
+
+def test_stdlib_json_full_chain_rejects_identity_drift() -> None:
+    policy = _stdlib_json_live_policy()
+    policy["records"][_STDLIB_JSON_RECORD]["identity"]["hashed_secret_bytes"][0] ^= 1
+    with pytest.raises(AssertionError):
+        _aud154_historical_policy(policy)
+
+
+@pytest.mark.parametrize("path", sorted(_STDLIB_JSON_PINS))
+def test_stdlib_json_rejects_unrecognized_source(path: str) -> None:
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes() + b"\n"
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _stdlib_json_source_predecessor(path, actual)
+
+
+def test_stdlib_json_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = _stdlib_json_live_policy()
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / _STDLIB_JSON_LEDGER).read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    fingerprints = [
+        line
+        for line in (root / ".gitleaksignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert len(fingerprints) == 27
+    identities = [
+        _nov15_identity(pin.hex()) for pin in _STDLIB_JSON_PINS[_STDLIB_JSON_OTEL]
+    ]
+    holders = [
+        index
+        for index, row in enumerate(policy["records"])
+        if row["identity"]["hashed_secret_bytes"] in identities
+    ]
+    assert holders == [_STDLIB_JSON_RECORD]

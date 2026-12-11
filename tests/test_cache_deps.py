@@ -84,7 +84,7 @@ async def test_redis_cache_get_set():
         assert await cache.get("key1") is None
 
         # Mock hit
-        from app.deps.cache import orjson
+        from app.core import json_codec
 
         entry_data = {
             "etag": "e1",
@@ -92,7 +92,7 @@ async def test_redis_cache_get_set():
             "stored_at": time.time(),
             "ttl_seconds": 60.0,
         }
-        mock_redis.get.return_value = orjson.dumps(entry_data).decode()
+        mock_redis.get.return_value = json_codec.dumps(entry_data).decode()
 
         res = await cache.get("key1")
         assert res.payload == "v1"

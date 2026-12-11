@@ -412,7 +412,7 @@ class ConnectionManager:
         # Durable outbox callers opt into propagating NATS failures for retry.
         # publish_core uses core NATS without a PubAck; CHAT_EVENTS captures
         # chat.* but this call does not confirm persistence or recipient
-        # delivery. orjson supports UUIDs.
+        # delivery. app.core.json_codec encodes UUIDs.
         try:
             from app.core.nats_broker import (  # lazy — avoid import cycle (ws_hub_client.py:52 pattern)
                 broker,

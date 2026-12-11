@@ -110,7 +110,7 @@ def test_nats_task_payload_rejects_whitespace_only_name() -> None:
 async def test_publish_jetstream_encodes_json_payload() -> None:
     """publish() must serialize the payload as JSON and call js.publish.
 
-    WHY: If orjson / json encoding is broken the ws-hub and file-processor
+    WHY: If JSON encoding is broken the ws-hub and file-processor
     will receive garbled frames.
     """
     broker, mock_js = _build_broker_with_mocked_js()

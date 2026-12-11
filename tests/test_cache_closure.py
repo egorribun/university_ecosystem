@@ -3,26 +3,12 @@
 from __future__ import annotations
 
 import builtins
-import runpy
-import sys
 from datetime import timedelta
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from redis.exceptions import RedisError
-
-
-def test_orjson_compatibility_fallback_is_usable() -> None:
-    from app.deps import cache
-
-    with patch.dict(sys.modules, {"orjson": None}):
-        namespace = runpy.run_path(str(cache.__file__), run_name="cache_without_orjson")
-    compat = namespace["orjson"]
-    assert compat.OPT_SORT_KEYS == 0
-    assert compat.OPT_UTC_Z == 0
-    assert compat.loads(compat.dumps({"value": 1})) == {"value": 1}
-    assert compat.JSONDecodeError is not None
 
 
 @pytest.mark.asyncio
@@ -69,14 +55,13 @@ async def test_redis_client_double_checked_lock_and_close_awaitable() -> None:
 
 @pytest.mark.asyncio
 async def test_redis_get_invalid_etag_and_scan_empty_then_cursor() -> None:
-    import orjson
-
+    from app.core import json_codec
     from app.deps.cache import RedisCache
 
     redis_cache = RedisCache("redis://localhost", default_ttl=10)
     redis_client = AsyncMock()
     redis_client.get = AsyncMock(
-        return_value=orjson.dumps({"payload": {"missing": "etag"}}).decode()
+        return_value=json_codec.dumps({"payload": {"missing": "etag"}}).decode()
     )
     redis_cache._client = redis_client
     assert await redis_cache.get("missing-etag") is None
@@ -211,8 +196,7 @@ async def test_tiered_cache_l1_hit_l2_backfill_and_miss() -> None:
 
 @pytest.mark.asyncio
 async def test_nats_kv_lifecycle_get_set_and_invalidate() -> None:
-    import orjson
-
+    from app.core import json_codec
     from app.deps.cache import NatsKVCache
 
     kv = AsyncMock()
@@ -228,7 +212,7 @@ async def test_nats_kv_lifecycle_get_set_and_invalidate() -> None:
     broker.connect.assert_awaited_once()
 
     kv.get.return_value = SimpleNamespace(
-        value=orjson.dumps(
+        value=json_codec.dumps(
             {
                 "etag": "nats-etag",
                 "payload": {"value": 1},
@@ -460,7 +444,7 @@ async def test_tiered_redis_envelope_promotion_preserves_expiry(
     l1 = cache.MemoryCache(default_ttl=l1_ttl)
     l2 = cache.RedisCache("redis://redis.invalid:6379/0", default_ttl=10)
     client = AsyncMock()
-    client.get.return_value = cache.orjson.dumps(
+    client.get.return_value = cache.json_codec.dumps(
         {
             "etag": "source-etag",
             "payload": payload,

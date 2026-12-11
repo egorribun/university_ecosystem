@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING, Any
 
 import nats
 
+from app.core import json_codec
 from app.core.logging import get_logger
-from app.core.orjson_utils import orjson
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
@@ -44,7 +44,7 @@ class NatsMessage:
         """Decode message data as JSON."""
         from typing import cast
 
-        return cast("dict[str, Any]", orjson.loads(self.data))
+        return cast("dict[str, Any]", json_codec.loads(self.data))
 
 
 class NatsService:
@@ -136,7 +136,7 @@ class NatsService:
                     f"Type is not JSON serializable: {type(value).__name__}"
                 )
 
-            data = orjson.dumps(data, default=_nats_json_default)
+            data = json_codec.dumps(data, default=_nats_json_default)
 
         await self._client.publish(subject, data, headers=msg_headers)
         logger.debug("Published to %s", subject)

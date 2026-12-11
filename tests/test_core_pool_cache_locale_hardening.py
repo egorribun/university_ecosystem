@@ -353,12 +353,11 @@ async def test_be_core_021_multilayer_cache_propagates_response_error_and_omits_
 
 @pytest.mark.asyncio
 async def test_be_core_021_nats_kv_cache_enforces_per_key_ttl() -> None:
-    import orjson
-
+    from app.core import json_codec
     from app.deps.cache import NatsKVCache
 
     kv_cache = NatsKVCache(bucket="test", default_ttl=10)
-    expired_payload = orjson.dumps(
+    expired_payload = json_codec.dumps(
         {
             "etag": "abc",
             "payload": {"v": 1},

@@ -310,7 +310,7 @@
         },
         {
           "path": "app/core/otel_logging.py",
-          "sha256": "f69457c7be88bfaf73ee9ccbba410f36d6355ad6cafe464967d8a4ac65a2f5ba"
+          "sha256": "c3d40cad61ac3d681b555656861782a2ae24a2af29616e343755d78edeb816c4"
         },
         {
           "path": "app/worker.py",

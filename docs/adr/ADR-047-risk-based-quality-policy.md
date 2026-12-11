@@ -3699,3 +3699,51 @@ sources and binary WASM seal (`_ProjectedDigest`). No identity is added and no
 expiry is extended: the inventory remains 524 dispositions, 242 baseline
 entries, 27 Gitleaks fingerprints and 15 Semgrep rows. This record is not
 scanner, hosted-check or release evidence.
+
+## Decisions recorded on 2026-12-11
+
+### orjson removed from the Python runtime (owner decision 2026-12-11)
+
+- **Context.** OSV reports four advisories against every `orjson` release up
+  to 3.13.0, with no fixed release: PYSEC-2026-4403, PYSEC-2026-4404,
+  PYSEC-2026-4405 and PYSEC-2026-4406 (GHSA-8w9h-qcf8-jg86,
+  GHSA-gxwc-9pfr-x84p, GHSA-xx49-6mph-j9xm and GHSA-x24x-6cph-g679). They
+  cover heap overflows in `dumps` and use-after-free and hash-collision key
+  substitution in `loads`. The locked 3.12.0 was a direct project dependency
+  reached by no other package, and the hosted "Vulnerability gate
+  (CRITICAL/HIGH)" rejected it as an unapproved Python advisory.
+- **Decision.** No allowlist exception. The dependency is removed from
+  `pyproject.toml`, `uv.lock`, the mypy overrides and the isolated pre-commit
+  mypy environment. `app/core/json_codec.py` replaces it with the standard
+  library `json` module and keeps the wire format: compact separators, raw
+  UTF-8 text, sorted keys where requested, `null` for non-finite floats, and
+  native RFC 3339 `datetime`/`date`/`time`, `UUID`, enum and dataclass
+  encoding before a caller `default`. Its decoder accepts bytes, bytearray,
+  memoryview and str, and rejects invalid UTF-8, lone surrogates and
+  `NaN`/`Infinity` literals as `JSONDecodeError`.
+- **Accepted differences.** Float magnitudes from about 1e-9 to 1e-4 keep
+  Python's spelling (`1e-07` instead of `1e-7`, `5e-05` instead of
+  `0.00005`); non-string mapping keys and integers outside 64 bits are
+  encoded rather than rejected; nesting is bounded by the interpreter stack
+  instead of 1024 levels. No contract test pins these forms, and an ETag
+  computed from such a payload changes once after deployment.
+- **Scope.** No quality threshold, required check or benchmark baseline
+  changes; the only disposition change is the companion rebind below. This
+  record is not scanner, hosted-check or release evidence.
+
+### otel_logging.py Semgrep companion rebind (owner approved 2026-12-11)
+
+`app/core/otel_logging.py` is a whole-file companion of the regex-DOS
+disposition for `app/core/logging.py` in `quality/semgrep-dispositions.json`,
+and the codec import above changed its SHA-256. The owner approved a one-to-one
+rebind on 2026-12-11: that single companion digest changes, and policy record
+`474` in `quality/security-false-positive-dispositions.json` rebinds only its
+`identity.hashed_secret_bytes`; path, detector type, category, owner, review
+date, evidence and expiry (`2027-01-10`) are unchanged, as are the ledger
+row's finding, reason, line and span digests. A newest `_stdlib_json` layer in
+`tests/test_verify_secrets_baseline.py` heads the historical chain ahead of
+`_mvp_w1c`, restoring the exact predecessor ledger, record `474` and the
+AUD-380-pinned bytes of `app/core/logging.py` and `app/core/otel_logging.py`.
+No identity is added and no expiry is extended: the inventory remains 524
+dispositions, 242 baseline entries, 27 Gitleaks fingerprints and 15 Semgrep
+rows. This record is not scanner, hosted-check or release evidence.

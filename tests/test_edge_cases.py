@@ -534,14 +534,15 @@ async def test_redis_cache_get_json_decode_error_returns_none() -> None:
 @pytest.mark.asyncio
 async def test_redis_cache_get_missing_etag_returns_none() -> None:
     """Payload with missing etag should be discarded."""
-    import orjson
-
+    from app.core import json_codec
     from app.deps.cache import RedisCache
 
     cache = RedisCache.__new__(RedisCache)
     mock_client = AsyncMock()
     # Valid JSON but etag is empty string → should return None
-    payload = orjson.dumps({"etag": "", "payload": {"x": 1}, "stored_at": time.time()})
+    payload = json_codec.dumps(
+        {"etag": "", "payload": {"x": 1}, "stored_at": time.time()}
+    )
     mock_client.get = AsyncMock(return_value=payload.decode())
     cache._client = mock_client
     cache._client_lock = asyncio.Lock()

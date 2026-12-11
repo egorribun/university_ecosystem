@@ -1,11 +1,11 @@
 """Structured logging configuration using structlog.
 
-This module configures structlog for high-performance structured JSON logging
-with orjson renderer. It integrates with Python's standard logging module
-and provides consistent log formatting across the application.
+This module configures structlog for structured JSON logging with a compact
+standard-library JSON renderer. It integrates with Python's standard logging
+module and provides consistent log formatting across the application.
 
 Key features:
-- JSON output with orjson (fastest serializer)
+- Compact JSON output via app.core.json_codec
 - ISO 8601 timestamps in UTC
 - Automatic context variable merging
 - Request ID tracking via contextvars
@@ -25,7 +25,7 @@ from uuid import UUID
 
 import structlog
 
-from app.core.orjson_utils import orjson
+from app.core import json_codec
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -455,7 +455,7 @@ def _exception_message(details: Mapping[str, Any]) -> str:
         if not args
         else args[0]
         if len(args) == 1 and type(args[0]) is str
-        else _orjson_serializer({"args": args})
+        else _json_serializer({"args": args})
     )
     if children:
         message += f" ({len(children)} sub-exceptions)"
@@ -500,7 +500,7 @@ def _render_safe_exception(details: Mapping[str, Any]) -> str:
     if not isinstance(notes, list | tuple):
         notes = (notes,)
     for note in notes:
-        lines.append(note if type(note) is str else _orjson_serializer({"note": note}))
+        lines.append(note if type(note) is str else _json_serializer({"note": note}))
     for number, child in enumerate(details.get("exceptions", ()), start=1):
         lines.append(f"+---------------- {number} ----------------")
         lines.extend(f"  {line}" for line in _render_safe_exception(child).splitlines())
@@ -692,8 +692,8 @@ def configure_logging(
     processors: list[Any]
     renderer: Any
     if json_output:
-        # Production: JSON output with orjson (fastest serializer)
-        renderer = structlog.processors.JSONRenderer(serializer=_orjson_serializer)
+        # Production: compact JSON output via the shared codec
+        renderer = structlog.processors.JSONRenderer(serializer=_json_serializer)
         processors = [
             structlog.stdlib.filter_by_level,
             *shared_processors,
@@ -740,7 +740,7 @@ def configure_logging(
             event_dict.get("logger") == "app.core.request_failure_diagnostic"
             and event_dict.get("message") == "request_failure_diagnostic"
         ):
-            return _orjson_serializer(
+            return _json_serializer(
                 {
                     key: event_dict[key]
                     for key in REQUEST_FAILURE_DIAGNOSTIC_FIELDS
@@ -749,10 +749,10 @@ def configure_logging(
             )
         deferred = _outbox_deferred_diagnostic_event(event_dict)
         if deferred is not None:
-            return _orjson_serializer(deferred)
+            return _json_serializer(deferred)
         handshake = _handshake_diagnostic_event(event_dict)
         if handshake is not None:
-            return _orjson_serializer(handshake)
+            return _json_serializer(handshake)
         exception = event_dict.get("exception")
         if type(exception) is _ExceptionSnapshot:
             event_dict["exception"] = _render_safe_exception(exception)
@@ -777,15 +777,13 @@ def configure_logging(
 
 
 def _log_json_default(value: Any) -> str:
-    """Keep known scalar metadata usable in the stdlib JSON fallback."""
-    if type(value) in (UUID, datetime):
-        return str(value)
+    """Replace values the codec cannot encode natively, without calling hooks."""
     return _PII_REPLACEMENT
 
 
-def _orjson_serializer(obj: dict[str, Any], **kwargs: Any) -> str:
+def _json_serializer(obj: dict[str, Any], **kwargs: Any) -> str:
     """Serialize redacted events without invoking unknown representations."""
-    return orjson.dumps(obj, default=_log_json_default).decode("utf-8")
+    return json_codec.dumps_str(obj, default=_log_json_default)
 
 
 def get_logger(name: str | None = None) -> structlog.stdlib.BoundLogger:
