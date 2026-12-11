@@ -3072,6 +3072,39 @@ export const handlers = [
         : body;
     return respondWithGeneratedStatus(responseJson, init);
   }),
+  http.get(`${baseURL}/api/v1/events/:eventId/ticket`, async ({ request }) => {
+    const shouldEchoRequestBody = false;
+    let requestJson = null;
+    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
+      try {
+        requestJson = await request.clone().json();
+      } catch (e) {
+        requestJson = null;
+      }
+    }
+
+    const resultArray = [
+      [
+        await getGetMyEventTicketApiV1EventsEventIdTicketGet200Response(),
+        { status: 200 },
+      ],
+      [undefined, { status: 404 }],
+      [
+        await getGetMyEventTicketApiV1EventsEventIdTicketGet422Response(),
+        { status: 422 },
+      ],
+    ] as [any, { status: number }][];
+
+    const [body, init] =
+      resultArray[
+        next(`get /api/v1/events/:eventId/ticket`) % resultArray.length
+      ];
+    const responseJson =
+      requestJson && body && typeof body === "object" && !Array.isArray(body)
+        ? { ...body, ...requestJson }
+        : body;
+    return respondWithGeneratedStatus(responseJson, init);
+  }),
   http.get(`${baseURL}/api/v1/news/:id/interactions`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -8627,6 +8660,50 @@ export function getDownloadEventFileApiV1EventsEventIdFilesFilenameGet200Respons
 }
 
 export function getDownloadEventFileApiV1EventsEventIdFilesFilenameGet422Response() {
+  return {
+    detail: (() => {
+      const arrayMin = 1;
+      const arrayMax = MAX_ARRAY_LENGTH;
+      const safeMin = Math.min(arrayMin, arrayMax);
+      return [
+        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
+      ].map((_) => ({
+        ctx: {},
+        input: null,
+        loc: (() => {
+          const arrayMin = 1;
+          const arrayMax = MAX_ARRAY_LENGTH;
+          const safeMin = Math.min(arrayMin, arrayMax);
+          return [
+            ...new Array(
+              faker.number.int({ min: safeMin, max: arrayMax }),
+            ).keys(),
+          ].map((_) =>
+            faker.helpers.arrayElement([
+              faker.lorem.words(),
+              faker.number.int(),
+            ]),
+          );
+        })(),
+        msg: faker.lorem.words(),
+        type: faker.lorem.words(),
+      }));
+    })(),
+  };
+}
+
+export function getGetMyEventTicketApiV1EventsEventIdTicketGet200Response() {
+  return {
+    event_id: faker.string.uuid(),
+    qr_token: faker.lorem.words(),
+    refresh_at: faker.date.anytime().toISOString(),
+    short_code: faker.helpers.fromRegExp(
+      new RegExp("^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$"),
+    ),
+  };
+}
+
+export function getGetMyEventTicketApiV1EventsEventIdTicketGet422Response() {
   return {
     detail: (() => {
       const arrayMin = 1;

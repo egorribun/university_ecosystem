@@ -120,6 +120,28 @@ describe("EventDetailHeader", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("offers the check-in ticket only while registered for an open event", async () => {
+    const user = userEvent.setup()
+    const onTicketOpen = vi.fn()
+    const { rerender } = render(
+      <EventDetailHeader {...baseProps} isRegistered onTicketOpen={onTicketOpen} />
+    )
+    await user.click(screen.getByRole("button", { name: "events:ticket.open" }))
+    expect(onTicketOpen).toHaveBeenCalledOnce()
+
+    for (const props of [
+      { isRegistered: false },
+      { isRegistered: true, isEnded: true },
+      { isRegistered: true, isAdmin: true },
+    ]) {
+      rerender(<EventDetailHeader {...baseProps} {...props} onTicketOpen={onTicketOpen} />)
+      expect(screen.queryByRole("button", { name: "events:ticket.open" })).not.toBeInTheDocument()
+    }
+
+    rerender(<EventDetailHeader {...baseProps} isRegistered />)
+    expect(screen.queryByRole("button", { name: "events:ticket.open" })).not.toBeInTheDocument()
+  })
+
   it("disables the register action while registration is pending", () => {
     render(<EventDetailHeader {...baseProps} registering />)
     expect(screen.getByRole("button", { name: "events:card.actions.register" })).toBeDisabled()

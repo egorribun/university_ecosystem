@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import secrets
+import string
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -27,6 +28,12 @@ class AttendanceTokenExpired(AttendanceTokenError):
 
 
 TOKEN_PURPOSE = "event_attendance"  # nosec B105  # noqa: S105
+SHORT_CODE_PURPOSE = "event_attendance_short_code:v1"
+SHORT_CODE_LENGTH = 10
+# Crockford base32: digits plus Latin capitals without I, L, O and U.
+_SHORT_CODE_ALPHABET = string.digits + "".join(
+    letter for letter in string.ascii_uppercase if letter not in "ILOU"
+)
 
 
 def _server_secret() -> bytes:
@@ -117,16 +124,8 @@ class AttendanceTokenPayload:
 def issue_token(
     attendance: Any, *, now: datetime | None = None, ttl_seconds: int | None = None
 ) -> str:
-    secret = getattr(attendance, "qr_secret", None)
-    if not isinstance(secret, str) or not secret:
-        raise AttendanceTokenError("Attendance record is missing QR secret material")
-    ttl = ttl_seconds or settings.attendance_token_ttl_seconds
-    if ttl <= 0:
-        raise AttendanceTokenError("Attendance token TTL must be positive")
-    moment = now or _now()
-    moment_seconds = int(moment.timestamp())
-    issued_at = moment_seconds - (moment_seconds % ttl)
-    expires_at = issued_at + ttl
+    secret = _attendance_secret(attendance)
+    issued_at, expires_at = _token_window(now or _now(), ttl_seconds)
     payload = AttendanceTokenPayload(
         purpose=TOKEN_PURPOSE,
         event_id=attendance.event_id,
@@ -138,6 +137,74 @@ def issue_token(
     payload_bytes = payload.encode()
     signature = hmac.new(_server_secret(), payload_bytes, hashlib.sha256).digest()
     return f"{_b64encode(payload_bytes)}.{_b64encode(signature)}"
+
+
+def _attendance_secret(attendance: Any) -> str:
+    secret = getattr(attendance, "qr_secret", None)
+    if not isinstance(secret, str) or not secret:
+        raise AttendanceTokenError("Attendance record is missing QR secret material")
+    return secret
+
+
+def _token_window(moment: datetime, ttl_seconds: int | None) -> tuple[int, int]:
+    """Return the quantised ``(issued_at, expires_at)`` window that holds ``moment``."""
+    ttl = ttl_seconds or settings.attendance_token_ttl_seconds
+    if ttl <= 0:
+        raise AttendanceTokenError("Attendance token TTL must be positive")
+    moment_seconds = int(moment.timestamp())
+    issued_at = moment_seconds - (moment_seconds % ttl)
+    return issued_at, issued_at + ttl
+
+
+def issue_short_code(attendance: Any) -> str:
+    """Derive the registration's manual-entry check-in code.
+
+    The code is an HMAC of the registration identity and its active QR secret
+    under the server key, so it cannot be guessed or derived from another
+    registration, needs no extra storage, and changes whenever the secret is
+    replaced. Crockford base32 avoids the easily confused I, L, O and U.
+    """
+    secret = _attendance_secret(attendance)
+    message = "\x1f".join(
+        (
+            SHORT_CODE_PURPOSE,
+            str(attendance.event_id),
+            str(attendance.user_id),
+            secret,
+        )
+    ).encode("utf-8")
+    digest = hmac.new(_server_secret(), message, hashlib.sha256).digest()
+    bits = SHORT_CODE_LENGTH * 5
+    value = int.from_bytes(digest[:8], "big") >> (64 - bits)
+    code = "".join(
+        _SHORT_CODE_ALPHABET[(value >> shift) & 0x1F]
+        for shift in range(bits - 5, -1, -5)
+    )
+    half = SHORT_CODE_LENGTH // 2
+    return f"{code[:half]}-{code[half:]}"
+
+
+@dataclass(frozen=True, slots=True)
+class AttendanceTicket:
+    """What the attendee shows at check-in: a rotating QR token and a stable code."""
+
+    token: str
+    short_code: str
+    refresh_at: datetime
+
+
+def issue_ticket(
+    attendance: Any, *, now: datetime | None = None, ttl_seconds: int | None = None
+) -> AttendanceTicket:
+    """Issue the current QR token with the moment the next one replaces it."""
+    moment = now or _now()
+    token = issue_token(attendance, now=moment, ttl_seconds=ttl_seconds)
+    _, expires_at = _token_window(moment, ttl_seconds)
+    return AttendanceTicket(
+        token=token,
+        short_code=issue_short_code(attendance),
+        refresh_at=datetime.fromtimestamp(expires_at, UTC),
+    )
 
 
 def verify_token(
@@ -203,7 +270,10 @@ def verify_token(
 
 
 __all__ = [
+    "SHORT_CODE_LENGTH",
+    "SHORT_CODE_PURPOSE",
     "TOKEN_PURPOSE",
+    "AttendanceTicket",
     "AttendanceTokenError",
     "AttendanceTokenExpired",
     "AttendanceTokenInvalid",
@@ -211,6 +281,8 @@ __all__ = [
     "compute_secret_hmac",
     "ensure_secret_material",
     "generate_secret",
+    "issue_short_code",
+    "issue_ticket",
     "issue_token",
     "secret_material_updates",
     "verify_token",

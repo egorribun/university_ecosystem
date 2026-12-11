@@ -120,6 +120,15 @@ Cookie: access_token_v2=<cookie value>
 {"event_id":"00000000-0000-0000-0000-000000000000"}
 ```
 
+A registered attendee reads their own check-in ticket: a rotating QR token and
+a stable manual-entry code. The response is `private, no-store`; anyone who is
+not registered for the event receives `404`.
+
+```http
+GET /api/v1/events/00000000-0000-0000-0000-000000000000/ticket
+Cookie: access_token_v2=<cookie value>
+```
+
 Cancel attendance with `DELETE /api/v1/events/attendance` using the request
 shape documented by OpenAPI. Event uploads use the explicit
 `/api/v1/events/{event_id}/upload_file` and

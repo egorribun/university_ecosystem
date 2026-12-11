@@ -1534,6 +1534,37 @@
         "title": "EventOut",
         "type": "object"
       },
+      "EventTicketOut": {
+        "additionalProperties": false,
+        "description": "The caller's own check-in ticket for an event they are registered for.",
+        "properties": {
+          "event_id": {
+            "format": "uuid",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "qr_token": {
+            "description": "Signed check-in token for the QR code. It rotates every token window and is accepted for one further window as a grace period.",
+            "title": "Qr Token",
+            "type": "string"
+          },
+          "refresh_at": {
+            "description": "When the next QR token replaces this one. Fetch the ticket again at this time to keep showing a QR code the organizer can scan.",
+            "format": "date-time",
+            "title": "Refresh At",
+            "type": "string"
+          },
+          "short_code": {
+            "description": "Stable manual-entry code bound to this registration, formatted as two groups of five Crockford base32 characters.",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$",
+            "title": "Short Code",
+            "type": "string"
+          }
+        },
+        "required": ["event_id", "qr_token", "short_code", "refresh_at"],
+        "title": "EventTicketOut",
+        "type": "object"
+      },
       "EventUpdate": {
         "additionalProperties": false,
         "properties": {
@@ -10293,6 +10324,72 @@
           }
         ],
         "summary": "Download Event File",
+        "tags": ["events"]
+      }
+    },
+    "/api/v1/events/{event_id}/ticket": {
+      "get": {
+        "description": "Return the caller's own check-in ticket for an event they are registered for: a rotating signed QR token and a stable manual-entry code.",
+        "operationId": "get_my_event_ticket_api_v1_events__event_id__ticket_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-none-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventTicketOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The caller is not registered for this event"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get My Event Ticket",
         "tags": ["events"]
       }
     },
