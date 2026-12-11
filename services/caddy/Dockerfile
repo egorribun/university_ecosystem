@@ -14,7 +14,7 @@
 ARG CADDY_VERSION=2.11.7
 
 # ── Stage 1: build ────────────────────────────────────────────────────────────
-FROM golang:1.26.11-alpine3.24@sha256:ae52b5bc6ed045a9ed26ab03dc19327a802a9cc9aa8b27ed57f5c6b60579b0bb AS builder
+FROM golang:1.26.12-alpine3.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef AS builder
 
 ARG CADDY_VERSION
 
@@ -78,8 +78,8 @@ RUN zlib_arch="$(apk --print-arch)" \
     && apk add --no-cache \
       musl=1.2.5-r24 \
       musl-utils=1.2.5-r24 \
-      libapk=3.0.11-r0 \
-      apk-tools=3.0.11-r0 \
+      libapk=3.0.12-r0 \
+      apk-tools=3.0.12-r0 \
       libcrypto3=3.5.10-r0 \
       libssl3=3.5.10-r0 \
       busybox=1.37.0-r31 \

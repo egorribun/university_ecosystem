@@ -3747,3 +3747,41 @@ AUD-380-pinned bytes of `app/core/logging.py` and `app/core/otel_logging.py`.
 No identity is added and no expiry is extended: the inventory remains 524
 dispositions, 242 baseline entries, 27 Gitleaks fingerprints and 15 Semgrep
 rows. This record is not scanner, hosted-check or release evidence.
+
+### Go 1.26.12 and golang.org/x/net v0.64.0 early adoption (owner approved 2026-12-11)
+
+[GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051) (CVE-2026-97044, IDNA
+CPU exhaustion in `net/http`) and
+[GO-2026-7052](https://pkg.go.dev/vuln/GO-2026-7052) (CVE-2026-97047,
+trailer handling in `net/http/httputil.ReverseProxy`) are fixed in Go 1.26.12
+and `golang.org/x/net` v0.64.0, both released on 2026-12-08. The owner approved
+their early adoption on 2026-12-11; the cooldown record is in
+[`DEPENDENCY_COOLDOWN_EMERGENCY.md`](../DEPENDENCY_COOLDOWN_EMERGENCY.md#exact-go-and-golangorgxnet-security-exception-2026-12-11).
+Every workspace module and `go.work` declare `go 1.26.12`, every workflow
+`go-version` and the CI catalog guard defaults pin `1.26.12`, and the Go
+builders use the official multi-arch image indexes
+`golang:1.26.12-alpine3.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef`
+and
+`golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff`,
+read from the Docker Hub registry and cross-checked by a second request. The
+modules that used `x/net` move to v0.64.0 with only the minimums it requires:
+`x/crypto` v0.60.0, `x/sys` v0.50.0, `x/text` v0.44.0 and, in Caddy, `x/term`
+v0.48.0. Caddy keeps its own `go 1.26.10` directive and its `x/text` v0.42.0
+replace; its `x/net` replace moves to v0.64.0. The fuzz toolchain stays on Go
+1.27.4, which the same advisories affect until 1.27.5.
+
+The pinned Alpine digest is a public integrity identity in
+`tests/test_docker_startup_contracts.py`, and the workflow contract is the
+whole-file companion of Semgrep row 13. The owner approved one-to-one rebinds:
+policy record `509` rebinds `identity.hashed_secret_bytes` and its evidence
+names the new tag and its registry verification; the row-13 companion digest
+and policy record `505` rebind only the identity. Path, detector type,
+category, owner, review date and expiry (`2027-01-10`) are unchanged. The same
+contract also pins the Caddy `libapk`/`apk-tools` 3.0.12-r0 replacement
+recorded in the cooldown runbook. A newest `_go12612` layer in
+`tests/test_verify_secrets_baseline.py` heads the historical chain ahead of
+`_stdlib_json` and restores the exact predecessor ledger, both contracts and
+records `505` and `509`. No identity is added and no expiry is extended: the
+inventory remains 524 dispositions, 242 baseline entries, 27 Gitleaks
+fingerprints and 15 Semgrep rows. This record is not scanner, hosted-check or
+release evidence.

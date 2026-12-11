@@ -1043,7 +1043,7 @@ def test_caddy_build_graph_is_committed_and_read_only_during_the_image_build() -
     # Every module the build resolves needs a zip and go.mod hash. Replacements
     # use their target checksums; the superseded requirement is not fetched.
     replacements = dict(re.findall(r"^\t(\S+) => \S+ (v\S+)$", go_mod, re.M))
-    assert replacements["golang.org/x/net"] == "v0.62.0"
+    assert replacements["golang.org/x/net"] == "v0.64.0"
     for module, version in sorted(required):
         if module in replacements:
             continue

@@ -211,7 +211,7 @@ def _assert_runtime_zlib_pin(source: str, archive_branch: str | None = None) -> 
     if archive_branch == "3.23":
         for package in ("libapk", "apk-tools"):
             assert [pin for pin in installs[0] if pin.startswith(f"{package}=")] == [
-                f"{package}=3.0.11-r0"
+                f"{package}=3.0.12-r0"
             ], f"install the reviewed Caddy {package} version exactly once"
     if archive_branch is not None:
         for package in BUSYBOX_PACKAGES:
@@ -231,12 +231,12 @@ def test_final_production_image_installs_fixed_zlib(dockerfile: Path) -> None:
 
 
 @pytest.mark.parametrize("package", ["libapk", "apk-tools"])
-@pytest.mark.parametrize("replacement", ["3.0.9-r0", "3.0.12-r0", "", None])
+@pytest.mark.parametrize("replacement", ["3.0.11-r0", "3.0.13-r0", "", None])
 def test_caddy_runtime_rejects_changed_apk_tools_pins(
     package: str, replacement: str | None
 ) -> None:
     source = (ROOT / "services/caddy/Dockerfile").read_text(encoding="utf-8")
-    pin = f"{package}=3.0.11-r0"
+    pin = f"{package}=3.0.12-r0"
     assert source.count(pin) == 1
     if replacement is None:
         altered_pin = ""
