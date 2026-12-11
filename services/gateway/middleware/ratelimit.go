@@ -345,7 +345,12 @@ func (rl *RateLimiter) allow(reqCtx context.Context, c *gin.Context, key string)
 	// PERF-06 (audit 2026-03-04): Apply a tight deadline on the Redis call.
 	// Without a timeout a slow/overloaded Redis server blocks the Gin goroutine
 	// indefinitely, cascading into a connection exhaustion outage.
-	rCtx, cancel := context.WithTimeout(reqCtx, 50*time.Millisecond)
+	// The deadline is detached from client cancellation: a client that aborts
+	// its own request must not turn the Redis call into an error, otherwise an
+	// unauthenticated caller could trip the shared circuit breaker below and
+	// push every client onto the conservative in-memory fallback. Request
+	// values (trace context) are preserved.
+	rCtx, cancel := context.WithTimeout(context.WithoutCancel(reqCtx), 50*time.Millisecond)
 	defer cancel()
 
 	// Apply rate limit

@@ -92,6 +92,11 @@ type InternalAPIAuthClient struct {
 	invalidations    map[string]int                 // active scoped barriers only; guarded by genMu
 	keysByUser       map[string]map[string]struct{} // L1 keys per user for O(rooms) wildcard invalidation
 	indexedCacheKeys int
+	// invalidationEpoch is bumped (under genMu) whenever a targeted
+	// invalidation starts. A lock-free L2 read compares it before and after the
+	// Redis round trip, so a barrier that opened and closed entirely while the
+	// GET was in flight still discards the possibly revoked answer.
+	invalidationEpoch uint64
 
 	callMu sync.Mutex
 	calls  map[string]*call
@@ -346,6 +351,7 @@ func (c *InternalAPIAuthClient) invalidateRoomAuthorizationCache(ctx context.Con
 		c.invalidations = make(map[string]int)
 	}
 	c.invalidations[key]++
+	c.invalidationEpoch++
 	c.retireLocalRoomAuthorization(userID, roomID)
 	c.genMu.Unlock()
 	defer func() {
@@ -549,6 +555,7 @@ func (c *InternalAPIAuthClient) cachedRoomAuthorization(ctx context.Context, use
 	// 1. Fast path (L1) under the shared generation lock.
 	c.genMu.RLock()
 	generation := c.generation
+	epoch := c.invalidationEpoch
 	if c.invalidationActive(userID, key) {
 		c.genMu.RUnlock()
 		return generation, false, true
@@ -575,7 +582,9 @@ func (c *InternalAPIAuthClient) cachedRoomAuthorization(ctx context.Context, use
 
 	c.genMu.Lock()
 	defer c.genMu.Unlock()
-	if c.generation != generation || c.invalidationActive(userID, key) {
+	// The epoch catches a targeted invalidation that both started and finished
+	// during the GET: it leaves no active barrier and does not bump generation.
+	if c.generation != generation || c.invalidationEpoch != epoch || c.invalidationActive(userID, key) {
 		return c.generation, false, false
 	}
 	c.addLocalCacheLocked(userID, key, cacheEntry{
@@ -708,15 +717,17 @@ func (c *InternalAPIAuthClient) publishRoomAuthorization(
 		redisCtx, cancel := context.WithTimeout(ctx, authRedisCallTimeout)
 		setErr := c.redis.Set(redisCtx, redisKey, val, authCacheTTL).Err()
 		cancel()
-		if setErr == nil {
-			c.genMu.RLock()
-			stale := !c.roomFlightCurrent(userID, key, newCall)
-			c.genMu.RUnlock()
-			if stale {
-				delCtx, delCancel := context.WithTimeout(context.WithoutCancel(ctx), authRedisCallTimeout)
-				c.redis.Del(delCtx, redisKey)
-				delCancel()
-			}
+		c.genMu.RLock()
+		stale := !c.roomFlightCurrent(userID, key, newCall)
+		c.genMu.RUnlock()
+		// A client-side SET error (for example a timeout) leaves the outcome
+		// unknown: Redis may still apply the write after a concurrent
+		// invalidation's DEL. Remove the entry then as well, so no revoked
+		// decision can survive in L2; the cost is only a shared cache miss.
+		if setErr != nil || stale {
+			delCtx, delCancel := context.WithTimeout(context.WithoutCancel(ctx), authRedisCallTimeout)
+			c.redis.Del(delCtx, redisKey)
+			delCancel()
 		}
 	}
 	return allowed

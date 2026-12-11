@@ -367,3 +367,135 @@ func TestInvalidationBarrierRejectsNonCanonicalUUIDEncodings(t *testing.T) {
 		require.Empty(t, client.invalidations)
 	}
 }
+
+// roomLeaseReadHook runs after only the GET+PTTL lease read, not after
+// connection-initialisation pipelines that share the hook chain.
+type roomLeaseReadHook struct {
+	after func()
+}
+
+func (h roomLeaseReadHook) DialHook(next redis.DialHook) redis.DialHook {
+	return next
+}
+
+func (h roomLeaseReadHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return next
+}
+
+func (h roomLeaseReadHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return func(ctx context.Context, cmds []redis.Cmder) error {
+		err := next(ctx, cmds)
+		for _, cmd := range cmds {
+			if cmd.Name() == "pttl" {
+				h.after()
+				break
+			}
+		}
+		return err
+	}
+}
+
+// Regression: a targeted invalidation that starts and completes entirely while
+// the lock-free L2 GET is in flight leaves no active barrier and does not bump
+// the generation. The invalidation epoch must still discard the pre-invalidation
+// "allowed" so it cannot repopulate L1 for the remaining TTL.
+func TestTargetedInvalidationDuringL2ReadDiscardsStaleAllow(t *testing.T) {
+	for _, mode := range []string{"room", "user"} {
+		t.Run(mode, func(t *testing.T) {
+			mr, rc := newMiniredisClient(t)
+			key := rdUser + ":" + rdRoom
+			require.NoError(t, mr.Set("auth:perms:"+key, "1"))
+			mr.SetTTL("auth:perms:"+key, authCacheTTL)
+			var client *InternalAPIAuthClient
+			var fired atomic.Bool
+			rc.AddHook(roomLeaseReadHook{after: func() {
+				if !fired.CompareAndSwap(false, true) {
+					return
+				}
+				room := rdRoom
+				if mode == "user" {
+					room = ""
+				}
+				require.NoError(t, client.invalidateRoomAuthorizationCache(context.Background(), rdUser, room))
+			}})
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				w.WriteHeader(http.StatusForbidden)
+			}))
+			t.Cleanup(server.Close)
+			client = mustNewTestAuthClient(t, server.URL, "", rc)
+
+			_, allowed, cached := client.cachedRoomAuthorization(context.Background(), rdUser, key)
+			require.True(t, fired.Load(), "invalidation must run during the L2 read")
+			require.False(t, allowed)
+			require.False(t, cached, "a read overlapping a completed invalidation is a miss")
+			require.Empty(t, client.invalidations, "no barrier remains active")
+			assertRoomAuthorizationNotCached(t, mr, client, rdUser, rdRoom)
+
+			require.False(t, client.CanJoinRoom(context.Background(), rdUser, rdRoom),
+				"the next join must obtain the current backend denial")
+			require.EqualValues(t, 1, requests.Load())
+		})
+	}
+}
+
+type setOutcomeUnknownHook struct {
+	before func()
+}
+
+func (h setOutcomeUnknownHook) DialHook(next redis.DialHook) redis.DialHook {
+	return next
+}
+
+func (h setOutcomeUnknownHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+// ProcessHook models a client-side SET timeout whose write Redis still
+// applies: the command reaches Redis, but the caller observes an error.
+func (h setOutcomeUnknownHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if cmd.Name() != "set" {
+			return next(ctx, cmd)
+		}
+		if h.before != nil {
+			h.before()
+		}
+		if err := next(ctx, cmd); err != nil {
+			return err
+		}
+		return context.DeadlineExceeded
+	}
+}
+
+// Regression: a SET that fails client-side but is applied by Redis after a
+// concurrent invalidation's DEL must not leave a revoked "allowed" in L2.
+func TestPublishRoomAuthorizationRemovesL2EntryWhenSetOutcomeUnknown(t *testing.T) {
+	for _, mode := range []string{"concurrent invalidation", "set error only"} {
+		t.Run(mode, func(t *testing.T) {
+			mr, rc := newMiniredisClient(t)
+			var client *InternalAPIAuthClient
+			hook := setOutcomeUnknownHook{}
+			if mode == "concurrent invalidation" {
+				hook.before = func() {
+					require.NoError(t, client.invalidateRoomAuthorizationCache(context.Background(), rdUser, rdRoom))
+				}
+			}
+			rc.AddHook(hook)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(server.Close)
+			client = mustNewTestAuthClient(t, server.URL, "", rc)
+
+			require.True(t, client.CanJoinRoom(context.Background(), rdUser, rdRoom),
+				"the decision was current when the backend answered")
+			require.False(t, mr.Exists("auth:perms:"+rdUser+":"+rdRoom),
+				"an L2 write with an unknown outcome must be removed")
+			_, inL1 := client.cache.Get(rdUser + ":" + rdRoom)
+			require.Equal(t, mode == "set error only", inL1,
+				"L1 keeps a still-current decision and drops a retired one")
+		})
+	}
+}
