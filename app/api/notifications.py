@@ -27,6 +27,7 @@ from sqlalchemy.exc import NoSuchTableError, SQLAlchemyError
 from app.api.deps import get_current_user_from_dishka
 from app.api.openapi_responses import CSRF_REJECTED, UNAUTHENTICATED, combine
 from app.api.validation import ensure_exists, raise_not_found, raise_validation_error
+from app.core.config import settings
 from app.core.di.read_replica import READ_COMPONENT
 from app.core.localization import localized_text, resolve_locale, translate
 from app.core.logging import get_logger
@@ -600,7 +601,9 @@ async def clear_notifications(
 @router.post(
     "/check-schedule",
     response_model=NotificationsListOut,
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[
+        Depends(sensitive_route_limit(limit_value=settings.rate_limit_notifications))
+    ],
 )
 @inject
 async def check_schedule_and_generate(

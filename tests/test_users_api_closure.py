@@ -454,6 +454,52 @@ async def test_get_users_ignores_stale_admin_role_without_spicedb_admin(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("checker", "listed"),
+    [(_checker(unavailable=True), True), (_checker(is_admin=False), False)],
+    ids=["spicedb-unavailable-degrades", "spicedb-denies"],
+)
+async def test_get_users_admin_listing_degrades_only_on_spicedb_outage(
+    checker: SimpleNamespace, listed: bool
+) -> None:
+    """An outage yields the documented public view; a SpiceDB denial stays 403."""
+    from app.core.exceptions.domain import PermissionDenied
+    from app.services.user.profile_service import UserProfileService
+
+    repo = MagicMock()
+    repo.list_users = AsyncMock(return_value=[SimpleNamespace(id=uuid4())])
+    service = UserProfileService(MagicMock(users=repo), MagicMock(), AsyncMock())
+    public = object()
+
+    async def list_users() -> object:
+        return await call_injected(
+            api.get_users,
+            checker=checker,
+            bg=MagicMock(),
+            request=_request(),
+            filters=schemas.UserSearchFilter(),
+            current_user=_user(role=UserRole.ADMIN),
+            provides={
+                "UserProfileService": service,
+                "AsyncDatabaseSession": AsyncMock(),
+            },
+        )
+
+    with (
+        patch.object(schemas.UserPublicOut, "model_validate", return_value=public),
+        patch.object(schemas.UserOut, "model_validate") as full_profile,
+    ):
+        if listed:
+            assert await list_users() == [public]
+            repo.list_users.assert_awaited_once()
+        else:
+            with pytest.raises(PermissionDenied):
+                await list_users()
+            repo.list_users.assert_not_awaited()
+    full_profile.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_get_users_route_normalizes_legacy_search_before_service_query() -> None:
     from app.services.user.profile_service import UserProfileService
 

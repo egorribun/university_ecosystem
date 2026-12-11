@@ -334,8 +334,12 @@ async def _ensure_access_token(
         if token and exp and exp > now:
             return str(token)
         if was_contended:
+            # ``user.spotify`` is identity-mapped in this session; refresh it
+            # from the row the lock holder committed instead of reusing it.
             latest = await db.scalar(
-                select(SpotifyIntegration).where(SpotifyIntegration.user_id == user.id)
+                select(SpotifyIntegration)
+                .where(SpotifyIntegration.user_id == user.id)
+                .execution_options(populate_existing=True)
             )
             if isinstance(latest, SpotifyIntegration):
                 _sync_spotify_fields(user.spotify, latest)
@@ -396,9 +400,9 @@ async def _ensure_access_token(
                     error = None
                 if isinstance(error, dict) and error.get("error") == "invalid_grant":
                     latest = await db.scalar(
-                        select(SpotifyIntegration).where(
-                            SpotifyIntegration.user_id == user.id
-                        )
+                        select(SpotifyIntegration)
+                        .where(SpotifyIntegration.user_id == user.id)
+                        .execution_options(populate_existing=True)
                     )
                     if (
                         isinstance(latest, SpotifyIntegration)

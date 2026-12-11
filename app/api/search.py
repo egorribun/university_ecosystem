@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi import Query as QueryParam
 
 from app.api.deps import get_current_user_from_dishka
+from app.core.config import settings
 from app.core.localization import resolve_locale
 from app.core.logging import get_logger
 from app.core.ratelimit import sensitive_route_limit
@@ -48,7 +49,12 @@ _EVENTS_FIELDS = [
 _MAX_RESULTS = 10
 
 
-@router.get("", dependencies=[Depends(sensitive_route_limit())])
+@router.get(
+    "",
+    dependencies=[
+        Depends(sensitive_route_limit(limit_value=settings.rate_limit_search))
+    ],
+)
 @inject
 async def unified_search(
     request: Request,

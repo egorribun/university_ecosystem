@@ -477,14 +477,17 @@ async def create_user(
     return schemas.UserOut.model_validate(user_dto)
 
 
-async def _is_spicedb_admin(checker: PermissionChecker, user: UserDTO) -> bool:
-    """Whether ``user`` may see admin-only fields; fails closed to ``False``."""
+async def _is_spicedb_admin(checker: PermissionChecker, user: UserDTO) -> bool | None:
+    """SpiceDB admin decision for ``user``; ``None`` when SpiceDB is unreachable.
+
+    Callers treat ``None`` as not-admin for admin-only fields (fail closed).
+    """
     if user.role != UserRole.ADMIN:
         return False
     try:
         return await checker.check_admin(str(user.id), user=user)
     except SpiceDBUnavailableError:
-        return False
+        return None
 
 
 @users_router.get(

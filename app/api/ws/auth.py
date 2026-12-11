@@ -87,7 +87,7 @@ async def get_user_from_token(token: str) -> tuple[User | UserDTO | None, str | 
                 return None, None
             if (
                 settings.mvp_tenant_id is not None
-                and getattr(user, "tenant_id", None) != settings.mvp_tenant_id
+                and user.tenant_id != settings.mvp_tenant_id
             ):
                 return None, None
 
@@ -218,7 +218,7 @@ async def _resolve_user_from_ids(
                 return None, None
             if (
                 settings.mvp_tenant_id is not None
-                and getattr(user, "tenant_id", None) != settings.mvp_tenant_id
+                and user.tenant_id != settings.mvp_tenant_id
             ):
                 return None, None
 

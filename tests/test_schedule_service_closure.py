@@ -321,3 +321,58 @@ async def test_update_schedule_rejects_repository_miss_after_initial_lookup():
 
     uow.schedules.lock_schedule_mutations.assert_awaited_once_with()
     uow.schedules.get_for_update_fresh.assert_awaited_once_with(schedule_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["update", "delete"])
+async def test_schedule_command_handlers_record_the_acting_user(operation: str):
+    """SCHEDULE_UPDATED/DELETED audit events name the actor from the command."""
+    from app.cqrs.commands.schedule import (
+        DeleteScheduleCommand,
+        DeleteScheduleHandler,
+        UpdateScheduleCommand,
+        UpdateScheduleHandler,
+    )
+    from app.models.enums import UserRole
+
+    actor_id = uuid.uuid4()
+    group_id = uuid.uuid4()
+    current = _schedule(group_id)
+    current.creator_id = actor_id
+    uow = _uow()
+    uow.schedules.get = AsyncMock(return_value=current)
+    uow.schedules.get_for_update_fresh = AsyncMock(return_value=current)
+    uow.schedules.update = AsyncMock(return_value=current)
+    uow.schedules.delete = AsyncMock(return_value=True)
+    optimizer = MagicMock()
+    optimizer.detect_conflicts = AsyncMock(return_value=[])
+    service = ScheduleService(uow, optimizer)
+    audit = AsyncMock()
+
+    with patch("app.services.audit_service.get_secure_audit_service") as factory:
+        factory.return_value.record_domain_event = audit
+        if operation == "update":
+            await UpdateScheduleHandler(service).handle(
+                UpdateScheduleCommand(
+                    schedule_id=current.id,
+                    data=ScheduleUpdate(subject="Updated"),
+                    actor_id=actor_id,
+                    actor_role=UserRole.TEACHER,
+                )
+            )
+        else:
+            assert await DeleteScheduleHandler(service).handle(
+                DeleteScheduleCommand(
+                    schedule_id=current.id,
+                    actor_id=actor_id,
+                    actor_role=UserRole.TEACHER,
+                )
+            )
+
+    audit.assert_awaited_once()
+    event = audit.await_args.kwargs
+    assert event["event_type"] == (
+        "SCHEDULE_UPDATED" if operation == "update" else "SCHEDULE_DELETED"
+    )
+    assert event["aggregate_id"] == current.id
+    assert event["actor_id"] == actor_id

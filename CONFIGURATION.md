@@ -403,6 +403,8 @@ and are not part of this inventory.
 | `RATE_LIMIT_INTERACTIONS` | Rate limit interactions. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `200/minute` |
 | `RATE_LIMIT_MFA_EMAIL_OTP_CLIENT_IP` | Email OTP issue, verify or resend actions per client IP within one OTP lifetime; the per-user budget stays 5. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `5` |
 | `RATE_LIMIT_NEWS` | Rate limit news. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |
+| `RATE_LIMIT_NOTIFICATIONS` | Per-user limit of `POST /api/v1/notifications/check-schedule`, which the frontend calls on every notifications mount. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `60/minute` |
+| `RATE_LIMIT_SEARCH` | Per-user limit of `GET /api/v1/search`, which the search dialog calls for each debounced query. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `60/minute` |
 | `RATE_LIMIT_SENSITIVE` | Rate limit sensitive. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `5/minute` |
 | `RATE_LIMIT_STATIC` | Per-client budget for `/api/v1/img`, separate from `RATE_LIMIT_DEFAULT`, and the per-path limit of the image proxy and static file routes. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `300/minute` |
 | `RATE_LIMIT_STORIES` | Rate limit stories. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |

@@ -130,7 +130,9 @@ async def test_update_owner_delegates_group_change_to_service():
 
     assert updated is result
     service.get_by_id.assert_awaited_once_with(command.schedule_id)
-    service.update_schedule.assert_awaited_once_with(command.schedule_id, command.data)
+    service.update_schedule.assert_awaited_once_with(
+        command.schedule_id, command.data, actor_id=command.actor_id
+    )
 
 
 @pytest.mark.asyncio
@@ -153,7 +155,9 @@ async def test_update_admin_bypasses_ownership_check():
     updated = await handler.handle(command)
     assert updated.group_id == new_group
     service.get_by_id.assert_awaited_once_with(command.schedule_id)
-    service.update_schedule.assert_awaited_once_with(command.schedule_id, command.data)
+    service.update_schedule.assert_awaited_once_with(
+        command.schedule_id, command.data, actor_id=command.actor_id
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -203,7 +207,9 @@ async def test_delete_owner_delegates_to_service():
 
     assert await handler.handle(command) is True
     service.get_by_id.assert_awaited_once_with(command.schedule_id)
-    service.delete_schedule.assert_awaited_once_with(command.schedule_id)
+    service.delete_schedule.assert_awaited_once_with(
+        command.schedule_id, actor_id=command.actor_id
+    )
 
 
 @pytest.mark.asyncio
@@ -220,7 +226,9 @@ async def test_delete_propagates_false_from_service():
 
     assert await handler.handle(command) is False
     service.get_by_id.assert_awaited_once_with(command.schedule_id)
-    service.delete_schedule.assert_awaited_once_with(command.schedule_id)
+    service.delete_schedule.assert_awaited_once_with(
+        command.schedule_id, actor_id=command.actor_id
+    )
 
 
 @pytest.mark.asyncio
@@ -239,4 +247,6 @@ async def test_delete_admin_bypasses_ownership_check():
 
     assert await handler.handle(command) is True
     service.get_by_id.assert_awaited_once_with(command.schedule_id)
-    service.delete_schedule.assert_awaited_once_with(command.schedule_id)
+    service.delete_schedule.assert_awaited_once_with(
+        command.schedule_id, actor_id=command.actor_id
+    )
