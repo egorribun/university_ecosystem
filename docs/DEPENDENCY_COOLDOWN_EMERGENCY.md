@@ -865,6 +865,20 @@ smoke), replacing Go 1.27.4. No 1.27 image is pinned, so no image digest
 changes. The extension expires on 2026-12-15 at 16:43:44 UTC, before the
 closure time below.
 
+Extension, 2026-12-11 (all Go toolchains): OSV reports
+[GO-2026-7038](https://pkg.go.dev/vuln/GO-2026-7038), also tracked as
+CVE-2026-97050 (memory and CPU use of `encoding/json/v2` error values), for
+stdlib 1.25.0 up to but not including 1.27.5; the 1.26 line has no fix, so the
+stdlib vulnerability gate failed for 1.26.12. On 2026-12-11 owner egorribun
+explicitly approved moving every Go toolchain and builder to exactly Go 1.27.5:
+every workflow `go-version`, `go.work`, and the official
+`golang:1.27.5-alpine3.24` and `golang:1.27.5-bookworm` image indexes, read
+from the Docker Hub registry. Go 1.26.12 is no longer pinned. The module `go`
+directives stay at `1.26.11` (Caddy `1.26.10`). The OSV API reports no stdlib
+finding for 1.27.5. This part also expires on 2026-12-15 at 16:43:44 UTC; the
+rebound public-integrity identities are recorded in
+[ADR-047](adr/ADR-047-risk-based-quality-policy.md#go-1275-for-every-go-toolchain-and-builder-owner-approved-2026-12-11).
+
 Closure procedure: after 2026-12-15 21:49:24 UTC the releases are mature and
 the exact pins remain as ordinary reproducibility pins; no source change is
 required. Close the exception with a docs-only change that appends a closing

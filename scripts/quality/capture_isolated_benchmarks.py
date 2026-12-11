@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import BinaryIO
 
 GO_IMAGE = (
-    "docker.io/library/golang:1.26.12-bookworm@"
-    "sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff"
+    "docker.io/library/golang:1.27.5-bookworm@"
+    "sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f"
 )
 DOCKER_BINARY = Path("/usr/bin/docker")
 TIMEOUT_BINARY = Path("/usr/bin/timeout")

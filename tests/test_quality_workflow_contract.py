@@ -1052,7 +1052,7 @@ def test_pact_privileged_install_preserves_configured_go_toolchain() -> None:
         step for step in steps if step.get("name") == "Install Pact FFI library"
     )
 
-    assert setup_go["with"]["go-version"] == "1.26.12"
+    assert setup_go["with"]["go-version"] == "1.27.5"
     assert setup_go["with"]["cache"] is True
     command = str(install["run"])
     assert "sudo env" in command
@@ -2053,17 +2053,17 @@ def test_cargo_audit_validator_has_no_runtime_pyyaml_dependency() -> None:
 def test_active_go_toolchain_pins_use_current_security_patch() -> None:
     """Executable Go surfaces use a pinned security-patched toolchain.
 
-    The bounded fuzz workflows intentionally use Go 1.27.5 because it carries
-    the upstream fix for the fuzz deadline race and GO-2026-7051/7052; all other Go surfaces remain
-    on the repository-wide 1.26.12 security patch.
+    Every Go surface, the bounded fuzz workflows included, uses the
+    repository-wide Go 1.27.5 security patch: GO-2026-7038 has no fix on the
+    1.26 line, and 1.27.5 also fixes GO-2026-7051/7052.
     """
 
-    expected_version = "1.26.12"
+    expected_version = "1.27.5"
     # The module `go` directives stay one patch behind the toolchain: the paired
     # WS-Hub benchmark builds the candidate with the base helper's image and
     # GOTOOLCHAIN=local, and the security fix comes from the pinned toolchain.
     manifest_expected_version = "1.26.11"
-    workspace_expected_version = "1.26.12"
+    workspace_expected_version = "1.27.5"
     manifests = (
         "go.mod",
         "go.work",
@@ -2116,18 +2116,15 @@ def test_active_go_toolchain_pins_use_current_security_patch() -> None:
         assert '"1.26.9"' not in workflow_text, workflow_name
         assert '"1.26.10"' not in workflow_text, workflow_name
         assert '"1.26.11"' not in workflow_text, workflow_name
+        assert '"1.26.12"' not in workflow_text, workflow_name
         assert '"1.27.4"' not in workflow_text, workflow_name
         assert '"1.27.3"' not in workflow_text, workflow_name
         assert '"1.27.2"' not in workflow_text, workflow_name
-        if workflow_name == "go-fuzz.yml":
-            assert '"1.26.12"' not in workflow_text, workflow_name
-            assert '"1.27.5"' in workflow_text, workflow_name
-        else:
-            assert f'"{expected_version}"' in workflow_text, workflow_name
+        assert f'"{expected_version}"' in workflow_text, workflow_name
 
     assert BENCHMARK_GO_IMAGE == (
-        "docker.io/library/golang:1.26.12-bookworm@"
-        "sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff"
+        "docker.io/library/golang:1.27.5-bookworm@"
+        "sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f"
     )
 
 
