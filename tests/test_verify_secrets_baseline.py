@@ -1150,11 +1150,7 @@ def test_public_source_pin_matches_the_owner_approved_disposition(
     record_factory: Any,
 ) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_text(
-            encoding="utf-8"
-        )
-    )
+    policy = json.loads(_frozen_rc_read_policy(root).decode("utf-8"))
     expected = record_factory()
     matches = [
         record
@@ -1195,11 +1191,7 @@ def _assert_live_disposition_retirement(policy: dict[str, Any]) -> None:
 
 def test_live_dispositions_retire_only_exact_deleted_sources() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_text(
-            encoding="utf-8"
-        )
-    )
+    policy = json.loads(_frozen_rc_read_policy(root).decode("utf-8"))
     _assert_live_disposition_retirement(policy)
     assert _RETIRED_DISPOSITION_PATHS == verifier._RETIRED_DISPOSITION_SOURCE_PATHS
     for path in _RETIRED_DISPOSITION_PATHS:
@@ -1209,10 +1201,20 @@ def test_live_dispositions_retire_only_exact_deleted_sources() -> None:
     )
     assert len(validated) == 509
     assert all(finding.path not in _RETIRED_DISPOSITION_PATHS for finding in validated)
+    live_today = verifier.date(2026, 11, 16)
+    frozen = _frozen_rc_manifest_sha() is not None
+    if frozen:
+        # ADR-047: the frozen-RC record is reviewed at freeze time, after the
+        # 2026-11-16 reference date of the other 524 records.
+        live_today = verifier.date.fromisoformat(
+            json.loads((root / _FROZEN_RC_POLICY).read_bytes())["records"][
+                _FROZEN_RC_SLOT
+            ]["reviewed_on"]
+        )
     live_validated = verifier.load_owner_authored_candidate_false_positive_dispositions(
-        repository_root=root, today=verifier.date(2026, 11, 16)
+        repository_root=root, today=live_today
     )
-    assert len(live_validated) == 524
+    assert len(live_validated) == 524 + frozen
     assert all(
         finding.path not in _RETIRED_DISPOSITION_PATHS for finding in live_validated
     )
@@ -15516,7 +15518,7 @@ def test_oct30_integrity_adds_exact_89_and_preserves_405_prefix() -> None:
         )
         for record in policy["records"][:405]
     )
-    assert verifier._FALSE_POSITIVE_RECORD_LIMIT == 524
+    assert verifier._FALSE_POSITIVE_RECORD_LIMIT == 525
     assert (
         len(
             _nov13_verify_dispositions(
@@ -15867,7 +15869,7 @@ def test_aud447_allocation_adds_exact_five_and_preserves_all_prior_records() -> 
         _AUD447_CI_ALLOCATION_CATEGORY
     ]
     assert not any(path in _AUD447_CI_ALLOCATION_PATHS for path, _ in allowed_pairs)
-    assert verifier._FALSE_POSITIVE_RECORD_LIMIT == 524
+    assert verifier._FALSE_POSITIVE_RECORD_LIMIT == 525
     assert (
         len(
             _nov13_verify_dispositions(
@@ -16475,7 +16477,7 @@ def test_nov1_v4_policy_rejects_each_duplicate_identity(index: int) -> None:
 
 
 def test_nov1_v4_policy_keeps_the_524_record_cap() -> None:
-    assert verifier._FALSE_POSITIVE_RECORD_LIMIT == 524
+    assert verifier._FALSE_POSITIVE_RECORD_LIMIT == 525
     record = _nov1_v4_binding_record(0)
     with pytest.raises(verifier.BaselineArtifactError, match="record list is invalid"):
         _nov13_verify_dispositions(
@@ -16664,7 +16666,7 @@ def test_nov2_integrity_policy_preserves_502_and_adds_only_two() -> None:
         )
         == 505
     )
-    assert verifier._FALSE_POSITIVE_RECORD_LIMIT == 524
+    assert verifier._FALSE_POSITIVE_RECORD_LIMIT == 525
 
 
 @pytest.mark.parametrize("index", range(2))
@@ -18361,7 +18363,7 @@ def _aud380_read_live_policy() -> dict[str, Any]:
         Path(__file__).resolve().parents[1]
         / "quality/security-false-positive-dispositions.json"
     )
-    policy_bytes = policy_path.read_bytes()
+    policy_bytes = _frozen_rc_strip_policy_bytes(policy_path.read_bytes())
     policy = json.loads(policy_bytes.decode("utf-8"))
     _nov9_assert_live_policy_bytes(policy_bytes)
     return _nov11_historical_509_from_live_policy(policy)
@@ -31241,7 +31243,7 @@ def _aud428_assert_row13_source_binding(repository_root: Path) -> None:
     companion_bytes = _nov13_go_companion_historical_source_bytes(
         "tests/test_quality_workflow_contract.py", companion_path.read_bytes()
     )
-    live_policy_bytes = policy_path.read_bytes()
+    live_policy_bytes = _frozen_rc_strip_policy_bytes(policy_path.read_bytes())
     _nov9_assert_live_policy_bytes(live_policy_bytes)
     policy_bytes = _nov9_historical_506_policy_bytes(
         _nov9_historical_506_from_live_policy(json.loads(live_policy_bytes))
@@ -31938,9 +31940,7 @@ def test_nov9_wasm_cli_live_projection_refuses_scope_drift(mutation: str) -> Non
 @pytest.mark.parametrize("mutation", ["missing_byte", "extra_byte", "changed_byte"])
 def test_nov9_wasm_cli_live_policy_rejects_byte_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy_bytes = (
-        root / "quality/security-false-positive-dispositions.json"
-    ).read_bytes()
+    policy_bytes = _frozen_rc_read_policy(root)
     _nov9_assert_live_policy_bytes(policy_bytes)
     if mutation == "missing_byte":
         policy_bytes = policy_bytes[:-1]
@@ -32368,9 +32368,7 @@ _AUD380_N6_FINAL_SOURCE_SHA256 = {
 
 def test_nats_process_companion_rebind_changes_only_two_identities() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy_bytes = (
-        root / "quality/security-false-positive-dispositions.json"
-    ).read_bytes()
+    policy_bytes = _frozen_rc_read_policy(root)
     ledger_bytes = _aud154_historical_source_bytes(
         "quality/semgrep-dispositions.json",
         (root / "quality/semgrep-dispositions.json").read_bytes(),
@@ -32536,9 +32534,7 @@ def _nov11_historical_509_policy_bytes(policy_bytes: bytes) -> bytes:
 
 def test_nov11_go_and_zap_images_append_exact_approvals() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy_bytes = (
-        root / "quality/security-false-positive-dispositions.json"
-    ).read_bytes()
+    policy_bytes = _frozen_rc_read_policy(root)
     historical_bytes = _nov11_historical_509_policy_bytes(policy_bytes)
     assert len(json.loads(historical_bytes)["records"]) == 509
     accepted = _nov13_verify_dispositions(
@@ -32745,9 +32741,7 @@ _NOV11_PRE_ZAP_POLICY_SHA256 = bytes.fromhex(
 
 def test_nov11_zap_image_preserves_published_policy_and_source_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     _nov11_historical_509_from_live_policy(policy)
     policy = _aud154_historical_policy(policy)
     previous = {**policy, "records": policy["records"][:510]}
@@ -33112,9 +33106,7 @@ def test_nov13_loopback_csp_rebind_preserves_exact_predecessor() -> None:
         "quality/semgrep-dispositions.json", ledger_bytes
     )
     assert hashlib.sha256(restored_ledger).digest() == _NOV13_MFA_LEDGER_CURRENT_SHA256
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     restored_policy = _nov13_loopback_csp_historical_policy(policy)
     assert len(restored_policy["records"]) == 512
     assert (
@@ -33146,9 +33138,7 @@ def test_nov13_loopback_csp_projection_rejects_drift(mutation: str) -> None:
                 "quality/semgrep-dispositions.json", actual
             )
     else:
-        policy = json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        policy = json.loads(_frozen_rc_read_policy(root))
         policy["records"][_NOV13_LOOPBACK_CSP_ROW]["identity"]["hashed_secret_bytes"][
             0
         ] ^= 1
@@ -33253,9 +33243,7 @@ def test_nov13_mfa_settings_rebind_preserves_exact_predecessor() -> None:
         (root / "quality/semgrep-dispositions.json").read_bytes(),
     )
     assert hashlib.sha256(restored_ledger).digest() == _NOV13_MFA_LEDGER_PREVIOUS_SHA256
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     restored_policy = _nov13_mfa_settings_historical_policy(policy)
     assert len(restored_policy["records"]) == 512
     assert (
@@ -33287,9 +33275,7 @@ def test_nov13_mfa_settings_projection_rejects_drift(mutation: str) -> None:
                 "quality/semgrep-dispositions.json", actual
             )
     else:
-        policy = json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        policy = json.loads(_frozen_rc_read_policy(root))
         policy["records"][_NOV13_MFA_COMPANION_ROW]["identity"]["hashed_secret_bytes"][
             0
         ] ^= 1
@@ -33617,11 +33603,7 @@ def test_aud154_companion_rebinds_preserve_exact_predecessor() -> None:
         )
     for path in _AUD154_SOURCE_PINS:
         _aud154_historical_source_bytes(path, (root / path).read_bytes())
-    _aud154_historical_policy(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    _aud154_historical_policy(json.loads(_frozen_rc_read_policy(root)))
 
 
 @pytest.mark.parametrize("path", tuple(_AUD154_SOURCE_PINS))
@@ -33643,9 +33625,7 @@ def test_aud154_source_projection_rejects_changes(path: str) -> None:
 )
 def test_aud154_policy_projection_rejects_scope_drift(index: int, field: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     row = policy["records"][index]
     if field == "digest":
         row["identity"]["hashed_secret_bytes"][0] ^= 1
@@ -33774,9 +33754,7 @@ def test_aud375_policy_projection_rejects_metadata_drift(
     index: int, field: str
 ) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     policy["records"][index][field] += " changed"
     with pytest.raises(AssertionError, match="approval metadata changed"):
         _aud375_historical_policy(policy)
@@ -33878,11 +33856,7 @@ def test_nov12_map_csp_rebind_preserves_exact_predecessor() -> None:
         "quality/semgrep-dispositions.json",
         (root / "quality/semgrep-dispositions.json").read_bytes(),
     )
-    _nov12_csp_historical_policy(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    _nov12_csp_historical_policy(json.loads(_frozen_rc_read_policy(root)))
 
 
 @pytest.mark.parametrize("mutation", ["missing", "duplicate", "unrelated"])
@@ -33902,9 +33876,7 @@ def test_nov12_map_csp_projection_rejects_source_drift(mutation: str) -> None:
 @pytest.mark.parametrize("field", ["digest", "path", "type", "category", "evidence"])
 def test_nov12_map_csp_policy_projection_rejects_scope_drift(field: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     row = policy["records"][_NOV12_CSP_ROW]
     if field == "digest":
         row["identity"]["hashed_secret_bytes"][0] ^= 1
@@ -33949,9 +33921,7 @@ _NOV12_CALICO_APPROVED_RECORD = {
 
 def test_nov12_calico_preserves_published_policy_and_source_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     _nov11_historical_509_from_live_policy(policy)
     restored_policy = _nov13_go_companion_historical_policy(policy)
     previous = {**restored_policy, "records": restored_policy["records"][:511]}
@@ -33990,9 +33960,7 @@ def test_nov12_calico_preserves_published_policy_and_source_identity() -> None:
 )
 def test_nov12_calico_projection_rejects_scope_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     record = policy["records"][511]
     if mutation == "path":
         record["identity"]["path"] = "scripts/k8s/other.sh"
@@ -34035,9 +34003,7 @@ def test_nov12_calico_approval_has_finite_review_and_expiry() -> None:
 
 def test_nov13_trivy_digest_rebind_preserves_exact_predecessor() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     restored = _nov13_trivy_historical_policy(policy)
     assert len(restored["records"]) == 512
     row = next(
@@ -34065,11 +34031,7 @@ def test_nov13_trivy_digest_rebind_preserves_exact_predecessor() -> None:
 def test_nov13_trivy_projection_rejects_scope_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
     # The newer 2026-12-11 rebind is undone first, as the projection itself does.
-    policy = _dec11_trivy_restore(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    policy = _dec11_trivy_restore(json.loads(_frozen_rc_read_policy(root)))
     row = next(
         record
         for record in policy["records"]
@@ -34194,9 +34156,7 @@ def test_nov13_trivy_workflow_companion_rebind_preserves_exact_predecessor() -> 
     assert hashlib.sha256(restored_ledger).digest() == (
         _NOV13_LOOPBACK_LEDGER_CURRENT_SHA256
     )
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     restored_policy = _nov13_trivy_historical_policy(policy)
     assert len(restored_policy["records"]) == 512
     assert (
@@ -34499,9 +34459,7 @@ def test_rust_lock_rebind_preserves_exact_predecessor() -> None:
     )
     for path in _RUST_LOCK_TEXT_REVERSALS:
         _rust_lock_source_bytes(path, (root / path).read_bytes())
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     restored = _rust_lock_historical_policy(policy)
     for index, _path, _current, previous in _RUST_LOCK_REBINDS:
         assert restored["records"][index]["identity"]["hashed_secret_bytes"] == (
@@ -34515,9 +34473,7 @@ def test_rust_lock_rebind_preserves_exact_predecessor() -> None:
 def test_rust_lock_projection_rejects_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
     if mutation == "policy":
-        policy = json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        policy = json.loads(_frozen_rc_read_policy(root))
         policy["records"][494]["identity"]["hashed_secret_bytes"][0] ^= 1
         with pytest.raises(AssertionError, match="rust lock companion identity"):
             _rust_lock_historical_policy(policy)
@@ -34677,9 +34633,7 @@ def test_push_probe_rebind_preserves_exact_predecessor() -> None:
     assert hashlib.sha256(historical_ledger).digest() == (
         _RUST_LOCK_LEDGER_CURRENT_SHA256
     )
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     restored = _push_probe_historical_policy(policy)
     assert restored["records"][_PUSH_PROBE_IDENTITY_ROW]["identity"][
         "hashed_secret_bytes"
@@ -34694,9 +34648,7 @@ def test_push_probe_projection_rejects_drift(
 ) -> None:
     root = Path(__file__).resolve().parents[1]
     if mutation == "policy":
-        policy = json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        policy = json.loads(_frozen_rc_read_policy(root))
         policy = _map_zoom_historical_policy(policy)
         monkeypatch.setitem(globals(), "_map_zoom_historical_policy", copy.deepcopy)
         policy["records"][_PUSH_PROBE_IDENTITY_ROW]["identity"]["hashed_secret_bytes"][
@@ -35019,9 +34971,7 @@ def test_ammonia_rebind_preserves_exact_predecessor() -> None:
         restored = _ammonia_source_bytes(path, (root / path).read_bytes())
         if path in _AMMONIA_TEXT_REVERSALS:
             assert hashlib.sha256(restored).hexdigest() == previous
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     restored_policy = _ammonia_historical_policy(policy)
     for index, _path, _current, previous in _AMMONIA_REBINDS:
         assert restored_policy["records"][index]["identity"]["hashed_secret_bytes"] == (
@@ -35037,9 +34987,7 @@ def test_ammonia_projection_rejects_drift(
 ) -> None:
     root = Path(__file__).resolve().parents[1]
     if mutation == "policy":
-        policy = json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        policy = json.loads(_frozen_rc_read_policy(root))
         policy = _rustsec_2026_policy_predecessor(policy)
         policy["records"][447]["identity"]["hashed_secret_bytes"][0] ^= 1
         expected_historical_case = _helm_pin_policy_predecessor(
@@ -35278,9 +35226,7 @@ def test_deps_actions_rebind_preserves_exact_predecessor() -> None:
     )
     assert hashlib.sha256(historical_ledger).digest() == _AMMONIA_LEDGER_CURRENT_SHA256
     policy = _nov17_integration_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        json.loads(_frozen_rc_read_policy(root))
     )
     restored = _deps_actions_historical_policy(policy)
     for (
@@ -35448,9 +35394,7 @@ def test_nov15_http_operations_rebind_preserves_exact_predecessor() -> None:
     )
     assert hashlib.sha256(historical_ledger).digest() == _NOV15_LEDGER_PREVIOUS_SHA256
     policy = _nov17_integration_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        json.loads(_frozen_rc_read_policy(root))
     )
     restored = _nov15_http_operations_historical_policy(policy)
     assert len(restored["records"]) == 512
@@ -35486,11 +35430,7 @@ def test_nov15_http_operations_projection_rejects_drift(
     )
     if mutation == "policy":
         policy = _nov16_push_observation_historical_policy_for_tests(
-            json.loads(
-                (
-                    root / "quality/security-false-positive-dispositions.json"
-                ).read_bytes()
-            )
+            json.loads(_frozen_rc_read_policy(root))
         )
         policy["records"][_NOV15_IDENTITY_ROW]["identity"]["hashed_secret_bytes"][
             0
@@ -35653,12 +35593,7 @@ def _aud189_backup_identities_historical_policy(
 
 
 def test_aud189_backup_identities_append_after_exact_predecessor() -> None:
-    policy = json.loads(
-        (
-            Path(__file__).resolve().parents[1]
-            / "quality/security-false-positive-dispositions.json"
-        ).read_text(encoding="utf-8")
-    )
+    policy = json.loads(_frozen_rc_policy_bytes().decode("utf-8"))
     restored = _aud189_backup_identities_historical_policy(policy)
     assert (
         restored["records"]
@@ -36032,9 +35967,7 @@ def test_nov16_push_observation_rebind_preserves_exact_predecessor() -> None:
     assert _NOV16_LIVE_PREVIOUS_SHA256 == _NOV15_LIVE_CURRENT_SHA256
     assert _NOV16_LEDGER_PREVIOUS_SHA256 == _NOV15_LEDGER_CURRENT_SHA256
     policy = _nov17_integration_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        json.loads(_frozen_rc_read_policy(root))
     )
     restored = _nov16_push_observation_historical_policy(policy)
     assert len(restored["records"]) == 524
@@ -36073,13 +36006,7 @@ def test_nov16_push_observation_projection_rejects_drift(
     )
     monkeypatch.setitem(globals(), "_map_zoom_historical_policy", copy.deepcopy)
     if mutation == "policy":
-        policy = project_map_policy(
-            json.loads(
-                (
-                    root / "quality/security-false-positive-dispositions.json"
-                ).read_bytes()
-            )
-        )
+        policy = project_map_policy(json.loads(_frozen_rc_read_policy(root)))
         policy["records"][_NOV16_IDENTITY_ROW]["identity"]["hashed_secret_bytes"][
             0
         ] ^= 1
@@ -36194,9 +36121,7 @@ def test_map_zoom_companion_rebind_preserves_exact_predecessor() -> None:
     assert len(ledger["dispositions"]) == 15
     assert historical_ledger_object == expected_ledger
 
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     map_policy = _transport_diagnostic_policy_predecessor(policy)
     historical_policy = _map_zoom_previous_policy(map_policy)
     _map_zoom_assert_exact_policy_predecessor(map_policy)
@@ -36283,9 +36208,7 @@ def test_map_zoom_source_projection_rejects_drift(
 )
 def test_map_zoom_policy_projection_rejects_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     policy = _transport_diagnostic_policy_predecessor(policy)
     row = policy["records"][_NOV16_IDENTITY_ROW]
     if mutation == "digest":
@@ -36362,9 +36285,7 @@ def test_transport_diagnostic_policy_rejects_drift(
 ) -> None:
     root = Path(__file__).resolve().parents[1]
     policy = _aud154_combined_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        json.loads(_frozen_rc_read_policy(root))
     )
     row = policy["records"][_NOV16_IDENTITY_ROW]
     if mutation == "fingerprint":
@@ -36842,9 +36763,7 @@ def test_aud154_combined_live_companion_has_exact_predecessors() -> None:
         _npm_projection_disk_bytes("quality/semgrep-dispositions.json"),
     )
     ledger = json.loads(ledger_bytes)
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     policy = _nov21_policy_predecessor(policy)
     policy = _baseline_policy_predecessor(policy)
     policy = _visual_readiness_policy_predecessor(policy)
@@ -36954,11 +36873,7 @@ def test_aud154_combined_projection_rejects_a_changed_predecessor(
 )
 def test_aud154_combined_policy_rejects_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = _nov20_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    policy = _nov20_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
     if mutation == "digest":
         policy["records"][495]["identity"]["hashed_secret_bytes"][0] ^= 1
     elif mutation in {"path", "type"}:
@@ -37005,9 +36920,7 @@ def test_nov17_integration_rebind_preserves_exact_predecessors() -> None:
     assert json.loads(restored_ledger) == expected
 
     policy = _aud154_combined_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        json.loads(_frozen_rc_read_policy(root))
     )
     restored_policy = _nov17_integration_policy_predecessor(policy)
     canonical = json.dumps(
@@ -37061,11 +36974,7 @@ def test_nov17_integration_chain_rejects_drift(path: str, mutation: str) -> None
 @pytest.mark.parametrize("mutation", ("digest", "expires_on", "evidence", "category"))
 def test_nov17_integration_policy_chain_rejects_drift(row: int, mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = _nov20_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    policy = _nov20_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
     record = policy["records"][row]
     if mutation == "digest":
         record["identity"]["hashed_secret_bytes"][0] ^= 1
@@ -37195,9 +37104,7 @@ def test_nov20_combined_companion_has_exact_predecessors() -> None:
         _npm_projection_disk_bytes("quality/semgrep-dispositions.json"),
     )
     ledger = json.loads(ledger_bytes)
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     policy = _nov21_policy_predecessor(policy)
     policy = _baseline_policy_predecessor(policy)
     policy = _visual_readiness_policy_predecessor(policy)
@@ -37358,9 +37265,7 @@ def test_nov20_projection_rejects_a_changed_predecessor(
 )
 def test_nov20_policy_chain_rejects_identity_and_approval_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     row = policy["records"][495]
     if mutation == "digest":
         row["identity"]["hashed_secret_bytes"][0] ^= 1
@@ -37547,9 +37452,7 @@ def test_visual_readiness_companion_remains_exactly_bound() -> None:
     audit_path = "frontend/scripts/authenticated-visual-audit.mjs"
     contract_path = "frontend/scripts/visual-smoke-contract.test.mjs"
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     assert len(ledger["dispositions"]) == 15
     assert len(policy["records"]) == 524
     entry = ledger["dispositions"][2]
@@ -37594,9 +37497,7 @@ def test_visual_readiness_projection_restores_exact_predecessor(path: str) -> No
 
 def test_visual_readiness_policy_projection_preserves_every_other_record() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     policy = _baseline_policy_predecessor(_nov21_policy_predecessor(policy))
     previous = _visual_readiness_policy_predecessor(policy)
     assert len(policy["records"]) == len(previous["records"]) == 524
@@ -37712,9 +37613,7 @@ def test_visual_readiness_projection_checks_added_test_block(
 )
 def test_visual_readiness_policy_rejects_scope_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     row = policy["records"][_VISUAL_READINESS_ROW]
     if mutation == "digest":
         row["identity"]["hashed_secret_bytes"][0] ^= 1
@@ -39077,11 +38976,7 @@ def test_map_loaf_rebind_restores_exact_source_and_ledger() -> None:
 
 def test_map_loaf_rebind_changes_only_existing_policy_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = _charset213_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    policy = _charset213_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
     previous = _map_loaf_policy_predecessor(policy)
     assert len(policy["records"]) == 524
     assert [
@@ -39148,12 +39043,7 @@ def test_map_loaf_rebind_rejects_unrecognized_source(path: str) -> None:
     ["path", "type", "category", "owner", "evidence", "expiry", "approval", "reviewed"],
 )
 def test_map_loaf_rebind_rejects_approval_drift(field: str) -> None:
-    policy = json.loads(
-        (
-            Path(__file__).resolve().parents[1]
-            / "quality/security-false-positive-dispositions.json"
-        ).read_bytes()
-    )
+    policy = json.loads(_frozen_rc_policy_bytes())
     row = policy["records"][_MAP_LOAF_ROW]
     if field in {"path", "type"}:
         row["identity"][field] += " changed"
@@ -39260,11 +39150,7 @@ def test_push_probe_rebind_restores_exact_source_and_ledger() -> None:
 
 def test_push_probe_rebind_changes_only_existing_policy_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = _map_loaf_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    policy = _map_loaf_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
     previous = _push_probe_policy_predecessor(policy)
     assert len(policy["records"]) == 524
     assert [
@@ -39321,12 +39207,7 @@ def test_push_probe_rebind_rejects_source_drift(
     "field", ["path", "type", "category", "owner", "evidence", "expiry", "approval"]
 )
 def test_push_probe_rebind_rejects_approval_drift(field: str) -> None:
-    policy = json.loads(
-        (
-            Path(__file__).resolve().parents[1]
-            / "quality/security-false-positive-dispositions.json"
-        ).read_bytes()
-    )
+    policy = json.loads(_frozen_rc_policy_bytes())
     row = policy["records"][_PUSH_PROBE_ROW]
     if field in {"path", "type"}:
         row["identity"][field] += " changed"
@@ -39426,11 +39307,7 @@ def test_auth_dead_code_rebind_restores_exact_predecessors() -> None:
 
 def test_auth_dead_code_policy_rebind_changes_only_one_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = _push_probe_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    policy = _push_probe_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
     assert len(policy["records"]) == 524
     restored = _auth_dead_code_policy_predecessor(policy)
     assert [
@@ -39469,12 +39346,7 @@ def test_auth_dead_code_projection_rejects_spoofed_source(
 
 @pytest.mark.parametrize("field", ["category", "identity"])
 def test_auth_dead_code_policy_rejects_approval_drift(field: str) -> None:
-    policy = json.loads(
-        (
-            Path(__file__).resolve().parents[1]
-            / "quality/security-false-positive-dispositions.json"
-        ).read_bytes()
-    )
+    policy = json.loads(_frozen_rc_policy_bytes())
     row = policy["records"][_AUTH_DEAD_CODE_ROW]
     if field == "identity":
         row["identity"]["type"] = "Secret Keyword"
@@ -39632,11 +39504,7 @@ def test_footer_console_policy_rebind_changes_one_identity() -> None:
             _FOOTER_CONSOLE_LEDGER, (root / _FOOTER_CONSOLE_LEDGER).read_bytes()
         )
     )
-    policy = _lifecycle_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    policy = _lifecycle_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
     assert len(ledger["dispositions"]) == 15
     assert len(policy["records"]) == 524
     live = _lifecycle_source_predecessor(
@@ -39702,9 +39570,7 @@ def test_footer_console_projection_rejects_spoofed_source(
 )
 def test_footer_console_projection_rejects_approval_drift(field: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     policy["records"][_FOOTER_CONSOLE_ROW][field] += " changed"
     with pytest.raises(AssertionError, match="approval metadata changed"):
         _footer_console_policy_predecessor(policy)
@@ -39858,9 +39724,7 @@ def test_chat_privacy_rebind_restores_exact_predecessors() -> None:
     }
     restored_ledger = _chat_privacy_source_predecessor(_CHAT_PRIVACY_LEDGER, ledger)
     assert hashlib.sha256(restored_ledger).digest() == _CHAT_PRIVACY_LEDGER_SHA256[0]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     assert len(policy["records"]) == 524
     previous = _chat_privacy_policy_predecessor(copy.deepcopy(policy))
     assert [
@@ -39903,9 +39767,7 @@ def test_chat_privacy_rebind_rejects_spoofed_drift(
 
 def test_chat_privacy_rebind_rejects_approval_metadata_drift() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     policy["records"][_CHAT_PRIVACY_ROW]["expires_on"] = "2027-12-31"
     with pytest.raises(AssertionError, match="approval metadata changed"):
         _chat_privacy_policy_predecessor(policy)
@@ -40002,9 +39864,7 @@ def test_nov21_companions_are_bound_to_current_sources(
 ) -> None:
     root = Path(__file__).resolve().parents[1]
     ledger = json.loads((root / _NOV21_LEDGER).read_bytes())
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     assert len(ledger["dispositions"]) == 15
     assert len(policy["records"]) == 524
     pin = hashlib.sha256((root / path).read_bytes()).hexdigest()
@@ -40041,9 +39901,7 @@ def test_nov21_projection_rejects_source_drift(path: str) -> None:
 
 def test_nov21_policy_projection_changes_only_the_rebound_identities() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     policy = _nats_inventory_policy_predecessor(
         _npm_projection_policy_predecessor(_rustsec_2026_policy_predecessor(policy))
     )
@@ -40191,9 +40049,7 @@ def _nats_inventory_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]
 def test_nats_inventory_companion_is_bound_to_current_source() -> None:
     root = Path(__file__).resolve().parents[1]
     ledger = json.loads((root / _NATS_INVENTORY_LEDGER).read_bytes())
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     assert len(ledger["dispositions"]) == 15
     assert len(policy["records"]) == 524
     pin = hashlib.sha256((root / _NATS_INVENTORY_LIVE).read_bytes()).hexdigest()
@@ -40261,9 +40117,7 @@ def test_nats_inventory_full_source_chain_rejects_drift(path: str) -> None:
 def test_nats_inventory_policy_projection_changes_only_existing_identity() -> None:
     root = Path(__file__).resolve().parents[1]
     policy = _auth_dead_code_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        json.loads(_frozen_rc_read_policy(root))
     )
     policy = _npm_projection_policy_predecessor(policy)
     previous = _nats_inventory_policy_predecessor(policy)
@@ -40295,9 +40149,7 @@ def test_nats_inventory_policy_chain_rejects_identity_and_approval_drift(
     mutation: str,
 ) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     row = policy["records"][_NATS_INVENTORY_ROW]
     if mutation == "digest":
         row["identity"]["hashed_secret_bytes"][0] ^= 1
@@ -40423,9 +40275,7 @@ def test_aud154_rotation_rebind_preserves_inventory_and_approval() -> None:
         )
     )
     policy = _auth_dead_code_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        json.loads(_frozen_rc_read_policy(root))
     )
     baseline = json.loads((root / ".secrets.baseline").read_bytes())
     assert len(ledger["dispositions"]) == 15
@@ -40513,12 +40363,7 @@ def test_aud154_rotation_projection_rejects_spoofed_source(
 def test_aud154_rotation_policy_chain_rejects_identity_and_approval_drift(
     mutation: str,
 ) -> None:
-    policy = json.loads(
-        (
-            Path(__file__).resolve().parents[1]
-            / "quality/security-false-positive-dispositions.json"
-        ).read_bytes()
-    )
+    policy = json.loads(_frozen_rc_policy_bytes())
     row = policy["records"][_NATS_INVENTORY_ROW]
     if mutation == "digest":
         row["identity"]["hashed_secret_bytes"][0] ^= 1
@@ -40875,9 +40720,7 @@ def test_npm_projection_companions_are_bound_to_current_manifests() -> None:
 
     root = Path(__file__).resolve().parents[1]
     ledger = json.loads((root / _NPM_PROJECTION_LEDGER).read_bytes())
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     assert len(ledger["dispositions"]) == 15
     assert len(policy["records"]) == 524
     row = ledger["dispositions"][14]
@@ -41049,11 +40892,7 @@ def test_npm_sealed_predecessor_maps_only_sealed_manifest_digests() -> None:
 def test_npm_projection_policy_changes_only_the_two_manifest_identities() -> None:
     root = Path(__file__).resolve().parents[1]
     # The newer page header layer restores its own record 471 first.
-    policy = _page_header_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    policy = _page_header_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
     previous = _npm_projection_policy_predecessor(policy)
     assert [
         index
@@ -41074,9 +40913,7 @@ def test_npm_projection_policy_rejects_approval_drift(
     record: int, mutation: str
 ) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     row = policy["records"][record]
     if mutation in {"path", "type"}:
         row["identity"][mutation] += " changed"
@@ -41095,9 +40932,7 @@ def test_npm_projection_policy_rejects_approval_drift(
 @pytest.mark.parametrize("record", [451, 494])
 def test_npm_projection_policy_chain_rejects_identity_drift(record: int) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
         _aud154_historical_policy(policy)
@@ -41602,9 +41437,7 @@ def test_lifecycle_rebind_restores_exact_source_and_ledger_predecessors() -> Non
 def test_lifecycle_policy_rebind_changes_only_one_existing_identity() -> None:
     root = Path(__file__).resolve().parents[1]
     policy = _auth_dead_code_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        json.loads(_frozen_rc_read_policy(root))
     )
     restored = _lifecycle_policy_predecessor(policy)
     assert len(policy["records"]) == 524
@@ -41689,9 +41522,7 @@ def test_lifecycle_policy_chain_rejects_identity_and_approval_drift(
     mutation: str,
 ) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     row = policy["records"][_LIFECYCLE_ROW]
     if mutation == "digest":
         row["identity"]["hashed_secret_bytes"][0] ^= 1
@@ -41775,7 +41606,7 @@ def _charset213_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _charset213_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return json.loads((root / _CHARSET213_POLICY).read_text(encoding="utf-8"))
+    return json.loads(_frozen_rc_read_policy(root).decode("utf-8"))
 
 
 def test_charset213_rebind_changes_only_one_existing_identity() -> None:
@@ -41921,11 +41752,7 @@ def _micromatch_manifest_predecessor(
 def test_micromatch_rebind_restores_only_the_approved_policy_row() -> None:
     reverse = _micromatch_policy_predecessor
     root = Path(__file__).resolve().parents[1]
-    policy = _dompurify_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    policy = _dompurify_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
     unchanged = copy.deepcopy(policy)
     restored = reverse(policy)
     assert policy == unchanged
@@ -41959,9 +41786,7 @@ def test_micromatch_rebind_restores_only_the_approved_policy_row() -> None:
 def test_micromatch_policy_rebind_rejects_approval_drift(field: str) -> None:
     reverse = _micromatch_policy_predecessor
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     row = policy["records"][451]
     if field in {"path", "type"}:
         row["identity"][field] += " changed"
@@ -42010,9 +41835,7 @@ def test_micromatch_ledger_rebind_rejects_spoofed_hash(
 @pytest.mark.parametrize("change", ["missing", "extra"])
 def test_micromatch_policy_rebind_rejects_inventory_drift(change: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     if change == "missing":
         policy["records"].pop()
     else:
@@ -42195,11 +42018,7 @@ def _schema_clock_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _schema_clock_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return _redesign_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    return _redesign_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
 
 
 def test_schema_clock_rebind_restores_exact_source_predecessors() -> None:
@@ -42462,9 +42281,7 @@ def test_campus_timezone_rebind_restores_exact_chart_predecessors() -> None:
 
 def test_campus_timezone_rebind_adds_no_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
@@ -42635,9 +42452,7 @@ def test_w1b_helm_values_rebind_restores_exact_chart_predecessors() -> None:
 
 def test_w1b_helm_values_rebind_adds_no_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(_frozen_rc_read_policy(root))
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
@@ -42939,11 +42754,7 @@ def _redesign_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _redesign_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return _pdf_font_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    return _pdf_font_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
 
 
 def test_redesign_rebind_restores_exact_source_predecessors() -> None:
@@ -43533,11 +43344,7 @@ def _pdf_font_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _pdf_font_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return _dompurify_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    return _dompurify_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
 
 
 _PDF_FONT_SRI_CATEGORY = "public_package_integrity_metadata"
@@ -44045,11 +43852,7 @@ def _dompurify_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _dompurify_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return _dompurify35_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    return _dompurify35_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
 
 
 def test_dompurify_rebind_restores_exact_ledger_predecessor() -> None:
@@ -44562,11 +44365,7 @@ def _dompurify35_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _dompurify35_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return _page_header_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    return _page_header_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
 
 
 def _dompurify35_restored(path: str) -> bytes:
@@ -45111,11 +44910,7 @@ def _page_header_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 def _page_header_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
     # The newer password copy layer restores its own record 297 first.
-    return _min_length_copy_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    return _min_length_copy_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
 
 
 def _page_header_restored(path: str) -> bytes:
@@ -45476,11 +45271,7 @@ def _min_length_copy_current_view(
 def _min_length_copy_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
     # The newer serde_json layer restores its own records 444 and 447 first.
-    return _serde_json_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    return _serde_json_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
 
 
 def _min_length_copy_message() -> str:
@@ -45869,11 +45660,7 @@ def _serde_json_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 def _serde_json_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
     # The newer MVP Audit Wave 1c layer restores its exact 11 records first.
-    return _mvp_w1c_policy_predecessor(
-        json.loads(
-            (root / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
-    )
+    return _mvp_w1c_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
 
 
 def _serde_json_restored_policy() -> dict[str, Any]:
@@ -51383,6 +51170,8 @@ def _helper1275_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _helper1275_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
     # In place, like the Go 1.27.5 layer it runs ahead of.
+    # The newer frozen-RC layer strips its one appended record first.
+    _frozen_rc_restore_rows(restored)
     records = restored["records"]
     rebound = [
         record
@@ -51419,9 +51208,8 @@ def _helper1275_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
 
 def _helper1275_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return json.loads(
-        (root / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    # The newer frozen-RC layer strips its one appended record first.
+    return json.loads(_frozen_rc_read_policy(root))
 
 
 def _helper1275_restored_policy() -> dict[str, Any]:
@@ -51601,3 +51389,307 @@ def test_helper1275_rebind_adds_no_identity() -> None:
             and row["identity"]["path"] == path
         ]
         assert holders == [record]
+
+
+# ---------------------------------------------------------------------------
+# Frozen-RC commit identity (ADR-047, owner-approved 2026-12-03).
+#
+# Once quality/frozen-rc.json holds the 40-hex commit SHA of the frozen release
+# candidate, detect-secrets reports it as one Hex High Entropy String. The owner
+# raised the disposition cap from 524 to exactly 525 for that one record. A
+# record binding sha1(SHA) at the manifest path is appended as record 524 in the
+# freeze change itself (it cannot exist earlier: a commit cannot contain the
+# digest of its own object name). While the manifest is null the policy keeps
+# exactly 524 records. This newest layer strips that record so every older layer
+# keeps judging the exact 524-record generation it pinned.
+_FROZEN_RC_MANIFEST = "quality/frozen-rc.json"
+_FROZEN_RC_POLICY = "quality/security-false-positive-dispositions.json"
+_FROZEN_RC_SLOT = 524
+_FROZEN_RC_EVIDENCE = (
+    "Public Git commit object name of the frozen v1.0.0 release candidate in "
+    "quality/frozen-rc.json source_sha (lowercase 40-hex SHA-1 of a public "
+    "commit on main); resolved by scripts/quality/resolve_frozen_rc_manifest.py "
+    "and checked out by the live-acceptance frozen-RC full smoke. Owner "
+    "egorribun approved raising the disposition cap from 524 to exactly 525 "
+    "for this one identity on 2026-12-03 (ADR-047). Not credential material. "
+    "Literal omitted."
+)
+_FROZEN_RC_FIRST_REVIEW = "2026-12-03"
+_FROZEN_RC_EXPIRY = "2027-01-10"
+
+
+def _frozen_rc_manifest_sha() -> str | None:
+    root = Path(__file__).resolve().parents[1]
+    manifest = json.loads((root / _FROZEN_RC_MANIFEST).read_bytes())
+    assert manifest.keys() == {"schema_version", "source_sha"}
+    sha = manifest["source_sha"]
+    assert sha is None or re.fullmatch(r"[0-9a-f]{40}", sha), "frozen-RC SHA shape"
+    return sha
+
+
+def _frozen_rc_expected_record(sha: str, reviewed_on: str) -> dict[str, Any]:
+    return {
+        "approval_status": "approved",
+        "category": "public_integrity_digest",
+        "evidence": _FROZEN_RC_EVIDENCE,
+        "expires_on": _FROZEN_RC_EXPIRY,
+        "identity": {
+            "hashed_secret_bytes": _nov15_identity(sha),
+            "path": _FROZEN_RC_MANIFEST,
+            "type": "Hex High Entropy String",
+        },
+        "owner": "egorribun",
+        "reviewed_on": reviewed_on,
+    }
+
+
+def _frozen_rc_holders(records: list[Any]) -> list[int]:
+    return [
+        index
+        for index, row in enumerate(records)
+        if isinstance(row, dict)
+        and isinstance(row.get("identity"), dict)
+        and row["identity"].get("path") == _FROZEN_RC_MANIFEST
+    ]
+
+
+def _frozen_rc_policy_predecessor(
+    policy: dict[str, Any], *, sha: object = ...
+) -> dict[str, Any]:
+    """Strip the one frozen-RC record; a policy without it is returned unchanged."""
+
+    return _frozen_rc_restore_rows(copy.deepcopy(policy), sha=sha)
+
+
+def _frozen_rc_restore_rows(
+    restored: dict[str, Any], *, sha: object = ...
+) -> dict[str, Any]:
+    # In place, like the helper checkpoint layer it runs ahead of.
+    records = restored["records"]
+    holders = _frozen_rc_holders(records)
+    if not holders:
+        return restored
+    manifest_sha = _frozen_rc_manifest_sha() if sha is ... else sha
+    assert manifest_sha is not None, "frozen-RC disposition without a frozen manifest"
+    assert holders == [_FROZEN_RC_SLOT], "frozen-RC disposition slot changed"
+    assert len(records) == _FROZEN_RC_SLOT + 1, "frozen-RC disposition count changed"
+    row = records[_FROZEN_RC_SLOT]
+    reviewed_on = row.get("reviewed_on")
+    assert isinstance(reviewed_on, str) and re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}", reviewed_on
+    ), "frozen-RC review date changed"
+    assert _FROZEN_RC_FIRST_REVIEW <= reviewed_on < _FROZEN_RC_EXPIRY, (
+        "frozen-RC review date is outside the approval window"
+    )
+    assert row == _frozen_rc_expected_record(manifest_sha, reviewed_on), (
+        "frozen-RC disposition identity or approval changed"
+    )
+    records.pop()
+    return restored
+
+
+def _frozen_rc_strip_policy_bytes(actual: bytes) -> bytes:
+    """Remove the frozen-RC record from policy bytes, keeping every other byte.
+
+    The record is appended last, so in the canonical file it is one exact text
+    fragment before the closing bracket of ``records``. Only that fragment is
+    removed: any other drift in the bytes (an extra newline, a reordered key)
+    stays visible to the older layers, which reject it with their own message.
+    """
+
+    policy = json.loads(actual)
+    if not _frozen_rc_holders(policy.get("records", [])):
+        return actual
+    restored = _frozen_rc_policy_predecessor(policy)
+    record = policy["records"][_FROZEN_RC_SLOT]
+    fragment = (
+        ",\n"
+        + "\n".join(
+            "    " + line
+            for line in json.dumps(record, indent=2, sort_keys=True).splitlines()
+        )
+        + "\n  ]"
+    ).encode("utf-8")
+    assert actual.count(fragment) == 1, "frozen-RC disposition bytes changed"
+    stripped = actual.replace(fragment, b"\n  ]", 1)
+    assert json.loads(stripped) == restored, "frozen-RC disposition bytes changed"
+    return stripped
+
+
+def _frozen_rc_read_policy(root: Path) -> bytes:
+    """Read the policy at ``root`` mapped back to the 524-record generation."""
+
+    return _frozen_rc_strip_policy_bytes((root / _FROZEN_RC_POLICY).read_bytes())
+
+
+def _frozen_rc_policy_bytes() -> bytes:
+    """Return the live policy bytes mapped back to the 524-record generation."""
+
+    return _frozen_rc_read_policy(Path(__file__).resolve().parents[1])
+
+
+def test_frozen_rc_disposition_matches_the_manifest() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads((root / _FROZEN_RC_POLICY).read_bytes())
+    sha = _frozen_rc_manifest_sha()
+    if sha is None:
+        assert len(policy["records"]) == _FROZEN_RC_SLOT
+        assert _frozen_rc_holders(policy["records"]) == []
+    else:
+        assert len(policy["records"]) == _FROZEN_RC_SLOT + 1
+        assert _frozen_rc_holders(policy["records"]) == [_FROZEN_RC_SLOT]
+    restored = _frozen_rc_policy_predecessor(policy)
+    assert len(restored["records"]) == _FROZEN_RC_SLOT
+    assert restored["records"] == policy["records"][:_FROZEN_RC_SLOT]
+    assert json.loads(_frozen_rc_policy_bytes()) == restored
+    assert verifier._FALSE_POSITIVE_RECORD_LIMIT == _FROZEN_RC_SLOT + 1
+    assert verifier._FROZEN_RC_RESERVED_SLOT == _FROZEN_RC_SLOT
+    assert verifier._FROZEN_RC_MANIFEST_PATH == _FROZEN_RC_MANIFEST
+
+
+def _frozen_rc_synthetic_policy(sha: str) -> dict[str, Any]:
+    root = Path(__file__).resolve().parents[1]
+    base = _frozen_rc_policy_predecessor(
+        json.loads((root / _FROZEN_RC_POLICY).read_bytes())
+    )
+    base["records"].append(_frozen_rc_expected_record(sha, "2026-12-10"))
+    return base
+
+
+def test_frozen_rc_layer_strips_exactly_the_bound_record() -> None:
+    sha = "a" * 40
+    policy = _frozen_rc_synthetic_policy(sha)
+    restored = _frozen_rc_policy_predecessor(policy, sha=sha)
+    assert restored["records"] == policy["records"][:_FROZEN_RC_SLOT]
+    # Idempotent on the restored generation, so older layers may call it again.
+    assert _frozen_rc_policy_predecessor(restored, sha=sha) == restored
+    assert _frozen_rc_policy_predecessor(restored, sha=None) == restored
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "other-sha",
+        "unfrozen-manifest",
+        "digest",
+        "type",
+        "category",
+        "owner",
+        "evidence",
+        "expiry",
+        "early-review",
+        "late-review",
+        "approval",
+        "extra-record",
+        "moved-slot",
+        "second-holder",
+    ],
+)
+def test_frozen_rc_layer_rejects_drift(mutation: str) -> None:
+    sha = "a" * 40
+    policy = _frozen_rc_synthetic_policy(sha)
+    row = policy["records"][_FROZEN_RC_SLOT]
+    manifest_sha: str | None = sha
+    if mutation == "other-sha":
+        manifest_sha = "f" * 40
+    elif mutation == "unfrozen-manifest":
+        manifest_sha = None
+    elif mutation == "digest":
+        row["identity"]["hashed_secret_bytes"][0] ^= 1
+    elif mutation == "type":
+        row["identity"]["type"] = "Base64 High Entropy String"
+    elif mutation == "category":
+        row["category"] = "independent_contract_fingerprint"
+    elif mutation == "owner":
+        row["owner"] = "someone-else"
+    elif mutation == "evidence":
+        row["evidence"] += " Changed."
+    elif mutation == "expiry":
+        row["expires_on"] = "2027-01-09"
+    elif mutation == "early-review":
+        row["reviewed_on"] = "2026-12-02"
+    elif mutation == "late-review":
+        row["reviewed_on"] = "2027-01-10"
+    elif mutation == "approval":
+        row["approval_status"] = "pending"
+    elif mutation == "extra-record":
+        policy["records"].append(copy.deepcopy(row))
+    elif mutation == "moved-slot":
+        policy["records"].insert(0, policy["records"].pop())
+    else:
+        policy["records"][0] = copy.deepcopy(row)
+    with pytest.raises(AssertionError):
+        _frozen_rc_policy_predecessor(policy, sha=manifest_sha)
+
+
+def test_frozen_rc_verifier_reserves_the_525th_slot() -> None:
+    sha = "a" * 40
+    policy = _frozen_rc_synthetic_policy(sha)
+    today = verifier.date(2026, 12, 10)
+    accepted = _nov13_verify_dispositions(policy, today=today)
+    assert len(accepted) == _FROZEN_RC_SLOT + 1
+    frozen = policy["records"][_FROZEN_RC_SLOT]
+    assert (
+        verifier.FindingIdentity(
+            _FROZEN_RC_MANIFEST,
+            "Hex High Entropy String",
+            bytes(frozen["identity"]["hashed_secret_bytes"]).hex(),
+            1,
+        )
+        in accepted
+    )
+    assert (
+        len(
+            _nov13_verify_dispositions(
+                _frozen_rc_policy_predecessor(policy, sha=sha), today=today
+            )
+        )
+        == _FROZEN_RC_SLOT
+    )
+
+    # The 525th slot accepts only the frozen-RC identity.
+    other = copy.deepcopy(policy)
+    other["records"][_FROZEN_RC_SLOT] = copy.deepcopy(other["records"][0])
+    with pytest.raises(verifier.BaselineArtifactError, match="record list is invalid"):
+        _nov13_verify_dispositions(other, today=today)
+    for field, value in (
+        ("type", "Base64 High Entropy String"),
+        ("category", "independent_contract_fingerprint"),
+    ):
+        changed = copy.deepcopy(policy)
+        if field == "type":
+            changed["records"][_FROZEN_RC_SLOT]["identity"]["type"] = value
+        else:
+            changed["records"][_FROZEN_RC_SLOT]["category"] = value
+        with pytest.raises(
+            verifier.BaselineArtifactError, match="record list is invalid"
+        ):
+            _nov13_verify_dispositions(changed, today=today)
+    # A 526th record is beyond the cap.
+    beyond = copy.deepcopy(policy)
+    beyond["records"].append(copy.deepcopy(frozen))
+    with pytest.raises(verifier.BaselineArtifactError, match="record list is invalid"):
+        _nov13_verify_dispositions(beyond, today=today)
+    # The manifest path may occupy no other slot, frozen or not.
+    for slot in (0, _FROZEN_RC_SLOT - 1):
+        moved = copy.deepcopy(policy)
+        moved["records"][slot] = copy.deepcopy(frozen)
+        with pytest.raises(
+            verifier.BaselineArtifactError, match="outside its reserved slot"
+        ):
+            _nov13_verify_dispositions(moved, today=today)
+    unfrozen = _frozen_rc_policy_predecessor(policy, sha=sha)
+    unfrozen["records"][0] = copy.deepcopy(frozen)
+    with pytest.raises(
+        verifier.BaselineArtifactError, match="outside its reserved slot"
+    ):
+        _nov13_verify_dispositions(unfrozen, today=today)
+    # The slot guard runs before any record is read, so call the verifier
+    # directly: the Trivy projection helper expects record objects.
+    for malformed in ("not-a-record", {"identity": "not-an-object"}):
+        broken = copy.deepcopy(policy)
+        broken["records"][_FROZEN_RC_SLOT] = malformed
+        with pytest.raises(
+            verifier.BaselineArtifactError, match="record list is invalid"
+        ):
+            verifier.validate_false_positive_dispositions(broken, today=today)

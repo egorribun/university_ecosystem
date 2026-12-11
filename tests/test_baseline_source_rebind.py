@@ -28,9 +28,7 @@ def test_baseline_source_and_policy_rebind_preserve_exact_predecessors() -> None
         assert verifier_tests._baseline_source_predecessor(path, previous) == previous
     assert audit.count(hashlib.sha256(proof).hexdigest().encode("ascii")) == 1
 
-    policy = json.loads(
-        (ROOT / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(verifier_tests._frozen_rc_read_policy(ROOT))
     assert len(policy["records"]) == 524
     assert policy["records"][483]["identity"]["hashed_secret_bytes"] == list(
         hashlib.sha1(
@@ -78,9 +76,7 @@ def test_baseline_policy_projection_rejects_approval_metadata_changes(
     field: str,
 ) -> None:
     policy = verifier_tests._schema_clock_policy_predecessor(
-        json.loads(
-            (ROOT / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        json.loads(verifier_tests._frozen_rc_read_policy(ROOT))
     )
     policy["records"][483][field] += " changed"
     with pytest.raises(AssertionError, match="baseline proof disposition"):
@@ -90,9 +86,7 @@ def test_baseline_policy_projection_rejects_approval_metadata_changes(
 @pytest.mark.parametrize("field", ["path", "type", "hashed_secret_bytes"])
 def test_baseline_policy_projection_rejects_identity_changes(field: str) -> None:
     policy = verifier_tests._schema_clock_policy_predecessor(
-        json.loads(
-            (ROOT / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        json.loads(verifier_tests._frozen_rc_read_policy(ROOT))
     )
     identity = policy["records"][483]["identity"]
     if field == "hashed_secret_bytes":
@@ -106,9 +100,7 @@ def test_baseline_policy_projection_rejects_identity_changes(field: str) -> None
 def test_baseline_then_visual_policy_projection_preserves_both_predecessors() -> None:
     # Newer rebinds are projected first; this test covers the two layers below them.
     policy = verifier_tests._nov21_policy_predecessor(
-        json.loads(
-            (ROOT / "quality/security-false-positive-dispositions.json").read_bytes()
-        )
+        json.loads(verifier_tests._frozen_rc_read_policy(ROOT))
     )
     baseline_previous = verifier_tests._baseline_policy_predecessor(policy)
     assert baseline_previous["records"][471] == policy["records"][471]
@@ -137,9 +129,7 @@ def test_baseline_then_visual_policy_projection_preserves_both_predecessors() ->
 
 @pytest.mark.parametrize("row", [471, 483])
 def test_combined_policy_history_rejects_either_identity_mutation(row: int) -> None:
-    policy = json.loads(
-        (ROOT / "quality/security-false-positive-dispositions.json").read_bytes()
-    )
+    policy = json.loads(verifier_tests._frozen_rc_read_policy(ROOT))
     policy["records"][row]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
         verifier_tests._aud154_historical_policy(policy)

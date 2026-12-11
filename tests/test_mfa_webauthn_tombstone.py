@@ -722,7 +722,11 @@ def test_public_git_blob_orchestrator_rebind_appends_one_exact_identity() -> Non
         )
     )
     record = _approved_historical_orchestrator_pin_record()
-    assert len(policy["records"]) == 524
+    frozen_rc = json.loads(
+        (ROOT / "quality/frozen-rc.json").read_text(encoding="utf-8")
+    )
+    # ADR-047: a frozen release candidate appends exactly one record (slot 524).
+    assert len(policy["records"]) == 524 + (frozen_rc["source_sha"] is not None)
     assert policy["records"].count(record) == 1
     assert (
         record["identity"]["path"]
