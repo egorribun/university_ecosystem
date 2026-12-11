@@ -31,6 +31,8 @@ declare global {
   var __ssrAuthGetter__: SsrAuthGetter
 }
 
+const readRequestTime = () => globalThis.__ssrNowGetter__?.()
+
 describe("router.getRouter() — Wave 126 SSR auth context", { timeout: 60000 }, () => {
   let originalGetter: SsrAuthGetter
 
@@ -56,6 +58,30 @@ describe("router.getRouter() — Wave 126 SSR auth context", { timeout: 60000 },
       expect(getRouter().options.ssr).toEqual({ nonce: "request-nonce" })
     } finally {
       nonceMeta.remove()
+    }
+  })
+
+  it("carries the SSR request instant to the hydrating browser and dehydrates only on the server", async () => {
+    const requestTime = Date.parse("2026-07-15T09:30:00.000Z")
+    vi.stubEnv("SSR", true)
+    globalThis.__ssrNowGetter__ = () => requestTime
+    try {
+      const dehydrated = await getRouter().options.dehydrate?.()
+      expect(dehydrated?.now).toBe(requestTime)
+
+      vi.stubEnv("SSR", false)
+      globalThis.__ssrNowGetter__ = undefined
+      const browserRouter = getRouter()
+      expect(browserRouter.options.dehydrate).toBeUndefined()
+      const hydrate = browserRouter.options.hydrate as unknown as (
+        state: unknown
+      ) => void | Promise<void>
+      await hydrate({ mutations: [], queries: [], now: requestTime })
+      expect(readRequestTime()).toBe(requestTime)
+      await hydrate(null)
+      expect(readRequestTime()).toBeUndefined()
+    } finally {
+      globalThis.__ssrNowGetter__ = undefined
     }
   })
 

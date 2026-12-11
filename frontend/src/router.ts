@@ -25,6 +25,8 @@ import { routeTree } from "./routeTree.gen"
 
 declare global {
   var __ssrNonceGetter__: (() => string | undefined) | undefined
+  /** The SSR request's instant in epoch ms; the hydrating browser reuses it. */
+  var __ssrNowGetter__: (() => number | undefined) | undefined
 }
 
 export interface RouterContext {
@@ -126,6 +128,8 @@ type DashboardDehydratedState = {
   mutations: []
   queries: DashboardDehydratedQuery[]
 }
+/** Router hydration state: dashboard queries plus the SSR request's instant. */
+type RouterDehydratedState = DashboardDehydratedState & { now?: number }
 
 const projectDehydratedQuery = (value: unknown): DashboardDehydratedQuery | undefined => {
   if (!isRecord(value) || !isRecord(value.state)) return undefined
@@ -223,15 +227,23 @@ const createAppRouter = () => {
     },
     // Transfer only successful dashboard data. Auth/session queries and
     // mutations remain request-local and are never part of router hydration.
-    dehydrate: () =>
-      filterDashboardDehydratedState(
-        dehydrateQueryClient(routerQueryClient, {
-          shouldDehydrateQuery: (query) =>
-            query.state.status === "success" && isDashboardQueryKey(query.queryKey),
-          shouldDehydrateMutation: () => false,
+    // The request's instant travels too: clocks hydrate at the time the
+    // server rendered (useScheduleClock). Only the server dehydrates, so the
+    // browser bundle omits it.
+    dehydrate: import.meta.env.SSR
+      ? (): RouterDehydratedState => ({
+          ...filterDashboardDehydratedState(
+            dehydrateQueryClient(routerQueryClient, {
+              shouldDehydrateQuery: (query) =>
+                query.state.status === "success" && isDashboardQueryKey(query.queryKey),
+              shouldDehydrateMutation: () => false,
+            })
+          ),
+          now: globalThis.__ssrNowGetter__?.(),
         })
-      ),
+      : undefined,
     hydrate: (state) => {
+      globalThis.__ssrNowGetter__ = () => state?.now
       if (!state || !Array.isArray(state.queries)) return
       hydrateQueryClient(routerQueryClient, filterDashboardDehydratedState(state))
     },

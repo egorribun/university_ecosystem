@@ -52,6 +52,7 @@ type ServerGlobals = typeof globalThis & {
   __ssrI18nGetter__?: () => I18nInstance | undefined
   __ssrNonceGetter__?: () => string | undefined
   __ssrOriginGetter__?: () => string | undefined
+  __ssrNowGetter__?: () => number | undefined
 }
 
 const globals = globalThis as ServerGlobals
@@ -77,6 +78,7 @@ afterAll(() => {
   delete globals.__ssrI18nGetter__
   delete globals.__ssrNonceGetter__
   delete globals.__ssrOriginGetter__
+  delete globals.__ssrNowGetter__
 })
 
 describe("server entrypoint", () => {
@@ -101,7 +103,11 @@ describe("server entrypoint", () => {
     mocks.extractAuthFromRequest.mockResolvedValue(auth)
     mocks.extractThemeFromRequest.mockReturnValue("dark")
     mocks.extractLangFromRequest.mockReturnValue("en")
+    const requestStart = Date.now()
     mocks.handlerFetch.mockImplementation(async () => {
+      const requestTime = globals.__ssrNowGetter__?.()
+      expect(requestTime).toBeGreaterThanOrEqual(requestStart)
+      expect(requestTime).toBeLessThanOrEqual(Date.now())
       expect(globals.__ssrOriginGetter__?.()).toBe("https://app.example")
       expect(globals.__ssrAuthGetter__?.()).toEqual(auth)
       expect(globals.__ssrCookieGetter__?.()).toBe("access_token_v2=opaque; ue-mode=dark")
@@ -135,6 +141,7 @@ describe("server entrypoint", () => {
     expect(globals.__ssrLangGetter__?.()).toBeUndefined()
     expect(globals.__ssrI18nGetter__?.()).toBeUndefined()
     expect(globals.__ssrOriginGetter__?.()).toBeUndefined()
+    expect(globals.__ssrNowGetter__?.()).toBeUndefined()
   })
 
   it("keeps the generated static shell's theme asset URL relative", async () => {
@@ -143,6 +150,7 @@ describe("server entrypoint", () => {
     try {
       mocks.handlerFetch.mockImplementation(async () => {
         expect(globals.__ssrOriginGetter__?.()).toBeUndefined()
+        expect(globals.__ssrNowGetter__?.()).toBeUndefined()
         return new Response("shell")
       })
 

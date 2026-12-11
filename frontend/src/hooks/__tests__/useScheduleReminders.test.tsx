@@ -817,6 +817,26 @@ describe("useScheduleReminders on the campus clock", () => {
     }
   })
 
+  it("prunes only unscoped day keys while auth is loading, never an account's keys", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-06-15T10:00:00.000Z"))
+    idbKeys.mockResolvedValueOnce([
+      "schedule:reminded-today:user-42:2026-06-15",
+      "schedule:reminded-today:user-42:2020-01-01",
+      "schedule:reminded-today:2026-06-15",
+      "schedule:reminded-today:2020-01-01",
+    ])
+
+    const { unmount } = renderHook(() => useScheduleReminders([]))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(idbGet).toHaveBeenCalledWith("schedule:reminded-today:2026-06-15")
+    expect(idbDel).toHaveBeenCalledExactlyOnceWith("schedule:reminded-today:2020-01-01")
+    unmount()
+  })
+
   it("ignores IndexedDB key enumeration failures while pruning stale reminder keys", async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date("2026-06-15T10:00:00.000Z"))

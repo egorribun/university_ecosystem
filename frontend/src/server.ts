@@ -51,7 +51,7 @@ import {
 // node:async_hooks is server-only — Vite's environments build keeps this
 // import in the server chunk only; client bundle never loads it.
 //
-// Eight storages (W126 + W127 + W133 + W231 + CSP pre-paint URL):
+// Nine storages (W126 + W127 + W133 + W231 + CSP pre-paint URL):
 //   - requestAuthStorage: SSR auth state from access_token_v2 cookie (W126 SW3)
 //   - requestCookieStorage: raw Cookie header for SSR-side authenticated
 //     backend calls via axios interceptor (W133 SW1 — see api/client.ts)
@@ -61,6 +61,8 @@ import {
 //   - requestLangStorage: resolved lang from ue:language cookie (W127 SW4)
 //   - requestNonceStorage: per-response CSP nonce passed to TanStack SSR (W231)
 //   - requestOriginStorage: current request origin for same-origin shell assets
+//   - requestNowStorage: the request's instant, which the router dehydrates so
+//     clocks hydrate at the time the server rendered (useScheduleClock)
 //
 // Layered as nested .run() calls so all request stores are visible to the handler.
 const requestAuthStorage = new AsyncLocalStorage<SsrAuthState>()
@@ -72,6 +74,7 @@ const requestLangStorage = new AsyncLocalStorage<ResolvedLang>()
 const requestI18nStorage = new AsyncLocalStorage<I18nInstance>()
 const requestNonceStorage = new AsyncLocalStorage<string>()
 const requestOriginStorage = new AsyncLocalStorage<string>()
+const requestNowStorage = new AsyncLocalStorage<number>()
 
 // Globally-accessible getters so `src/router.ts` (W126 SW4 / W231) and
 // `src/routes/__root.tsx` RootShell (W127 SW5) can read per-request state
@@ -90,6 +93,7 @@ declare global {
   var __ssrI18nGetter__: (() => I18nInstance | undefined) | undefined
   var __ssrNonceGetter__: (() => string | undefined) | undefined
   var __ssrOriginGetter__: (() => string | undefined) | undefined
+  var __ssrNowGetter__: (() => number | undefined) | undefined
 }
 globalThis.__ssrAuthGetter__ = () => requestAuthStorage.getStore()
 globalThis.__ssrCookieGetter__ = () => requestCookieStorage.getStore()
@@ -100,6 +104,9 @@ globalThis.__ssrI18nGetter__ = () => requestI18nStorage.getStore()
 globalThis.__ssrNonceGetter__ = () => requestNonceStorage.getStore()
 globalThis.__ssrOriginGetter__ = () =>
   process.env.TSS_PRERENDERING === "true" ? undefined : requestOriginStorage.getStore()
+// The reusable shell carries no request instant, so it stays build-independent.
+globalThis.__ssrNowGetter__ = () =>
+  process.env.TSS_PRERENDERING === "true" ? undefined : requestNowStorage.getStore()
 
 // Wave 131 SW2 — Phase 4 deploy infrastructure /healthz endpoint.
 // Caddy `health_uri /healthz` (Caddyfile, W131 SW4) + k8s livenessProbe /
@@ -234,7 +241,9 @@ export default createServerEntry({
                         nonce,
                       },
                     }
-                    let response = await handler.fetch(request, requestOptions)
+                    let response = await requestNowStorage.run(Date.now(), () =>
+                      handler.fetch(request, requestOptions)
+                    )
                     response =
                       auth.isAuth || isMessengerPath
                         ? augmentResponseForPrivateSsr(response)
