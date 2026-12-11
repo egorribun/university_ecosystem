@@ -81,7 +81,7 @@ var (
 	newFileActivitiesFunc     = workflow.NewFileActivities
 	startTemporalWorkerFunc   = startTemporalWorker
 	startNatsSubscriberFunc   = startNatsSubscriber
-	drainSubscriptionFunc     = func(sub *nats.Subscription) error { return sub.Drain() }
+	drainSubscriptionFunc     = func(sub *nats.Subscription) error { return drainSubscriptionAndWait(sub, fileProcessDrainTimeout) }
 	initSpiffeClientFunc      = initSpiffeClient
 	setupGRPCServerFunc       = setupGRPCServer
 	setupGraphQLServerFunc    = setupGraphQLServer
@@ -512,7 +512,29 @@ const (
 	fileProcessNakDelay     = 5 * time.Second
 	fileProcessWorkflowTTL  = 30 * time.Minute
 	fileProcessStartTimeout = 5 * time.Second
+	// fileProcessDrainTimeout bounds how long shutdown waits for in-flight
+	// deliveries after Drain; it covers one bounded workflow start with margin.
+	fileProcessDrainTimeout = 2 * fileProcessStartTimeout
 )
+
+// drainSubscriptionAndWait drains sub and blocks until the client reports it
+// closed, which happens only after the last in-flight callback has returned,
+// or until timeout elapses. Subscription.Drain itself is asynchronous, so
+// closing the connection immediately after it would abort the drain.
+func drainSubscriptionAndWait(sub *nats.Subscription, timeout time.Duration) error {
+	closed := sub.StatusChanged(nats.SubscriptionClosed)
+	if err := sub.Drain(); err != nil {
+		return err
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-closed:
+		return nil
+	case <-timer.C:
+		return fmt.Errorf("NATS subscription drain did not finish within %s", timeout)
+	}
+}
 
 // processDeliveryMessage is the small acknowledgement seam used by the
 // callback. Keeping it transport-neutral makes every disposition testable
