@@ -6323,7 +6323,14 @@ _NOV9_WASM_CLI_PRIOR_IDENTITIES = frozenset(
 
 _FALSE_POSITIVE_DOCUMENT_FIELDS = frozenset({"schema_version", "records"})
 _FALSE_POSITIVE_POLICY_PATH = "quality/security-false-positive-dispositions.json"
-_FALSE_POSITIVE_RECORD_LIMIT = 524
+# ADR-047 (owner-approved 2026-12-03): the cap rose from 524 to exactly 525 for
+# one record only, the commit identity that quality/frozen-rc.json holds once a
+# release candidate is frozen. The 525th slot accepts nothing else, and no other
+# slot may carry that path.
+_FALSE_POSITIVE_RECORD_LIMIT = 525
+_FROZEN_RC_RESERVED_SLOT = 524
+_FROZEN_RC_MANIFEST_PATH = "quality/frozen-rc.json"
+_FROZEN_RC_CATEGORY = "public_integrity_digest"
 _FALSE_POSITIVE_EVIDENCE_LIMIT = 1000
 _FALSE_POSITIVE_OWNER_LIMIT = 120
 _FALSE_POSITIVE_PLACEHOLDER_OWNERS = frozenset(
@@ -6730,6 +6737,27 @@ def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _is_frozen_rc_record(record: object, *, path_only: bool = False) -> bool:
+    """Return whether ``record`` is the reserved frozen-RC commit identity.
+
+    The slot reservation fixes the path, detector type and category; the
+    identity bytes are bound to the manifest SHA by the policy tests, and the
+    loop below validates the remaining approval metadata like any record.
+    """
+
+    if not isinstance(record, dict):
+        return False
+    identity = record.get("identity")
+    if not isinstance(identity, dict):
+        return False
+    if identity.get("path") != _FROZEN_RC_MANIFEST_PATH:
+        return False
+    return path_only or (
+        identity.get("type") == _FALSE_POSITIVE_ALLOWED_TYPE
+        and record.get("category") == _FROZEN_RC_CATEGORY
+    )
+
+
 def validate_false_positive_dispositions(
     document: object, *, today: date | None = None
 ) -> set[FindingIdentity]:
@@ -6752,10 +6780,20 @@ def validate_false_positive_dispositions(
     records = document.get("records")
     if not isinstance(records, list) or len(records) > _FALSE_POSITIVE_RECORD_LIMIT:
         raise BaselineArtifactError(f"{artifact}: record list is invalid")
+    if len(records) > _FROZEN_RC_RESERVED_SLOT and not _is_frozen_rc_record(
+        records[_FROZEN_RC_RESERVED_SLOT]
+    ):
+        raise BaselineArtifactError(f"{artifact}: record list is invalid")
 
     current_date = today or date.today()
     findings: set[FindingIdentity] = set()
-    for record in records:
+    for index, record in enumerate(records):
+        if index != _FROZEN_RC_RESERVED_SLOT and _is_frozen_rc_record(
+            record, path_only=True
+        ):
+            raise BaselineArtifactError(
+                f"{artifact}: frozen-RC identity outside its reserved slot"
+            )
         if not isinstance(record, dict) or set(record) != _FALSE_POSITIVE_RECORD_FIELDS:
             raise BaselineArtifactError(f"{artifact}: record schema is invalid")
         identity = record.get("identity")

@@ -20,13 +20,28 @@ def _baseline_identities() -> int:
     return sum(len(entries) for entries in baseline["results"].values())
 
 
-def _disposition_records() -> int:
+FROZEN_RC_MANIFEST = "quality/frozen-rc.json"
+
+
+def _policy_records() -> list[dict]:
     policy = json.loads(
         (ROOT / "quality" / "security-false-positive-dispositions.json").read_text(
             encoding="utf-8"
         )
     )
-    return len(policy["records"])
+    return policy["records"]
+
+
+def _frozen_rc_records() -> int:
+    return sum(
+        record["identity"]["path"] == FROZEN_RC_MANIFEST for record in _policy_records()
+    )
+
+
+def _disposition_records() -> int:
+    # ADR-047: the documented inventory excludes the one frozen-RC commit
+    # identity, which exists only while quality/frozen-rc.json names a candidate.
+    return len(_policy_records()) - _frozen_rc_records()
 
 
 def _text(relative: str) -> str:
@@ -39,6 +54,13 @@ def test_secrets_baseline_count_matches_the_workspace_file() -> None:
 
 def test_disposition_policy_count_matches_the_workspace_file() -> None:
     assert _disposition_records() == EXPECTED_DISPOSITION_RECORDS
+
+
+def test_frozen_rc_record_follows_the_manifest() -> None:
+    manifest = json.loads((ROOT / FROZEN_RC_MANIFEST).read_text(encoding="utf-8"))
+    frozen = manifest["source_sha"] is not None
+    assert _frozen_rc_records() == frozen
+    assert len(_policy_records()) == EXPECTED_DISPOSITION_RECORDS + frozen
 
 
 def test_docs_index_states_the_workspace_baseline_and_disposition_counts() -> None:

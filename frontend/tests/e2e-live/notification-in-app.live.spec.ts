@@ -314,6 +314,9 @@ test("chat message creates one in-app notification during quiet hours and remain
     baseURL: liveBaseUrl,
     ignoreHTTPSErrors: true,
     locale: "ru-RU",
+    // Headless Chromium otherwise reports Notification.permission "denied", and a
+    // blocked browser's settings show only the block notice, not the quiet hours.
+    permissions: ["notifications"],
   })
   const adminContext = await browser.newContext({
     baseURL: liveBaseUrl,
