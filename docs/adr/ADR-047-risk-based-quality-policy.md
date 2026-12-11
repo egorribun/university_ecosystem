@@ -3853,3 +3853,41 @@ policy views are projected forward to the live Trivy digest. No identity is adde
 extended: the inventory remains 524 dispositions, 242 baseline entries, 27
 Gitleaks fingerprints and 15 Semgrep rows. This record is not scanner,
 hosted-check or release evidence.
+
+### Go 1.27.5 for every Go toolchain and builder (owner approved 2026-12-11)
+
+OSV reports [GO-2026-7038](https://pkg.go.dev/vuln/GO-2026-7038)
+(CVE-2026-97050, memory and CPU use of `encoding/json/v2` error values) for Go
+stdlib 1.25.0 up to but not including 1.27.5, with no fix on the 1.26 line, so
+`scripts/quality/gate_osv_go_stdlib.sh` rejected 1.26.12. The owner approved
+moving every Go toolchain and builder to Go 1.27.5 (early adoption; the
+cooldown record is the extension of
+[the Go 1.26.12 exception](../DEPENDENCY_COOLDOWN_EMERGENCY.md#exact-go-and-golangorgxnet-security-exception-2026-12-11)).
+Every workflow `go-version` (the fuzz jobs included), the CI catalog guard
+defaults, `go.work` and the builders now use 1.27.5, with the official image
+indexes
+`golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868`
+and
+`golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f`,
+read from the Docker Hub registry and cross-checked by a second request. The
+stdlib gate's preflight already requires every service builder to equal the
+scanner toolchain, and the OSV API reports no stdlib finding for 1.27.5. The
+module `go` directives stay at `go 1.26.11` (Caddy `go 1.26.10`), so the paired
+WS-Hub benchmark still builds the candidate in the base helper's image. The
+golangci-lint v2.14.0 release binaries are built with Go 1.27.0; nilaway and
+govulncheck v1.8.0 are built by the job's own toolchain, so no tool version
+changes.
+
+Policy record `509` rebinds `identity.hashed_secret_bytes` to the new Alpine
+digest in `tests/test_docker_startup_contracts.py`, and its evidence names the
+1.27.5 tag; the row-13 companion digest of `tests/test_quality_workflow_contract.py`
+and the identity of record `505` are rebound one-to-one. Path, detector type,
+category, owner, review date and expiry (`2027-01-10`) are unchanged. A newest
+`_go1275` layer in `tests/test_verify_secrets_baseline.py` heads the chain
+ahead of `_dec11` and restores the exact predecessor ledger, both contracts and
+records `505` and `509`. The capture helper now pins the 1.27.5 Bookworm image;
+the reviewed helper checkpoint in `scripts/quality/benchmark_capture_activation.py`
+is repinned in a separate change once a commit containing this helper exists. No
+identity is added and no expiry is extended: the inventory remains 524
+dispositions, 242 baseline entries, 27 Gitleaks fingerprints and 15 Semgrep
+rows. This record is not scanner, hosted-check or release evidence.

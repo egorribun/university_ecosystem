@@ -22,7 +22,7 @@ description: Use when editing or applying Kubernetes manifests (k8s/), Helm char
 - Keep pinned base image families aligned with `AGENTS.md`:
   - `python:3.14.8-slim-bookworm`
   - `node:24.21.0-alpine`
-  - `golang:1.26.12-alpine3.24`
+  - `golang:1.27.5-alpine3.24`
   - `gcr.io/distroless/static-debian12`
   with immutable `@sha256:...` digests in Dockerfiles.
 - Keep `charts/university-ecosystem/values.yaml` parameterized for frontend, backend, ingress TLS, resources, and HPA.

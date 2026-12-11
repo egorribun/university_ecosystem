@@ -303,7 +303,7 @@ def test_ci_scanner_bootstraps_are_version_pinned_and_checksum_verified() -> Non
     assert go_setup["uses"] == (
         "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5"
     )
-    assert go_setup["with"]["go-version"] == "1.26.12"
+    assert go_setup["with"]["go-version"] == "1.27.5"
     assert go_setup["with"]["cache"] is False
 
     assert f'actionlint_source_sha="{ACTIONLINT_SOURCE_SHA}"' in actionlint_run
@@ -316,7 +316,7 @@ def test_ci_scanner_bootstraps_are_version_pinned_and_checksum_verified() -> Non
     )
     assert "sha256sum --check --strict" in actionlint_run
     assert "tar --extract --gzip" in actionlint_run
-    assert 'test "$(go env GOVERSION)" = "go1.26.12"' in actionlint_run
+    assert 'test "$(go env GOVERSION)" = "go1.27.5"' in actionlint_run
     assert "go build -buildvcs=false -trimpath" in actionlint_run
     assert (
         "-X github.com/rhysd/actionlint.version=${actionlint_source_sha}"

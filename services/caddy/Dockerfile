@@ -14,7 +14,7 @@
 ARG CADDY_VERSION=2.11.7
 
 # ── Stage 1: build ────────────────────────────────────────────────────────────
-FROM golang:1.26.12-alpine3.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef AS builder
+FROM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS builder
 
 ARG CADDY_VERSION
 
