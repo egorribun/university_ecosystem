@@ -29,6 +29,10 @@ class RateLimitSettingsMixin:
     rate_limit_users_me: str = "120/minute"
     rate_limit_users_avatar: str = "10/minute"
     rate_limit_news: str = "120/minute"
+    # Per-user budget for routine interactive endpoints that the SPA calls on
+    # each debounced search query or notifications mount.
+    rate_limit_notifications: str = "60/minute"
+    rate_limit_search: str = "60/minute"
     rate_limit_events: str = "120/minute"
     rate_limit_chat: str = "120/minute"
     rate_limit_stories: str = "120/minute"

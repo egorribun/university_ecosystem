@@ -76,7 +76,7 @@ async def test_schedule_delete_preserves_actor_to_actual_handler(
             checker=SimpleNamespace(check_admin=AsyncMock(return_value=True)),
             provides={"CommandBus": bus},
         ) == {"ok": True}
-        service.delete_schedule.assert_awaited_once_with(schedule_id)
+        service.delete_schedule.assert_awaited_once_with(schedule_id, actor_id=actor.id)
     else:
         with pytest.raises(HTTPException) as exc:
             await call_injected(

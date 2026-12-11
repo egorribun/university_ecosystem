@@ -354,6 +354,69 @@ async def test_login_route_limit_is_not_replaced_by_generic_sensitive_limit(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("module_name", "route_path", "method", "request_path", "setting_name"),
+    [
+        ("app.api.search", "/search", "GET", "/api/v1/search", "rate_limit_search"),
+        (
+            "app.api.notifications",
+            "/notifications/check-schedule",
+            "POST",
+            "/api/v1/notifications/check-schedule",
+            "rate_limit_notifications",
+        ),
+    ],
+)
+async def test_interactive_routes_use_their_own_limit_not_the_sensitive_one(
+    monkeypatch, module_name, route_path, method, request_path, setting_name
+):
+    """Debounced search and notification mounts get a routine per-user budget."""
+    from importlib import import_module
+
+    from app.core.ratelimit.strategies import memory
+    from app.core.ratelimit.utils import parse_rate_limit
+
+    module = import_module(module_name)
+    route = next(
+        route
+        for route in module.router.routes
+        if getattr(route, "path", None) == route_path
+        and method in getattr(route, "methods", ())
+    )
+    dependency = route.dependant.dependencies[0].call
+
+    assert getattr(settings, setting_name) == "60/minute"
+    limit, window = parse_rate_limit(getattr(settings, setting_name), fallback=(0, 0))
+    assert (limit, window) == (60, 60)
+    monkeypatch.setitem(settings.__dict__, "rate_limit_sensitive_value", "5/minute")
+    monkeypatch.setattr(settings, "rate_limit_storage_backend", "memory")
+    monkeypatch.setattr(memory, "_memory_windows", {})
+
+    request = Request(
+        {
+            "type": "http",
+            "method": method,
+            "path": request_path,
+            "headers": [],
+            "query_string": b"",
+            "scheme": "http",
+            "server": ("testserver", 80),
+            "client": ("198.51.100.31", 8080),
+            "root_path": "",
+        }
+    )
+
+    # Far more than the 5/minute sensitive budget passes before the route's own.
+    for _ in range(limit):
+        assert await dependency(request) is None
+
+    with pytest.raises(HTTPException) as blocked:
+        await dependency(request)
+
+    assert blocked.value.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+
+@pytest.mark.asyncio
 async def test_sensitive_forgot_password_rate_limit(
     async_client, user_factory, monkeypatch
 ):

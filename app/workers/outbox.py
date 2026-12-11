@@ -47,7 +47,8 @@ _OUTBOX_BATCH_RETRY_PENDING: ContextVar[bool] = ContextVar(
 )
 
 # PERF-001: Process-local in-flight event IDs excluded from overlapping poll
-# snapshots while external dispatch runs outside any DB transaction/row lock.
+# snapshots after the batch read transaction ends. Cross-process arbitration is
+# the per-event ``FOR UPDATE SKIP LOCKED`` claim in ``_process_claimed_event``.
 _IN_FLIGHT_EVENT_IDS: set[uuid.UUID] = set()
 
 _CRITICAL_CHAT_EVENTS = (
@@ -287,13 +288,18 @@ class OutboxWorker:
         self._wakeup_event.set()
 
     async def _fetch_batch(self) -> tuple[list[_ClaimedEvent], int]:
-        """Fetch eligible outbox heads in a short read transaction and release DB."""
+        """Fetch eligible outbox heads in a short read transaction and release DB.
+
+        The returned snapshots are candidates, not claims: each event is
+        re-locked by ``_process_claimed_event`` before dispatch.
+        """
         async with async_session() as db:
             in_flight_snapshot = tuple(_IN_FLIGHT_EVENT_IDS)
             # Only the earliest pending row visible in this poll snapshot is
             # eligible for its aggregate. An in-flight or locked predecessor
             # keeps processed_at IS NULL, so the predecessor check still blocks
-            # its committed successors from being claimed out of order.
+            # its committed successors from being claimed out of order. SKIP
+            # LOCKED leaves rows another worker is dispatching to that worker.
             membership_retry = and_(
                 StoredEvent.processed_at.is_(None),
                 StoredEvent.event_type.in_(_CRITICAL_CHAT_EVENTS),
@@ -335,6 +341,7 @@ class OutboxWorker:
                         StoredEvent.id,
                     )
                     .limit(1)
+                    .with_for_update(skip_locked=True)
                     .scalar_subquery()
                 )
                 sort_priority = case(
@@ -433,13 +440,17 @@ class OutboxWorker:
             )
             if in_flight_snapshot:
                 stmt = stmt.where(StoredEvent.id.not_in(in_flight_snapshot))
-            stmt = stmt.order_by(
-                sort_priority,
-                *retry_age_order,
-                *rotation_order,
-                StoredEvent.created_at,
-                StoredEvent.id,
-            ).limit(self.batch_size)
+            stmt = (
+                stmt.order_by(
+                    sort_priority,
+                    *retry_age_order,
+                    *rotation_order,
+                    StoredEvent.created_at,
+                    StoredEvent.id,
+                )
+                .limit(self.batch_size)
+                .with_for_update(skip_locked=True)
+            )
             result = await db.execute(stmt)
             retry_was_pending = False
             if self.batch_size == 1:
@@ -491,16 +502,13 @@ class OutboxWorker:
             _IN_FLIGHT_EVENT_IDS.update(ev.id for ev in claimed)
             return claimed, pending_count
 
-    async def _persist_event_outcome(
-        self,
-        claimed: _ClaimedEvent,
-        *,
-        outcome_kind: Literal["success", "failed"],
-        elapsed: float,
-        dispatch_exc: Exception | None,
-        last_error: str | None,
-    ) -> int:
-        """Persist a single event's dispatch outcome in its own short transaction.
+    async def _process_claimed_event(self, claimed: _ClaimedEvent) -> int:
+        """Claim one fetched event under its row lock, dispatch it, persist outcome.
+
+        The fetch snapshot is shared by every worker process that polled at the
+        same time. ``FOR UPDATE SKIP LOCKED`` admits one claimer per row, and the
+        lock is held until the outcome commits, so a concurrent claimer cannot
+        dispatch the event again or overwrite its result.
 
         Returns 1 if the event counts as deferred/unresolved for batch return
         accounting, or 0 otherwise.
@@ -510,71 +518,120 @@ class OutboxWorker:
                 await db.execute(
                     select(StoredEvent)
                     .where(StoredEvent.id == claimed.id)
-                    .with_for_update()
+                    .with_for_update(skip_locked=True)
                 )
             ).scalar_one_or_none()
-            if row is None or row.processed_at is not None:
-                return 0
-
-            deferred_delta = 0
-            if outcome_kind == "success":
-                row.processed_at = datetime.now(UTC)
-                row.status = "processed"
-                await db.commit()
-                OUTBOX_PROCESSING_DURATION.labels(event_type=row.event_type).observe(
-                    elapsed
-                )
-                OUTBOX_EVENTS_PROCESSED.labels(
-                    event_type=row.event_type, status="success"
-                ).inc()
-                return 0
-
-            row.error_count += 1
-            error_text = last_error or ""
-            # Store first 500 chars of error for audit trail
-            row.last_error = error_text[:500]
-            retry_until_published = row.event_type in _CRITICAL_CHAT_EVENTS
-            # MOD-08: Move to DLQ after max_retries instead of silently
-            # abandoning the event. Membership revocation is security-critical:
-            # keep it pending until its durable JetStream publish is confirmed.
-            if not retry_until_published and (
-                isinstance(dispatch_exc, PermanentOutboxError)
-                or row.error_count >= self.max_retries
+            # Locked: another worker is dispatching it. Resolved or re-counted:
+            # another worker finished an attempt after this poll's snapshot.
+            if (
+                row is None
+                or row.processed_at is not None
+                or row.error_count != claimed.error_count
             ):
-                try:
-                    await self._move_to_dlq(db, row, error_text)
-                except RuntimeError:
-                    # Poison-pill terminal row (e.g. invalid MFA delivery_id)
-                    # must not abort earlier dispatched events.
-                    row.error_count = max(row.error_count, self.max_retries)
-                    _OUTBOX_BATCH_RETRY_PENDING.set(True)
-                    deferred_delta = 1
-                    metric_status = "failed"
-                else:
-                    metric_status = "dead_lettered"
-                await db.commit()
-                if metric_status == "dead_lettered":
-                    OUTBOX_DLQ_TOTAL.labels(event_type=row.event_type).inc()
-                OUTBOX_EVENTS_PROCESSED.labels(
-                    event_type=row.event_type, status=metric_status
-                ).inc()
-            else:
+                return 0
+
+            _t0 = time.perf_counter()
+            outcome_kind: Literal["success", "failed"] = "success"
+            dispatch_exc: Exception | None = None
+            last_error: str | None = None
+            try:
+                await self._dispatch_event(claimed)
+            except DurableEventDeferred:
+                # A live external delivery lease, or a broker that is still
+                # reconnecting, is not a failed send. Keep the row pending
+                # without burning the DLQ budget.
                 _OUTBOX_BATCH_RETRY_PENDING.set(True)
-                logger.error(
-                    "Failed to process outbox event",
-                    extra={
-                        "error_type": type(dispatch_exc).__name__,
-                        "event_type": row.event_type,
-                        "error_count": row.error_count,
-                    },
+                _deferred_logger.info(
+                    "outbox_event_deferred", stored_event_id=str(claimed.id)
                 )
-                if retry_until_published:
-                    deferred_delta = 1
-                await db.commit()
-                OUTBOX_EVENTS_PROCESSED.labels(
-                    event_type=row.event_type, status="failed"
-                ).inc()
-            return deferred_delta
+                return 1
+            except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — catch-all for dispatch errors, increments retry counter (reviewed TD-27-04)
+                outcome_kind = "failed"
+                dispatch_exc = exc
+                last_error = f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"
+            return await self._persist_event_outcome(
+                db,
+                row,
+                outcome_kind=outcome_kind,
+                elapsed=time.perf_counter() - _t0,
+                dispatch_exc=dispatch_exc,
+                last_error=last_error,
+            )
+
+    async def _persist_event_outcome(
+        self,
+        db: AsyncSession,
+        row: StoredEvent,
+        *,
+        outcome_kind: Literal["success", "failed"],
+        elapsed: float,
+        dispatch_exc: Exception | None,
+        last_error: str | None,
+    ) -> int:
+        """Persist a claimed event's dispatch outcome and release its row lock.
+
+        Returns 1 if the event counts as deferred/unresolved for batch return
+        accounting, or 0 otherwise.
+        """
+        deferred_delta = 0
+        if outcome_kind == "success":
+            row.processed_at = datetime.now(UTC)
+            row.status = "processed"
+            await db.commit()
+            OUTBOX_PROCESSING_DURATION.labels(event_type=row.event_type).observe(
+                elapsed
+            )
+            OUTBOX_EVENTS_PROCESSED.labels(
+                event_type=row.event_type, status="success"
+            ).inc()
+            return 0
+
+        row.error_count += 1
+        error_text = last_error or ""
+        # Store first 500 chars of error for audit trail
+        row.last_error = error_text[:500]
+        retry_until_published = row.event_type in _CRITICAL_CHAT_EVENTS
+        # MOD-08: Move to DLQ after max_retries instead of silently
+        # abandoning the event. Membership revocation is security-critical:
+        # keep it pending until its durable JetStream publish is confirmed.
+        if not retry_until_published and (
+            isinstance(dispatch_exc, PermanentOutboxError)
+            or row.error_count >= self.max_retries
+        ):
+            try:
+                await self._move_to_dlq(db, row, error_text)
+            except RuntimeError:
+                # Poison-pill terminal row (e.g. invalid MFA delivery_id)
+                # must not abort earlier dispatched events.
+                row.error_count = max(row.error_count, self.max_retries)
+                _OUTBOX_BATCH_RETRY_PENDING.set(True)
+                deferred_delta = 1
+                metric_status = "failed"
+            else:
+                metric_status = "dead_lettered"
+            await db.commit()
+            if metric_status == "dead_lettered":
+                OUTBOX_DLQ_TOTAL.labels(event_type=row.event_type).inc()
+            OUTBOX_EVENTS_PROCESSED.labels(
+                event_type=row.event_type, status=metric_status
+            ).inc()
+        else:
+            _OUTBOX_BATCH_RETRY_PENDING.set(True)
+            logger.error(
+                "Failed to process outbox event",
+                extra={
+                    "error_type": type(dispatch_exc).__name__,
+                    "event_type": row.event_type,
+                    "error_count": row.error_count,
+                },
+            )
+            if retry_until_published:
+                deferred_delta = 1
+            await db.commit()
+            OUTBOX_EVENTS_PROCESSED.labels(
+                event_type=row.event_type, status="failed"
+            ).inc()
+        return deferred_delta
 
     async def process_batch(self) -> int:
         # Keep the public integer result unchanged. The task-local marker carries
@@ -601,39 +658,7 @@ class OutboxWorker:
             remaining_in_flight = {ev.id for ev in claimed_events}
             try:
                 for claimed in claimed_events:
-                    _t0 = time.perf_counter()
-                    outcome_kind: Literal["success", "deferred", "failed"] = "success"
-                    dispatch_exc: Exception | None = None
-                    last_error: str | None = None
-                    try:
-                        await self._dispatch_event(claimed)
-                    except DurableEventDeferred:
-                        outcome_kind = "deferred"
-                    except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — catch-all for dispatch errors, increments retry counter (reviewed TD-27-04)
-                        outcome_kind = "failed"
-                        dispatch_exc = exc
-                        last_error = (
-                            f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"
-                        )
-                    elapsed = time.perf_counter() - _t0
-
-                    if outcome_kind == "deferred":
-                        # A live external delivery lease, or a broker that is
-                        # still reconnecting, is not a failed send. Keep the row
-                        # pending without burning the DLQ budget.
-                        _OUTBOX_BATCH_RETRY_PENDING.set(True)
-                        deferred_count += 1
-                        _deferred_logger.info(
-                            "outbox_event_deferred", stored_event_id=str(claimed.id)
-                        )
-                    else:
-                        deferred_count += await self._persist_event_outcome(
-                            claimed,
-                            outcome_kind=outcome_kind,
-                            elapsed=elapsed,
-                            dispatch_exc=dispatch_exc,
-                            last_error=last_error,
-                        )
+                    deferred_count += await self._process_claimed_event(claimed)
                     remaining_in_flight.discard(claimed.id)
                     _IN_FLIGHT_EVENT_IDS.discard(claimed.id)
             finally:

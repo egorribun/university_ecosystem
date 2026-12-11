@@ -51,7 +51,9 @@ class UpdateScheduleHandler(CommandHandler[UpdateScheduleCommand, ScheduleDTO]):
             if sched.creator_id is None or sched.creator_id != command.actor_id:
                 raise PermissionError("Not the owner of this schedule")
 
-        return await self.service.update_schedule(command.schedule_id, command.data)
+        return await self.service.update_schedule(
+            command.schedule_id, command.data, actor_id=command.actor_id
+        )
 
 
 @dataclass
@@ -76,4 +78,6 @@ class DeleteScheduleHandler(CommandHandler[DeleteScheduleCommand, bool]):
             if sched.creator_id is None or sched.creator_id != command.actor_id:
                 raise PermissionError("Not authorized to delete this schedule")
 
-        return await self.service.delete_schedule(command.schedule_id)
+        return await self.service.delete_schedule(
+            command.schedule_id, actor_id=command.actor_id
+        )
