@@ -1824,6 +1824,10 @@ hosted evidence remains mandatory.
 - <https://github.com/advisories/GHSA-4w3g-jfj2-cw2q>
 - <https://github.com/advisories/GHSA-vvm8-gf78-28g4>
 
+On 2026-12-11 the owner added GHSA-6mp9-8xrw-74r4 (GO-2026-6813) with the same
+scope and expiry; see
+[the 2026-12-11 record](#caddy-go-jose-advisory-go-2026-6813-added-owner-approved-2026-12-11).
+
 The Caddy module also selects the official x/crypto pseudo-version identified as
 fixed by [GO-2026-5932](https://pkg.go.dev/vuln/GO-2026-5932), directly in its
 requirement rather than with a replacement. Upstream split the unmaintained
@@ -3757,8 +3761,8 @@ trailer handling in `net/http/httputil.ReverseProxy`) are fixed in Go 1.26.12
 and `golang.org/x/net` v0.64.0, both released on 2026-12-08. The owner approved
 their early adoption on 2026-12-11; the cooldown record is in
 [`DEPENDENCY_COOLDOWN_EMERGENCY.md`](../DEPENDENCY_COOLDOWN_EMERGENCY.md#exact-go-and-golangorgxnet-security-exception-2026-12-11).
-Every workspace module and `go.work` declare `go 1.26.12`, every workflow
-`go-version` and the CI catalog guard defaults pin `1.26.12`, and the Go
+`go.work` declares `go 1.26.12`, every workflow `go-version` and the CI
+catalog guard defaults pin `1.26.12`, and the Go
 builders use the official multi-arch image indexes
 `golang:1.26.12-alpine3.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef`
 and
@@ -3766,8 +3770,11 @@ and
 read from the Docker Hub registry and cross-checked by a second request. The
 modules that used `x/net` move to v0.64.0 with only the minimums it requires:
 `x/crypto` v0.60.0, `x/sys` v0.50.0, `x/text` v0.44.0 and, in Caddy, `x/term`
-v0.48.0. Caddy keeps its own `go 1.26.10` directive and its `x/text` v0.42.0
-replace; its `x/net` replace moves to v0.64.0. The fuzz toolchain stays on Go
+v0.48.0. As in the 2026-11-11 update, the module `go` directives stay at
+`go 1.26.11` (Caddy at `go 1.26.10`): the fix comes from the 1.26.12 toolchain
+that builds and scans, and the paired WS-Hub benchmark builds the candidate
+with the base helper's 1.26.11 image and `GOTOOLCHAIN=local`. Caddy keeps its
+`x/text` v0.42.0 replace; its `x/net` replace moves to v0.64.0. The fuzz toolchain stays on Go
 1.27.4, which the same advisories affect until 1.27.5.
 
 The pinned Alpine digest is a public integrity identity in
@@ -3785,3 +3792,64 @@ records `505` and `509`. No identity is added and no expiry is extended: the
 inventory remains 524 dispositions, 242 baseline entries, 27 Gitleaks
 fingerprints and 15 Semgrep rows. This record is not scanner, hosted-check or
 release evidence.
+
+### Caddy go-jose advisory GO-2026-6813 added (owner approved 2026-12-11)
+
+[GO-2026-6813](https://pkg.go.dev/vuln/GO-2026-6813), alias
+[GHSA-6mp9-8xrw-74r4](https://github.com/go-jose/go-jose/security/advisories/GHSA-6mp9-8xrw-74r4)
+(no CVE alias; published in the Go vulnerability database on 2026-12-09),
+reports panics in JSON parsing and CBC-HMAC processing. No go-jose/v3 release
+fixes it; only go-jose/v4 4.1.5 does. Caddy still selects
+`github.com/go-jose/go-jose/v3` 3.0.5 through its upstream graph, so the hosted
+OSV gate rejected it as an unexcepted finding. The owner approved adding it to
+the existing [go-jose/v3 exception](#exact-caddy-go-jose-advisory-extension-2026-11-03)
+with exactly the same scope: owner `egorribun`, manifest
+`services/caddy/go.mod`, module `github.com/go-jose/go-jose/v3`, version
+`3.0.5`, inactive on or after 2027-01-10. The record is in
+`GHSA_EXCEPTIONS` of `scripts/quality/verify_dependency_review_scope.py`, which
+the OSV and Caddy `govulncheck` gates also read; `allow-ghsas` in
+`.github/dependency-review-config.yml` and `.trivyignore.yaml` (by its GHSA ID,
+scoped to the same manifest and expiry) mirror it. The Trivy/Kyverno fixture
+preflight pins the SHA-256 of `.trivyignore.yaml`, so that pin in
+`scripts/quality/validate_trivy_kyverno_fixture.py`, the verifier's Trivy
+checksum identities and policy record `306` are rebound one-to-one (identity
+only). No expiry is extended and no other advisory, package, version or
+manifest is accepted. This is temporary risk
+acceptance, not a finding of non-reachability; final-source hosted evidence
+remains mandatory.
+
+### Go 1.27.5 fuzz toolchain and benchmark helper checkpoint (owner approved 2026-12-11)
+
+GO-2026-7051 and GO-2026-7052 also affect Go 1.27 before 1.27.5. The owner
+approved early adoption of Go 1.27.5 for the bounded fuzz jobs in `go-fuzz.yml`
+and `ci.yml`; the cooldown record is the extension of
+[the Go 1.26.12 exception](../DEPENDENCY_COOLDOWN_EMERGENCY.md#exact-go-and-golangorgxnet-security-exception-2026-12-11).
+No 1.27 image is pinned. The workflow contract asserts these pins and is the
+whole-file companion of Semgrep row 13, so the companion digest and the
+identity of policy record `505` are rebound one-to-one.
+
+The WS-Hub benchmark gate builds the candidate with the capture helper's Go
+image, and the candidate requires Go 1.26.12. The owner approved moving the
+pinned helper checkpoint in `scripts/quality/benchmark_capture_activation.py`
+to commit `76566c6a747de4330daed4a8b3286593411d8813` (the Go 1.26.12 update,
+single parent `1aa0997ab766080915b7990b4b88fb5495b44919`, tree
+`bae9013bcb981a0e1308cef12f0337f98f01ebfb`), whose helper blob
+`102cd68d6d0d4b38a419160c1e5a729bf3c9f18a` (52219 bytes) pins
+`golang:1.26.12-bookworm`; its SHA-256 and the commit objects were checked
+against the local object database and the GitHub API. Policy records `283`-`292`
+(five literals each in the selector and its contract) rebind only
+`identity.hashed_secret_bytes`; their evidence names checkpoint `76566c6a` and
+this approval. The activation policy itself is unchanged: the pinned helper is
+selected only for pull request #1306 and for the first `main` push that
+contains the checkpoint; any other pull request uses the base helper.
+
+Path, detector type, category, owner, review date and expiry (`2027-01-10`)
+of all eleven records, and of record `306` above, are unchanged. A newest
+`_dec11` layer in `tests/test_verify_secrets_baseline.py` heads the historical
+chain ahead of `_go12612` and restores the exact predecessor ledger, workflow
+contract, selector, selector contract and records `283`-`292` and `505`; the
+innermost NOV13 Trivy projection first restores record `306`, and historical
+policy views are projected forward to the live Trivy digest. No identity is added and no expiry is
+extended: the inventory remains 524 dispositions, 242 baseline entries, 27
+Gitleaks fingerprints and 15 Semgrep rows. This record is not scanner,
+hosted-check or release evidence.

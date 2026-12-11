@@ -2053,13 +2053,17 @@ def test_cargo_audit_validator_has_no_runtime_pyyaml_dependency() -> None:
 def test_active_go_toolchain_pins_use_current_security_patch() -> None:
     """Executable Go surfaces use a pinned security-patched toolchain.
 
-    The bounded fuzz workflows intentionally use Go 1.27.4 because it carries
-    the upstream fix for the fuzz deadline race; all other Go surfaces remain
+    The bounded fuzz workflows intentionally use Go 1.27.5 because it carries
+    the upstream fix for the fuzz deadline race and GO-2026-7051/7052; all other Go surfaces remain
     on the repository-wide 1.26.12 security patch.
     """
 
     expected_version = "1.26.12"
-    manifest_expected_version = "1.26.12"
+    # The module `go` directives stay one patch behind the toolchain: the paired
+    # WS-Hub benchmark builds the candidate with the base helper's image and
+    # GOTOOLCHAIN=local, and the security fix comes from the pinned toolchain.
+    manifest_expected_version = "1.26.11"
+    workspace_expected_version = "1.26.12"
     manifests = (
         "go.mod",
         "go.work",
@@ -2080,7 +2084,12 @@ def test_active_go_toolchain_pins_use_current_security_patch() -> None:
             .splitlines()
             if line.startswith("go ")
         ]
-        assert directives == [manifest_expected_version], relative_path
+        expected = (
+            workspace_expected_version
+            if relative_path == "go.work"
+            else manifest_expected_version
+        )
+        assert directives == [expected], relative_path
 
     literal_version_workflows = (
         "benchmark.yml",
@@ -2107,11 +2116,12 @@ def test_active_go_toolchain_pins_use_current_security_patch() -> None:
         assert '"1.26.9"' not in workflow_text, workflow_name
         assert '"1.26.10"' not in workflow_text, workflow_name
         assert '"1.26.11"' not in workflow_text, workflow_name
+        assert '"1.27.4"' not in workflow_text, workflow_name
         assert '"1.27.3"' not in workflow_text, workflow_name
         assert '"1.27.2"' not in workflow_text, workflow_name
         if workflow_name == "go-fuzz.yml":
             assert '"1.26.12"' not in workflow_text, workflow_name
-            assert '"1.27.4"' in workflow_text, workflow_name
+            assert '"1.27.5"' in workflow_text, workflow_name
         else:
             assert f'"{expected_version}"' in workflow_text, workflow_name
 
@@ -2999,7 +3009,7 @@ def test_go_fuzz_workflow_executes_all_service_fuzz_targets() -> None:
         for step in workflow["jobs"]["fuzz"]["steps"]
         if step.get("name") == "Set up Go"
     )
-    assert setup_go["with"]["go-version"] == "1.27.4"
+    assert setup_go["with"]["go-version"] == "1.27.5"
     text = "\n".join(
         step.get("run", "")
         for step in workflow["jobs"]["fuzz"]["steps"]
@@ -3015,7 +3025,7 @@ def test_go_fuzz_workflow_executes_all_service_fuzz_targets() -> None:
         if line.strip().startswith("bash ../../scripts/ci/run-go-fuzz.sh ")
     ]
     assert len(fuzz_commands) == 4
-    # Go 1.27.4 includes the upstream fix for golang/go#75804, so retain the
+    # Go 1.27.5 includes the upstream fix for golang/go#75804, so retain the
     # full bounded smoke budget without relying on retries or ignored failures.
     assert all("-fuzztime=20s" in command for command in fuzz_commands)
     assert all("-parallel=1" in command for command in fuzz_commands)
@@ -3030,7 +3040,7 @@ def test_ci_ws_hub_fuzz_uses_deadline_margin() -> None:
         for step in job["steps"]
         if step.get("uses", "").startswith("actions/setup-go@")
     )
-    assert setup_go["with"]["go-version"] == "1.27.4"
+    assert setup_go["with"]["go-version"] == "1.27.5"
     text = "\n".join(
         step.get("run", "") for step in job["steps"] if isinstance(step, dict)
     )

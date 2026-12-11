@@ -183,3 +183,11 @@ vulnerabilities:
       GHSA-vvm8-gf78-28g4 in github.com/go-jose/go-jose/v3 v3.0.5 (same
       owner-approved go-jose/v3 exception, expiry 2027-01-10, Caddy build graph
       only; MEDIUM, reported by Trivy outside the CRITICAL/HIGH gate).
+  - id: GHSA-6mp9-8xrw-74r4
+    paths:
+      - services/caddy/go.mod
+    expired_at: 2027-01-10
+    statement: >-
+      GO-2026-6813 (no CVE alias) in github.com/go-jose/go-jose/v3 v3.0.5 (same
+      owner-approved go-jose/v3 exception, added 2026-12-11, expiry 2027-01-10,
+      Caddy build graph only); no patched v3 release exists.

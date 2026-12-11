@@ -240,6 +240,26 @@ GHSA_EXCEPTIONS: tuple[dict[str, Any], ...] = (
             "unchanged expiry. Re-evaluate upstream removal or a patched v3 release."
         ),
     },
+    {
+        # GO-2026-6813, added to the same exception by the owner on 2026-12-11.
+        "ghsa": "GHSA-6mp9-8xrw-74r4",
+        "owner": "egorribun",
+        "expires": date(2027, 1, 10),
+        "manifest": "services/caddy/go.mod",
+        "ecosystem": "gomod",
+        "name": "github.com/go-jose/go-jose/v3",
+        "version": "3.0.5",
+        "reason": (
+            "Panics in JSON parsing and CBC-HMAC processing. No patched v3 "
+            "release exists; only go-jose/v4 4.1.5 is fixed."
+        ),
+        "reachability": (
+            "Caddy retains go-jose/v3 through its upstream dependency graph. "
+            "Deployed reachability is not established; the owner accepted only "
+            "this exact manifest, package, version and advisory until the "
+            "unchanged expiry. Re-evaluate upstream removal or a patched v3 release."
+        ),
+    },
 )
 _GHSA_ID_PATTERN = re.compile(r"GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}")
 _GHSA_EXCEPTION_FIELDS = frozenset(

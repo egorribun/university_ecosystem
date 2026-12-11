@@ -70,6 +70,37 @@ def test_owner_excepted_go_jose_finding_is_accepted() -> None:
     assert accepted == ["GHSA-mgcc-cww5-fp2q services/caddy/go.mod"]
 
 
+# All four owner-approved go-jose/v3 advisories, as osv-scanner reports them.
+CADDY_GOJOSE_ALL = (
+    ("CVE-2026-116587", "GHSA-mgcc-cww5-fp2q"),
+    ("CVE-2026-116585", "GHSA-4w3g-jfj2-cw2q"),
+    ("CVE-2026-116586", "GHSA-vvm8-gf78-28g4"),
+    ("GO-2026-6813", "GHSA-6mp9-8xrw-74r4"),
+)
+
+
+def test_all_four_go_jose_findings_are_accepted_in_one_report() -> None:
+    results = [
+        _result(
+            "Package 'github.com/go-jose/go-jose/v3@3.0.5' is vulnerable to "
+            f"'{primary}' (also known as '{ghsa}')."
+        )
+        for primary, ghsa in CADDY_GOJOSE_ALL
+    ]
+
+    assert validate(_report(*results), 1, TODAY) == sorted(
+        f"{ghsa} services/caddy/go.mod" for _primary, ghsa in CADDY_GOJOSE_ALL
+    )
+    with pytest.raises(OsvResultError, match="expired"):
+        validate(_report(*results), 1, date(2027, 1, 10))
+    other_version = _result(
+        "Package 'github.com/go-jose/go-jose/v3@3.0.6' is vulnerable to "
+        "'GO-2026-6813' (also known as 'GHSA-6mp9-8xrw-74r4')."
+    )
+    with pytest.raises(OsvResultError, match="unexcepted finding"):
+        validate(_report(other_version), 1, TODAY)
+
+
 def test_finding_without_a_ghsa_alias_is_rejected() -> None:
     message = "Package 'golang.org/x/crypto@0.57.0' is vulnerable to 'GO-2026-5932'."
     with pytest.raises(OsvResultError, match="no GHSA alias"):

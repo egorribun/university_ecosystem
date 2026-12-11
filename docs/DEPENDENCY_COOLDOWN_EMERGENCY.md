@@ -844,7 +844,9 @@ Go 1.26.12 for the primary toolchain, its official `golang:1.26.12-alpine3.24`
 and `golang:1.26.12-bookworm` image indexes, and `golang.org/x/net` v0.64.0. The
 modules that require `x/net` take only the minimums v0.64.0 declares; of these
 only `golang.org/x/crypto` v0.60.0 (published 2026-12-04 22:11:39 UTC) had not
-matured. Caddy's own `x/net` security replace moves to v0.64.0. The fuzz
+matured. Caddy's own `x/net` security replace moves to v0.64.0. The module
+`go` directives stay at `1.26.11` (Caddy `1.26.10`); the fix comes from the
+1.26.12 toolchain that builds and scans. The fuzz
 toolchain stays on Go 1.27.4, and the global maturity rule remains. The
 exception expires when the releases complete the seven-day maturity period:
 `x/crypto` on 2026-12-11 at 22:11:39 UTC, Go on 2026-12-15 at 16:43:40 UTC and
@@ -854,6 +856,14 @@ are recorded in
 The ordinary tests, `govulncheck`, immutable image verification and all
 final-source hosted checks remain required. No advisory suppression, scanner
 bypass, merge or deployment is authorized by this exception.
+
+Extension, 2026-12-11: GO-2026-7051 and GO-2026-7052 also affect the Go 1.27
+branch before `go1.27.5` (release commit 2026-12-08 16:43:44 UTC). On
+2026-12-11 owner egorribun explicitly approved early adoption of exactly Go
+1.27.5 for the bounded fuzz jobs (`go-fuzz.yml` and the `ci.yml` WS-Hub fuzz
+smoke), replacing Go 1.27.4. No 1.27 image is pinned, so no image digest
+changes. The extension expires on 2026-12-15 at 16:43:44 UTC, before the
+closure time below.
 
 Closure procedure: after 2026-12-15 21:49:24 UTC the releases are mature and
 the exact pins remain as ordinary reproducibility pins; no source change is

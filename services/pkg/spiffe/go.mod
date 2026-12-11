@@ -1,6 +1,6 @@
 module github.com/university-ecosystem/services/pkg/spiffe
 
-go 1.26.12
+go 1.26.11
 
 require (
 	github.com/go-jose/go-jose/v4 v4.1.7

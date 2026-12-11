@@ -2496,10 +2496,15 @@ class TrufflehogPublishedPurlDiagnosticTests(unittest.TestCase):
 
 
 class ExtendedCaddyJoseExceptionTests(unittest.TestCase):
-    def test_exact_three_advisories_have_identical_scope_and_expiry(self):
+    def test_exact_four_advisories_have_identical_scope_and_expiry(self):
         self.assertEqual(
             {record["ghsa"] for record in GHSA_EXCEPTIONS},
-            {CADDY_JOSE_GHSA, "GHSA-4w3g-jfj2-cw2q", "GHSA-vvm8-gf78-28g4"},
+            {
+                CADDY_JOSE_GHSA,
+                "GHSA-4w3g-jfj2-cw2q",
+                "GHSA-vvm8-gf78-28g4",
+                "GHSA-6mp9-8xrw-74r4",
+            },
         )
         first = GHSA_EXCEPTIONS[0]
         for record in GHSA_EXCEPTIONS:
