@@ -857,7 +857,13 @@ test.describe("Messenger basic mocked smoke", () => {
       ).MockWebSocketInstances = []
       ;(window as Window & { WebSocket: unknown }).WebSocket = MockWebSocket
     })
-    const mock = await useMockApi(page, { authenticated: true, language: "ru" })
+    // The init script above installs this test's MockWebSocket; useMockApi's
+    // routed socket would replace it, so the frames below would reach nothing.
+    const mock = await useMockApi(page, {
+      authenticated: true,
+      language: "ru",
+      mockWebSocket: false,
+    })
     const current = {
       id: mock.state.profile.id,
       email: CURRENT_USER.email,
@@ -903,7 +909,7 @@ test.describe("Messenger basic mocked smoke", () => {
           chat_id: CHAT_ID,
           sender_id: current.id,
           content: "Кросс-браузерный ответ",
-          reply_to_id: INITIAL_MESSAGE.id,
+          // MessageResponse carries the reply only as `reply_to`; it has no reply_to_id.
           reply_to: {
             id: INITIAL_MESSAGE.id,
             content: INITIAL_MESSAGE.content,
@@ -931,9 +937,35 @@ test.describe("Messenger basic mocked smoke", () => {
 
     await page.getByLabel("Ответить").first().click()
     await page.fill("#chat-message-input", "Кросс-браузерный ответ")
+    // The optimistic bubble shows before the server stores the reply. The
+    // client then caches the server's copy and refreshes the chat list; a read
+    // receipt applied before that copy arrives would be lost with the bubble.
+    let replyStored = false
+    page.on("response", (response) => {
+      if (response.request().method() === "POST" && chatMessagesMatch(new URL(response.url()))) {
+        replyStored = true
+      }
+    })
+    const stored = page.waitForRequest(
+      (request) =>
+        replyStored && request.method() === "GET" && CHAT_COLLECTION_MATCH(new URL(request.url()))
+    )
     await page.click("#chat-send-btn")
     await expect(chatLog.getByText("Кросс-браузерный ответ")).toBeVisible({ timeout: 10_000 })
+    await stored
 
+    // The socket opens only after the asynchronous upgrade ticket; frames
+    // pushed before that would reach no socket.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const instances =
+            (window as Window & { MockWebSocketInstances?: Array<{ readyState: number }> })
+              .MockWebSocketInstances ?? []
+          return instances[instances.length - 1]?.readyState
+        })
+      )
+      .toBe(1)
     await page.evaluate(
       ({ chatId, otherUserId }) => {
         type MockWebSocketInstance = { triggerMessage?: (data: unknown) => void }

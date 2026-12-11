@@ -92,7 +92,8 @@ const SUMMARY_ENVELOPE = {
 const POPULATED_COPY = {
   ru: {
     heatmap: "Тепловая карта активности по дням",
-    contribution: "активностей",
+    // Cell labels take the count's plural form (1ae7e15c7); indexed by count 0-4.
+    contributions: ["активностей", "активность", "активности", "активности", "активности"],
     trend: "Линейный график доли регистраций на мероприятия",
     dates: ["9 ноября 2026 г.", "10 ноября 2026 г.", "11 ноября 2026 г."],
     grades: "Столбчатая диаграмма оценок по предметам",
@@ -105,7 +106,7 @@ const POPULATED_COPY = {
   },
   en: {
     heatmap: "Activity heatmap calendar showing daily contributions",
-    contribution: "activities",
+    contributions: ["activities", "activity", "activities", "activities", "activities"],
     trend: "Line chart showing event registration percentage over time",
     dates: ["November 9, 2026", "November 10, 2026", "November 11, 2026"],
     grades: "Bar chart showing grades by subject",
@@ -145,7 +146,7 @@ async function expectPopulatedValues(
     ["2026-11-14", 0, 0],
   ] as const) {
     const cell = heatmap.getByRole("img", {
-      name: `${date}: ${count} ${copy.contribution}`,
+      name: `${date}: ${count} ${copy.contributions[count]}`,
       exact: true,
     })
     await expect(cell).toBeVisible()

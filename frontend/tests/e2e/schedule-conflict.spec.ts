@@ -157,14 +157,22 @@ for (const language of ["ru", "en"] as const) {
         expect(request.postDataJSON()).toMatchObject({ subject: "Updated R78 subject" })
         await expect(card.getByRole("heading", { name: "Updated R78 subject" })).toBeVisible()
         expect(patchCount).toBe(1)
+        // FE-UI-008 (1ae7e15c7): the editor stays open until the PATCH settles and,
+        // when it is refused, keeps the draft with the error shown inline.
+        await expect(editDialog).toBeVisible()
 
         releaseConflict()
         const conflictAlert = page.getByRole("alert").filter({ hasText: copy.conflict })
         await expect(conflictAlert).toBeVisible()
         await expect(conflictAlert).toBeInViewport({ ratio: 1 })
+        // The open editor's backdrop covers the page toast, so the error the user
+        // sees is the inline one, and nothing may be drawn over it.
+        const inlineConflict = editDialog.getByText(copy.conflict, { exact: true })
+        await expect(inlineConflict).toBeVisible()
+        await expect(inlineConflict).toBeInViewport({ ratio: 1 })
         await expect
           .poll(() =>
-            conflictAlert.evaluate((element) => {
+            inlineConflict.evaluate((element) => {
               const bounds = element.getBoundingClientRect()
               return element.contains(
                 document.elementFromPoint(
@@ -186,7 +194,12 @@ for (const language of ["ru", "en"] as const) {
         }
         await expect(page.getByRole("alert").filter({ hasText: copy.genericError })).toHaveCount(0)
         await expect(card.getByRole("heading", { name: "Математика" })).toBeVisible()
+        await expect(editDialog.getByLabel(copy.subject, { exact: true })).toHaveValue(
+          "Updated R78 subject"
+        )
+        await page.keyboard.press("Escape")
         await expect(page.getByRole("dialog", { name: copy.editTitle, exact: true })).toHaveCount(0)
+        await expect(card.getByRole("heading", { name: "Математика" })).toBeVisible()
       } finally {
         releaseConflict()
       }

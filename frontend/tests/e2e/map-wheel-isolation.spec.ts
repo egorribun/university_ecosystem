@@ -517,6 +517,11 @@ test("the selected building pin is drawn above neighbouring pins and under popup
 }) => {
   await useMockApi(page)
   await openAnchoringMap(page, DESKTOP_MAP)
+  // At the campus zoom floor the north-up view keeps every POI target clear of
+  // the building pins (WCAG 2.5.8, fe0670b1f). The steepest pitch the map
+  // allows, turned east, compresses the far rows until dots overlap pins again.
+  await runCameraAnimation(page, "easeTo", { pitch: 70, bearing: 90, duration: 0 })
+  await settleMap(page)
   // Tag a building pin and a POI dot that overlap it. POI markers follow the
   // building markers in the document, so the dot is drawn on top by default.
   const tagged = await page.evaluate(() => {
