@@ -15,6 +15,9 @@ This scoped decision does not imply full scan coverage, general CI or release ac
 - The current baseline contains 242 identities, after the
   [62 deleted-source identities were retired](adr/ADR-047-risk-based-quality-policy.md#deleted-source-baseline-retirement-2026-11-02).
 - The detect-secrets disposition working tree contains 524 approved records.
+  The cap is 525: the freeze change appends one more record, the commit identity of the frozen
+  release candidate in `quality/frozen-rc.json`, and the counts here exclude it
+  ([ADR-047](adr/ADR-047-risk-based-quality-policy.md#frozen-rc-commit-identity-and-the-525-record-cap-owner-approved-2026-12-03)).
 - The Gitleaks approval covers 27 historical fingerprints, and Semgrep has 15 disposition rows.
 - How the records grew:
   - At the N5 integration snapshot on 2026-11-06, the working tree held 495 records. They were 363 previously active records, 106 previously owner-approved identities now materialized, 21 previously approved exact identities, and five newly approved exact identities.

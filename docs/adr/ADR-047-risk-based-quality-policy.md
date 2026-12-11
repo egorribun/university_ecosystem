@@ -3476,6 +3476,49 @@ through it the `_pdf_font` and micromatch policy layers. The inventory remains
 Semgrep rows. The owner approved the one-to-one rebind on 2026-12-04. This
 record is not scanner, hosted-check or release evidence.
 
+### Frozen-RC commit identity and the 525-record cap (owner approved 2026-12-03)
+
+The frozen-RC manifest `quality/frozen-rc.json` names the release candidate X
+by its lowercase 40-hex commit SHA in `source_sha`. detect-secrets 1.5.0
+reports that quoted value as one Hex High Entropy String, so the freeze change
+needs one disposition. A commit cannot contain the SHA-1 of its own object
+name, so the record cannot exist in X; the freeze change Y appends it in the
+same commit that sets `source_sha`. The owner approved raising the disposition
+cap from 524 to exactly 525 for that one identity on 2026-12-03.
+
+`scripts/verify_secrets_baseline.py` sets `_FALSE_POSITIVE_RECORD_LIMIT` to 525
+and reserves the 525th slot (index 524) for this identity alone: the record in
+that slot must have path `quality/frozen-rc.json`, type Hex High Entropy String
+and category `public_integrity_digest`, and no other slot may carry that path.
+Every other rule still applies: exact identity, owner `egorribun`, `approved`
+status, a review date no later than the check date and an expiry at most 90
+days later. The record expires on 2027-01-10 like the rest of the inventory.
+While `source_sha` is `null` the policy keeps exactly 524 records and the
+reserved slot stays empty.
+
+The freeze change therefore touches two files: `quality/frozen-rc.json` and the
+one appended record in `quality/security-false-positive-dispositions.json`.
+Neither file enters a release image. The owner rule for the frozen-RC order
+(smoke on X, release from Y) is amended accordingly: `git diff --name-only X Y`
+must list exactly these two files, and the policy diff must be exactly the
+appended record. The record binds `sha1(source_sha)` and omits the literal; its
+evidence names this decision. The freeze pull request is owner-authored, so the
+required secret-policy check verifies the candidate policy with
+`--owner-authored-disposition-update`; a local commit opts in with
+`UE_DETECT_SECRETS_OWNER_AUTHORED_DISPOSITION_UPDATE=1`.
+
+A newest `_frozen_rc` layer in `tests/test_verify_secrets_baseline.py` heads
+the policy chain. When the manifest is frozen it requires exactly one record at
+index 524 that equals the expected record for the manifest SHA, with a review
+date from 2026-12-03 up to the expiry, and removes exactly its text fragment
+from the canonical file before any older layer reads the policy; any other
+change in the bytes stays visible to those layers. When the manifest is `null`
+it requires 524 records and changes nothing. The documented inventory of 524
+dispositions, 242 baseline identities, 27 Gitleaks fingerprints and 15 Semgrep
+rows excludes the frozen-RC record. This decision adds no inline allowlist
+pragma, wildcard or automatic approval and is not scanner, hosted-check or
+release evidence.
+
 ## Decisions recorded on 2026-12-06
 
 ### Shared page header Semgrep companion rebind (owner approved 2026-12-06)
