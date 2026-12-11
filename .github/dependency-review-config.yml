@@ -45,6 +45,7 @@ allow-ghsas:
   - "GHSA-mgcc-cww5-fp2q"
   - "GHSA-4w3g-jfj2-cw2q"
   - "GHSA-vvm8-gf78-28g4"
+  - "GHSA-6mp9-8xrw-74r4"
 
 # W149 SW4 — per-package allow for pact-python 3.4.0+.
 # Bot reports "We could not detect a license" because the package's

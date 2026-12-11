@@ -1,6 +1,6 @@
 module github.com/university-ecosystem/ws-hub
 
-go 1.26.12
+go 1.26.11
 
 require (
 	github.com/getsentry/sentry-go v0.50.0

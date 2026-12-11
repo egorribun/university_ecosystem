@@ -1,6 +1,6 @@
 module github.com/university-ecosystem/core/gen/go
 
-go 1.26.12
+go 1.26.11
 
 require (
 	github.com/stretchr/testify v1.12.1

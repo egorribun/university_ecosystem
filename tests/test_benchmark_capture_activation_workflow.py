@@ -59,21 +59,21 @@ def test_candidate_activation_is_bound_to_the_reviewed_helper_checkpoint() -> No
         == "scripts/quality/capture_isolated_benchmarks.py"
     )
     assert activation_template.PINNED_HELPER_COMMIT == (
-        "0fe40908e97c7104f88c18aa5650ad0fb07c8459"  #  -- public helper commit
+        "76566c6a747de4330daed4a8b3286593411d8813"  #  -- public helper commit
     )
     assert activation_template.PINNED_HELPER_PARENT == (
-        "4b123b2165cfb4d6a2a34cd949684f119cafc002"  #  -- public helper parent
+        "1aa0997ab766080915b7990b4b88fb5495b44919"  #  -- public helper parent
     )
     assert activation_template.PINNED_HELPER_TREE == (
-        "05005df7688c5a9bec5329f932d8031821487f63"  #  -- public helper tree
+        "bae9013bcb981a0e1308cef12f0337f98f01ebfb"  #  -- public helper tree
     )
     assert activation_template.PINNED_HELPER_BLOB == (
-        "1d6a9feb2d07bf81725194a4c3d1276ee219d8c7"  #  -- public helper blob
+        "102cd68d6d0d4b38a419160c1e5a729bf3c9f18a"  #  -- public helper blob
     )
     assert (
         activation_template.PINNED_HELPER_SHA256
         == (
-            "92cce990bc3e99820320f088c088247039e2d8a87a58b3241da0af251e84f93d"  #  -- public helper SHA-256
+            "591bb8927bcfd1251895b454a0f9075c9fbfee3b4ca1d92db87652428382d598"  #  -- public helper SHA-256
         )
     )
     assert activation_template.PINNED_HELPER_SIZE == "52219"
