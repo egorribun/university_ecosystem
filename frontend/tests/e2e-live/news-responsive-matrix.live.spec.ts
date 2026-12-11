@@ -359,6 +359,19 @@ test("seeded News reflows at the 720x450 200%-equivalent viewport in RU and EN",
   for (const language of ["ru", "en"] as const) {
     const locale = NEWS_LOCALIZATIONS[language]
     await selectLanguageThroughSettings(page, language)
+    // SSR leaves the feed pending, so the seeded article comes only from the
+    // browser's first-page request. Neither language's 12-item feed has been
+    // read in this context before (the dashboard reads 4 items), so no
+    // persisted or ETag copy can answer it without the network.
+    const newsFeed = page.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return (
+        response.request().method() === "GET" &&
+        url.pathname === "/api/v1/news" &&
+        url.searchParams.get("limit") === "12" &&
+        !url.searchParams.has("cursor")
+      )
+    })
     await page.goto("/news")
     await expect.poll(() => new URL(page.url()).pathname).toBe("/news")
     await expect(page.locator("html")).toHaveAttribute("lang", locale.language)
@@ -380,6 +393,7 @@ test("seeded News reflows at the 720x450 200%-equivalent viewport in RU and EN",
     await waitForLayout(page)
 
     const seededArticle = page.getByRole("link", { name: locale.articleTitle })
+    expect((await newsFeed).status(), `${language} News feed loads`).toBe(200)
     await expect(seededArticle).toBeVisible()
     await expect(heading).toBeInViewport()
 
