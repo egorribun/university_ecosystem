@@ -356,6 +356,105 @@ const decodeCursor = (value: string | null): number => {
 
 const encodeCursor = (index: number): string => index.toString()
 
+/** Stats windows accepted by `GET /stats/*`; anything else is the 30-day default, as on the backend. */
+const STATS_PERIOD_DAYS = new Map([
+  ["30d", 30],
+  ["90d", 90],
+  ["180d", 180],
+])
+
+type StatsKind = "attendance" | "grades" | "participation"
+
+/**
+ * One `GET /stats/{kind}` payload as `AnalyticsService` builds it, with the
+ * period fields `GetStatsHandler` adds. The OpenAPI schema leaves these
+ * responses untyped, so the fields follow the backend payload builders and the
+ * frontend parsers. Dates are relative to the request time so every entry lies
+ * inside the window the Activity page draws.
+ */
+const createStatsSection = (
+  kind: StatsKind,
+  period: string | null,
+  locale: "ru" | "en",
+  requestedAt: Date
+) => {
+  const requestedKey = (period ?? "").trim().toLowerCase()
+  const requestedDays = STATS_PERIOD_DAYS.get(requestedKey)
+  const periodKey = requestedDays === undefined ? "30d" : requestedKey
+  const days = requestedDays ?? 30
+  // A morning event `daysAgo` days back, serialized like Python's `isoformat()`.
+  const eventAt = (daysAgo: number) =>
+    new Date(
+      Date.UTC(
+        requestedAt.getUTCFullYear(),
+        requestedAt.getUTCMonth(),
+        requestedAt.getUTCDate() - daysAgo,
+        9
+      )
+    )
+      .toISOString()
+      .replace(".000Z", "+00:00")
+  const eventDay = (daysAgo: number) => eventAt(daysAgo).slice(0, 10)
+  const periodFields = {
+    period_key: periodKey,
+    period_label: locale === "en" ? `Last ${days} days` : `За последние ${days} дней`,
+  }
+
+  if (kind === "attendance") {
+    // Six of eight past events registered; yesterday's registration is the streak.
+    return {
+      percent: 75,
+      present: 6,
+      total: 8,
+      trend: 12.5,
+      streak_days: 1,
+      daily: [
+        { date: eventDay(12), registered: 2, total: 3 },
+        { date: eventDay(7), registered: 1, total: 2 },
+        { date: eventDay(3), registered: 2, total: 2 },
+        { date: eventDay(1), registered: 1, total: 1 },
+      ],
+      recent: [
+        { date: eventAt(1), status: "present", course: "День карьеры" },
+        { date: eventAt(3), status: "present", course: "Хакатон университета" },
+        { date: eventAt(3), status: "present", course: "Открытая лекция по ИИ" },
+        { date: eventAt(7), status: "present", course: "Турнир по волейболу" },
+        { date: eventAt(12), status: "present", course: "Научная конференция" },
+      ],
+      ...periodFields,
+    }
+  }
+
+  if (kind === "grades") {
+    return {
+      average: 4.5,
+      total_grades: 4,
+      scale: "5",
+      trend: 0.25,
+      recent: [
+        { course: "Математический анализ", score: 5, max: null, date: eventAt(2) },
+        { course: "Базы данных", score: 4, max: null, date: eventAt(5) },
+        { course: "Математический анализ", score: 4, max: null, date: eventAt(9) },
+        { course: "История", score: 5, max: null, date: eventAt(14) },
+      ],
+      ...periodFields,
+    }
+  }
+
+  return {
+    events: 3,
+    hours: 7.5,
+    groups: 2,
+    trend: 1,
+    recent: [
+      { title: "День карьеры", date: eventAt(1), role: "meetup" },
+      { title: "Хакатон университета", date: eventAt(3), role: "workshop" },
+      { title: "Научная конференция", date: eventAt(12), role: "conference" },
+    ],
+    ...periodFields,
+  }
+}
+
 export async function useMockApi(page: Page, options: MockApiOptions = {}) {
   const authenticated = options.authenticated ?? true
   const language = options.language ?? "ru"
@@ -1370,6 +1469,31 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
           has_preferences: false,
           updated_at: null,
         }),
+      })
+      return
+    }
+
+    // --- Activity statistics: the summary envelope and its per-section fallbacks ---
+    const statsMatch = /^api\/stats\/(summary|attendance|grades|participation)$/u.exec(normPath)
+    if (statsMatch && method === "GET") {
+      const endpoint = statsMatch[1] as StatsKind | "summary"
+      const locale = (request.headers()["accept-language"] ?? "").startsWith("en") ? "en" : "ru"
+      const period = url.searchParams.get("period")
+      const requestedAt = new Date()
+      const section = (kind: StatsKind) => createStatsSection(kind, period, locale, requestedAt)
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: { "Content-Language": locale },
+        body: JSON.stringify(
+          endpoint === "summary"
+            ? {
+                attendance: section("attendance"),
+                grades: section("grades"),
+                participation: section("participation"),
+              }
+            : section(endpoint)
+        ),
       })
       return
     }
