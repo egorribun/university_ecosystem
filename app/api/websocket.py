@@ -15,7 +15,6 @@ New code should import directly from the sub-package modules:
 from __future__ import annotations
 
 import asyncio
-import json
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -43,7 +42,7 @@ from app.api.ws.presence import (
     presence_pubsub,
 )
 from app.api.ws.serializers import serialize_message
-from app.core import metrics
+from app.core import json_codec, metrics
 from app.core.config.storage import (
     CHAT_MAX_MESSAGE_LENGTH,
     CHAT_MAX_WEBSOCKET_FRAME_BYTES,
@@ -216,8 +215,6 @@ async def websocket_chat(websocket: WebSocket) -> None:
     # app/api/ws/authenticator.py).  Keeping both was redundant and could cause
     # divergence if the allowlist logic was updated in only one place.
 
-    import orjson
-
     from app.api.ws.authenticator import authenticator
     from app.api.ws.dispatcher import MessageDispatcher
 
@@ -289,7 +286,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                         continue
 
                     user = current_user
-                    data = orjson.loads(text_data)
+                    data = json_codec.loads(text_data)
                     if not isinstance(data, dict):
                         await websocket.send_json(
                             {"type": "error", "message": "Invalid JSON"}
@@ -303,11 +300,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                         )
                         await websocket.close(code=1009, reason="Payload too large")
                         return
-                except (
-                    json.JSONDecodeError,
-                    ValueError,
-                    orjson.JSONDecodeError,
-                ) as exc:
+                except ValueError as exc:  # json_codec.JSONDecodeError included
                     logger.warning(
                         "Malformed WebSocket frame",
                         error_type=type(exc).__name__,

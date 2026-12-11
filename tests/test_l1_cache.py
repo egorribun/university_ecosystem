@@ -3,9 +3,9 @@
 import time
 from unittest.mock import AsyncMock
 
-import orjson
 import pytest
 
+from app.core import json_codec
 from app.core.cache import (
     CacheEntry,
     LRUCache,
@@ -155,7 +155,7 @@ class TestMultiLayerCache:
     async def test_get_l2_hit_populates_l1(self):
         """Test L2 hit populates L1."""
         redis = AsyncMock()
-        redis.get.return_value = orjson.dumps("l2_value")
+        redis.get.return_value = json_codec.dumps("l2_value")
         cache = MultiLayerCache(redis_client=redis)
 
         # L1 miss, L2 hit

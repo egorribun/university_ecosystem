@@ -13,12 +13,12 @@ from __future__ import annotations
 
 from typing import Any
 
-import orjson
 import pytest
 from fastapi import Request, Response
 from pydantic import BaseModel
 
 from app.api.deps.etag import cached_endpoint, generate_cache_key
+from app.core import json_codec
 from app.core.tenant import get_current_tenant, set_current_tenant, tenant_id_ctx
 from app.deps.cache import MemoryCache, NullCache, set_cache_backend
 
@@ -117,7 +117,7 @@ async def test_cache_disabled_returns_200_with_etag_and_language_headers() -> No
     assert "Content-Language" in out.headers
     _assert_identity_vary(out)
     # dict fallback serialization path.
-    assert out.body == orjson.dumps({"a": 1}, option=orjson.OPT_SORT_KEYS)
+    assert out.body == json_codec.dumps({"a": 1}, sort_keys=True)
 
 
 @pytest.mark.asyncio
@@ -345,7 +345,7 @@ async def test_list_of_dicts_uses_dict_fallback_branch() -> None:
         return [{"a": 1}]  # list[0] has no model_dump_json → jsonable_encoder branch
 
     out = await endpoint(request=_build_request(), response=Response())
-    assert out.body == orjson.dumps([{"a": 1}], option=orjson.OPT_SORT_KEYS)
+    assert out.body == json_codec.dumps([{"a": 1}], sort_keys=True)
 
 
 @pytest.mark.asyncio

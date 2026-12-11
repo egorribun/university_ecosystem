@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import logging
-import sys
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -96,24 +93,14 @@ def test_valid_stack_controls_survive_until_the_stack_renderer(
     assert redacted["_from_structlog"] is False
 
 
-def test_real_json_fallback_preserves_known_metadata_without_unknown_repr(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    path = Path(logging_mod.__file__).with_name("orjson_utils.py")
-    spec = importlib.util.spec_from_file_location("redaction_json_fallback", path)
-    assert spec is not None and spec.loader is not None
-    fallback = importlib.util.module_from_spec(spec)
-    with monkeypatch.context() as scoped:
-        scoped.setitem(sys.modules, "orjson", None)
-        spec.loader.exec_module(fallback)
-    monkeypatch.setattr(logging_mod, "orjson", fallback.orjson)
+def test_real_json_serializer_preserves_known_metadata_without_unknown_repr() -> None:
     value = {
         "id": UUID("01234567-89ab-cdef-0123-456789abcdef"),
         "at": datetime(2026, 11, 5, tzinfo=UTC),
         "opaque": Opaque(),
     }
-    assert json.loads(logging_mod._orjson_serializer(value)) == {
+    assert json.loads(logging_mod._json_serializer(value)) == {
         "id": "01234567-89ab-cdef-0123-456789abcdef",
-        "at": "2026-11-05 00:00:00+00:00",
+        "at": "2026-11-05T00:00:00+00:00",
         "opaque": "[REDACTED]",
     }

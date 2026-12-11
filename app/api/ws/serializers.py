@@ -59,7 +59,7 @@ def serialize_message(
     # Wave 207 — reply quote preview (None when not a reply). `replied` is the
     # replied-to message (a MessageDTO loaded by handle_message_sent with its
     # sender); ReplyPreview.from_message reuses the REST truncation + sender-name
-    # logic. UUIDs stay raw (downstream orjson/json default=str stringifies them,
+    # logic. UUIDs stay raw (downstream app.core.json_codec stringifies them,
     # matching id/chat_id/sender_id below); the datetime is isoformat'd inline to
     # match this serializer's style.
     reply_to = None

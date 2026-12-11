@@ -19,12 +19,12 @@ from operator import attrgetter
 from typing import TYPE_CHECKING, Protocol, cast
 
 import aiosmtplib
-import orjson
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy import delete, or_, select, update
 
 from app.auth.constants import CHALLENGE_TYPE_EMAIL_OTP, MFA_METHOD_EMAIL_OTP
+from app.core import json_codec
 from app.core.events import DurableEventDeferred
 from app.core.logging import get_logger
 from app.core.ratelimit import RateLimitExceeded
@@ -402,7 +402,7 @@ class EmailOtpService:
             f"mfa-delivery-v1\x1f{delivery_id}\x1f{challenge.id}\x1f"
             f"{revision}\x1f{_TEMPLATE}\x1f{resolved_locale}"
         ).encode()
-        envelope = orjson.dumps(
+        envelope = json_codec.dumps(
             {
                 "email": email,
                 "otp": otp,
@@ -1077,7 +1077,7 @@ class EmailOtpService:
             raw = AESGCM(dek).decrypt(
                 delivery.envelope_nonce, delivery.envelope_ciphertext, aad
             )
-            value = orjson.loads(raw)
+            value = json_codec.loads(raw)
             if not isinstance(value, dict):
                 raise TypeError
             email = value.get("email")
@@ -1090,7 +1090,7 @@ class EmailOtpService:
             ):
                 raise TypeError
             return {"email": email, "otp": otp, "display_name": display_name}
-        except (InvalidTag, TypeError, orjson.JSONDecodeError) as exc:
+        except (InvalidTag, TypeError, json_codec.JSONDecodeError) as exc:
             raise MfaDeliveryError() from exc
 
     @staticmethod

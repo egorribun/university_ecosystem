@@ -271,7 +271,7 @@ def test_configure_logging_json_preserves_serializer_and_foreign_chain():
         ):
             logging_mod.configure_logging(json_output=True)
 
-        renderer.assert_called_once_with(serializer=logging_mod._orjson_serializer)
+        renderer.assert_called_once_with(serializer=logging_mod._json_serializer)
         formatter.assert_called_once()
         formatter_kwargs = formatter.call_args.kwargs
         foreign_pre_chain = formatter_kwargs["foreign_pre_chain"]
@@ -329,7 +329,7 @@ def test_is_logger_enabled_preserves_false_results_for_both_logger_apis():
     stdlib_logger.isEnabledFor.assert_called_once_with(logging.WARNING)
 
 
-def test_orjson_serializer_does_not_render_unsupported_object_representations():
+def test_json_serializer_does_not_render_unsupported_object_representations():
     class CustomValue:
         def __str__(self) -> str:
             raise AssertionError("Logging must not call an unsupported __str__")
@@ -337,7 +337,7 @@ def test_orjson_serializer_does_not_render_unsupported_object_representations():
         def __repr__(self) -> str:
             raise AssertionError("Logging must not call an unsupported __repr__")
 
-    assert logging_mod._orjson_serializer({"value": CustomValue()}) == (
+    assert logging_mod._json_serializer({"value": CustomValue()}) == (
         '{"value":"[REDACTED]"}'
     )
 

@@ -5,8 +5,9 @@ that mirrors in-process ws_manager chat broadcasts onto the ws-hub ``chat.*``
 core subscription so frames reach browser clients LIVE.
 
 Three contracts under test:
-  1. orjson serialisation handles the raw ``uuid.UUID`` + ``datetime`` values
-     the ``new_message`` frame carries (stdlib ``json.dumps`` would TypeError).
+  1. json_codec serialisation handles the raw ``uuid.UUID`` + ``datetime``
+     values the ``new_message`` frame carries (plain ``json.dumps`` would
+     TypeError).
   2. disconnected-core guard: a None or disconnected core connection is
      skipped without triggering a connect on the hot path.
   3. best-effort: a raising ``_nc.publish`` (infra error) is swallowed, and a
@@ -53,7 +54,7 @@ def _new_message_frame() -> dict:
 
 @pytest.mark.asyncio
 async def test_publish_core_serializes_uuid_and_datetime() -> None:
-    """orjson serialises raw uuid.UUID + datetime without TypeError."""
+    """json_codec serialises raw uuid.UUID + datetime without TypeError."""
     broker = NatsTaskBroker()
     mock_nc = MagicMock()
     mock_nc.is_connected = True
@@ -70,7 +71,7 @@ async def test_publish_core_serializes_uuid_and_datetime() -> None:
     assert call.args[0] == subject
     data = call.args[1]
     assert isinstance(data, bytes)
-    # Round-trips through stdlib json: orjson produced valid JSON with the
+    # Round-trips through stdlib json: json_codec produced valid JSON with the
     # UUIDs stringified + the datetime rendered ISO-8601 (no crash).
     decoded = json.loads(data)
     raw_id = frame["payload"]["message"]["id"]

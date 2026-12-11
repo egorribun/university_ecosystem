@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import importlib.util
-import sys
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from types import SimpleNamespace
@@ -57,7 +55,7 @@ async def test_memory_cache_expiry_eviction_and_pattern_invalidation():
 @pytest.mark.asyncio
 async def test_redis_cache_client_creation_close_and_missing_etag():
     client = SimpleNamespace(
-        get=AsyncMock(return_value=cache_module.orjson.dumps({"payload": {}})),
+        get=AsyncMock(return_value=cache_module.json_codec.dumps({"payload": {}})),
         close=MagicMock(return_value=asyncio.sleep(0)),
     )
     cache = RedisCache("redis://test", default_ttl=10)
@@ -130,7 +128,7 @@ async def test_cluster_backend_success_and_import_fallback(monkeypatch):
 
     cluster_client = SimpleNamespace(
         get=AsyncMock(
-            return_value=cache_module.orjson.dumps(
+            return_value=cache_module.json_codec.dumps(
                 {"etag": "e", "payload": {"ok": True}}
             )
         ),
@@ -325,31 +323,6 @@ async def test_cached_decorator_bound_method_and_tiered_l1_ttl():
     assert (await tiered.get("l1:")).payload == {"ok": True}
 
     set_cache_backend(None)
-
-
-def test_cache_module_orjson_compatibility_fallback():
-    module_name = "app.deps.cache_fallback_coverage"
-    module_path = cache_module.__file__
-    assert module_path is not None
-    spec = importlib.util.spec_from_file_location(module_name, module_path)
-    assert spec is not None
-    fallback_module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = fallback_module
-    original_import = __import__
-
-    def blocked_import(name, *args, **kwargs):
-        if name == "orjson":
-            raise ImportError("orjson intentionally unavailable")
-        return original_import(name, *args, **kwargs)
-
-    try:
-        with patch("builtins.__import__", side_effect=blocked_import):
-            assert spec.loader is not None
-            spec.loader.exec_module(fallback_module)
-        encoded = fallback_module.orjson.dumps({"b": 2, "a": 1})
-        assert fallback_module.orjson.loads(encoded)["a"] == 1
-    finally:
-        sys.modules.pop(module_name, None)
 
 
 def test_cache_backend_factories_and_etag_edges(monkeypatch):
