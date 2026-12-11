@@ -3,7 +3,7 @@
  * Pattern source: components/news/NewsDetailHeader.tsx
  */
 
-import { Calendar, MapPin, Users, Mic2, Share2, Pencil, Trash2 } from "lucide-react"
+import { Calendar, MapPin, Users, Mic2, Share2, Pencil, Trash2, Ticket } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { formatCampusDate } from "@/utils/campusTimezone"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
@@ -27,6 +27,8 @@ interface EventDetailHeaderProps {
   onShare: () => void
   onRegister: () => void
   onUnregister: () => void
+  /** Opens the attendee's check-in ticket; offered while registered for an open event. */
+  onTicketOpen?: () => void
   onEditOpen: () => void
   onDeleteOpen: () => void
 }
@@ -47,6 +49,7 @@ export function EventDetailHeader({
   onShare,
   onRegister,
   onUnregister,
+  onTicketOpen,
   onEditOpen,
   onDeleteOpen,
 }: EventDetailHeaderProps) {
@@ -139,9 +142,21 @@ export function EventDetailHeader({
         {!isEnded &&
           !isAdmin &&
           (isRegistered ? (
-            <Button variant="outline" size="sm" onClick={onUnregister} disabled={registering}>
-              {t("events:card.actions.unregister")}
-            </Button>
+            <>
+              {onTicketOpen && (
+                <Button
+                  variant="solid"
+                  size="sm"
+                  onClick={onTicketOpen}
+                  leadingIcon={<Ticket size={15} aria-hidden />}
+                >
+                  {t("events:ticket.open")}
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={onUnregister} disabled={registering}>
+                {t("events:card.actions.unregister")}
+              </Button>
+            </>
           ) : (
             <Button variant="solid" size="sm" onClick={onRegister} disabled={registering}>
               {t("events:card.actions.register")}

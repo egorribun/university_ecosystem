@@ -555,6 +555,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Событие не найдено",
         "en": "Event not found",
     },
+    "errors.events.ticket_not_found": {
+        "ru": "Билет не найден: вы не зарегистрированы на это событие",
+        "en": "Ticket not found: you are not registered for this event",
+    },
     "errors.events.registration_closed": {
         "ru": "Регистрация на событие закрыта",
         "en": "Event registration is closed",

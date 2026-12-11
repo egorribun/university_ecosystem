@@ -58,6 +58,10 @@
     "create": {
       "title": "Create an event",
       "description": "Add event details and an image for the university calendar."
+    },
+    "edit": {
+      "title": "Edit event",
+      "description": "Update the event details, schedule, and cover image."
     }
   },
   "form": {
@@ -73,12 +77,19 @@
     "image": "Image",
     "participants": "Participants",
     "uploadImage": "Upload image",
-    "imageSelected": "Image selected",
+    "replaceImage": "Replace image",
     "start": "Start",
     "end": "End",
     "dates": "Event dates",
+    "requiredLegend": "* — required fields",
+    "sections": {
+      "main": "Basics",
+      "schedule": "Time and place",
+      "extra": "Additional details"
+    },
     "errors": {
       "titleRequired": "Title is required",
+      "locationRequired": "Location is required",
       "startRequired": "Start time is required",
       "endRequired": "End time is required",
       "endsBeforeStarts": "End time must be after the start time",
@@ -130,10 +141,6 @@
       "saveFailure": "Couldn't save changes"
     },
     "dialogs": {
-      "edit": {
-        "title": "Edit event",
-        "description": "Update the event details, schedule, and cover image."
-      },
       "delete": {
         "title": "Delete event?",
         "description": "This action cannot be undone. Confirm deletion."
@@ -142,6 +149,20 @@
         "title": "QR Code"
       }
     }
+  },
+  "count": {
+    "partial": "{{visible}} of {{total}}"
+  },
+  "ticket": {
+    "open": "My ticket",
+    "title": "Event ticket",
+    "description": "Show the QR code at the entrance. If it cannot be scanned, read out the manual entry code.",
+    "qrLabel": "Ticket QR code",
+    "codeLabel": "Manual entry code",
+    "refreshHint": "The QR code refreshes automatically while this window is open.",
+    "loading": "Loading your ticket…",
+    "loadFailed": "Could not load your ticket.",
+    "notRegistered": "No ticket: you are not registered for this event."
   },
   "detail": {
     "messages": {

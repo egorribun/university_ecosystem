@@ -20,7 +20,10 @@ const REVEAL_TAB: ScrollIntoViewOptions = { block: "nearest", inline: "nearest" 
 interface EventsHeaderProps {
   onAddClick: () => void
   isAdmin: boolean
+  /** Events listed after the client-side filters. */
   eventsCount?: number
+  /** Every event matching the filters; `undefined` while unknown, which hides the badge. */
+  eventsTotal?: number
   searchQuery: string
   onSearchChange: (q: string) => void
   activeCategory: EventCategory | "all"
@@ -38,7 +41,8 @@ interface EventsHeaderProps {
 export const EventsHeader = ({
   onAddClick,
   isAdmin,
-  eventsCount,
+  eventsCount: listedCount,
+  eventsTotal,
   searchQuery,
   onSearchChange,
   activeCategory,
@@ -81,6 +85,14 @@ export const EventsHeader = ({
     onLocationChange,
   })
 
+  /* ── Count badge: the total, or "N of M" while fewer events are listed ── */
+  const eventsCount =
+    eventsTotal !== undefined && listedCount !== undefined && listedCount < eventsTotal
+      ? t("events:count.partial", { visible: listedCount, total: eventsTotal })
+      : eventsTotal
+  const eventsCountLabel =
+    eventsCount !== undefined ? `${t("events:pageTitle")}: ${eventsCount}` : undefined
+
   /* ── Tab definitions ── */
   const tabs: { key: EventTabKey; labelKey: string }[] = [
     { key: "active", labelKey: "events:tabs.active" },
@@ -96,9 +108,7 @@ export const EventsHeader = ({
         icon={Calendar}
         title={t("events:pageTitle")}
         badge={eventsCount}
-        badgeLabel={
-          eventsCount !== undefined ? `${t("events:pageTitle")}: ${eventsCount}` : undefined
-        }
+        badgeLabel={eventsCountLabel}
         className="mb-4"
         search={
           <>

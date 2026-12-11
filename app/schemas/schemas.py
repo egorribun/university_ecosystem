@@ -24,6 +24,7 @@ from app.schemas.events import (
     EventCreate,
     EventFileOut,
     EventOut,
+    EventTicketOut,
     EventUpdate,
     PaginatedEvents,
 )
@@ -126,6 +127,7 @@ __all__ = [
     "EventCreate",
     "EventFileOut",
     "EventOut",
+    "EventTicketOut",
     "EventUpdate",
     "FeatureFlagOut",
     "ForgotPasswordIn",

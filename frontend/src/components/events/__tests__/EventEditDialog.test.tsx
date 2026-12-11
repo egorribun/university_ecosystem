@@ -1,8 +1,12 @@
 import { expectImagePickerKeyboard } from "@/tests/helpers/imagePickerKeyboard"
-import { createEvent, fireEvent, render, screen } from "@testing-library/react"
+import { createEvent, fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { useState, type ComponentProps, type ReactNode } from "react"
+import { useState, type ComponentProps } from "react"
+
+vi.mock("framer-motion", async () =>
+  (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
+)
 
 const { language } = vi.hoisted(() => ({ language: { current: "en" } }))
 const { campusTimezone } = vi.hoisted(() => ({
@@ -29,34 +33,6 @@ vi.mock("react-i18next", () => ({
 vi.mock("@/contexts/CampusTimezoneContext", () => ({
   useCampusTimezone: () => campusTimezone.current,
 }))
-
-vi.mock("@/components/ui/Dialog", () => {
-  const MockDialog = ({
-    open,
-    onClose,
-    title,
-    children,
-    footer,
-  }: {
-    open: boolean
-    onClose: () => void
-    title?: ReactNode
-    children: ReactNode
-    footer?: ReactNode
-  }) =>
-    open ? (
-      <div role="dialog" aria-label="Event edit dialog">
-        <div>{title}</div>
-        {children}
-        <div>{footer}</div>
-        <button type="button" onClick={onClose}>
-          Close
-        </button>
-      </div>
-    ) : null
-
-  return { Dialog: MockDialog }
-})
 
 vi.mock("@/components/media/SmartImage", () => ({
   default: ({ srcRaw, alt }: { srcRaw: string; alt: string }) => <img src={srcRaw} alt={alt} />,
@@ -89,9 +65,6 @@ const createProps = (overrides: Partial<ComponentProps<typeof EventEditDialog>> 
   onSave: vi.fn(),
   loading: false,
   imageLoading: false,
-  dateError: false,
-  normalizedTitle: "Workshop",
-  normalizedLocation: "Main Building",
   newImage: null,
   setNewImage: vi.fn(),
   previewUrl: null,
@@ -102,6 +75,8 @@ const StatefulEventEditDialog = (props: ComponentProps<typeof EventEditDialog>) 
   const [currentDraft, setCurrentDraft] = useState(props.draft)
   return <EventEditDialog {...props} draft={currentDraft} setDraft={setCurrentDraft} />
 }
+
+const saveButton = () => screen.getByRole("button", { name: "common:buttons.save" })
 
 describe("EventEditDialog", () => {
   beforeEach(() => {
@@ -117,7 +92,7 @@ describe("EventEditDialog", () => {
 
     const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
     await expectImagePickerKeyboard(
-      screen.getByRole("button", { name: "common:buttons.changePhoto" }),
+      screen.getByRole("button", { name: "events:form.replaceImage" }),
       input,
       screen.getByLabelText("events:form.speaker"),
       screen.getByRole("button", { name: "common:buttons.cancel" })
@@ -133,13 +108,46 @@ describe("EventEditDialog", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
+  it("names and describes the dialog and marks the required fields", () => {
+    render(<EventEditDialog {...createProps()} />)
+
+    const dialog = screen.getByRole("dialog", { name: "events:dialogs.edit.title" })
+    expect(dialog).toHaveAccessibleDescription("events:dialogs.edit.description")
+    expect(within(dialog).getByText("events:form.requiredLegend")).toBeVisible()
+    for (const label of [
+      "events:form.title_en",
+      "events:form.start",
+      "events:form.end",
+      "events:form.location_en",
+    ]) {
+      const field = screen.getByLabelText(label)
+      expect(field).toBeRequired()
+      expect(field).toHaveAttribute("aria-required", "true")
+      expect(field).toHaveAccessibleName(label)
+    }
+    for (const label of [
+      "events:form.type_en",
+      "events:form.description_en",
+      "events:form.speaker",
+    ]) {
+      expect(screen.getByLabelText(label)).not.toBeRequired()
+    }
+    expect(
+      screen.getAllByRole("group").map((group) => group.querySelector("legend")?.textContent)
+    ).toEqual(
+      expect.arrayContaining([
+        "events:form.sections.main",
+        "events:form.sections.schedule",
+        "events:form.sections.extra",
+      ])
+    )
+  })
+
   it("renders English fields, preview, and saves or cancels through the dialog controls", async () => {
     const user = userEvent.setup()
     const props = createProps()
     render(<EventEditDialog {...props} />)
 
-    const dialog = screen.getByRole("dialog")
-    expect(dialog).toBeInTheDocument()
     expect(screen.getByLabelText("events:form.title_en")).toHaveValue("Workshop")
     expect(screen.getByLabelText("events:form.description_en")).toHaveValue("Description")
     expect(screen.getByLabelText("events:form.type_en")).toHaveValue("Seminar")
@@ -148,47 +156,36 @@ describe("EventEditDialog", () => {
     expect(screen.getByLabelText("events:form.end")).toHaveValue("2026-06-15T16:00")
     expect(screen.getByLabelText("events:form.speaker")).toHaveValue("Dr. Ivanova")
     expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", draft.image_url)
-    expect(screen.getByLabelText("events:form.title_en")).toHaveClass(
-      "bg-(--input-bg)",
-      "border",
-      "focus:border-brand"
-    )
-    expect(screen.getByLabelText("events:form.description_en")).toHaveClass(
-      "min-h-(--min-h-textarea)",
-      "resize-y"
-    )
-    expect(screen.getByLabelText("events:form.end")).not.toHaveClass("border-error-text")
+    expect(screen.getByLabelText("events:form.end")).toHaveAttribute("aria-invalid", "false")
     expect(useTranslationMock).toHaveBeenCalledWith(["events", "common"])
-    expect(translationMock).toHaveBeenCalledWith("events:card.dialogs.edit.title")
-    expect(screen.getByText("common:buttons.changePhoto")).toBeInTheDocument()
 
-    await user.clear(screen.getByLabelText("events:form.title_en"))
-    await user.type(screen.getByLabelText("events:form.title_en"), "Updated")
-    await user.clear(screen.getByLabelText("events:form.description_en"))
-    await user.type(screen.getByLabelText("events:form.description_en"), "Updated description")
-    await user.clear(screen.getByLabelText("events:form.type_en"))
-    await user.type(screen.getByLabelText("events:form.type_en"), "Lecture")
-    await user.clear(screen.getByLabelText("events:form.location_en"))
-    await user.type(screen.getByLabelText("events:form.location_en"), "Room 101")
-    await user.clear(screen.getByLabelText("events:form.start"))
-    await user.type(screen.getByLabelText("events:form.start"), "2026-06-16T10:00")
-    await user.clear(screen.getByLabelText("events:form.end"))
-    await user.type(screen.getByLabelText("events:form.end"), "2026-06-16T12:00")
     fireEvent.change(screen.getByLabelText("events:form.speaker"), {
       target: { value: "Prof. Smith" },
     })
-
-    expect(props.setDraft).toHaveBeenCalled()
     expect(props.setDraft).toHaveBeenLastCalledWith(
       expect.objectContaining({ speaker: "Prof. Smith" })
     )
-    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await user.click(saveButton())
     expect(props.onSave).toHaveBeenCalledOnce()
 
     await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
     expect(props.onClose).toHaveBeenCalledOnce()
-    await user.click(screen.getByRole("button", { name: "Close" }))
-    expect(props.onClose).toHaveBeenCalledTimes(2)
+    // Cancel is not a submit button of the form.
+    expect(props.onSave).toHaveBeenCalledOnce()
+  })
+
+  it("saves with Enter from a text field and closes with Escape", async () => {
+    const user = userEvent.setup()
+    const props = createProps()
+    render(<EventEditDialog {...props} />)
+
+    await user.click(screen.getByLabelText("events:form.speaker"))
+    await user.keyboard("{Enter}")
+    expect(props.onSave).toHaveBeenCalledOnce()
+
+    await user.keyboard("{Escape}")
+    expect(props.onClose).toHaveBeenCalledOnce()
   })
 
   it("writes an English edit only to the _en field, leaving the Russian source title as it was", () => {
@@ -204,82 +201,70 @@ describe("EventEditDialog", () => {
     )
   })
 
-  it("uses Russian fields, updates localized values, and ignores an empty file selection", async () => {
+  it("uses Russian fields, updates localized values, and ignores an empty file selection", () => {
     language.current = "ru"
     const props = createProps({ previewUrl: "blob:preview" })
     render(<EventEditDialog {...props} />)
 
-    screen.getByRole("dialog")
     expect(screen.getByLabelText("events:form.title")).toHaveValue("Мастер-класс")
     expect(screen.getByLabelText("events:form.description")).toHaveValue("Описание")
     expect(screen.getByLabelText("events:form.type")).toHaveValue("Семинар")
     expect(screen.getByLabelText("events:form.location")).toHaveValue("ГУК-305")
     expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:preview")
 
-    fireEvent.change(screen.getByLabelText("events:form.title"), {
-      target: { value: "Новое название" },
-    })
-    expect(props.setDraft).toHaveBeenLastCalledWith(
-      expect.objectContaining({ title: "Новое название" })
-    )
-
-    fireEvent.change(screen.getByLabelText("events:form.description"), {
-      target: { value: "Новое описание" },
-    })
-    expect(props.setDraft).toHaveBeenLastCalledWith(
-      expect.objectContaining({ description: "Новое описание" })
-    )
-    fireEvent.change(screen.getByLabelText("events:form.type"), {
-      target: { value: "Лекция" },
-    })
-    expect(props.setDraft).toHaveBeenLastCalledWith(
-      expect.objectContaining({ event_type: "Лекция" })
-    )
-    fireEvent.change(screen.getByLabelText("events:form.location"), {
-      target: { value: "Аудитория 101" },
-    })
-    expect(props.setDraft).toHaveBeenLastCalledWith(
-      expect.objectContaining({ location: "Аудитория 101" })
-    )
+    for (const [label, key, value] of [
+      ["events:form.title", "title", "Новое название"],
+      ["events:form.description", "description", "Новое описание"],
+      ["events:form.type", "event_type", "Лекция"],
+      ["events:form.location", "location", "Аудитория 101"],
+    ] as const) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } })
+      expect(props.setDraft).toHaveBeenLastCalledWith(expect.objectContaining({ [key]: value }))
+    }
 
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
     fireEvent.change(fileInput, { target: { files: [] } })
     expect(props.setNewImage).not.toHaveBeenCalled()
   })
 
-  it("passes a selected file to the setter and exposes date and loading guards", async () => {
+  it("passes a selected file to the setter and keeps the card from seeing the click", async () => {
     const user = userEvent.setup()
-    const props = createProps({ imageLoading: true, dateError: true })
-    const rendered = render(<EventEditDialog {...props} />)
-
-    screen.getByRole("dialog")
-    expect(screen.getByText("events:form.errors.endsBeforeStarts")).toBeInTheDocument()
-    expect(screen.getByLabelText("events:form.end")).toHaveClass("border-error-text")
-    expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeDisabled()
-    expect(screen.getByRole("button", { name: "common:statuses.uploading" })).toHaveAttribute(
-      "aria-disabled",
-      "true"
-    )
+    const props = createProps()
+    render(<EventEditDialog {...props} />)
 
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
     const file = new File(["image"], "cover.png", { type: "image/png" })
     await user.upload(fileInput, file)
     expect(props.setNewImage).toHaveBeenCalledWith(file)
+    // The input is cleared, so choosing the same file again is reported again.
+    expect(fileInput.value).toBe("")
 
     const click = createEvent.click(fileInput)
     const stopPropagation = vi.spyOn(click, "stopPropagation")
     fireEvent(fileInput, click)
     expect(stopPropagation).toHaveBeenCalledOnce()
-
-    rendered.unmount()
-    const loadingProps = createProps({ loading: true })
-    const loadingView = render(<EventEditDialog {...loadingProps} />)
-    expect(screen.getByRole("dialog")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeDisabled()
-    loadingView.unmount()
   })
 
-  it("falls back for missing optional draft values and an unavailable file list", async () => {
+  it("locks the form while the image uploads or the event saves", () => {
+    const uploading = render(<EventEditDialog {...createProps({ imageLoading: true })} />)
+    expect(saveButton()).toHaveAttribute("aria-disabled", "true")
+    expect(screen.getByRole("button", { name: "common:statuses.uploading" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
+    expect(screen.getByLabelText("events:form.title_en")).toBeDisabled()
+    expect(screen.getByRole("status")).toHaveTextContent("common:statuses.saving")
+    uploading.unmount()
+
+    const props = createProps({ loading: true })
+    render(<EventEditDialog {...props} />)
+    expect(saveButton()).toHaveAttribute("aria-disabled", "true")
+    expect(screen.getByRole("button", { name: "common:buttons.cancel" })).toBeDisabled()
+    fireEvent.submit(saveButton().closest("form")!)
+    expect(props.onSave).not.toHaveBeenCalled()
+  })
+
+  it("falls back for missing optional draft values and an unavailable file list", () => {
     const props = createProps({
       draft: {
         ...draft,
@@ -299,15 +284,20 @@ describe("EventEditDialog", () => {
     })
     render(<EventEditDialog {...props} />)
 
-    screen.getByRole("dialog")
-    expect(screen.getByLabelText("events:form.title_en")).toHaveValue("")
-    expect(screen.getByLabelText("events:form.description_en")).toHaveValue("")
-    expect(screen.getByLabelText("events:form.type_en")).toHaveValue("")
-    expect(screen.getByLabelText("events:form.location_en")).toHaveValue("")
-    expect(screen.getByLabelText("events:form.start")).toHaveValue("")
-    expect(screen.getByLabelText("events:form.end")).toHaveValue("")
-    expect(screen.getByLabelText("events:form.speaker")).toHaveValue("")
+    for (const label of [
+      "events:form.title_en",
+      "events:form.description_en",
+      "events:form.type_en",
+      "events:form.location_en",
+      "events:form.start",
+      "events:form.end",
+      "events:form.speaker",
+    ]) {
+      expect(screen.getByLabelText(label)).toHaveValue("")
+    }
     expect(screen.queryByAltText("events:alt.preview")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "events:form.uploadImage" })).toBeInTheDocument()
+    expect(saveButton()).toBeDisabled()
 
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
     Object.defineProperty(fileInput, "files", { configurable: true, value: undefined })
@@ -334,22 +324,23 @@ describe("EventEditDialog", () => {
     expect(screen.getByLabelText("events:form.location")).toHaveValue("")
   })
 
-  it("displays ISO instants at minute precision in the configured campus timezone", async () => {
-    render(
-      <EventEditDialog
-        {...createProps({
-          draft: {
-            ...draft,
-            starts_at: "2026-06-15T14:00:45.000Z",
-            ends_at: "2026-06-15T16:00:45.000Z",
-          },
-        })}
-      />
-    )
+  it("displays ISO instants at minute precision in the configured campus timezone", () => {
+    const props = createProps({
+      draft: {
+        ...draft,
+        starts_at: "2026-06-15T14:00:45.000Z",
+        ends_at: "2026-06-15T16:00:45.000Z",
+      },
+      originalTimes: {
+        startsAt: "2026-06-15T14:00:45.000Z",
+        endsAt: "2026-06-15T16:00:45.000Z",
+      },
+    })
+    render(<EventEditDialog {...props} />)
 
-    screen.getByRole("dialog")
     expect(screen.getByLabelText("events:form.start")).toHaveValue("2026-06-15T10:00")
     expect(screen.getByLabelText("events:form.end")).toHaveValue("2026-06-15T12:00")
+    expect(saveButton()).toBeEnabled()
   })
 
   it("returns a stable empty value for missing datetime inputs", () => {
@@ -359,37 +350,19 @@ describe("EventEditDialog", () => {
     expect(normalizeDatetimeLocal("2026-06-15T14:00:45.000Z")).toBe("2026-06-15T14:00")
   })
 
-  it("preserves every localized edit callback and updates the preview when props change", async () => {
+  it("preserves every localized edit callback and updates the preview when props change", () => {
     const props = createProps()
     const { rerender } = render(<EventEditDialog {...props} />)
 
-    screen.getByRole("dialog")
-
-    fireEvent.change(screen.getByLabelText("events:form.description_en"), {
-      target: { value: "A precise description" },
-    })
-    expect(props.setDraft).toHaveBeenLastCalledWith(
-      expect.objectContaining({ description_en: "A precise description" })
-    )
-
-    fireEvent.change(screen.getByLabelText("events:form.type_en"), {
-      target: { value: "Seminar" },
-    })
-    expect(props.setDraft).toHaveBeenLastCalledWith(
-      expect.objectContaining({ event_type_en: "Seminar" })
-    )
-    fireEvent.change(screen.getByLabelText("events:form.start"), {
-      target: { value: "2026-06-17T09:30" },
-    })
-    expect(props.setDraft).toHaveBeenLastCalledWith(
-      expect.objectContaining({ starts_at: "2026-06-17T09:30" })
-    )
-    fireEvent.change(screen.getByLabelText("events:form.end"), {
-      target: { value: "2026-06-17T11:30" },
-    })
-    expect(props.setDraft).toHaveBeenLastCalledWith(
-      expect.objectContaining({ ends_at: "2026-06-17T11:30" })
-    )
+    for (const [label, key, value] of [
+      ["events:form.description_en", "description_en", "A precise description"],
+      ["events:form.type_en", "event_type_en", "Seminar"],
+      ["events:form.start", "starts_at", "2026-06-17T09:30"],
+      ["events:form.end", "ends_at", "2026-06-17T11:30"],
+    ] as const) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } })
+      expect(props.setDraft).toHaveBeenLastCalledWith(expect.objectContaining({ [key]: value }))
+    }
 
     expect(screen.getByLabelText("events:form.start")).toHaveValue("2026-06-15T14:00")
     expect(screen.getByLabelText("events:form.end")).toHaveValue("2026-06-15T16:00")
@@ -416,21 +389,47 @@ describe("EventEditDialog", () => {
     expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:latest")
   })
 
-  it("disables saving when a normalized title or location is missing", async () => {
-    const { unmount } = render(
-      <EventEditDialog
-        {...createProps({ normalizedTitle: "", normalizedLocation: "Main Building" })}
-      />
-    )
-    screen.getByRole("dialog")
-    expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeDisabled()
-    unmount()
+  it.each([
+    ["en", "events:form.title_en", "events:form.location_en"],
+    ["ru", "events:form.title", "events:form.location"],
+  ] as const)(
+    "requires a title and location in %s, reporting them once the field is left",
+    async (locale, titleLabel, locationLabel) => {
+      language.current = locale
+      const user = userEvent.setup()
+      render(
+        <StatefulEventEditDialog
+          {...createProps({
+            draft: { ...draft, title: "", title_en: "", location: " ", location_en: "" },
+          })}
+        />
+      )
 
-    render(
-      <EventEditDialog {...createProps({ normalizedTitle: "Workshop", normalizedLocation: "" })} />
-    )
-    screen.getByRole("dialog")
-    expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeDisabled()
+      expect(saveButton()).toBeDisabled()
+      expect(screen.queryByText("events:form.errors.titleRequired")).not.toBeInTheDocument()
+
+      await user.click(screen.getByLabelText(titleLabel))
+      await user.click(screen.getByLabelText(locationLabel))
+      await user.tab()
+
+      expect(screen.getByLabelText(titleLabel)).toHaveAttribute("aria-invalid", "true")
+      expect(screen.getByLabelText(titleLabel)).toHaveAccessibleDescription(
+        "events:form.errors.titleRequired"
+      )
+      expect(screen.getByLabelText(locationLabel)).toHaveAccessibleDescription(
+        "events:form.errors.locationRequired"
+      )
+
+      await user.type(screen.getByLabelText(titleLabel), "Named")
+      await user.type(screen.getByLabelText(locationLabel), "Hall")
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+      expect(saveButton()).toBeEnabled()
+    }
+  )
+
+  it("accepts the other language's title as the fallback for a cleared localized title", () => {
+    render(<EventEditDialog {...createProps({ draft: { ...draft, title_en: "" } })} />)
+    expect(saveButton()).toBeEnabled()
   })
 
   it.each([
@@ -450,27 +449,39 @@ describe("EventEditDialog", () => {
           starts_at: "2026-06-15T16:00",
           ends_at: "2026-06-15T14:00",
         },
-        dateError: false,
       })
       const user = userEvent.setup()
       render(<StatefulEventEditDialog {...props} />)
 
       expect(screen.getByLabelText(titleLabel)).toHaveValue(titleValue)
       const endInput = screen.getByLabelText("events:form.end")
-      const saveButton = screen.getByRole("button", { name: "common:buttons.save" })
       expect(endInput).toHaveAttribute("aria-invalid", "true")
       expect(screen.getByRole("alert")).toHaveTextContent(expectedMessage)
-      expect(saveButton).toBeDisabled()
+      expect(endInput).toHaveAccessibleDescription(expectedMessage)
+      expect(saveButton()).toBeDisabled()
 
       fireEvent.change(endInput, { target: { value: "2026-06-15T18:00" } })
 
       expect(endInput).toHaveValue("2026-06-15T18:00")
-      expect(endInput).not.toHaveAttribute("aria-invalid")
+      expect(endInput).toHaveAttribute("aria-invalid", "false")
       expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-      expect(saveButton).toBeEnabled()
+      expect(saveButton()).toBeEnabled()
 
-      await user.click(saveButton)
+      await user.click(saveButton())
       expect(props.onSave).toHaveBeenCalledOnce()
     }
   )
+
+  it("reports a missing campus timezone on both dates", () => {
+    campusTimezone.current = null
+    render(<EventEditDialog {...createProps()} />)
+
+    expect(screen.getByLabelText("events:form.start")).toHaveAccessibleDescription(
+      "events:form.errors.campusTimezoneUnavailable"
+    )
+    expect(screen.getByLabelText("events:form.end")).toHaveAccessibleDescription(
+      "events:form.errors.campusTimezoneUnavailable"
+    )
+    expect(saveButton()).toBeDisabled()
+  })
 })

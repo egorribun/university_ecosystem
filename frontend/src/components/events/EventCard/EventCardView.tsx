@@ -215,21 +215,7 @@ export const EventCardView: FC<EventCardViewProps> = ({
               onSave={onEditSave}
               loading={loading}
               imageLoading={imageLoading}
-              dateError={false}
-              normalizedTitle={
-                typeof editDraft.title === "string" || typeof editDraft.title_en === "string"
-                  ? (typeof editDraft.title_en === "string" ? editDraft.title_en.trim() : "") ||
-                    (typeof editDraft.title === "string" ? editDraft.title.trim() : "")
-                  : title
-              }
-              normalizedLocation={
-                typeof editDraft.location === "string" || typeof editDraft.location_en === "string"
-                  ? (typeof editDraft.location_en === "string"
-                      ? editDraft.location_en.trim()
-                      : "") ||
-                    (typeof editDraft.location === "string" ? editDraft.location.trim() : "")
-                  : location || ""
-              }
+              originalTimes={{ startsAt, endsAt }}
               newImage={newImage}
               setNewImage={setNewImage}
               previewUrl={previewUrl}

@@ -869,6 +869,37 @@ async def get_event(
     return payload
 
 
+@router.get(
+    "/{event_id}/ticket",
+    response_model=schemas.EventTicketOut,
+    summary="Get My Event Ticket",
+    description=(
+        "Return the caller's own check-in ticket for an event they are registered "
+        "for: a rotating signed QR token and a stable manual-entry code."
+    ),
+    responses={404: {"description": "The caller is not registered for this event"}},
+    dependencies=[
+        Depends(sensitive_route_limit(limit_value=settings.rate_limit_interactions))
+    ],
+)
+@_fresh_private_event_endpoint
+@inject
+async def get_my_event_ticket(
+    event_id: uuid.UUID,
+    request: Request,
+    response: Response,
+    # Issuing may repair legacy QR material, so it must use the primary UoW.
+    events: FromDishka[EventService],
+    user: models.User = Depends(get_current_user_from_dishka),
+    if_none_match: str | None = Header(default=None),
+) -> schemas.EventTicketOut | Response | Any:
+    locale = resolve_locale(request=request, user=user)
+    ticket = await events.get_attendance_ticket(event_id, user.id)
+    if ticket is None:
+        raise_not_found("events", locale, exact_key="errors.events.ticket_not_found")
+    return ticket
+
+
 @router.delete("/file/{file_id}", response_model=dict)
 @inject
 async def delete_event_file(

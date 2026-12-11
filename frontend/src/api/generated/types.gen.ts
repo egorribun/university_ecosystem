@@ -895,6 +895,36 @@ export type EventOut = {
 }
 
 /**
+ * EventTicketOut
+ *
+ * The caller's own check-in ticket for an event they are registered for.
+ */
+export type EventTicketOut = {
+  /**
+   * Event Id
+   */
+  event_id: string
+  /**
+   * Qr Token
+   *
+   * Signed check-in token for the QR code. It rotates every token window and is accepted for one further window as a grace period.
+   */
+  qr_token: string
+  /**
+   * Refresh At
+   *
+   * When the next QR token replaces this one. Fetch the ticket again at this time to keep showing a QR code the organizer can scan.
+   */
+  refresh_at: string
+  /**
+   * Short Code
+   *
+   * Stable manual-entry code bound to this registration, formatted as two groups of five Crockford base32 characters.
+   */
+  short_code: string
+}
+
+/**
  * EventUpdate
  */
 export type EventUpdate = {
@@ -5812,6 +5842,48 @@ export type DownloadEventFileApiV1EventsEventIdFilesFilenameGetResponses = {
    */
   200: unknown
 }
+
+export type GetMyEventTicketApiV1EventsEventIdTicketGetData = {
+  body?: never
+  headers?: {
+    /**
+     * If-None-Match
+     */
+    "if-none-match"?: string | null
+  }
+  path: {
+    /**
+     * Event Id
+     */
+    event_id: string
+  }
+  query?: never
+  url: "/api/v1/events/{event_id}/ticket"
+}
+
+export type GetMyEventTicketApiV1EventsEventIdTicketGetErrors = {
+  /**
+   * The caller is not registered for this event
+   */
+  404: unknown
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type GetMyEventTicketApiV1EventsEventIdTicketGetError =
+  GetMyEventTicketApiV1EventsEventIdTicketGetErrors[keyof GetMyEventTicketApiV1EventsEventIdTicketGetErrors]
+
+export type GetMyEventTicketApiV1EventsEventIdTicketGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: EventTicketOut
+}
+
+export type GetMyEventTicketApiV1EventsEventIdTicketGetResponse =
+  GetMyEventTicketApiV1EventsEventIdTicketGetResponses[keyof GetMyEventTicketApiV1EventsEventIdTicketGetResponses]
 
 export type UploadEventFileApiV1EventsEventIdUploadFilePostData = {
   body: BodyUploadEventFileApiV1EventsEventIdUploadFilePost

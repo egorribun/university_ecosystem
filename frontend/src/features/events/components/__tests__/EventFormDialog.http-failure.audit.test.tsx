@@ -38,12 +38,9 @@ function rejectEventPosts() {
   return requests
 }
 
-// Existing TextField labels have no associated id; use their real wrapper.
+// Every event draft field is labelled by its own <label>.
 function fieldByLabel(labelText: string): HTMLElement {
-  const label = screen.getAllByText(labelText).find((element) => element.tagName === "LABEL")
-  const field = label?.parentElement?.querySelector("input, textarea")
-  if (!(field instanceof HTMLElement)) throw new Error("Expected event draft field")
-  return field
+  return screen.getByLabelText(labelText)
 }
 
 describe("event creation through the real HTTP client", () => {

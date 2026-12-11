@@ -18,6 +18,7 @@ import { EventsList } from "./components/EventsList"
 import { EventFormDialog } from "./components/EventFormDialog"
 import { EventsShortcutsOverlay } from "./components/EventsShortcutsOverlay"
 import { inferEventCategory, type EventCategory } from "./categories"
+import { resolveEventsTotal } from "./eventsCount"
 import { useEventsKeyboardNav } from "@/hooks/useEventsKeyboardNav"
 import type { EventDateRange, EventSortMode, EventTabKey } from "./types"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
@@ -177,6 +178,7 @@ export const EventsFeature = () => {
     hasNextPage,
     fetchNextPage,
     isError: eventsListError,
+    total: eventsListTotal,
   } = eventsListQuery
 
   const {
@@ -316,6 +318,13 @@ export const EventsFeature = () => {
 
   /* ── Derived flags ── */
   const canFetchMore = tab !== "my" && Boolean(hasNextPage)
+  const eventsTotal = resolveEventsTotal({
+    tab,
+    narrowsClientSide: activeCategory !== "all" || Boolean(dateRange) || sortMode === "upcoming",
+    visibleCount: filteredEvents.length,
+    serverTotal: eventsListTotal,
+    isComplete: !listIsPending && !hasNextPage && !eventsListError,
+  })
 
   const isAdmin = user?.role === "admin" || user?.role === "teacher"
 
@@ -326,6 +335,7 @@ export const EventsFeature = () => {
           onAddClick={() => setCreateOpen(true)}
           isAdmin={isAdmin}
           eventsCount={tab === "my" ? undefined : filteredEvents.length}
+          eventsTotal={eventsTotal}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           activeCategory={activeCategory}

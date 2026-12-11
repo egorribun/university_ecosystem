@@ -66,6 +66,8 @@ const listQuery = vi.hoisted(() => ({
   isFetchingNextPage: false,
   hasNextPage: false,
   fetchNextPage: vi.fn(),
+  isError: false,
+  total: null as number | null,
 }))
 const myQuery = vi.hoisted(() => ({
   data: undefined as ReturnType<typeof myPage> | undefined,
@@ -120,6 +122,7 @@ vi.mock("../components/EventsHeader", () => ({
   EventsHeader: (props: Record<string, unknown>) => (
     <div data-testid="header">
       <span data-testid="events-count">{String(props.eventsCount)}</span>
+      <span data-testid="events-total">{String(props.eventsTotal)}</span>
       <span data-testid="header-admin">{String(props.isAdmin)}</span>
       <button onClick={() => (props.onTabChange as (v: string) => void)("my")}>tab-my</button>
       <button onClick={() => (props.onTabChange as (v: string) => void)("active")}>
@@ -264,6 +267,8 @@ beforeEach(() => {
   listQuery.isFetchingNextPage = false
   listQuery.hasNextPage = false
   listQuery.fetchNextPage = vi.fn()
+  listQuery.isError = false
+  listQuery.total = null
   myQuery.data = undefined
   myQuery.isPending = false
   myQuery.isFetching = false
@@ -680,6 +685,51 @@ describe("EventsFeature — refresh + dialog + derived flags", () => {
     online.value = false
     render(<EventsFeature />)
     expect(listQuery.fetchNextPage).not.toHaveBeenCalled()
+  })
+
+  it("passes the listed count and the server total while pages remain unloaded", () => {
+    listQuery.events = [evt({ id: "a" }), evt({ id: "b" })]
+    listQuery.hasNextPage = true
+    listQuery.total = 50
+    render(<EventsFeature />)
+    expect(screen.getByTestId("list-count")).toHaveTextContent("2")
+    expect(screen.getByTestId("events-count")).toHaveTextContent("2")
+    expect(screen.getByTestId("events-total")).toHaveTextContent("50")
+  })
+
+  it("withholds the total until client-side filters have every page to count", () => {
+    search.params = { cat: "lecture" }
+    listQuery.events = [evt({ id: "lec", event_type: "lecture" })]
+    listQuery.hasNextPage = true
+    listQuery.total = 50
+    const { unmount } = render(<EventsFeature />)
+    expect(screen.getByTestId("events-count")).toHaveTextContent("1")
+    expect(screen.getByTestId("events-total")).toHaveTextContent("undefined")
+    unmount()
+
+    listQuery.hasNextPage = false
+    render(<EventsFeature />)
+    expect(screen.getByTestId("events-total")).toHaveTextContent("1")
+  })
+
+  it("withholds the total while the first page loads, after a failed load and on My events", () => {
+    listQuery.isPending = true
+    const { unmount } = render(<EventsFeature />)
+    expect(screen.getByTestId("events-total")).toHaveTextContent("undefined")
+    unmount()
+
+    listQuery.isPending = false
+    listQuery.isError = true
+    const errored = render(<EventsFeature />)
+    expect(screen.getByTestId("events-total")).toHaveTextContent("undefined")
+    errored.unmount()
+
+    listQuery.isError = false
+    search.params = { tab: "my" }
+    myQuery.data = myPage([evt({ id: "mine" })])
+    render(<EventsFeature />)
+    expect(screen.getByTestId("events-count")).toHaveTextContent("undefined")
+    expect(screen.getByTestId("events-total")).toHaveTextContent("undefined")
   })
 
   it("keeps pagination available and completes the dataset for a category filter", () => {

@@ -491,6 +491,35 @@ describe("useEventsListQuery queryFn branches", () => {
     expect(secondCall?.query?.cursor).toBe("cursor-2")
   })
 
+  it("exposes the first page's server total as the matching-event count", async () => {
+    allEventsMock
+      .mockResolvedValueOnce({
+        status: 200,
+        data: { ...okPage([makeEvent("total-a")], "cursor-2").data, total: 50 },
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        data: { ...okPage([makeEvent("total-b")], null).data, total: null },
+      })
+
+    const queryClient = freshClient()
+    const { result } = renderHook(() => useEventsListQuery({ language: "ru", is_active: true }), {
+      wrapper: makeWrapper(queryClient),
+    })
+
+    expect(result.current.total).toBeNull()
+    await waitFor(() => expect(result.current.total).toBe(50))
+
+    await act(async () => {
+      await result.current.fetchNextPage()
+    })
+
+    await waitFor(() => expect(result.current.events).toHaveLength(2))
+    // Later cursor pages carry no total; the first page's count still applies.
+    expect(result.current.total).toBe(50)
+    expect(result.current.pagination?.total).toBe(1)
+  })
+
   it("uses ETag only for the first page and carries the cursor on later pages", async () => {
     allEventsMock
       .mockResolvedValueOnce(okPage([makeEvent("etag-first")], "cursor-2"))

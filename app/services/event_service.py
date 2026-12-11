@@ -891,18 +891,7 @@ class EventService:
 
         qr_token = None
         if attendance:
-            updates = attendance_tokens.secret_material_updates(attendance)
-            if updates:
-                repaired = await self.repo.update_attendance(
-                    event_record.id, attendance.user_id, updates
-                )
-                if repaired is None:
-                    raise EntityNotFound("EventAttendance", attendance.id)
-                async with self.uow:
-                    await self.uow.commit()
-                await events_cache_version.increment()
-                attendance = repaired
-
+            attendance = await self._with_secret_material(event_record.id, attendance)
             qr_token = attendance_tokens.issue_token(attendance)
 
         return self.serialize_event(
@@ -913,3 +902,43 @@ class EventService:
             is_registered=attendance is not None,
             my_qr_token=qr_token,
         )
+
+    async def get_attendance_ticket(
+        self, event_id: uuid.UUID, user_id: uuid.UUID
+    ) -> schemas.EventTicketOut | None:
+        """Return the caller's own check-in ticket, or None when not registered.
+
+        The lookup is keyed by the caller's id, so it can never return another
+        attendee's registration; a visible event without that registration and
+        a missing event are indistinguishable to the caller.
+        """
+        result = await self.repo.get_event_with_details(event_id, user_id)
+        if result is None or result.user_attendance is None:
+            return None
+        attendance = await self._with_secret_material(
+            result.event.id, result.user_attendance
+        )
+        ticket = attendance_tokens.issue_ticket(attendance)
+        return schemas.EventTicketOut(
+            event_id=attendance.event_id,
+            qr_token=ticket.token,
+            short_code=ticket.short_code,
+            refresh_at=ticket.refresh_at,
+        )
+
+    async def _with_secret_material(
+        self, event_id: uuid.UUID, attendance: EventAttendanceDTO
+    ) -> EventAttendanceDTO:
+        """Persist repaired legacy QR secret material before issuing proofs."""
+        updates = attendance_tokens.secret_material_updates(attendance)
+        if not updates:
+            return attendance
+        repaired = await self.repo.update_attendance(
+            event_id, attendance.user_id, updates
+        )
+        if repaired is None:
+            raise EntityNotFound("EventAttendance", attendance.id)
+        async with self.uow:
+            await self.uow.commit()
+        await events_cache_version.increment()
+        return repaired

@@ -748,6 +748,18 @@
         "FromDishka[EventService]",
         "inject"
       ],
+      "id": "app.api.events:get_my_event_ticket:GET:/{event_id}/ticket",
+      "legacy_dependencies": [],
+      "ownership": "canonical_dishka"
+    },
+    {
+      "dishka_dependencies": [
+        "app.api.deps.auth.get_current_user_from_dishka"
+      ],
+      "dishka_signals": [
+        "FromDishka[EventService]",
+        "inject"
+      ],
       "id": "app.api.events:my_events:GET:/my",
       "legacy_dependencies": [],
       "ownership": "canonical_dishka"
@@ -1848,7 +1860,7 @@
   ],
   "schema_version": 1,
   "summary": {
-    "canonical_dishka": 143,
+    "canonical_dishka": 144,
     "public_no_db": 10,
     "websocket_session": 1,
     "worker_internal": 2
