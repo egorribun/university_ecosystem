@@ -38,6 +38,7 @@ import { RelatedEvents } from "@/components/events/RelatedEvents"
 import { EventDetailSkeleton } from "@/components/events/EventDetailSkeleton"
 import { EventDetailEditDialog } from "@/components/events/EventDetailEditDialog"
 import { canManageEvent } from "@/features/events/permissions"
+import { invalidateDashboardEvents } from "@/hooks/useDashboardEvents"
 
 // The ticket and its QR renderer load only when an attendee opens them.
 const EventTicketDialog = lazy(() =>
@@ -175,6 +176,7 @@ function EventDetailContent({ id }: { id: string }) {
     try {
       await api.delete(`/events/${id}`)
       void queryClient.invalidateQueries({ queryKey: ["events"] })
+      void invalidateDashboardEvents(queryClient)
       navigate({ to: "/events" })
     } catch (err) {
       logError("[EventDetail] Delete failed:", err)

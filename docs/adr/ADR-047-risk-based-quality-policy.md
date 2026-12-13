@@ -3993,3 +3993,31 @@ rows. This record is not scanner, hosted-check or release evidence.
 - **Inventory.** 524 dispositions, 242 baseline entries, 27 Gitleaks
   fingerprints and 15 Semgrep rows. This record is not scanner, hosted-check or
   release evidence.
+
+### auth_service.py email-change template Semgrep companion rebind (owner approved 2026-12-13)
+
+2026-12-13: owner-approved edit of `app/services/auth_service.py` for the
+email-change template. The confirmation mail for a new address was rendered
+with the password-reset template, so a user who changed their address received
+a message titled "Password reset". `AuthService.initiate_email_change` now
+passes `template="email_change"` to `send_auth_email`, which sends its own
+"confirm your new email" mail in Russian and English with the same link and
+expiry. One argument is added to one call; nothing else in the file changes.
+
+`app/services/auth_service.py` is a whole-file companion of the SHA-1
+disposition for `app/auth/security.py` in `quality/semgrep-dispositions.json`,
+so its SHA-256 changed. The owner approved a one-to-one rebind: that single
+companion digest moves from `acc255df…` to `b7154199…` (the cleanup did not touch this file), and policy record
+`432` in `quality/security-false-positive-dispositions.json` rebinds only its
+`identity.hashed_secret_bytes` to the SHA-1 of the new digest hex. Path,
+detector type, category, owner, review date, evidence and expiry
+(`2027-01-10`) are unchanged, as are the ledger row's finding, reason, line and
+span digests. A newest `_email_change_mail` layer in
+`tests/test_verify_secrets_baseline.py` chains on the cleanup layer
+(`_cleanup1212`), after the frozen-RC layer: it restores the exact predecessor
+ledger, policy bytes, record `432` and the bytes of `app/services/auth_service.py`
+before the cleanup layer judges its own generation, and its tests also prove
+that the edit is exactly the one added argument. No identity is added and no expiry is
+extended: the inventory remains 524 dispositions, 242 baseline entries, 27
+Gitleaks fingerprints and 15 Semgrep rows. This record is not scanner,
+hosted-check or release evidence.

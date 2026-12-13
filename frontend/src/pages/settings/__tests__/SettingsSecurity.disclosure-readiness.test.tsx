@@ -19,11 +19,13 @@ vi.mock("framer-motion", async () =>
 vi.mock("@/pages/settings/sections", () => ({
   EmailSection: () => null,
   PasswordSection: () => null,
+  RecoveryCodesSection: () => null,
 }))
 vi.mock("@/pages/settings/hooks", () => ({
   useEmailChange: () => ({}),
   usePasswordChange: () => ({}),
   useTotpEnrollment: () => ({ activeTotp: [] }),
+  useRecoveryCodes: () => ({}),
   useEmailMfa: () => ({
     emailChallenge: state.emailChallenge,
     emailMfaEnabled: false,

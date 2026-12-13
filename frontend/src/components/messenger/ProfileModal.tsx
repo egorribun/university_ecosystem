@@ -38,12 +38,13 @@ const getSafeAvatarHref = (rawUrl?: string | null): string | null => {
 
 interface ProfileModalProps {
   user: User | UserPublicOut | null
-  loading: boolean
-  error: string | null
+  /** Only for a profile that is fetched; the messenger shows the peer's known profile at once. */
+  loading?: boolean
+  error?: string | null
   onClose: () => void
 }
 
-export function ProfileModal({ user, loading, error, onClose }: ProfileModalProps) {
+export function ProfileModal({ user, loading = false, error = null, onClose }: ProfileModalProps) {
   const { t } = useTranslation(["messenger", "common"])
   const titleId = useId()
   const isOpen = Boolean(user || loading || error)

@@ -12,6 +12,7 @@ import {
 } from "@/components/schedule/scheduleUtils"
 import { LessonCard } from "@/components/schedule/LessonCard"
 import { useScheduleData } from "@/hooks/useScheduleData"
+import { canAddLesson, canManageLesson } from "@/features/schedule/permissions"
 import { useSchedulePage } from "@/contexts/SchedulePageContext"
 import { useScheduleDisplayPreferences } from "@/stores/scheduleUIStore"
 
@@ -59,7 +60,7 @@ export const ScheduleListView = memo(function ScheduleListView({
   const { openDialog, setAddDay } = useSchedulePage()
   const { compactMode } = useScheduleDisplayPreferences()
 
-  const canEdit = user?.role === "admin" || user?.role === "teacher"
+  const canAdd = canAddLesson(user)
 
   /* ── Group lessons by day, sorted by time (: shared utility) ── */
   const lessonsByDay = useMemo(
@@ -151,7 +152,7 @@ export const ScheduleListView = memo(function ScheduleListView({
               <Badge size="xs" variant="outline" className="font-medium opacity-70">
                 {lessons.length}
               </Badge>
-              {canEdit && (
+              {canAdd && (
                 <button
                   type="button"
                   onClick={() => handleAdd(day)}
@@ -205,7 +206,7 @@ export const ScheduleListView = memo(function ScheduleListView({
                         compact={compactMode}
                         hasNote={notesMap.get(lesson.id) ?? false}
                         onDelete={() => onDeleteLesson(lesson.id)}
-                        canEdit={canEdit}
+                        canEdit={canManageLesson(user, lesson.creator_id)}
                         getLessonTypeColor={getLessonTypeColor}
                         getLessonTypeLabel={getLessonTypeLabel}
                       />

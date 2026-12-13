@@ -441,6 +441,7 @@ describe("EventDetail", () => {
     await waitFor(() => {
       expect(mocks.delete).toHaveBeenCalledWith(`/events/${event.id}`)
       expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["events"] })
+      expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["dashboard", "events"] })
       expect(mocks.navigate).toHaveBeenCalledWith({ to: "/events" })
     })
   })

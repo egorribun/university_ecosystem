@@ -38,10 +38,8 @@ import {
   fetchLoadedChats,
   messagesQueryOptions,
 } from "@/api/hooks/messenger"
-import client from "@/api/client"
 import type { UserPublicOut } from "@/api/generated"
 import { chatDisplayInfo } from "@/components/messenger/chatDisplay"
-import type { User } from "@/types/User"
 import type { Message as UiMessage, Contact } from "@/components/messenger"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { useSessionIdentity } from "@/hooks/useSessionIdentity"
@@ -298,10 +296,7 @@ export const useMessengerController = () => {
   const [forwardSourceMessageId, setForwardSourceMessageId] = useState<string | null>(null)
 
   // Profile State
-  const [profileUser, setProfileUser] = useState<User | UserPublicOut | null>(null)
-  const [isProfileLoading, setIsProfileLoading] = useState(false)
-  const [profileError, setProfileError] = useState<string | null>(null)
-  const profileRequestIdRef = useRef(0)
+  const [profileUser, setProfileUser] = useState<UserPublicOut | null>(null)
 
   // Dialog State
   const [confirmDialog, setConfirmDialog] = useState<{
@@ -1391,10 +1386,7 @@ export const useMessengerController = () => {
   useIsomorphicLayoutEffect(() => {
     if (profileScopeRef.current === profileScopeKey) return
     profileScopeRef.current = profileScopeKey
-    profileRequestIdRef.current += 1
     setProfileUser(null)
-    setIsProfileLoading(false)
-    setProfileError(null)
   }, [profileScopeKey])
 
   const handleCreateChat = (participantId: string) => {
@@ -1557,43 +1549,18 @@ export const useMessengerController = () => {
     setShowChatMenu(false)
     const other = activeChat && getOtherParticipant(activeChat)
     if (!other) return
-    const requestId = ++profileRequestIdRef.current
-    const requestScopeKey = profileScopeKey
-    setIsProfileLoading(true)
-    setProfileError(null)
-    client
-      .get<User | UserPublicOut>(`/users/${other.id}`)
-      .then((response) => {
-        if (
-          profileRequestIdRef.current === requestId &&
-          profileScopeRef.current === requestScopeKey
-        ) {
-          setProfileUser(response.data)
-        }
-      })
-      .catch(() => {
-        if (
-          profileRequestIdRef.current === requestId &&
-          profileScopeRef.current === requestScopeKey
-        ) {
-          setProfileError(t("messenger:profileLoadError"))
-        }
-      })
-      .finally(() => {
-        if (
-          profileRequestIdRef.current === requestId &&
-          profileScopeRef.current === requestScopeKey
-        ) {
-          setIsProfileLoading(false)
-        }
-      })
+    // The chat already carries the peer's public profile; the API has no
+    // per-user read endpoint to ask again.
+    setProfileUser({
+      id: other.id,
+      full_name: other.full_name,
+      avatar_url: other.avatar_url,
+      is_active: other.is_active,
+    })
   }
 
   const handleCloseProfile = () => {
-    profileRequestIdRef.current += 1
     setProfileUser(null)
-    setIsProfileLoading(false)
-    setProfileError(null)
   }
 
   // The failed rename, add or removal; each starts clean on its next attempt.
@@ -1676,8 +1643,6 @@ export const useMessengerController = () => {
     // Profile
     profileUser,
     setProfileUser,
-    isProfileLoading,
-    profileError,
     handleViewProfile,
     handleCloseProfile,
     getOtherParticipant,

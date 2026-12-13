@@ -80,6 +80,7 @@ const lesson = (id: string, start = "09:00"): Lesson => ({
   room: "101",
   lesson_type: "lecture",
   group_id: "g1",
+  creator_id: "teacher-1",
 })
 
 const baseProps = {
@@ -90,6 +91,7 @@ const baseProps = {
   isOnline: true,
   hasSchedule: true,
   userRole: "teacher",
+  userId: "teacher-1",
   conflictedIds: new Set<string>(),
   notesMap: new Map<string, boolean>(),
   onAdd: vi.fn(),

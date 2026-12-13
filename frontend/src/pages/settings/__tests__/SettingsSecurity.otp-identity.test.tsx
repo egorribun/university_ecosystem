@@ -23,6 +23,7 @@ vi.mock("@/pages/settings/hooks", () => ({
     activeTotp: [],
     handleConfirmTotp: state.confirmTotp,
   }),
+  useRecoveryCodes: () => ({}),
   useEmailMfa: () => ({
     emailChallenge: { method: "email_otp", challenge_token: "challenge-token" },
     emailMfaBusy: false,
@@ -33,6 +34,7 @@ vi.mock("@/pages/settings/hooks", () => ({
 vi.mock("@/pages/settings/sections", () => ({
   EmailSection: () => null,
   PasswordSection: () => null,
+  RecoveryCodesSection: () => null,
 }))
 vi.mock("@/components/settings", () => ({
   Alert: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,

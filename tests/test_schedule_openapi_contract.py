@@ -45,3 +45,26 @@ def test_schedule_update_conflict_artifacts_match_the_live_schema() -> None:
     assert "  409: {" in errors
     assert "    detail: string" in errors
     assert "    status: 409" in errors
+
+
+def test_schedule_lessons_document_their_creator_in_all_artifacts() -> None:
+    expected = app.openapi()["components"]["schemas"]["ScheduleOut"]["properties"][
+        "creator_id"
+    ]
+    assert expected == {
+        "anyOf": [{"type": "string", "format": "uuid"}, {"type": "null"}],
+        "title": "Creator Id",
+    }
+    for artifact in (
+        "frontend/openapi.json",
+        "tests/contracts/snapshots/api_openapi_v1.json",
+    ):
+        schema = json.loads((ROOT / artifact).read_text(encoding="utf-8"))
+        properties = schema["components"]["schemas"]["ScheduleOut"]["properties"]
+        assert properties["creator_id"] == expected
+
+    generated = (ROOT / "frontend/src/api/generated/types.gen.ts").read_text(
+        encoding="utf-8"
+    )
+    lesson = generated.split("export type ScheduleOut = {", 1)[1].split("\n}\n", 1)[0]
+    assert "  creator_id?: string | null" in lesson

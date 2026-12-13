@@ -277,6 +277,7 @@ export function ScheduleMobileView({
                   isOnline={isOnline}
                   hasSchedule={rawSchedule.length > 0}
                   userRole={user?.role}
+                  userId={user?.id}
                   conflictedIds={conflictedIds}
                   compact={compactMode}
                   currentLessonId={currentLesson?.id}

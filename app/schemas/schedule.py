@@ -183,3 +183,6 @@ class ScheduleUpdate(BaseModel):
 class ScheduleOut(OrmModel, ScheduleBase):
     id: uuid.UUID
     lesson_type_display: str | None = None
+    # Who created the lesson. A non-admin may change only their own lessons.
+    # Reads redact it for viewers who cannot change lessons.
+    creator_id: uuid.UUID | None = None

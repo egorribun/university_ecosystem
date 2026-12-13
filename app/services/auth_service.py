@@ -470,6 +470,7 @@ class AuthService:
             else "",
             locale,
             encrypted_link=True,
+            template="email_change",
         )
 
         self.audit.log(

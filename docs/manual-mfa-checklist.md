@@ -51,9 +51,10 @@ The API operations are `POST /api/v1/auth/mfa/email/enable`,
    enrolled factors (TOTP and/or email OTP).
 2. Submit an invalid code and confirm that the remaining-attempt feedback is
    localized and that access is not granted.
-3. Generate recovery codes from the security settings after fresh MFA. Verify
-   that the codes are shown once, are not returned by later API responses, and
-   that the UI instructs the tester to store them safely.
+3. Generate recovery codes from Settings, Security, Recovery codes (shown once
+   an authenticator or email factor exists) after fresh MFA. Verify that the
+   codes are shown once, can be copied or downloaded, are not returned by later
+   API responses, and that the UI instructs the tester to store them safely.
 4. Use one recovery code for a login or step-up challenge. Confirm that it is
    accepted once and rejected if immediately reused.
 5. Verify that the remaining-code state is refreshed after successful use.

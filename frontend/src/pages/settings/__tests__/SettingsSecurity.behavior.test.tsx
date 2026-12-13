@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   password: {} as Record<string, unknown>,
   totp: {} as Record<string, unknown>,
   emailMfa: {} as Record<string, unknown>,
+  recovery: {} as Record<string, unknown>,
 }))
 
 vi.mock("react-i18next", () => ({
@@ -28,6 +29,7 @@ vi.mock("@/pages/settings/hooks", () => ({
   usePasswordChange: () => mocks.password,
   useTotpEnrollment: () => mocks.totp,
   useEmailMfa: () => mocks.emailMfa,
+  useRecoveryCodes: () => mocks.recovery,
 }))
 
 vi.mock("@/pages/settings/sections", () => ({
@@ -45,6 +47,39 @@ vi.mock("@/pages/settings/sections", () => ({
         email-submit
       </button>
       {children}
+    </section>
+  ),
+  RecoveryCodesSection: ({
+    codes,
+    codesLeft,
+    busy,
+    identityPending,
+    error,
+    onGenerate,
+    onDismiss,
+  }: {
+    codes: string[] | null
+    codesLeft: number
+    busy: boolean
+    identityPending: boolean
+    error: string | null
+    onGenerate: () => void
+    onDismiss: () => void
+  }) => (
+    <section
+      data-testid="recovery-section"
+      data-codes={codes?.join(",") ?? ""}
+      data-left={codesLeft}
+      data-busy={String(busy)}
+      data-identity-pending={String(identityPending)}
+      data-error={error ?? ""}
+    >
+      <button type="button" onClick={onGenerate}>
+        recovery-generate
+      </button>
+      <button type="button" onClick={onDismiss}>
+        recovery-dismiss
+      </button>
     </section>
   ),
   PasswordSection: ({
@@ -185,6 +220,15 @@ const makeEmailMfaState = () => ({
   handleDisableEmailMfa: vi.fn(),
 })
 
+const makeRecoveryState = () => ({
+  recoveryCodes: null,
+  recoveryBusy: false,
+  recoveryError: null,
+  recoveryCodesLeft: 3,
+  handleGenerateRecoveryCodes: vi.fn(),
+  handleDismissRecoveryCodes: vi.fn(),
+})
+
 const renderSecurity = (isActive = true) =>
   render(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive={isActive} />)
 
@@ -194,9 +238,50 @@ beforeEach(() => {
   mocks.password = makePasswordState()
   mocks.totp = makeTotpState()
   mocks.emailMfa = makeEmailMfaState()
+  mocks.recovery = makeRecoveryState()
 })
 
 describe("SettingsSecurity", () => {
+  it("offers recovery codes only once a second factor is set up", () => {
+    const { rerender } = renderSecurity()
+    expect(screen.queryByTestId("recovery-section")).not.toBeInTheDocument()
+
+    mocks.totp = {
+      ...makeTotpState(),
+      activeTotp: [{ id: "totp-1", label: "", created_at: "2026-01-01T00:00:00Z" }],
+    }
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    expect(screen.getByTestId("recovery-section")).toBeInTheDocument()
+
+    mocks.totp = makeTotpState()
+    mocks.emailMfa = { ...makeEmailMfaState(), emailMfaEnabled: true }
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    expect(screen.getByTestId("recovery-section")).toBeInTheDocument()
+  })
+
+  it("wires the recovery codes state and actions into their section", () => {
+    mocks.emailMfa = { ...makeEmailMfaState(), emailMfaEnabled: true }
+    mocks.recovery = {
+      ...makeRecoveryState(),
+      recoveryCodes: ["AAAA-BBBB-CCCC-DDDD", "1111-2222-3333-4444"],
+      recoveryBusy: true,
+      recoveryError: "Too many requests",
+    }
+    renderSecurity()
+
+    const section = screen.getByTestId("recovery-section")
+    expect(section).toHaveAttribute("data-codes", "AAAA-BBBB-CCCC-DDDD,1111-2222-3333-4444")
+    expect(section).toHaveAttribute("data-left", "3")
+    expect(section).toHaveAttribute("data-busy", "true")
+    expect(section).toHaveAttribute("data-identity-pending", "false")
+    expect(section).toHaveAttribute("data-error", "Too many requests")
+
+    fireEvent.click(screen.getByRole("button", { name: "recovery-generate" }))
+    fireEvent.click(screen.getByRole("button", { name: "recovery-dismiss" }))
+    expect(mocks.recovery.handleGenerateRecoveryCodes).toHaveBeenCalledWith()
+    expect(mocks.recovery.handleDismissRecoveryCodes).toHaveBeenCalledTimes(1)
+  })
+
   it("renders delegated sections and forwards email/password actions", () => {
     renderSecurity()
 

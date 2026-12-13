@@ -44,6 +44,7 @@ const lessonA = {
   room: "101",
   lesson_type: "lecture",
   group_id: "group-a",
+  creator_id: accountA.id,
 }
 const lessonB = { ...lessonA, id: "lesson-b", subject: "Group B lesson", group_id: "group-b" }
 

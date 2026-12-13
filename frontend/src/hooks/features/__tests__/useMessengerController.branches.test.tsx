@@ -1837,153 +1837,97 @@ describe("useMessengerController — branch top-up", () => {
     })
   })
 
-  describe("profile modal (1010-1027)", () => {
-    it("handleViewProfile loads the peer profile on success + closes the menu", async () => {
-      seedChat()
-      mocks.apiClient.get.mockResolvedValue({ data: { id: "peer", full_name: "Peer" } })
+  describe("profile modal", () => {
+    const PEER = {
+      id: "peer",
+      full_name: "Peer",
+      avatar_url: "/static/peer.png",
+      is_active: true,
+    }
+    const seedPeerChat = (chatId = "chat-1") => {
+      mocks.paramsRef.current = { chatId }
+      mocks.chatApi.getChats.mockResolvedValue({
+        items: [
+          { id: chatId, participants: [{ id: "current-user-id" }, PEER], unread_count: 0 },
+          {
+            id: "chat-2",
+            participants: [{ id: "current-user-id" }, { ...PEER, id: "peer-2" }],
+            unread_count: 0,
+          },
+        ],
+        has_more: false,
+        next_cursor: null,
+      })
+    }
+
+    it("shows the peer's profile from the chat at once and closes the menu", async () => {
+      seedPeerChat()
       const { result } = renderHook(() => useMessengerController(), { wrapper })
       await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
+      mocks.apiClient.get.mockClear()
 
       act(() => result.current.setShowChatMenu(true))
+      act(() => result.current.handleViewProfile())
 
-      await act(async () => {
-        result.current.handleViewProfile()
-      })
-
-      await waitFor(() => {
-        expect(result.current.profileUser).toEqual({ id: "peer", full_name: "Peer" })
-      })
-      expect(mocks.apiClient.get).toHaveBeenCalledWith("/users/peer")
+      expect(result.current.profileUser).toEqual(PEER)
       expect(result.current.showChatMenu).toBe(false)
-      expect(result.current.isProfileLoading).toBe(false)
-      expect(result.current.profileError).toBeNull()
-    })
-
-    it("handleViewProfile sets profileError on fetch failure", async () => {
-      seedChat()
-      mocks.apiClient.get.mockRejectedValue(new Error("boom"))
-      const { result } = renderHook(() => useMessengerController(), { wrapper })
-      await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
-
-      await act(async () => {
-        result.current.handleViewProfile()
-      })
-
-      await waitFor(() => {
-        expect(result.current.profileError).toBe("messenger:profileLoadError")
-      })
-      expect(result.current.isProfileLoading).toBe(false)
-      expect(result.current.profileUser).toBeNull()
-    })
-
-    it("handleViewProfile is a no-op when there is no other participant", () => {
-      const { result } = renderHook(() => useMessengerController(), { wrapper })
-      act(() => result.current.handleViewProfile())
+      // The API has no read endpoint for another user, so nothing is requested.
       expect(mocks.apiClient.get).not.toHaveBeenCalled()
-      expect(result.current.isProfileLoading).toBe(false)
     })
 
-    it("handleCloseProfile resets all profile state", async () => {
+    it("shows what the chat knows of a peer without a name or avatar", async () => {
       seedChat()
-      mocks.apiClient.get.mockResolvedValue({ data: { id: "peer", full_name: "Peer" } })
-      const { result } = renderHook(() => useMessengerController(), { wrapper })
-      await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
-
-      await act(async () => {
-        result.current.handleViewProfile()
-      })
-      await waitFor(() => expect(result.current.profileUser).not.toBeNull())
-
-      act(() => result.current.handleCloseProfile())
-      expect(result.current.profileUser).toBeNull()
-      expect(result.current.isProfileLoading).toBe(false)
-      expect(result.current.profileError).toBeNull()
-    })
-
-    it("keeps the profile modal closed when its request resolves after close", async () => {
-      seedChat()
-      let resolveProfile!: (response: { data: { id: string; full_name: string } }) => void
-      const profileRequest = new Promise<{ data: { id: string; full_name: string } }>((resolve) => {
-        resolveProfile = resolve
-      })
-      mocks.apiClient.get.mockReturnValue(profileRequest)
       const { result } = renderHook(() => useMessengerController(), { wrapper })
       await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
 
       act(() => result.current.handleViewProfile())
-      expect(result.current.isProfileLoading).toBe(true)
 
-      act(() => result.current.handleCloseProfile())
-      expect(result.current.profileUser).toBeNull()
-      expect(result.current.isProfileLoading).toBe(false)
-
-      await act(async () => {
-        resolveProfile({ data: { id: "peer", full_name: "Peer" } })
-        await profileRequest
-        await Promise.resolve()
-      })
-
-      expect(result.current.profileUser).toBeNull()
-      expect(result.current.isProfileLoading).toBe(false)
-      expect(result.current.profileError).toBeNull()
+      expect(result.current.profileUser).toMatchObject({ id: "peer", full_name: "Peer" })
     })
 
-    it("ignores a pending profile result after the selected chat changes", async () => {
-      seedChat()
-      let resolveProfile!: (response: { data: { id: string; full_name: string } }) => void
-      const profileRequest = new Promise<{ data: { id: string; full_name: string } }>((resolve) => {
-        resolveProfile = resolve
-      })
-      mocks.apiClient.get.mockReturnValue(profileRequest)
+    it("is a no-op when there is no other participant", () => {
+      const { result } = renderHook(() => useMessengerController(), { wrapper })
+      act(() => result.current.handleViewProfile())
+      expect(result.current.profileUser).toBeNull()
+    })
+
+    it("closes the profile", async () => {
+      seedPeerChat()
+      const { result } = renderHook(() => useMessengerController(), { wrapper })
+      await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
+      act(() => result.current.handleViewProfile())
+      expect(result.current.profileUser).not.toBeNull()
+
+      act(() => result.current.handleCloseProfile())
+
+      expect(result.current.profileUser).toBeNull()
+    })
+
+    it("closes the profile when the selected chat changes", async () => {
+      seedPeerChat()
       const { result, rerender } = renderHook(() => useMessengerController(), { wrapper })
       await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
-
       act(() => result.current.handleViewProfile())
-      expect(result.current.isProfileLoading).toBe(true)
+      expect(result.current.profileUser).toEqual(PEER)
 
       mocks.paramsRef.current = { chatId: "chat-2" }
       rerender()
+
       await waitFor(() => expect(result.current.selectedChatId).toBe("chat-2"))
       expect(result.current.profileUser).toBeNull()
-      expect(result.current.isProfileLoading).toBe(false)
-      expect(result.current.profileError).toBeNull()
-
-      await act(async () => {
-        resolveProfile({ data: { id: "peer", full_name: "Peer" } })
-        await profileRequest
-        await Promise.resolve()
-      })
-
-      expect(result.current.profileUser).toBeNull()
-      expect(result.current.isProfileLoading).toBe(false)
-      expect(result.current.profileError).toBeNull()
     })
 
-    it("ignores a pending profile result after the selected chat loses its peer", async () => {
-      seedChat()
-      let resolveOldPeer!: (response: { data: { id: string; full_name: string } }) => void
-      const oldPeerRequest = new Promise<{ data: { id: string; full_name: string } }>((resolve) => {
-        resolveOldPeer = resolve
-      })
-      mocks.apiClient.get.mockReturnValueOnce(oldPeerRequest)
-
+    it("closes the profile when the selected chat loses its peer", async () => {
+      seedPeerChat()
       const { queryClient, HookWrapper } = createQueryHarness()
       const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
       await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
-
       act(() => result.current.handleViewProfile())
-      expect(mocks.apiClient.get).toHaveBeenNthCalledWith(1, "/users/peer")
-      expect(result.current.isProfileLoading).toBe(true)
+      expect(result.current.profileUser).toEqual(PEER)
 
       act(() => {
         queryClient.setQueryData(["chats"], {
-          items: [
-            {
-              id: "chat-1",
-              participants: [{ id: "current-user-id" }],
-              unread_count: 0,
-            },
-          ],
+          items: [{ id: "chat-1", participants: [{ id: "current-user-id" }], unread_count: 0 }],
           has_more: false,
           next_cursor: null,
         })
@@ -1992,96 +1936,23 @@ describe("useMessengerController — branch top-up", () => {
       await waitFor(() =>
         expect(result.current.getOtherParticipant(result.current.activeChat!)).toBeUndefined()
       )
-      expect(result.current.activeChat?.id).toBe("chat-1")
       expect(result.current.profileUser).toBeNull()
-      expect(result.current.isProfileLoading).toBe(false)
-      expect(result.current.profileError).toBeNull()
-
-      await act(async () => {
-        resolveOldPeer({ data: { id: "peer", full_name: "Old Peer" } })
-        await oldPeerRequest
-        await Promise.resolve()
-      })
-
-      expect(result.current.profileUser).toBeNull()
-      expect(result.current.isProfileLoading).toBe(false)
-      expect(result.current.profileError).toBeNull()
 
       act(() => result.current.handleViewProfile())
-      expect(mocks.apiClient.get).toHaveBeenCalledTimes(1)
       expect(result.current.profileUser).toBeNull()
-      expect(result.current.isProfileLoading).toBe(false)
-      expect(result.current.profileError).toBeNull()
     })
 
-    it("ignores a stale profile rejection after the authenticated user changes", async () => {
-      seedChat()
-      let rejectProfile!: (reason: Error) => void
-      const profileRequest = new Promise<{ data: { id: string; full_name: string } }>(
-        (_, reject) => {
-          rejectProfile = reject
-        }
-      )
-      mocks.apiClient.get.mockReturnValue(profileRequest)
+    it("closes the profile when the authenticated user changes", async () => {
+      seedPeerChat()
       const { result, rerender } = renderHook(() => useMessengerController(), { wrapper })
       await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
-
       act(() => result.current.handleViewProfile())
-      expect(result.current.isProfileLoading).toBe(true)
+      expect(result.current.profileUser).toEqual(PEER)
 
       mocks.authUserRef.current = { ...mocks.testUser, id: "new-account-id" }
       rerender()
-      expect(result.current.profileUser).toBeNull()
-      expect(result.current.isProfileLoading).toBe(false)
-      expect(result.current.profileError).toBeNull()
-
-      await act(async () => {
-        rejectProfile(new Error("old profile request failed"))
-        await profileRequest.catch(() => undefined)
-        await Promise.resolve()
-      })
 
       expect(result.current.profileUser).toBeNull()
-      expect(result.current.isProfileLoading).toBe(false)
-      expect(result.current.profileError).toBeNull()
-    })
-
-    it("does not let an older overlapping request clear the newest request's loading state", async () => {
-      seedChat()
-      let resolveFirst!: (response: { data: { id: string; full_name: string } }) => void
-      let resolveSecond!: (response: { data: { id: string; full_name: string } }) => void
-      const firstRequest = new Promise<{ data: { id: string; full_name: string } }>((resolve) => {
-        resolveFirst = resolve
-      })
-      const secondRequest = new Promise<{ data: { id: string; full_name: string } }>((resolve) => {
-        resolveSecond = resolve
-      })
-      mocks.apiClient.get.mockReturnValueOnce(firstRequest).mockReturnValueOnce(secondRequest)
-      const { result } = renderHook(() => useMessengerController(), { wrapper })
-      await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
-
-      act(() => result.current.handleViewProfile())
-      act(() => result.current.handleViewProfile())
-      expect(result.current.isProfileLoading).toBe(true)
-
-      await act(async () => {
-        resolveFirst({ data: { id: "older-peer", full_name: "Older Peer" } })
-        await firstRequest
-        await Promise.resolve()
-      })
-
-      expect(result.current.profileUser).toBeNull()
-      expect(result.current.isProfileLoading).toBe(true)
-
-      await act(async () => {
-        resolveSecond({ data: { id: "peer", full_name: "Peer" } })
-        await secondRequest
-        await Promise.resolve()
-      })
-
-      expect(result.current.profileUser).toEqual({ id: "peer", full_name: "Peer" })
-      expect(result.current.isProfileLoading).toBe(false)
-      expect(result.current.profileError).toBeNull()
     })
   })
 
@@ -2865,8 +2736,6 @@ describe("useMessengerController — branch top-up", () => {
       replyingTo: null,
       forwardSourceMessageId: null,
       profileUser: null,
-      isProfileLoading: false,
-      profileError: null,
       confirmDialog: null,
       showGroupInfo: false,
       isLoadingOlderMessages: false,

@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/EmptyState"
 import { OfflineFallback } from "@/components/feedback/OfflineFallback"
 
 import { type Lesson, type LessonTypeLabelResolver, minutesDiff } from "./scheduleUtils"
+import { canAddLesson, canManageLesson } from "@/features/schedule/permissions"
 import { LessonCard } from "./LessonCard"
 import { DraggableLessonCard } from "./DraggableLessonCard"
 
@@ -31,10 +32,10 @@ export function shouldCelebrateDay(
   return dayComplete && isToday && !alreadyCelebrated && lessonCount > 0
 }
 
-/** Extracted so DndContext only mounts when canEdit */
+/** Extracted so DndContext only mounts when a lesson is editable */
 function LessonList({
   lessons,
-  canEdit,
+  canEditLesson,
   compact,
   conflictedIds,
   currentLessonId,
@@ -48,7 +49,7 @@ function LessonList({
   lessonIds,
 }: {
   lessons: Lesson[]
-  canEdit: boolean
+  canEditLesson: (lesson: Lesson) => boolean
   compact: boolean
   conflictedIds: Set<string>
   currentLessonId?: string
@@ -69,6 +70,7 @@ function LessonList({
     const gap = prev ? minutesDiff(prev.end_time, lesson.start_time) : 0
     const isConflict = conflictedIds.has(lesson.id)
     const isCurrent = lesson.id === currentLessonId
+    const canEdit = canEditLesson(lesson)
     const sharedProps = {
       lesson,
       isConflict,
@@ -113,7 +115,7 @@ function LessonList({
     )
   })
 
-  if (!canEdit) {
+  if (!lessons.some(canEditLesson)) {
     return <div className="flex flex-col gap-3.5">{cardElements}</div>
   }
 
@@ -142,6 +144,7 @@ interface DayColumnProps {
   isOnline: boolean
   hasSchedule: boolean
   userRole?: string
+  userId?: string
   conflictedIds: Set<string>
   compact?: boolean
   currentLessonId?: string
@@ -172,6 +175,7 @@ export function DayColumn({
   isOnline,
   hasSchedule,
   userRole,
+  userId,
   conflictedIds,
   compact = false,
   currentLessonId,
@@ -189,10 +193,11 @@ export function DayColumn({
 }: DayColumnProps) {
   const { t } = useTranslation(["schedule", "common"])
 
-  const canEdit = userRole === "admin" || userRole === "teacher"
+  const viewer = { id: userId, role: userRole }
+  const canEditLesson = (lesson: Lesson) => canManageLesson(viewer, lesson.creator_id)
   // The list is tiny (one day only); deriving IDs directly avoids retaining a
   // stale memo when a schedule update replaces the lesson array in place.
-  const lessonIds = lessons.map((lesson) => lesson.id)
+  const lessonIds = lessons.filter(canEditLesson).map((lesson) => lesson.id)
 
   // Celebration: show confetti once when today's lessons are all done
   const celebratedRef = useRef(false)
@@ -278,7 +283,7 @@ export function DayColumn({
             {lessons.length}
           </Badge>
         )}
-        {(userRole === "admin" || userRole === "teacher") && (
+        {canAddLesson(viewer) && (
           <button
             type="button"
             id={`add-lesson-${day}`}
@@ -311,7 +316,7 @@ export function DayColumn({
         /* DndContext only rendered when canEdit — avoids pointer listeners + collision setup for viewers */
         <LessonList
           lessons={lessons}
-          canEdit={canEdit}
+          canEditLesson={canEditLesson}
           compact={compact}
           conflictedIds={conflictedIds}
           currentLessonId={currentLessonId}
