@@ -18,22 +18,6 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSIONS = ROOT / "alembic" / "versions"
 MIGRATION_PATH = VERSIONS / "202612130001_bound_text_columns_and_add_checks.py"
 
-# Text columns that receive no bound: no request schema limits what clients or the
-# Spotify API store in them.
-UNBOUNDED_COLUMNS = frozenset(
-    {
-        ("attachments", "filename"),
-        ("spotify_integrations", "spotify_user_id"),
-        ("spotify_integrations", "scope"),
-        ("spotify_integrations", "display_name"),
-        ("spotify_integrations", "last_track_id"),
-        ("spotify_integrations", "last_track_name"),
-        ("spotify_integrations", "last_artist_name"),
-        ("spotify_integrations", "last_album_name"),
-        ("spotify_integrations", "last_track_url"),
-        ("spotify_integrations", "last_album_image_url"),
-    }
-)
 # Columns whose closed vocabulary CHECK already bounds the length.
 VOCABULARY_COLUMNS = frozenset(
     {
@@ -183,12 +167,19 @@ def test_bounded_column_is_an_unbounded_string_with_a_matching_check(
     )
 
 
-@pytest.mark.parametrize(("table", "column"), sorted(UNBOUNDED_COLUMNS))
-def test_unbounded_column_has_no_length_or_check(table: str, column: str) -> None:
-    mapped = models.Base.metadata.tables[table].c[column]
-    assert type(mapped.type) is sa.String
-    assert mapped.type.length is None
-    assert (table, f"ck_{table}_{column}_max_length") not in _model_checks()
+def test_no_text_column_is_left_without_a_bound() -> None:
+    """A new ``String()`` column needs a length CHECK (and so a migration) or a vocabulary CHECK."""
+    checks = _model_checks()
+    unbounded = [
+        f"{table.name}.{column.name}"
+        for table in models.Base.metadata.tables.values()
+        for column in table.columns
+        if type(column.type) is sa.String
+        and column.type.length is None
+        and (table.name, f"ck_{table.name}_{column.name}_max_length") not in checks
+        and (table.name, column.name) not in VOCABULARY_COLUMNS
+    ]
+    assert unbounded == []
 
 
 @pytest.mark.parametrize(("table", "column"), sorted(VOCABULARY_COLUMNS))

@@ -531,19 +531,30 @@ Revision `202612130001` and the models now agree:
   touch the four `events` columns that the generated `events.search_vector`
   reads. `app/models/constraints.py` builds the constraint for the models; the
   revision repeats the literal limits and a test compares the two.
-- 41 columns get a bound at least as large as every request schema and
+- 51 columns get a bound at least as large as every request schema and
   server-side writer allows. `notifications.title` and `title_en` get 1024
   because a generated title is a template prefix plus a source title of up to
   512 characters. `schedule.weekday`, `schedule.parity` and
   `invite_codes.role` are bounded by their closed-vocabulary CHECKs.
-- Ten columns stay unbounded in the models and the database: the client's
-  attachment file name and nine Spotify API values. No request schema or writer
-  bounds them, so a limit would turn accepted input into a 500.
+- The last ten columns were first left unbounded because no schema limited them;
+  the owner then approved bounding them as a one-time v1 input-bound exception
+  (2026-12-13, recorded in `docs/api_versioning.md`):
+  - `attachments.filename` is 255 characters, the file-name limit of NTFS, ext4
+    and APFS, so no browser file input can send a longer name. The chat send
+    route answers 422 for a longer one before any storage or scan work.
+  - The nine `spotify_integrations` columns hold text the Spotify Web API returns
+    and cannot be rejected as client input, so `app/api/spotify.py` fits each
+    value to its bound: display text is cut, identifiers and URLs are kept whole
+    or dropped, an artist list keeps whole names, and a token response with an
+    oversized scope is refused. Bounds: user ID 128, track ID 64 (22-character
+    base-62 in practice), scope 1024 (all 24 documented scopes are 490
+    characters), display name 256, track, artist list and album names 512, URLs
+    2048.
 - The revision adds each CHECK `NOT VALID` and validates it. A preflight first
   raises, without changing anything, when a bounded column is not
   `character varying`, a value exceeds its bound or a row violates a domain CHECK,
   and it names each offender. Nothing is truncated.
-- The revision is reversible: its downgrade drops only the 45 constraints and
+- The revision is reversible: its downgrade drops only the 55 constraints and
   cannot fail on data. The planner's safe target stays the baseline, and the
   boundary above does not move. After a downgrade, rows that violate a bound can
   be written, and a later upgrade refuses them until they are corrected.
@@ -552,7 +563,9 @@ Revision `202612130001` and the models now agree:
 models and one with `alembic upgrade head`, then compares character column types
 and CHECK constraints in both catalogs. The only differences it allows are the
 `IS NOT NULL` checks that exist solely in the migrations. The same comparison
-reports exactly the 54 lengths and five CHECKs on the previous head.
+reports exactly the 54 lengths and five CHECKs on the previous head. The revision
+was amended before any deployment to cover the ten columns above, so it is still
+one revision.
 `alembic check` stays lenient because the baseline proof runs it against the
 baseline schema with the historical models, which differ in those lengths by
 construction.

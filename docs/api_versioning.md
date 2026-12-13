@@ -141,3 +141,16 @@ Validation messages use the existing schema-level translation convention:
 without request locale context, they default to English. Both English and
 Russian dictionary entries exist; this change does not add Accept-Language
 propagation into Pydantic validation.
+
+## One-time v1 input-bound exception: chat attachment file names (2026-12-13)
+
+The owner approved bounding `attachments.filename` at 255 characters in the
+existing v1 API. `POST /api/v1/chats/{chat_id}/messages` answers HTTP 422 with
+`errors.files.filename_too_long` when an uploaded part's file name is longer, before
+any scan or storage work; earlier requests with such a name were accepted. NTFS,
+ext4 and APFS cap a name at 255 characters, so a browser file input cannot send
+one, and no request or response schema changes. The same revision
+(`202612130001`) bounds the nine `spotify_integrations` text columns, whose values
+come from the Spotify API rather than from a client request; the writer fits them
+to their bounds and no request is affected. This exception is limited to the
+attachment file name and does not authorize other breaking v1 changes.

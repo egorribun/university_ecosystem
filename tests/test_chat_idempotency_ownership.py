@@ -210,7 +210,7 @@ async def test_upload_outliving_pending_lease_cannot_replace_completed_retry(
             chat_id,
             user,
             "hello",
-            [SimpleNamespace(size=1)],
+            [SimpleNamespace(filename="a.txt", size=1)],
             "en",
             idempotency_key="same",
         )
@@ -249,7 +249,7 @@ async def test_simultaneous_send_loser_cannot_insert_or_change_owner(redis):
             chat_id,
             user,
             "hello",
-            [SimpleNamespace(size=1)],
+            [SimpleNamespace(filename="a.txt", size=1)],
             "en",
             idempotency_key="same",
         )
@@ -303,7 +303,7 @@ async def test_expired_owner_neither_deletes_nor_promotes_replacement(redis, fai
                 chat_id,
                 user,
                 "hello",
-                [SimpleNamespace(size=1)],
+                [SimpleNamespace(filename="a.txt", size=1)],
                 "en",
                 idempotency_key="same",
             )
@@ -313,7 +313,7 @@ async def test_expired_owner_neither_deletes_nor_promotes_replacement(redis, fai
                 chat_id,
                 user,
                 "hello",
-                [SimpleNamespace(size=1)],
+                [SimpleNamespace(filename="a.txt", size=1)],
                 "en",
                 idempotency_key="same",
             )
@@ -463,7 +463,7 @@ async def test_simultaneous_dispatchers_persist_one_real_message(
                 chat_id,
                 user,
                 "only once",
-                [SimpleNamespace(size=1)],
+                [SimpleNamespace(filename="a.txt", size=1)],
                 "en",
                 idempotency_key="same",
             )
