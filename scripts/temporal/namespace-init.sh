@@ -15,6 +15,17 @@ if [ ! -d /run/temporal-bootstrap-runtime ] || [ ! -w /run/temporal-bootstrap-ru
 fi
 set +x
 umask 077
+# The production overlay serves the frontend over TLS and passes the CA that
+# signed its certificate; development stacks leave this unset and stay plaintext.
+tls_ca=${TEMPORAL_TLS_CA_FILE:-}
+tls_disabled=true
+if [ -n "$tls_ca" ]; then
+  if [ ! -s "$tls_ca" ] || [ ! -r "$tls_ca" ]; then
+    echo '[temporal-namespace-init] TLS trust anchor unavailable' >&2
+    exit 1
+  fi
+  tls_disabled=false
+fi
 worker_length=$(wc -c < "$worker_key")
 if [ "$worker_length" -gt 4096 ]; then
   echo '[temporal-namespace-init] worker credential is invalid' >&2
@@ -26,13 +37,17 @@ case "$worker_token" in
 esac
 trap 'rm -f "$worker_profile"' 0
 trap 'exit 1' HUP INT TERM
-printf "[profile.default]\naddress = '127.0.0.1:7233'\nnamespace = 'default'\napi_key = '%s'\n[profile.default.tls]\ndisabled = true\n" "$worker_token" > "$worker_profile"
+printf "[profile.default]\naddress = '127.0.0.1:7233'\nnamespace = 'default'\napi_key = '%s'\n[profile.default.tls]\ndisabled = %s\n" "$worker_token" "$tls_disabled" > "$worker_profile"
 unset worker_token
 
 # No inherited environment may redirect the profile, address, TLS, or API key.
 # The pinned image puts the CLI at /usr/local/bin/temporal.
 run_temporal() {
-  env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp temporal "$@" >/dev/null 2>&1
+  if [ -n "$tls_ca" ]; then
+    env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp temporal "$@" --tls --tls-ca-path "$tls_ca" --tls-server-name temporal >/dev/null 2>&1
+  else
+    env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp temporal "$@" --tls=false >/dev/null 2>&1
+  fi
 }
 
 # Suppress CLI diagnostics, which are not a guaranteed secret-safe API. Flags
@@ -41,7 +56,7 @@ ready=false
 # Try existing least-privileged credentials first. With no admin profile, retry
 # across the 60s JWKS refresh; with a fresh admin profile, proceed immediately.
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24; do
-  if run_temporal operator namespace describe --config-file "$worker_profile" --address 127.0.0.1:7233 --tls=false --command-timeout 2s --namespace default; then
+  if run_temporal operator namespace describe --config-file "$worker_profile" --address 127.0.0.1:7233 --command-timeout 2s --namespace default; then
     exit 0
   fi
   if [ -s "$profile" ]; then break; fi
@@ -54,7 +69,7 @@ fi
 
 # 24 * (2s command + 3s delay) = at most 120s, spanning a 60s JWKS refresh.
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24; do
-  if run_temporal operator cluster health --config-file "$profile" --address 127.0.0.1:7233 --tls=false --command-timeout 2s; then
+  if run_temporal operator cluster health --config-file "$profile" --address 127.0.0.1:7233 --command-timeout 2s; then
     ready=true
     break
   fi
@@ -68,13 +83,13 @@ fi
 # 12 * (3 commands * 2s + 2s delay) = at most 96s. Success always requires
 # an authenticated describe; a failed create alone is never treated as success.
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-  if run_temporal operator namespace describe --config-file "$profile" --address 127.0.0.1:7233 --tls=false --command-timeout 2s --namespace default; then
+  if run_temporal operator namespace describe --config-file "$profile" --address 127.0.0.1:7233 --command-timeout 2s --namespace default; then
     exit 0
   fi
-  if run_temporal operator namespace create --config-file "$profile" --address 127.0.0.1:7233 --tls=false --command-timeout 2s --namespace default --retention 24h; then
+  if run_temporal operator namespace create --config-file "$profile" --address 127.0.0.1:7233 --command-timeout 2s --namespace default --retention 24h; then
     :
   fi
-  if run_temporal operator namespace describe --config-file "$profile" --address 127.0.0.1:7233 --tls=false --command-timeout 2s --namespace default; then
+  if run_temporal operator namespace describe --config-file "$profile" --address 127.0.0.1:7233 --command-timeout 2s --namespace default; then
     exit 0
   fi
   sleep 2

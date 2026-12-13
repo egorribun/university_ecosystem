@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	pb "github.com/university-ecosystem/core/gen/go/file_processor/v1"
 	"github.com/university-ecosystem/services/pkg/logging"
 	"google.golang.org/grpc"
@@ -710,4 +712,51 @@ type mockFileProcessingClientWithCtx struct {
 func (m *mockFileProcessingClientWithCtx) ProcessFile(ctx context.Context, in *pb.ProcessFileRequest, opts ...grpc.CallOption) (*pb.ProcessFileResponse, error) {
 	m.onCall(ctx)
 	return m.mockClient.ProcessFile(ctx, in, opts...)
+}
+
+func TestReadinessHandlerReportsDegradedDependencies(t *testing.T) {
+	serving := &fakeReadinessClient{response: &grpc_health_v1.HealthCheckResponse{Status: grpc_health_v1.HealthCheckResponse_SERVING}}
+	ready := func() bool { return true }
+	notReady := func() bool { return false }
+
+	for name, testCase := range map[string]struct {
+		checks       []ReadinessCheck
+		wantStatus   int
+		wantDegraded []string
+	}{
+		"all dependencies ready": {
+			checks:     []ReadinessCheck{{Name: "rate_limit_redis", Ready: ready}, {Name: "revocation_redis", Ready: ready}},
+			wantStatus: http.StatusOK,
+		},
+		"rate limiter on the in-memory fallback": {
+			checks:       []ReadinessCheck{{Name: "rate_limit_redis", Ready: notReady}, {Name: "revocation_redis", Ready: ready}},
+			wantStatus:   http.StatusServiceUnavailable,
+			wantDegraded: []string{"rate_limit_redis"},
+		},
+		"both Redis stores down": {
+			checks:       []ReadinessCheck{{Name: "rate_limit_redis", Ready: notReady}, {Name: "revocation_redis", Ready: notReady}},
+			wantStatus:   http.StatusServiceUnavailable,
+			wantDegraded: []string{"rate_limit_redis", "revocation_redis"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := &fakeReadinessClient{response: serving.response}
+			router := gin.New()
+			router.GET("/health/ready", ReadinessHandler(client, 50*time.Millisecond, testCase.checks...))
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/health/ready", nil))
+
+			assert.Equal(t, testCase.wantStatus, recorder.Code)
+			var body struct {
+				Status   string   `json:"status"`
+				Degraded []string `json:"degraded"`
+			}
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
+			assert.Equal(t, testCase.wantDegraded, body.Degraded)
+			if len(testCase.wantDegraded) > 0 {
+				assert.Equal(t, "not_ready", body.Status)
+				assert.Empty(t, client.service, "a degraded gateway must not need the file-processor probe to report not ready")
+			}
+		})
+	}
 }

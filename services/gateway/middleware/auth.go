@@ -148,9 +148,12 @@ type JWTMiddleware struct {
 	// rsaPublicKey is a compatibility fallback for callers/tests that configure
 	// a single PEM key directly. JWKS authentication reads only jwksSnapshot.
 	rsaPublicKey atomic.Pointer[rsa.PublicKey] // RZ-33-19: atomic for JWKS hot-reload safety
-	redis        *redis.Client
-	l1cache      *lru.Cache[string, cacheEntry]
-	l1TTL        time.Duration // PERF-31-02: TTL for XFetch jitter calculation
+	// redisMu guards redis: a middleware built while Redis was down receives its
+	// client later, from InstallRevocationClient.
+	redisMu sync.RWMutex
+	redis   *redis.Client
+	l1cache *lru.Cache[string, cacheEntry]
+	l1TTL   time.Duration // PERF-31-02: TTL for XFetch jitter calculation
 	// listenOnceFunc is an internal seam for deterministic goroutine-failure
 	// testing. Production instances leave it nil and call listenOnce directly.
 	listenOnceFunc func(context.Context)
@@ -738,6 +741,31 @@ func parseRSAPublicKeyFromPEM(data []byte) (*rsa.PublicKey, error) {
 	return rsaPub, nil
 }
 
+// revocationClient returns the session-revocation Redis client, or nil while
+// the store has never been reachable.
+func (m *JWTMiddleware) revocationClient() *redis.Client {
+	m.redisMu.RLock()
+	defer m.redisMu.RUnlock()
+	return m.redis
+}
+
+// RevocationStoreAvailable reports whether a revocation client is installed.
+// Without one every protected request fails closed with 503.
+func (m *JWTMiddleware) RevocationStoreAvailable() bool {
+	return m.revocationClient() != nil
+}
+
+// InstallRevocationClient connects a gateway that started without its
+// revocation Redis: it stores the client, warms the L1 cache and starts the
+// revocation listener, exactly as startup does when Redis is up.
+func (m *JWTMiddleware) InstallRevocationClient(ctx context.Context, client *redis.Client) {
+	m.redisMu.Lock()
+	m.redis = client
+	m.redisMu.Unlock()
+	m.WarmL1Cache(ctx)
+	m.ListenForRevocations(ctx)
+}
+
 // WarmL1Cache pre-populates the L1 cache by scanning Redis for currently
 // revoked JTIs. This avoids the cold-start penalty after a deploy where every
 // request would require a Redis round-trip until the L1 TTL fills naturally.
@@ -745,7 +773,8 @@ func parseRSAPublicKeyFromPEM(data []byte) (*rsa.PublicKey, error) {
 // PERF-W17-02 (Wave 17): Bounded to 10,000 keys and 5s timeout to prevent
 // startup stalls. If Redis is unavailable, warmup is silently skipped.
 func (m *JWTMiddleware) WarmL1Cache(ctx context.Context) {
-	if m.redis == nil {
+	client := m.revocationClient()
+	if client == nil {
 		return
 	}
 	warmCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -756,7 +785,7 @@ func (m *JWTMiddleware) WarmL1Cache(ctx context.Context) {
 	var count int
 
 	for count < maxWarmupKeys {
-		keys, nextCursor, err := m.redis.Scan(warmCtx, cursor, "revoked:jti:*", 500).Result()
+		keys, nextCursor, err := client.Scan(warmCtx, cursor, "revoked:jti:*", 500).Result()
 		if err != nil {
 			slog.WarnContext(ctx, "L1 cache warmup: Redis scan failed, skipping",
 				"error_type", fmt.Sprintf("%T", err), "warmed", count)
@@ -784,7 +813,7 @@ func (m *JWTMiddleware) WarmL1Cache(ctx context.Context) {
 // outage. On a failed health check, the listener returns, purges L1, and
 // reconnects with jittered exponential backoff.
 func (m *JWTMiddleware) ListenForRevocations(ctx context.Context) {
-	if m.redis == nil {
+	if m.revocationClient() == nil {
 		return
 	}
 
@@ -855,7 +884,8 @@ func (m *JWTMiddleware) ListenForRevocations(ctx context.Context) {
 // listenOnce subscribes to revocation events and processes them until the
 // channel closes, an explicit Redis health check fails, or context is cancelled.
 func (m *JWTMiddleware) listenOnce(ctx context.Context) {
-	pubsub := m.redis.Subscribe(ctx, "session:revocations")
+	client := m.revocationClient()
+	pubsub := client.Subscribe(ctx, "session:revocations")
 	defer func() {
 		if err := closePubSubFunc(pubsub); err != nil {
 			slog.WarnContext(ctx, "failed to close Redis pubsub in revocation listener",
@@ -881,7 +911,7 @@ func (m *JWTMiddleware) listenOnce(ctx context.Context) {
 			m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now(), delta: defaultXFetchDelta})
 		case <-healthTicker.C:
 			healthCtx, cancel := context.WithTimeout(ctx, revocationHealthCheckTimeout)
-			err := m.redis.Ping(healthCtx).Err()
+			err := client.Ping(healthCtx).Err()
 			cancel()
 			if err != nil {
 				return
@@ -949,7 +979,7 @@ func (m *JWTMiddleware) checkSessionInRedis(ctx context.Context, key string) (bo
 	defer cancel()
 
 	start := time.Now()
-	exists, err := m.redis.Exists(reqCtx, key).Result()
+	exists, err := m.revocationClient().Exists(reqCtx, key).Result()
 	if err != nil {
 		redisErrors.Inc()
 		// Propagate the error so callers can apply their failSecure policy.
@@ -978,7 +1008,7 @@ func (m *JWTMiddleware) checkSessionInRedis(ctx context.Context, key string) (bo
 //   - shouldDeny: if true, required auth must fail-secure with 503
 //   - err: any error that occurred
 func (m *JWTMiddleware) verifySession(ctx context.Context, sessionID string, failSecure bool) (isValid bool, shouldDeny bool, err error) {
-	if m.redis == nil {
+	if m.revocationClient() == nil {
 		redisErrors.Inc()
 		return false, failSecure, errRevocationStoreUnavailable
 	}

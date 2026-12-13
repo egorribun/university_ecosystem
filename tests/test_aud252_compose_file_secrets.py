@@ -348,6 +348,8 @@ def test_production_profile_renders_only_file_backed_secret_sources(
         "SPICEDB_ENDPOINT",
         "EVENT_FILE_SCANNER_HOST",
         "TRUSTED_PROXIES",
+        "GATEWAY_TRUSTED_PROXIES",
+        "WS_HUB_TRUSTED_PROXIES",
     ),
 )
 def test_production_render_fails_when_required_secret_path_or_key_id_is_missing(

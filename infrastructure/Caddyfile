@@ -194,6 +194,9 @@
 	# uploads bucket also contains private attachments and quarantined payloads.
 	# Caddy sorts top-level handle before respond regardless of declaration
 	# order; keep the deny inside an ordered route to fail closed.
+	# The upstream's transport block is empty by default (plain HTTP to the local
+	# object store). Production TLS sets STORAGE_UPSTREAM_TLS to a
+	# `tls_trust_pool file <CA>` directive so the TLS-only store is verified.
 	handle /storage/* {
 		@non_public_storage {
 			not {
@@ -204,7 +207,11 @@
 		route {
 			respond @non_public_storage 404
 			uri strip_prefix /storage
-			reverse_proxy minio:9000
+			reverse_proxy minio:9000 {
+				transport http {
+					{$STORAGE_UPSTREAM_TLS}
+				}
+			}
 		}
 	}
 

@@ -1,0 +1,56 @@
+# Production Tempo: the same monolithic configuration as tempo.yaml, with both
+# OTLP receivers served over TLS only. The certificate and key come from the
+# Compose secrets of docker-compose.prod-tls.yml; every exporter trusts the
+# private CA that signed the certificate. tests/test_prod_internal_tls_contract.py
+# keeps the two files identical apart from the receiver TLS blocks.
+stream_over_http_enabled: true
+
+server:
+  http_listen_port: 3200
+  log_level: info
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: "0.0.0.0:4317"
+          tls:
+            cert_file: /run/secrets/tempo_otlp_tls_cert
+            key_file: /run/secrets/tempo_otlp_tls_key
+            min_version: "1.3"
+        http:
+          endpoint: "0.0.0.0:4318"
+          tls:
+            cert_file: /run/secrets/tempo_otlp_tls_cert
+            key_file: /run/secrets/tempo_otlp_tls_key
+            min_version: "1.3"
+
+storage:
+  trace:
+    backend: local
+    local:
+      path: /var/tempo/traces
+    wal:
+      path: /var/tempo/wal
+
+backend_scheduler:
+  provider:
+    compaction:
+      compaction:
+        block_retention: 72h
+
+backend_worker:
+  compaction:
+    block_retention: 72h
+
+querier:
+  frontend_worker:
+    frontend_address: ""
+
+metrics_generator:
+  registry:
+    external_labels:
+      source: tempo
+  storage:
+    path: /var/tempo/generator/wal

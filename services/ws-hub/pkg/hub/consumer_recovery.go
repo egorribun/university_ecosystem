@@ -1,0 +1,238 @@
+package hub
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/nats-io/nats.go"
+)
+
+// defaultConsumerProbeInterval is how often the recovery loop verifies that the
+// live JetStream consumers still exist on the server.
+const defaultConsumerProbeInterval = 15 * time.Second
+
+// consumerKind identifies one JetStream consumer the hub owns.
+type consumerKind uint32
+
+const (
+	consumerChat consumerKind = 1 << iota // chat.* and notifications.* push consumers
+	consumerInvalidation
+	consumerRevocation
+)
+
+// consumerKinds lists the consumers in recreation order.
+var consumerKinds = []consumerKind{consumerInvalidation, consumerRevocation, consumerChat}
+
+func (k consumerKind) String() string {
+	switch k {
+	case consumerChat:
+		return "chat and notification"
+	case consumerInvalidation:
+		return "cache invalidation"
+	case consumerRevocation:
+		return "room revocation"
+	default:
+		return "unknown"
+	}
+}
+
+// recreatableConsumers is the set the hub can lose without losing its NATS
+// connection. Chat and notification consumers are JetStream consumers only when
+// JetStream delivery is enabled; Core NATS subscriptions are restored by the
+// client library itself.
+func (h *Hub) recreatableConsumers() uint32 {
+	mask := uint32(consumerInvalidation | consumerRevocation)
+	if h.enableJetStream {
+		mask |= uint32(consumerChat)
+	}
+	return mask
+}
+
+// markConsumersStale closes admission for the given consumers until they are
+// recreated, and returns the full pending set.
+func (h *Hub) markConsumersStale(mask uint32) uint32 {
+	for {
+		current := h.staleConsumers.Load()
+		if h.staleConsumers.CompareAndSwap(current, current|mask) {
+			return current | mask
+		}
+	}
+}
+
+// clearConsumerStale reopens admission for one recreated consumer.
+func (h *Hub) clearConsumerStale(kind consumerKind) {
+	for {
+		current := h.staleConsumers.Load()
+		if h.staleConsumers.CompareAndSwap(current, current&^uint32(kind)) {
+			return
+		}
+	}
+}
+
+// consumerLost reports whether err or an invalid subscription means the server no
+// longer holds the consumer. A transient API error says nothing about the
+// consumer, so it is not treated as a loss.
+func consumerLost(sub *nats.Subscription, err error) bool {
+	return !sub.IsValid() || errors.Is(err, nats.ErrConsumerNotFound) || errors.Is(err, nats.ErrBadSubscription)
+}
+
+// probeConsumers returns the live consumers the server no longer holds. An
+// ephemeral consumer disappears when the replica loses interest for longer than
+// its inactivity threshold, which a reconnect alone does not always reveal.
+func (h *Hub) probeConsumers() uint32 {
+	h.subsMu.Lock()
+	live := map[consumerKind]*nats.Subscription{
+		consumerInvalidation: h.invalidationSub,
+		consumerRevocation:   h.revocationSub,
+	}
+	if h.enableJetStream {
+		// One missing chat or notification consumer is enough to recreate both.
+		live[consumerChat] = h.chatSub
+	}
+	notif := h.notifSub
+	h.subsMu.Unlock()
+
+	var lost uint32
+	for kind, sub := range live {
+		if sub == nil {
+			continue
+		}
+		if _, err := revocationConsumerInfoFunc(sub); consumerLost(sub, err) {
+			lost |= uint32(kind)
+		}
+	}
+	if notif != nil && h.enableJetStream && lost&uint32(consumerChat) == 0 {
+		if _, err := revocationConsumerInfoFunc(notif); consumerLost(notif, err) {
+			lost |= uint32(consumerChat)
+		}
+	}
+	return lost
+}
+
+// probeAndMarkLostConsumers probes the live consumers and, for any the server no
+// longer holds, closes admission and returns the set to recreate (zero when all
+// are present).
+func (h *Hub) probeAndMarkLostConsumers(ctx context.Context) uint32 {
+	lost := h.probeConsumers()
+	if lost == 0 {
+		return 0
+	}
+	h.Logger.WarnContext(ctx, "JetStream consumers were dropped by the server; recreating them", "consumers", lost)
+	return h.markConsumersStale(lost)
+}
+
+// resubscribeConsumers recreates the consumers in pending, clearing each one's
+// stale mark only after its replacement is live. It returns the consumers still
+// pending and the first failure, so the caller retries exactly those.
+func (h *Hub) resubscribeConsumers(ctx context.Context, pending uint32) (uint32, error) {
+	for _, kind := range consumerKinds {
+		if pending&uint32(kind) == 0 {
+			continue
+		}
+		var err error
+		switch kind {
+		case consumerInvalidation:
+			err = h.resubscribeCacheInvalidation(ctx)
+		case consumerRevocation:
+			err = h.resubscribeCacheRevocation(ctx)
+		case consumerChat:
+			err = h.resubscribeChatAndNotifications(ctx)
+		}
+		if err != nil {
+			return pending, fmt.Errorf("recreate %s consumer: %w", kind, err)
+		}
+		pending &^= uint32(kind)
+		h.clearConsumerStale(kind)
+	}
+	return pending, nil
+}
+
+// unsubscribeReplaced removes a replaced consumer; one the server already
+// dropped reports a bad subscription, which is the expected case.
+func (h *Hub) unsubscribeReplaced(ctx context.Context, sub *nats.Subscription, what string) {
+	if sub == nil {
+		return
+	}
+	if err := sub.Unsubscribe(); err != nil && !errors.Is(err, nats.ErrBadSubscription) {
+		h.Logger.WarnContext(ctx, "Could not unsubscribe a replaced "+what+" consumer", "err", err)
+	}
+}
+
+// resubscribeCacheRevocation replaces the cache.revoke consumer with one that
+// replays the revocation window again, closes the admission barrier until that
+// replay drains, and starts the watcher that reopens it.
+func (h *Hub) resubscribeCacheRevocation(ctx context.Context) error {
+	fresh, err := h.subscribeCacheRevocation(ctx)
+	if err != nil {
+		return fmt.Errorf("resubscribe room revocation: %w", err)
+	}
+	h.subsMu.Lock()
+	if h.stopped.Load() {
+		// subscribeCacheRevocation registered the consumer for drain; a consumer
+		// opened during shutdown must not stay on that list.
+		h.subs = removeSubscription(h.subs, fresh)
+		h.subsMu.Unlock()
+		h.unsubscribeReplaced(ctx, fresh, "room revocation")
+		return errors.New("hub is stopping")
+	}
+	previous := h.revocationSub
+	h.revocationSub = fresh
+	if previous != nil {
+		h.subs = removeSubscription(h.subs, previous)
+	}
+	h.subsMu.Unlock()
+
+	// The new consumer has not drained its replay yet, so admission must read
+	// closed before the stale mark clears.
+	h.revocationCatchingUp.Store(true)
+	h.watchRevocationCatchUp(ctx, fresh)
+	h.unsubscribeReplaced(ctx, previous, "room revocation")
+	return nil
+}
+
+// resubscribeChatAndNotifications replaces both live push consumers. Chat and
+// notification events published while they were gone are not replayed live; the
+// signed resume token covers clients that need them. If the chat stream was
+// recreated meanwhile, resume positions no longer mean anything, so replay is
+// switched off instead of serving a wrong history.
+func (h *Hub) resubscribeChatAndNotifications(ctx context.Context) error {
+	streamInfo, err := h.js.StreamInfo(h.streamChat)
+	if err != nil {
+		return fmt.Errorf("load chat stream metadata: %w", err)
+	}
+	if streamInfo == nil || streamInfo.Created.IsZero() {
+		return errors.New("chat stream incarnation is unavailable")
+	}
+	incarnationChanged := streamInfo.Created.UTC().Format(time.RFC3339Nano) != h.chatStreamIncarnation
+
+	freshChat, freshNotif, err := h.subscribeJetStreamChatAndNotifications(ctx)
+	if err != nil {
+		return fmt.Errorf("resubscribe chat and notifications: %w", err)
+	}
+	h.subsMu.Lock()
+	if h.stopped.Load() {
+		h.subsMu.Unlock()
+		h.unsubscribeReplaced(ctx, freshChat, "chat")
+		h.unsubscribeReplaced(ctx, freshNotif, "notification")
+		return errors.New("hub is stopping")
+	}
+	previousChat, previousNotif := h.chatSub, h.notifSub
+	h.chatSub, h.notifSub = freshChat, freshNotif
+	for _, previous := range []*nats.Subscription{previousChat, previousNotif} {
+		if previous != nil {
+			h.subs = removeSubscription(h.subs, previous)
+		}
+	}
+	h.subs = append(h.subs, freshChat, freshNotif)
+	h.subsMu.Unlock()
+
+	if incarnationChanged {
+		h.chatReplayAvailable.Store(false)
+		h.Logger.WarnContext(ctx, "Chat stream was recreated; resume replay is disabled until the hub restarts")
+	}
+	h.unsubscribeReplaced(ctx, previousChat, "chat")
+	h.unsubscribeReplaced(ctx, previousNotif, "notification")
+	return nil
+}
