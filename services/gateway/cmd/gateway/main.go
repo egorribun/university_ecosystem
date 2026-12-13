@@ -83,7 +83,9 @@ var (
 	newRevocationRedisClientFunc = newHealthyRedisClient
 	// redisReconnectPolicy paces the background retries for a Redis that was down
 	// at startup; tests shorten it.
-	redisReconnectPolicy    = middleware.DefaultReconnectPolicy
+	redisReconnectPolicy = middleware.DefaultReconnectPolicy
+	// bodyReadPolicy sets the per-request body deadline; tests shorten it.
+	bodyReadPolicy          = middleware.DefaultBodyReadPolicy
 	optionalAuthHandlerFunc = func(jwtMiddleware *middleware.JWTMiddleware, ctx context.Context) gin.HandlerFunc {
 		return jwtMiddleware.Optional(ctx)
 	}
@@ -745,7 +747,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	// gin.Recovery provides panic recovery; otelgin provides trace-correlated
 	// request logging via OpenTelemetry. This eliminates the uber-go/zap dependency.
 	router.Use(gin.Recovery())
-	router.Use(middleware.BodyReadDeadline(middleware.DefaultBodyReadPolicy, logger))
+	router.Use(middleware.BodyReadDeadline(bodyReadPolicy, logger))
 
 	if cfg.SentryDSN != "" {
 		router.Use(sentrygin.New(sentrygin.Options{Repanic: true}))
