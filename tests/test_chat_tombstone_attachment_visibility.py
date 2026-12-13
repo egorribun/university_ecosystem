@@ -128,6 +128,7 @@ async def test_chat_detail_last_message_preview_hides_tombstone_attachments() ->
     chat_id = uuid.uuid4()
     message = _tombstone(chat_id, user_id)
     repo = MagicMock()
+    repo.get_message_sender_profiles = AsyncMock(return_value={})
     repo.get_by_id = AsyncMock(return_value=_chat(chat_id, user_id))
     repo.get_unread_count = AsyncMock(return_value=0)
     repo.get_last_message = AsyncMock(return_value=message)

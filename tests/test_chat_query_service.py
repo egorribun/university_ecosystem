@@ -210,6 +210,9 @@ class TestGetChatDetails:
         chat = _mock_chat(user.id)
 
         repo = MagicMock()
+        repo.get_message_sender_profiles = AsyncMock(
+            return_value={user.id: ("Profile Name", "/static/avatar.png")}
+        )
         repo.get_by_id = AsyncMock(return_value=chat)
         repo.get_unread_count = AsyncMock(return_value=3)
         repo.get_last_message = AsyncMock(return_value=None)
@@ -226,6 +229,8 @@ class TestGetChatDetails:
 
         assert result.id == chat.id
         assert result.unread_count == 3
+        repo.get_message_sender_profiles.assert_awaited_once_with([user.id])
+        assert [p.avatar_url for p in result.participants] == ["/static/avatar.png"]
         repo.get_unread_count.assert_awaited_once_with(chat.id, user.id, chat.chat_type)
         repo.get_last_message.assert_awaited_once_with(chat.id, user_id=user.id)
 
@@ -241,6 +246,7 @@ class TestGetChatDetails:
         )
 
         repo = MagicMock()
+        repo.get_message_sender_profiles = AsyncMock(return_value={})
         repo.get_by_id = AsyncMock(return_value=chat)
         repo.get_unread_count = AsyncMock(return_value=0)
         repo.get_last_message = AsyncMock(return_value=None)
@@ -271,6 +277,7 @@ class TestGetChatDetails:
         chat = _mock_chat(user.id, chat_type="group", name="Team", created_by=user.id)
 
         repo = MagicMock()
+        repo.get_message_sender_profiles = AsyncMock(return_value={})
         repo.get_by_id = AsyncMock(return_value=chat)
         repo.get_unread_count = AsyncMock(return_value=0)
         repo.get_last_message = AsyncMock(return_value=None)
