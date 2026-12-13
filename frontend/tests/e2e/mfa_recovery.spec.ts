@@ -37,8 +37,12 @@ test.describe("MFA Lost Recovery Flows", () => {
     await recoveryCodeInput.fill("INVALID-RECOVERY")
     await verifyRecoveryButton.click()
 
-    // Assert warning text appears
-    await expect(page.getByText(/Неверный код|Invalid code/i)).toBeVisible({ timeout: 10000 })
+    // The page words the rejection itself instead of showing the API's detail.
+    await expect(
+      page.getByText(
+        /Не удалось подтвердить запрос безопасности|Couldn't verify the security challenge/
+      )
+    ).toBeVisible({ timeout: 10000 })
 
     // Use a valid recovery code
     await recoveryCodeInput.fill("VALID-RECOVERY")

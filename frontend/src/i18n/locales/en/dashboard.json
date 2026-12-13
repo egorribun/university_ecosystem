@@ -51,6 +51,7 @@
   "now": "Now",
   "next": "Next",
   "noClasses": "No classes scheduled today",
+  "scheduleInFullView": "Your lessons are in the full schedule",
   "lessonMeta": "{{teacher}} · Room {{room}}",
   "news": {
     "heading": "News",

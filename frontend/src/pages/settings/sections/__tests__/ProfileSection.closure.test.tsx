@@ -234,7 +234,8 @@ describe("ProfileSection closure", () => {
     const name = screen.getByRole("textbox", { name: "profile:form.name" })
     expect(name).not.toHaveFocus()
     await user.clear(name)
-    await user.type(name, "Ada King")
+    // Surrounding spaces are not part of the name that is saved.
+    await user.type(name, "  Ada King  ")
     await user.click(screen.getByRole("button", { name: "profile:form.save" }))
 
     await waitFor(() => expect(profileState.setUser).toHaveBeenCalledOnce())

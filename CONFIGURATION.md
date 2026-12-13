@@ -403,6 +403,7 @@ and are not part of this inventory.
 | `RATE_LIMIT_CHAT_WRITE` | Per-user, per-path limit of the chat write routes: send, forward, edit or delete a message, add or remove a reaction, rename a group and change its members. Chat creation and the admin clear and delete actions keep `RATE_LIMIT_SENSITIVE`. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `60/minute` |
 | `RATE_LIMIT_CHAT_TYPING` | Per-user limit of the chat typing ping (`POST /chats/{id}/typing`), applied by the global limiter in its own bucket and again on the route. Typing pings therefore never use up the `RATE_LIMIT_CHAT` budget that message sends share. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `180/minute` |
 | `RATE_LIMIT_EVENTS` | Rate limit events. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |
+| `RATE_LIMIT_GRADES` | Per-user limit of the teacher grade routes (`POST /api/v1/grades`, `PATCH /api/v1/grades/{grade_id}`), so marking a whole group does not hit the auth-tier budget. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `60/minute` |
 | `RATE_LIMIT_GRAPHQL` | Rate limit graphql. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `30/minute` |
 | `RATE_LIMIT_HEADERS_ENABLED` | Rate limit headers enabled. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `true` |
 | `RATE_LIMIT_INTERACTIONS` | Rate limit interactions. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `200/minute` |
@@ -412,6 +413,7 @@ and are not part of this inventory.
 | `RATE_LIMIT_SEARCH` | Per-user limit of `GET /api/v1/search`, which the search dialog calls for each debounced query. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `60/minute` |
 | `RATE_LIMIT_SENSITIVE` | Rate limit sensitive. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `5/minute` |
 | `RATE_LIMIT_STATIC` | Per-client budget for `/api/v1/img`, separate from `RATE_LIMIT_DEFAULT`, and the per-path limit of the image proxy and static file routes. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `300/minute` |
+| `RATE_LIMIT_STATS` | Per-user, per-path limit of the dashboard stats reads (`GET /api/v1/stats/attendance`, `grades`, `participation` and `summary`). Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |
 | `RATE_LIMIT_STORIES` | Rate limit stories. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |
 | `RATE_LIMIT_UPLOAD` | Rate limit upload. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `10/minute` |
 | `RATE_LIMIT_USERS_AVATAR` | Rate limit users avatar. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `10/minute` |

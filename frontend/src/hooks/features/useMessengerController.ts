@@ -11,6 +11,8 @@ import {
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
+import type { TFunction } from "i18next"
+import { extractApiError } from "@/utils/error"
 import { presets } from "@/utils/date"
 import { formatCampusDate, getCampusDateKey, getCampusRelativeDay } from "@/utils/campusTimezone"
 import { compareMessageOrder } from "@/utils/messageOrder"
@@ -43,6 +45,7 @@ import type { User } from "@/types/User"
 import type { Message as UiMessage, Contact } from "@/components/messenger"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { useSessionIdentity } from "@/hooks/useSessionIdentity"
+import { NOTIFICATIONS_QUERY_KEY } from "@/hooks/useNotifications"
 import { useUnreadDivider } from "@/hooks/features/useUnreadDivider"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import {
@@ -196,6 +199,27 @@ const hasSameSendPayload = (left: SendPayloadIdentity, right: SendPayloadIdentit
     // exact attachment payload identity.
     return file === right.files[index]
   })
+
+// The user-facing reason an action on a chat failed: the limit, else the action's own copy.
+const describeChatActionFailure = (error: unknown, t: TFunction, fallback: string): string =>
+  extractApiError(error).status === 429 ? t("auth:messages.rateLimited") : fallback
+
+// The newest read time per member. The list never carries persisted receipts and
+// live frames only add the readers seen since the page opened, so the chat's own
+// detail and the list entry each hold part of the picture.
+const mergeReadReceipts = (
+  first: Chat["read_receipts"],
+  second: Chat["read_receipts"]
+): NonNullable<Chat["read_receipts"]> => {
+  const latest = new Map<string, string>()
+  for (const receipt of [...(first ?? []), ...(second ?? [])]) {
+    const known = latest.get(receipt.user_id)
+    if (known === undefined || Date.parse(receipt.last_read_at) > Date.parse(known)) {
+      latest.set(receipt.user_id, receipt.last_read_at)
+    }
+  }
+  return [...latest].map(([user_id, last_read_at]) => ({ user_id, last_read_at }))
+}
 
 export const useMessengerController = () => {
   const { t, i18n } = useTranslation(["messenger", "common"])
@@ -476,7 +500,11 @@ export const useMessengerController = () => {
   // factory + preserves pre-W180 `enabled` gate (chatId present AND not already
   // in list) + `retry: false` override (chat-not-found should surface quickly
   // without exponential backoff, matching pre-W180 line 78 behaviour).
-  const selectedChatListed = (canonicalChats?.items ?? []).some((c) => c.id === chatId)
+  const listedChat = (canonicalChats?.items ?? []).find((c) => c.id === chatId)
+  const selectedChatListed = listedChat !== undefined
+  // The list omits a group's persisted read receipts, which only its detail has,
+  // so a listed group loads the detail as well.
+  const detailNeeded = !selectedChatListed || listedChat.chat_type === "group"
   const { data: singleChatData, isFetching: singleChatFetching } = useQuery({
     ...chatQueryOptions(chatId, (deniedChatId) => {
       // The server denied the chat: its restored history must not stay readable either.
@@ -486,7 +514,7 @@ export const useMessengerController = () => {
         next_cursor: null,
       })
     }),
-    enabled: !!chatId && !selectedChatListed,
+    enabled: !!chatId && detailNeeded,
     retry: false,
     // This runs only when the server's list lacks the chat, so a cached copy, even a
     // fresh one restored on reload, may belong to a chat this user has just lost.
@@ -595,9 +623,17 @@ export const useMessengerController = () => {
   const activeChat = useMemo(() => {
     if (!selectedChatId) return null
     const inList = chats.find((c) => c.id === selectedChatId)
-    if (inList) return inList
-    if (projectedSingleChat && projectedSingleChat.id === selectedChatId) return projectedSingleChat
-    return null
+    const detail =
+      projectedSingleChat && projectedSingleChat.id === selectedChatId ? projectedSingleChat : null
+    if (inList) {
+      return inList.chat_type === "group" && detail
+        ? {
+            ...inList,
+            read_receipts: mergeReadReceipts(inList.read_receipts, detail.read_receipts),
+          }
+        : inList
+    }
+    return detail
   }, [selectedChatId, chats, projectedSingleChat])
 
   const transformedMessages = useMemo(() => {
@@ -839,6 +875,8 @@ export const useMessengerController = () => {
     mutationFn: (chatId: string) => chatApi.markRead(chatId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["chats"] })
+      // Reading a chat also reads its message alerts in the notifications bell.
+      queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
     },
   })
 
@@ -1051,6 +1089,28 @@ export const useMessengerController = () => {
       finishMessengerOperation(queryClient, token, true)
     },
   })
+
+  // A failure belongs to the dialog that raised it: reopening one starts clean.
+  const resetCreateChat = createChatMutation.reset
+  const resetCreateGroup = createGroupMutation.reset
+  const resetForward = forwardMutation.reset
+  const resetRename = renameChatMutation.reset
+  const resetAddMember = addParticipantMutation.reset
+  const resetRemoveMember = removeParticipantMutation.reset
+  useEffect(() => {
+    if (isNewChatModalOpen) return
+    resetCreateChat()
+    resetCreateGroup()
+  }, [isNewChatModalOpen, resetCreateChat, resetCreateGroup])
+  useEffect(() => {
+    if (forwardSourceMessageId === null) resetForward()
+  }, [forwardSourceMessageId, resetForward])
+  useEffect(() => {
+    if (showGroupInfo) return
+    resetRename()
+    resetAddMember()
+    resetRemoveMember()
+  }, [showGroupInfo, resetRename, resetAddMember, resetRemoveMember])
 
   // --- Handlers ---
 
@@ -1536,6 +1596,10 @@ export const useMessengerController = () => {
     setProfileError(null)
   }
 
+  // The failed rename, add or removal; each starts clean on its next attempt.
+  const groupActionFailure =
+    renameChatMutation.error ?? addParticipantMutation.error ?? removeParticipantMutation.error
+
   // Derived Data
   // Wave 211 G4 — branch DM vs. group via chatDisplayInfo. A group row shows
   // chat.name + the GroupAvatar glyph (avatar="") + no presence dot; a DM keeps
@@ -1628,6 +1692,12 @@ export const useMessengerController = () => {
     handleCreateChat,
     handleCreateGroup,
     isCreatingGroup: createGroupMutation.isPending,
+    chatError: createChatMutation.isError
+      ? describeChatActionFailure(createChatMutation.error, t, t("messenger:error.actionFailed"))
+      : null,
+    groupError: createGroupMutation.isError
+      ? describeChatActionFailure(createGroupMutation.error, t, t("messenger:error.actionFailed"))
+      : null,
 
     // Wave 211 G4 (SW10) — group info panel + member management
     currentUserId: user?.id,
@@ -1643,6 +1713,9 @@ export const useMessengerController = () => {
     isRenamingGroup: renameChatMutation.isPending,
     isAddingMember: addParticipantMutation.isPending,
     isRemovingMember: removeParticipantMutation.isPending,
+    groupActionError: groupActionFailure
+      ? describeChatActionFailure(groupActionFailure, t, t("messenger:error.actionFailed"))
+      : null,
     handleClearChat,
     handleDeleteChat,
 
@@ -1669,5 +1742,8 @@ export const useMessengerController = () => {
     handleCancelForward,
     handleForwardToChat,
     isForwarding: forwardMutation.isPending,
+    forwardError: forwardMutation.isError
+      ? describeChatActionFailure(forwardMutation.error, t, t("messenger:error.actionFailed"))
+      : null,
   }
 }

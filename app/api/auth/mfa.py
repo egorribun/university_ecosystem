@@ -211,6 +211,7 @@ async def start_totp_enrollment_endpoint(
         user=user,
         label=label,
         reuse_existing=reuse_existing,
+        locale=resolve_locale(request=request, user=user),
     )
     await db.commit()
     await db.refresh(enrollment)
@@ -253,7 +254,10 @@ async def confirm_totp_enrollment(
 
     try:
         updated = await mfa.complete_totp_enrollment(
-            db, enrollment=enrollment, code=payload.code
+            db,
+            enrollment=enrollment,
+            code=payload.code,
+            locale=resolve_locale(request=request, user=user),
         )
     except HTTPException:
         audit.log(

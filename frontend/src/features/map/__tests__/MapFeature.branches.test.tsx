@@ -5,6 +5,8 @@ import { renderToString } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MapSearchBar as RealMapSearchBar } from "@/components/map/MapSearchBar"
 
+type _MockedMapSidebarModule = typeof import("@/components/map/MapSidebar")
+
 /* ──────────────────────────────────────────────────────────────────────────
  * MapFeature.branches.test.tsx — drives the uncovered orchestration handlers
  * that the primary MapFeature.test.tsx (mount-only) never exercises:
@@ -104,7 +106,27 @@ vi.mock("@/hooks/useSeason", () => ({ useSeason: () => "spring" }))
 const nextLesson = vi.hoisted(() => ({ value: null as { building: string } | null }))
 vi.mock("@/hooks/useNextLesson", () => ({ useNextLesson: () => nextLesson.value }))
 
-vi.mock("@/hooks/useScheduleData", () => ({ useScheduleData: () => ({ todayLessons: [] }) }))
+const scheduleData = vi.hoisted(() => ({
+  todayLessons: [{ id: "lesson-1" }] as unknown[],
+  isOwnGroupSelected: false,
+}))
+vi.mock("@/hooks/useScheduleData", () => ({
+  useScheduleData: () => ({
+    todayLessons: scheduleData.todayLessons,
+    isOwnGroupSelected: scheduleData.isOwnGroupSelected,
+  }),
+}))
+const sidebarProps = vi.hoisted(() => ({ current: null as { todayLessons?: unknown } | null }))
+vi.mock("@/components/map/MapSidebar", async (importOriginal) => {
+  const actual = await importOriginal<_MockedMapSidebarModule>()
+  return {
+    ...actual,
+    MapSidebar: (props: ComponentProps<typeof actual.MapSidebar>) => {
+      sidebarProps.current = props
+      return <actual.MapSidebar {...props} />
+    },
+  }
+})
 const mapEventsPagination = vi.hoisted(() => ({
   hasMoreEvents: false,
   isLoadingMoreEvents: false,
@@ -187,6 +209,8 @@ beforeEach(() => {
   i18nMock.resolvedLanguage = "en"
   i18nMock.language = "en"
   nextLesson.value = null
+  scheduleData.isOwnGroupSelected = false
+  sidebarProps.current = null
   weather.value = undefined
   mapEventsPagination.hasMoreEvents = false
   mapEventsPagination.isLoadingMoreEvents = false
@@ -265,6 +289,22 @@ describe("MapFeature — orchestration handlers", () => {
     act(() => onDeselect())
     expect(screen.queryByRole("button", { name: "sidebar.close" })).not.toBeInTheDocument()
   })
+
+  it.each([
+    [true, [{ id: "lesson-1" }]],
+    [false, undefined],
+  ])(
+    "gives the sidebar the day's lessons only for the user's own group (own group: %s)",
+    async (isOwnGroupSelected, expected) => {
+      scheduleData.isOwnGroupSelected = isOwnGroupSelected
+      renderFeature()
+      await whenMapMounted()
+
+      act(() => getSelectBuilding()("ГУК"))
+
+      expect(sidebarProps.current?.todayLessons).toEqual(expected)
+    }
+  )
 
   it("renders the flex-row layout when narrow=false and a building is selected (branch 239)", async () => {
     const { container } = renderFeature()

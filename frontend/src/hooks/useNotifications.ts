@@ -36,7 +36,7 @@ type NormalizedNotificationsResponse = {
   nextCursor: string | null
 }
 
-const NOTIFICATIONS_QUERY_KEY = ["notifications", "list"] as const
+export const NOTIFICATIONS_QUERY_KEY = ["notifications", "list"] as const
 
 type NotificationPages = InfiniteData<NormalizedNotificationsResponse, string | undefined>
 

@@ -491,6 +491,66 @@ describe("NewChatModal", () => {
       expect(await screen.findByText("messenger:noUsersFound")).toBeInTheDocument()
     })
 
+    it("never offers the signed-in user as a participant", async () => {
+      mocks.apiGet.mockResolvedValue({
+        data: [
+          { id: "me", full_name: "Me Myself", email: "me@x.com", avatar_url: null },
+          { id: "u2", full_name: "User Two", email: "u2@x.com", avatar_url: null },
+        ],
+      })
+      render(
+        <NewChatModal open={true} onClose={() => {}} onSelect={() => {}} currentUserId="me" />,
+        { wrapper }
+      )
+      fireEvent.change(screen.getByRole("textbox", { name: "messenger:searchUsers" }), {
+        target: { value: "me" },
+      })
+
+      expect(await screen.findByRole("option", { name: /User Two/ })).toBeInTheDocument()
+      expect(screen.queryByRole("option", { name: /Me Myself/ })).toBeNull()
+    })
+
+    it("reports no match when the only result is the signed-in user", async () => {
+      mocks.apiGet.mockResolvedValue({
+        data: [{ id: "me", full_name: "Me Myself", email: "me@x.com", avatar_url: null }],
+      })
+      render(
+        <NewChatModal open={true} onClose={() => {}} onSelect={() => {}} currentUserId="me" />,
+        { wrapper }
+      )
+      fireEvent.change(screen.getByRole("textbox", { name: "messenger:searchUsers" }), {
+        target: { value: "myself" },
+      })
+
+      expect(await screen.findByText("messenger:noUsersFound")).toBeInTheDocument()
+    })
+
+    it("shows why starting a chat or creating a group failed, for the mode on screen", () => {
+      render(
+        <NewChatModal
+          open={true}
+          onClose={() => {}}
+          onSelect={() => {}}
+          onCreateGroup={() => {}}
+          chatError="chat failed"
+          groupError="group failed"
+        />,
+        { wrapper }
+      )
+      expect(screen.getByRole("alert")).toHaveTextContent("chat failed")
+      expect(screen.queryByText("group failed")).toBeNull()
+
+      fireEvent.click(screen.getByRole("tab", { name: "messenger:modeGroup" }))
+      expect(screen.getByRole("alert")).toHaveTextContent("group failed")
+      expect(screen.queryByText("chat failed")).toBeNull()
+    })
+
+    it("shows no error alert while nothing failed", () => {
+      render(<NewChatModal open={true} onClose={() => {}} onSelect={() => {}} />, { wrapper })
+
+      expect(screen.queryByRole("alert")).toBeNull()
+    })
+
     it("keeps the current-user cache separate when searching for the text me", async () => {
       const queryClient = new QueryClient({
         defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
