@@ -381,7 +381,7 @@ async def test_comment_news_validates_news_content_and_profile_fallback() -> Non
     assert exc_info.value.status_code == 404
 
 
-async def test_comment_news_sanitizes_content_like_patch_update() -> None:
+async def test_comment_news_stores_plain_text_verbatim_like_patch_update() -> None:
     handler = inspect.unwrap(news_api.comment_on_news)
     service = AsyncMock()
     service.get_news_item.return_value = _news_record()
@@ -392,7 +392,7 @@ async def test_comment_news_sanitizes_content_like_patch_update() -> None:
         created_at="now",
     )
     user = _user()
-    raw_content = '<strong onclick="run()">safe</strong><script>unsafe()</script>'
+    raw_content = "if x<y and y>z then R&D <script>unsafe()</script>"
 
     await call_injected(
         handler,
@@ -406,9 +406,7 @@ async def test_comment_news_sanitizes_content_like_patch_update() -> None:
     persisted_content = service.create_comment.await_args.args[2]
     expected_content = news_api.schemas.NewsCommentUpdate(content=raw_content).content
     assert persisted_content == expected_content
-    assert "<strong>safe</strong>" in persisted_content
-    assert "onclick" not in persisted_content.casefold()
-    assert "<script" not in persisted_content.casefold()
+    assert persisted_content == raw_content
 
 
 async def test_comment_news_rejects_overlong_content_before_write() -> None:
@@ -434,7 +432,7 @@ async def test_comment_news_rejects_overlong_content_before_write() -> None:
     service.create_comment.assert_not_awaited()
 
 
-async def test_comment_news_rejects_content_sanitized_to_empty() -> None:
+async def test_comment_news_rejects_content_stripped_to_empty() -> None:
     handler = inspect.unwrap(news_api.comment_on_news)
     service = AsyncMock()
     service.get_news_item.return_value = _news_record()
@@ -445,7 +443,7 @@ async def test_comment_news_rejects_content_sanitized_to_empty() -> None:
             handler,
             id=NEWS_ID,
             request=_request(),
-            content="<script></script>",
+            content="\x00\x01\x7f",
             user=user,
             provides={"NewsService": service},
         )
