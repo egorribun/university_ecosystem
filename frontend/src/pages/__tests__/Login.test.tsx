@@ -478,7 +478,9 @@ describe("Login page", () => {
     await user.click(otpInputs[0]!)
     await user.keyboard("000000")
     // OtpEntry auto-submits on complete
-    await screen.findByText(/Invalid verification code|Неверный код/i)
+    // The API's English detail is replaced by the interface's own wording.
+    await screen.findByText(tAuth("mfa.errors.generic"))
+    expect(screen.queryByText(/Invalid verification code/i)).not.toBeInTheDocument()
 
     // After error, OtpEntry auto-clears the inputs; typing the retry code clears
     // the stale error banner via onErrorClear and auto-submits once complete.

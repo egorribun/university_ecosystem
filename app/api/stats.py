@@ -17,6 +17,11 @@ from app.deps.cache import etag_matches, format_etag
 
 router = APIRouter(prefix="/stats", tags=["stats"])
 
+# Dashboard stats are routine reads, not auth-tier traffic.
+_STATS_READ_LIMIT = Depends(
+    sensitive_route_limit(limit_value=settings.rate_limit_stats)
+)
+
 
 def _set_stats_headers(
     response: Response, *, locale: str, etag: str | None = None
@@ -96,7 +101,7 @@ async def _handle_stats_query(
 @router.get(
     "/attendance",
     response_model=None,
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_STATS_READ_LIMIT],
 )
 @inject
 async def attendance_summary(
@@ -123,7 +128,7 @@ async def attendance_summary(
 @router.get(
     "/grades",
     response_model=None,
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_STATS_READ_LIMIT],
 )
 @inject
 async def grade_summary(
@@ -150,7 +155,7 @@ async def grade_summary(
 @router.get(
     "/participation",
     response_model=None,
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_STATS_READ_LIMIT],
 )
 @inject
 async def participation_summary(
@@ -177,7 +182,7 @@ async def participation_summary(
 @router.get(
     "/summary",
     response_model=None,
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_STATS_READ_LIMIT],
 )
 @inject
 async def stats_summary(

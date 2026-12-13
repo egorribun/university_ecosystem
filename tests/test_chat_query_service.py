@@ -214,7 +214,7 @@ class TestGetChatDetails:
         repo.get_by_id = AsyncMock(return_value=chat)
         repo.get_unread_count = AsyncMock(return_value=3)
         repo.get_last_message = AsyncMock(return_value=None)
-        repo.get_user_display_names = AsyncMock(return_value={user.id: "Profile Name"})
+        repo.get_user_display_names = AsyncMock()
 
         session = AsyncMock()
         svc = ChatQueryService(session, repo)
@@ -232,7 +232,8 @@ class TestGetChatDetails:
         assert [p.avatar_url for p in result.participants] == ["/static/avatar.png"]
         repo.get_unread_count.assert_awaited_once_with(chat.id, user.id, chat.chat_type)
         repo.get_last_message.assert_awaited_once_with(chat.id, user_id=user.id)
-        repo.get_user_display_names.assert_awaited_once_with([user.id])
+        # Names and avatars come from the one profile query.
+        repo.get_user_display_names.assert_not_awaited()
         assert [p.full_name for p in result.participants] == ["Profile Name"]
 
     @pytest.mark.asyncio
@@ -251,7 +252,6 @@ class TestGetChatDetails:
         repo.get_by_id = AsyncMock(return_value=chat)
         repo.get_unread_count = AsyncMock(return_value=0)
         repo.get_last_message = AsyncMock(return_value=None)
-        repo.get_user_display_names = AsyncMock(return_value={})
         # A group detail-fetch queries per-member read receipts.
         repo.get_read_receipts = AsyncMock(return_value=[])
 
@@ -282,7 +282,6 @@ class TestGetChatDetails:
         repo.get_message_sender_profiles = AsyncMock(return_value={})
         repo.get_by_id = AsyncMock(return_value=chat)
         repo.get_unread_count = AsyncMock(return_value=0)
-        repo.get_user_display_names = AsyncMock(return_value={})
         repo.get_last_message = AsyncMock(return_value=None)
         repo.get_read_receipts = AsyncMock(return_value=[(reader, read_at)])
 

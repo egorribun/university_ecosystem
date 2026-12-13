@@ -177,6 +177,9 @@ function MessengerFeatureContent() {
     handleCreateChat,
     handleCreateGroup,
     isCreatingGroup,
+    chatError,
+    groupError,
+    groupActionError,
     currentUserId,
     showGroupInfo,
     setShowGroupInfo,
@@ -217,6 +220,7 @@ function MessengerFeatureContent() {
     handleCancelForward,
     handleForwardToChat,
     isForwarding,
+    forwardError,
   } = useMessengerController()
 
   // Surface WS connection status. useMessenger().isConnected
@@ -341,6 +345,9 @@ function MessengerFeatureContent() {
         onSelect={(userId) => handleCreateChat(userId)}
         onCreateGroup={handleCreateGroup}
         isCreatingGroup={isCreatingGroup}
+        currentUserId={currentUserId ?? null}
+        chatError={chatError}
+        groupError={groupError}
       />
 
       {/* Forward destination picker. Open when a message is selected
@@ -354,6 +361,11 @@ function MessengerFeatureContent() {
         currentChatId={selectedChatId}
         onSelect={handleForwardToChat}
         isForwarding={isForwarding}
+        error={forwardError}
+        hasMoreChats={hasMoreChats}
+        isLoadingMoreChats={isLoadingMoreChats}
+        moreChatsError={moreChatsError}
+        onLoadMoreChats={handleLoadMoreChats}
       />
 
       <ProfileModal
@@ -376,6 +388,7 @@ function MessengerFeatureContent() {
         onRemoveMember={handleRemoveMember}
         isRenaming={isRenamingGroup}
         isAddingMember={isAddingMember}
+        error={groupActionError}
       />
 
       {confirmDialog && (

@@ -235,6 +235,8 @@ describe("ForwardModal", () => {
     await user.tab()
     expect(screen.getByRole("button", { name: "common:buttons.close" })).toHaveFocus()
     await user.tab()
+    expect(screen.getByRole("textbox", { name: "messenger:search" })).toHaveFocus()
+    await user.tab()
     expect(first).toHaveFocus()
     await user.tab()
     expect(second).toHaveFocus()
@@ -393,5 +395,131 @@ describe("ForwardModal", () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe("ForwardModal search, paging and failures", () => {
+  const search = () => screen.getByRole("textbox", { name: "messenger:search" })
+
+  it("narrows the loaded chats by name and says when nothing matches", () => {
+    render(
+      <ForwardModal open={true} onClose={() => {}} contacts={mockContacts} onSelect={() => {}} />
+    )
+
+    fireEvent.change(search(), { target: { value: "  JANE " } })
+    expect(screen.queryByRole("button", { name: /John Doe/ })).toBeNull()
+    expect(screen.getByRole("button", { name: /Jane Smith/ })).toBeInTheDocument()
+
+    fireEvent.change(search(), { target: { value: "nobody" } })
+    expect(screen.getByRole("status")).toHaveTextContent("messenger:forwardNoChats")
+
+    fireEvent.change(search(), { target: { value: "" } })
+    expect(screen.getByRole("button", { name: /John Doe/ })).toBeInTheDocument()
+  })
+
+  it("starts each opening with an empty search", () => {
+    const view = render(
+      <ForwardModal open={true} onClose={() => {}} contacts={mockContacts} onSelect={() => {}} />
+    )
+    fireEvent.change(search(), { target: { value: "jane" } })
+
+    view.rerender(
+      <ForwardModal open={false} onClose={() => {}} contacts={mockContacts} onSelect={() => {}} />
+    )
+    view.rerender(
+      <ForwardModal open={true} onClose={() => {}} contacts={mockContacts} onSelect={() => {}} />
+    )
+
+    expect(search()).toHaveValue("")
+  })
+
+  it("offers no search when there are no chats", () => {
+    render(<ForwardModal open={true} onClose={() => {}} contacts={[]} onSelect={() => {}} />)
+
+    expect(screen.queryByRole("textbox")).toBeNull()
+  })
+
+  it("loads older chats on request and shows the loading and failure states", () => {
+    const onLoadMoreChats = vi.fn()
+    const view = render(
+      <ForwardModal
+        open={true}
+        onClose={() => {}}
+        contacts={mockContacts}
+        onSelect={() => {}}
+        hasMoreChats
+        onLoadMoreChats={onLoadMoreChats}
+      />
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "messenger:pagination.loadMoreChats" }))
+    expect(onLoadMoreChats).toHaveBeenCalledOnce()
+
+    view.rerender(
+      <ForwardModal
+        open={true}
+        onClose={() => {}}
+        contacts={mockContacts}
+        onSelect={() => {}}
+        hasMoreChats
+        isLoadingMoreChats
+        onLoadMoreChats={onLoadMoreChats}
+      />
+    )
+    expect(
+      screen.getByRole("button", { name: "messenger:pagination.loadingMoreChats" })
+    ).toBeDisabled()
+
+    view.rerender(
+      <ForwardModal
+        open={true}
+        onClose={() => {}}
+        contacts={mockContacts}
+        onSelect={() => {}}
+        hasMoreChats
+        moreChatsError
+        onLoadMoreChats={onLoadMoreChats}
+      />
+    )
+    expect(screen.getByRole("alert")).toHaveTextContent("messenger:pagination.loadMoreError")
+    expect(screen.getByRole("button", { name: "messenger:error.retry" })).toBeEnabled()
+  })
+
+  it("hides paging when every chat is loaded or no loader is wired", () => {
+    const view = render(
+      <ForwardModal
+        open={true}
+        onClose={() => {}}
+        contacts={mockContacts}
+        onSelect={() => {}}
+        onLoadMoreChats={() => {}}
+      />
+    )
+    expect(screen.queryByRole("button", { name: /loadMoreChats/ })).toBeNull()
+
+    view.rerender(
+      <ForwardModal
+        open={true}
+        onClose={() => {}}
+        contacts={mockContacts}
+        onSelect={() => {}}
+        hasMoreChats
+      />
+    )
+    expect(screen.queryByRole("button", { name: /loadMoreChats/ })).toBeNull()
+  })
+
+  it("shows why the forward failed", () => {
+    render(
+      <ForwardModal
+        open={true}
+        onClose={() => {}}
+        contacts={mockContacts}
+        onSelect={() => {}}
+        error="forward failed"
+      />
+    )
+
+    expect(screen.getByRole("alert")).toHaveTextContent("forward failed")
   })
 })

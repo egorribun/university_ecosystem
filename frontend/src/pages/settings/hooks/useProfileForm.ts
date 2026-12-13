@@ -97,7 +97,7 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
     setSaving(true)
     try {
       const response = await api.put<User>("/users/me", {
-        full_name: fullName,
+        full_name: fullName.trim(),
         profile_detail: {
           about,
           status,

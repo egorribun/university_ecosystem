@@ -173,4 +173,47 @@ describe("ProfileEditor", () => {
     fireEvent.click(save)
     expect(onSave).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ["profile:form.telegram", 128, undefined],
+    ["profile:form.department", 256, teacher],
+    ["profile:form.position", 256, teacher],
+    ["profile:form.about", 4096, student],
+    ["profile:form.recordBookNumber", 64, student],
+    ["profile:form.status", 256, student],
+    ["profile:form.institute", 512, student],
+    ["profile:form.course", 64, student],
+    ["profile:form.educationLevel", 128, student],
+    ["profile:form.track", 256, student],
+    ["profile:form.program", 512, student],
+  ])("limits %s to the %i characters the server accepts", (label, limit, user) => {
+    render(<ProfileEditor {...makeProps({ user: user ?? null })} />)
+
+    expect(screen.getByRole("textbox", { name: label })).toHaveAttribute("maxlength", String(limit))
+  })
+
+  it.each(["", "   "])("blocks saving and says why for the blank name %j", (fullName) => {
+    render(<ProfileEditor {...makeProps({ fullName })} />)
+
+    expect(screen.getByText("auth:fieldErrors.nameInvalid")).toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "profile:form.name" })).toHaveAttribute(
+      "aria-invalid",
+      "true"
+    )
+    expect(screen.getByRole("textbox", { name: "profile:form.name" })).toHaveAccessibleDescription(
+      "auth:fieldErrors.nameInvalid"
+    )
+    expect(screen.getByRole("button", { name: "profile:form.save" })).toBeDisabled()
+  })
+
+  it("lets a named account save", () => {
+    render(<ProfileEditor {...makeProps()} />)
+
+    expect(screen.queryByText("auth:fieldErrors.nameInvalid")).not.toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "profile:form.name" })).toHaveAttribute(
+      "aria-invalid",
+      "false"
+    )
+    expect(screen.getByRole("button", { name: "profile:form.save" })).toBeEnabled()
+  })
 })

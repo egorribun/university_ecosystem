@@ -91,7 +91,7 @@ export function MapFeature() {
 
   /* ── Schedule integration ── */
   const nextLessonInfo = useNextLesson()
-  const { todayLessons } = useScheduleData()
+  const { todayLessons, isOwnGroupSelected } = useScheduleData()
 
   /* ── Events on map ── */
   const { events: mapEvents, hasMoreEvents, isLoadingMoreEvents, loadMoreEvents } = useMapEvents()
@@ -328,7 +328,7 @@ export function MapFeature() {
                 onRoomClick={handleRoomClick}
                 onClose={handleCloseSidebar}
                 isMobile={isNarrow}
-                todayLessons={todayLessons}
+                todayLessons={isOwnGroupSelected ? todayLessons : undefined}
               />
             )}
           </div>

@@ -37,6 +37,7 @@ describe("useNextLesson, useRelatedEvents, useRelatedNews, useRouteType hooks", 
       mockUseScheduleData.mockReturnValue({
         nextLesson: null,
         timeLeftShort: "",
+        isOwnGroupSelected: true,
       })
       const { result } = renderHook(() => useNextLesson())
       expect(result.current).toBeNull()
@@ -49,6 +50,7 @@ describe("useNextLesson, useRelatedEvents, useRelatedNews, useRouteType hooks", 
           subject: "Math",
         },
         timeLeftShort: "5m",
+        isOwnGroupSelected: true,
       })
       const { result } = renderHook(() => useNextLesson())
       expect(result.current).toBeNull()
@@ -61,6 +63,7 @@ describe("useNextLesson, useRelatedEvents, useRelatedNews, useRouteType hooks", 
           subject: "Math",
         },
         timeLeftShort: "5m",
+        isOwnGroupSelected: true,
       })
       const { result } = renderHook(() => useNextLesson())
       expect(result.current).toBeNull()
@@ -73,6 +76,7 @@ describe("useNextLesson, useRelatedEvents, useRelatedNews, useRouteType hooks", 
           subject: "Math",
         },
         timeLeftShort: "5m",
+        isOwnGroupSelected: true,
       })
       const { result } = renderHook(() => useNextLesson())
       expect(result.current).toBeNull()
@@ -85,6 +89,7 @@ describe("useNextLesson, useRelatedEvents, useRelatedNews, useRouteType hooks", 
           subject: "Math",
         },
         timeLeftShort: "5m",
+        isOwnGroupSelected: true,
       })
       const { result } = renderHook(() => useNextLesson())
       expect(result.current).toBeNull()
@@ -96,6 +101,7 @@ describe("useNextLesson, useRelatedEvents, useRelatedNews, useRouteType hooks", 
           room: "ГУК-305",
         },
         timeLeftShort: "5m",
+        isOwnGroupSelected: true,
       })
       const { result } = renderHook(() => useNextLesson())
       expect(result.current).toEqual({
@@ -106,6 +112,19 @@ describe("useNextLesson, useRelatedEvents, useRelatedNews, useRouteType hooks", 
         timeLeft: "5m",
       })
     })
+
+    it.each([false, undefined])(
+      "returns null for a valid next lesson of a schedule that is not the user's own group (%s)",
+      (isOwnGroupSelected) => {
+        mockUseScheduleData.mockReturnValue({
+          nextLesson: { room: "ГУК-305", subject: "Math" },
+          timeLeftShort: "5m",
+          isOwnGroupSelected,
+        })
+        const { result } = renderHook(() => useNextLesson())
+        expect(result.current).toBeNull()
+      }
+    )
   })
 
   describe("useRelatedEvents", () => {

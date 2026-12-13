@@ -28,6 +28,7 @@ export const ProfileDetails = ({
   telegramButtonRef,
 }: ProfileDetailsProps) => {
   const { t } = useTranslation(["profile"])
+  const isStudent = user?.role === "student"
   const isTeacher = user?.role === "teacher"
   const telegram = user?.profile_detail?.telegram
 
@@ -71,33 +72,42 @@ export const ProfileDetails = ({
           }
         />
       ) : null}
-      <DetailRow label={t("profile:labels.course")} value={user?.education_path?.course} />
-      <DetailRow
-        label={t("profile:labels.recordBook")}
-        value={user?.education_path?.record_book_number}
-      />
-      <DetailRow label={t("profile:labels.institute")} value={user?.education_path?.institute} />
-      <DetailRow
-        label={t("profile:labels.educationLevel")}
-        value={user?.education_path?.education_level}
-      />
-      <DetailRow
-        label={isTeacher ? t("profile:labels.department") : t("profile:labels.track")}
-        value={isTeacher ? user?.profile_detail?.department : user?.education_path?.track}
-      />
-      <DetailRow
-        label={isTeacher ? t("profile:labels.position") : t("profile:labels.program")}
-        value={isTeacher ? user?.profile_detail?.position : user?.education_path?.program}
-      />
-      <DetailRow
-        wide
-        label={t("profile:labels.about")}
-        value={
-          user?.profile_detail?.about || (
-            <span className="text-text-secondary">{t("profile:placeholders.about")}</span>
-          )
-        }
-      />
+      {/* The rows follow the fields the editor offers each role, so a view never
+          shows an empty row the user has no way to fill in. */}
+      {isStudent ? (
+        <>
+          <DetailRow label={t("profile:labels.course")} value={user.education_path?.course} />
+          <DetailRow
+            label={t("profile:labels.recordBook")}
+            value={user.education_path?.record_book_number}
+          />
+          <DetailRow label={t("profile:labels.institute")} value={user.education_path?.institute} />
+          <DetailRow
+            label={t("profile:labels.educationLevel")}
+            value={user.education_path?.education_level}
+          />
+          <DetailRow label={t("profile:labels.track")} value={user.education_path?.track} />
+          <DetailRow label={t("profile:labels.program")} value={user.education_path?.program} />
+          <DetailRow
+            wide
+            label={t("profile:labels.about")}
+            value={
+              user.profile_detail?.about || (
+                <span className="text-text-secondary">{t("profile:placeholders.about")}</span>
+              )
+            }
+          />
+        </>
+      ) : null}
+      {isTeacher ? (
+        <>
+          <DetailRow
+            label={t("profile:labels.department")}
+            value={user.profile_detail?.department}
+          />
+          <DetailRow label={t("profile:labels.position")} value={user.profile_detail?.position} />
+        </>
+      ) : null}
     </dl>
   )
 }

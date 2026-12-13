@@ -225,7 +225,8 @@ class ChatQueryService:
         if user.id not in participant_ids:
             raise_forbidden(locale, "errors.chat.not_participant")
 
-        # Avatars live on UserProfile, not on the User rows the repository loads.
+        # Names and avatars live on UserProfile, not on the User rows the
+        # repository loads; one profile query serves both.
         participant_profiles = await self.repository.get_message_sender_profiles(
             [p.id for p in chat.participants]
         )
@@ -249,11 +250,6 @@ class ChatQueryService:
         participant_status = {
             p.id: presence_map.get(p.id, PresenceStatus()) for p in chat.participants
         }
-        # Names live on UserProfile, not on the User rows the repository loads.
-        participant_names = await self.repository.get_user_display_names(
-            [p.id for p in chat.participants]
-        )
-
         # Per-member read map for the FE (group-only; a DM has no
         # receipt rows). The FE folds these + live `read` frames into a "seen by"
         # map. Gated on chat_type so DM detail-fetches skip the extra query.
@@ -272,7 +268,7 @@ class ChatQueryService:
             participants=[
                 ChatParticipant(
                     id=participant.id,
-                    full_name=participant_names.get(participant.id),
+                    full_name=participant_profiles.get(participant.id, (None, None))[0],
                     avatar_url=participant.avatar_url,
                     is_active=participant.is_active,
                 )

@@ -24,7 +24,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import selectinload
 
 from app.core.events import MessageDeleted, MessageEdited
-from app.models import User, UserProfile
+from app.models import Notification, User, UserProfile
 from app.models.chat import (
     Chat,
     ChatReadReceipt,
@@ -750,6 +750,58 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         result = await self.db.execute(stmt)
         affected = int(getattr(result, "rowcount", 0) or 0)
         return affected if affected > 0 else 0
+
+    async def set_group_owner(self, chat_id: uuid.UUID, owner_id: uuid.UUID) -> int:
+        """Make ``owner_id`` the group's owner. Returns the affected rowcount."""
+        result = await self.db.execute(
+            update(Chat).where(Chat.id == chat_id).values(created_by=owner_id)
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
+
+    async def seed_read_receipt(
+        self, chat_id: uuid.UUID, user_id: uuid.UUID, read_at: datetime
+    ) -> None:
+        """Start a member's read high-water-mark at ``read_at`` unless one exists.
+
+        A member added to a group has not missed the history that came before they
+        joined, so without this mark every earlier message would count as unread.
+        """
+        receipt_stmt: Any
+        if self._dialect_name() == "sqlite":
+            from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+            receipt_stmt = (
+                sqlite_insert(ChatReadReceipt)
+                .values(chat_id=chat_id, user_id=user_id, last_read_at=read_at)
+                .on_conflict_do_nothing(index_elements=["chat_id", "user_id"])
+            )
+        else:
+            receipt_stmt = (
+                pg_insert(ChatReadReceipt)
+                .values(chat_id=chat_id, user_id=user_id, last_read_at=read_at)
+                .on_conflict_do_nothing(index_elements=["chat_id", "user_id"])
+            )
+        await self.db.execute(receipt_stmt)
+
+    async def mark_chat_notifications_read(
+        self, chat_id: uuid.UUID, user_id: uuid.UUID
+    ) -> int:
+        """Mark the user's unread alerts for this chat read. Returns the rowcount.
+
+        Each message creates a persistent ``chat.*`` notification that links to the
+        chat. Reading the chat reads them too, so the bell and the messenger agree.
+        """
+        result = await self.db.execute(
+            update(Notification)
+            .where(
+                Notification.user_id == user_id,
+                Notification.read.is_(False),
+                Notification.type.like("chat.%"),
+                Notification.url == f"/messenger/{chat_id}",
+            )
+            .values(read=True, read_at=utc_now())
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
 
     async def rename_chat(self, chat_id: uuid.UUID, name: str) -> int:
         """Rename a chat (group display title). Returns affected rowcount.

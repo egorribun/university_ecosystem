@@ -29,6 +29,8 @@ interface GroupInfoPanelProps {
   onRemoveMember: (userId: string) => void
   isRenaming?: boolean
   isAddingMember?: boolean
+  /** Why the last rename, add or removal failed. */
+  error?: string | null
 }
 
 const USERS_PAGE_LIMIT = 10
@@ -59,6 +61,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
   onRemoveMember,
   isRenaming = false,
   isAddingMember = false,
+  error = null,
 }: GroupInfoPanelProps) {
   const { t } = useTranslation(["messenger", "common"])
   const titleId = useId()
@@ -191,6 +194,11 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
               </div>
 
               <div className="flex-1 overflow-y-auto custom-scrollbar p-6">
+                {error ? (
+                  <p role="alert" className="mb-4 text-sm font-medium text-error-text">
+                    {error}
+                  </p>
+                ) : null}
                 {/* Rename (any member) */}
                 <div className="mb-5">
                   {isEditingName ? (

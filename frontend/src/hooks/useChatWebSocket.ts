@@ -10,6 +10,7 @@ import {
 import { type QueryClient, useQueryClient } from "@tanstack/react-query"
 import {
   chatApi,
+  type Chat,
   type Message,
   type MessagesListResponse,
   type ChatsListResponse,
@@ -213,6 +214,14 @@ export function applyReadFrame(
       m.sender_id !== frame.user_id ? { ...m, read_status: true, read_at: frame.read_at } : m
     ),
   }
+}
+
+/** The type of a chat as the list or the detail cache knows it; undefined when neither does. */
+function cachedChatType(queryClient: QueryClient, chatId: string): Chat["chat_type"] {
+  return (
+    queryClient.getQueryData<ChatsListResponse>(["chats"])?.items.find((chat) => chat.id === chatId)
+      ?.chat_type ?? queryClient.getQueryData<Chat>(["chats", chatId])?.chat_type
+  )
 }
 
 function isEditFrameCurrent(
@@ -1252,10 +1261,15 @@ export function useChatWebSocket({
                 // Chat-level read receipt. Flip every message NOT
                 // sent by the reader (validated.user_id) to read + stamp the
                 // chat-level read_at. applyReadFrame is the pure, unit-tested core.
-                queryClient.setQueryData<MessagesListResponse>(
-                  ["messages", validated.chat_id],
-                  (old) => applyReadFrame(old, validated)
-                )
+                // A group keeps one receipt per member instead: one member reading
+                // must not mark the others' unread messages, or the viewer's own,
+                // as read.
+                if (cachedChatType(queryClient, validated.chat_id) !== "group") {
+                  queryClient.setQueryData<MessagesListResponse>(
+                    ["messages", validated.chat_id],
+                    (old) => applyReadFrame(old, validated)
+                  )
+                }
                 queryClient.invalidateQueries({
                   queryKey: ["messages", validated.chat_id],
                   refetchType: "none",

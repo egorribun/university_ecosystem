@@ -416,6 +416,77 @@ async def test_interactive_routes_use_their_own_limit_not_the_sensitive_one(
     assert blocked.value.status_code == status.HTTP_429_TOO_MANY_REQUESTS
 
 
+_GRADE_ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a8e"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("module_name", "route_path", "method", "request_path", "setting_name", "budget"),
+    [
+        (
+            "app.api.stats",
+            f"/stats/{name}",
+            "GET",
+            f"/api/v1/stats/{name}",
+            "rate_limit_stats",
+            120,
+        )
+        for name in ("attendance", "grades", "participation", "summary")
+    ]
+    + [
+        (
+            "app.api.grades",
+            "/grades",
+            "POST",
+            "/api/v1/grades",
+            "rate_limit_grades",
+            60,
+        ),
+        (
+            "app.api.grades",
+            "/grades/{grade_id}",
+            "PATCH",
+            f"/api/v1/grades/{_GRADE_ID}",
+            "rate_limit_grades",
+            60,
+        ),
+    ],
+)
+async def test_stats_reads_and_grade_writes_use_routine_budgets(
+    monkeypatch, module_name, route_path, method, request_path, setting_name, budget
+):
+    """Dashboard stats and teacher grade entry must not use the auth budget."""
+    from importlib import import_module
+
+    from app.core.ratelimit.strategies import memory
+    from app.core.ratelimit.utils import parse_rate_limit
+
+    module = import_module(module_name)
+    route = next(
+        route
+        for route in module.router.routes
+        if getattr(route, "path", None) == route_path
+        and method in getattr(route, "methods", ())
+    )
+    dependency = route.dependant.dependencies[0].call
+
+    limit, window = parse_rate_limit(getattr(settings, setting_name), fallback=(0, 0))
+    assert (limit, window) == (budget, 60)
+    monkeypatch.setitem(settings.__dict__, "rate_limit_sensitive_value", "5/minute")
+    monkeypatch.setattr(settings, "rate_limit_storage_backend", "memory")
+    monkeypatch.setattr(memory, "_memory_windows", {})
+    request = _chat_rate_limit_request(method, request_path)
+
+    # Far more than the 5/minute sensitive budget passes before the route's own.
+    for _ in range(limit):
+        assert await dependency(request) is None
+
+    with pytest.raises(HTTPException) as blocked:
+        await dependency(request)
+
+    assert blocked.value.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+
 _CHAT_ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
 _CHAT_MESSAGE_ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a6c"
 _CHAT_MEMBER_ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7d"
