@@ -15,7 +15,7 @@ corresponding plaintext variable.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `DATABASE_URL` | PostgreSQL connection string | - |
-| `SECRET_KEY` | Primary JWT signing secret (min 32 chars) | - |
+| `SECRET_KEY` | Primary JWT signing secret (min 32 chars; `CHANGE_ME` template values and repeated material are rejected outside development) | - |
 | `AUDIT_LOG_SECRET` | Audit log signing secret (min 32 chars; use a random value outside development) | Development placeholder; must be overridden outside development |
 | `INTERNAL_HMAC_SECRET` | Internal gateway signature key (Required in production) | - |
 | `TOKEN_HMAC_SECRET` | Dedicated HMAC key for password-reset and email-change tokens (min 32 bytes; required in staging/production) | - |
@@ -52,11 +52,11 @@ corresponding plaintext variable.
 |----------|-------------|---------|
 | `MVP_TENANT_ID` | Optional operator-configured UUID of the existing active organization for single-organization MVP routing. It does not authenticate users, create a tenant, or grant an RLS bypass; missing or inactive configured tenants fail closed. When unset, no default tenant is selected and existing fail-closed RLS behavior remains. | Unset (`None`) |
 | `SECRET_KEY` | Primary JWT signing secret | Validated at startup |
-| `ALGORITHM` | JWT algorithm; `HS256` is permitted only for local development/testing | `RS256` |
+| `ALGORITHM` | JWT algorithm; `HS256` is permitted only for local development/testing, and only `RS256` is accepted elsewhere | `RS256` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Token TTL; ws-hub's `WS_REVOCATION_REPLAY_WINDOW_SECONDS` must be at least this many seconds | `60` |
 | `MAX_SESSIONS_PER_USER` | Concurrent sessions (0=unlimited) | `5` |
 | `AUTH_LOCKOUT_THRESHOLDS` | Lockout rules `attempts:seconds` | `5:30,8:300,10:3600` |
-| `CSRF_HMAC_SECRET` | Independent HMAC key for signed CSRF cookies; unsigned fallback is development/testing only | Empty locally; required outside development |
+| `CSRF_HMAC_SECRET` | Independent HMAC key for signed CSRF cookies; unsigned fallback is development/testing only; `CHANGE_ME` template values and repeated material are rejected outside development | Empty locally; required outside development |
 | `INTERNAL_HMAC_SECRET` | Verifies the gateway `X-Internal-Signature` identity assertion (minimum 32 bytes) | Required outside development |
 | `AUDIT_LOG_SECRET` | HMAC key for audit log signatures (min 32 chars) | Development placeholder; must be overridden outside development |
 | `TOKEN_HMAC_SECRET` | Dedicated HMAC key for password-reset and email-change token digests | Required in staging/prod |

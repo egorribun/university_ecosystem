@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -80,6 +81,51 @@ def _validate_positive_float(value: float, *, label: str) -> float:
     if value <= 0:
         raise ValueError(f"{label} must be greater than zero")
     return value
+
+
+# A minimum length by itself does not prevent an operator from deploying a
+# repeated value (for example, ``"a" * 32``) or a copied placeholder such as the
+# ``CHANGE_ME_*`` values in ``.env.example``.  Reject the small set of
+# deterministic values that can be identified without ever trying to estimate
+# entropy from the secret itself.  Real random material remains deliberately
+# opaque.
+_SECRET_PLACEHOLDER_PARTS: tuple[str, ...] = (
+    "change_me",
+    "change-me",
+    "changeme",
+    "placeholder",
+    "example",
+    "your-secret",
+    "internal_hmac_secret",
+    "internal-hmac-secret",
+    "test-secret",
+    "dummy-secret",
+)
+
+# Markers of values copied from committed templates (``CHANGE_ME_*`` in
+# ``.env.example`` and ``.env.docker.example``).  Signing keys that predate the
+# stricter internal-HMAC vocabulary are checked against this narrower set.
+_TEMPLATE_PLACEHOLDER_PARTS: tuple[str, ...] = (
+    "change_me",
+    "change-me",
+    "changeme",
+    "placeholder",
+    "your-secret",
+)
+
+
+def _is_placeholder_or_repeated_secret(
+    value: str, *, parts: tuple[str, ...] = _SECRET_PLACEHOLDER_PARTS
+) -> bool:
+    """Return whether ``value`` is obvious placeholder or repeated material."""
+
+    normalized = value.strip()
+    encoded = normalized.encode()
+    repeated = (
+        len(set(encoded)) < 4 or re.fullmatch(r"(.{1,8})\1+", normalized) is not None
+    )
+    lowered = normalized.lower()
+    return repeated or any(part in lowered for part in parts)
 
 
 # Secret fields whose mounted-file form is part of the supported deployment
