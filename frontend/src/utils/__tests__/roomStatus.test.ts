@@ -173,33 +173,67 @@ describe("roomStatus utils", () => {
     })
   })
 
-  it("converts Z timestamps to the campus timezone before comparing", () => {
+  it("reads a Z timestamp as the campus wall time it stores, not as an instant", () => {
+    // Campus lessons are stored as UTC date-times whose clock is the wall time.
     const lessons = [
       {
         room: "R",
-        start_time: "2026-07-06T06:30:00Z",
-        end_time: "2026-07-06T08:00:00Z",
+        start_time: "2026-07-06T09:00:00Z",
+        end_time: "2026-07-06T10:30:00Z",
       },
     ]
-    expect(getRoomStatus("R", lessons, CAMPUS_ZONE, instant("2026-07-06T07:45:00Z"))).toEqual({
+    // 09:30 on the Istanbul wall clock is inside the 09:00-10:30 lesson ...
+    expect(getRoomStatus("R", lessons, CAMPUS_ZONE, instant("2026-07-06T06:30:00Z"))).toEqual({
       status: "busy",
-      busyUntil: "11:00",
+      busyUntil: "10:30",
+    })
+    // ... while 09:30 UTC (12:30 in Istanbul) is after it.
+    expect(getRoomStatus("R", lessons, CAMPUS_ZONE, instant("2026-07-06T09:30:00Z"))).toEqual({
+      status: "free",
     })
   })
 
-  it("converts numeric-offset timestamps to the campus timezone before comparing", () => {
+  it("reads a numeric-offset timestamp as its literal wall clock", () => {
     const lessons = [
       {
         room: "R",
         start_time: "2026-07-06T12:00:00+05:00",
-        end_time: "2026-07-06T13:30:00+05:00",
+        end_time: "2026-07-06T13:30:00.250-03:30",
       },
     ]
-    expect(getRoomStatus("R", lessons, CAMPUS_ZONE, instant("2026-07-06T07:00:00Z"))).toEqual({
+    expect(getRoomStatus("R", lessons, CAMPUS_ZONE, instant("2026-07-06T09:00:00Z"))).toEqual({
       status: "busy",
-      busyUntil: "11:30",
+      busyUntil: "13:30",
+    })
+    expect(getRoomStatus("R", lessons, CAMPUS_ZONE, instant("2026-07-06T07:00:00Z"))).toEqual({
+      status: "free",
     })
   })
+
+  it.each([
+    ["Europe/Moscow", "2026-12-14T06:10:00Z", "2026-12-14T07:50:00Z"],
+    ["Asia/Tokyo", "2026-12-14T00:10:00Z", "2026-12-14T01:50:00Z"],
+    ["America/Los_Angeles", "2026-12-14T17:10:00Z", "2026-12-14T18:50:00Z"],
+  ])(
+    "marks a Z-stored 09:00-10:30 lesson busy only during its real slot in %s",
+    (zone, duringSlot, afterSlot) => {
+      const lessons = [
+        {
+          room: "ГУК-305",
+          start_time: "1970-01-05T09:00:00Z",
+          end_time: "1970-01-05T10:30:00Z",
+        },
+      ]
+
+      expect(getRoomStatus("ГУК-305", lessons, zone, instant(duringSlot))).toEqual({
+        status: "busy",
+        busyUntil: "10:30",
+      })
+      expect(getRoomStatus("ГУК-305", lessons, zone, instant(afterSlot))).toEqual({
+        status: "free",
+      })
+    }
+  )
 
   it("omits occupancy when the campus timezone is invalid", () => {
     expect(
