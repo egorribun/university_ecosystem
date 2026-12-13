@@ -15,6 +15,7 @@ from sqlalchemy import ColumnElement, delete, func, or_, select, true
 from app.core.config import settings
 from app.core.database import async_session as _async_session
 from app.core.logging import get_logger
+from app.core.tenant import maintenance_tenant_scope
 from app.models import Notification, NotificationDelivery, NotificationDeliveryOnce
 
 if TYPE_CHECKING:
@@ -47,10 +48,13 @@ async def cleanup_stale_notifications(
     now_value = now or dt.datetime.now(UTC)
 
     if db is None:
-        async with _async_session() as session:
-            return await cleanup_stale_notifications(
-                db=session, retention_days=retention_days, now=now_value
-            )
+        # ``notifications`` uses FORCE ROW LEVEL SECURITY: without a tenant the
+        # session sees no rows and retention would delete nothing.
+        with maintenance_tenant_scope():
+            async with _async_session() as session:
+                return await cleanup_stale_notifications(
+                    db=session, retention_days=retention_days, now=now_value
+                )
 
     dialect = db.get_bind().dialect.name
     orphan_visibility: ColumnElement[bool]

@@ -182,7 +182,7 @@ async def test_logout_reports_503_and_clears_cookies_when_revocation_store_is_do
     assert body["code"] == "session_revocation_unavailable"
     assert body["detail"] == "Session revocation temporarily unavailable"
     assert "revocation store down" not in response.text
-    assert response.headers["Clear-Site-Data"] == '"cache", "cookies", "storage"'
+    assert "Clear-Site-Data" not in response.headers
     assert any(
         cookie.startswith('access_token_v2="";') and "Max-Age=0" in cookie
         for cookie in response.headers.get_list("set-cookie")

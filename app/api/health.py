@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.api.openapi_responses import INVALID_HOST, RATE_LIMITED
+from app.auth.security import jwt_signing_key_available
 from app.core.config import settings
 from app.core.database import engine, get_pool_health_metrics, wait_db
 from app.core.metrics import record_health_probe
@@ -463,6 +464,13 @@ async def ready() -> dict[str, str]:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Shutting down",
+        )
+    # Without a signing key every cookie-authenticated request fails, so the
+    # instance must not receive traffic even though the database is reachable.
+    if not jwt_signing_key_available():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="JWT signing key unavailable",
         )
     try:
         async with asyncio.timeout(_READY_DB_TIMEOUT_SECONDS):
