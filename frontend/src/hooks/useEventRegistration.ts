@@ -17,6 +17,7 @@ import type { User } from "@/types/User"
 import { useTranslation } from "react-i18next"
 import { requestPushEducation } from "@/app/pwaEvents"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
+import { invalidateDashboardEvents } from "@/hooks/useDashboardEvents"
 
 /** Keys for local storage */
 const regKey = (eventId: string, userId: number | string) => `event:reg:${eventId}:${userId}`
@@ -58,6 +59,12 @@ export function useEventRegistration({
   const { t } = useTranslation(["events"])
   const queryClient = useContext(QueryClientContext)
   const userId = user?.id
+
+  // The dashboard widget lists events under its own query key, outside ["events"].
+  const refreshEventLists = () => {
+    void queryClient?.invalidateQueries({ queryKey: ["events"] })
+    if (queryClient) void invalidateDashboardEvents(queryClient)
+  }
   const [isRegistered, setIsRegistered] = useState(initialRegistered ?? false)
   const [participantCount, setParticipantCount] = useState(initialParticipantCount)
   const [qrToken, setQrToken] = useState<string | undefined>(initialQrToken)
@@ -309,7 +316,7 @@ export function useEventRegistration({
           setQrToken(code)
           setParticipantCount((c) => c + 1)
           onNotify?.(t("events:card.messages.registerSuccess"))
-          void queryClient?.invalidateQueries({ queryKey: ["events"] })
+          refreshEventLists()
           if (userId != null) requestPushEducation(String(userId))
           if (code && qrStorage !== "memory") {
             const storageKey = qrKey(eventId, userId)
@@ -336,7 +343,7 @@ export function useEventRegistration({
             if (!isCurrentScope(operationScope)) return
             if (restored === "registered") {
               onNotify?.(t("events:card.messages.registerSuccess"))
-              void queryClient?.invalidateQueries({ queryKey: ["events"] })
+              refreshEventLists()
               if (userId != null) requestPushEducation(String(userId))
               return
             }
@@ -374,7 +381,7 @@ export function useEventRegistration({
           setQrToken(undefined)
           setParticipantCount((c) => Math.max(0, c - 1))
           onNotify?.(t("events:card.messages.unregisterSuccess"))
-          void queryClient?.invalidateQueries({ queryKey: ["events"] })
+          refreshEventLists()
           try {
             const storageKey = qrKey(eventId, userId)
             localStorage.removeItem(storageKey)
@@ -398,7 +405,7 @@ export function useEventRegistration({
             if (!isCurrentScope(operationScope)) return
             if (restored === "unregistered") {
               onNotify?.(t("events:card.messages.unregisterSuccess"))
-              void queryClient?.invalidateQueries({ queryKey: ["events"] })
+              refreshEventLists()
               return
             }
           }
