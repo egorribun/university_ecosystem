@@ -191,3 +191,12 @@ run: the ingress-labelled source was a Python stand-in. The backup fixture is no
 the separate MVP paired DB/S3 restore proof. The accepted public TCP/443 exception,
 its risks and the post-MVP egress-proxy/FQDN-aware direction remain unchanged.
 This evidence selects no production Kubernetes profile and authorizes no deployment.
+
+## Addendum 2026-12-13: the Go services' own production guards
+
+The plaintext acceptance above covers the gateway-to-backend HTTP hop and the NATS,
+Redis and PostgreSQL connections. It does not cover the Go services' production
+guards. [ADR-058](ADR-058-production-internal-tls.md) runs the gateway, ws-hub and
+file-processor in production mode on Compose, with TLS for gateway-to-file-processor
+gRPC, Temporal, OTLP and the S3 store, from a private CA the operator issues. The
+development, test and live stacks stay plaintext and non-production.

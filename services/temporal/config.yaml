@@ -101,6 +101,20 @@ global:
     claimMapper: "default"
     authorizer: "default"
     audience: "temporal"
+  # ─── Frontend transport TLS (production overlay) ──────────────────────────
+  #
+  # entrypoint.sh renders both paths from TEMPORAL_FRONTEND_TLS_CERT_FILE and
+  # TEMPORAL_FRONTEND_TLS_KEY_FILE. Empty paths leave the frontend gRPC and HTTP
+  # listeners in plaintext for the local development stacks; the production
+  # overlay (docker-compose.prod-tls.yml) always sets both. Clients present no
+  # certificate: the JWT authorizer above identifies them. The internal
+  # services keep their loopback listeners without TLS.
+  tls:
+    frontend:
+      server:
+        certFile: "${TEMPORAL_FRONTEND_TLS_CERT_FILE}"
+        keyFile: "${TEMPORAL_FRONTEND_TLS_KEY_FILE}"
+        requireClientAuth: false
 
 # ─── Services (frontend/internal-frontend/matching/history/worker) ─────────
 #

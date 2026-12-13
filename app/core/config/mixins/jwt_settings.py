@@ -10,7 +10,9 @@ from pydantic import ValidationInfo, field_validator, model_validator
 
 from app.core.config.base import (
     _DEVELOPMENT_ENVIRONMENTS,
+    _TEMPLATE_PLACEHOLDER_PARTS,
     _coerce_str_list,
+    _is_placeholder_or_repeated_secret,
     _load_file_secret,
 )
 from app.core.logging import get_logger
@@ -61,10 +63,16 @@ class JwtSettingsMixin:
             or os.environ.get("ENVIRONMENT", "development")
             or "development"
         ).lower()
-        if env not in _DEVELOPMENT_ENVIRONMENTS and len(v) < 32:
-            raise ValueError(
-                "SECRET_KEY must be at least 32 characters long in production"
-            )
+        if env not in _DEVELOPMENT_ENVIRONMENTS:
+            if len(v) < 32:
+                raise ValueError(
+                    "SECRET_KEY must be at least 32 characters long in production"
+                )
+            if _is_placeholder_or_repeated_secret(v, parts=_TEMPLATE_PLACEHOLDER_PARTS):
+                raise ValueError(
+                    "SECRET_KEY must not be a placeholder or repeated value "
+                    "outside development environments"
+                )
         return v
 
     @field_validator("jwt_signing_keys")
@@ -121,13 +129,16 @@ class JwtSettingsMixin:
 
     @model_validator(mode="after")
     def _validate_jwt_algorithm_for_environment(self) -> JwtSettingsMixin:
-        """Prohibit HS256 in non-development environments using resolved settings.environment.
+        """Require RS256 outside development environments (resolved environment).
 
-        HS256 uses a shared secret: any party that can *verify* a token can
-        also *forge* one. RS256 separates the signing key (private) from the
-        verification key (public, shareable via the /jwks endpoint).
-        Algorithm Confusion attacks swap the declared alg header to trick a
-        verifier into using a public RSA key as an HMAC secret.
+        HMAC algorithms (HS256/HS384/HS512) use a shared secret: any party that
+        can *verify* a token can also *forge* one. RS256 separates the signing
+        key (private) from the verification key (public, shareable via the
+        /jwks endpoint), and it is the only algorithm the JWKS endpoint and the
+        downstream verifiers support, so any other value is rejected at
+        startup rather than at first use. Algorithm Confusion attacks swap the
+        declared alg header to trick a verifier into using a public RSA key as
+        an HMAC secret.
         (audit 2026-02-26)
         """
         env = (
@@ -140,22 +151,10 @@ class JwtSettingsMixin:
             .lower()
         )
         alg = self.algorithm.strip().upper()
-        _non_hmac_envs = frozenset(
-            {
-                "production",
-                "prod",
-                "staging",
-                "qa",
-                "preprod",
-                "pre-prod",
-            }
-        )
-        if (
-            env in _non_hmac_envs or env not in _DEVELOPMENT_ENVIRONMENTS
-        ) and alg == "HS256":
+        if env not in _DEVELOPMENT_ENVIRONMENTS and alg != "RS256":
             raise ValueError(
-                f"HS256 is prohibited in non-local environments (env={env!r}). "
-                "Use RS256 with a dedicated RSA key pair "
+                f"{alg} is prohibited in non-local environments (env={env!r}); "
+                "only RS256 is allowed. Use RS256 with a dedicated RSA key pair "
                 "(set ALGORITHM=RS256 and JWT_PRIVATE_KEY_PATH=.secrets/jwt_rs256.pem)."
             )
         return self

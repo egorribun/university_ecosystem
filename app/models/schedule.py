@@ -16,6 +16,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db.base import Base
+from app.models.constraints import max_length_check
 from app.models.mixins import UUID7PrimaryKeyMixin
 
 
@@ -27,12 +28,14 @@ class Group(Base, UUID7PrimaryKeyMixin):
     demo_seed_key: Mapped[str | None] = mapped_column(
         String(96), nullable=True, default=None
     )
-    name: Mapped[str | None] = mapped_column(String(512), index=True)  # Bounded String
+    name: Mapped[str | None] = mapped_column(String(), index=True)
     course: Mapped[int | None] = mapped_column(Integer)
-    faculty: Mapped[str | None] = mapped_column(String(256))  # Bounded String
+    faculty: Mapped[str | None] = mapped_column(String())
 
     __table_args__ = (
         UniqueConstraint("demo_seed_key", name="uq_groups_demo_seed_key"),
+        max_length_check("groups", "name", 512),
+        max_length_check("groups", "faculty", 256),
     )
 
     # Changed from lazy="selectin" to lazy="noload" — eagerly
@@ -61,12 +64,10 @@ class Schedule(Base, UUID7PrimaryKeyMixin):
         nullable=True,
         index=True,
     )
-    subject: Mapped[str] = mapped_column(String(512), nullable=False)  # Bounded String
-    teacher: Mapped[str | None] = mapped_column(String(512))  # Bounded String
-    room: Mapped[str | None] = mapped_column(String(128))  # Bounded String
-    weekday: Mapped[str] = mapped_column(
-        String(50), index=True, nullable=False
-    )  # Bounded String
+    subject: Mapped[str] = mapped_column(String(), nullable=False)
+    teacher: Mapped[str | None] = mapped_column(String())
+    room: Mapped[str | None] = mapped_column(String())
+    weekday: Mapped[str] = mapped_column(String(), index=True, nullable=False)
     start_time: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), index=True, nullable=False
     )
@@ -74,24 +75,27 @@ class Schedule(Base, UUID7PrimaryKeyMixin):
         DateTime(timezone=True), index=True, nullable=False
     )
     parity: Mapped[str] = mapped_column(
-        String(50), default="both", server_default="both", index=True
-    )  # Bounded String
-    lesson_type: Mapped[str | None] = mapped_column(
-        String(50), default=None
-    )  # Bounded String
+        String(), default="both", server_default="both", index=True
+    )
+    lesson_type: Mapped[str | None] = mapped_column(String(), default=None)
 
     __table_args__ = (
         CheckConstraint("end_time > start_time", name="ck_schedule_time_order"),
-        # Added CheckConstraint — weekday must be one of the standard English weekday names
+        # Weekday and parity are closed vocabularies, so these two checks also
+        # bound the length of their columns.
         CheckConstraint(
             "weekday IN ('monday','tuesday','wednesday','thursday','friday','saturday','sunday')",
             name="ck_schedule_weekday_valid",
         ),
-        # Added CheckConstraint — parity must be one of the three accepted values
         CheckConstraint(
             "parity IN ('odd','even','both')",
             name="ck_schedule_parity_valid",
         ),
+        # The request schema caps these fields at the same limits.
+        max_length_check("schedule", "subject", 512),
+        max_length_check("schedule", "teacher", 512),
+        max_length_check("schedule", "room", 128),
+        max_length_check("schedule", "lesson_type", 50),
         Index("ix_schedule_group_start_time", "group_id", "start_time"),
     )
 

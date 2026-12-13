@@ -1,5 +1,6 @@
 import asyncio
 import datetime
+import secrets
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -495,6 +496,7 @@ async def test_prewarm_jwt_public_key_cache() -> None:
         patch("app.auth.security._auth_executor") as mock_executor,
         patch("app.auth.security._get_cached_public_key_pem") as mock_get_pem,
     ):
+        mock_settings.environment = "development"
         mock_settings.jwt_signing_key_registry = {"kid1": "PRIVATE KEY data"}
         await _prewarm_jwt_public_key_cache()
         mock_logger.warning.assert_called_once()
@@ -564,6 +566,7 @@ async def test_periodic_scheduler_loop_jitter_stop() -> None:
                 "cleanup_notifications_task",
                 "cleanup_dead_letter_jobs_task",
                 "cleanup_privacy_artifacts_task",
+                "cleanup_event_images_task",
             },
         ),
         (3, 1, set()),
@@ -586,6 +589,7 @@ async def test_periodic_scheduler_loop_hours(
         "cleanup_notifications_task",
         "cleanup_dead_letter_jobs_task",
         "cleanup_privacy_artifacts_task",
+        "cleanup_event_images_task",
     }
     tasks = {name: MagicMock(kick=AsyncMock()) for name in always | optional}
     for name, task in tasks.items():
@@ -806,13 +810,13 @@ async def test_lifespan_context_manager() -> None:
         patch("app.core.lifespan.warm_cache", side_effect=Exception("warm fail")),
         patch(
             "app.core.lifespan._prewarm_jwt_public_key_cache",
-            side_effect=Exception("prewarm fail"),
+            side_effect=RuntimeError("prewarm fail"),
         ),
         patch("app.core.lifespan._shutdown_subsystems", new_callable=AsyncMock),
         patch("app.core.lifespan.settings") as mock_settings,
         patch("app.core.lifespan._logger") as mock_logger,
     ):
-        mock_settings.environment = "production"
+        mock_settings.environment = "development"
         mock_settings.smtp_host = "relay.invalid"
         mock_settings.smtp_port = 587
         mock_settings.smtp_security = "starttls"
@@ -1108,13 +1112,13 @@ async def test_lifespan_edge_cases_coverage() -> None:
         patch("app.core.lifespan.warm_cache", new_callable=AsyncMock),
         patch(
             "app.core.lifespan._prewarm_jwt_public_key_cache",
-            side_effect=Exception("Prewarm fail"),
+            side_effect=RuntimeError("Prewarm fail"),
         ),
         patch("app.core.lifespan._shutdown_subsystems", new_callable=AsyncMock),
         patch("app.core.lifespan.settings") as mock_settings,
         patch("app.core.lifespan._logger") as mock_logger,
     ):
-        mock_settings.environment = "production"
+        mock_settings.environment = "development"
         mock_settings.smtp_host = "relay.invalid"
         mock_settings.smtp_port = 587
         mock_settings.smtp_security = "starttls"
@@ -1160,6 +1164,7 @@ async def test_periodic_scheduler_loop_execution() -> None:
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
+        patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
         patch("app.core.metrics.record_background_task_error") as mock_record,
     ):
         await _periodic_scheduler_loop()
@@ -1187,6 +1192,7 @@ async def test_prewarm_jwt_public_key_cache_error() -> None:
         patch("asyncio.get_running_loop") as mock_loop,
         patch("app.core.lifespan._logger") as mock_logger,
     ):
+        mock_settings.environment = "development"
         mock_settings.jwt_signing_key_registry = {"kid1": "PRIVATE KEY data"}
         mock_loop.return_value.run_in_executor = AsyncMock(
             side_effect=Exception("Prewarm executor error")
@@ -1194,6 +1200,54 @@ async def test_prewarm_jwt_public_key_cache_error() -> None:
 
         await _prewarm_jwt_public_key_cache()
         mock_logger.warning.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("environment", ["production", "staging"])
+async def test_prewarm_rejects_unparsable_private_key_outside_development(
+    environment: str,
+) -> None:
+    from app.core.lifespan import _prewarm_jwt_public_key_cache
+
+    with (
+        patch("app.core.lifespan.settings") as mock_settings,
+        patch("asyncio.get_running_loop") as mock_loop,
+        patch("app.core.lifespan._logger") as mock_logger,
+    ):
+        mock_settings.environment = environment
+        mock_settings.jwt_signing_key_registry = {"kid1": "PRIVATE KEY data"}
+        mock_loop.return_value.run_in_executor = AsyncMock(
+            side_effect=ValueError("Could not deserialize key data")
+        )
+
+        with pytest.raises(RuntimeError, match=r"kid1.*not a usable RSA private key"):
+            await _prewarm_jwt_public_key_cache()
+
+    mock_logger.warning.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_prewarm_resolves_the_active_signing_key() -> None:
+    from app.core.lifespan import _prewarm_jwt_public_key_cache
+
+    class _Settings:
+        environment = "production"
+
+        @property
+        def jwt_signing_key_registry(self) -> dict[str, str]:
+            return {"kid1": "hmac-key-material"}
+
+        @property
+        def jwt_signing_active_secret(self) -> str:
+            raise RuntimeError(
+                "JWT_ACTIVE_KID must match one of the configured JWT_SIGNING_KEYS"
+            )
+
+    with (
+        patch("app.core.lifespan.settings", _Settings()),
+        pytest.raises(RuntimeError, match="JWT_ACTIVE_KID"),
+    ):
+        await _prewarm_jwt_public_key_cache()
 
 
 @pytest.mark.asyncio
@@ -1357,6 +1411,7 @@ async def test_periodic_scheduler_loop_all_hours(
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
+        patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
     ):
         await _periodic_scheduler_loop()
     mock_task.kick.assert_awaited_once_with()
@@ -1377,6 +1432,7 @@ async def test_periodic_scheduler_loop_all_hours(
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
+        patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
     ):
         await _periodic_scheduler_loop()
     mock_task.kick.assert_awaited_once_with()
@@ -1532,6 +1588,107 @@ async def test_lifespan_rejects_unsupported_cdc_before_startup_resources() -> No
         scheduler_stop.clear.assert_not_called()
         reset.assert_not_called()
         startup.assert_not_awaited()
+
+
+def _jwt_lifespan_settings(environment: str, key_path: str) -> object:
+    """Real JWT registry logic behind the few startup attributes lifespan reads."""
+    from app.core.config.mixins.jwt_settings import JwtSettingsMixin
+
+    return type(
+        "JwtLifespanConfig",
+        (JwtSettingsMixin,),
+        {
+            "jwt_signing_keys": "",
+            "jwt_active_kid": None,
+            "algorithm": "RS256",
+            "jwt_private_key_path": key_path,
+            "secret_key": secrets.token_urlsafe(48),
+            "environment": environment,
+            "embedded_cdc_outbox_worker_enabled": False,
+            "smtp_host": "relay.invalid",
+            "smtp_port": 587,
+        },
+    )()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("environment", ["production", "staging"])
+async def test_lifespan_aborts_when_jwt_key_is_unreadable_outside_development(
+    environment: str, tmp_path
+) -> None:
+    config = _jwt_lifespan_settings(environment, str(tmp_path / "missing.pem"))
+    with (
+        patch("app.core.lifespan.settings", config),
+        patch("app.core.lifespan.validate_api_smtp_configuration"),
+        patch("app.core.lifespan._reset_closed_dishka_container") as reset,
+        patch("app.core.lifespan._startup_database_and_di", new=AsyncMock()) as startup,
+        patch("app.core.lifespan._shutdown_subsystems", new=AsyncMock()),
+    ):
+        with pytest.raises(RuntimeError, match="Failed to load JWT_PRIVATE_KEY_PATH"):
+            async with lifespan(FastAPI()):
+                pytest.fail("an unusable signing key must not enter the lifespan")
+
+        reset.assert_not_called()
+        startup.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_aborts_when_jwt_key_is_not_a_private_key_outside_development(
+    tmp_path,
+) -> None:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    # Valid PEM framing around a corrupted DER body.
+    generated = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    lines = (
+        generated.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        .decode("ascii")
+        .splitlines()
+    )
+    lines[1] = "A" * len(lines[1])
+    key_file = tmp_path / "jwt.pem"
+    key_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    config = _jwt_lifespan_settings("production", str(key_file))
+    with (
+        patch("app.core.lifespan.settings", config),
+        patch("app.core.lifespan.validate_api_smtp_configuration"),
+        patch("app.core.lifespan._startup_database_and_di", new=AsyncMock()) as startup,
+        patch("app.core.lifespan._shutdown_subsystems", new=AsyncMock()),
+    ):
+        with pytest.raises(RuntimeError, match="not a usable RSA private key"):
+            async with lifespan(FastAPI()):
+                pytest.fail("an unparsable signing key must not enter the lifespan")
+
+        startup.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_starts_in_development_when_jwt_key_file_is_missing(
+    tmp_path,
+) -> None:
+    config = _jwt_lifespan_settings("development", str(tmp_path / "missing.pem"))
+    with (
+        patch("app.core.lifespan.settings", config),
+        patch("app.core.lifespan.validate_api_smtp_configuration"),
+        patch("app.core.lifespan._reset_closed_dishka_container"),
+        patch("app.core.lifespan._startup_database_and_di", new=AsyncMock()),
+        patch("app.core.lifespan._startup_websocket_and_flags", new=AsyncMock()),
+        patch("app.core.lifespan._validate_di_container", new=AsyncMock()),
+        patch("app.core.lifespan._verify_database_readiness", new=AsyncMock()),
+        patch("app.core.lifespan._handle_schema_and_extensions", new=AsyncMock()),
+        patch("app.core.lifespan._startup_background_workers", new=AsyncMock()),
+        patch("app.core.lifespan.register_event_listeners", new=AsyncMock()),
+        patch("app.core.ratelimit.start_memory_cleanup_task"),
+        patch("app.core.lifespan.warm_cache", new=AsyncMock()),
+        patch("app.core.lifespan._shutdown_subsystems", new=AsyncMock()),
+    ):
+        async with lifespan(FastAPI()):
+            pass
 
 
 @pytest.mark.asyncio

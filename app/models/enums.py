@@ -14,4 +14,10 @@ class UserRole(StrEnum):
     ANONYMOUS = "anonymous"
 
 
-__all__ = ["UserRole"]
+# Roles that no account may hold: ``anonymous`` marks unauthenticated permission
+# checks only, and ``superuser`` grants nothing. The API refuses to assign either.
+UNASSIGNABLE_ROLES: frozenset[UserRole] = frozenset(
+    {UserRole.ANONYMOUS, UserRole.SUPERUSER}
+)
+
+__all__ = ["UNASSIGNABLE_ROLES", "UserRole"]

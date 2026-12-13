@@ -35,6 +35,16 @@ class RateLimitSettingsMixin:
     rate_limit_search: str = "60/minute"
     rate_limit_events: str = "120/minute"
     rate_limit_chat: str = "120/minute"
+    # Per-user, per-path budgets for routine chat routes, kept in separate
+    # buckets: reads (open a chat, load messages or reactors, mark read) and
+    # writes (send, forward, edit, delete, react, rename, membership). Chat
+    # creation and the admin clear/delete actions keep the sensitive budget.
+    rate_limit_chat_read: str = "120/minute"
+    rate_limit_chat_write: str = "60/minute"
+    # The SPA pings typing at most every 500 ms (120 a minute while composing).
+    # It has its own bucket in the global limiter and on the route so the pings
+    # never use up the budget of ``rate_limit_chat`` that message sends share.
+    rate_limit_chat_typing: str = "180/minute"
     rate_limit_stories: str = "120/minute"
     rate_limit_interactions: str = "200/minute"
     rate_limit_upload: str = "10/minute"

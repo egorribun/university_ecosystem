@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import select
 
+from app.core.config import settings
 from app.core.database import async_session as _async_session
 from app.core.localization import SUPPORTED_LOCALES, translate
 from app.core.logging import get_logger
@@ -33,20 +34,28 @@ logger = get_logger(__name__)
 async_session = _async_session
 
 
+def _user_timezone(user: User | None) -> dt.tzinfo:
+    """Resolve the zone a user's quiet hours are measured in.
+
+    The stored preference wins. A user who never reported a zone (or whose
+    stored value is no longer a valid IANA key) is treated as being on campus,
+    not in UTC, so default quiet hours still land on the campus wall clock.
+    """
+    preferences = getattr(user, "preferences", None) if user is not None else None
+    raw = getattr(preferences, "timezone", None) if preferences else None
+    if isinstance(raw, str):
+        candidate = raw.strip()
+        if candidate:
+            try:
+                return ZoneInfo(candidate)
+            except (ZoneInfoNotFoundError, ValueError):
+                logger.warning("quiet_hours_timezone_invalid", timezone=candidate)
+    return ZoneInfo(settings.campus_timezone)
+
+
 def _current_local_time(user: User | None = None) -> dt.time:
     """Get the current local time for a user based on their timezone."""
-    tz: dt.tzinfo = UTC
-    if user is not None:
-        preferences = getattr(user, "preferences", None)
-        raw = getattr(preferences, "timezone", None) if preferences else None
-        if isinstance(raw, str):
-            candidate = raw.strip()
-            if candidate:
-                try:
-                    tz = ZoneInfo(candidate)
-                except (ZoneInfoNotFoundError, ValueError):
-                    tz = UTC
-    now = dt.datetime.now(tz)
+    now = dt.datetime.now(_user_timezone(user))
     current = now.timetz()
     if current.tzinfo is not None:
         current = current.replace(tzinfo=None)

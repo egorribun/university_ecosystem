@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, cast
+from zoneinfo import ZoneInfo
 
 from dishka import FromComponent
 from dishka.integrations.fastapi import FromDishka, inject
@@ -48,12 +49,18 @@ from app.services.notifications import (
     create_notifications_for_users,
 )
 from app.services.notifications.dedupe import lock_notification_dedupe
+from app.services.notifications.schedule_reminders import (
+    schedule_occurrences_in_window,
+    schedule_window_weekdays,
+)
 from app.utils.pagination import decode_datetime_cursor, encode_datetime_cursor
 
 logger = get_logger(__name__)
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
+# A group has a handful of lessons per weekday; the cap only bounds a runaway row set.
+_CHECK_SCHEDULE_LESSON_LIMIT = 200
 
 _MISSING_COLUMN_MARKERS = (
     "no such column",
@@ -623,20 +630,34 @@ async def check_schedule_and_generate(
 
     now = datetime.now(UTC)
     soon = now + timedelta(minutes=lookahead_minutes)
+    campus_timezone = ZoneInfo(settings.campus_timezone)
 
+    # Lessons store a reference-week wall time, not a dated start, so a range
+    # predicate on start_time never matches. Narrow by campus weekday in SQL and
+    # resolve each lesson's next occurrence the way the reminder worker does.
     q = (
         select(Schedule)
         .where(
             and_(
                 Schedule.group_id == user.group_id,
-                Schedule.start_time >= now,
-                Schedule.start_time <= soon,
+                Schedule.weekday.in_(
+                    schedule_window_weekdays(
+                        now_utc=now,
+                        window_end_utc=soon,
+                        campus_timezone=campus_timezone,
+                    )
+                ),
             )
         )
-        .order_by(Schedule.start_time.asc())
-        .limit(100)
+        .limit(_CHECK_SCHEDULE_LESSON_LIMIT)
     )
-    lessons = (await db.execute(q)).scalars().all()
+    group_lessons = (await db.execute(q)).scalars().all()
+    lessons = schedule_occurrences_in_window(
+        group_lessons,
+        now_utc=now,
+        window_end_utc=soon,
+        campus_timezone=campus_timezone,
+    )
 
     url = "/schedule"
     created_any = False
@@ -650,8 +671,10 @@ async def check_schedule_and_generate(
         prepared: list[tuple[Any, ...]] = []
         candidate_keys: set[str] = set()
         candidate_titles: set[str] = set()
-        for les in lessons:
-            msg = build_schedule_reminder_message(les, locale=locale)
+        for les, occurrence in lessons:
+            msg = build_schedule_reminder_message(
+                les, locale=locale, occurrence_at=occurrence
+            )
             title, _body, tag, _data_payload, _tt, _bt, dedupe_key = msg
             key_for_dedupe = dedupe_key or tag or title
             if key_for_dedupe:

@@ -217,11 +217,13 @@ class RateLimitMiddleware:
 
     def _get_limits_for_path(self, path: str) -> tuple[int, int, str]:
         for endpoint_limit in self._endpoint_limits:
-            if path.startswith(endpoint_limit.pattern):
+            if path.startswith(endpoint_limit.pattern) and path.endswith(
+                endpoint_limit.suffix
+            ):
                 return (
                     endpoint_limit.limit,
                     endpoint_limit.window_seconds,
-                    endpoint_limit.pattern,
+                    endpoint_limit.bucket,
                 )
         return self._limit, self._window_seconds, "default"
 

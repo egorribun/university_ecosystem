@@ -214,6 +214,10 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       GATEWAY_PORT: "8080"
+      # The gateway's HTTP/3 listener (UDP 8443) is neither published nor routed here;
+      # advertising it only makes browsers cache an unreachable alternative. Caddy
+      # advertises HTTP/3 on :443 itself.
+      GATEWAY_H3_ENABLED: "false"
       VITE_ENVIRONMENT: "${ENVIRONMENT:-development}"
       GRPC_USE_TLS: "false"
       # Comma-delimited exact proxy IPs/CIDRs. Empty fails closed and uses the
@@ -223,7 +227,7 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required - set in .env file}@valkey:6379/3
       REVOCATION_REDIS_URL: redis://:${REVOCATION_REDIS_PASSWORD:?REVOCATION_REDIS_PASSWORD is required - set in .env file}@revocation-valkey:6379/0
       JWT_SECRET: ${SECRET_KEY:?SECRET_KEY must be explicitly set in .env}
-      JWT_AUDIENCE: university-ecosystem-api
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-university-ecosystem-api}
       JWT_ISSUER: ${JWT_ISSUER:-university-ecosystem}
       JWKS_ENDPOINT: http://backend:8000/.well-known/jwks.json
       JWKS_REFRESH_INTERVAL: "60"

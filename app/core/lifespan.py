@@ -432,6 +432,7 @@ async def _periodic_scheduler_loop() -> None:
     from app.tasks.cleanups import (
         cleanup_dead_letter_jobs_task,
         cleanup_email_change_tokens_task,
+        cleanup_event_images_task,
         cleanup_mfa_challenges_task,
         cleanup_notifications_task,
         cleanup_password_reset_tokens_task,
@@ -495,6 +496,7 @@ async def _periodic_scheduler_loop() -> None:
                         cleanup_notifications_task,
                         cleanup_dead_letter_jobs_task,
                         cleanup_privacy_artifacts_task,
+                        cleanup_event_images_task,
                     ]
                 )
 
@@ -528,7 +530,10 @@ async def _prewarm_jwt_public_key_cache() -> None:
 
     from app.auth.security import _auth_executor, _get_cached_public_key_pem
 
+    # Outside development an unreadable key file, an invalid JWT_SIGNING_KEYS
+    # entry or an unknown JWT_ACTIVE_KID raises RuntimeError here.
     registry = settings.jwt_signing_key_registry
+    _ = settings.jwt_signing_active_secret
     for kid, secret in registry.items():
         if "PRIVATE KEY" in secret:
             loop = asyncio.get_running_loop()
@@ -539,10 +544,12 @@ async def _prewarm_jwt_public_key_cache() -> None:
                     kid,
                     secret,
                 )
-            except (
-                Exception
-            ) as exc:  # RZ-22-01-JUSTIFIED: handler-nak — pre-warm failure is non-fatal
-                # Pre-warm failure is non-fatal — cache fills on first real request
+            except Exception as exc:  # RZ-22-01-JUSTIFIED: domain exception conversion — an unparsable PEM aborts startup outside development
+                if not _is_development_environment():
+                    raise RuntimeError(
+                        f"JWT signing key kid={kid!r} is not a usable RSA private key"
+                    ) from exc
+                # Development keeps starting; the cache fills on the first request.
                 _logger.warning("JWT key pre-warm failed for kid=%r: %s", kid, exc)
 
 
@@ -590,7 +597,17 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         smtp_port=settings.smtp_port,
     )
 
-    # Reset readiness shutdown flag on startup/hot-reload so
+    # A missing or unreadable JWT signing key leaves every authenticated request
+    # failing while the process looks healthy, so outside development it stops
+    # startup before any resource is opened.
+    try:
+        await _prewarm_jwt_public_key_cache()
+    except RuntimeError as exc:
+        if not _is_development_environment():
+            raise
+        _logger.warning("JWT public key pre-warm failed: %s", exc)
+
+    # BE-CORE-013: Reset readiness shutdown flag on startup/hot-reload so
     # /health/ready recovers cleanly across in-process restarts.
     from app.api.health import reset_shutdown_flag
 
@@ -646,13 +663,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
                 await warm_cache()
             except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — warm cache failure is non-fatal
                 _logger.warning("Warm cache failed: %s", exc)
-
-        try:
-            await _prewarm_jwt_public_key_cache()
-        except (
-            Exception
-        ) as exc:  # RZ-22-01-JUSTIFIED: handler-nak — JWT pre-warm failure is non-fatal
-            _logger.warning("JWT public key pre-warm failed: %s", exc)
 
         yield
     finally:

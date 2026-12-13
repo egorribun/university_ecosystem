@@ -29,6 +29,7 @@ from app.services.vector_service import (
     VectorService,
 )
 from app.utils.pagination import (
+    InvalidCursorError,
     decode_datetime_cursor,
     decode_ranked_datetime_cursor,
     encode_datetime_cursor,
@@ -40,7 +41,7 @@ logger = get_logger(__name__)
 LEGACY_MY_EVENTS_LIMIT = 100
 
 
-class InvalidEventsCursor(ValueError):
+class InvalidEventsCursor(InvalidCursorError):
     """The main-feed cursor is malformed or belongs to another query."""
 
 

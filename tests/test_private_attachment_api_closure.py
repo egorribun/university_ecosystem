@@ -392,7 +392,7 @@ async def test_event_file_download_authorizes_viewer_and_handles_denial() -> Non
     user = SimpleNamespace(id=uuid.uuid4(), role="student")
     filename = f"event_{event_id}_0123456789abcdef0123456789abcdef.pdf"
     raw_url = f"/static/event_files/{filename}"
-    event = SimpleNamespace(id=event_id)
+    event = SimpleNamespace(id=event_id, is_active=True)
     db = AsyncMock()
     db.get.return_value = event
     checker = MagicMock()
@@ -447,7 +447,7 @@ async def test_event_file_download_rejects_storage_key_owned_by_another_event() 
     event_id = uuid.uuid4()
     other_event_id = uuid.uuid4()
     user = SimpleNamespace(id=uuid.uuid4(), role="student")
-    event = SimpleNamespace(id=event_id)
+    event = SimpleNamespace(id=event_id, is_active=True)
     foreign_url = f"/static/event_files/event_{other_event_id}/agenda.pdf"
     db = AsyncMock()
     db.get.return_value = event
@@ -493,7 +493,7 @@ async def test_event_file_download_resolves_same_name_only_within_requested_even
     event_id = uuid.uuid4()
     other_event_id = uuid.uuid4()
     user = SimpleNamespace(id=uuid.uuid4(), role="student")
-    event = SimpleNamespace(id=event_id)
+    event = SimpleNamespace(id=event_id, is_active=True)
     filename = "agenda.pdf"
     local_url = f"/static/event_files/event_{event_id}/{filename}"
     foreign_url = f"/static/event_files/event_{other_event_id}/{filename}"
@@ -569,7 +569,7 @@ async def test_event_file_download_missing_parent_file_storage_and_id() -> None:
             )
     assert invalid.value.status_code == 404
 
-    db.get.return_value = SimpleNamespace(id=event_id)
+    db.get.return_value = SimpleNamespace(id=event_id, is_active=True)
     files = [SimpleNamespace(file_url="/static/event_files/event_other/other.pdf")]
     with (
         patch.object(events_api, "resolve_locale", return_value="en"),

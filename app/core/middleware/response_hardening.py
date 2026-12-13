@@ -42,13 +42,6 @@ def _apply_response_hardening_headers(
     if path.startswith("/static/") and status_code == 200:
         # Encourage browsers to keep avatars locally without marking them immutable.
         headers.setdefault("Cache-Control", "public, max-age=86400")
-    # Signal API v1 sunset to consumers.
-    # The Deprecation/Sunset headers follow RFC 8594 and RFC 8288.
-    # Clients that parse these headers can warn operators and start migration.
-    if path.startswith("/api/v1"):
-        headers.setdefault("Deprecation", "true")
-        headers.setdefault("Sunset", "2026-12-31T00:00:00Z")
-        headers.setdefault("Link", '</api/v2>; rel="successor-version"')
 
     acao = headers.get("access-control-allow-origin")
     if acao and acao != "*":

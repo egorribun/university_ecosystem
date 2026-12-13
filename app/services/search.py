@@ -94,7 +94,13 @@ class SearchService:
             body = {}
             if mappings:
                 body["mappings"] = mappings
-            await self.client.indices.create(index=index, body=body)
+            try:
+                await self.client.indices.create(index=index, body=body)
+            except ApiError as exc:
+                # Another worker created it between the check and the create.
+                if exc.error != "resource_already_exists_exception":
+                    raise
+                return
             logger.info("Created index: %s", index)
 
     async def publish_rebuilt_indices(self, replacements: dict[str, str]) -> None:

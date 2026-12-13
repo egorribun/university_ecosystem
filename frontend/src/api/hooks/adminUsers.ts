@@ -1,8 +1,13 @@
 import {
+  infiniteQueryOptions,
   queryOptions,
+  useInfiniteQuery,
   useQuery,
+  type InfiniteData,
   type QueryClient,
   type QueryFunctionContext,
+  type UseInfiniteQueryOptions,
+  type UseInfiniteQueryResult,
   type UseQueryOptions,
   type UseQueryResult,
 } from "@tanstack/react-query"
@@ -77,21 +82,46 @@ const QUERY_STALE_TIME_MS = 30_000
 const QUERY_GC_TIME_MS = 5 * 60_000
 
 /**
- * Pure factory for the `GET /users` query with optional filters. The
- * filters object is converted to query params; empty values are omitted
- * from the request (matches previous fetchUsers behaviour exactly).
+ * Page size sent as `limit` on every `GET /users` request. The backend pages
+ * the list by keyset (`after_id`, ordered by id) and caps a page at 200; a
+ * page shorter than this size is the last one.
+ */
+export const ADMIN_USERS_PAGE_SIZE = 50
+
+/** One `GET /users` page as stored in the infinite query cache. */
+export type AdminUsersPage = { items: AdminUser[] }
+
+type AdminUsersPageParam = string | null
+
+/**
+ * Pure factory for the paginated `GET /users` query with optional filters.
+ * The filters object is converted to query params; empty values are omitted
+ * from the request. Each further page passes the last loaded user's id as
+ * the `after_id` cursor, so every user stays reachable past the first page.
+ * `select` flattens the pages, so `data` is the loaded users in order.
  */
 export const adminUsersQueryOptions = (filters: AdminUserFilters) =>
-  queryOptions({
+  infiniteQueryOptions({
     queryKey: adminUsersQueryKey(filters),
-    queryFn: async ({ signal }: QueryFunctionContext<AdminUsersQueryKey>): Promise<AdminUser[]> => {
-      const params: Record<string, string> = {}
+    queryFn: async ({
+      pageParam,
+      signal,
+    }: QueryFunctionContext<AdminUsersQueryKey, AdminUsersPageParam>): Promise<AdminUsersPage> => {
+      const params: Record<string, string | number> = { limit: ADMIN_USERS_PAGE_SIZE }
       if (filters.full_name) params.full_name = filters.full_name
       if (filters.group_id) params.group_id = filters.group_id
       if (filters.role) params.role = filters.role
+      if (pageParam) params.after_id = pageParam
       const { data } = await api.get<AdminUser[]>("/users", { params, signal })
-      return Array.isArray(data) ? data : []
+      return { items: Array.isArray(data) ? data : [] }
     },
+    initialPageParam: null as AdminUsersPageParam,
+    getNextPageParam: (lastPage: AdminUsersPage): AdminUsersPageParam => {
+      const lastUser = lastPage.items.at(-1)
+      return lastUser && lastPage.items.length >= ADMIN_USERS_PAGE_SIZE ? lastUser.id : null
+    },
+    select: (data: InfiniteData<AdminUsersPage, AdminUsersPageParam>): AdminUser[] =>
+      data.pages.flatMap((page) => page.items),
     staleTime: QUERY_STALE_TIME_MS,
     gcTime: QUERY_GC_TIME_MS,
   })
@@ -109,8 +139,14 @@ export const adminGroupsQueryOptions = () =>
   })
 
 type UseAdminUsersOptions = Omit<
-  UseQueryOptions<AdminUser[], Error, AdminUser[], AdminUsersQueryKey>,
-  "queryKey" | "queryFn"
+  UseInfiniteQueryOptions<
+    AdminUsersPage,
+    Error,
+    AdminUser[],
+    AdminUsersQueryKey,
+    AdminUsersPageParam
+  >,
+  "queryKey" | "queryFn" | "initialPageParam" | "getNextPageParam" | "select"
 >
 
 type UseAdminGroupsOptions = Omit<
@@ -120,16 +156,17 @@ type UseAdminGroupsOptions = Omit<
 
 /**
  * Component-side hook for the admin user list. Thin wrapper around
- * `useQuery(adminUsersQueryOptions(filters))` — the indirection lets
- * consumers pass `enabled`, `select`, etc. without re-deriving the cache
- * key. For non-component contexts (loaders, prefetch), use the factory
- * directly.
+ * `useInfiniteQuery(adminUsersQueryOptions(filters))` — `data` holds every
+ * loaded user; `hasNextPage` / `fetchNextPage` load the next page. The
+ * indirection lets consumers pass `enabled` etc. without re-deriving the
+ * cache key. For non-component contexts (loaders, prefetch), use the
+ * factory directly.
  */
 export const useAdminUsersQuery = (
   filters: AdminUserFilters,
   options?: UseAdminUsersOptions
-): UseQueryResult<AdminUser[], Error> =>
-  useQuery({ ...adminUsersQueryOptions(filters), ...options })
+): UseInfiniteQueryResult<AdminUser[], Error> =>
+  useInfiniteQuery({ ...adminUsersQueryOptions(filters), ...options })
 
 /** Component-side hook for the groups list. */
 export const useAdminGroupsQuery = (

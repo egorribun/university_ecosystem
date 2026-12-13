@@ -20,7 +20,7 @@ from app.core.exceptions.domain import (
 from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
 from app.core.protocols import UserLike, extract_user_id
-from app.models.enums import UserRole
+from app.models.enums import UNASSIGNABLE_ROLES, UserRole
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas import schemas
 from app.schemas.dtos import UserAuthDTO, UserDTO
@@ -214,6 +214,13 @@ class UserProfileService:
 
         if "email" in payload and payload["email"] is not None:
             payload["email"] = str(payload["email"]).strip().lower()
+
+        # Refuse before taking the row lock: neither role can be stored on an account.
+        if payload.get("role") in UNASSIGNABLE_ROLES:
+            raise_validation_error(
+                "errors.users.role_not_assignable",
+                resolve_locale(request=request, user=current_user),
+            )
 
         # Fetch ORM user WITH child relations eager-loaded + row-locked
         # (noload twin-bug — see update_user_profile above).

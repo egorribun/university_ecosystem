@@ -387,7 +387,7 @@ class TestForwardMessages:
         assert event.message_id == created.id
         assert event.chat_id == dest.id
         assert event.sender_id == user.id
-        assert event.content_preview == "c" * 50
+        assert event.content_preview == ""
         uow.chats.update_timestamp_by_id.assert_awaited_once()
         (timestamp_chat_id, bumped_at) = (
             uow.chats.update_timestamp_by_id.await_args.args

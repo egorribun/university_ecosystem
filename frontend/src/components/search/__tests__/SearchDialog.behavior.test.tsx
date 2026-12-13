@@ -21,6 +21,8 @@ import { createInstance } from "i18next"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { SearchDialog } from "@/components/search/SearchDialog"
+import { useAuthStore } from "@/stores/useAuthStore"
+import type { UserState } from "@/types/Auth"
 import enCommon from "@/i18n/locales/en/common.json"
 import ruCommon from "@/i18n/locales/ru/common.json"
 
@@ -43,7 +45,9 @@ vi.mock("framer-motion", async () => {
 const apiGet = vi.hoisted(() => vi.fn())
 vi.mock("@/api/client", () => ({ default: { get: apiGet } }))
 
-const RECENT_SEARCHES_KEY = "ue:recent-searches"
+const RECENT_SEARCHES_KEY = "ue:recent-searches:user-1"
+const signIn = (id = "user-1") =>
+  useAuthStore.setState({ user: { id } as UserState, loading: false })
 const clients: QueryClient[] = []
 
 const response = {
@@ -154,6 +158,7 @@ async function showSearchSummary(summary: string) {
 
 describe("SearchDialog user behavior", () => {
   beforeEach(() => {
+    signIn()
     localStorage.clear()
     motionProps.calls = []
     apiGet.mockReset().mockResolvedValue({ data: response })

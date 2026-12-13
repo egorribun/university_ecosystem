@@ -1,6 +1,6 @@
 import { type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { createPortal } from "react-dom"
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -40,8 +40,12 @@ vi.mock("@tanstack/react-query", () => ({
 }))
 
 import { SearchDialog } from "@/components/search/SearchDialog"
+import { useAuthStore } from "@/stores/useAuthStore"
+import type { UserState } from "@/types/Auth"
 
-const RECENT_SEARCHES_KEY = "ue:recent-searches"
+const RECENT_SEARCHES_KEY = "ue:recent-searches:user-1"
+const signIn = (id = "user-1") =>
+  useAuthStore.setState({ user: { id } as UserState, loading: false })
 
 function openDialog() {
   act(() => {
@@ -51,6 +55,7 @@ function openDialog() {
 
 describe("SearchDialog", () => {
   beforeEach(() => {
+    signIn()
     queryState.data = undefined
     queryState.isLoading = false
     queryState.options = undefined
@@ -235,6 +240,72 @@ describe("SearchDialog", () => {
     scrollIntoView.mockRestore()
   })
 
+  describe("recent searches belong to the confirmed account", () => {
+    const newsResult = {
+      query: "phys",
+      results: {
+        news: [
+          {
+            id: "n1",
+            type: "news",
+            title: "Physics News",
+            summary: "",
+            score: 0.9,
+            url: "/news/n1",
+          },
+        ],
+      },
+    }
+
+    it("shows another account none of the first account's searches and saves under its own key", async () => {
+      localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(["grades of Ivan"]))
+      act(() => signIn("user-2"))
+      queryState.data = newsResult
+      const user = userEvent.setup()
+      render(<SearchDialog />)
+      openDialog()
+
+      expect(screen.queryByText("grades of Ivan")).not.toBeInTheDocument()
+      expect(screen.getByText("common:search.hint")).toBeInTheDocument()
+
+      await user.type(screen.getByPlaceholderText("common:search.placeholder"), "phys")
+      await user.click(screen.getByText("Physics News"))
+
+      expect(JSON.parse(localStorage.getItem("ue:recent-searches:user-2") ?? "null")).toEqual([
+        "phys",
+      ])
+      expect(JSON.parse(localStorage.getItem(RECENT_SEARCHES_KEY) ?? "null")).toEqual([
+        "grades of Ivan",
+      ])
+    })
+
+    it("reads and writes nothing while no account is confirmed", async () => {
+      localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(["grades of Ivan"]))
+      act(() => useAuthStore.setState({ user: null, loading: false }))
+      queryState.data = newsResult
+      const user = userEvent.setup()
+      render(<SearchDialog />)
+      openDialog()
+
+      expect(screen.queryByText("grades of Ivan")).not.toBeInTheDocument()
+
+      await user.type(screen.getByPlaceholderText("common:search.placeholder"), "phys")
+      await user.click(screen.getByText("Physics News"))
+
+      expect(navigateMock).toHaveBeenCalledWith({ href: "/news/n1" })
+      expect(localStorage.length).toBe(1)
+    })
+
+    it("drops the shared key an earlier version wrote", () => {
+      localStorage.setItem("ue:recent-searches", JSON.stringify(["typed by someone else"]))
+      render(<SearchDialog />)
+      openDialog()
+
+      expect(screen.queryByText("typed by someone else")).not.toBeInTheDocument()
+      expect(localStorage.getItem("ue:recent-searches")).toBeNull()
+    })
+  })
+
   it("ignores malformed recent-search storage and closes on Escape", () => {
     localStorage.setItem(RECENT_SEARCHES_KEY, "{not-json")
     render(<SearchDialog />)
@@ -392,12 +463,15 @@ describe("SearchDialog", () => {
     const dialog = screen.getByRole("dialog", { name: "common:search.title" })
     const input = screen.getByPlaceholderText("common:search.placeholder")
 
+    // Opening hands focus to the input in an animation frame. Moving focus before that
+    // frame runs lets it pull focus off the nested control, so Escape misses its handler.
+    await waitFor(() => expect(input).toHaveFocus())
+
     const onBubbleEscape = vi.fn((e: KeyboardEvent) => {
       if (e.key === "Escape") e.preventDefault()
     })
     input.addEventListener("keydown", onBubbleEscape)
 
-    input.focus()
     await user.keyboard("{Escape}")
 
     expect(onBubbleEscape).toHaveBeenCalledOnce()

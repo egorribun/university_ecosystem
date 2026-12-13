@@ -470,7 +470,10 @@ async def test_invite_lock_failure_is_not_reported_as_private_success(
         "/auth/register",
         json=_payload("invite-lock@example.com", role="teacher", invite_code="TEST"),
     )
-    assert response.status_code == 400
+    # A lock that cannot be taken is a transient database failure: report it as
+    # unavailable (retryable), never as a rejected form or as success.
+    assert response.status_code == 503
+    assert response.json().get("status") != "ok"
 
 
 async def test_invite_lookup_waits_for_the_other_transaction() -> None:

@@ -101,13 +101,33 @@ type fileProcessorHealthChecker interface {
 	Check(context.Context, *grpc_health_v1.HealthCheckRequest, ...grpc.CallOption) (*grpc_health_v1.HealthCheckResponse, error)
 }
 
+// ReadinessCheck reports one startup dependency that can recover later. The
+// gateway serves traffic while it is degraded, but a degraded gateway answers
+// authenticated requests with 503 or throttles them to the in-memory fallback,
+// so readiness must say so until the dependency returns.
+type ReadinessCheck struct {
+	Name  string
+	Ready func() bool
+}
+
 // ReadinessHandler proves that the gateway's real gRPC transport can complete
-// an authenticated file-processor health RPC. The request context owns the
-// bounded child context, so cancellation never leaves a probe goroutine behind.
-func ReadinessHandler(client fileProcessorHealthChecker, timeout time.Duration) gin.HandlerFunc {
+// an authenticated file-processor health RPC and that every extra check passes.
+// The request context owns the bounded child context, so cancellation never
+// leaves a probe goroutine behind.
+func ReadinessHandler(client fileProcessorHealthChecker, timeout time.Duration, checks ...ReadinessCheck) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if client == nil || timeout <= 0 {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready", "service": "gateway"})
+			return
+		}
+		var degraded []string
+		for _, check := range checks {
+			if !check.Ready() {
+				degraded = append(degraded, check.Name)
+			}
+		}
+		if len(degraded) > 0 {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready", "service": "gateway", "degraded": degraded})
 			return
 		}
 		ctx, cancel := context.WithTimeout(c.Request.Context(), timeout)

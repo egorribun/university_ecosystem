@@ -56,6 +56,7 @@ from app.schemas.chat import (
     ReactorOut,
     RenameChat,
 )
+from app.schemas.validators import NulFreeStr
 from app.services.chat.command_service import (
     ChatMaintenanceService,
     ChatMessageDispatcher,
@@ -71,6 +72,22 @@ from app.services.private_attachments import (
 from app.utils.files import _get_storage_backend
 
 router = APIRouter(prefix="/chats", tags=["chats"])
+
+# Routine chat traffic gets its own per-user budgets instead of the 5/minute
+# sensitive tier meant for auth endpoints. The sensitive key omits the HTTP
+# method, so reads and writes use distinct prefixes and never share a bucket.
+_CHAT_READ_LIMIT = Depends(
+    sensitive_route_limit(
+        limit_value=settings.rate_limit_chat_read,
+        key_prefix="chat-read",
+    )
+)
+_CHAT_WRITE_LIMIT = Depends(
+    sensitive_route_limit(
+        limit_value=settings.rate_limit_chat_write,
+        key_prefix="chat-write",
+    )
+)
 
 
 def _chat_attachment_url_matches_resource(
@@ -161,7 +178,7 @@ async def create_group(
 @router.get(
     "/{chat_id}",
     response_model=ChatResponse,
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_READ_LIMIT],
 )
 @inject
 async def get_chat(
@@ -280,7 +297,7 @@ async def download_chat_attachment(
 @router.get(
     "/{chat_id}/messages",
     response_model=MessagesListOut,
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_READ_LIMIT],
 )
 @inject
 async def get_messages(
@@ -300,7 +317,7 @@ async def get_messages(
 @router.post(
     "/{chat_id}/messages",
     response_model=MessageResponse,
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def send_message(
@@ -308,7 +325,7 @@ async def send_message(
     current_user: Annotated[User, Depends(get_current_user_from_dishka)],
     dispatcher: FromDishka[ChatMessageDispatcher],
     locale: Annotated[str, Depends(get_locale)],
-    content: str = Form("", max_length=CHAT_MAX_MESSAGE_LENGTH),
+    content: Annotated[NulFreeStr, Form(max_length=CHAT_MAX_MESSAGE_LENGTH)] = "",
     files: list[UploadFile] = File(default=[]),
     reply_to_message_id: uuid.UUID | None = Form(
         None,
@@ -336,7 +353,7 @@ async def send_message(
 @router.post(
     "/{dest_chat_id}/forward",
     response_model=list[MessageResponse],
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def forward_messages(
@@ -364,7 +381,7 @@ async def forward_messages(
 
 @router.post(
     "/{chat_id}/read",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_READ_LIMIT],
 )
 @inject
 async def mark_read(
@@ -380,7 +397,7 @@ async def mark_read(
 
 @router.patch(
     "/{chat_id}/messages/{message_id}",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def edit_message(
@@ -389,7 +406,9 @@ async def edit_message(
     current_user: Annotated[User, Depends(get_current_user_from_dishka)],
     maintenance: FromDishka[ChatMaintenanceService],
     locale: Annotated[str, Depends(get_locale)],
-    content: str = Form(..., min_length=1, max_length=CHAT_MAX_MESSAGE_LENGTH),
+    content: Annotated[
+        NulFreeStr, Form(min_length=1, max_length=CHAT_MAX_MESSAGE_LENGTH)
+    ],
 ) -> dict[str, str]:
     """Edit a message's content (author-only).  auto-cookie covers PATCH CSRF."""
     await maintenance.edit_message(
@@ -400,7 +419,7 @@ async def edit_message(
 
 @router.delete(
     "/{chat_id}/messages/{message_id}",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def delete_message(
@@ -419,7 +438,7 @@ async def delete_message(
 
 @router.post(
     "/{chat_id}/messages/{message_id}/reactions",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def add_reaction(
@@ -444,7 +463,7 @@ async def add_reaction(
 
 @router.delete(
     "/{chat_id}/messages/{message_id}/reactions",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def remove_reaction(
@@ -480,7 +499,7 @@ async def remove_reaction(
 @router.get(
     "/{chat_id}/messages/{message_id}/reactions",
     response_model=list[ReactorOut],
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_READ_LIMIT],
 )
 @inject
 async def get_reactors(
@@ -505,10 +524,17 @@ async def get_reactors(
     )
 
 
+# The global limiter keeps the same budget in its own bucket (see
+# ``_configure_rate_limiting``), so typing pings never use up the chat budget that
+# message sends share.
 @router.post(
     "/{chat_id}/typing",
     dependencies=[
-        Depends(sensitive_route_limit(limit=180, window_sec=60, key_prefix="typing"))
+        Depends(
+            sensitive_route_limit(
+                limit_value=settings.rate_limit_chat_typing, key_prefix="typing"
+            )
+        )
     ],
 )
 @inject
@@ -565,7 +591,7 @@ async def delete_chat(
 
 @router.post(
     "/{chat_id}/participants",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def add_participant(
@@ -584,7 +610,7 @@ async def add_participant(
 
 @router.delete(
     "/{chat_id}/participants/{user_id}",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def remove_participant(
@@ -604,7 +630,7 @@ async def remove_participant(
 
 @router.patch(
     "/{chat_id}",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def rename_chat(

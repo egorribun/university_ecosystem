@@ -512,6 +512,64 @@ no PostgreSQL schema-equivalence, migration, scanner, coverage or release
 success follows from this approval. Historical phase snapshots remain dated
 evidence, not a requirement to restore the retired migration chain.
 
+## 2026-12-13: text bounds and CHECK constraints
+
+The models declared 54 `String(n)` columns that the baseline created as
+unbounded `character varying`, and four CHECK constraints
+(`ck_attachment_url_scheme`, `ck_schedule_weekday_valid`,
+`ck_schedule_parity_valid`, `ck_stored_events_status_valid`) that no revision
+created. The baseline also carried `ck_invite_codes_role_valid`, which the model
+lacked. `alembic check` reported none of this: Alembic compares a column length
+only when both sides declare one, and it does not compare CHECK constraints.
+
+Revision `202612130001` and the models now agree:
+
+- A bound is a named `length(<column>) <= <limit>` CHECK
+  (`ck_<table>_<column>_max_length`) on an unbounded `String()` column. The
+  migration linter rejects `varchar(n)` DDL, a type change needs an
+  `ACCESS EXCLUSIVE` rewrite, and PostgreSQL does not let `ALTER COLUMN TYPE`
+  touch the four `events` columns that the generated `events.search_vector`
+  reads. `app/models/constraints.py` builds the constraint for the models; the
+  revision repeats the literal limits and a test compares the two.
+- 51 columns get a bound at least as large as every request schema and
+  server-side writer allows. `notifications.title` and `title_en` get 1024
+  because a generated title is a template prefix plus a source title of up to
+  512 characters. `schedule.weekday`, `schedule.parity` and
+  `invite_codes.role` are bounded by their closed-vocabulary CHECKs.
+- The last ten columns were first left unbounded because no schema limited them;
+  the owner then approved bounding them as a one-time v1 input-bound exception
+  (2026-12-13, recorded in `docs/api_versioning.md`):
+  - `attachments.filename` is 255 characters, the file-name limit of NTFS, ext4
+    and APFS, so no browser file input can send a longer name. The chat send
+    route answers 422 for a longer one before any storage or scan work.
+  - The nine `spotify_integrations` columns hold text the Spotify Web API returns
+    and cannot be rejected as client input, so `app/api/spotify.py` fits each
+    value to its bound: display text is cut, identifiers and URLs are kept whole
+    or dropped, an artist list keeps whole names, and a token response with an
+    oversized scope is refused. Bounds: user ID 128, track ID 64 (22-character
+    base-62 in practice), scope 1024 (all 24 documented scopes are 490
+    characters), display name 256, track, artist list and album names 512, URLs
+    2048.
+- The revision adds each CHECK `NOT VALID` and validates it. A preflight first
+  raises, without changing anything, when a bounded column is not
+  `character varying`, a value exceeds its bound or a row violates a domain CHECK,
+  and it names each offender. Nothing is truncated.
+- The revision is reversible: its downgrade drops only the 55 constraints and
+  cannot fail on data. The planner's safe target stays the baseline, and the
+  boundary above does not move. After a downgrade, rows that violate a bound can
+  be written, and a later upgrade refuses them until they are corrected.
+
+`tests/integration/test_schema_agreement_postgres.py` builds one database from the
+models and one with `alembic upgrade head`, then compares character column types
+and CHECK constraints in both catalogs. The only differences it allows are the
+`IS NOT NULL` checks that exist solely in the migrations. The same comparison
+reports exactly the 54 lengths and five CHECKs on the previous head. The revision
+was amended before any deployment to cover the ten columns above, so it is still
+one revision.
+`alembic check` stays lenient because the baseline proof runs it against the
+baseline schema with the historical models, which differ in those lengths by
+construction.
+
 ## Related Decisions
 
 - [ADR-003: Background Jobs](ADR-003-background-jobs.md)

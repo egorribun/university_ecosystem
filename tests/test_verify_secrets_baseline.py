@@ -42727,7 +42727,11 @@ def _redesign_live_policy() -> dict[str, Any]:
 def test_redesign_rebind_restores_exact_source_predecessors() -> None:
     root = Path(__file__).resolve().parents[1]
     for path, (previous, current) in _REDESIGN_PINS.items():
-        live = _dompurify_source_predecessor(path, (root / path).read_bytes())
+        # The newer DOMPurify and request-failure layers restore their exact
+        # predecessors first.
+        live = _dompurify_source_predecessor(
+            path, _reqfail_source_predecessor(path, (root / path).read_bytes())
+        )
         assert hashlib.sha256(live).digest() == current
         restored = _redesign_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
@@ -51116,6 +51120,8 @@ _HELPER1275_EVIDENCE = ("checkpoint 76566c6a;", "checkpoint 46dd7cb7;")
 def _helper1275_source_predecessor(path: str, actual: bytes) -> bytes:
     # The newer cleanup layer restores its exact predecessor first.
     actual = _cleanup1212_source_if_current(path, actual)
+    # The newer request-failure layer restores its exact predecessor first.
+    actual = _reqfail_source_if_current(path, actual)
     if path not in _HELPER1275_PINS:
         return actual
     previous, current = _HELPER1275_PINS[path]
@@ -51134,6 +51140,7 @@ def _helper1275_source_predecessor(path: str, actual: bytes) -> bytes:
 
 def _helper1275_source_if_current(path: str, actual: bytes) -> bytes:
     actual = _cleanup1212_source_if_current(path, actual)
+    actual = _reqfail_source_if_current(path, actual)
     pins = _HELPER1275_PINS.get(path)
     if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
         return _helper1275_source_predecessor(path, actual)
@@ -51494,12 +51501,12 @@ _CLEANUP1212_PINS = {
     ),
     "app/auth/security.py": (
         bytes.fromhex(
-            "0c 9b f8 6e 08 20 a9 cb 98 6a 27 ba 27 07 ba cb"
-            " 3c dc 58 cf 94 37 13 b6 9d 75 eb 4d 44 c9 d3 e6"
+            "b6 05 d2 fc 4b 5c d9 c0 86 5c 82 4d b1 75 51 dc"
+            " 86 3b 2c 92 89 09 08 53 98 65 82 e6 ef 4b e4 9d"
         ),
         bytes.fromhex(
-            "88 3f a6 7a e4 2c 05 78 66 59 d8 f6 67 86 75 c9"
-            " 9a 91 39 a8 df 45 8a 71 62 97 f3 2a b2 fc bd 6e"
+            "ea 3b c4 70 3a 7e b9 4b f6 de df 83 c1 71 59 32"
+            " 78 c5 98 11 c1 e2 52 e6 53 dc f9 6b 93 85 18 da"
         ),
     ),
     "app/core/config/mixins/mfa_settings.py": (
@@ -52639,74 +52646,74 @@ _CLEANUP1212_HUNKS = {
     ),
     "app/auth/security.py": bytes.fromhex(
         "78 da ad 96 5b 72 22 37 14 86 b7 72 ca 79 81 1a"
-        " 9a 74 37 77 a6 f2 e0 6b ec c4 b7 b2 71 51 15 8f"
-        " 8b 12 6a e1 56 21 a4 8e a4 06 93 a7 59 c4 ac 24"
-        " 4b c8 52 b2 92 1c 49 ed f6 8d 64 5e c2 0b a0 46"
-        " df b9 e8 ff 8f b8 bf 4f 7b ad a4 75 bf f7 03 5c"
-        " 1f df 9c 44 71 0a 0d 52 66 dc 42 1a a7 fd 28 ee"
-        " 44 71 b7 39 86 1b 96 95 94 65 b0 d0 6a 05 fd 5e"
-        " af d3 87 5f f9 01 34 fa 5d b8 e0 07 4d b0 0a 3a"
-        " e9 a0 3f 0c ab 9d d4 af b6 f7 1e 1e 5a f7 9d 61"
-        " 2b f6 fc c6 e4 28 9a 0e 11 39 06 aa b4 66 d4 be"
-        " 01 fe e8 58 07 f0 f7 d7 6f a0 ab 68 5c 3e 27 d5"
-        " 82 f7 49 b5 9b 9e de 8d 5f 67 9f 8e 41 99 36 2d"
-        " ca 19 55 a5 b4 8d 26 a2 6c a9 a5 81 d3 ab db 89"
-        " 0b cb c0 3f 41 b4 e1 99 fb 22 2d e1 92 69 d3 06"
-        " 98 e4 0c 4c 4e 30 ba 47 f7 87 15 fa e6 b7 e8 f2"
-        " 78 1a c5 1f 7b 93 8c 7c 6f 0a 41 28 03 9b 6b 46"
-        " 32 2e 1f db e7 8a 2e 21 53 e5 5c b0 88 e6 8c 2e"
-        " b1 16 81 6b f8 0c 36 dc e6 1e 9f 0c 3b 2f fc 5d"
-        " ec 18 d9 c4 6c 25 e5 2a 10 b9 81 cb ab 09 2c 94"
-        " 5e 46 86 2c 58 bb e2 0c 2a ce f9 d5 34 9a 26 a3"
-        " 31 cc 72 3e 2f 66 54 70 26 ed cc 05 86 46 86 a9"
-        " c1 4a 65 25 a6 24 d8 9a 09 58 13 cd 09 66 e8 7a"
-        " b4 52 6b 96 7d c6 0a 98 cf 33 70 47 41 18 80 af"
-        " ef 74 e0 ce 30 03 42 63 d7 09 96 0b 4b b6 c5 82"
-        " 95 04 8c 83 ad 16 4a 15 c0 43 4f d3 de b0 86 fa"
-        " c2 f1 c4 16 84 8b 99 2a 98 74 f9 31 20 42 a8 8d"
-        " 81 82 18 b3 51 1a 39 05 d3 c4 72 85 87 88 2a 33"
-        " 25 a5 0c e9 9b 1c 7f 7f 7a 76 70 8d 5d 09 32 4b"
-        " e3 9a ec b5 30 ed ed 10 73 e2 c4 3c c9 b1 93 8b"
-        " 52 52 47 85 d2 25 ff c7 13 5d cf 25 34 ae 1a f2"
-        " af 3f 9b 28 8b 55 21 d8 13 b7 db 5a c4 dd 9a 1e"
-        " 72 0f 31 50 ce 58 c1 44 23 8c 58 e6 12 1c a4 40"
-        " 51 43 06 e6 6c e1 e5 86 f5 b8 73 7f 8e 20 f8 5c"
-        " 13 bd 05 c1 57 dc 56 f4 6e 92 b6 d2 57 74 f6 44"
-        " 59 61 e1 d8 bf b9 1c 89 71 6b e3 e7 9e a5 51 9c"
-        " 44 bf dc dd 4e ce 4e ce 8e 8f 42 07 23 2a 94 c1"
-        " c6 90 d2 e6 de 44 a5 5c 4a b5 c1 bd fa 51 c9 14"
-        " 98 d6 4a d7 76 38 21 c2 30 68 68 b6 e6 6c 83 bb"
-        " d0 9a e9 c0 59 7d af 55 67 11 ea ac 4c 9b 8c e1"
-        " 94 98 dc 89 6f 45 ac 93 22 97 6b 22 38 9e 8f 7e"
-        " 0e a1 09 f7 19 60 4f 25 7b 2a 82 c1 7d dc 50 66"
-        " 6f 90 f8 26 ce 0a 74 06 a7 33 d4 49 50 4c d0 e8"
-        " 4f ef 1c 84 ee 7d a9 b7 07 8d 29 59 33 48 53 3c"
-        " c0 3a 6d 57 a7 73 02 06 cc 98 86 c3 eb ad cd b1"
-        " 5d 9d 76 d2 f9 84 a3 85 b1 a8 46 7e 86 43 35 45"
-        " 55 59 cb b4 3f 06 89 c7 de eb 0e a2 de 30 6e 02"
-        " 93 a6 d4 b8 e0 7e 8c c3 00 24 4a 57 83 61 0c 77"
-        " 68 cb 89 00 63 f1 80 ab 32 06 b5 16 2e ae 8e d0"
-        " 15 dd 31 ec 67 aa b0 06 63 14 db 48 c9 68 aa 39"
-        " ca a1 81 21 fd 6c 0c 78 f8 f9 ec 3c 72 59 55 85"
-        " fa d4 ed 36 0c 9b e4 bd c0 6a 37 87 33 0b 93 52"
-        " b2 4d 65 b2 86 b1 5c 08 37 22 0d 45 8b 34 dd 44"
-        " b3 0e aa 16 01 f8 ca 69 b5 db 92 78 c7 74 87 05"
-        " 7f 1a 87 3d fd fe 9b 3d f5 3e 1c d9 b7 56 73 6a"
-        " d1 9d 8f 0a 6b cb 57 e0 07 db 5b 5c 1a a5 dd 30"
-        " 96 fb 83 ee 07 d2 07 6a 6f 0c 87 be 96 9b db 7d"
-        " 08 9a 70 b3 03 a5 6e 35 09 e6 74 d3 f2 65 b2 b4"
-        " 2b f6 e8 3b 6c ef cd 30 b0 30 f3 4b b5 01 bf 3d"
-        " 83 35 27 60 39 7e 58 f2 ec 93 61 14 5b 5b 31 87"
-        " c9 bf 32 ff 17 37 5e 1f 5f 38 29 a1 e9 82 11 cd"
-        " 92 17 c6 57 4b 89 cc 78 e6 a6 c7 2e 3b fa e4 5e"
-        " 4d e2 9d 8d ac 4a dd 39 9b f7 b3 0c 81 5f f6 f0"
-        " d1 97 3d a7 45 cd 7e 2f 39 de 71 40 05 e1 2b 53"
-        " d5 3f 1a fd 47 88 fd bb a3 a8 d3 eb ba ab ce ef"
-        " f5 17 05 5e 9d 0b fe 58 3a 12 37 a6 44 bb 78 a0"
-        " eb ce 86 09 11 b8 83 b8 b3 93 8b ff 06 5e f2 1e"
-        " c3 23 43 77 59 8d ad 13 62 4e 50 56 39 5e ce 06"
-        " 56 dc 3c 47 21 a1 f3 d6 f9 50 db b2 f0 d7 ff c3"
-        " 3f 6d ec 92 38"
+        " 9a 74 37 34 60 a6 f2 e0 6b ec c4 b7 b2 71 51 15"
+        " 8f 8b 12 6a e1 56 21 a4 1e 49 0d 26 4f 59 44 56"
+        " 92 25 64 29 59 49 8e a4 06 df 98 cc 4b 78 01 d4"
+        " e8 3b 17 fd ff 11 0f 0f 69 d6 4a 5a 0f 7b 3f c0"
+        " cd c9 ed 69 14 a7 d0 20 55 ce 2d a4 71 da 8b e2"
+        " 4e 14 77 9b 43 b8 65 79 45 59 0e 33 ad 16 d0 cb"
+        " b2 4e 0f 7e e5 87 d0 e8 75 e1 92 1f 36 c1 2a e8"
+        " a4 fd de 20 ac 76 52 bf da de 7b 7c 6c 3d 74 06"
+        " ad d8 f3 1b a3 e3 68 3c 40 e4 10 a8 d2 9a 51 fb"
+        " 06 f8 a3 63 1d c2 3f 7f fc 09 ba 8e c6 e5 26 a9"
+        " 16 bc 4f aa dd f4 f4 6e fc 3a fb 74 08 ca b4 69"
+        " 59 4d a8 aa a4 6d 34 11 65 2b 2d 0d 9c 5d df 8d"
+        " 5c 58 06 fe 09 a2 0d cf dd 17 69 09 97 4c 9b 36"
+        " c0 a8 60 60 0a 82 d1 3d ba 37 a8 d1 b7 bf 45 57"
+        " 27 e3 28 fe d8 9b 64 df f7 a6 14 84 32 b0 85 66"
+        " 24 e7 f2 a9 7d a1 e8 1c 72 55 4d 05 8b 68 c1 e8"
+        " 1c 6b 11 b8 86 cf 60 c5 6d e1 f1 c9 a0 f3 c2 df"
+        " c5 8e 91 4d cc 5a 52 ae 02 91 1b b8 ba 1e c1 4c"
+        " e9 79 64 c8 8c b5 6b 4e bf e6 5c 5c 8f a3 71 b2"
+        " 3f 84 49 c1 a7 e5 84 0a ce a4 9d b8 c0 d0 c8 31"
+        " 35 58 a8 bc c2 94 04 5b 32 01 4b a2 39 c1 0c 5d"
+        " 8f 16 6a c9 f2 cf 58 01 f3 79 06 ee 7e 10 06 e0"
+        " eb 3b 1d b8 37 cc 80 d0 d8 75 82 e5 c2 9c ad b1"
+        " 60 25 01 e3 60 ab 85 52 25 f0 d0 d3 34 1b 6c a1"
+        " be 70 3c b1 19 e1 62 a2 4a 26 5d 7e 0c 88 10 6a"
+        " 65 a0 24 c6 ac 94 46 4e c9 34 b1 5c e1 21 a2 ca"
+        " 4c 45 29 43 fa aa c0 df 9f 9d 1f de 60 57 82 cc"
+        " d2 78 4b f6 5a 18 67 3b c4 9c 38 31 8f 0a ec e4"
+        " ac 92 d4 51 a1 72 c9 ff fe 4c 97 53 09 8d eb 86"
+        " fc fb af 26 ca 62 51 0a f6 cc ed 7a 2b e2 ee 96"
+        " 1e 72 0f 31 50 ce 58 c1 48 23 8c 58 e6 12 ec a7"
+        " 40 51 43 06 a6 6c e6 e5 86 f5 b8 73 df 44 10 7c"
+        " aa 89 5e 83 e0 0b 6e 6b 7a 37 49 5b e9 2b 3a 7b"
+        " a6 ac b4 70 e2 df 5c 8e c4 b8 b5 e1 a6 67 69 14"
+        " 27 d1 2f f7 77 a3 f3 d3 f3 93 e3 d0 c1 88 0a 65"
+        " b0 31 a4 b2 85 37 51 25 e7 52 ad 70 af 7e 52 32"
+        " 05 a6 b5 d2 5b 3b 9c 12 61 18 34 34 5b 72 b6 c2"
+        " 5d 68 cd b4 ef ac be d7 da 66 11 ea ac 4d 9b 0c"
+        " e1 8c 98 c2 89 6f 41 ac 93 22 97 4b 22 38 9e 8f"
+        " de 84 d0 84 fb 0c b0 a7 92 3d 97 c1 e0 3e 6e 28"
+        " 33 ab 15 3f 29 d1 19 9c 4e 50 27 41 31 41 a3 3f"
+        " bd 73 10 ba f7 a5 de 0c 1a 63 b2 64 90 a6 78 80"
+        " db b4 5d 9d ce 09 18 30 67 1a 8e 6e d6 b6 c0 76"
+        " 75 da 49 e7 13 8e 16 c6 a2 2d f2 33 1c a9 31 aa"
+        " ca 5a a6 fd 31 48 3c f6 ac db 8f b2 41 dc 04 26"
+        " 4d a5 71 c1 fd 18 87 01 48 94 ae 06 c3 18 ee d0"
+        " 96 13 01 c6 e2 01 d7 65 ec 6f b5 70 79 7d 8c ae"
+        " e8 0e e1 20 57 a5 35 18 a3 5c 47 4a 46 63 cd 51"
+        " 0e 0d 0c e9 67 63 c0 c3 cf e7 17 91 cb aa 2e d4"
+        " a7 6e d7 61 d8 a4 bd 77 02 db ba 39 9c 59 98 94"
+        " 92 ad 6a 93 35 8c e5 42 b8 11 69 28 5a a4 e9 26"
+        " 9a 75 50 35 0b c0 7e fc 0e 88 9d 4c e2 1d d3 1d"
+        " 66 fc 79 58 ef 19 bc d9 b3 dd 87 23 fb ce 6a 4e"
+        " 2d ba f3 49 61 6d c5 02 fc 60 7b 8b 4b a3 b4 db"
+        " ac 67 67 ef 03 e9 03 35 1b c2 91 af e5 f6 ee 00"
+        " 82 26 dc ec 40 a9 5b 4d 82 39 dd b4 7c 99 2c 41"
+        " 46 bd fd e4 3b 6c ef cd 30 b0 30 f3 2b b5 02 bf"
+        " 3d 87 25 27 60 39 7e 98 f3 fc 93 61 14 5b bb 61"
+        " 76 be c9 fc 5f dc 78 73 72 e9 a4 84 a6 0b 46 34"
+        " 73 5e 1a 5f 2d 25 32 e7 b9 9b 1e bb ec e8 92 eb"
+        " c7 fd 6f 26 f7 ea 76 ea ec 9c cd 07 79 8e c0 2f"
+        " 7b f8 e8 cb 9e d3 a2 66 5f 2b 8e 77 1c 50 41 f8"
+        " c2 84 fa fb 49 f2 1f 21 0e ee 8f a3 4e d6 75 57"
+        " 9d df eb 2f 0a bc 3a 67 fc a9 72 24 6e 4c 85 76"
+        " f1 40 d7 9d 15 13 62 c3 cd 76 72 f1 df c0 4b de"
+        " 43 78 62 e8 2e ab b1 75 42 4c 09 ca aa c0 cb d9"
+        " c0 82 9b 4d 14 12 3a 6f 9d 0f b5 ad 4a 7f fd 3f"
+        " fe 0b 75 d0 92 2c"
     ),
     "app/core/config/mixins/mfa_settings.py": bytes.fromhex(
         "78 da 6d 90 5b 4f c2 40 10 85 ff ca 04 5f 68 d2"
@@ -55055,3 +55062,104 @@ def test_frozen_rc_verifier_reserves_the_525th_slot() -> None:
             verifier.BaselineArtifactError, match="record list is invalid"
         ):
             verifier.validate_false_positive_dispositions(broken, today=today)
+
+
+# Request-failure path layer: the visual audit writes a separate sanitised
+# request-failure file. Only the audit script changed, so it maps back exactly.
+_REQFAIL_AUDIT = "frontend/scripts/authenticated-visual-audit.mjs"
+# (exact predecessor digest, exact current digest)
+_REQFAIL_PINS = (
+    bytes.fromhex(
+        "ef 18 0d a5 a7 8b 73 0a 97 8d dd 39 b4 b0 05 d5"
+        " f2 95 a8 66 48 12 b5 9c 7b c9 78 12 62 e6 7f 35"
+    ),
+    bytes.fromhex(
+        "30 3c a8 1b 29 85 a9 f5 92 00 27 74 0d 33 5f 3a"
+        " 05 48 b7 48 42 ce a2 92 19 59 ce 81 e5 56 f8 e8"
+    ),
+)
+# The added helper block: from its first line up to the untouched auditRoute.
+_REQFAIL_BLOCK = (
+    b"const VISUAL_REQUEST_PATH_LIMIT = 256\n",
+    b"async function auditRoute(\n",
+)
+_REQFAIL_CALL = (
+    b"  await writeAuthenticatedVisualRequestFailures(\n"
+    b"    outDir,\n"
+    b"    basename,\n"
+    b"    routePath,\n"
+    b"    captureConfig,\n"
+    b"    networkFailures\n"
+    b"  )\n"
+    b"  const sidecarPath = ",
+    b"  const sidecarPath = ",
+)
+
+
+def _reqfail_source_predecessor(path: str, actual: bytes) -> bytes:
+    if path != _REQFAIL_AUDIT:
+        return actual
+    previous, current = _REQFAIL_PINS
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    start, end = _REQFAIL_BLOCK
+    assert actual.count(start) == 1 and actual.count(end) == 1, message
+    begin = actual.index(start)
+    finish = actual.index(end)
+    assert begin < finish, message
+    historical = actual[:begin] + actual[finish:]
+    current_call, previous_call = _REQFAIL_CALL
+    assert historical.count(current_call) == 1, message
+    historical = historical.replace(current_call, previous_call, 1)
+    assert hashlib.sha256(historical).digest() == previous, message
+    return historical
+
+
+def _reqfail_source_if_current(path: str, actual: bytes) -> bytes:
+    if path == _REQFAIL_AUDIT and hashlib.sha256(actual).digest() == _REQFAIL_PINS[1]:
+        return _reqfail_source_predecessor(path, actual)
+    return actual
+
+
+def test_reqfail_rebind_restores_exact_source_predecessor() -> None:
+    previous, current = _REQFAIL_PINS
+    live = (Path(__file__).resolve().parents[1] / _REQFAIL_AUDIT).read_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _reqfail_source_predecessor(_REQFAIL_AUDIT, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _reqfail_source_predecessor(_REQFAIL_AUDIT, restored) == restored
+    assert _reqfail_source_if_current(_REQFAIL_AUDIT, live) == restored
+    assert _reqfail_source_if_current(_REQFAIL_AUDIT, restored) == restored
+    # The older redesign layer continues from the restored script.
+    assert _redesign_source_predecessor(_REQFAIL_AUDIT, live) == (
+        _redesign_source_predecessor(_REQFAIL_AUDIT, restored)
+    )
+    assert _reqfail_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _reqfail_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+@pytest.mark.parametrize("mutation", ["drift", "block", "call", "order"])
+def test_reqfail_rejects_unrecognized_source(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live = (Path(__file__).resolve().parents[1] / _REQFAIL_AUDIT).read_bytes()
+    start, end = _REQFAIL_BLOCK
+    current_call, _previous_call = _REQFAIL_CALL
+    changed = {
+        "drift": live + b"\n",
+        "block": live.replace(start, b"", 1),
+        "call": live.replace(current_call, b"  const sidecarPath = ", 1),
+        "order": live.replace(start, b"", 1).replace(end, end + start, 1),
+    }[mutation]
+    if mutation != "drift":
+        # Pin the edited bytes as current so only the structural checks decide.
+        monkeypatch.setattr(
+            sys.modules[__name__],
+            "_REQFAIL_PINS",
+            (_REQFAIL_PINS[0], hashlib.sha256(changed).digest()),
+        )
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _reqfail_source_predecessor(_REQFAIL_AUDIT, changed)

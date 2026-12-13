@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from functools import cached_property
 from uuid import UUID
 
@@ -10,10 +11,12 @@ from .base import (
     _coerce_str_list,
     _load_file_secret,
     _validate_non_negative_int,
+    _validate_positive_float,
     _validate_positive_int,
 )
 
 DEFAULT_REVOCATION_REDIS_URL = "redis://127.0.0.1:6380/0"
+_MAX_SHARED_REDIS_TIMEOUT_SECONDS = 30.0
 
 
 def _coerce_uuid_list(values: list[str] | str) -> tuple[UUID, ...]:
@@ -44,6 +47,14 @@ class CacheSettings(BaseAppSettings):
     cache_warmup_periods: list[str] | str = "30d,90d"
     cache_warmup_max_age_seconds: int = 120
 
+    # Socket limits of the shared Redis client behind the revocation check, the
+    # rate limiter, the progressive login delay and the session cache. A
+    # stalled instance must fail a call within these bounds so the fail-closed
+    # (revocation) and degrade-to-memory (rate limit, cache) paths run instead
+    # of the request waiting indefinitely.
+    shared_redis_socket_timeout_seconds: float = 2.0
+    shared_redis_connect_timeout_seconds: float = 2.0
+
     # ── Per-cache granular tuning ─────────────────────────────────────────────
     # Env vars: CACHE_USER_MAX_SIZE, CACHE_USER_TTL_S, etc.
     # Defaults mirror the previous hardcoded values so behaviour is unchanged.
@@ -64,6 +75,24 @@ class CacheSettings(BaseAppSettings):
     def _validate_cache_l1_max_size(cls, value: int, info: ValidationInfo) -> int:
         label = (info.field_name or "cache_l1_max_size").upper()
         return _validate_positive_int(value, label=label)
+
+    @field_validator(
+        "shared_redis_socket_timeout_seconds",
+        "shared_redis_connect_timeout_seconds",
+    )
+    @classmethod
+    def _validate_shared_redis_timeout(
+        cls, value: float, info: ValidationInfo
+    ) -> float:
+        label = (info.field_name or "shared_redis_timeout").upper()
+        if not math.isfinite(value):
+            raise ValueError(f"{label} must be a finite number of seconds")
+        value = _validate_positive_float(value, label=label)
+        if value > _MAX_SHARED_REDIS_TIMEOUT_SECONDS:
+            raise ValueError(
+                f"{label} must not exceed {_MAX_SHARED_REDIS_TIMEOUT_SECONDS:g} seconds"
+            )
+        return value
 
     @field_validator("nats_auth_token", mode="before")
     @classmethod

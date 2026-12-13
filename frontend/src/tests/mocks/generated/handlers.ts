@@ -2252,6 +2252,7 @@ export const handlers = [
 
     const resultArray = [
       [await getNewsListApiV1NewsGet200Response(), { status: 200 }],
+      [undefined, { status: 400 }],
       [await getNewsListApiV1NewsGet422Response(), { status: 422 }],
     ] as [any, { status: number }][];
 

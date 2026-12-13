@@ -10,6 +10,7 @@ from app.core.database import async_session
 from app.core.logging import get_logger
 from app.core.metrics import set_active_users, set_mfa_adoption
 from app.core.protocols import AsyncDatabaseSession
+from app.core.tenant import maintenance_tenant_scope
 from app.models import ActiveSession, User
 
 logger = get_logger(__name__)
@@ -22,8 +23,11 @@ async def refresh_business_gauges(
 ) -> dict[str, int]:
     """Set active-user (daily/weekly) and MFA-adoption gauges; returns the values."""
     if db is None:
-        async with async_session() as session:
-            return await refresh_business_gauges(db=session, now=now)
+        # ``users`` uses FORCE ROW LEVEL SECURITY: without a tenant the MFA gauge
+        # would always count zero.
+        with maintenance_tenant_scope():
+            async with async_session() as session:
+                return await refresh_business_gauges(db=session, now=now)
 
     now = now or datetime.now(UTC)
     values: dict[str, int] = {}

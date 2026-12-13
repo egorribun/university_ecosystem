@@ -859,6 +859,10 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       GATEWAY_PORT: "8080"
+      # The gateway's HTTP/3 listener (UDP 8443) is neither published nor routed here;
+      # advertising it only makes browsers cache an unreachable alternative. Caddy
+      # advertises HTTP/3 on :443 itself.
+      GATEWAY_H3_ENABLED: "false"
       # Comma-delimited exact proxy IPs/CIDRs. Empty fails closed and uses the
       # immediate peer; never set this to a broad RFC1918 or cluster range.
       GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES:-}"
@@ -868,7 +872,7 @@ services:
       # JWT_SECRET kept for defense-in-depth: gateway falls back to HS256 if RS256
       # verify fails, so in-flight HS256 tokens decode via this until expiry.
       JWT_SECRET: ${SECRET_KEY:?SECRET_KEY is required - run start-docker.ps1}
-      JWT_AUDIENCE: university-ecosystem-api
+      JWT_AUDIENCE: "${JWT_AUDIENCE:-university-ecosystem-api}"
       JWT_ISSUER: "${JWT_ISSUER:-university-ecosystem}"
       # enable RS256 verification via JWKS hot-reload.
       # Gateway polls backend's /.well-known/jwks.json every JWKS_REFRESH_INTERVAL

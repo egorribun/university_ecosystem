@@ -449,7 +449,8 @@ async def test_smtp_error_does_not_log_decrypted_link(
     monkeypatch.setattr(email_tasks.aiosmtplib, "SMTP", MagicMock(return_value=client))
     handler = email_tasks.broker._tasks["app.tasks.email.send_auth_email"]
 
-    await handler("student@example.test", envelope, encrypted_link=True)
+    with pytest.raises(RuntimeError) as failed:
+        await handler("student@example.test", envelope, encrypted_link=True)
 
     matching = [
         record
@@ -460,6 +461,9 @@ async def test_smtp_error_does_not_log_decrypted_link(
     assert not matching[0].exc_info
     safe_log = marker not in repr(matching[0].__dict__)
     assert safe_log
+    # The retry signal reaches the broker without the link or the recipient.
+    assert marker not in f"{failed.value} {failed.value!r}"
+    assert "student@example.test" not in f"{failed.value} {failed.value!r}"
 
 
 @pytest.mark.asyncio

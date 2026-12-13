@@ -240,7 +240,7 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
 
         if cursor:
             last_created_at, raw_id = cursor[:2]
-            last_id = self._cast_id(raw_id)
+            last_id = self._cast_cursor_id(raw_id)
             after_time = or_(
                 News.created_at < last_created_at,
                 and_(News.created_at == last_created_at, News.id < last_id),

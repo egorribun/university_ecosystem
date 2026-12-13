@@ -12,7 +12,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import { OPTIMISTIC_COMMENT_ID_PREFIX, type NewsComment } from "@/hooks/useNewsInteraction"
 import type { User } from "@/types/User"
 
-const COMMENT_MAX_LENGTH = 500
+const COMMENT_MAX_LENGTH = 1000
 
 interface NewsCommentsProps {
   comments: NewsComment[]

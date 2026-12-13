@@ -14,6 +14,8 @@ from fastapi import (
     status,
 )
 from fastapi.security import OAuth2PasswordRequestForm
+from redis.exceptions import RedisError
+from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 
 from app.api.auth.password_rejection import password_rejected_detail
 from app.api.deps import (
@@ -490,6 +492,23 @@ async def get_csrf_cookie(response: Response) -> dict[str, str]:
     return {"detail": "CSRF cookie set"}
 
 
+_INFRASTRUCTURE_ERRORS = (SQLAlchemyError, OSError, RedisError)
+
+
+def _is_infrastructure_failure(error: BaseException | None) -> bool:
+    """True for a database, network or Redis outage, false for a rejected row."""
+    if isinstance(error, (IntegrityError, DataError)):
+        return False
+    return isinstance(error, _INFRASTRUCTURE_ERRORS)
+
+
+def _registration_unavailable(locale: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail=translate("errors.common.service_unavailable", locale=locale),
+    )
+
+
 @router.post(
     "/register",
     dependencies=[
@@ -522,6 +541,10 @@ async def register(
         ) from exc
     except BusinessRuleViolation as exc:
         await db.rollback()
+        # The service wraps every persistence failure in this rule violation;
+        # a dependency outage is still a 503, only a rejected row is a 400.
+        if _is_infrastructure_failure(exc.__cause__):
+            raise _registration_unavailable(locale) from exc.__cause__
         message = translate(exc.message, locale=locale)
         # The RFC 7807 ``code`` member lets the form point at the invite field.
         detail: str | dict[str, str] = (
@@ -540,13 +563,18 @@ async def register(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=password_rejected_detail(str(exc), exc),
         ) from exc
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: convert-to-domain — converts registration errors to HTTP 400
+    except HTTPException:
+        # The tenant lookup fails closed with its own status (503); keep it.
         await db.rollback()
-        message = translate("errors.users.create_failed", locale=locale)
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=message,
-        ) from exc
+        raise
+    except _INFRASTRUCTURE_ERRORS as exc:
+        await db.rollback()
+        if not _is_infrastructure_failure(exc):
+            raise
+        raise _registration_unavailable(locale) from exc
+    except Exception:  # RZ-22-01-JUSTIFIED: transaction cleanup before re-raising an unclassified failure as a 500
+        await db.rollback()
+        raise
 
     return {"status": "ok"}
 

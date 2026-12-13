@@ -118,7 +118,10 @@ def test_s3_proxy_allows_only_public_media_prefixes() -> None:
             r"/storage/uploads/tmp/event_images/\*\s*\}\s*\}\s*"
             r"route\s*\{\s*respond\s+@non_public_storage\s+404\s*"
             r"uri\s+strip_prefix\s+/storage\s*"
-            r"reverse_proxy\s+minio:9000\s*\}\s*\}",
+            # The upstream carries only the empty-by-default production TLS hook.
+            r"reverse_proxy\s+minio:9000\s*\{\s*"
+            r"transport\s+http\s*\{\s*\{\$STORAGE_UPSTREAM_TLS\}\s*\}\s*\}"
+            r"\s*\}\s*\}",
             content,
         ), f"Public S3 allowlist must precede proxy in {relative_path}"
 

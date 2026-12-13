@@ -77,6 +77,7 @@ This scoped decision does not imply full scan coverage, general CI or release ac
   - [ADR-055 retention under tenant RLS](adr/ADR-055-retention-cleanup-under-tenant-rls.md)
   - [ADR-056 account lockout keyed on email](adr/ADR-056-account-lockout-keyed-on-email.md)
   - [ADR-057 flat, minimal design system](adr/ADR-057-flat-minimal-design-system.md)
+  - [ADR-058 production-mode Go services and internal TLS](adr/ADR-058-production-internal-tls.md)
 - Testing guides:
   - [quality dashboard](testing/dashboard.md)
   - [CI check catalog runbook](testing/ci-check-catalog-runbook.md)

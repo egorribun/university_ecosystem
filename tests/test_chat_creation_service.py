@@ -26,6 +26,7 @@ def _mock_user(uid: uuid.UUID | None = None):
 def _mock_uow():
     uow = MagicMock()
     uow.chats = MagicMock()
+    uow.chats.get_message_sender_profiles = AsyncMock(return_value={})
     uow.commit = AsyncMock()
     uow.__aenter__ = AsyncMock(return_value=uow)
     uow.__aexit__ = AsyncMock(return_value=False)

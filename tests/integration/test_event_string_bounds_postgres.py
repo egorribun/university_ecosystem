@@ -1,14 +1,13 @@
-"""Check migrated Event columns and bounded PostgreSQL VARCHAR behavior."""
+"""Check that PostgreSQL bounds Event text columns with named length CHECK constraints."""
 
 from __future__ import annotations
 
 import os
 from datetime import UTC, datetime
-from uuid import uuid4
 
 import pytest
-from sqlalchemy import Column, Integer, MetaData, Table, insert, select, text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Event
@@ -37,38 +36,21 @@ def _assert_postgresql(db_session: AsyncSession) -> None:
     assert db_session.get_bind().dialect.name == "postgresql"
 
 
-async def _bounded_probe_table(
-    db_session: AsyncSession, field: str, limit: int
-) -> Table:
-    orm_type = Event.__table__.c[field].type
-    assert getattr(orm_type, "length", None) == limit
-    table = Table(
-        f"aud256_event_probe_{uuid4().hex}",
-        MetaData(),
-        Column("probe_id", Integer, primary_key=True),
-        Column("value", orm_type, nullable=False),
-        prefixes=["TEMPORARY"],
+def _event(field: str, value: str) -> Event:
+    record = Event(
+        title="Migrated-column probe",
+        starts_at=datetime(2035, 1, 1, 10, tzinfo=UTC),
+        ends_at=datetime(2035, 1, 1, 11, tzinfo=UTC),
     )
-    await db_session.run_sync(
-        lambda session: table.create(session.connection(), checkfirst=False)
-    )
-    return table
-
-
-async def _probe_readback(
-    db_session: AsyncSession, table: Table, probe_id: int, value: str
-) -> str:
-    await db_session.execute(insert(table).values(probe_id=probe_id, value=value))
-    result = await db_session.execute(
-        select(table.c.value).where(table.c.probe_id == probe_id)
-    )
-    return result.scalar_one()
+    setattr(record, field, value)
+    return record
 
 
 @pytest.mark.asyncio
 async def test_migrated_event_columns_are_unbounded_varchar(
     db_session: AsyncSession,
 ) -> None:
+    """The bound is a CHECK constraint; the column type keeps no length."""
     _assert_postgresql(db_session)
     result = await db_session.execute(
         text(
@@ -95,18 +77,41 @@ async def test_migrated_event_columns_are_unbounded_varchar(
 
 
 @pytest.mark.asyncio
+async def test_event_columns_carry_one_length_check_each(
+    db_session: AsyncSession,
+) -> None:
+    _assert_postgresql(db_session)
+    result = await db_session.execute(
+        text(
+            """
+            SELECT conname, pg_get_constraintdef(oid) AS definition, convalidated
+            FROM pg_constraint
+            WHERE conrelid = 'events'::regclass
+              AND conname LIKE 'ck\\_events\\_%\\_max\\_length'
+            """
+        )
+    )
+    actual = {
+        row["conname"]: (row["definition"], row["convalidated"])
+        for row in result.mappings()
+    }
+    assert actual == {
+        f"ck_events_{field}_max_length": (
+            f"CHECK ((length(({field})::text) <= {limit}))",
+            True,
+        )
+        for field, limit in _EVENT_VARCHAR_FIELDS
+    }
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("field", "limit"), _EVENT_VARCHAR_FIELDS)
-async def test_migrated_event_column_round_trips_values_over_model_bound(
+async def test_event_column_accepts_values_up_to_its_bound(
     db_session: AsyncSession, field: str, limit: int
 ) -> None:
     _assert_postgresql(db_session)
-    for value in ("x" * (limit + 1), "x" * limit + " ", "Я" * (limit + 1)):
-        record = Event(
-            title="Migrated-column probe",
-            starts_at=datetime(2035, 1, 1, 10, tzinfo=UTC),
-            ends_at=datetime(2035, 1, 1, 11, tzinfo=UTC),
-        )
-        setattr(record, field, value)
+    for value in ("x" * limit, "Я" * limit):
+        record = _event(field, value)
         async with db_session.begin_nested():
             db_session.add(record)
             await db_session.flush()
@@ -116,44 +121,20 @@ async def test_migrated_event_column_round_trips_values_over_model_bound(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("field", "limit"), _EVENT_VARCHAR_FIELDS)
-async def test_bounded_model_varchar_truncates_only_excess_ascii_spaces(
-    db_session: AsyncSession, field: str, limit: int
-) -> None:
-    _assert_postgresql(db_session)
-    table = await _bounded_probe_table(db_session, field, limit)
-    bounded = "x" * (limit - 2) + "  "
-    for probe_id, value in enumerate((bounded, bounded + " ", bounded + "   ")):
-        assert await _probe_readback(db_session, table, probe_id, value) == bounded
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("field", "limit"), _EVENT_VARCHAR_FIELDS)
-async def test_bounded_model_varchar_counts_characters_not_utf8_bytes(
-    db_session: AsyncSession, field: str, limit: int
-) -> None:
-    _assert_postgresql(db_session)
-    table = await _bounded_probe_table(db_session, field, limit)
-    value = "Я" * limit
-    assert len(value.encode("utf-8")) > limit
-    assert await _probe_readback(db_session, table, 1, value) == value
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("field", "limit"), _EVENT_VARCHAR_FIELDS)
 @pytest.mark.parametrize(
     "excess",
-    ["\t", "\n", "\u00a0", "x"],
-    ids=["tab", "line-feed", "nbsp", "nonspace"],
+    [" ", "\t", "\n", " ", "x", "Я"],
+    ids=["space", "tab", "line-feed", "nbsp", "nonspace", "cyrillic"],
 )
-async def test_bounded_model_varchar_rejects_excess_non_ascii_space(
+async def test_event_column_rejects_any_character_over_its_bound(
     db_session: AsyncSession, field: str, limit: int, excess: str
 ) -> None:
+    """A CHECK counts every character; unlike varchar(n) it never trims spaces."""
     _assert_postgresql(db_session)
-    table = await _bounded_probe_table(db_session, field, limit)
-    with pytest.raises(DBAPIError) as exc_info:
+    with pytest.raises(IntegrityError) as exc_info:
         async with db_session.begin_nested():
-            await db_session.execute(
-                insert(table).values(probe_id=1, value="x" * limit + excess)
-            )
+            db_session.add(_event(field, "x" * limit + excess))
+            await db_session.flush()
     original = exc_info.value.orig
-    assert getattr(original, "sqlstate", getattr(original, "pgcode", None)) == "22001"
+    assert getattr(original, "sqlstate", getattr(original, "pgcode", None)) == "23514"
+    assert f"ck_events_{field}_max_length" in str(exc_info.value)

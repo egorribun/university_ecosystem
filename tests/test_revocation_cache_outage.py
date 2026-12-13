@@ -160,3 +160,38 @@ async def test_logout_succeeds_while_only_the_cache_redis_is_down(
         select(ActiveSession.revoked_at).where(ActiveSession.jti == jti)
     )
     assert revoked_at is not None
+
+
+async def test_logout_reports_503_and_clears_cookies_when_revocation_store_is_down(
+    async_client, db_session, test_user, mock_global_redis, monkeypatch
+) -> None:
+    access_token, session = await create_access_token(str(test_user.id), db_session)
+    jti = str(session.jti)
+    monkeypatch.setattr(
+        session_cache,
+        "get_revocation_redis_client",
+        AsyncMock(side_effect=RedisConnectionError("revocation store down")),
+    )
+
+    response = await async_client.post(
+        "/auth/logout", headers={"Authorization": f"Bearer {access_token}"}
+    )
+
+    assert response.status_code == 503
+    body = response.json()
+    assert body["code"] == "session_revocation_unavailable"
+    assert body["detail"] == "Session revocation temporarily unavailable"
+    assert "revocation store down" not in response.text
+    assert "Clear-Site-Data" not in response.headers
+    assert any(
+        cookie.startswith('access_token_v2="";') and "Max-Age=0" in cookie
+        for cookie in response.headers.get_list("set-cookie")
+    )
+    # Fail closed: no tombstone was written, so the session is not reported
+    # or recorded as revoked.
+    assert await mock_global_redis.get(f"revoked:jti:{jti}") is None
+    db_session.expire_all()
+    revoked_at = await db_session.scalar(
+        select(ActiveSession.revoked_at).where(ActiveSession.jti == jti)
+    )
+    assert revoked_at is None

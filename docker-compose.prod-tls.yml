@@ -1,0 +1,246 @@
+# Production internal TLS and production-mode Go services (ADR-058).
+#
+# Layer this file last, after docker-compose.prod.yml:
+#   docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml \
+#     -f docker-compose.prod.yml -f docker-compose.prod-tls.yml up -d
+#
+# The Go services refuse to start in production mode over plaintext, so every hop
+# they depend on is served over TLS from one private CA that the operator creates
+# with scripts/generate_internal_tls.py (see docs/DEPLOY.en.md):
+#   gateway -> file-processor   gRPC mTLS; the server accepts only the gateway and
+#                               its own health probe by URI SAN
+#   file-processor -> Temporal  frontend gRPC over TLS (JWT still authorizes)
+#   every OTLP exporter -> Tempo
+#   file-processor, Caddy -> the S3 object store
+# docker-compose.prod.yml already marks the gateway and ws-hub as production, so
+# leaving this file out fails at startup instead of running them unprotected.
+# The development, test and live-stand stacks do not use this file and stay
+# explicitly non-production.
+#
+# Required input (every file must exist before startup):
+#   INTERNAL_TLS_SOURCE_DIR=/etc/university/tls
+# It holds the thirteen files the generator writes. Compose mounts each as a file
+# secret and does not remap uid/gid/mode, so grant the key files the read ACLs
+# listed in the deployment guide for the container identities (gateway,
+# ws-hub and file-processor 65532, Temporal 1000, Tempo 10001, Caddy 100). The
+# CA certificate is public. The CA private key never belongs in this directory.
+secrets:
+  internal_tls_ca:
+    file: ${INTERNAL_TLS_SOURCE_DIR:?Set INTERNAL_TLS_SOURCE_DIR for production}/internal-ca.crt
+  gateway_grpc_client_cert:
+    file: ${INTERNAL_TLS_SOURCE_DIR:?Set INTERNAL_TLS_SOURCE_DIR for production}/gateway-grpc-client.crt
+  gateway_grpc_client_key:
+    file: ${INTERNAL_TLS_SOURCE_DIR:?Set INTERNAL_TLS_SOURCE_DIR for production}/gateway-grpc-client.key
+  file_processor_grpc_server_cert:
+    file: ${INTERNAL_TLS_SOURCE_DIR:?Set INTERNAL_TLS_SOURCE_DIR for production}/file-processor-grpc-server.crt
+  file_processor_grpc_server_key:
+    file: ${INTERNAL_TLS_SOURCE_DIR:?Set INTERNAL_TLS_SOURCE_DIR for production}/file-processor-grpc-server.key
+  file_processor_health_client_cert:
+    file: ${INTERNAL_TLS_SOURCE_DIR:?Set INTERNAL_TLS_SOURCE_DIR for production}/file-processor-health-client.crt
+  file_processor_health_client_key:
+    file: ${INTERNAL_TLS_SOURCE_DIR:?Set INTERNAL_TLS_SOURCE_DIR for production}/file-processor-health-client.key
+  temporal_frontend_tls_cert:
+    file: ${INTERNAL_TLS_SOURCE_DIR:?Set INTERNAL_TLS_SOURCE_DIR for production}/temporal-frontend.crt
+  temporal_frontend_tls_key:
+    file: ${INTERNAL_TLS_SOURCE_DIR:?Set INTERNAL_TLS_SOURCE_DIR for production}/temporal-frontend.key
+  tempo_otlp_tls_cert:
+    file: ${INTERNAL_TLS_SOURCE_DIR:?Set INTERNAL_TLS_SOURCE_DIR for production}/tempo-otlp.crt
+  tempo_otlp_tls_key:
+    file: ${INTERNAL_TLS_SOURCE_DIR:?Set INTERNAL_TLS_SOURCE_DIR for production}/tempo-otlp.key
+  object_storage_tls_cert:
+    file: ${INTERNAL_TLS_SOURCE_DIR:?Set INTERNAL_TLS_SOURCE_DIR for production}/object-storage.crt
+  object_storage_tls_key:
+    file: ${INTERNAL_TLS_SOURCE_DIR:?Set INTERNAL_TLS_SOURCE_DIR for production}/object-storage.key
+
+services:
+  # Compose 5.6 drops `!reset` when it sits in the third or later -f file, so the
+  # variables this overlay must remove (the plain-text secrets and the plaintext
+  # OTLP switch) cannot be reset here. Each Go service therefore restates its
+  # whole environment with `!override`.
+  # tests/test_prod_internal_tls_contract.py fails if a variable of the base,
+  # Go or production files is dropped or changed other than the ones named in
+  # its allow-list.
+  #
+  # The gateway reads INTERNAL_HMAC_SECRET and the capability secret from the same
+  # file secret the backend uses, so the signing key has one source.
+  # SSL_CERT_FILE replaces the container's trust store with the internal CA: the
+  # OTLP exporter then verifies Tempo, and nothing else here is reached over
+  # public TLS.
+  gateway:
+    secrets:
+      - internal_hmac_secret
+      - internal_tls_ca
+      - gateway_grpc_client_cert
+      - gateway_grpc_client_key
+    environment: !override
+      GATEWAY_PORT: "8080"
+      VITE_ENVIRONMENT: production
+      GATEWAY_TRUSTED_PROXIES: ${GATEWAY_TRUSTED_PROXIES:?Set GATEWAY_TRUSTED_PROXIES to the Caddy address on the public network for production}
+      GATEWAY_H3_ENABLED: "false"
+      GRPC_USE_TLS: "true"
+      GRPC_CA_FILE: /run/secrets/internal_tls_ca
+      GRPC_CLIENT_CERT_FILE: /run/secrets/gateway_grpc_client_cert
+      GRPC_CLIENT_KEY_FILE: /run/secrets/gateway_grpc_client_key
+      GRPC_SERVER_NAME: file-processor
+      GRPC_CLIENT_IDENTITY_URI: spiffe://university.ecosystem/ns/default/sa/gateway
+      BACKEND_URL: http://backend:8000
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required - set in .env file}@valkey:6379/3
+      REVOCATION_REDIS_URL: redis://:${REVOCATION_REDIS_PASSWORD:?REVOCATION_REDIS_PASSWORD is required - set in .env file}@revocation-valkey:6379/0
+      JWT_SECRET: ${SECRET_KEY:?SECRET_KEY must be explicitly set in .env}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-university-ecosystem-api}
+      JWT_ISSUER: ${JWT_ISSUER:-university-ecosystem}
+      JWKS_ENDPOINT: http://backend:8000/.well-known/jwks.json
+      JWKS_REFRESH_INTERVAL: "60"
+      INTERNAL_HMAC_SECRET_FILE: /run/secrets/internal_hmac_secret
+      FILE_PROCESSING_CAPABILITY_SECRET_FILE: /run/secrets/internal_hmac_secret
+      OTEL_EXPORTER_OTLP_ENDPOINT: tempo:4317
+      SSL_CERT_FILE: /run/secrets/internal_tls_ca
+
+  # The OpenTelemetry SDK exports over TLS unless OTEL_EXPORTER_OTLP_INSECURE is
+  # set, so leaving that variable out is the whole switch.
+  ws-hub:
+    secrets:
+      - internal_tls_ca
+    environment: !override
+      WS_HUB_PORT: "8081"
+      VITE_ENVIRONMENT: production
+      TRUSTED_PROXIES: ${WS_HUB_TRUSTED_PROXIES:?Set WS_HUB_TRUSTED_PROXIES to the Caddy address on the public network for production}
+      ALLOWED_ORIGINS: ${FRONTEND_ORIGIN:?Set FRONTEND_ORIGIN for production},${FRONTEND_ORIGINS:?Set FRONTEND_ORIGINS for production}
+      NATS_URL: nats://${NATS_PASSWORD:?NATS_PASSWORD is required - set in .env file}@nats:4222
+      REDIS_URL: valkey:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required - set in .env file}
+      REDIS_DB: "0"
+      REVOCATION_REDIS_URL: redis://:${REVOCATION_REDIS_PASSWORD:?REVOCATION_REDIS_PASSWORD is required - set in .env file}@revocation-valkey:6379/0
+      JWT_SECRET: ${SECRET_KEY:?SECRET_KEY must be explicitly set in .env}
+      WS_HUB_INTERNAL_SECRET: ${WS_HUB_INTERNAL_SECRET:?WS_HUB_INTERNAL_SECRET is required - set in .env file}
+      INTERNAL_AUTH_TOKEN: ${WS_HUB_INTERNAL_SECRET:?WS_HUB_INTERNAL_SECRET is required - set in .env file}
+      JWKS_URL: http://backend:8000/.well-known/jwks.json
+      OTEL_EXPORTER_OTLP_ENDPOINT: tempo:4317
+      AUTH_CLIENT_MAX_CONNS_PER_HOST: "50"
+      SSL_CERT_FILE: /run/secrets/internal_tls_ca
+
+  # The processor checks the gateway by URI SAN. Its own health probe needs a
+  # client identity too, so it carries a separate certificate that the
+  # allow-list names; the gateway key is never mounted here.
+  file-processor:
+    secrets:
+      - internal_hmac_secret
+      - internal_tls_ca
+      - file_processor_grpc_server_cert
+      - file_processor_grpc_server_key
+      - file_processor_health_client_cert
+      - file_processor_health_client_key
+    environment: !override
+      FP_ENVIRONMENT: production
+      FP_NATS_URL: nats://${NATS_PASSWORD:?NATS_PASSWORD is required - set in .env file}@nats:4222
+      FP_MINIO_ENDPOINT: minio:9000
+      FP_MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?MINIO_ROOT_USER is required - set in .env file}
+      FP_MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required - set in .env file}
+      FP_MINIO_BUCKET: uploads
+      FP_MINIO_SECURE: "true"
+      FP_PROCESSING_CAPABILITY_SECRET_FILE: /run/secrets/internal_hmac_secret
+      FP_JWT_AUDIENCE: ${JWT_AUDIENCE:-university-ecosystem-api}
+      FP_JWT_ISSUER: ${JWT_ISSUER:-university-ecosystem}
+      FP_JWKS_URL: http://backend:8000/.well-known/jwks.json
+      FP_JWKS_REFRESH_INTERVAL: ${JWKS_REFRESH_INTERVAL:-300}
+      FP_JWT_ACTIVE_KID: ${JWT_ACTIVE_KID:-primary}
+      FP_REVOCATION_REDIS_URL: redis://:${REVOCATION_REDIS_PASSWORD:?REVOCATION_REDIS_PASSWORD is required - set in .env file}@revocation-valkey:6379/0
+      FP_TEMPORAL_HOST: temporal:7233
+      FP_TEMPORAL_API_KEY_FILE: /app/.secrets/temporal_api_key
+      FP_TEMPORAL_TLS_DISABLED: "false"
+      FP_RSA_PUBLIC_KEY_FILE: /app/.secrets/jwt_rs256.pub.pem
+      FP_OTLP_ENDPOINT: tempo:4317
+      FP_OTLP_INSECURE: "false"
+      FP_GRPC_TLS_CERT_FILE: /run/secrets/file_processor_grpc_server_cert
+      FP_GRPC_TLS_KEY_FILE: /run/secrets/file_processor_grpc_server_key
+      FP_GRPC_CLIENT_CA_FILE: /run/secrets/internal_tls_ca
+      FP_GRPC_ALLOWED_CLIENT_URIS: spiffe://university.ecosystem/ns/default/sa/gateway,spiffe://university.ecosystem/ns/default/sa/file-processor-health
+      SSL_CERT_FILE: /run/secrets/internal_tls_ca
+    healthcheck:
+      test:
+        - CMD
+        - /usr/local/bin/grpc_health_probe
+        - -addr=127.0.0.1:50051
+        - -tls
+        - -tls-ca-cert=/run/secrets/internal_tls_ca
+        - -tls-client-cert=/run/secrets/file_processor_health_client_cert
+        - -tls-client-key=/run/secrets/file_processor_health_client_key
+        - -tls-server-name=file-processor
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # The Python exporter takes its CA from the OpenTelemetry environment contract.
+  backend:
+    secrets:
+      - internal_tls_ca
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: https://tempo:4317
+      OTEL_EXPORTER_OTLP_CERTIFICATE: /run/secrets/internal_tls_ca
+
+  # Caddy proxies /storage/* to the object store and verifies it with the CA.
+  caddy:
+    secrets:
+      - internal_tls_ca
+    environment:
+      STORAGE_UPSTREAM_TLS: tls_trust_pool file /run/secrets/internal_tls_ca
+
+  # The entrypoint turns the two paths into global.tls.frontend.server; JWT keeps
+  # authorizing callers, so clients present no certificate.
+  temporal:
+    secrets:
+      - temporal_frontend_tls_cert
+      - temporal_frontend_tls_key
+    environment:
+      TEMPORAL_FRONTEND_TLS_CERT_FILE: /run/secrets/temporal_frontend_tls_cert
+      TEMPORAL_FRONTEND_TLS_KEY_FILE: /run/secrets/temporal_frontend_tls_key
+
+  temporal-namespace-init:
+    secrets:
+      - internal_tls_ca
+    environment:
+      TEMPORAL_TLS_CA_FILE: /run/secrets/internal_tls_ca
+
+  temporal-ui:
+    secrets:
+      - internal_tls_ca
+    environment:
+      - TEMPORAL_TLS_CA=/run/secrets/internal_tls_ca
+      - TEMPORAL_TLS_SERVER_NAME=temporal
+      - TEMPORAL_TLS_ENABLE_HOST_VERIFICATION=true
+
+  # Both OTLP receivers (gRPC 4317, HTTP 4318) serve TLS only; the readiness
+  # probe on 3200 is a separate plain HTTP listener inside Tempo's own network
+  # namespace and carries no trace data.
+  tempo:
+    secrets:
+      - tempo_otlp_tls_cert
+      - tempo_otlp_tls_key
+    volumes:
+      - ./infrastructure/observability/tempo-tls.yaml:/etc/tempo.yaml:ro
+
+  # SeaweedFS serves S3 over HTTPS on the same port once it has a certificate and
+  # key. SSL_CERT_FILE is set per probe, not on the server, so the store's own
+  # outbound connections keep the default trust store.
+  minio:
+    command:
+      - mini
+      - -dir=/data
+      - -s3.port=9000
+      - -s3.cert.file=/run/secrets/object_storage_tls_cert
+      - -s3.key.file=/run/secrets/object_storage_tls_key
+    secrets:
+      - object_storage_tls_cert
+      - object_storage_tls_key
+      - internal_tls_ca
+    healthcheck:
+      test: ["CMD-SHELL", "SSL_CERT_FILE=/run/secrets/internal_tls_ca wget -q --spider https://localhost:9000/status"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  minio-init:
+    secrets:
+      - internal_tls_ca
+    command: ["SSL_CERT_FILE=/run/secrets/internal_tls_ca wget -qO- https://minio:9000/status >/dev/null"]

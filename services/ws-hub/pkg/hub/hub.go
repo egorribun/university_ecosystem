@@ -377,9 +377,18 @@ type Hub struct {
 	natsAckWait           time.Duration
 	natsMaxDeliver        int
 	natsInactiveThreshold time.Duration
-	// subsMu guards subs and invalidationSub, which the reconnect path replaces.
+	// subsMu guards subs and the live consumers below, which the recovery path
+	// replaces after a reconnect or after the server drops one.
 	subsMu          sync.Mutex
 	invalidationSub *nats.Subscription
+	revocationSub   *nats.Subscription
+	chatSub         *nats.Subscription
+	notifSub        *nats.Subscription
+	// staleConsumers holds the consumers known to be lost and not yet recreated.
+	// Admission and readiness stay closed while it is non-zero. consumerProbeInterval
+	// is how often the recovery loop verifies the live consumers still exist.
+	staleConsumers        atomic.Uint32
+	consumerProbeInterval time.Duration
 }
 
 const (
@@ -753,6 +762,7 @@ func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *
 	}
 	hub.sessionRevocationCheck = hub.checkJTINotRevoked
 	hub.revocationWatchdogInterval = time.Second
+	hub.consumerProbeInterval = defaultConsumerProbeInterval
 	return hub, nil
 }
 
@@ -1578,6 +1588,7 @@ func (h *Hub) SubscribeToNATS(appCtx context.Context) error {
 		return err
 	}
 	h.subscribeKeyRotation(appCtx)
+	h.recordRevocationSubscription(revocationSub)
 	h.watchRevocationCatchUp(appCtx, revocationSub)
 	h.startAuthCacheAdmission(appCtx)
 
@@ -1626,6 +1637,7 @@ func (h *Hub) subscribeChatAndNotifications(appCtx context.Context) error {
 	}
 	h.subsMu.Lock()
 	h.subs = append(h.subs, chatSub, notifSub)
+	h.chatSub, h.notifSub = chatSub, notifSub
 	h.subsMu.Unlock()
 	return nil
 }
@@ -1778,6 +1790,14 @@ func (h *Hub) subscribeCacheRevocation(appCtx context.Context) (*nats.Subscripti
 		h.subsMu.Unlock()
 	}
 	return revocationSub, nil
+}
+
+// recordRevocationSubscription remembers the live cache.revoke consumer so the
+// recovery path can replace it.
+func (h *Hub) recordRevocationSubscription(sub *nats.Subscription) {
+	h.subsMu.Lock()
+	h.revocationSub = sub
+	h.subsMu.Unlock()
 }
 
 // revocationCatchUpPollInterval bounds how often the admission barrier re-reads

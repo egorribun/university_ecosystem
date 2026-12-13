@@ -105,13 +105,53 @@ def test_existing_different_tag_fails_before_push() -> None:
     assert not any(command[:2] == ("docker", "push") for command in docker.commands)
 
 
+BUILDX_NOT_FOUND = f"ERROR: {FINAL_REF}: not found\n"
+BUILDX_AUTH_ERROR = (
+    "ERROR: failed to authorize: failed to fetch anonymous token: unexpected "
+    "status from GET request to https://ghcr.io/token?scope=repository%3Aegorribun"
+    "%2Funiversity_ecosystem%2Fbackend%3Apull&service=ghcr.io: 403 Forbidden\n"
+)
+BUILDX_NETWORK_ERROR = (
+    'ERROR: failed to do request: Head "https://ghcr.io/v2/egorribun/'
+    'university_ecosystem/backend/manifests/tag": dial tcp 140.82.112.34:443: '
+    "i/o timeout\n"
+)
+
+
 @pytest.mark.parametrize(
     "diagnostic",
     [
+        BUILDX_NOT_FOUND,
+        BUILDX_NOT_FOUND.replace("\n", "\r\n"),
+        "manifest unknown",
+        "unexpected status from HEAD request to "
+        "https://ghcr.io/v2/owner/repo/manifests/tag: 404 Not Found",
+    ],
+)
+def test_absent_tag_diagnostics_allow_the_first_publish(diagnostic: str) -> None:
+    module = _load_script()
+    docker = FakeDocker([_missing(diagnostic), _missing(diagnostic), _lookup()])
+
+    assert _publish(module, docker) == DIGEST
+    assert sum(command[:2] == ("docker", "push") for command in docker.commands) == 1
+    assert ("docker", "tag", LOCAL_REF, FINAL_REF) in docker.commands
+
+
+@pytest.mark.parametrize(
+    "diagnostic",
+    [
+        BUILDX_AUTH_ERROR,
+        BUILDX_NETWORK_ERROR,
         "unauthorized: authentication required",
         "dial tcp: network is unreachable",
         "unexpected status from HEAD request: 500 Internal Server Error",
         "unauthorized: authentication required; manifest unknown",
+        BUILDX_NOT_FOUND + BUILDX_AUTH_ERROR,
+        f"ERROR: {FINAL_REF}: not found: 502 Bad Gateway\n",
+        f"ERROR: {SUBJECT}:{'b' * 40}: not found\n",
+        f"ERROR: {FINAL_REF}: not found in mirror\n",
+        f"ERROR: failed to resolve {FINAL_REF}: layer not found\n",
+        "not found",
     ],
 )
 def test_lookup_auth_network_and_server_errors_fail_closed(diagnostic: str) -> None:

@@ -47,7 +47,7 @@ import {
 import { useAuthStore } from "@/stores/useAuthStore"
 import { markLogoutUnconfirmed, markSignedOut } from "@/stores/logoutNoticeStore"
 import { getConfirmedUserId } from "@/stores/authIdentity"
-import { getQueryCacheIdentity, setQueryCacheIdentity } from "@/app/queryClient"
+import { clearQueryClient, getQueryCacheIdentity, setQueryCacheIdentity } from "@/app/queryClient"
 import type { SessionSigningKeyUpdateOptions } from "./useSessionCrypto"
 import {
   ENCRYPTED_CACHE_PLACEHOLDER_USER_ID,
@@ -1318,7 +1318,7 @@ export const useProfileSync = (
         })
         .catch(() => undefined)
       setQueryCacheIdentity(null)
-      queryClient.clear()
+      clearQueryClient(queryClient, { refetchLive: false })
       applyUserState(null, { persist: false })
       cachedUserRef.current = null
     },
@@ -1645,7 +1645,7 @@ export const useProfileSync = (
       // When the owner changes, identity publication clears all registered
       // clients. For placeholder-only changes, clear this client before the
       // new current-user snapshot is published below.
-      if (!cacheOwnerWillChange) queryClient.clear()
+      if (!cacheOwnerWillChange) clearQueryClient(queryClient)
     }
     publishCommittedCacheOwner(owner)
     if (persist) {

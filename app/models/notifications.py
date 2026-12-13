@@ -27,20 +27,19 @@ from sqlalchemy.sql.compiler import SQLCompiler
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.db.base import Base
+from app.models.constraints import max_length_check
 from app.models.mixins import UserFK, UUID7PrimaryKeyMixin
 
 
 class Notification(Base, UUID7PrimaryKeyMixin, UserFK):
     __tablename__ = "notifications"
 
-    title: Mapped[str] = mapped_column(
-        String(512), nullable=False, index=True
-    )  # Bounded String
-    title_en: Mapped[str | None] = mapped_column(String(512))  # Bounded String
+    title: Mapped[str] = mapped_column(String(), nullable=False, index=True)
+    title_en: Mapped[str | None] = mapped_column(String())
     body: Mapped[str | None] = mapped_column(Text)
     body_en: Mapped[str | None] = mapped_column(Text)
-    type: Mapped[str | None] = mapped_column(String(128), index=True)  # Bounded String
-    url: Mapped[str | None] = mapped_column(String(2048))  # Bounded String
+    type: Mapped[str | None] = mapped_column(String(), index=True)
+    url: Mapped[str | None] = mapped_column(String())
     dedupe_key: Mapped[str | None] = mapped_column(String(255), index=True)
     read: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", index=True
@@ -70,6 +69,12 @@ class Notification(Base, UUID7PrimaryKeyMixin, UserFK):
             text("created_at DESC"),
             postgresql_where=text("read = false"),
         ),
+        # A generated title is a template prefix plus a source title of up to 512
+        # characters (event, news item or class subject), so it gets twice that.
+        max_length_check("notifications", "title", 1024),
+        max_length_check("notifications", "title_en", 1024),
+        max_length_check("notifications", "type", 128),
+        max_length_check("notifications", "url", 2048),
         {"postgresql_partition_by": "RANGE (created_at)"},
     )
 
@@ -163,11 +168,11 @@ class NotificationDelivery(Base, UUID7PrimaryKeyMixin):
         DateTime(timezone=True), nullable=False
     )
     channel: Mapped[str] = mapped_column(
-        String(50),
+        String(),
         nullable=False,
         default="inapp",
         server_default="inapp",
-        index=True,  # Bounded String
+        index=True,
     )
     # Subscription_id records which push subscription received this delivery.
     # NULL = in-app notification or skipped-no-subscription rows.
@@ -177,11 +182,11 @@ class NotificationDelivery(Base, UUID7PrimaryKeyMixin):
         index=True,
     )
     status: Mapped[str] = mapped_column(
-        String(50),
+        String(),
         nullable=False,
         default="delivered",
         server_default="delivered",
-        index=True,  # Bounded String
+        index=True,
     )
     attempted_at: Mapped[datetime] = mapped_column(  # Was Mapped[DateTime]
         DateTime(timezone=True),
@@ -218,6 +223,8 @@ class NotificationDelivery(Base, UUID7PrimaryKeyMixin):
             "channel",
             "subscription_id",
         ),
+        max_length_check("notification_deliveries", "channel", 50),
+        max_length_check("notification_deliveries", "status", 50),
         {"postgresql_partition_by": "RANGE (attempted_at)"},
     )
 

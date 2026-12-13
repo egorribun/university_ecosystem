@@ -249,7 +249,7 @@ jobs:
         run: |
           set -euo pipefail
           cosign verify \
-            --certificate-identity "https://github.com/${GITHUB_WORKFLOW_REF}" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/reusable-build-and-sign.yml@refs/heads/main" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
             "$IMAGE_REF" > cosign-verification.json
           gh attestation verify "oci://$IMAGE_REF" \

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/spf13/viper"
@@ -21,6 +22,8 @@ const (
 	defaultJWKSRefreshIntervalSeconds = 300
 	maxJWKSRefreshIntervalSeconds     = 24 * 60 * 60
 	maxJWTActiveKIDLength             = 128
+	// defaultMinioCredential is the development access key and secret key.
+	defaultMinioCredential = "minioadmin"
 )
 
 // Config holds processor configuration.
@@ -141,8 +144,8 @@ func configureViper() {
 	viper.SetDefault("max_concurrent_activities", 16)
 	viper.SetDefault("minio_bucket", "uploads")
 	viper.SetDefault("minio_endpoint", "minio:9000")
-	viper.SetDefault("minio_access_key", "minioadmin")
-	viper.SetDefault("minio_secret_key", "minioadmin")
+	viper.SetDefault("minio_access_key", defaultMinioCredential)
+	viper.SetDefault("minio_secret_key", defaultMinioCredential)
 	viper.SetDefault("minio_secure", false)
 	viper.SetDefault("spiffe_enabled", false)
 	viper.SetDefault("internal_http_mtls_enabled", false)
@@ -253,6 +256,11 @@ func validateReleaseConfig(cfg *Config, environment string) error {
 	if !cfg.MinioSecure {
 		return fmt.Errorf("FP_MINIO_SECURE=true is required in %s", environment)
 	}
+	// The development default is a public, well-known credential pair. A release
+	// deployment that forgot to supply its own must stop here, not start quietly.
+	if usesDevelopmentMinioCredentials(cfg) {
+		return fmt.Errorf("FP_MINIO_ACCESS_KEY and FP_MINIO_SECRET_KEY must not use the development default in %s", environment)
+	}
 	if cfg.TemporalTLSDisabled {
 		return fmt.Errorf("FP_TEMPORAL_TLS_DISABLED=false is required in %s", environment)
 	}
@@ -276,6 +284,12 @@ func validateReleaseConfig(cfg *Config, environment string) error {
 		}
 	}
 	return ValidateGRPCAllowedClientURIs(cfg.GRPCAllowedClientURIs)
+}
+
+// usesDevelopmentMinioCredentials reports whether either half of the object-store
+// login is the bundled development value.
+func usesDevelopmentMinioCredentials(cfg *Config) bool {
+	return slices.Contains([]string{cfg.MinioAccessKey, cfg.MinioSecretKey}, defaultMinioCredential)
 }
 
 // validateJWKSConfig validates only non-secret key-discovery configuration.

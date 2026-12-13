@@ -109,3 +109,49 @@ def test_development_api_trusts_every_network_that_caddy_shares_with_it() -> Non
             "service_net": "UE_SERVICE_NET_SUBNET",
         }[network]
         assert f"${{{variable}:-" in trusted
+
+
+def test_production_api_host_check_names_the_public_host_and_internal_callers(
+    tmp_path: Path,
+) -> None:
+    from tests.test_s3_cutover_compose_contract import (
+        _compose_config_result,
+        _production_secret_source_overrides,
+        _rendered,
+    )
+
+    files = (
+        "docker-compose.yml",
+        "docker-compose.go.yml",
+        "docker-compose.prod.yml",
+    )
+    overrides = _production_secret_source_overrides(tmp_path)
+    overrides["PUBLIC_HOSTNAME"] = "campus.synthetic.invalid"
+    model = _rendered(
+        tmp_path,
+        "aud164-allowed-hosts",
+        *files,
+        profiles=("prod",),
+        environment_overrides=overrides,
+    )
+
+    allowed = model["services"]["backend"]["environment"]["ALLOWED_HOSTS"]
+    # Caddy and the gateway forward the public Host header unchanged.
+    assert allowed.split(",") == [
+        "campus.synthetic.invalid",
+        "backend",
+        "caddy",
+        "localhost",
+        "127.0.0.1",
+    ]
+
+    missing = _compose_config_result(
+        tmp_path,
+        "aud164-allowed-hosts",
+        *files,
+        profiles=("prod",),
+        environment_overrides=overrides,
+        unset_environment=("PUBLIC_HOSTNAME",),
+    )
+    assert missing.returncode != 0
+    assert "PUBLIC_HOSTNAME" in missing.stderr

@@ -6,7 +6,7 @@
  * - Debounced search with 200ms delay
  * - Results grouped by type (news, events)
  * - Keyboard navigation (Arrow keys + Enter)
- * - Recent searches in localStorage
+ * - Recent searches in localStorage, kept per account
  * - Flat floating surface (solid fill, 1px subtle border)
  * - Accessible: role="dialog", aria-modal, focus trap
  *
@@ -28,10 +28,12 @@ import { m, AnimatePresence } from "framer-motion"
 import { Search, X, FileText, Calendar, ArrowRight, Clock } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { useQuery } from "@tanstack/react-query"
-import * as v from "valibot"
 import api from "@/api/client"
 import { cn } from "@/utils/cn"
+import { readRecentSearches, saveRecentSearch } from "@/utils/recentSearches"
 import { resolveRedirectPath } from "@/utils/redirect"
+import { getConfirmedUserId } from "@/stores/authIdentity"
+import { useAuthStore } from "@/stores/useAuthStore"
 import { useDebounced } from "@/hooks/useDebounced"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -52,10 +54,6 @@ interface SearchResponse {
     events?: SearchResult[]
   }
 }
-
-const RECENT_SEARCHES_KEY = "ue:recent-searches"
-const MAX_RECENT = 5
-const RecentSearchesSchema = v.array(v.string())
 
 const HIGHLIGHT_OPEN = "\u0000MARK_OPEN\u0000"
 const HIGHLIGHT_CLOSE = "\u0000MARK_CLOSE\u0000"
@@ -80,27 +78,6 @@ function renderSearchSummary(summary: string): ReactNode {
   return children
 }
 
-function getRecentSearches(): string[] {
-  try {
-    const raw = localStorage.getItem(RECENT_SEARCHES_KEY)
-    if (!raw) return []
-    const parsed = v.safeParse(RecentSearchesSchema, JSON.parse(raw))
-    return parsed.success ? parsed.output.slice(0, MAX_RECENT) : []
-  } catch {
-    return []
-  }
-}
-
-function saveRecentSearch(query: string) {
-  try {
-    const recent = getRecentSearches().filter((s) => s !== query)
-    recent.unshift(query)
-    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(recent.slice(0, MAX_RECENT)))
-  } catch {
-    // Safari private browsing
-  }
-}
-
 interface SearchDialogProps {
   subscribeOpenRequest?: (listener: () => void) => () => void
 }
@@ -115,14 +92,16 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
   const [query, setQuery] = useState("")
   const [activeIndex, setActiveIndex] = useState(-1)
   const [recentSearches, setRecentSearches] = useState<string[]>([])
+  // Recent searches belong to the confirmed account; nobody else reads or writes them.
+  const owner = useAuthStore(getConfirmedUserId)
   const inputRef = useRef<HTMLInputElement>(null)
   const resultsRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (open) {
-      setRecentSearches(getRecentSearches())
+      setRecentSearches(readRecentSearches(owner))
     }
-  }, [open])
+  }, [open, owner])
   // Keeps Tab inside the modal while it is open and returns focus to the opener on close.
   // Escape is handled in bubble phase below so nested handlers calling preventDefault() win.
   const dialogRef = useFocusTrap<HTMLDivElement>({
@@ -197,11 +176,11 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
 
   const handleSelect = useCallback(
     (result: SearchResult) => {
-      saveRecentSearch(query)
+      saveRecentSearch(owner, query)
       setOpen(false)
       navigate({ href: resolveRedirectPath(result.url, "/") })
     },
-    [navigate, query]
+    [navigate, owner, query]
   )
 
   const handleKeyDown = useCallback(

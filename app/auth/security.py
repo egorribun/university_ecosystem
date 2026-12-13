@@ -568,6 +568,18 @@ def _mint_pure_jwt(
     )
 
 
+def jwt_signing_key_available() -> bool:
+    """Report whether the active JWT signing key resolves from configuration.
+
+    Settings cache the parsed key registry, so a healthy process answers from
+    memory; a key that cannot be loaded makes minting and decoding tokens fail.
+    """
+    try:
+        return bool(settings.jwt_signing_active_secret)
+    except RuntimeError:
+        return False
+
+
 _public_key_cache: dict[str, str] = {}
 _public_key_cache_lock = threading.Lock()  # Reviewed — safe under CPython 3.13+ free-threading; CoW pattern (lines 547-580) ensures readers never see partial state
 

@@ -42,6 +42,18 @@ export function getLessonDatePart(value: string | null | undefined, now: Date): 
   return value?.includes("T") ? value.split("T")[0]! : now.toISOString().split("T")[0]!
 }
 
+const TIME_ZONE_SUFFIX_PATTERN = /(?:Z|[+-]\d{2}:\d{2})$/
+
+/**
+ * GET /schedule returns aware times ("...T09:00:00Z"). ScheduleUpdate rejects a
+ * PATCH that mixes aware and naive times, so an edited time keeps the zone suffix
+ * of the value it replaces, matching the untouched time in the same payload.
+ */
+export function getLessonTimeZoneSuffix(value: string | null | undefined): string {
+  if (!value?.includes("T")) return ""
+  return TIME_ZONE_SUFFIX_PATTERN.exec(value)?.[0] ?? ""
+}
+
 export type EditableLessonField = "subject" | "teacher" | "room"
 export type EditableLessonTimeField = "start_time" | "end_time"
 
@@ -60,7 +72,8 @@ export function updateLessonTimeField(
   now: Date
 ): Lesson {
   const datePart = getLessonDatePart(lesson[field], now)
-  return { ...lesson, [field]: `${datePart}T${value}:00` }
+  const zoneSuffix = getLessonTimeZoneSuffix(lesson[field])
+  return { ...lesson, [field]: `${datePart}T${value}:00${zoneSuffix}` }
 }
 
 function updateLessonChoice(lesson: Lesson, value: string): Lesson {

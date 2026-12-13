@@ -28,7 +28,13 @@ the token into local storage or an API payload.
 
 The login/MFA flow may also set the short-lived `mfa_pre_auth_v1` cookie while
 an MFA challenge is pending, and `trusted_device` when the user explicitly
-chooses a trusted device. `GET /api/v1/auth/csrf-cookie` establishes the
+chooses a trusted device; that cookie outlives `POST /api/v1/auth/logout`
+(logout answers `Clear-Site-Data: "cache", "storage"`, deletes `access_token_v2`
+and rotates the CSRF cookie, but does not clear every cookie), and the server
+revokes trusted devices when MFA is reset, disabled or changed and when the
+account email changes. A logout whose
+session revocation fails answers 503, deletes `access_token_v2` and omits
+`Clear-Site-Data`. `GET /api/v1/auth/csrf-cookie` establishes the
 browser-readable CSRF cookie used by state-changing cookie-authenticated
 requests. Cookie flags and lifetimes are environment configuration; consult
 the OpenAPI responses and deployment configuration rather than assuming a

@@ -753,15 +753,15 @@ async def _password_change_case(
     await db_session.commit()
     uow = uow_from_session(db_session)
     current_dto = await _create_active_session(
-        uow.sessions, user_id=test_user.id, jti=f"pwd-current-{uuid4().hex}", now=now
+        uow.sessions, user_id=test_user.id, jti=str(uuid4()), now=now
     )
     sibling_dto = await _create_active_session(
-        uow.sessions, user_id=test_user.id, jti=f"pwd-sibling-{uuid4().hex}", now=now
+        uow.sessions, user_id=test_user.id, jti=str(uuid4()), now=now
     )
     foreign_dto = await _create_active_session(
         uow.sessions,
         user_id=foreign_user.id,
-        jti=f"pwd-foreign-{uuid4().hex}",
+        jti=str(uuid4()),
         now=now,
     )
     await db_session.commit()
@@ -807,13 +807,13 @@ async def test_password_change_persists_current_epoch_and_revokes_only_owned_sib
 
     uow = uow_from_session(db_session)
     current_dto = await _create_active_session(
-        uow.sessions, user_id=user_id, jti=f"current-{uuid4().hex}", now=now
+        uow.sessions, user_id=user_id, jti=str(uuid4()), now=now
     )
     sibling_dto = await _create_active_session(
-        uow.sessions, user_id=user_id, jti=f"sibling-{uuid4().hex}", now=now
+        uow.sessions, user_id=user_id, jti=str(uuid4()), now=now
     )
     foreign_dto = await _create_active_session(
-        uow.sessions, user_id=foreign_user.id, jti=f"foreign-{uuid4().hex}", now=now
+        uow.sessions, user_id=foreign_user.id, jti=str(uuid4()), now=now
     )
     await db_session.commit()
     current = await db_session.get(ActiveSession, current_dto.id)
@@ -1182,7 +1182,7 @@ async def test_password_change_stale_compare_and_swap_keeps_winner_and_sessions(
 
     uow = uow_from_session(db_session)
     current_dto = await _create_active_session(
-        uow.sessions, user_id=user_id, jti=f"current-{uuid4().hex}", now=now
+        uow.sessions, user_id=user_id, jti=str(uuid4()), now=now
     )
     await db_session.commit()
     current = await db_session.get(ActiveSession, current_dto.id)

@@ -14,7 +14,7 @@ from pydantic import (
 
 from app.core.localization import translate
 from app.schemas.common import BaseModel, OrmModel
-from app.schemas.validators import CleanStr, SafeRichText, SanitizedInput
+from app.schemas.validators import CleanStr, SanitizedInput
 
 
 class EventFileOut(OrmModel):
@@ -93,7 +93,7 @@ class _EventInput(BaseModel):
 
 class EventCreate(_EventInput):
     title: CleanStr
-    description: SafeRichText | None = None
+    description: CleanStr | None = None
     title_en: SanitizedInput = None
     description_en: SanitizedInput = None
     location: CleanStr | None = None
@@ -104,7 +104,7 @@ class EventCreate(_EventInput):
     ends_at: datetime
     speaker: CleanStr | None = None
     image_url: str | None = None
-    about: SafeRichText | None = None
+    about: CleanStr | None = None
     about_en: SanitizedInput = None
 
     @model_validator(mode="after")
@@ -116,9 +116,12 @@ class EventCreate(_EventInput):
         return self
 
 
+_REQUIRED_UPDATE_FIELDS = ("title", "is_active")
+
+
 class EventUpdate(_EventInput):
     title: CleanStr | None = None
-    description: SafeRichText | None = None
+    description: CleanStr | None = None
     title_en: SanitizedInput = None
     description_en: SanitizedInput = None
     location: CleanStr | None = None
@@ -130,8 +133,19 @@ class EventUpdate(_EventInput):
     is_active: bool | None = None
     speaker: CleanStr | None = None
     image_url: str | None = None
-    about: SafeRichText | None = None
+    about: CleanStr | None = None
     about_en: SanitizedInput = None
+
+    @model_validator(mode="after")
+    def _reject_null_required_fields(self) -> EventUpdate:
+        # Omitted fields stay unchanged; an explicit null would clear a NOT NULL column.
+        provided = self.model_fields_set
+        if any(
+            field in provided and getattr(self, field) is None
+            for field in _REQUIRED_UPDATE_FIELDS
+        ):
+            raise ValueError(translate("validation.events.required_field"))
+        return self
 
     @model_validator(mode="after")
     def _validate_time_updates(self) -> EventUpdate:

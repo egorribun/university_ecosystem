@@ -10,7 +10,9 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy import select
 
+from app.models import TrustedDevice
 from app.services.privacy_cleanup import (
     PrivacyCleanupConfig,
     _cutoff,
@@ -136,6 +138,7 @@ class TestCleanupPrivacyArtifacts:
         assert "sessions" in counts
         assert "mfa_challenges" in counts
         assert "mfa_enrollments" in counts
+        assert "trusted_devices" in counts
         assert "failed_logins" in counts
         assert "access_logs" in counts
         assert counts["access_logs"] == 3
@@ -230,6 +233,64 @@ class TestCleanupPrivacyArtifacts:
 
         for artifact_type, count in counts.items():
             assert count >= 0
+
+
+# ---------------------------------------------------------------------------
+# Trusted-device retention
+# ---------------------------------------------------------------------------
+
+
+class TestTrustedDeviceRetention:
+    """Expired trusted-device rows are purged after the MFA retention window."""
+
+    @pytest.mark.asyncio
+    async def test_purges_only_devices_expired_beyond_retention(
+        self, db_session, user_factory
+    ):
+        user = await user_factory()
+        now = datetime.now(UTC)
+
+        def _device(label: str, expires_at: datetime) -> TrustedDevice:
+            return TrustedDevice(
+                user_id=user.id,
+                token_hash=f"retention-{label}",
+                token_key_id="test-primary",
+                binding_digest="0" * 64,
+                expires_at=expires_at,
+            )
+
+        db_session.add_all(
+            [
+                _device("stale", now - timedelta(days=31)),
+                _device("recent", now - timedelta(days=1)),
+                _device("active", now + timedelta(days=1)),
+            ]
+        )
+        await db_session.commit()
+
+        with patch(
+            "app.services.privacy_cleanup.cleanup_access_logs",
+            new_callable=AsyncMock,
+            return_value=0,
+        ):
+            counts = await cleanup_privacy_artifacts(
+                db=db_session, config=PrivacyCleanupConfig(mfa_retention_days=30)
+            )
+
+        remaining = (
+            (await db_session.execute(select(TrustedDevice.token_hash))).scalars().all()
+        )
+        assert counts["trusted_devices"] == 1
+        assert sorted(remaining) == ["retention-active", "retention-recent"]
+
+    @pytest.mark.asyncio
+    async def test_none_rowcount_counts_as_zero(self):
+        from app.services.privacy_cleanup import _cleanup_trusted_devices
+
+        mock_db = AsyncMock()
+        mock_db.execute = AsyncMock(return_value=MagicMock(rowcount=None))
+
+        assert await _cleanup_trusted_devices(mock_db, retention_days=30) == 0
 
 
 # ---------------------------------------------------------------------------

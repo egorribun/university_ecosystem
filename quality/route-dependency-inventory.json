@@ -1471,7 +1471,8 @@
     },
     {
       "dishka_dependencies": [
-        "app.api.deps.auth.get_current_admin_user_from_dishka"
+        "app.api.deps.auth.get_current_admin_user_from_dishka",
+        "app.api.deps.auth.require_fresh_mfa"
       ],
       "dishka_signals": [
         "FromDishka[UserComplianceService]",
@@ -1522,7 +1523,8 @@
     },
     {
       "dishka_dependencies": [
-        "app.api.deps.auth.get_current_admin_user_from_dishka"
+        "app.api.deps.auth.get_current_admin_user_from_dishka",
+        "app.api.deps.auth.require_fresh_mfa"
       ],
       "dishka_signals": [
         "FromDishka[UserComplianceService]",
@@ -1629,7 +1631,8 @@
     },
     {
       "dishka_dependencies": [
-        "app.api.deps.auth.get_current_admin_user_from_dishka"
+        "app.api.deps.auth.get_current_admin_user_from_dishka",
+        "app.api.deps.auth.require_fresh_mfa"
       ],
       "dishka_signals": [
         "FromDishka[UserProfileService]",
