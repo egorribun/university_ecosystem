@@ -244,7 +244,7 @@ class CSRFMiddleware:
     ----------
     exempt_prefixes:
         URL path prefixes that bypass CSRF validation entirely (e.g.
-        `["/internal", "/api/v2/auth/token"]`).
+        `["/internal", "/api/v1/csp-report"]`).
     cookie_secure:
         Whether to set the `Secure` flag on the CSRF cookie.  Should
         be `True` in production (HTTPS-only).

@@ -17,10 +17,13 @@ defined in [`app/core/versioning.py`](../app/core/versioning.py).
 ## Compatibility policy
 
 - Breaking request, response, or route changes require a new major API version
-  and a separately mounted router such as `/api/v2`.
+  and a separately mounted router under its own versioned prefix.
 - Backward-compatible endpoints and optional fields increment the minor
   version. Compatible fixes increment the patch version.
-- `/api/v1` remains mounted throughout any announced migration window.
+- `/api/v1` is the only API version and no successor is mounted, so its
+  responses carry no `Deprecation`, `Sunset` or successor-version `Link`
+  header. Add them only together with an announced migration window, during
+  which `/api/v1` remains mounted.
 - Infrastructure endpoints must keep stable paths unless every in-repository
   and deployed consumer is migrated together.
 

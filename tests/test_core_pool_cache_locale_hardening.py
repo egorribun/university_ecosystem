@@ -651,7 +651,7 @@ def test_be_core_027_namespace_view_dir_and_cpu_cap(
     assert "database_url" in db_dir
     assert "jwt_signing_keys" not in db_dir
 
-    assert "api_v2_prefix" not in sec_cfg.SecuritySettings.model_fields
+    assert "api_v2_prefix" not in type(settings).model_fields
     assert "monitoring_heavy_probe_enabled" not in sec_cfg.SecuritySettings.model_fields
     assert "health_storage_probe_enabled" not in gen_cfg.AppGeneralSettings.model_fields
 
