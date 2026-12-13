@@ -240,6 +240,10 @@ class ChatQueryService:
         participant_status = {
             p.id: presence_map.get(p.id, PresenceStatus()) for p in chat.participants
         }
+        # Names live on UserProfile, not on the User rows the repository loads.
+        participant_names = await self.repository.get_user_display_names(
+            [p.id for p in chat.participants]
+        )
 
         # Wave 210 G2 — per-member read map for the FE (group-only; a DM has no
         # receipt rows). The FE folds these + live `read` frames into a "seen by"
@@ -256,7 +260,15 @@ class ChatQueryService:
             chat_type=chat.chat_type,
             name=chat.name,
             created_by=chat.created_by,
-            participants=cast("list[ChatParticipant]", chat.participants),
+            participants=[
+                ChatParticipant(
+                    id=participant.id,
+                    full_name=participant_names.get(participant.id),
+                    avatar_url=participant.avatar_url,
+                    is_active=participant.is_active,
+                )
+                for participant in chat.participants
+            ],
             last_message=cast("MessageResponse | None", last_message),
             unread_count=unread_count,
             created_at=chat.created_at,
