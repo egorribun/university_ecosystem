@@ -84,10 +84,15 @@ async def test_comment_mutation_hides_email_when_profile_missing(
 
 
 @pytest.mark.parametrize("operation", ["create", "update"])
-@pytest.mark.parametrize("content", ["   ", "<script></script>", "<!-- erased -->"])
-async def test_comment_mutation_rejects_empty_sanitized_content_without_write(
+@pytest.mark.parametrize(
+    "content",
+    ["   ", "\x00\x01\x7f", "\x08\x0b\x0c\x1f"],
+    ids=["whitespace", "null-and-controls", "vertical-controls"],
+)
+async def test_comment_mutation_rejects_empty_cleaned_content_without_write(
     async_client, comment_context, operation, content
 ):
+    """Comments are plain text: only whitespace and control characters are dropped."""
     _, article_id, comment_id = comment_context
     headers = {"Accept-Language": "en"}
     if operation == "create":
@@ -117,11 +122,31 @@ async def test_comment_mutation_rejects_empty_sanitized_content_without_write(
 
 
 @pytest.mark.parametrize("operation", ["create", "update"])
-async def test_comment_mutation_preserves_allowed_html_and_strips_unsafe_attributes(
-    async_client, comment_context, operation
+@pytest.mark.parametrize(
+    "content",
+    [
+        '<strong onclick="synthetic()">Safe</strong>',
+        "<script></script>",
+        "<!-- literal comment -->",
+        "if x<y and y>z then ok",
+        "Cats <and> Dogs & Co, R&D, Q&A",
+        "line one\nline two\ttabbed",
+    ],
+    ids=[
+        "markup",
+        "script-tag",
+        "html-comment",
+        "angle-brackets",
+        "ampersands",
+        "newline",
+    ],
+)
+async def test_comment_mutation_stores_markup_as_literal_text(
+    async_client, comment_context, operation, content
 ):
+    """The SPA renders comments as text nodes, so the stored text must be verbatim."""
     _, article_id, comment_id = comment_context
-    payload = {"content": '<strong onclick="synthetic()">Safe</strong>'}
+    payload = {"content": content}
     if operation == "create":
         response = await async_client.post(f"/news/{article_id}/comment", json=payload)
     else:
@@ -129,11 +154,14 @@ async def test_comment_mutation_preserves_allowed_html_and_strips_unsafe_attribu
             f"/news/comments/{comment_id}", json=payload
         )
     assert response.status_code == 200
-    assert response.json()["content"] == "<strong>Safe</strong>"
+    assert response.json()["content"] == content
     async with async_session() as observer:
         persisted = await observer.get(NewsComment, UUID(response.json()["id"]))
         assert persisted is not None
-        assert persisted.content == "<strong>Safe</strong>"
+        assert persisted.content == content
+    listing = await async_client.get(f"/news/{article_id}/interactions")
+    assert listing.status_code == 200
+    assert content in [comment["content"] for comment in listing.json()["comments"]]
 
 
 @pytest.mark.parametrize("operation", ["create", "update"])
