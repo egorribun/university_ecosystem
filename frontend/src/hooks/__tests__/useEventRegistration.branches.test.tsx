@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { renderHook, act } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
 
 // Module-mock the api client (NEVER hit MSW for /api/ paths — the contract validator
@@ -2049,5 +2050,104 @@ describe("useEventRegistration (branches)", () => {
     })
 
     expect(result.current.isLoading).toBe(false)
+  })
+})
+
+describe("useEventRegistration (dashboard events widget)", () => {
+  const dashboardKey = ["dashboard", "events"]
+
+  beforeEach(() => {
+    localStorage.clear()
+    mockGet.mockReset()
+    mockPost.mockReset()
+    mockDelete.mockReset()
+    mockIsAxiosError.mockReturnValue(false)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    localStorage.clear()
+  })
+
+  const setup = (initialRegistered: boolean) => {
+    const queryClient = new QueryClient()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    const rendered = renderHook(
+      () => useEventRegistration({ eventId, user: mockUser, initialRegistered }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        ),
+      }
+    )
+    return { ...rendered, invalidate }
+  }
+  const serverError = () => {
+    const error: any = { isAxiosError: true, code: undefined, response: { status: 500, data: {} } }
+    mockIsAxiosError.mockImplementation((e: unknown) => e === error)
+    return error
+  }
+
+  it("refreshes the widget after a registration", async () => {
+    mockPost.mockResolvedValue({ data: { qr_token: "qr" } })
+    const { result, invalidate } = setup(false)
+
+    await act(async () => {
+      await result.current.register()
+    })
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["events"] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: dashboardKey })
+  })
+
+  it("refreshes the widget when a failed registration turns out to have succeeded", async () => {
+    mockPost.mockRejectedValue(serverError())
+    mockGet.mockResolvedValue({
+      data: { is_registered: true, participant_count: 6, my_qr_token: "recovered" },
+    })
+    const { result, invalidate } = setup(false)
+
+    await act(async () => {
+      await result.current.register()
+    })
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["events"] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: dashboardKey })
+  })
+
+  it("refreshes the widget after an unregistration", async () => {
+    mockDelete.mockResolvedValue({ data: null })
+    const { result, invalidate } = setup(true)
+
+    await act(async () => {
+      await result.current.unregister()
+    })
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["events"] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: dashboardKey })
+  })
+
+  it("refreshes the widget when a failed unregistration turns out to have succeeded", async () => {
+    mockDelete.mockRejectedValue(serverError())
+    mockGet.mockResolvedValue({ data: { is_registered: false, participant_count: 1 } })
+    const { result, invalidate } = setup(true)
+
+    await act(async () => {
+      await result.current.unregister()
+    })
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["events"] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: dashboardKey })
+  })
+
+  it("leaves the widget alone when the registration is rejected", async () => {
+    mockPost.mockRejectedValue({ isAxiosError: true, response: { status: 403, data: {} } })
+    const { result, invalidate } = setup(false)
+
+    await act(async () => {
+      await result.current.register()
+    })
+
+    expect(invalidate).not.toHaveBeenCalled()
   })
 })
